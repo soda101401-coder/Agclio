@@ -12,6 +12,8 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.platform.LocalResources
 import ai.antigem.ui.components.bouncyVerticalScroll
 import ai.antigem.ui.components.composerActiveBorderGlow
+import ai.antigem.ui.designsystem.dsHighContrastFill
+import ai.antigem.ui.designsystem.dsOnHighContrastFill
 import android.Manifest
 import android.content.ComponentName
 import android.content.Context
@@ -218,6 +220,7 @@ private fun ThemesSubScreen(
         ai.antigem.ui.designsystem.DsGroupedCard {
             Box(modifier = Modifier.fillMaxWidth().padding(12.dp)) {
                 ai.antigem.ui.designsystem.DsSlidingSelector(
+                    style = ai.antigem.ui.designsystem.DsSlidingSelectorStyle.HighContrast,
                     options = themeOptions,
                     selected = normalizedThemeMode,
                     onSelect = onSetThemeMode,
@@ -312,6 +315,7 @@ private fun AppearanceSubScreen(
                     .padding(horizontal = 12.dp, vertical = 10.dp)
             ) {
                 ai.antigem.ui.designsystem.DsSlidingSelector(
+                    style = ai.antigem.ui.designsystem.DsSlidingSelectorStyle.HighContrast,
                     options = navStyleOptions,
                     selected = navStyle,
                     onSelect = { style ->
@@ -350,6 +354,7 @@ private fun AppearanceSubScreen(
                     .padding(horizontal = 12.dp, vertical = 10.dp)
             ) {
                 ai.antigem.ui.designsystem.DsSlidingSelector(
+                    style = ai.antigem.ui.designsystem.DsSlidingSelectorStyle.HighContrast,
                     options = displayModeOptions,
                     selected = displayPolicy.mode,
                     onSelect = { mode -> ai.antigem.data.preferences.ChatDisplayPrefs.setMode(mode) },
@@ -432,6 +437,7 @@ private fun AppearanceSubScreen(
                 }
                 val activePresetScale = presets.firstOrNull { kotlin.math.abs(chatFontScale - it.value) < 0.04f }?.value ?: -1f
                 ai.antigem.ui.designsystem.DsSlidingSelector(
+                    style = ai.antigem.ui.designsystem.DsSlidingSelectorStyle.HighContrast,
                     options = presets,
                     selected = activePresetScale,
                     onSelect = onSetChatFontScale,
@@ -609,6 +615,7 @@ private fun AppearanceSubScreen(
                     "HORIZONTAL"
                 }
                 ai.antigem.ui.designsystem.DsSlidingSelector(
+                    style = ai.antigem.ui.designsystem.DsSlidingSelectorStyle.HighContrast,
                     options = orientationOptions,
                     selected = normalizedOrientation,
                     onSelect = onSetFloatingSwitcherOrientation,
@@ -663,6 +670,7 @@ private fun AppearanceSubScreen(
                     ai.antigem.ui.designsystem.DsSegmentOption(15, "15s")
                 )
                 ai.antigem.ui.designsystem.DsSlidingSelector(
+                    style = ai.antigem.ui.designsystem.DsSlidingSelectorStyle.HighContrast,
                     options = timeouts,
                     selected = floatingSwitcherAutoCollapseSec,
                     onSelect = onSetFloatingSwitcherAutoCollapseSec,
@@ -1273,13 +1281,8 @@ private fun ComposerGlowSettingsSection(
                         Surface(
                             onClick = { ai.antigem.data.preferences.ComposerGlowPrefs.selectPreset(preset.id) },
                             shape = RoundedCornerShape(12.dp),
-                            color = if (selected) MaterialTheme.colorScheme.onSurface.copy(alpha = 0.10f)
-                            else MaterialTheme.colorScheme.background,
-                            border = BorderStroke(
-                                width = if (selected) 1.5.dp else 1.dp,
-                                color = if (selected) MaterialTheme.colorScheme.onSurface.copy(alpha = 0.45f)
-                                else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.10f)
-                            )
+                            color = if (selected) dsHighContrastFill() else MaterialTheme.colorScheme.surfaceVariant,
+                            contentColor = if (selected) dsOnHighContrastFill() else MaterialTheme.colorScheme.onSurface
                         ) {
                             Row(
                                 modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
@@ -1301,7 +1304,7 @@ private fun ComposerGlowSettingsSection(
                                     Icon(
                                         imageVector = Icons.Outlined.Block,
                                         contentDescription = null,
-                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        tint = if (selected) dsOnHighContrastFill() else MaterialTheme.colorScheme.onSurfaceVariant,
                                         modifier = Modifier.size(14.dp)
                                     )
                                 }
@@ -1309,7 +1312,7 @@ private fun ComposerGlowSettingsSection(
                                     text = preset.label,
                                     fontSize = 12.sp,
                                     fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
-                                    color = MaterialTheme.colorScheme.onSurface
+                                    color = if (selected) dsOnHighContrastFill() else MaterialTheme.colorScheme.onSurface
                                 )
                             }
                         }

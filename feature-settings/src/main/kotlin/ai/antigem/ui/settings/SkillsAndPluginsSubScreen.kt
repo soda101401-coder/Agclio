@@ -137,11 +137,13 @@ fun SkillsAndPluginsSubScreen(
             )
             val navIcons = remember(navTabs) { navTabs.associate { it.first to it.third } }
             ai.antigem.ui.designsystem.DsSlidingSelector(
+                style = ai.antigem.ui.designsystem.DsSlidingSelectorStyle.HighContrast,
                 options = navTabs.map { (id, label, _) ->
                     ai.antigem.ui.designsystem.DsSegmentOption(value = id, label = label)
                 },
                 selected = selectedTab,
                 onSelect = { selectedTab = it },
+                containerColor = MaterialTheme.colorScheme.surface,
                 equalWidth = true,
                 contentPadding = PaddingValues(4.dp),
                 itemSpacing = 2.dp,
@@ -259,6 +261,7 @@ private fun SkillsTabView(
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             ai.antigem.ui.designsystem.DsSlidingSelector(
+                style = ai.antigem.ui.designsystem.DsSlidingSelectorStyle.HighContrast,
                 options = listOf(
                     ai.antigem.ui.designsystem.DsSegmentOption("GLOBAL", stringResource(R.string.skills_and_plugins_sub_screen_global_default)),
                     ai.antigem.ui.designsystem.DsSegmentOption("WORKSPACE", stringResource(R.string.skills_and_plugins_sub_screen_project_workspace)),
@@ -266,6 +269,7 @@ private fun SkillsTabView(
                 ),
                 selected = filterScope,
                 onSelect = onSetScope,
+                containerColor = MaterialTheme.colorScheme.surface,
                 modifier = Modifier.weight(1f),
                 equalWidth = true,
                 contentPadding = PaddingValues(3.dp),

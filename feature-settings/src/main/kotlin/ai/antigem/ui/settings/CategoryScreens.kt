@@ -10,7 +10,8 @@ import ai.antigem.theme.AntiGemDesign
 import ai.antigem.theme.AppColors
 import ai.antigem.theme.QuotaGreen
 import ai.antigem.ui.components.bouncyVerticalScroll
-import ai.antigem.ui.designsystem.dsSoftSelectedFill
+import ai.antigem.ui.designsystem.DsChoiceRow
+import ai.antigem.ui.designsystem.DsFloatingPopover
 import android.content.Intent
 import android.provider.Settings
 import androidx.compose.foundation.clickable
@@ -22,6 +23,9 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
@@ -40,13 +44,13 @@ import androidx.compose.material.icons.outlined.NotificationsActive
 import androidx.compose.material.icons.outlined.Psychology
 import androidx.compose.material.icons.outlined.Security
 import androidx.compose.material.icons.outlined.Storage
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material3.Icon
+import androidx.compose.ui.window.Dialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
-import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -106,10 +110,10 @@ internal fun ChatSettingsScreen(
                         settingsWriteScope.launch { authPrefs.saveShowModelQuota(enabled) }
                     }
                 )
-                1 -> ChatValueMenuRow(
+                1 -> ChatSegmentsRow(
                     title = "额度显示周期",
-                    valueLabel = if (pillWindow == QuotaPillWindow.FIVE_HOUR) "5h" else "7d",
-                    options = listOf(QuotaPillWindow.FIVE_HOUR to "5h", QuotaPillWindow.WEEKLY to "7d"),
+                    selected = pillWindow,
+                    options = listOf(QuotaPillWindow.FIVE_HOUR to "5 小时", QuotaPillWindow.WEEKLY to "7 天"),
                     onSelect = { win ->
                         ModelGroupPrefs.setPillWindow(QuotaAgent.AGY, win)
                         ModelGroupPrefs.setPillWindow(QuotaAgent.CLAUDE, win)
@@ -124,7 +128,7 @@ internal fun ChatSettingsScreen(
                 )
                 else -> ChatValueMenuRow(
                     title = "工具步骤自动折叠",
-                    valueLabel = if (completedToolFoldMinimum == 0) "关闭" else "${completedToolFoldMinimum} 步起",
+                    selected = completedToolFoldMinimum,
                     options = (listOf(0) + (2..10)).map { it to if (it == 0) "关闭" else "$it 步起" },
                     onSelect = { min ->
                         settingsWriteScope.launch { authPrefs.saveCompletedToolFoldMinimum(min) }
@@ -136,7 +140,7 @@ internal fun ChatSettingsScreen(
         ChatSectionLabel("历史记录")
         GroupedSettingsSurface(count = 1, color = cardBg) {
             ChatSwitchRow(
-                title = stringResource(R.string.settings_dialog_group_chats_by_workspace),
+                title = "按工作区分组",
                 checked = groupChatsByWorkspace,
                 onCheckedChange = { enabled ->
                     settingsWriteScope.launch { authPrefs.saveGroupChatsByWorkspace(enabled) }
@@ -208,61 +212,98 @@ private fun ChatSwitchRow(
             color = colors.onSurface,
             modifier = Modifier.weight(1f).padding(end = 12.dp)
         )
-        Switch(
-            checked = checked,
-            onCheckedChange = onCheckedChange,
-            colors = SwitchDefaults.colors(
-                checkedThumbColor = colors.surface,
-                checkedTrackColor = colors.onSurface,
-                uncheckedThumbColor = colors.surface,
-                uncheckedTrackColor = dsSoftSelectedFill(),
-                uncheckedBorderColor = Color.Transparent
-            )
+        SettingsSwitch(checked = checked, onCheckedChange = onCheckedChange)
+    }
+}
+
+@Composable
+private fun <T> ChatSegmentsRow(
+    title: String,
+    selected: T,
+    options: List<Pair<T, String>>,
+    onSelect: (T) -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .defaultMinSize(minHeight = AntiGemDesign.sizes.settingsRowMinHeight)
+            .padding(horizontal = 16.dp, vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        Text(
+            title,
+            style = AntiGemDesign.typography.rowTitle,
+            fontWeight = FontWeight.Medium,
+            modifier = Modifier.weight(1f)
         )
+        Box(Modifier.widthIn(max = 148.dp).fillMaxWidth(0.48f)) {
+            SettingsSegments(options = options, selected = selected, onSelect = onSelect)
+        }
     }
 }
 
 @Composable
 private fun <T> ChatValueMenuRow(
     title: String,
-    valueLabel: String,
+    selected: T,
     options: List<Pair<T, String>>,
     onSelect: (T) -> Unit
 ) {
     var open by remember { mutableStateOf(false) }
     val colors = MaterialTheme.colorScheme
-    Box {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .defaultMinSize(minHeight = AntiGemDesign.sizes.settingsRowMinHeight)
-                .clickable { open = true }
-                .padding(horizontal = 16.dp, vertical = 12.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Text(
-                text = title,
-                style = AntiGemDesign.typography.rowTitle,
-                fontWeight = FontWeight.Medium,
-                color = colors.onSurface,
-                modifier = Modifier.weight(1f).padding(end = 12.dp)
-            )
-            Text(
-                text = valueLabel,
-                style = AntiGemDesign.typography.rowSubtitle,
-                color = colors.onSurfaceVariant
-            )
-        }
-        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
-            options.forEach { (value, label) ->
-                DropdownMenuItem(
-                    text = { Text(label) },
-                    onClick = {
-                        open = false
-                        onSelect(value)
-                    }
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .defaultMinSize(minHeight = AntiGemDesign.sizes.settingsRowMinHeight)
+            .clickable { open = true }
+            .padding(horizontal = 16.dp, vertical = 12.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(
+            title,
+            style = AntiGemDesign.typography.rowTitle,
+            fontWeight = FontWeight.Medium,
+            modifier = Modifier.weight(1f)
+        )
+        Text(
+            options.firstOrNull { it.first == selected }?.second.orEmpty(),
+            style = AntiGemDesign.typography.rowSubtitle,
+            color = colors.onSurfaceVariant
+        )
+        Icon(
+            Icons.AutoMirrored.Filled.KeyboardArrowRight,
+            contentDescription = null,
+            tint = colors.onSurfaceVariant
+        )
+    }
+    if (open) {
+        Dialog(onDismissRequest = { open = false }) {
+            DsFloatingPopover(
+                modifier = Modifier.fillMaxWidth(),
+                containerColor = colors.surface
+            ) {
+                Text(
+                    title,
+                    style = MaterialTheme.typography.titleMedium,
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)
                 )
+                Column(
+                    Modifier.fillMaxWidth().heightIn(max = 420.dp)
+                        .verticalScroll(rememberScrollState())
+                ) {
+                    options.forEach { (value, label) ->
+                        DsChoiceRow(
+                            title = label,
+                            selected = value == selected,
+                            onClick = {
+                                open = false
+                                onSelect(value)
+                            }
+                        )
+                    }
+                }
             }
         }
     }

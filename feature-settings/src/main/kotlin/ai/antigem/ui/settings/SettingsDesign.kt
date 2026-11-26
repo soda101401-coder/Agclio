@@ -246,6 +246,7 @@ internal fun <T> SettingsSegments(
         selected = selectedIndex,
         onSelect = { idx -> options.getOrNull(idx)?.let { onSelect(it.first) } },
         modifier = selectorModifier,
+        style = ai.antigem.ui.designsystem.DsSlidingSelectorStyle.HighContrast,
         equalWidth = useEqualWidth,
         contentPadding = PaddingValues(4.dp),
         itemSpacing = 2.dp,
