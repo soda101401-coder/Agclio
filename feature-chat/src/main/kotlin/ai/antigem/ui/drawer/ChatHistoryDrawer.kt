@@ -92,11 +92,18 @@ import androidx.compose.ui.window.DialogProperties
 import ai.antigem.domain.model.Conversation
 import androidx.compose.material.icons.outlined.Code
 import androidx.compose.material.icons.outlined.Description
+import androidx.compose.material.icons.outlined.ErrorOutline
 import ai.antigem.theme.AntiGemDesign
 import ai.antigem.ui.designsystem.DsActionItem
 import ai.antigem.ui.designsystem.DsAnchoredPopup
+import ai.antigem.ui.designsystem.DsCheckbox
+import ai.antigem.ui.designsystem.DsConfirmDialog
+import ai.antigem.ui.designsystem.DsEmptyState
 import ai.antigem.ui.designsystem.DsHairlineDivider
+import ai.antigem.ui.designsystem.DsIconKind
+import ai.antigem.ui.designsystem.DsSearchField
 import ai.antigem.ui.designsystem.DsSectionHeader
+import ai.antigem.ui.designsystem.DsTextField
 import ai.antigem.ui.designsystem.dsGroupedCanvasColor
 import ai.antigem.ui.designsystem.dsGroupedCardColor
 import ai.antigem.ui.designsystem.dsSoftSelectedFill
@@ -298,247 +305,124 @@ fun ChatHistoryDrawer(
 
     if (instanceToTerminate != null) {
         val (inst, title) = instanceToTerminate!!
-        AlertDialog(
-            onDismissRequest = { instanceToTerminate = null },
-            title = { Text(stringResource(R.string.chat_history_drawer_active_cli_process), fontWeight = FontWeight.Bold, fontSize = 16.sp) },
-            text = {
-                Column {
-                    Text(
-                        text = stringResource(R.string.chat_history_drawer_a_live_antigravity_cli_process_is_running),
-                        fontSize = 13.5.sp,
-                        color = MaterialTheme.colorScheme.onSurface
-                    )
-                    Spacer(modifier = Modifier.height(8.dp))
-                    Surface(
-                        shape = RoundedCornerShape(8.dp),
-                        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Column(modifier = Modifier.padding(10.dp)) {
-                            Text(stringResource(R.string.chat_history_drawer_chat, title.toString()), fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
-                            Text(stringResource(R.string.chat_history_drawer_model, inst.model.toString()), fontSize = 12.sp)
-                            Text(stringResource(R.string.chat_history_drawer_uptime_s, inst.uptimeSeconds.toString()), fontSize = 12.sp)
-                            if (inst.pid > 0) {
-                                Text(stringResource(R.string.connection_status_badge_pid, inst.pid.toString()), fontSize = 12.sp)
-                            }
-                        }
+        DsConfirmDialog(
+            title = stringResource(R.string.chat_history_drawer_active_cli_process),
+            confirmLabel = stringResource(R.string.chat_history_drawer_terminate_free_ram),
+            dismissLabel = stringResource(R.string.chat_history_drawer_keep_running),
+            onConfirm = {
+                onTerminateInstance(inst.conversationId)
+                instanceToTerminate = null
+            },
+            onDismiss = { instanceToTerminate = null },
+            message = stringResource(R.string.chat_history_drawer_a_live_antigravity_cli_process_is_running),
+            destructive = true
+        ) {
+            Surface(
+                shape = RoundedCornerShape(AntiGemDesign.radii.sm),
+                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(modifier = Modifier.padding(10.dp)) {
+                    Text(stringResource(R.string.chat_history_drawer_chat, title.toString()), fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                    Text(stringResource(R.string.chat_history_drawer_model, inst.model.toString()), fontSize = 12.sp)
+                    Text(stringResource(R.string.chat_history_drawer_uptime_s, inst.uptimeSeconds.toString()), fontSize = 12.sp)
+                    if (inst.pid > 0) {
+                        Text(stringResource(R.string.connection_status_badge_pid, inst.pid.toString()), fontSize = 12.sp)
                     }
-                    Spacer(modifier = Modifier.height(10.dp))
-                    Text(
-                        text = stringResource(R.string.chat_history_drawer_terminate_this_instance_to_immediately_free_ram),
-                        fontSize = 13.sp,
-                        fontWeight = FontWeight.Medium,
-                        color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.8f)
-                    )
-                }
-            },
-            confirmButton = {
-                Button(
-                    onClick = {
-                        onTerminateInstance(inst.conversationId)
-                        instanceToTerminate = null
-                    },
-                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error)
-                ) {
-                    Text(stringResource(R.string.chat_history_drawer_terminate_free_ram), fontSize = 13.sp)
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { instanceToTerminate = null }) {
-                    Text(stringResource(R.string.chat_history_drawer_keep_running), fontSize = 13.sp)
                 }
             }
-        )
+            Text(
+                text = stringResource(R.string.chat_history_drawer_terminate_this_instance_to_immediately_free_ram),
+                style = MaterialTheme.typography.bodySmall,
+                fontWeight = FontWeight.Medium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
     }
 
     if (showExitConfirmDialog) {
-        AlertDialog(
-            onDismissRequest = { onDismissExit() },
-            icon = {
-                Box(
-                    modifier = Modifier
-                        .size(44.dp)
-                        .clip(CircleShape)
-                        .background(MaterialTheme.colorScheme.error.copy(alpha = 0.12f)),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.PowerSettingsNew,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.error,
-                        modifier = Modifier.size(24.dp)
-                    )
-                }
-            },
-            title = {
-                Text(
-                    text = stringResource(R.string.chat_history_drawer_exit_antigem),
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.onSurface
-                )
-            },
-            text = {
-                Column {
-                    Text(
-                        text = stringResource(
-                            if (chrootInUse) R.string.chat_history_drawer_exit_keeps_chroot_running
-                            else R.string.chat_history_drawer_do_you_want_to_exit_the_app
-                        ),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        lineHeight = 20.sp
-                    )
-                    // the Ubuntu chroot runs outside the app: keep it working, or stop it too (this exit only)
-                    if (chrootInUse) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            modifier = Modifier.padding(top = 8.dp).clickable { stopChrootOnExit = !stopChrootOnExit }
-                        ) {
-                            Checkbox(checked = stopChrootOnExit, onCheckedChange = { stopChrootOnExit = it })
-                            Text(
-                                stringResource(
-                                    if (stopChrootOnExit) R.string.chat_history_drawer_also_stop_chroot
-                                    else R.string.chat_history_drawer_keep_chroot_running
-                                ),
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurface
-                            )
-                        }
+        DsConfirmDialog(
+            title = stringResource(R.string.chat_history_drawer_exit_antigem),
+            confirmLabel = stringResource(R.string.chat_history_drawer_exit_app),
+            dismissLabel = stringResource(R.string.accounts_ui_cancel),
+            onConfirm = {
+                onDismissExit()
+                if (chrootInUse) {
+                    val saved = ai.antigem.data.local.chroot.ChrootManager.exitBehavior(context)
+                    ai.antigem.data.local.chroot.ChrootManager.exitOverride = when {
+                        !stopChrootOnExit -> ai.antigem.data.local.chroot.ChrootExitBehavior.KEEP_RUNNING
+                        saved != ai.antigem.data.local.chroot.ChrootExitBehavior.KEEP_RUNNING -> saved
+                        else -> ai.antigem.data.local.chroot.ChrootExitBehavior.STOP_ALL
                     }
                 }
-            },
-            confirmButton = {
-                Button(
-                    onClick = {
-                        onDismissExit()
-                        if (chrootInUse) {
-                            val saved = ai.antigem.data.local.chroot.ChrootManager.exitBehavior(context)
-                            ai.antigem.data.local.chroot.ChrootManager.exitOverride = when {
-                                !stopChrootOnExit -> ai.antigem.data.local.chroot.ChrootExitBehavior.KEEP_RUNNING
-                                saved != ai.antigem.data.local.chroot.ChrootExitBehavior.KEEP_RUNNING -> saved
-                                else -> ai.antigem.data.local.chroot.ChrootExitBehavior.STOP_ALL
-                            }
-                        }
-                        try {
-                            ai.antigem.data.remote.DataUiBridge.stopForegroundService?.invoke(context)
-                        } catch (e: Exception) {
-                            Log.e("ChatHistoryDrawer", "Error stopping service", e)
-                            try {
-                                ai.antigem.data.local.LocalServerManager.forceKillAll()
-                            } catch (_: Exception) {
-                            }
-                            try {
-                                ai.antigem.data.local.LocalTerminalManager.closeAll()
-                            } catch (_: Exception) {
-                            }
-                            (context as? android.app.Activity)?.finishAffinity()
-                            android.os.Process.killProcess(android.os.Process.myPid())
-                            kotlin.system.exitProcess(0)
-                        }
-                        try {
-                            (context as? android.app.Activity)?.finishAffinity()
-                        } catch (e: Exception) {
-                            Log.e("ChatHistoryDrawer", "Error finishing activity", e)
-                        }
-                    },
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = MaterialTheme.colorScheme.error,
-                        contentColor = MaterialTheme.colorScheme.onError
-                    ),
-                    shape = RoundedCornerShape(10.dp)
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.PowerSettingsNew,
-                        contentDescription = null,
-                        modifier = Modifier.size(16.dp)
-                    )
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text(stringResource(R.string.chat_history_drawer_exit_app), fontWeight = FontWeight.SemiBold, fontSize = 13.5.sp)
+                try {
+                    ai.antigem.data.remote.DataUiBridge.stopForegroundService?.invoke(context)
+                } catch (e: Exception) {
+                    Log.e("ChatHistoryDrawer", "Error stopping service", e)
+                    try {
+                        ai.antigem.data.local.LocalServerManager.forceKillAll()
+                    } catch (_: Exception) {
+                    }
+                    try {
+                        ai.antigem.data.local.LocalTerminalManager.closeAll()
+                    } catch (_: Exception) {
+                    }
+                    (context as? android.app.Activity)?.finishAffinity()
+                    android.os.Process.killProcess(android.os.Process.myPid())
+                    kotlin.system.exitProcess(0)
+                }
+                try {
+                    (context as? android.app.Activity)?.finishAffinity()
+                } catch (e: Exception) {
+                    Log.e("ChatHistoryDrawer", "Error finishing activity", e)
                 }
             },
-            dismissButton = {
-                TextButton(
-                    onClick = { onDismissExit() },
-                    shape = RoundedCornerShape(10.dp)
-                ) {
-                    Text(stringResource(R.string.accounts_ui_cancel), fontSize = 13.5.sp)
+            onDismiss = { onDismissExit() },
+            message = stringResource(
+                if (chrootInUse) R.string.chat_history_drawer_exit_keeps_chroot_running
+                else R.string.chat_history_drawer_do_you_want_to_exit_the_app
+            ),
+            destructive = true,
+            content = if (chrootInUse) {
+                {
+                    // the Ubuntu chroot runs outside the app: keep it working, or stop it too (this exit only)
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.clickable { stopChrootOnExit = !stopChrootOnExit }
+                    ) {
+                        DsCheckbox(checked = stopChrootOnExit, onCheckedChange = { stopChrootOnExit = it })
+                        Text(
+                            stringResource(
+                                if (stopChrootOnExit) R.string.chat_history_drawer_also_stop_chroot
+                                else R.string.chat_history_drawer_keep_chroot_running
+                            ),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                    }
                 }
-            },
-            containerColor = MaterialTheme.colorScheme.surface,
-            shape = RoundedCornerShape(18.dp)
+            } else null
         )
     }
 
     if (conversationToDelete != null) {
         val targetConv = conversationToDelete!!
-        AlertDialog(
-            onDismissRequest = { conversationToDelete = null },
-            icon = {
-                Box(
-                    modifier = Modifier
-                        .size(44.dp)
-                        .clip(CircleShape)
-                        .background(MaterialTheme.colorScheme.error.copy(alpha = 0.12f)),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.Delete,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.error,
-                        modifier = Modifier.size(24.dp)
-                    )
-                }
+        DsConfirmDialog(
+            title = stringResource(R.string.chat_history_drawer_delete_conversation),
+            confirmLabel = stringResource(R.string.browser_screen_delete),
+            dismissLabel = stringResource(R.string.accounts_ui_cancel),
+            onConfirm = {
+                val id = targetConv.id
+                conversationToDelete = null
+                ai.antigem.data.preferences.PinnedChats.setPinned(id, false)
+                onDeleteConversation(id)
             },
-            title = {
-                Text(
-                    text = stringResource(R.string.chat_history_drawer_delete_conversation),
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.onSurface
-                )
-            },
-            text = {
-                Text(
-                    text = stringResource(R.string.chat_history_drawer_are_you_sure_you_want_to_delete, (targetConv.title.ifBlank { stringResource(R.string.main_ui_this_conversation) }).toString()),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    lineHeight = 20.sp
-                )
-            },
-            confirmButton = {
-                Button(
-                    onClick = {
-                        val id = targetConv.id
-                        conversationToDelete = null
-                        ai.antigem.data.preferences.PinnedChats.setPinned(id, false)
-                        onDeleteConversation(id)
-                    },
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = MaterialTheme.colorScheme.error,
-                        contentColor = MaterialTheme.colorScheme.onError
-                    ),
-                    shape = RoundedCornerShape(10.dp)
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.Delete,
-                        contentDescription = null,
-                        modifier = Modifier.size(16.dp)
-                    )
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text(stringResource(R.string.browser_screen_delete), fontWeight = FontWeight.SemiBold, fontSize = 13.5.sp)
-                }
-            },
-            dismissButton = {
-                TextButton(
-                    onClick = { conversationToDelete = null },
-                    shape = RoundedCornerShape(10.dp)
-                ) {
-                    Text(stringResource(R.string.accounts_ui_cancel), fontSize = 13.5.sp)
-                }
-            },
-            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-            shape = RoundedCornerShape(18.dp)
+            onDismiss = { conversationToDelete = null },
+            message = stringResource(
+                R.string.chat_history_drawer_are_you_sure_you_want_to_delete,
+                (targetConv.title.ifBlank { stringResource(R.string.main_ui_this_conversation) }).toString()
+            ),
+            destructive = true
         )
     }
 
@@ -705,56 +589,23 @@ fun ChatHistoryDrawer(
                             }
 
                             "error" -> {
-                                Column(
-                                    modifier = Modifier
-                                        .fillMaxSize()
-                                        .padding(16.dp),
-                                    horizontalAlignment = Alignment.CenterHorizontally,
-                                    verticalArrangement = Arrangement.Center
-                                ) {
-                                    Text(
-                                        text = stringResource(R.string.chat_history_drawer_unable_to_load_chats),
-                                        style = MaterialTheme.typography.titleSmall,
-                                        fontWeight = FontWeight.SemiBold,
-                                        color = MaterialTheme.colorScheme.onSurface
-                                    )
-                                    Spacer(modifier = Modifier.height(4.dp))
-                                    Text(
-                                        text = errorMessage ?: stringResource(R.string.chat_history_drawer_connection_error),
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        textAlign = androidx.compose.ui.text.style.TextAlign.Center,
-                                        fontSize = 12.sp
-                                    )
-                                    Spacer(modifier = Modifier.height(12.dp))
-                                    Button(
-                                        onClick = onRetry,
-                                        shape = RoundedCornerShape(8.dp),
-                                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp)
-                                    ) {
-                                        Text(stringResource(R.string.chat_screen_retry), fontSize = 12.5.sp)
-                                    }
-                                }
+                                DsEmptyState(
+                                    icon = Icons.Outlined.ErrorOutline,
+                                    title = stringResource(R.string.chat_history_drawer_unable_to_load_chats),
+                                    subtitle = errorMessage ?: stringResource(R.string.chat_history_drawer_connection_error),
+                                    actionLabel = stringResource(R.string.chat_screen_retry),
+                                    onAction = onRetry
+                                )
                             }
 
                             "empty" -> {
-                                Box(
-                                    modifier = Modifier
-                                        .fillMaxSize()
-                                        .padding(top = 40.dp),
-                                    contentAlignment = Alignment.TopCenter
-                                ) {
-                                    Text(
-                                        text = if (teamsOnly && searchQuery.isBlank()) stringResource(R.string.chat_history_drawer_no_team_chats)
-                                            else if (searchQuery.isNotBlank()) stringResource(R.string.chat_history_drawer_no_chats_found_matching, (if (showArchived) "archived " else "").toString(), searchQuery.toString())
-                                            else if (showArchived) stringResource(R.string.chat_history_drawer_no_archived_chats_archive_a_chat_from)
-                                            else stringResource(R.string.chat_history_drawer_no_recent_chats),
-                                        textAlign = androidx.compose.ui.text.style.TextAlign.Center,
-                                        modifier = Modifier.padding(horizontal = 24.dp),
-                                        fontSize = 13.5.sp,
-                                        color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.45f)
-                                    )
-                                }
+                                DsEmptyState(
+                                    icon = DsIconKind.Chat.vector,
+                                    title = if (teamsOnly && searchQuery.isBlank()) stringResource(R.string.chat_history_drawer_no_team_chats)
+                                        else if (searchQuery.isNotBlank()) stringResource(R.string.chat_history_drawer_no_chats_found_matching, (if (showArchived) "archived " else "").toString(), searchQuery.toString())
+                                        else if (showArchived) stringResource(R.string.chat_history_drawer_no_archived_chats_archive_a_chat_from)
+                                        else stringResource(R.string.chat_history_drawer_no_recent_chats)
+                                )
                             }
                             else -> Unit
                         }
@@ -1383,20 +1234,24 @@ private fun ChatHistoryItemRow(
 
         if (showRename && claudeActions != null) {
             var newTitle by remember { mutableStateOf(conv.title) }
-            AlertDialog(
-                onDismissRequest = { showRename = false },
-                title = { Text(stringResource(R.string.chat_history_drawer_rename_chat), fontWeight = FontWeight.Bold) },
-                text = {
-                    OutlinedTextField(value = newTitle, onValueChange = { newTitle = it }, singleLine = true, modifier = Modifier.fillMaxWidth())
+            DsConfirmDialog(
+                title = stringResource(R.string.chat_history_drawer_rename_chat),
+                confirmLabel = stringResource(R.string.claude_providers_page_save),
+                dismissLabel = stringResource(R.string.accounts_ui_cancel),
+                confirmEnabled = newTitle.isNotBlank(),
+                onConfirm = {
+                    claudeActions.rename(conv.id, newTitle)
+                    showRename = false
                 },
-                confirmButton = {
-                    TextButton(onClick = {
-                        claudeActions.rename(conv.id, newTitle)
-                        showRename = false
-                    }, enabled = newTitle.isNotBlank()) { Text(stringResource(R.string.claude_providers_page_save)) }
-                },
-                dismissButton = { TextButton(onClick = { showRename = false }) { Text(stringResource(R.string.accounts_ui_cancel)) } }
-            )
+                onDismiss = { showRename = false }
+            ) {
+                DsTextField(
+                    value = newTitle,
+                    onValueChange = { newTitle = it },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
         }
 
         // a read-only chat (a Claude Code subagent) has nothing to do but open it
@@ -1739,69 +1594,13 @@ fun SearchChatsDialog(
                 Spacer(modifier = Modifier.height(14.dp))
 
                 // Search input bar
-                Surface(
-                    shape = RoundedCornerShape(12.dp),
-                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
-                    border = BorderStroke(
-                        1.5.dp,
-                        if (query.isNotBlank()) AppColors.primary else MaterialTheme.colorScheme.outlineVariant.copy(
-                            alpha = 0.3f
-                        )
-                    ),
+                DsSearchField(
+                    value = query,
+                    onValueChange = { query = it },
+                    placeholder = stringResource(R.string.chat_history_drawer_search_by_title_topic_or_model),
+                    clearDescription = stringResource(R.string.custom_system_prompt_dialog_clear),
                     modifier = Modifier.fillMaxWidth()
-                ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 12.dp, vertical = 10.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.Search,
-                            contentDescription = null,
-                            tint = if (query.isNotBlank()) AppColors.primary else MaterialTheme.colorScheme.onSurfaceVariant.copy(
-                                alpha = 0.6f
-                            ),
-                            modifier = Modifier.size(18.dp)
-                        )
-                        Spacer(modifier = Modifier.width(10.dp))
-                        BasicTextField(
-                            value = query,
-                            onValueChange = { query = it },
-                            singleLine = true,
-                            textStyle = TextStyle(
-                                color = MaterialTheme.colorScheme.onSurface,
-                                fontSize = 14.sp,
-                                lineHeight = 20.sp
-                            ),
-                            cursorBrush = SolidColor(AppColors.primary),
-                            modifier = Modifier.weight(1f),
-                            decorationBox = { innerTextField ->
-                                if (query.isEmpty()) {
-                                    Text(
-                                        text = stringResource(R.string.chat_history_drawer_search_by_title_topic_or_model),
-                                        fontSize = 13.5.sp,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f)
-                                    )
-                                }
-                                innerTextField()
-                            }
-                        )
-                        if (query.isNotEmpty()) {
-                            IconButton(
-                                onClick = { query = "" },
-                                modifier = Modifier.size(24.dp)
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Default.Close,
-                                    contentDescription = stringResource(R.string.custom_system_prompt_dialog_clear),
-                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    modifier = Modifier.size(15.dp)
-                                )
-                            }
-                        }
-                    }
-                }
+                )
 
                 Spacer(modifier = Modifier.height(10.dp))
 
@@ -1917,34 +1716,14 @@ fun SearchChatsDialog(
                 // Results list
                 if (results.isEmpty()) {
                     Box(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .padding(24.dp),
+                        modifier = Modifier.fillMaxSize(),
                         contentAlignment = Alignment.Center
                     ) {
-                        Column(
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Outlined.ChatBubbleOutline,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.3f),
-                                modifier = Modifier.size(40.dp)
-                            )
-                            Text(
-                                text = stringResource(R.string.chat_history_drawer_no_conversations_found),
-                                fontSize = 14.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                color = MaterialTheme.colorScheme.onSurface
-                            )
-                            Text(
-                                text = if (query.isNotBlank()) stringResource(R.string.chat_history_drawer_no_chats_match_try_different_keywords_or, query.toString()) else stringResource(R.string.chat_history_drawer_no_chats_in_this_category),
-                                fontSize = 12.sp,
-                                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f),
-                                textAlign = androidx.compose.ui.text.style.TextAlign.Center
-                            )
-                        }
+                        DsEmptyState(
+                            icon = DsIconKind.Chat.vector,
+                            title = stringResource(R.string.chat_history_drawer_no_conversations_found),
+                            subtitle = if (query.isNotBlank()) stringResource(R.string.chat_history_drawer_no_chats_match_try_different_keywords_or, query.toString()) else stringResource(R.string.chat_history_drawer_no_chats_in_this_category)
+                        )
                     }
                 } else {
                     LazyColumn(

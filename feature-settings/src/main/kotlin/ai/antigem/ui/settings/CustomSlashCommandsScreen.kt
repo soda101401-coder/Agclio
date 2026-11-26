@@ -3,8 +3,21 @@ package ai.antigem.ui.settings
 import ai.antigem.core.resources.R
 import androidx.compose.ui.res.stringResource
 import ai.antigem.ui.components.bouncyVerticalScroll
+import ai.antigem.ui.designsystem.DsAnchoredChoiceRow
+import ai.antigem.ui.designsystem.DsButton
+import ai.antigem.ui.designsystem.DsButtonKind
+import ai.antigem.ui.designsystem.DsConfirmDialog
+import ai.antigem.ui.designsystem.DsEmptyState
+import ai.antigem.ui.designsystem.DsGroupedCard
+import ai.antigem.ui.designsystem.DsHintBanner
+import ai.antigem.ui.designsystem.DsSegmentOption
+import ai.antigem.ui.designsystem.DsStatusPill
+import ai.antigem.ui.designsystem.DsStatusTone
+import ai.antigem.ui.designsystem.DsTextField
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Terminal
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
@@ -26,19 +39,35 @@ fun CustomSlashCommandsScreen() {
 
     Column(Modifier.fillMaxSize().bouncyVerticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Text(stringResource(R.string.custom_slash_commands_screen_create_your_own_commands_for_chat_when), style = MaterialTheme.typography.bodyMedium)
-        Text(stringResource(R.string.custom_slash_commands_screen_use_arguments_in_the_expansion_to_insert), style = MaterialTheme.typography.bodySmall)
+        Text(stringResource(R.string.custom_slash_commands_screen_use_arguments_in_the_expansion_to_insert), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Button(onClick = { creating = true }) { Text(stringResource(R.string.custom_slash_commands_screen_add_command)) }
-            OutlinedButton(onClick = { CustomSlashCommands.restoreDefaults() }) { Text(stringResource(R.string.custom_slash_commands_screen_restore_defaults)) }
+            DsButton(
+                text = stringResource(R.string.custom_slash_commands_screen_add_command),
+                onClick = { creating = true },
+                kind = DsButtonKind.PRIMARY
+            )
+            DsButton(
+                text = stringResource(R.string.custom_slash_commands_screen_restore_defaults),
+                onClick = { CustomSlashCommands.restoreDefaults() },
+                kind = DsButtonKind.OUTLINE
+            )
         }
-        if (CustomSlashCommands.commands.isEmpty()) Text(stringResource(R.string.custom_slash_commands_screen_no_custom_commands_yet), style = MaterialTheme.typography.bodySmall)
+        if (CustomSlashCommands.commands.isEmpty()) {
+            DsEmptyState(
+                icon = Icons.Outlined.Terminal,
+                title = stringResource(R.string.custom_slash_commands_screen_no_custom_commands_yet)
+            )
+        }
         CustomSlashCommands.commands.forEach { command ->
-            Card(Modifier.fillMaxWidth()) {
+            DsGroupedCard(Modifier.fillMaxWidth()) {
                 Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Text("/${command.name}", style = MaterialTheme.typography.titleMedium, fontFamily = FontFamily.Monospace)
-                        if (CustomSlashCommands.isDefault(command.name)) Surface(shape = MaterialTheme.shapes.small, color = MaterialTheme.colorScheme.secondaryContainer) {
-                            Text(stringResource(R.string.custom_slash_commands_screen_built_in), style = MaterialTheme.typography.labelSmall, modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp))
+                        if (CustomSlashCommands.isDefault(command.name)) {
+                            DsStatusPill(
+                                label = stringResource(R.string.custom_slash_commands_screen_built_in),
+                                tone = DsStatusTone.NEUTRAL
+                            )
                         }
                     }
                     if (command.description.isNotBlank()) Text(command.description, style = MaterialTheme.typography.bodySmall)
@@ -46,8 +75,19 @@ fun CustomSlashCommandsScreen() {
                     if (command.expansion.isNotBlank()) Text(command.expansion, style = MaterialTheme.typography.bodySmall, maxLines = 3, overflow = TextOverflow.Ellipsis,
                         color = MaterialTheme.colorScheme.onSurfaceVariant)
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                        TextButton(onClick = { editing = command }) { Text(stringResource(R.string.chat_screen_edit)) }
-                        TextButton(onClick = { deleting = command }) { Text(stringResource(R.string.browser_screen_delete), color = MaterialTheme.colorScheme.error) }
+                        DsButton(
+                            text = stringResource(R.string.chat_screen_edit),
+                            onClick = { editing = command },
+                            kind = DsButtonKind.TEXT,
+                            minHeight = 36.dp
+                        )
+                        DsButton(
+                            text = stringResource(R.string.browser_screen_delete),
+                            onClick = { deleting = command },
+                            kind = DsButtonKind.TEXT,
+                            contentColor = MaterialTheme.colorScheme.error,
+                            minHeight = 36.dp
+                        )
                     }
                 }
             }
@@ -58,11 +98,16 @@ fun CustomSlashCommandsScreen() {
         initial = editing,
         onDismiss = { creating = false; editing = null }
     )
-    deleting?.let { command -> AlertDialog(
-        onDismissRequest = { deleting = null }, title = { Text(stringResource(R.string.custom_slash_commands_screen_delete, command.name.toString())) },
-        confirmButton = { TextButton(onClick = { CustomSlashCommands.delete(command.name); deleting = null }) { Text(stringResource(R.string.browser_screen_delete), color = MaterialTheme.colorScheme.error) } },
-        dismissButton = { TextButton(onClick = { deleting = null }) { Text(stringResource(R.string.accounts_ui_cancel)) } }
-    ) }
+    deleting?.let { command ->
+        DsConfirmDialog(
+            title = stringResource(R.string.custom_slash_commands_screen_delete, command.name.toString()),
+            confirmLabel = stringResource(R.string.browser_screen_delete),
+            dismissLabel = stringResource(R.string.accounts_ui_cancel),
+            onConfirm = { CustomSlashCommands.delete(command.name); deleting = null },
+            onDismiss = { deleting = null },
+            destructive = true
+        )
+    }
 }
 
 @Composable
@@ -86,30 +131,47 @@ private fun CustomSlashCommandEditor(initial: CustomSlashCommand?, onDismiss: ()
                 .onSuccess { onDismiss() }.onFailure { error = it.message }
         }
     ) {
-        OutlinedTextField(modifier = Modifier.fillMaxWidth(), value = name, onValueChange = { name = it.removePrefix("/").trim() }, label = { Text(stringResource(R.string.browser_screen_name)) }, prefix = { Text("/") }, singleLine = true)
-        OutlinedTextField(modifier = Modifier.fillMaxWidth(), value = description, onValueChange = { description = it }, label = { Text(stringResource(R.string.custom_slash_commands_screen_description_shown_in_the_list)) }, singleLine = true)
-        OutlinedTextField(modifier = Modifier.fillMaxWidth(), value = expansion, onValueChange = { expansion = it }, label = { Text(stringResource(R.string.custom_slash_commands_screen_expands_to)) },
-            placeholder = { Text(stringResource(R.string.custom_slash_commands_screen_e_g_review_arguments_for_bugs_and)) }, minLines = 4, maxLines = 10)
-        Choice("插件", plugin?.let { "${it.folderName} (${it.name})" } ?: "无",
-            listOf("" to "无") + plugins.map { it.id to "${it.folderName} (${it.name})" }) { pluginId = it; skill = "" }
-        if (plugin != null && skills.isNotEmpty()) Choice("技能", skill.ifBlank { "无（整个插件）" },
-            listOf("" to "无（整个插件）") + skills.map { it.name to it.name }) { skill = it }
-        error?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
-    }
-}
-
-@Composable
-private fun Choice(label: String, current: String, options: List<Pair<String, String>>, onPick: (String) -> Unit) {
-    var open by remember { mutableStateOf(false) }
-    Column {
-        Text(label, style = MaterialTheme.typography.labelMedium)
-        Box {
-            OutlinedButton(onClick = { open = true }, modifier = Modifier.fillMaxWidth()) {
-                Text(current, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-            }
-            DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
-                options.forEach { (value, text) -> DropdownMenuItem(text = { Text(text) }, onClick = { onPick(value); open = false }) }
+        DsTextField(
+            value = name,
+            onValueChange = { name = it.removePrefix("/").trim() },
+            modifier = Modifier.fillMaxWidth(),
+            label = stringResource(R.string.browser_screen_name),
+            leadingIcon = { Text("/", style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant) },
+            singleLine = true
+        )
+        DsTextField(
+            value = description,
+            onValueChange = { description = it },
+            modifier = Modifier.fillMaxWidth(),
+            label = stringResource(R.string.custom_slash_commands_screen_description_shown_in_the_list),
+            singleLine = true
+        )
+        DsTextField(
+            value = expansion,
+            onValueChange = { expansion = it },
+            modifier = Modifier.fillMaxWidth(),
+            label = stringResource(R.string.custom_slash_commands_screen_expands_to),
+            placeholder = stringResource(R.string.custom_slash_commands_screen_e_g_review_arguments_for_bugs_and),
+            singleLine = false,
+            minLines = 4,
+            maxLines = 10
+        )
+        DsGroupedCard(Modifier.fillMaxWidth()) {
+            DsAnchoredChoiceRow(
+                title = "插件",
+                options = listOf(DsSegmentOption("", "无")) + plugins.map { DsSegmentOption(it.id, "${it.folderName} (${it.name})") },
+                selected = pluginId,
+                onSelect = { pluginId = it; skill = "" }
+            )
+            if (plugin != null && skills.isNotEmpty()) {
+                DsAnchoredChoiceRow(
+                    title = "技能",
+                    options = listOf(DsSegmentOption("", "无（整个插件）")) + skills.map { DsSegmentOption(it.name, it.name) },
+                    selected = skill,
+                    onSelect = { skill = it }
+                )
             }
         }
+        error?.let { DsHintBanner(text = it, tone = DsStatusTone.DANGER) }
     }
 }

@@ -52,7 +52,16 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.Role
+import ai.antigem.theme.AntiGemDesign
 import ai.antigem.theme.isAppInDarkTheme
+import ai.antigem.ui.designsystem.DsBottomSheet
+import ai.antigem.ui.designsystem.DsButton
+import ai.antigem.ui.designsystem.DsButtonKind
+import ai.antigem.ui.designsystem.DsGroupedCard
+import ai.antigem.ui.designsystem.DsHairlineDivider
+import ai.antigem.ui.designsystem.DsMetricBar
+import ai.antigem.ui.designsystem.DsMetricTile
+import ai.antigem.ui.designsystem.DsStatusTone
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -168,19 +177,15 @@ fun TokenUsageDetailsSheet(
     }
     val dividerColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f)
 
-    ModalBottomSheet(
-        onDismissRequest = onDismiss,
-        containerColor = MaterialTheme.colorScheme.surface,
-        tonalElevation = 0.dp,
-        shape = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp)
-    ) {
+    DsBottomSheet(onDismiss = onDismiss) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = 20.dp)
                 .padding(bottom = 24.dp)
-                .navigationBarsPadding()
+                .navigationBarsPadding(),
+            verticalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.md)
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -199,84 +204,113 @@ fun TokenUsageDetailsSheet(
                 }
             }
 
-            Spacer(Modifier.height(10.dp))
+            // Summary metric tiles
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.sm)
+            ) {
+                DsMetricTile(
+                    label = "输入",
+                    value = grouped(usage.promptTokens),
+                    detail = "tokens",
+                    modifier = Modifier.weight(1f)
+                )
+                DsMetricTile(
+                    label = "输出",
+                    value = grouped(usage.outputTokens),
+                    detail = "tokens",
+                    modifier = Modifier.weight(1f)
+                )
+            }
+
+            if (usage.cachedTokens > 0) {
+                val denom = usage.promptTokens + usage.cachedTokens
+                val fraction = if (denom > 0) (usage.cachedTokens.toFloat() / denom.toFloat()).coerceIn(0f, 1f) else null
+                val pctLabel = fraction?.let { "${(it * 100f).toInt()}%" } ?: grouped(usage.cachedTokens)
+                DsGroupedCard {
+                    Column(Modifier.padding(AntiGemDesign.spacing.md)) {
+                        DsMetricBar(
+                            label = "缓存命中",
+                            value = pctLabel,
+                            fraction = fraction,
+                            tone = DsStatusTone.SUCCESS
+                        )
+                    }
+                }
+            }
 
             // Group 1: Model & Timing
-            usage.model?.takeIf { it.isNotBlank() }?.let { model ->
-                CleanStatRow(
-                    label = "模型",
-                    value = model.substringAfter('/').takeIf { model.contains('/') } ?: model,
-                    onClick = {
-                        (context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager)
-                            .setPrimaryClip(ClipData.newPlainText("Model", model))
-                        Toast.makeText(context, "模型名称已复制", Toast.LENGTH_SHORT).show()
+            DsGroupedCard {
+                Column(Modifier.padding(horizontal = 14.dp, vertical = 6.dp)) {
+                    usage.model?.takeIf { it.isNotBlank() }?.let { model ->
+                        CleanStatRow(
+                            label = "模型",
+                            value = model.substringAfter('/').takeIf { model.contains('/') } ?: model,
+                            onClick = {
+                                (context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager)
+                                    .setPrimaryClip(ClipData.newPlainText("Model", model))
+                                Toast.makeText(context, "模型名称已复制", Toast.LENGTH_SHORT).show()
+                            }
+                        )
+                        if (model.contains('/')) {
+                            CleanStatRow(label = "提供商", value = model.substringBefore('/'))
+                        }
                     }
-                )
-                if (model.contains('/')) {
-                    CleanStatRow(label = "提供商", value = model.substringBefore('/'))
-                }
-            }
-            if (usage.durationMs > 0) {
-                CleanStatRow(label = "执行时间", value = durationText(usage.durationMs))
-            }
-            usage.firstTokenLatencyMs?.takeIf { it > 0 }?.let { ttft ->
-                CleanStatRow(label = "首 Token 延迟", value = durationText(ttft))
-            }
-            usage.tokensPerSecond?.takeIf { it > 0.0 }?.let { tps ->
-                CleanStatRow(label = "生成速度", value = String.format(Locale.US, "%.1f tok/s", tps))
-            }
+                    if (usage.durationMs > 0) {
+                        CleanStatRow(label = "执行时间", value = durationText(usage.durationMs))
+                    }
+                    usage.firstTokenLatencyMs?.takeIf { it > 0 }?.let { ttft ->
+                        CleanStatRow(label = "首 Token 延迟", value = durationText(ttft))
+                    }
+                    usage.tokensPerSecond?.takeIf { it > 0.0 }?.let { tps ->
+                        CleanStatRow(label = "生成速度", value = String.format(Locale.US, "%.1f tok/s", tps))
+                    }
 
-            HorizontalDivider(modifier = Modifier.padding(vertical = 6.dp), color = dividerColor)
+                    DsHairlineDivider(modifier = Modifier.padding(vertical = 4.dp))
 
-            // Group 2: Tokens & Cache
-            CleanStatRow(label = "输入", value = "${grouped(usage.promptTokens)} tokens")
-            CleanStatRow(label = "输出", value = "${grouped(usage.outputTokens)} tokens")
-            if (usage.reasoningTokens > 0) {
-                CleanStatRow(label = "推理", value = "${grouped(usage.reasoningTokens)} tokens")
-            }
-            if (usage.cachedTokens > 0) {
-                CleanStatRow(label = "缓存读取", value = "${grouped(usage.cachedTokens)} tokens")
-                val denom = usage.promptTokens + usage.cachedTokens
-                if (denom > 0) {
-                    val pct = ((usage.cachedTokens.toDouble() / denom) * 100.0).toInt().coerceIn(0, 100)
-                    CleanStatRow(label = "缓存命中", value = "$pct%")
-                }
-            }
-            if (usage.cacheCreationTokens > 0) {
-                CleanStatRow(label = "缓存写入", value = "${grouped(usage.cacheCreationTokens)} tokens")
-            }
+                    // Group 2: Tokens & Cache details
+                    CleanStatRow(label = "输入", value = "${grouped(usage.promptTokens)} tokens")
+                    CleanStatRow(label = "输出", value = "${grouped(usage.outputTokens)} tokens")
+                    if (usage.reasoningTokens > 0) {
+                        CleanStatRow(label = "推理", value = "${grouped(usage.reasoningTokens)} tokens")
+                    }
+                    if (usage.cachedTokens > 0) {
+                        CleanStatRow(label = "缓存读取", value = "${grouped(usage.cachedTokens)} tokens")
+                    }
+                    if (usage.cacheCreationTokens > 0) {
+                        CleanStatRow(label = "缓存写入", value = "${grouped(usage.cacheCreationTokens)} tokens")
+                    }
 
-            // Group 3: Steps, Requests & Cost
-            val hasMetaGroup = stepCount > 0 || usage.requestCount > 0 ||
-                (usage.costUsd != null && usage.costUsd!! > 0.0) || usage.updatedAtMs > 0L
-            if (hasMetaGroup) {
-                HorizontalDivider(modifier = Modifier.padding(vertical = 6.dp), color = dividerColor)
-                if (stepCount > 0) {
-                    CleanStatRow(label = "执行步骤", value = stepCount.toString())
-                }
-                if (usage.requestCount > 0) {
-                    CleanStatRow(label = "模型请求", value = "${usage.requestCount} 次")
-                }
-                usage.costUsd?.takeIf { it > 0.0 }?.let { cost ->
-                    CleanStatRow(label = "费用", value = String.format(Locale.US, "$%.4f", cost))
-                }
-                val updatedStr = formatUpdatedAt(usage.updatedAtMs)
-                if (updatedStr.isNotEmpty()) {
-                    CleanStatRow(label = "更新时间", value = updatedStr)
+                    // Group 3: Steps, Requests & Cost
+                    val hasMetaGroup = stepCount > 0 || usage.requestCount > 0 ||
+                        (usage.costUsd != null && usage.costUsd!! > 0.0) || usage.updatedAtMs > 0L
+                    if (hasMetaGroup) {
+                        DsHairlineDivider(modifier = Modifier.padding(vertical = 4.dp))
+                        if (stepCount > 0) {
+                            CleanStatRow(label = "执行步骤", value = stepCount.toString())
+                        }
+                        if (usage.requestCount > 0) {
+                            CleanStatRow(label = "模型请求", value = "${usage.requestCount} 次")
+                        }
+                        usage.costUsd?.takeIf { it > 0.0 }?.let { cost ->
+                            CleanStatRow(label = "费用", value = String.format(Locale.US, "$%.4f", cost))
+                        }
+                        val updatedStr = formatUpdatedAt(usage.updatedAtMs)
+                        if (updatedStr.isNotEmpty()) {
+                            CleanStatRow(label = "更新时间", value = updatedStr)
+                        }
+                    }
                 }
             }
 
             if (onViewPayload != null) {
-                Spacer(Modifier.height(14.dp))
-                OutlinedButton(
+                DsButton(
+                    text = stringResource(R.string.token_usage_details_sheet_view_raw_payload),
                     onClick = { onDismiss(); onViewPayload() },
-                    shape = RoundedCornerShape(10.dp),
+                    kind = DsButtonKind.OUTLINE,
+                    leadingIcon = Icons.Outlined.DataObject,
                     modifier = Modifier.fillMaxWidth()
-                ) {
-                    Icon(Icons.Outlined.DataObject, null, Modifier.size(16.dp))
-                    Spacer(Modifier.width(6.dp))
-                    Text(stringResource(R.string.token_usage_details_sheet_view_raw_payload))
-                }
+                )
             }
         }
     }

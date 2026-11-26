@@ -1,7 +1,14 @@
 package ai.antigem.ui.components
 
+import ai.antigem.theme.AntiGemDesign
 import ai.antigem.theme.AppColors
 import ai.antigem.core.resources.R
+import ai.antigem.ui.designsystem.DsButton
+import ai.antigem.ui.designsystem.DsButtonKind
+import ai.antigem.ui.designsystem.DsIconButton
+import ai.antigem.ui.designsystem.DsIconKind
+import ai.antigem.ui.designsystem.DsTextField
+import ai.antigem.ui.designsystem.dsGroupedCardColor
 import androidx.compose.ui.res.stringResource
 import android.content.ClipData
 import android.content.ClipboardManager
@@ -145,9 +152,9 @@ Available slash commands: /goal, /schedule, /browser, /plan, /grill-me, /teamwor
 
     Dialog(onDismissRequest = onDismiss) {
         Surface(
-            shape = RoundedCornerShape(16.dp),
-            color = MaterialTheme.colorScheme.surface,
-            border = BorderStroke(1.dp, MaterialTheme.colorScheme.onSurface.copy(alpha = 0.12f)),
+            shape = RoundedCornerShape(AntiGemDesign.radii.sheet),
+            color = dsGroupedCardColor(),
+            border = BorderStroke(AntiGemDesign.borders.hairline, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)),
             modifier = Modifier
                 .fillMaxWidth(0.95f)
                 .fillMaxHeight(0.82f)
@@ -180,22 +187,17 @@ Available slash commands: /goal, /schedule, /browser, /plan, /grill-me, /teamwor
                     }
 
                     if (selectedTab == 0) {
-                        IconButton(
+                        DsIconButton(
+                            icon = DsIconKind.Copy.vector,
+                            label = stringResource(R.string.custom_system_prompt_dialog_copy_prompt),
                             onClick = {
                                 val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
                                 val clip = ClipData.newPlainText("Antigravity System Prompt", defaultSystemPrompt)
                                 clipboard.setPrimaryClip(clip)
                                 Toast.makeText(context, "系统提示已复制到剪贴板", Toast.LENGTH_SHORT).show()
                             },
-                            modifier = Modifier.size(32.dp)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Outlined.ContentCopy,
-                                contentDescription = stringResource(R.string.custom_system_prompt_dialog_copy_prompt),
-                                tint = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.size(18.dp)
-                            )
-                        }
+                            tint = MaterialTheme.colorScheme.primary
+                        )
                     }
                 }
 
@@ -262,29 +264,16 @@ Available slash commands: /goal, /schedule, /browser, /plan, /grill-me, /teamwor
                     }
                 } else {
                     // Custom override prompt
-                    OutlinedTextField(
+                    DsTextField(
                         value = promptText,
                         onValueChange = { promptText = it },
-                        placeholder = {
-                            Text(
-                                text = stringResource(R.string.custom_system_prompt_dialog_e_g_you_are_an_expert_android),
-                                fontSize = 12.5.sp,
-                                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.4f)
-                            )
-                        },
+                        placeholder = stringResource(R.string.custom_system_prompt_dialog_e_g_you_are_an_expert_android),
+                        singleLine = false,
+                        minLines = 8,
+                        maxLines = 20,
                         modifier = Modifier
                             .fillMaxWidth()
-                            .weight(1f),
-                        shape = RoundedCornerShape(10.dp),
-                        textStyle = LocalTextStyle.current.copy(
-                            fontSize = 12.5.sp,
-                            lineHeight = 18.sp,
-                            fontFamily = FontFamily.Monospace
-                        ),
-                        colors = OutlinedTextFieldDefaults.colors(
-                            focusedBorderColor = AppColors.primary,
-                            unfocusedBorderColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.2f)
-                        )
+                            .weight(1f)
                     )
                 }
 
@@ -296,36 +285,32 @@ Available slash commands: /goal, /schedule, /browser, /plan, /grill-me, /teamwor
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     if (selectedTab == 1 && promptText.isNotBlank()) {
-                        TextButton(onClick = { promptText = "" }) {
-                            Icon(
-                                imageVector = Icons.Outlined.RestartAlt,
-                                contentDescription = stringResource(R.string.custom_system_prompt_dialog_clear),
-                                modifier = Modifier.size(16.dp),
-                                tint = MaterialTheme.colorScheme.error
-                            )
-                            Spacer(modifier = Modifier.width(4.dp))
-                            Text(stringResource(R.string.claude_providers_page_reset), fontSize = 12.5.sp, color = MaterialTheme.colorScheme.error)
-                        }
+                        DsButton(
+                            text = stringResource(R.string.claude_providers_page_reset),
+                            onClick = { promptText = "" },
+                            kind = DsButtonKind.TEXT,
+                            leadingIcon = Icons.Outlined.RestartAlt,
+                            contentColor = MaterialTheme.colorScheme.error
+                        )
                     } else {
                         Spacer(modifier = Modifier.width(8.dp))
                     }
 
-                    Row {
-                        TextButton(onClick = onDismiss) {
-                            Text(stringResource(R.string.accounts_ui_close), fontSize = 13.sp)
-                        }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        DsButton(
+                            text = stringResource(R.string.accounts_ui_close),
+                            onClick = onDismiss,
+                            kind = DsButtonKind.TEXT
+                        )
                         if (selectedTab == 1) {
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Button(
+                            DsButton(
+                                text = stringResource(R.string.custom_system_prompt_dialog_save_prompt),
                                 onClick = {
                                     onSavePrompt(promptText.ifBlank { null })
                                     onDismiss()
                                 },
-                                colors = ButtonDefaults.buttonColors(containerColor = AppColors.primary),
-                                shape = RoundedCornerShape(8.dp)
-                            ) {
-                                Text(stringResource(R.string.custom_system_prompt_dialog_save_prompt), fontSize = 13.sp, color = Color.White)
-                            }
+                                kind = DsButtonKind.PRIMARY
+                            )
                         }
                     }
                 }

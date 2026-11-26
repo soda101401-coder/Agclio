@@ -17,8 +17,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Refresh
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -30,7 +28,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import ai.antigem.domain.model.AgentKind
+import ai.antigem.theme.AntiGemDesign
 import ai.antigem.ui.components.label
+import ai.antigem.ui.designsystem.DsIconButton
 
 /** Sheet header shared by both agents' pickers: agent mark, title, "Agent · detail" line, refresh. */
 @Composable
@@ -59,13 +59,18 @@ fun AgentSheetHeader(
         }
         actions?.invoke()
         if (onRefresh != null) {
-            val angle = if (refreshing) {
+            val angle = if (refreshing && !AntiGemDesign.reducedMotion) {
                 rememberInfiniteTransition(label = "sheet_refresh")
                     .animateFloat(0f, 360f, infiniteRepeatable(tween(800, easing = LinearEasing), RepeatMode.Restart), label = "sheet_refresh_angle").value
             } else 0f
-            IconButton(onClick = onRefresh, enabled = !refreshing, modifier = Modifier.size(38.dp)) {
-                Icon(Icons.Outlined.Refresh, stringResource(R.string.agent_sheet_ui_refresh), tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(20.dp).rotate(angle))
-            }
+            DsIconButton(
+                icon = Icons.Outlined.Refresh,
+                label = stringResource(R.string.agent_sheet_ui_refresh),
+                onClick = onRefresh,
+                enabled = !refreshing,
+                modifier = Modifier.size(38.dp).rotate(angle),
+                iconSize = 20.dp
+            )
         }
     }
 }

@@ -54,9 +54,18 @@ import ai.antigem.data.daemon.ProjectItem
 import ai.antigem.data.daemon.IdeDaemonManager
 import ai.antigem.theme.AntiGemDesign
 import ai.antigem.ui.components.LocalTerminalContent
+import ai.antigem.ui.designsystem.DsActionItem
+import ai.antigem.ui.designsystem.DsAnchoredPopup
+import ai.antigem.ui.designsystem.DsButton
+import ai.antigem.ui.designsystem.DsButtonKind
+import ai.antigem.ui.designsystem.DsCheckbox
+import ai.antigem.ui.designsystem.DsConfirmDialog
+import ai.antigem.ui.designsystem.DsEmptyState
+import ai.antigem.ui.designsystem.DsHairlineDivider
+import ai.antigem.ui.designsystem.DsHintBanner
 import ai.antigem.ui.designsystem.DsPresetChip
-import ai.antigem.ui.designsystem.DsPrimaryPillButton
-import ai.antigem.ui.designsystem.dsGroupedCardColor
+import ai.antigem.ui.designsystem.DsStatusTone
+import ai.antigem.ui.designsystem.DsTextField
 import ai.antigem.ui.designsystem.dsSoftSelectedFill
 import ai.antigem.data.local.LocalPtySession
 import androidx.compose.ui.zIndex
@@ -506,13 +515,12 @@ fun IdeScreen(
                                     )
                                 }
 
-                                DropdownMenu(
+                                DsAnchoredPopup(
                                     expanded = showMoreOptionsMenu,
-                                    onDismissRequest = { showMoreOptionsMenu = false },
-                                    shape = RoundedCornerShape(AntiGemDesign.radii.md)
+                                    onDismissRequest = { showMoreOptionsMenu = false }
                                 ) {
                                     // Word Wrap with Checkbox
-                                    DropdownMenuItem(
+                                    DsActionItem(
                                         text = { Text(stringResource(R.string.ide_screen_word_wrap), fontSize = 13.sp) },
                                         leadingIcon = {
                                             Icon(
@@ -522,10 +530,9 @@ fun IdeScreen(
                                             )
                                         },
                                         trailingIcon = {
-                                            Checkbox(
+                                            DsCheckbox(
                                                 checked = isWordWrap,
-                                                onCheckedChange = { isWordWrap = it },
-                                                modifier = Modifier.size(20.dp)
+                                                onCheckedChange = null
                                             )
                                         },
                                         onClick = {
@@ -534,7 +541,7 @@ fun IdeScreen(
                                     )
 
                                     // Find / Search in File
-                                    DropdownMenuItem(
+                                    DsActionItem(
                                         text = { Text(stringResource(R.string.ide_screen_find_in_file), fontSize = 13.sp) },
                                         leadingIcon = {
                                             Icon(
@@ -551,7 +558,7 @@ fun IdeScreen(
 
                                     // SVG Source / Graphic Preview Toggle
                                     if (isSvgFile) {
-                                        DropdownMenuItem(
+                                        DsActionItem(
                                             text = {
                                                 Text(
                                                     text = if (showSvgSource) stringResource(R.string.ide_screen_preview_svg_graphic) else stringResource(R.string.ide_screen_edit_svg_xml_source),
@@ -730,18 +737,16 @@ fun IdeScreen(
                                 }
                             }
 
-                            DropdownMenu(
+                            DsAnchoredPopup(
                                 expanded = showRunMenu,
-                                onDismissRequest = { showRunMenu = false },
-                                shape = RoundedCornerShape(AntiGemDesign.radii.md),
-                                modifier = Modifier.widthIn(min = 250.dp)
+                                onDismissRequest = { showRunMenu = false }
                             ) {
                                 val activePath = activeTabPath
                                 val activeFile = activePath?.let { File(it) }
                                 val isAutoMode = selectedProfileName == null
 
                                 // Mode 1: Auto (Active Tab File)
-                                DropdownMenuItem(
+                                DsActionItem(
                                     text = {
                                         Column {
                                             Text(
@@ -764,16 +769,7 @@ fun IdeScreen(
                                             modifier = Modifier.size(18.dp)
                                         )
                                     },
-                                    trailingIcon = {
-                                        if (isAutoMode) {
-                                            Icon(
-                                                Icons.Default.Check,
-                                                contentDescription = stringResource(R.string.project_picker_bottom_sheet_selected),
-                                                tint = ai.antigem.theme.AppColors.success,
-                                                modifier = Modifier.size(16.dp)
-                                            )
-                                        }
-                                    },
+                                    selected = isAutoMode,
                                     onClick = {
                                         showRunMenu = false
                                         selectedProfileName = null
@@ -792,7 +788,7 @@ fun IdeScreen(
                                     }
                                 )
 
-                                HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
+                                DsHairlineDivider(modifier = Modifier.padding(vertical = 4.dp))
 
                                 // Mode 2: Project Configurations (Custom Mode)
                                 Text(
@@ -800,35 +796,29 @@ fun IdeScreen(
                                     fontSize = 10.sp,
                                     fontWeight = FontWeight.Bold,
                                     color = MaterialTheme.colorScheme.primary,
-                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp)
+                                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)
                                 )
 
                                 if (runConfigurations.isNotEmpty()) {
                                     runConfigurations.forEach { profile ->
                                         val isSelected = selectedProfileName == profile.name
-                                        DropdownMenuItem(
+                                        DsActionItem(
                                             text = {
-                                                Row(
-                                                    verticalAlignment = Alignment.CenterVertically,
-                                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                                    modifier = Modifier.fillMaxWidth()
-                                                ) {
-                                                    Column(modifier = Modifier.weight(1f)) {
+                                                Column {
+                                                    Text(
+                                                        text = profile.name,
+                                                        fontSize = 13.sp,
+                                                        fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal
+                                                    )
+                                                    val desc = profile.command ?: ""
+                                                    if (desc.isNotBlank()) {
                                                         Text(
-                                                            text = profile.name,
-                                                            fontSize = 13.sp,
-                                                            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal
+                                                            text = desc,
+                                                            fontSize = 10.5.sp,
+                                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                            maxLines = 1,
+                                                            overflow = TextOverflow.Ellipsis
                                                         )
-                                                        val desc = profile.command ?: ""
-                                                        if (desc.isNotBlank()) {
-                                                            Text(
-                                                                text = desc,
-                                                                fontSize = 10.5.sp,
-                                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                                                maxLines = 1,
-                                                                overflow = TextOverflow.Ellipsis
-                                                            )
-                                                        }
                                                     }
                                                 }
                                             },
@@ -840,16 +830,7 @@ fun IdeScreen(
                                                     modifier = Modifier.size(18.dp)
                                                 )
                                             },
-                                            trailingIcon = {
-                                                if (isSelected) {
-                                                    Icon(
-                                                        Icons.Default.Check,
-                                                        contentDescription = stringResource(R.string.project_picker_bottom_sheet_selected),
-                                                        tint = AppColors.info,
-                                                        modifier = Modifier.size(16.dp)
-                                                    )
-                                                }
-                                            },
+                                            selected = isSelected,
                                             onClick = {
                                                 showRunMenu = false
                                                 selectedProfileName = profile.name
@@ -858,7 +839,7 @@ fun IdeScreen(
                                         )
                                     }
                                 } else {
-                                    DropdownMenuItem(
+                                    DsActionItem(
                                         text = {
                                             Text(
                                                 stringResource(R.string.ide_screen_no_custom_profiles_configured),
@@ -872,16 +853,16 @@ fun IdeScreen(
                                 }
 
                                 if (suggestedRuns.isNotEmpty()) {
-                                    HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
+                                    DsHairlineDivider(modifier = Modifier.padding(vertical = 4.dp))
                                     Text(
                                         text = stringResource(R.string.ide_screen_suggested_for_this_project),
                                         fontSize = 10.sp,
                                         fontWeight = FontWeight.Bold,
                                         color = MaterialTheme.colorScheme.primary,
-                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp)
+                                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)
                                     )
                                     suggestedRuns.take(8).forEach { (kind, template) ->
-                                        DropdownMenuItem(
+                                        DsActionItem(
                                             text = {
                                                 Column {
                                                     Text(template.name, fontSize = 13.sp)
@@ -906,9 +887,9 @@ fun IdeScreen(
                                     }
                                 }
 
-                                HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
+                                DsHairlineDivider(modifier = Modifier.padding(vertical = 4.dp))
 
-                                DropdownMenuItem(
+                                DsActionItem(
                                     text = { Text(stringResource(R.string.ide_screen_open_run_screen), fontSize = 13.sp) },
                                     leadingIcon = {
                                         Icon(Icons.Default.PlayCircle, contentDescription = null, modifier = Modifier.size(18.dp))
@@ -919,7 +900,7 @@ fun IdeScreen(
                                     }
                                 )
 
-                                DropdownMenuItem(
+                                DsActionItem(
                                     text = { Text(stringResource(R.string.ide_screen_add_run_configuration), fontSize = 13.sp) },
                                     leadingIcon = {
                                         Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(18.dp))
@@ -935,7 +916,7 @@ fun IdeScreen(
                                     }
                                 )
 
-                                DropdownMenuItem(
+                                DsActionItem(
                                     text = { Text(stringResource(R.string.ide_screen_edit_run_json_in_editor), fontSize = 13.sp) },
                                     leadingIcon = {
                                         Icon(Icons.Default.Code, contentDescription = null, modifier = Modifier.size(18.dp))
@@ -1257,96 +1238,34 @@ fun IdeScreen(
 
                 // Auto-Reload Info Banner
                 if (autoUpdateNotification != null) {
-                    Surface(
-                        color = ai.antigem.theme.AppColors.editorInfoBg,
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 12.dp, vertical = 6.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.Sync,
-                                contentDescription = null,
-                                tint = ai.antigem.theme.AppColors.info,
-                                modifier = Modifier.size(16.dp)
-                            )
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Text(
-                                text = autoUpdateNotification!!,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = ai.antigem.theme.AppColors.editorInfoText,
-                                modifier = Modifier.weight(1f)
-                            )
-                        }
-                    }
+                    DsHintBanner(
+                        text = autoUpdateNotification!!,
+                        icon = Icons.Default.Sync,
+                        tone = DsStatusTone.NEUTRAL,
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                    )
                 }
 
                 // Read-Only Warning Banner
                 if (activeTab != null && activeTab.isReadOnly && !activeTab.isDiff) {
-                    Surface(
-                        color = ai.antigem.theme.AppColors.editorBorder,
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 12.dp, vertical = 4.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.Lock,
-                                contentDescription = null,
-                                tint = ai.antigem.theme.AppColors.warning,
-                                modifier = Modifier.size(13.dp)
-                            )
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text(
-                                text = stringResource(R.string.ide_screen_historical_revision_read_only),
-                                style = MaterialTheme.typography.labelSmall,
-                                fontSize = 11.5.sp,
-                                color = ai.antigem.theme.AppColors.editorText,
-                                modifier = Modifier.weight(1f)
-                            )
-                        }
-                    }
+                    DsHintBanner(
+                        text = stringResource(R.string.ide_screen_historical_revision_read_only),
+                        icon = Icons.Default.Lock,
+                        tone = DsStatusTone.WARNING,
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                    )
                 }
 
                 // Disk Conflict Warning Banner
                 if (activeTab != null && activeTab.diskConflict) {
-                    Surface(
-                        color = ai.antigem.theme.AppColors.editorLine,
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 12.dp, vertical = 6.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.Warning,
-                                contentDescription = null,
-                                tint = ai.antigem.theme.AppColors.warning,
-                                modifier = Modifier.size(16.dp)
-                            )
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Text(
-                                text = stringResource(R.string.ide_screen_file_modified_on_disk_externally),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = ai.antigem.theme.AppColors.warning,
-                                modifier = Modifier.weight(1f)
-                            )
-                            TextButton(
-                                onClick = { conflictDialogTab = activeTab },
-                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp)
-                            ) {
-                                Text(stringResource(R.string.ide_screen_resolve), color = ai.antigem.theme.AppColors.warning, fontSize = 12.sp, fontWeight = FontWeight.Bold)
-                            }
-                        }
-                    }
+                    DsHintBanner(
+                        text = stringResource(R.string.ide_screen_file_modified_on_disk_externally),
+                        icon = Icons.Default.Warning,
+                        tone = DsStatusTone.WARNING,
+                        actionLabel = stringResource(R.string.ide_screen_resolve),
+                        onAction = { conflictDialogTab = activeTab },
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                    )
                 }
 
                 // Editor / Asset Viewer / Diff Content Area
@@ -1502,27 +1421,16 @@ fun IdeScreen(
                         }
                     }
                 } else {
-
                     Box(
                         modifier = Modifier
                             .fillMaxSize()
                             .weight(1f),
                         contentAlignment = Alignment.Center
                     ) {
-                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                            Icon(
-                                imageVector = Icons.Default.Code,
-                                contentDescription = null,
-                                tint = Color.DarkGray,
-                                modifier = Modifier.size(64.dp)
-                            )
-                            Spacer(modifier = Modifier.height(8.dp))
-                            Text(
-                                text = stringResource(R.string.ide_screen_select_a_file_from_the_sidebar_to),
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = Color.Gray
-                            )
-                        }
+                        DsEmptyState(
+                            icon = Icons.Default.Code,
+                            title = stringResource(R.string.ide_screen_select_a_file_from_the_sidebar_to)
+                        )
                     }
                 }
             }
@@ -1530,111 +1438,92 @@ fun IdeScreen(
             // Unsaved Tab Close Confirmation Dialog
             if (tabToClose != null) {
                 val closingTarget = tabToClose!!
-                AlertDialog(
-                    onDismissRequest = { tabToClose = null },
-                    shape = RoundedCornerShape(AntiGemDesign.radii.popover),
-                    containerColor = dsGroupedCardColor(),
-                    icon = { Icon(Icons.Default.Warning, contentDescription = null, tint = AppColors.primary) },
-                    title = { Text(stringResource(R.string.ide_screen_unsaved_changes), fontWeight = FontWeight.Bold) },
-                    text = { Text(stringResource(R.string.ide_screen_do_you_want_to_save_the_changes, closingTarget.name.toString())) },
-                    confirmButton = {
-                        Button(
-                            onClick = {
-                                val target = tabToClose ?: return@Button
-                                tabToClose = null
-                                coroutineScope.launch {
-                                    val res = IdeApiClient.saveFileDetailed(
-                                        path = target.path,
-                                        content = target.content,
-                                        expectedHash = target.originalHash,
-                                        force = false
-                                    )
-                                    if (res is FileSaveResult.Success) {
-                                        IdeDaemonManager.closeTab(target.path)
-                                        Toast.makeText(context, context.getString(R.string.ide_screen_saved_and_closed), Toast.LENGTH_SHORT).show()
-                                    } else if (res is FileSaveResult.Conflict) {
-                                        conflictDialogTab = target.copy(diskConflict = true, diskContentOnConflict = res.diskContent)
-                                    } else {
-                                        Toast.makeText(context, context.getString(R.string.ide_screen_failed_save_file), Toast.LENGTH_SHORT).show()
-                                    }
-                                }
-                            },
-                            colors = ButtonDefaults.buttonColors(containerColor = AppColors.primary)
-                        ) {
-                            Text(stringResource(R.string.ide_screen_save_close))
+                DsConfirmDialog(
+                    title = stringResource(R.string.ide_screen_unsaved_changes),
+                    message = stringResource(R.string.ide_screen_do_you_want_to_save_the_changes, closingTarget.name.toString()),
+                    confirmLabel = stringResource(R.string.ide_screen_save_close),
+                    dismissLabel = stringResource(R.string.accounts_ui_cancel),
+                    onConfirm = {
+                        val target = tabToClose ?: return@DsConfirmDialog
+                        tabToClose = null
+                        coroutineScope.launch {
+                            val res = IdeApiClient.saveFileDetailed(
+                                path = target.path,
+                                content = target.content,
+                                expectedHash = target.originalHash,
+                                force = false
+                            )
+                            if (res is FileSaveResult.Success) {
+                                IdeDaemonManager.closeTab(target.path)
+                                Toast.makeText(context, context.getString(R.string.ide_screen_saved_and_closed), Toast.LENGTH_SHORT).show()
+                            } else if (res is FileSaveResult.Conflict) {
+                                conflictDialogTab = target.copy(diskConflict = true, diskContentOnConflict = res.diskContent)
+                            } else {
+                                Toast.makeText(context, context.getString(R.string.ide_screen_failed_save_file), Toast.LENGTH_SHORT).show()
+                            }
                         }
                     },
-                    dismissButton = {
-                        TextButton(
-                            onClick = {
-                                val target = tabToClose ?: return@TextButton
-                                tabToClose = null
-                                IdeDaemonManager.closeTab(target.path)
-                            }
-                        ) {
-                            Text(stringResource(R.string.ide_screen_don_t_save), color = ai.antigem.theme.AppColors.danger)
-                        }
-                    }
-                )
+                    onDismiss = { tabToClose = null }
+                ) {
+                    DsButton(
+                        text = stringResource(R.string.ide_screen_don_t_save),
+                        onClick = {
+                            val target = tabToClose ?: return@DsButton
+                            tabToClose = null
+                            IdeDaemonManager.closeTab(target.path)
+                        },
+                        kind = DsButtonKind.TEXT,
+                        contentColor = ai.antigem.theme.AppColors.danger,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
             }
 
             // External Conflict Resolution Dialog
             if (conflictDialogTab != null) {
                 val conflictingTarget = conflictDialogTab!!
-                AlertDialog(
-                    onDismissRequest = { conflictDialogTab = null },
-                    shape = RoundedCornerShape(AntiGemDesign.radii.popover),
-                    containerColor = dsGroupedCardColor(),
-                    icon = { Icon(Icons.Default.Warning, contentDescription = null, tint = ai.antigem.theme.AppColors.warning) },
-                    title = { Text(stringResource(R.string.ide_screen_file_conflict_detected), fontWeight = FontWeight.Bold) },
-                    text = {
-                        Column {
-                            Text(stringResource(R.string.ide_screen_the_file_has_been_modified_on_disk, conflictingTarget.name.toString()))
-                            Spacer(modifier = Modifier.height(8.dp))
-                            Text(
-                                stringResource(R.string.ide_screen_choose_whether_to_overwrite_the_disk_version),
-                                fontSize = 12.sp,
-                                color = Color.Gray
+                DsConfirmDialog(
+                    title = stringResource(R.string.ide_screen_file_conflict_detected),
+                    message = stringResource(R.string.ide_screen_the_file_has_been_modified_on_disk, conflictingTarget.name.toString()),
+                    confirmLabel = stringResource(R.string.ide_screen_overwrite_disk_keep_mine),
+                    dismissLabel = stringResource(R.string.accounts_ui_cancel),
+                    onConfirm = {
+                        val target = conflictDialogTab ?: return@DsConfirmDialog
+                        conflictDialogTab = null
+                        coroutineScope.launch {
+                            val res = IdeApiClient.saveFileDetailed(
+                                path = target.path,
+                                content = target.content,
+                                force = true
                             )
-                        }
-                    },
-                    confirmButton = {
-                        Button(
-                            onClick = {
-                                val target = conflictDialogTab ?: return@Button
-                                conflictDialogTab = null
-                                coroutineScope.launch {
-                                    val res = IdeApiClient.saveFileDetailed(
-                                        path = target.path,
-                                        content = target.content,
-                                        force = true
-                                    )
-                                    if (res is FileSaveResult.Success) {
-                                        IdeDaemonManager.markTabSaved(target.path, res.hash)
-                                        Toast.makeText(context, context.getString(R.string.ide_screen_saved_overwritten), Toast.LENGTH_SHORT).show()
-                                    } else {
-                                        Toast.makeText(context, context.getString(R.string.ide_screen_failed_overwrite_disk), Toast.LENGTH_SHORT).show()
-                                    }
-                                }
-                            },
-                            colors = ButtonDefaults.buttonColors(containerColor = AppColors.primary)
-                        ) {
-                            Text(stringResource(R.string.ide_screen_overwrite_disk_keep_mine))
-                        }
-                    },
-                    dismissButton = {
-                        TextButton(
-                            onClick = {
-                                val target = conflictDialogTab ?: return@TextButton
-                                conflictDialogTab = null
-                                IdeDaemonManager.resolveTabConflict(target.path, keepMine = false)
-                                Toast.makeText(context, context.getString(R.string.ide_screen_reverted_to_disk), Toast.LENGTH_SHORT).show()
+                            if (res is FileSaveResult.Success) {
+                                IdeDaemonManager.markTabSaved(target.path, res.hash)
+                                Toast.makeText(context, context.getString(R.string.ide_screen_saved_overwritten), Toast.LENGTH_SHORT).show()
+                            } else {
+                                Toast.makeText(context, context.getString(R.string.ide_screen_failed_overwrite_disk), Toast.LENGTH_SHORT).show()
                             }
-                        ) {
-                            Text(stringResource(R.string.ide_screen_revert_to_disk), color = ai.antigem.theme.AppColors.danger)
                         }
-                    }
-                )
+                    },
+                    onDismiss = { conflictDialogTab = null }
+                ) {
+                    Text(
+                        stringResource(R.string.ide_screen_choose_whether_to_overwrite_the_disk_version),
+                        fontSize = 12.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    DsButton(
+                        text = stringResource(R.string.ide_screen_revert_to_disk),
+                        onClick = {
+                            val target = conflictDialogTab ?: return@DsButton
+                            conflictDialogTab = null
+                            IdeDaemonManager.resolveTabConflict(target.path, keepMine = false)
+                            Toast.makeText(context, context.getString(R.string.ide_screen_reverted_to_disk), Toast.LENGTH_SHORT).show()
+                        },
+                        kind = DsButtonKind.TEXT,
+                        contentColor = ai.antigem.theme.AppColors.danger,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
             }
 
             // Full-Screen File Manager & Project Selector Dialog
@@ -1724,53 +1613,25 @@ fun IdeScreen(
 
             // Binary / Non-Text File Warning Confirmation Dialog
             binaryWarningDialog?.let { tabInfo ->
-                AlertDialog(
-                    onDismissRequest = { binaryWarningDialog = null },
-                    shape = RoundedCornerShape(AntiGemDesign.radii.popover),
-                    containerColor = dsGroupedCardColor(),
-                    icon = {
-                        Icon(
-                            imageVector = Icons.Default.WarningAmber,
-                            contentDescription = null,
-                            tint = ai.antigem.theme.AppColors.warning,
-                            modifier = Modifier.size(32.dp)
-                        )
+                DsConfirmDialog(
+                    title = stringResource(R.string.ide_screen_non_text_file_warning),
+                    message = stringResource(R.string.ide_screen_appears_to_be_a_non_text_binary, tabInfo.name.toString(), tabInfo.mimeType.toString()),
+                    confirmLabel = stringResource(R.string.ide_screen_open_anyway),
+                    dismissLabel = stringResource(R.string.accounts_ui_cancel),
+                    destructive = true,
+                    onConfirm = {
+                        IdeDaemonManager.openOrSelectTab(tabInfo.path, tabInfo.name, tabInfo.content)
+                        binaryWarningDialog = null
+                        coroutineScope.launch { drawerState.close() }
                     },
-                    title = {
-                        Text(stringResource(R.string.ide_screen_non_text_file_warning), fontWeight = FontWeight.Bold)
-                    },
-                    text = {
-                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Text(
-                                text = stringResource(R.string.ide_screen_appears_to_be_a_non_text_binary, tabInfo.name.toString(), tabInfo.mimeType.toString()),
-                                style = MaterialTheme.typography.bodyMedium,
-                                fontWeight = FontWeight.SemiBold
-                            )
-                            Text(
-                                text = stringResource(R.string.ide_screen_opening_it_in_the_text_editor_may),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                    },
-                    confirmButton = {
-                        Button(
-                            onClick = {
-                                IdeDaemonManager.openOrSelectTab(tabInfo.path, tabInfo.name, tabInfo.content)
-                                binaryWarningDialog = null
-                                coroutineScope.launch { drawerState.close() }
-                            },
-                            colors = ButtonDefaults.buttonColors(containerColor = ai.antigem.theme.AppColors.warning)
-                        ) {
-                            Text(stringResource(R.string.ide_screen_open_anyway), color = Color.Black, fontWeight = FontWeight.Bold)
-                        }
-                    },
-                    dismissButton = {
-                        TextButton(onClick = { binaryWarningDialog = null }) {
-                            Text(stringResource(R.string.accounts_ui_cancel))
-                        }
-                    }
-                )
+                    onDismiss = { binaryWarningDialog = null }
+                ) {
+                    Text(
+                        text = stringResource(R.string.ide_screen_opening_it_in_the_text_editor_may),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
             }
             // Add Run Configuration Dialog
             if (showAddProfileDialog) {
@@ -1882,119 +1743,101 @@ private fun AddRunProfileDialog(
         "开发服务器" to "npm run dev"
     )
 
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        shape = RoundedCornerShape(AntiGemDesign.radii.popover),
-        containerColor = dsGroupedCardColor(),
-        icon = {
-            Icon(Icons.Default.Tune, contentDescription = null, tint = ai.antigem.theme.AppColors.success, modifier = Modifier.size(28.dp))
+    DsConfirmDialog(
+        title = stringResource(R.string.ide_screen_add_run_configuration_2),
+        confirmLabel = stringResource(R.string.ide_screen_save_profile),
+        dismissLabel = stringResource(R.string.accounts_ui_cancel),
+        onConfirm = {
+            val config = RunConfiguration(
+                name = profileName.trim().ifEmpty { "运行配置" },
+                type = "terminal",
+                command = commandInput.trim(),
+                cwd = cwdInput.trim().ifEmpty { "\${workspaceFolder}" },
+                isDefault = isDefault
+            )
+            onSaveProfile(config)
         },
-        title = {
-            Text(stringResource(R.string.ide_screen_add_run_configuration_2), fontWeight = FontWeight.Bold, fontSize = 17.sp)
-        },
-        text = {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
+        onDismiss = onDismiss
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState()),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Text(
+                text = stringResource(R.string.ide_screen_saved_into_antigem_run_json_in_your),
+                fontSize = 11.5.sp,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+
+            // Presets row
+            Text(stringResource(R.string.ide_screen_quick_presets), fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+            LazyRow(
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                modifier = Modifier.fillMaxWidth()
             ) {
-                Text(
-                    text = stringResource(R.string.ide_screen_saved_into_antigem_run_json_in_your),
-                    fontSize = 11.5.sp,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-
-                // Presets row
-                Text(stringResource(R.string.ide_screen_quick_presets), fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
-                LazyRow(
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    items(presets) { (presetName, presetCmd) ->
-                        DsPresetChip(
-                            label = presetName,
-                            selected = profileName == presetName,
-                            onClick = {
-                                profileName = presetName
-                                commandInput = presetCmd
-                            }
-                        )
-                    }
-                }
-
-                OutlinedTextField(
-                    value = profileName,
-                    onValueChange = { profileName = it },
-                    shape = RoundedCornerShape(AntiGemDesign.radii.md),
-                    label = { Text(stringResource(R.string.ide_screen_profile_name)) },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
-                )
-
-                OutlinedTextField(
-                    value = commandInput,
-                    onValueChange = { commandInput = it },
-                    shape = RoundedCornerShape(AntiGemDesign.radii.md),
-                    label = { Text(stringResource(R.string.ide_screen_command_to_execute)) },
-                    placeholder = { Text(stringResource(R.string.ide_screen_python3_file)) },
-                    minLines = 2,
-                    maxLines = 4,
-                    modifier = Modifier.fillMaxWidth()
-                )
-
-                OutlinedTextField(
-                    value = cwdInput,
-                    onValueChange = { cwdInput = it },
-                    shape = RoundedCornerShape(AntiGemDesign.radii.md),
-                    label = { Text(stringResource(R.string.ide_screen_working_directory_cwd)) },
-                    placeholder = { Text(stringResource(R.string.ide_screen_workspacefolder)) },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
-                )
-
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier.clickable { isDefault = !isDefault }
-                ) {
-                    Checkbox(checked = isDefault, onCheckedChange = { isDefault = it })
-                    Spacer(modifier = Modifier.width(4.dp))
-                    Text(stringResource(R.string.ide_screen_set_as_default_run_profile), fontSize = 12.5.sp)
-                }
-
-                Surface(
-                    color = dsSoftSelectedFill(),
-                    shape = RoundedCornerShape(AntiGemDesign.radii.sm),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Column(modifier = Modifier.padding(10.dp)) {
-                        Text(stringResource(R.string.ide_screen_supported_variables), fontSize = 10.5.sp, fontWeight = FontWeight.Bold)
-                        Text(stringResource(R.string.ide_screen_file_filebasename_filebasenamenoextension_filedirname), fontSize = 9.5.sp, fontFamily = FontFamily.Monospace)
-                    }
+                items(presets) { (presetName, presetCmd) ->
+                    DsPresetChip(
+                        label = presetName,
+                        selected = profileName == presetName,
+                        onClick = {
+                            profileName = presetName
+                            commandInput = presetCmd
+                        }
+                    )
                 }
             }
-        },
-        confirmButton = {
-            DsPrimaryPillButton(
-                text = stringResource(R.string.ide_screen_save_profile),
-                onClick = {
-                    val config = RunConfiguration(
-                        name = profileName.trim().ifEmpty { "运行配置" },
-                        type = "terminal",
-                        command = commandInput.trim(),
-                        cwd = cwdInput.trim().ifEmpty { "\${workspaceFolder}" },
-                        isDefault = isDefault
-                    )
-                    onSaveProfile(config)
-                }
+
+            DsTextField(
+                value = profileName,
+                onValueChange = { profileName = it },
+                label = stringResource(R.string.ide_screen_profile_name),
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth()
             )
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss) {
-                Text(stringResource(R.string.accounts_ui_cancel))
+
+            DsTextField(
+                value = commandInput,
+                onValueChange = { commandInput = it },
+                label = stringResource(R.string.ide_screen_command_to_execute),
+                placeholder = stringResource(R.string.ide_screen_python3_file),
+                singleLine = false,
+                minLines = 2,
+                maxLines = 4,
+                modifier = Modifier.fillMaxWidth()
+            )
+
+            DsTextField(
+                value = cwdInput,
+                onValueChange = { cwdInput = it },
+                label = stringResource(R.string.ide_screen_working_directory_cwd),
+                placeholder = stringResource(R.string.ide_screen_workspacefolder),
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth()
+            )
+
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.clickable { isDefault = !isDefault }
+            ) {
+                DsCheckbox(checked = isDefault, onCheckedChange = { isDefault = it })
+                Spacer(modifier = Modifier.width(4.dp))
+                Text(stringResource(R.string.ide_screen_set_as_default_run_profile), fontSize = 12.5.sp)
+            }
+
+            Surface(
+                color = dsSoftSelectedFill(),
+                shape = RoundedCornerShape(AntiGemDesign.radii.sm),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(modifier = Modifier.padding(10.dp)) {
+                    Text(stringResource(R.string.ide_screen_supported_variables), fontSize = 10.5.sp, fontWeight = FontWeight.Bold)
+                    Text(stringResource(R.string.ide_screen_file_filebasename_filebasenamenoextension_filedirname), fontSize = 9.5.sp, fontFamily = FontFamily.Monospace)
+                }
             }
         }
-    )
+    }
 }
 
 data class BinaryWarningTab(

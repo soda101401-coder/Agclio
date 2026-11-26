@@ -39,7 +39,15 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import ai.antigem.domain.model.ChatDisplayMode
 import ai.antigem.domain.model.ChatDisplayPolicy
+import ai.antigem.theme.AntiGemDesign
 import ai.antigem.theme.AppColors
+import ai.antigem.ui.designsystem.DsBottomSheet
+import ai.antigem.ui.designsystem.DsButton
+import ai.antigem.ui.designsystem.DsButtonKind
+import ai.antigem.ui.designsystem.DsChoiceRow
+import ai.antigem.ui.designsystem.DsGroupedCard
+import ai.antigem.ui.designsystem.DsHairlineDivider
+import ai.antigem.ui.designsystem.DsSwitch
 
 /**
  * Bottom sheet for configuring chat message display density (Concise / Standard / Detailed),
@@ -56,12 +64,7 @@ fun ChatDisplayPolicySheet(
 ) {
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
 
-    ModalBottomSheet(
-        onDismissRequest = onDismiss,
-        containerColor = MaterialTheme.colorScheme.background,
-        tonalElevation = 0.dp,
-        shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp)
-    ) {
+    DsBottomSheet(onDismiss = onDismiss) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -84,56 +87,15 @@ fun ChatDisplayPolicySheet(
             Spacer(modifier = Modifier.height(14.dp))
 
             // Mode selector cards
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                ChatDisplayMode.entries.forEach { mode ->
-                    val selected = policy.mode == mode
-                    Surface(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clickable { onPolicyChange(ChatDisplayPolicy.forMode(mode)) },
-                        shape = RoundedCornerShape(14.dp),
-                        color = if (selected) {
-                            AppColors.primary.copy(alpha = 0.10f)
-                        } else {
-                            MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f)
-                        },
-                        border = BorderStroke(
-                            width = if (selected) 1.25.dp else 1.dp,
-                            color = if (selected) {
-                                AppColors.primary.copy(alpha = 0.55f)
-                            } else {
-                                MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f)
-                            }
+            DsGroupedCard(modifier = Modifier.fillMaxWidth()) {
+                Column(modifier = Modifier.padding(AntiGemDesign.spacing.xs)) {
+                    ChatDisplayMode.entries.forEach { mode ->
+                        DsChoiceRow(
+                            title = mode.label,
+                            subtitle = mode.description,
+                            selected = policy.mode == mode,
+                            onClick = { onPolicyChange(ChatDisplayPolicy.forMode(mode)) }
                         )
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 11.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(10.dp)
-                        ) {
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = mode.label,
-                                    fontSize = 14.sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = if (selected) AppColors.primary else MaterialTheme.colorScheme.onSurface
-                                )
-                                Spacer(modifier = Modifier.height(2.dp))
-                                Text(
-                                    text = mode.description,
-                                    fontSize = 11.5.sp,
-                                    color = muted
-                                )
-                            }
-                            if (selected) {
-                                Icon(
-                                    imageVector = Icons.Outlined.CheckCircle,
-                                    contentDescription = "已选中",
-                                    tint = AppColors.primary,
-                                    modifier = Modifier.size(20.dp)
-                                )
-                            }
-                        }
                     }
                 }
             }
@@ -141,12 +103,7 @@ fun ChatDisplayPolicySheet(
             Spacer(modifier = Modifier.height(14.dp))
 
             // Independent fine-grained toggles
-            Surface(
-                shape = RoundedCornerShape(14.dp),
-                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f)),
-                modifier = Modifier.fillMaxWidth()
-            ) {
+            DsGroupedCard(modifier = Modifier.fillMaxWidth()) {
                 Column(modifier = Modifier.padding(horizontal = 14.dp, vertical = 4.dp)) {
                     PolicyToggleRow(
                         icon = Icons.Outlined.Psychology,
@@ -154,21 +111,21 @@ fun ChatDisplayPolicySheet(
                         checked = policy.showThinking,
                         onCheckedChange = { onPolicyChange(policy.copy(showThinking = it)) }
                     )
-                    HorizontalDivider(color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.06f))
+                    DsHairlineDivider()
                     PolicyToggleRow(
                         icon = Icons.Outlined.Build,
                         title = "工具调用",
                         checked = policy.showToolCalls,
                         onCheckedChange = { onPolicyChange(policy.copy(showToolCalls = it)) }
                     )
-                    HorizontalDivider(color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.06f))
+                    DsHairlineDivider()
                     PolicyToggleRow(
                         icon = Icons.Outlined.Terminal,
                         title = "工具结果",
                         checked = policy.showToolResults,
                         onCheckedChange = { onPolicyChange(policy.copy(showToolResults = it)) }
                     )
-                    HorizontalDivider(color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.06f))
+                    DsHairlineDivider()
                     PolicyToggleRow(
                         icon = Icons.Outlined.ShortText,
                         title = "中间过程说明",
@@ -185,30 +142,26 @@ fun ChatDisplayPolicySheet(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                OutlinedButton(
+                DsButton(
+                    text = "展开全部步骤",
                     onClick = {
                         onExpandAll()
                         onDismiss()
                     },
-                    shape = RoundedCornerShape(12.dp),
+                    kind = DsButtonKind.OUTLINE,
+                    leadingIcon = Icons.Outlined.UnfoldMore,
                     modifier = Modifier.weight(1f)
-                ) {
-                    Icon(Icons.Outlined.UnfoldMore, contentDescription = null, modifier = Modifier.size(16.dp))
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text("展开全部步骤", fontSize = 12.5.sp)
-                }
-                OutlinedButton(
+                )
+                DsButton(
+                    text = "折叠全部步骤",
                     onClick = {
                         onCollapseAll()
                         onDismiss()
                     },
-                    shape = RoundedCornerShape(12.dp),
+                    kind = DsButtonKind.OUTLINE,
+                    leadingIcon = Icons.Outlined.UnfoldLess,
                     modifier = Modifier.weight(1f)
-                ) {
-                    Icon(Icons.Outlined.UnfoldLess, contentDescription = null, modifier = Modifier.size(16.dp))
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text("折叠全部步骤", fontSize = 12.5.sp)
-                }
+                )
             }
         }
     }
@@ -241,7 +194,7 @@ private fun PolicyToggleRow(
             color = MaterialTheme.colorScheme.onSurface,
             modifier = Modifier.weight(1f)
         )
-        Switch(
+        DsSwitch(
             checked = checked,
             onCheckedChange = onCheckedChange
         )

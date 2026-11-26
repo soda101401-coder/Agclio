@@ -38,6 +38,17 @@ import ai.antigem.data.remote.dto.InstalledPluginDto
 import ai.antigem.data.remote.dto.SkillDefinitionDto
 import ai.antigem.theme.*
 import ai.antigem.ui.components.MarkdownContent
+import ai.antigem.ui.designsystem.DsButton
+import ai.antigem.ui.designsystem.DsButtonKind
+import ai.antigem.ui.designsystem.DsConfirmDialog
+import ai.antigem.ui.designsystem.DsEmptyState
+import ai.antigem.ui.designsystem.DsHairlineDivider
+import ai.antigem.ui.designsystem.DsHintBanner
+import ai.antigem.ui.designsystem.DsIconButton
+import ai.antigem.ui.designsystem.DsLoadingRow
+import ai.antigem.ui.designsystem.DsStatusPill
+import ai.antigem.ui.designsystem.DsStatusTone
+import ai.antigem.ui.designsystem.dsGroupedCardColor
 import ai.antigem.domain.model.AgentKind
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -84,49 +95,23 @@ fun SkillsAndPluginsSubScreen(
         ) {
             // Status/Error Banners
             if (!errorMessage.isNullOrBlank()) {
-                Card(
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(12.dp),
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.error.copy(alpha = 0.12f)),
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.35f))
-                ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(12.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        Icon(Icons.Default.Warning, contentDescription = null, tint = MaterialTheme.colorScheme.error, modifier = Modifier.size(18.dp))
-                        Text(text = errorMessage, fontSize = 12.5.sp, color = MaterialTheme.colorScheme.error, modifier = Modifier.weight(1f))
-                        IconButton(onClick = onClearStatus, modifier = Modifier.size(24.dp)) {
-                            Icon(Icons.Default.Close, contentDescription = stringResource(R.string.browser_screen_dismiss), modifier = Modifier.size(16.dp))
-                        }
-                    }
-                }
+                DsHintBanner(
+                    text = errorMessage,
+                    icon = Icons.Default.Warning,
+                    tone = DsStatusTone.DANGER,
+                    actionLabel = stringResource(R.string.browser_screen_dismiss),
+                    onAction = onClearStatus
+                )
             }
 
             if (!statusMessage.isNullOrBlank()) {
-                Card(
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(12.dp),
-                    colors = CardDefaults.cardColors(containerColor = QuotaGreen.copy(alpha = 0.12f)),
-                    border = BorderStroke(1.dp, QuotaGreen.copy(alpha = 0.35f))
-                ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(12.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        Icon(Icons.Default.CheckCircle, contentDescription = null, tint = QuotaGreen, modifier = Modifier.size(18.dp))
-                        Text(text = statusMessage, fontSize = 12.5.sp, color = QuotaGreen, modifier = Modifier.weight(1f))
-                        IconButton(onClick = onClearStatus, modifier = Modifier.size(24.dp)) {
-                            Icon(Icons.Default.Close, contentDescription = stringResource(R.string.browser_screen_dismiss), modifier = Modifier.size(16.dp))
-                        }
-                    }
-                }
+                DsHintBanner(
+                    text = statusMessage,
+                    icon = Icons.Default.CheckCircle,
+                    tone = DsStatusTone.SUCCESS,
+                    actionLabel = stringResource(R.string.browser_screen_dismiss),
+                    onAction = onClearStatus
+                )
             }
 
             // Top Navigation Tabs
@@ -536,28 +521,17 @@ private fun InstalledPluginCard(
     var showDeleteConfirmDialog by remember { mutableStateOf(false) }
 
     if (showDeleteConfirmDialog) {
-        AlertDialog(
-            onDismissRequest = { showDeleteConfirmDialog = false },
-            title = { Text(stringResource(R.string.skills_and_plugins_sub_screen_delete_plugin)) },
-            text = {
-                Text(stringResource(R.string.skills_and_plugins_sub_screen_are_you_sure_you_want_to_delete, (plugin.displayName.ifBlank { plugin.name }).toString(), plugin.name.toString()))
+        DsConfirmDialog(
+            title = stringResource(R.string.skills_and_plugins_sub_screen_delete_plugin),
+            message = stringResource(R.string.skills_and_plugins_sub_screen_are_you_sure_you_want_to_delete, (plugin.displayName.ifBlank { plugin.name }).toString(), plugin.name.toString()),
+            confirmLabel = stringResource(R.string.browser_screen_delete),
+            dismissLabel = stringResource(R.string.accounts_ui_cancel),
+            onConfirm = {
+                showDeleteConfirmDialog = false
+                onDelete()
             },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        showDeleteConfirmDialog = false
-                        onDelete()
-                    },
-                    colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)
-                ) {
-                    Text(stringResource(R.string.browser_screen_delete), fontWeight = FontWeight.Bold)
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { showDeleteConfirmDialog = false }) {
-                    Text(stringResource(R.string.accounts_ui_cancel))
-                }
-            }
+            onDismiss = { showDeleteConfirmDialog = false },
+            destructive = true
         )
     }
 
@@ -840,37 +814,21 @@ private fun GoogleCatalogPluginCard(
                 }
 
                 if (isInstalled) {
-                    Surface(
-                        shape = RoundedCornerShape(8.dp),
-                        color = QuotaGreen.copy(alpha = 0.15f),
-                        border = BorderStroke(1.dp, QuotaGreen.copy(alpha = 0.4f))
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-                            horizontalArrangement = Arrangement.spacedBy(4.dp)
-                        ) {
-                            Icon(Icons.Default.Check, contentDescription = null, tint = QuotaGreen, modifier = Modifier.size(14.dp))
-                            Text(stringResource(R.string.claude_settings_screen_installed), fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = QuotaGreen)
-                        }
-                    }
+                    DsStatusPill(
+                        label = stringResource(R.string.claude_settings_screen_installed),
+                        tone = DsStatusTone.SUCCESS,
+                        icon = Icons.Default.Check
+                    )
                 } else {
-                    Button(
+                    DsButton(
+                        text = stringResource(R.string.claude_settings_screen_install),
                         onClick = onInstall,
+                        kind = DsButtonKind.PRIMARY,
                         enabled = !isInstalling,
-                        shape = RoundedCornerShape(8.dp),
-                        colors = ButtonDefaults.buttonColors(containerColor = AppColors.info),
-                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
-                        modifier = Modifier.height(32.dp)
-                    ) {
-                        if (isInstalling) {
-                            CircularProgressIndicator(modifier = Modifier.size(14.dp), strokeWidth = 2.dp, color = Color.White)
-                        } else {
-                            Icon(Icons.Default.Download, contentDescription = null, modifier = Modifier.size(14.dp))
-                            Spacer(modifier = Modifier.width(4.dp))
-                            Text(stringResource(R.string.claude_settings_screen_install), fontSize = 12.sp, fontWeight = FontWeight.Bold)
-                        }
-                    }
+                        loading = isInstalling,
+                        leadingIcon = Icons.Default.Download,
+                        minHeight = 32.dp
+                    )
                 }
             }
 
@@ -920,8 +878,8 @@ fun SkillDetailMarkdownDialog(
                 .fillMaxWidth(0.94f)
                 .fillMaxHeight(0.85f),
             shape = RoundedCornerShape(20.dp),
-            color = MaterialTheme.colorScheme.surface,
-            tonalElevation = 8.dp
+            color = dsGroupedCardColor(),
+            tonalElevation = 0.dp
         ) {
             Column(
                 modifier = Modifier
@@ -960,12 +918,14 @@ fun SkillDetailMarkdownDialog(
                             overflow = TextOverflow.Ellipsis
                         )
                     }
-                    IconButton(onClick = onDismiss) {
-                        Icon(Icons.Default.Close, contentDescription = stringResource(R.string.accounts_ui_close))
-                    }
+                    DsIconButton(
+                        icon = Icons.Default.Close,
+                        label = stringResource(R.string.accounts_ui_close),
+                        onClick = onDismiss
+                    )
                 }
 
-                HorizontalDivider(modifier = Modifier.padding(vertical = 10.dp))
+                DsHairlineDivider(modifier = Modifier.padding(vertical = 10.dp))
 
                 // Markdown Renderer
                 Box(

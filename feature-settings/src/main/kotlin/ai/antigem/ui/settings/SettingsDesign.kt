@@ -1,84 +1,81 @@
 package ai.antigem.ui.settings
 
+import ai.antigem.core.resources.R
+import ai.antigem.theme.AntiGemDesign
+import ai.antigem.ui.designsystem.DsButton
+import ai.antigem.ui.designsystem.DsButtonKind
+import ai.antigem.ui.designsystem.DsGroupedCard
+import ai.antigem.ui.designsystem.DsIconKind
+import ai.antigem.ui.designsystem.DsPageFrame
+import ai.antigem.ui.designsystem.DsSearchField
+import ai.antigem.ui.designsystem.DsSectionHeader
+import ai.antigem.ui.designsystem.DsSegmentOption
+import ai.antigem.ui.designsystem.DsSettingsGroup
+import ai.antigem.ui.designsystem.DsSettingsRow
+import ai.antigem.ui.designsystem.DsSlidingSelector
+import ai.antigem.ui.designsystem.DsSlidingSelectorStyle
+import ai.antigem.ui.designsystem.DsSwitch
+import ai.antigem.ui.designsystem.DsTopBar
+import ai.antigem.ui.designsystem.dsGroupedCanvasColor
+import ai.antigem.ui.designsystem.dsGroupedCardColor
+import ai.antigem.ui.designsystem.dsGroupedRowShape
+import ai.antigem.ui.designsystem.dsSoftSelectedFill
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
-import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.text.KeyboardActions
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.outlined.Check
-import androidx.compose.material.icons.filled.Clear
-import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.Search
-import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.OutlinedTextFieldDefaults
-import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
-import androidx.compose.material3.SwitchDefaults
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.remember
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.heading
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.window.DialogWindowProvider
 import androidx.core.view.WindowCompat
-import ai.antigem.core.resources.R
-import ai.antigem.ui.designsystem.dsGroupedRowShape
 
 object SettingsDesign {
-    val PageGutter = 16.dp
-    val GroupSpacing = 24.dp
-    val ItemSpacing = 2.dp
-    val LargeCorner = 22.dp
-    val SmallCorner = 4.dp
+    val PageGutter = AntiGemDesign.spacing.lg
+    val GroupSpacing = AntiGemDesign.spacing.xxl
+    val ItemSpacing = AntiGemDesign.spacing.xxs
+    val LargeCorner = AntiGemDesign.radii.cardGroup
+    val SmallCorner = AntiGemDesign.spacing.xs
 
     fun groupShape(
         index: Int,
         count: Int,
-        outside: androidx.compose.ui.unit.Dp = LargeCorner,
-        inside: androidx.compose.ui.unit.Dp = SmallCorner
+        outside: Dp = LargeCorner,
+        inside: Dp = SmallCorner
     ): RoundedCornerShape = dsGroupedRowShape(index, count, outside, inside)
-
 }
 
 @Composable
@@ -86,46 +83,26 @@ internal fun SettingsTopBar(
     title: String,
     onBack: () -> Unit,
     close: Boolean = false,
+    scrolled: Boolean = false,
     actions: @Composable RowScope.() -> Unit = {}
 ) {
-    Row(
-        modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp).padding(end = 8.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        IconButton(onClick = onBack) {
-            Icon(
-                if (close) Icons.Default.Close else Icons.AutoMirrored.Filled.ArrowBack,
-                stringResource(if (close) R.string.browser_screen_dismiss else R.string.agent_approval_panel_back)
-            )
-        }
-        Text(
-            title,
-            modifier = Modifier.weight(1f).padding(vertical = 12.dp).semantics { heading() },
-            style = MaterialTheme.typography.titleLarge,
-            fontSize = 20.sp,
-            fontWeight = FontWeight.Bold
-        )
-        actions()
-    }
+    DsTopBar(
+        title = title,
+        navigationIcon = if (close) DsIconKind.Close.vector else DsIconKind.Back.vector,
+        navigationDescription = stringResource(if (close) R.string.browser_screen_dismiss else R.string.agent_approval_panel_back),
+        onNavigateBack = onBack,
+        scrolled = scrolled,
+        actions = actions
+    )
 }
 
 @Composable
 internal fun GroupedSettingsSurface(
     count: Int,
-    color: Color,
+    color: Color = dsGroupedCardColor(),
     item: @Composable (Int) -> Unit
 ) {
-    Column(verticalArrangement = Arrangement.spacedBy(SettingsDesign.ItemSpacing)) {
-        repeat(count) { index ->
-            Box(
-                Modifier.fillMaxWidth()
-                    .clip(SettingsDesign.groupShape(index, count))
-                    .background(color)
-            ) {
-                item(index)
-            }
-        }
-    }
+    DsSettingsGroup(count = count, containerColor = color, item = item)
 }
 
 @Composable
@@ -134,19 +111,7 @@ internal fun SettingsSwitch(
     onCheckedChange: (Boolean) -> Unit,
     enabled: Boolean = true
 ) {
-    val colors = MaterialTheme.colorScheme
-    Switch(
-        checked = checked,
-        onCheckedChange = onCheckedChange,
-        enabled = enabled,
-        colors = SwitchDefaults.colors(
-            checkedThumbColor = colors.onPrimary,
-            checkedTrackColor = colors.primary,
-            uncheckedThumbColor = colors.onSurfaceVariant,
-            uncheckedTrackColor = colors.onSurfaceVariant.copy(alpha = 0.16f),
-            uncheckedBorderColor = Color.Transparent
-        )
-    )
+    DsSwitch(checked = checked, onCheckedChange = onCheckedChange, enabled = enabled)
 }
 
 @Composable
@@ -163,7 +128,7 @@ internal fun SettingsEditor(
     ) {
         val view = LocalView.current
         val window = (view.parent as? DialogWindowProvider)?.window
-        val background = MaterialTheme.colorScheme.background
+        val background = dsGroupedCanvasColor()
         if (window != null) {
             SideEffect {
                 window.statusBarColor = android.graphics.Color.TRANSPARENT
@@ -175,21 +140,30 @@ internal fun SettingsEditor(
                 }
             }
         }
-        Surface(Modifier.fillMaxSize(), color = background) {
-            Column(Modifier.fillMaxSize().safeDrawingPadding().imePadding()) {
-                SettingsTopBar(title, onBack) {
-                    Button(onClick = onSave, enabled = canSave, shape = CircleShape) {
-                        Text(stringResource(R.string.claude_providers_page_save))
-                    }
+        val scrollState = rememberScrollState()
+        DsPageFrame(
+            containerColor = background,
+            insets = WindowInsets.safeDrawing,
+            header = {
+                SettingsTopBar(title, onBack, scrolled = scrollState.value > 0) {
+                    DsButton(
+                        text = stringResource(R.string.claude_providers_page_save),
+                        onClick = onSave,
+                        kind = DsButtonKind.PRIMARY,
+                        enabled = canSave,
+                        minHeight = 36.dp
+                    )
                 }
-                Column(
-                    Modifier.fillMaxWidth().weight(1f)
-                        .verticalScroll(rememberScrollState())
-                        .padding(SettingsDesign.PageGutter),
-                    verticalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    content()
-                }
+            }
+        ) {
+            Column(
+                Modifier.fillMaxWidth()
+                    .imePadding()
+                    .verticalScroll(scrollState)
+                    .padding(SettingsDesign.PageGutter),
+                verticalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.md)
+            ) {
+                content()
             }
         }
     }
@@ -203,7 +177,7 @@ internal fun <T> SettingsSegments(
 ) {
     val segmentOptions = remember(options) {
         options.mapIndexed { index, (_, label) ->
-            ai.antigem.ui.designsystem.DsSegmentOption(value = index, label = label)
+            DsSegmentOption(value = index, label = label)
         }
     }
     val selectedIndex = remember(options, selected) {
@@ -215,12 +189,12 @@ internal fun <T> SettingsSegments(
     } else {
         Modifier.horizontalScroll(rememberScrollState())
     }
-    ai.antigem.ui.designsystem.DsSlidingSelector(
+    DsSlidingSelector(
         options = segmentOptions,
         selected = selectedIndex,
         onSelect = { idx -> options.getOrNull(idx)?.let { onSelect(it.first) } },
         modifier = selectorModifier,
-        style = ai.antigem.ui.designsystem.DsSlidingSelectorStyle.HighContrast,
+        style = DsSlidingSelectorStyle.HighContrast,
         equalWidth = useEqualWidth,
         contentPadding = PaddingValues(4.dp),
         itemSpacing = 2.dp,
@@ -239,44 +213,22 @@ fun SettingsSearch(
     onQueryChange: (String) -> Unit,
     hint: String,
     modifier: Modifier = Modifier,
-    focusedBorderColor: Color = MaterialTheme.colorScheme.onSurfaceVariant,
+    @Suppress("UNUSED_PARAMETER") focusedBorderColor: Color = MaterialTheme.colorScheme.onSurfaceVariant,
     onSearch: (() -> Unit)? = null
 ) {
-    val colors = MaterialTheme.colorScheme
-    OutlinedTextField(
+    DsSearchField(
         value = query,
         onValueChange = onQueryChange,
+        placeholder = hint,
+        clearDescription = stringResource(R.string.custom_system_prompt_dialog_clear),
         modifier = modifier.fillMaxWidth(),
-        placeholder = { Text(hint) },
-        leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
-        trailingIcon = {
-            if (query.isNotEmpty()) {
-                IconButton(onClick = { onQueryChange("") }) {
-                    Icon(Icons.Default.Clear, stringResource(R.string.custom_system_prompt_dialog_clear))
-                }
-            }
-        },
-        singleLine = true,
-        keyboardOptions = if (onSearch == null) KeyboardOptions.Default else KeyboardOptions(imeAction = ImeAction.Search),
-        keyboardActions = if (onSearch == null) KeyboardActions.Default else KeyboardActions(onSearch = { onSearch() }),
-        shape = CircleShape,
-        colors = OutlinedTextFieldDefaults.colors(
-            focusedContainerColor = colors.surface,
-            unfocusedContainerColor = colors.surface,
-            focusedBorderColor = focusedBorderColor,
-            unfocusedBorderColor = Color.Transparent
-        )
+        onSearch = onSearch
     )
 }
 
 @Composable
 internal fun SettingsSectionTitle(title: String) {
-    Text(
-        title,
-        modifier = Modifier.semantics { heading() },
-        style = MaterialTheme.typography.titleSmall,
-        color = MaterialTheme.colorScheme.onSurfaceVariant
-    )
+    DsSectionHeader(title = title)
 }
 
 @Composable
@@ -284,35 +236,25 @@ internal fun SettingsDetailRow(
     title: String,
     value: String? = null,
     description: String? = null,
-    icon: androidx.compose.ui.graphics.vector.ImageVector? = null,
-    valueColor: Color = MaterialTheme.colorScheme.onSurfaceVariant,
+    icon: ImageVector? = null,
+    @Suppress("UNUSED_PARAMETER") valueColor: Color = MaterialTheme.colorScheme.onSurfaceVariant,
     onClick: (() -> Unit)? = null,
-    foreground: Color = MaterialTheme.colorScheme.onSurface,
+    @Suppress("UNUSED_PARAMETER") foreground: Color = MaterialTheme.colorScheme.onSurface,
     iconTint: Color = MaterialTheme.colorScheme.onSurfaceVariant,
     showChevron: Boolean = true,
     trailing: (@Composable () -> Unit)? = null
 ) {
-    Row(
-        Modifier.fillMaxWidth()
-            .then(if (onClick == null) Modifier else Modifier.clickable(onClick = onClick))
-            .heightIn(min = if (description == null) 56.dp else 68.dp)
-            .padding(horizontal = SettingsDesign.PageGutter, vertical = 12.dp),
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        if (icon != null) Icon(icon, null, Modifier.size(24.dp), tint = iconTint)
-        Column(Modifier.weight(if (value == null) 1f else 1.5f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Text(title, style = MaterialTheme.typography.bodyLarge, color = foreground)
-            if (description != null) Text(description, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        }
-        if (value != null) {
-            Text(value, Modifier.weight(1f, fill = false), style = MaterialTheme.typography.bodyMedium,
-                color = valueColor, textAlign = androidx.compose.ui.text.style.TextAlign.End)
-        }
-        if (trailing != null) trailing()
-        else if (onClick != null && showChevron) Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, Modifier.size(20.dp),
-            tint = MaterialTheme.colorScheme.onSurfaceVariant)
-    }
+    DsSettingsRow(
+        title = title,
+        subtitle = description,
+        leading = if (icon != null) {
+            { Icon(icon, contentDescription = null, modifier = Modifier.size(22.dp), tint = iconTint) }
+        } else null,
+        trailingText = value,
+        trailing = trailing,
+        showChevron = trailing == null && onClick != null && showChevron,
+        onClick = onClick
+    )
 }
 
 @Composable
@@ -321,24 +263,32 @@ internal fun <T> SettingsRadioGroup(
     selected: T,
     title: (T) -> String,
     description: (T) -> String,
-    icon: (T) -> androidx.compose.ui.graphics.vector.ImageVector,
+    icon: (T) -> ImageVector,
     enabled: Boolean = true,
     onSelect: (T) -> Unit
 ) {
-    val colors = MaterialTheme.colorScheme
-    Surface(Modifier.fillMaxWidth(), shape = RoundedCornerShape(SettingsDesign.LargeCorner), color = colors.surface) {
-        Column(Modifier.selectableGroup().padding(6.dp), verticalArrangement = Arrangement.spacedBy(SettingsDesign.ItemSpacing)) {
+    DsGroupedCard {
+        Column(
+            Modifier.selectableGroup().padding(6.dp),
+            verticalArrangement = Arrangement.spacedBy(SettingsDesign.ItemSpacing)
+        ) {
             options.forEach { option ->
                 val checked = option == selected
                 Box(
-                    Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp))
-                        .background(if (checked) colors.onSurface.copy(alpha = 0.09f) else Color.Transparent)
+                    Modifier.fillMaxWidth()
+                        .clip(RoundedCornerShape(AntiGemDesign.radii.md))
+                        .background(if (checked) dsSoftSelectedFill() else Color.Transparent)
                         .selectable(checked, enabled = enabled, role = Role.RadioButton, onClick = { onSelect(option) })
                 ) {
-                    SettingsDetailRow(title(option), description = description(option), icon = icon(option), trailing = {
-                        if (checked) Icon(Icons.Outlined.Check, null, Modifier.size(22.dp))
-                        else Box(Modifier.size(22.dp))
-                    })
+                    SettingsDetailRow(
+                        title = title(option),
+                        description = description(option),
+                        icon = icon(option),
+                        trailing = {
+                            if (checked) Icon(Icons.Outlined.Check, null, Modifier.size(22.dp))
+                            else Box(Modifier.size(22.dp))
+                        }
+                    )
                 }
             }
         }
@@ -350,11 +300,7 @@ internal fun SettingsContentCard(
     modifier: Modifier = Modifier,
     content: @Composable () -> Unit
 ) {
-    Surface(
-        modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(SettingsDesign.LargeCorner),
-        color = MaterialTheme.colorScheme.surface
-    ) {
+    DsGroupedCard(modifier = modifier) {
         Column(Modifier.padding(SettingsDesign.PageGutter)) { content() }
     }
 }
@@ -362,14 +308,8 @@ internal fun SettingsContentCard(
 /** Flat surface for a settings group whose content owns its padding and layout. */
 @Composable
 internal fun SettingsGroupCard(
-    color: Color,
-    content: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit
+    color: Color = dsGroupedCardColor(),
+    content: @Composable ColumnScope.() -> Unit
 ) {
-    Surface(
-        modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(SettingsDesign.LargeCorner),
-        color = color
-    ) {
-        Column(content = content)
-    }
+    DsGroupedCard(containerColor = color, content = content)
 }

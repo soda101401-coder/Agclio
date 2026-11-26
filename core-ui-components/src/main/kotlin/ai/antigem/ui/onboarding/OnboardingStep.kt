@@ -1,6 +1,9 @@
 package ai.antigem.ui.onboarding
 
 import ai.antigem.core.resources.R
+import ai.antigem.theme.AntiGemDesign
+import ai.antigem.ui.designsystem.DsButton
+import ai.antigem.ui.designsystem.DsHairlineDivider
 import androidx.compose.ui.res.stringResource
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -123,18 +126,20 @@ fun OnboardingStepScreen(
                 }
 
                 // bottom action
-                HorizontalDivider(color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.06f))
+                DsHairlineDivider()
                 Column(
                     Modifier.widthIn(max = 560.dp).fillMaxWidth().padding(horizontal = 22.dp, vertical = 14.dp),
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
-                    Button(
+                    DsButton(
+                        text = primaryLabel,
                         onClick = onPrimary,
                         enabled = primaryEnabled,
-                        shape = RoundedCornerShape(16.dp),
-                        colors = ButtonDefaults.buttonColors(containerColor = accent, contentColor = Color.White),
-                        modifier = Modifier.fillMaxWidth().height(52.dp)
-                    ) { Text(primaryLabel, fontSize = 15.5.sp, fontWeight = FontWeight.SemiBold) }
+                        containerColor = accent,
+                        contentColor = Color.White,
+                        minHeight = AntiGemDesign.sizes.primaryPillHeight,
+                        modifier = Modifier.fillMaxWidth()
+                    )
                     footnote?.let {
                         Spacer(Modifier.height(8.dp))
                         Text(it, fontSize = 11.5.sp, textAlign = TextAlign.Center, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.5f))

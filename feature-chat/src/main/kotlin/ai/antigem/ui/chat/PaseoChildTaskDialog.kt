@@ -3,21 +3,23 @@ package ai.antigem.ui.chat
 import ai.antigem.data.agent.paseo.PaseoAgentProfile
 import ai.antigem.data.agent.paseo.PaseoProvider
 import ai.antigem.data.agent.paseo.PaseoWorkspace
+import ai.antigem.ui.designsystem.DsActionItem
+import ai.antigem.ui.designsystem.DsAnchoredPopup
+import ai.antigem.ui.designsystem.DsButton
+import ai.antigem.ui.designsystem.DsButtonKind
+import ai.antigem.ui.designsystem.DsConfirmDialog
+import ai.antigem.ui.designsystem.DsHintBanner
+import ai.antigem.ui.designsystem.DsStatusTone
+import ai.antigem.ui.designsystem.DsTextField
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -82,70 +84,82 @@ fun PaseoChildTaskDialog(
     }
     val draft = PaseoChildTaskDraft(title, prompt, workspaceId, selectedProvider?.id.orEmpty(), modelId, profileId, idempotencyKey)
 
-    AlertDialog(
-        onDismissRequest = { if (!creating) onDismiss() },
-        title = { Text("委派任务") },
-        text = {
-            Column(
-                Modifier.fillMaxWidth().heightIn(max = 520.dp).verticalScroll(rememberScrollState()).padding(vertical = 4.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                failure?.let { Text(it, color = MaterialTheme.colorScheme.error) }
-                OutlinedTextField(title, { title = it }, Modifier.fillMaxWidth(), label = { Text("标题（可选）") }, singleLine = true)
-                OutlinedTextField(prompt, { prompt = it }, Modifier.fillMaxWidth(), label = { Text("任务提示") }, minLines = 4)
-                PaseoChildChoice("工作区", workspaces.map { it.id to it.displayName }, workspaceId) { workspaceId = it }
-                PaseoChildChoice("Provider", availableProviders.map { it.id to it.id }, providerId) {
-                    providerId = it
-                    modelId = ""
-                    profileId = null
-                }
-                PaseoChildChoice("模型", selectedProvider?.models.orEmpty().map { it.id to it.label }, modelId) { modelId = it; profileId = null }
-                PaseoChildChoice(
-                    "Agent Profile",
-                    listOf("" to "不使用 Profile") + profiles.filter { profile -> availableProviders.any { it.id == profile.provider } }.map { it.id to it.name },
-                    profileId.orEmpty()
-                ) { id ->
-                    profileId = id.takeIf(String::isNotBlank)
-                    profiles.firstOrNull { it.id == id }?.let { profile ->
-                        providerId = profile.provider
-                        modelId = profile.model.orEmpty()
-                    }
-                }
-                if (attempted) {
-                    val message = when (draft.validationError()) {
-                        PaseoChildValidationError.EMPTY_CHILD_PROMPT -> "请输入明确的子任务提示"
-                        PaseoChildValidationError.MISSING_WORKSPACE -> "请选择工作区"
-                        PaseoChildValidationError.MISSING_PROVIDER -> "请选择可用 Provider"
-                        null -> null
-                    }
-                    message?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+    DsConfirmDialog(
+        title = "委派任务",
+        confirmLabel = if (creating) "正在委派…" else "创建并发送",
+        dismissLabel = "取消",
+        confirmEnabled = !creating,
+        onConfirm = {
+            attempted = true
+            if (draft.validationError() != null) return@DsConfirmDialog
+            creating = true
+            failure = null
+            scope.launch {
+                try {
+                    onCreate(draft)
+                    onDismiss()
+                } catch (_: TimeoutCancellationException) {
+                    failure = "Paseo 创建确认超时，可重试同一任务。"
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (error: Exception) {
+                    failure = error.message ?: "Paseo 创建子任务失败。"
+                } finally {
+                    creating = false
                 }
             }
         },
-        confirmButton = {
-            TextButton(enabled = !creating, onClick = {
-                attempted = true
-                if (draft.validationError() != null) return@TextButton
-                creating = true
-                failure = null
-                scope.launch {
-                    try {
-                        onCreate(draft)
-                        onDismiss()
-                    } catch (_: TimeoutCancellationException) {
-                        failure = "Paseo 创建确认超时，可重试同一任务。"
-                    } catch (cancelled: CancellationException) {
-                        throw cancelled
-                    } catch (error: Exception) {
-                        failure = error.message ?: "Paseo 创建子任务失败。"
-                    } finally {
-                        creating = false
-                    }
+        onDismiss = { if (!creating) onDismiss() }
+    ) {
+        Column(
+            Modifier.fillMaxWidth().heightIn(max = 520.dp).verticalScroll(rememberScrollState()).padding(vertical = 4.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            failure?.let { DsHintBanner(text = it, tone = DsStatusTone.DANGER) }
+            DsTextField(
+                value = title,
+                onValueChange = { title = it },
+                modifier = Modifier.fillMaxWidth(),
+                label = "标题（可选）",
+                singleLine = true
+            )
+            DsTextField(
+                value = prompt,
+                onValueChange = { prompt = it },
+                modifier = Modifier.fillMaxWidth(),
+                label = "任务提示",
+                singleLine = false,
+                minLines = 4
+            )
+            PaseoChildChoice("工作区", workspaces.map { it.id to it.displayName }, workspaceId) { workspaceId = it }
+            PaseoChildChoice("Provider", availableProviders.map { it.id to it.id }, providerId) {
+                providerId = it
+                modelId = ""
+                profileId = null
+            }
+            PaseoChildChoice("模型", selectedProvider?.models.orEmpty().map { it.id to it.label }, modelId) { modelId = it; profileId = null }
+            PaseoChildChoice(
+                "Agent Profile",
+                listOf("" to "不使用 Profile") + profiles.filter { profile -> availableProviders.any { it.id == profile.provider } }.map { it.id to it.name },
+                profileId.orEmpty()
+            ) { id ->
+                profileId = id.takeIf(String::isNotBlank)
+                profiles.firstOrNull { it.id == id }?.let { profile ->
+                    providerId = profile.provider
+                    modelId = profile.model.orEmpty()
                 }
-            }) { Text(if (creating) "正在委派…" else "创建并发送") }
-        },
-        dismissButton = { TextButton(onClick = onDismiss, enabled = !creating) { Text("取消") } }
-    )
+            }
+            if (attempted) {
+                val message = when (draft.validationError()) {
+                    PaseoChildValidationError.EMPTY_CHILD_PROMPT -> "请输入明确的子任务提示"
+                    PaseoChildValidationError.MISSING_WORKSPACE -> "请选择工作区"
+                    PaseoChildValidationError.MISSING_PROVIDER -> "请选择可用 Provider"
+                    null -> null
+                }
+                message?.let { DsHintBanner(text = it, tone = DsStatusTone.DANGER) }
+            }
+        }
+    }
 }
 
 @Composable
@@ -157,16 +171,24 @@ private fun PaseoChildChoice(
 ) {
     var expanded by remember { mutableStateOf(false) }
     val selected = values.firstOrNull { it.first == selectedId }?.second
-    Column {
-        OutlinedButton(onClick = { expanded = true }, Modifier.fillMaxWidth(), enabled = values.isNotEmpty()) {
-            Text("$label：${selected ?: if (values.isEmpty()) "无可用项" else "未选择"}")
-        }
-        DropdownMenu(expanded, { expanded = false }) {
+    Box(Modifier.fillMaxWidth()) {
+        DsButton(
+            text = "$label：${selected ?: if (values.isEmpty()) "无可用项" else "未选择"}",
+            onClick = { expanded = true },
+            kind = DsButtonKind.OUTLINE,
+            enabled = values.isNotEmpty(),
+            modifier = Modifier.fillMaxWidth()
+        )
+        DsAnchoredPopup(expanded = expanded, onDismissRequest = { expanded = false }) {
             values.forEach { (id, name) ->
-                DropdownMenuItem(text = { Text(name) }, onClick = {
-                    expanded = false
-                    onSelected(id)
-                })
+                DsActionItem(
+                    text = { Text(name) },
+                    selected = id == selectedId,
+                    onClick = {
+                        expanded = false
+                        onSelected(id)
+                    }
+                )
             }
         }
     }

@@ -10,6 +10,14 @@ import ai.antigem.core.resources.R
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.platform.LocalResources
 import ai.antigem.ui.components.bouncyVerticalScroll
+import ai.antigem.ui.designsystem.DsButton
+import ai.antigem.ui.designsystem.DsButtonKind
+import ai.antigem.ui.designsystem.DsCheckbox
+import ai.antigem.ui.designsystem.DsConfirmDialog
+import ai.antigem.ui.designsystem.DsIconButton
+import ai.antigem.ui.designsystem.DsLoadingRow
+import ai.antigem.ui.designsystem.DsPasswordField
+import ai.antigem.ui.designsystem.DsTextField
 import android.Manifest
 import android.content.ComponentName
 import android.content.Context
@@ -134,137 +142,60 @@ internal fun FactoryResetDialogs(show: Boolean, onShown: () -> Unit) {
     }
 
     if (showResetWarningDialog) {
-        AlertDialog(
-            onDismissRequest = { showResetWarningDialog = false },
-            icon = {
-                Icon(
-                    imageVector = Icons.Default.Warning,
-                    contentDescription = null,
-                    tint = Color.Red,
-                    modifier = Modifier.size(28.dp)
-                )
+        DsConfirmDialog(
+            title = stringResource(R.string.settings_dialog_delete_all_factory_reset_2),
+            message = stringResource(R.string.settings_dialog_warning_this_will_perform_an_android_os),
+            confirmLabel = stringResource(R.string.settings_dialog_yes_continue),
+            dismissLabel = stringResource(R.string.accounts_ui_cancel),
+            onConfirm = {
+                showResetWarningDialog = false
+                resetPasswordInput = ""
+                showResetPasswordDialog = true
             },
-            title = {
-                Text(
-                    text = stringResource(R.string.settings_dialog_delete_all_factory_reset_2),
-                    fontSize = 17.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.onSurface
-                )
-            },
-            text = {
-                Text(
-                    text = stringResource(R.string.settings_dialog_warning_this_will_perform_an_android_os),
-                    fontSize = 13.5.sp,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            },
-            confirmButton = {
-                Button(
-                    onClick = {
-                        showResetWarningDialog = false
-                        resetPasswordInput = ""
-                        showResetPasswordDialog = true
-                    },
-                    colors = ButtonDefaults.buttonColors(containerColor = Color.Red),
-                    shape = RoundedCornerShape(8.dp)
-                ) {
-                    Text(stringResource(R.string.settings_dialog_yes_continue), fontWeight = FontWeight.Bold, color = Color.White)
-                }
-            },
-            dismissButton = {
-                OutlinedButton(
-                    onClick = { showResetWarningDialog = false },
-                    shape = RoundedCornerShape(8.dp)
-                ) {
-                    Text(stringResource(R.string.accounts_ui_cancel))
-                }
-            },
-            shape = RoundedCornerShape(16.dp),
-            containerColor = MaterialTheme.colorScheme.surface
+            onDismiss = { showResetWarningDialog = false },
+            destructive = true
         )
     }
 
     if (showResetPasswordDialog) {
         val isMatch = resetPasswordInput.trim() == "iknowwhatiamdoing"
-        AlertDialog(
-            onDismissRequest = { showResetPasswordDialog = false },
-            icon = {
-                Icon(
-                    imageVector = Icons.Default.Lock,
-                    contentDescription = null,
-                    tint = Color.Red,
-                    modifier = Modifier.size(28.dp)
-                )
+        DsConfirmDialog(
+            title = stringResource(R.string.settings_dialog_confirm_full_app_wipe),
+            message = stringResource(R.string.settings_dialog_to_confirm_and_permanently_wipe_all_app),
+            confirmLabel = stringResource(R.string.settings_dialog_delete_all_data),
+            dismissLabel = stringResource(R.string.accounts_ui_cancel),
+            onConfirm = {
+                if (isMatch) {
+                    showResetPasswordDialog = false
+                    countdownSeconds = 5
+                    showShutdownCountdownDialog = true
+                }
             },
-            title = {
+            onDismiss = { showResetPasswordDialog = false },
+            destructive = true,
+            confirmEnabled = isMatch
+        ) {
+            Surface(
+                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
+                shape = RoundedCornerShape(6.dp)
+            ) {
                 Text(
-                    text = stringResource(R.string.settings_dialog_confirm_full_app_wipe),
-                    fontSize = 17.sp,
+                    text = "iknowwhatiamdoing",
+                    fontFamily = FontFamily.Monospace,
                     fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.onSurface
+                    color = AppColors.primary,
+                    fontSize = 13.sp,
+                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
                 )
-            },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text(
-                        text = stringResource(R.string.settings_dialog_to_confirm_and_permanently_wipe_all_app),
-                        fontSize = 13.sp,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    Surface(
-                        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
-                        shape = RoundedCornerShape(6.dp)
-                    ) {
-                        Text(
-                            text = "iknowwhatiamdoing",
-                            fontFamily = FontFamily.Monospace,
-                            fontWeight = FontWeight.Bold,
-                            color = AppColors.primary,
-                            fontSize = 13.sp,
-                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
-                        )
-                    }
-                    OutlinedTextField(
-                        value = resetPasswordInput,
-                        onValueChange = { resetPasswordInput = it },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(8.dp),
-                        isError = resetPasswordInput.isNotEmpty() && !isMatch
-                    )
-                }
-            },
-            confirmButton = {
-                Button(
-                    onClick = {
-                        if (isMatch) {
-                            showResetPasswordDialog = false
-                            countdownSeconds = 5
-                            showShutdownCountdownDialog = true
-                        }
-                    },
-                    enabled = isMatch,
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = Color.Red,
-                        disabledContainerColor = Color.Red.copy(alpha = 0.3f)
-                    ),
-                    shape = RoundedCornerShape(8.dp)
-                ) {
-                    Text(stringResource(R.string.settings_dialog_delete_all_data), fontWeight = FontWeight.Bold, color = Color.White)
-                }
-            },
-            dismissButton = {
-                OutlinedButton(
-                    onClick = { showResetPasswordDialog = false },
-                    shape = RoundedCornerShape(8.dp)
-                ) {
-                    Text(stringResource(R.string.accounts_ui_cancel))
-                }
-            },
-            shape = RoundedCornerShape(16.dp),
-            containerColor = MaterialTheme.colorScheme.surface
-        )
+            }
+            DsTextField(
+                value = resetPasswordInput,
+                onValueChange = { resetPasswordInput = it },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth(),
+                isError = resetPasswordInput.isNotEmpty() && !isMatch
+            )
+        }
     }
 
     if (showShutdownCountdownDialog) {
@@ -464,18 +395,13 @@ private fun BackupsSubScreen(
                             lineHeight = 17.sp
                         )
                         Spacer(modifier = Modifier.height(10.dp))
-                        OutlinedButton(
+                        DsButton(
+                            text = stringResource(R.string.settings_dialog_stop_server),
                             onClick = onStopServer,
-                            shape = RoundedCornerShape(10.dp),
-                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.onSurface.copy(alpha = 0.2f)),
-                            colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.onSurface),
-                            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 0.dp),
-                            modifier = Modifier.height(36.dp)
-                        ) {
-                            Icon(Icons.Default.Stop, contentDescription = null, modifier = Modifier.size(16.dp))
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text(stringResource(R.string.settings_dialog_stop_server), fontSize = 13.sp, fontWeight = FontWeight.Medium)
-                        }
+                            kind = DsButtonKind.OUTLINE,
+                            leadingIcon = Icons.Default.Stop,
+                            minHeight = 36.dp
+                        )
                     }
                 }
             }
@@ -574,240 +500,151 @@ private fun BackupsSubScreen(
 
     // 1. Server Running Alert Dialog
     showServerRunningAlert?.let { actionName ->
-        AlertDialog(
-            onDismissRequest = { showServerRunningAlert = null },
-            icon = { Icon(Icons.Outlined.Info, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant) },
-            title = { Text(stringResource(R.string.settings_dialog_stop_the_server_first), fontWeight = FontWeight.SemiBold) },
-            text = {
-                Text(
-                    stringResource(R.string.settings_dialog_the_agy_ide_bridge_and_hub_server, actionName.toString()),
-                    fontSize = 13.sp
-                )
+        DsConfirmDialog(
+            title = stringResource(R.string.settings_dialog_stop_the_server_first),
+            message = stringResource(R.string.settings_dialog_the_agy_ide_bridge_and_hub_server, actionName.toString()),
+            confirmLabel = stringResource(R.string.settings_dialog_stop_server),
+            dismissLabel = stringResource(R.string.accounts_ui_cancel),
+            onConfirm = {
+                onStopServer()
+                showServerRunningAlert = null
+                Toast.makeText(context, context.getString(R.string.settings_stop_and_rerun, actionName), Toast.LENGTH_SHORT).show()
             },
-            confirmButton = {
-                Button(
-                    onClick = {
-                        onStopServer()
-                        showServerRunningAlert = null
-                        Toast.makeText(context, context.getString(R.string.settings_stop_and_rerun, actionName), Toast.LENGTH_SHORT).show()
-                    },
-                    shape = RoundedCornerShape(10.dp),
-                    colors = ButtonDefaults.buttonColors(containerColor = AppColors.primary, contentColor = Color.White)
-                ) {
-                    Text(stringResource(R.string.settings_dialog_stop_server), fontWeight = FontWeight.SemiBold)
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { showServerRunningAlert = null }) {
-                    Text(stringResource(R.string.accounts_ui_cancel))
-                }
-            }
+            onDismiss = { showServerRunningAlert = null }
         )
     }
 
     // 2. Backup Chats Password Dialog
     if (showBackupChatsPasswordDialog) {
-        AlertDialog(
-            onDismissRequest = { showBackupChatsPasswordDialog = false },
-            icon = { Icon(Icons.Outlined.CloudUpload, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant) },
-            title = { Text(stringResource(R.string.settings_dialog_back_up_chats), fontWeight = FontWeight.SemiBold) },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text(
-                        text = stringResource(R.string.settings_dialog_optionally_enter_a_password_to_encrypt_your),
-                        fontSize = 12.5.sp,
-                        color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.75f)
-                    )
-                    BackupNote("不要把此文件分享给别人：拿到它的人就能以你的身份登录。")
-                    OutlinedTextField(
-                        value = backupChatsPassword,
-                        onValueChange = { backupChatsPassword = it },
-                        label = { Text(stringResource(R.string.settings_dialog_encryption_password_optional)) },
-                        singleLine = true,
-                        visualTransformation = if (showBackupPasswordText) VisualTransformation.None else PasswordVisualTransformation(),
-                        trailingIcon = {
-                            IconButton(onClick = { showBackupPasswordText = !showBackupPasswordText }) {
-                                Icon(
-                                    imageVector = if (showBackupPasswordText) Icons.Default.VisibilityOff else Icons.Default.Visibility,
-                                    contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
-                        },
-                        modifier = Modifier.fillMaxWidth()
+        DsConfirmDialog(
+            title = stringResource(R.string.settings_dialog_back_up_chats),
+            message = stringResource(R.string.settings_dialog_optionally_enter_a_password_to_encrypt_your),
+            confirmLabel = stringResource(R.string.settings_dialog_start_backup),
+            dismissLabel = stringResource(R.string.accounts_ui_cancel),
+            onConfirm = {
+                val pass = backupChatsPassword.trim()
+                showBackupChatsPasswordDialog = false
+                backupChatsPassword = ""
+                requestStoragePermission {
+                    activeScriptExecution = ScriptExecutionInfo(
+                        title = context.getString(R.string.settings_agy_backup_script),
+                        scriptName = "backup_chats",
+                        args = if (pass.isNotEmpty()) listOf("", pass) else emptyList()
                     )
                 }
             },
-            confirmButton = {
-                Button(
-                    onClick = {
-                        val pass = backupChatsPassword.trim()
-                        showBackupChatsPasswordDialog = false
-                        backupChatsPassword = ""
-                        requestStoragePermission {
-                            activeScriptExecution = ScriptExecutionInfo(
-                                title = context.getString(R.string.settings_agy_backup_script),
-                                scriptName = "backup_chats",
-                                args = if (pass.isNotEmpty()) listOf("", pass) else emptyList()
-                            )
-                        }
-                    },
-                    shape = RoundedCornerShape(10.dp),
-                    colors = ButtonDefaults.buttonColors(containerColor = AppColors.primary, contentColor = Color.White)
-                ) {
-                    Text(stringResource(R.string.settings_dialog_start_backup), fontWeight = FontWeight.SemiBold)
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = {
-                    showBackupChatsPasswordDialog = false
-                    backupChatsPassword = ""
-                }) {
-                    Text(stringResource(R.string.accounts_ui_cancel))
-                }
+            onDismiss = {
+                showBackupChatsPasswordDialog = false
+                backupChatsPassword = ""
             }
-        )
+        ) {
+            BackupNote("不要把此文件分享给别人：拿到它的人就能以你的身份登录。")
+            DsPasswordField(
+                value = backupChatsPassword,
+                onValueChange = { backupChatsPassword = it },
+                label = stringResource(R.string.settings_dialog_encryption_password_optional),
+                showDescription = stringResource(R.string.settings_dialog_encryption_password_optional),
+                hideDescription = stringResource(R.string.settings_dialog_encryption_password_optional),
+                modifier = Modifier.fillMaxWidth()
+            )
+        }
     }
 
     if (showEnvBackupDialog) {
-        AlertDialog(
-            onDismissRequest = { showEnvBackupDialog = false },
-            icon = { Icon(Icons.Outlined.Archive, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant) },
-            title = { Text(stringResource(R.string.settings_dialog_back_up_environment), fontWeight = FontWeight.SemiBold) },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text(
-                        text = stringResource(R.string.settings_dialog_saves_the_linux_system_and_your_home),
-                        fontSize = 12.5.sp,
-                        color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.75f)
+        DsConfirmDialog(
+            title = stringResource(R.string.settings_dialog_back_up_environment),
+            message = stringResource(R.string.settings_dialog_saves_the_linux_system_and_your_home),
+            confirmLabel = stringResource(R.string.settings_dialog_start_backup),
+            dismissLabel = stringResource(R.string.accounts_ui_cancel),
+            onConfirm = {
+                val includeSecrets = envBackupIncludeSecrets
+                showEnvBackupDialog = false
+                requestStoragePermission {
+                    activeScriptExecution = ScriptExecutionInfo(
+                        title = context.getString(R.string.settings_rootfs_backup_script),
+                        scriptName = "backup_bootstrap",
+                        args = if (includeSecrets) listOf("--include-secrets") else emptyList()
                     )
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(10.dp))
-                            .clickable { envBackupIncludeSecrets = !envBackupIncludeSecrets }
-                            .padding(vertical = 4.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Checkbox(checked = envBackupIncludeSecrets, onCheckedChange = { envBackupIncludeSecrets = it })
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(stringResource(R.string.settings_dialog_include_ssh_keys_and_sign_ins), fontSize = 13.5.sp, fontWeight = FontWeight.Medium, color = MaterialTheme.colorScheme.onSurface)
-                            Text(
-                                stringResource(R.string.settings_dialog_ssh_keys_agent_and_github_logins_shell),
-                                fontSize = 12.sp,
-                                lineHeight = 16.sp,
-                                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f)
-                            )
-                        }
-                    }
-                    if (envBackupIncludeSecrets) {
-                        BackupNote(stringResource(R.string.review_ui_backup_secrets_warning))
-                    }
                 }
             },
-            confirmButton = {
-                Button(
-                    onClick = {
-                        val includeSecrets = envBackupIncludeSecrets
-                        showEnvBackupDialog = false
-                        requestStoragePermission {
-                            activeScriptExecution = ScriptExecutionInfo(
-                                title = context.getString(R.string.settings_rootfs_backup_script),
-                                scriptName = "backup_bootstrap",
-                                args = if (includeSecrets) listOf("--include-secrets") else emptyList()
-                            )
-                        }
-                    },
-                    shape = RoundedCornerShape(10.dp),
-                    colors = ButtonDefaults.buttonColors(containerColor = AppColors.primary, contentColor = Color.White)
-                ) {
-                    Text(stringResource(R.string.settings_dialog_start_backup), fontWeight = FontWeight.SemiBold)
+            onDismiss = { showEnvBackupDialog = false }
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(10.dp))
+                    .clickable { envBackupIncludeSecrets = !envBackupIncludeSecrets }
+                    .padding(vertical = 4.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                DsCheckbox(checked = envBackupIncludeSecrets, onCheckedChange = { envBackupIncludeSecrets = it })
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(stringResource(R.string.settings_dialog_include_ssh_keys_and_sign_ins), fontSize = 13.5.sp, fontWeight = FontWeight.Medium, color = MaterialTheme.colorScheme.onSurface)
+                    Text(
+                        stringResource(R.string.settings_dialog_ssh_keys_agent_and_github_logins_shell),
+                        fontSize = 12.sp,
+                        lineHeight = 16.sp,
+                        color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f)
+                    )
                 }
-            },
-            dismissButton = {
-                TextButton(onClick = { showEnvBackupDialog = false }) { Text(stringResource(R.string.accounts_ui_cancel)) }
             }
-        )
+            if (envBackupIncludeSecrets) {
+                BackupNote(stringResource(R.string.review_ui_backup_secrets_warning))
+            }
+        }
     }
 
     // 3. Restore Chats Dialog
     if (showRestoreChatsDialog) {
-        AlertDialog(
-            onDismissRequest = { showRestoreChatsDialog = false },
-            icon = { Icon(Icons.Outlined.SettingsBackupRestore, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant) },
-            title = { Text(stringResource(R.string.settings_dialog_restore_chats), fontWeight = FontWeight.SemiBold) },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text(
-                        text = stringResource(R.string.settings_dialog_select_your_backup_zip_archive_to_restore),
-                        fontSize = 12.5.sp,
-                        color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.75f)
-                    )
-
-                    OutlinedTextField(
-                        value = restoreFilePath,
-                        onValueChange = { restoreFilePath = it },
-                        label = { Text(stringResource(R.string.settings_dialog_backup_archive_path)) },
-                        placeholder = { Text("/sdcard/Download/agy_chats_backup_....zip") },
-                        singleLine = true,
-                        trailingIcon = {
-                            IconButton(onClick = { filePickerLauncher.launch("*/*") }) {
-                                Icon(Icons.Outlined.FolderOpen, contentDescription = stringResource(R.string.settings_dialog_choose_file), tint = MaterialTheme.colorScheme.onSurfaceVariant)
-                            }
-                        },
-                        modifier = Modifier.fillMaxWidth()
-                    )
-
-                    OutlinedTextField(
-                        value = restorePassword,
-                        onValueChange = { restorePassword = it },
-                        label = { Text(stringResource(R.string.settings_dialog_archive_password_if_encrypted)) },
-                        singleLine = true,
-                        visualTransformation = if (showRestorePasswordText) VisualTransformation.None else PasswordVisualTransformation(),
-                        trailingIcon = {
-                            IconButton(onClick = { showRestorePasswordText = !showRestorePasswordText }) {
-                                Icon(
-                                    imageVector = if (showRestorePasswordText) Icons.Default.VisibilityOff else Icons.Default.Visibility,
-                                    contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
-                        },
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                }
+        DsConfirmDialog(
+            title = stringResource(R.string.settings_dialog_restore_chats),
+            message = stringResource(R.string.settings_dialog_select_your_backup_zip_archive_to_restore),
+            confirmLabel = stringResource(R.string.settings_dialog_start_restore),
+            dismissLabel = stringResource(R.string.accounts_ui_cancel),
+            onConfirm = {
+                val path = restoreFilePath.trim()
+                val pass = restorePassword.trim()
+                showRestoreChatsDialog = false
+                restoreFilePath = ""
+                restorePassword = ""
+                activeScriptExecution = ScriptExecutionInfo(
+                    title = context.getString(R.string.settings_agy_restore_script),
+                    scriptName = "restore_chats",
+                    args = if (pass.isNotEmpty()) listOf(path, pass) else listOf(path)
+                )
             },
-            confirmButton = {
-                Button(
-                    onClick = {
-                        val path = restoreFilePath.trim()
-                        val pass = restorePassword.trim()
-                        showRestoreChatsDialog = false
-                        restoreFilePath = ""
-                        restorePassword = ""
-                        activeScriptExecution = ScriptExecutionInfo(
-                            title = context.getString(R.string.settings_agy_restore_script),
-                            scriptName = "restore_chats",
-                            args = if (pass.isNotEmpty()) listOf(path, pass) else listOf(path)
-                        )
-                    },
-                    enabled = restoreFilePath.isNotBlank(),
-                    shape = RoundedCornerShape(10.dp),
-                    colors = ButtonDefaults.buttonColors(containerColor = AppColors.primary, contentColor = Color.White)
-                ) {
-                    Text(stringResource(R.string.settings_dialog_start_restore), fontWeight = FontWeight.SemiBold)
-                }
+            onDismiss = {
+                showRestoreChatsDialog = false
+                restoreFilePath = ""
+                restorePassword = ""
             },
-            dismissButton = {
-                TextButton(onClick = {
-                    showRestoreChatsDialog = false
-                    restoreFilePath = ""
-                    restorePassword = ""
-                }) {
-                    Text(stringResource(R.string.accounts_ui_cancel))
-                }
-            }
-        )
+            destructive = true,
+            confirmEnabled = restoreFilePath.isNotBlank()
+        ) {
+            DsTextField(
+                value = restoreFilePath,
+                onValueChange = { restoreFilePath = it },
+                label = stringResource(R.string.settings_dialog_backup_archive_path),
+                placeholder = "/sdcard/Download/agy_chats_backup_....zip",
+                singleLine = true,
+                trailingIcon = {
+                    DsIconButton(
+                        icon = Icons.Outlined.FolderOpen,
+                        label = stringResource(R.string.settings_dialog_choose_file),
+                        onClick = { filePickerLauncher.launch("*/*") }
+                    )
+                },
+                modifier = Modifier.fillMaxWidth()
+            )
+            DsPasswordField(
+                value = restorePassword,
+                onValueChange = { restorePassword = it },
+                label = stringResource(R.string.settings_dialog_archive_password_if_encrypted),
+                showDescription = stringResource(R.string.settings_dialog_archive_password_if_encrypted),
+                hideDescription = stringResource(R.string.settings_dialog_archive_password_if_encrypted),
+                modifier = Modifier.fillMaxWidth()
+            )
+        }
     }
 
     // 4. Live Script Execution Dialog
@@ -964,32 +801,24 @@ private fun BackupActionCard(
 
 @Composable
 private fun BackupPrimaryButton(text: String, icon: androidx.compose.ui.graphics.vector.ImageVector, onClick: () -> Unit) {
-    Button(
+    DsButton(
+        text = text,
         onClick = onClick,
-        shape = RoundedCornerShape(12.dp),
-        colors = ButtonDefaults.buttonColors(containerColor = AppColors.primary, contentColor = Color.White),
-        elevation = null,
-        modifier = Modifier.fillMaxWidth().height(44.dp)
-    ) {
-        Icon(icon, contentDescription = null, modifier = Modifier.size(18.dp))
-        Spacer(modifier = Modifier.width(8.dp))
-        Text(text, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
-    }
+        modifier = Modifier.fillMaxWidth(),
+        kind = DsButtonKind.PRIMARY,
+        leadingIcon = icon
+    )
 }
 
 @Composable
 private fun BackupSecondaryButton(text: String, icon: androidx.compose.ui.graphics.vector.ImageVector, onClick: () -> Unit) {
-    OutlinedButton(
+    DsButton(
+        text = text,
         onClick = onClick,
-        shape = RoundedCornerShape(12.dp),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.onSurface.copy(alpha = 0.18f)),
-        colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.onSurface),
-        modifier = Modifier.fillMaxWidth().height(44.dp)
-    ) {
-        Icon(icon, contentDescription = null, modifier = Modifier.size(18.dp))
-        Spacer(modifier = Modifier.width(8.dp))
-        Text(text, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
-    }
+        modifier = Modifier.fillMaxWidth(),
+        kind = DsButtonKind.OUTLINE,
+        leadingIcon = icon
+    )
 }
 
 data class ProjectBackupManifestItem(
@@ -1409,21 +1238,22 @@ private fun ProjectsBackupRestoreDialog(
                                 color = MaterialTheme.colorScheme.onSurface
                             )
                             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                TextButton(
+                                DsButton(
+                                    text = stringResource(R.string.select_all),
                                     onClick = {
                                         selectedProjectPaths.clear()
                                         selectedProjectPaths.addAll(validProjects.map { it.path })
                                     },
-                                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp)
-                                ) {
-                                    Text(stringResource(R.string.select_all), fontSize = 11.5.sp, color = AppColors.primary)
-                                }
-                                TextButton(
+                                    kind = DsButtonKind.TEXT,
+                                    minHeight = 32.dp
+                                )
+                                DsButton(
+                                    text = stringResource(R.string.settings_dialog_deselect_all),
                                     onClick = { selectedProjectPaths.clear() },
-                                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp)
-                                ) {
-                                    Text(stringResource(R.string.settings_dialog_deselect_all), fontSize = 11.5.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                }
+                                    kind = DsButtonKind.TEXT,
+                                    contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    minHeight = 32.dp
+                                )
                             }
                         }
 
@@ -1521,10 +1351,9 @@ private fun ProjectsBackupRestoreDialog(
                                                 verticalAlignment = Alignment.CenterVertically,
                                                 horizontalArrangement = Arrangement.spacedBy(10.dp)
                                             ) {
-                                                Checkbox(
+                                                DsCheckbox(
                                                     checked = isSelected,
                                                     onCheckedChange = { toggleNode() },
-                                                    colors = CheckboxDefaults.colors(checkedColor = AppColors.primary),
                                                     modifier = Modifier.size(20.dp)
                                                 )
                                                 Column(modifier = Modifier.weight(1f)) {
@@ -1597,11 +1426,13 @@ private fun ProjectsBackupRestoreDialog(
                         }
 
                         // Backup Action Button
-                        Button(
+                        DsButton(
+                            text = if (effectiveBackupPaths.size == selectedCount) stringResource(R.string.settings_dialog_backup_selected_projects, selectedCount.toString())
+                                   else stringResource(R.string.settings_dialog_backup_selected_projects_workspace_roots, selectedCount.toString(), effectiveBackupPaths.size.toString()),
                             onClick = {
                                 if (effectiveBackupPaths.isEmpty()) {
                                     Toast.makeText(context, context.getString(R.string.settings_no_backup_projects), Toast.LENGTH_SHORT).show()
-                                    return@Button
+                                    return@DsButton
                                 }
                                 onRequestStoragePermission {
                                     val targetsFile = File(context.cacheDir, "backup_targets_${System.currentTimeMillis()}.txt")
@@ -1616,20 +1447,11 @@ private fun ProjectsBackupRestoreDialog(
                                     )
                                 }
                             },
+                            modifier = Modifier.fillMaxWidth(),
+                            kind = DsButtonKind.PRIMARY,
                             enabled = selectedCount > 0,
-                            shape = RoundedCornerShape(10.dp),
-                            colors = ButtonDefaults.buttonColors(containerColor = AppColors.primary),
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Icon(Icons.Outlined.Archive, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Text(
-                                text = if (effectiveBackupPaths.size == selectedCount) stringResource(R.string.settings_dialog_backup_selected_projects, selectedCount.toString())
-                                       else stringResource(R.string.settings_dialog_backup_selected_projects_workspace_roots, selectedCount.toString(), effectiveBackupPaths.size.toString()),
-                                fontWeight = FontWeight.Bold,
-                                fontSize = 13.sp
-                            )
-                        }
+                            leadingIcon = Icons.Outlined.Archive
+                        )
                     }
                 } else {
                     // ==========================================
@@ -1649,33 +1471,28 @@ private fun ProjectsBackupRestoreDialog(
                         )
 
                         // File Picker Input
-                        OutlinedTextField(
+                        DsTextField(
                             value = restoreZipPath,
                             onValueChange = {
                                 restoreZipPath = it
                                 inspectArchive(it.trim())
                             },
-                            label = { Text(stringResource(R.string.settings_dialog_projects_archive_file_path)) },
-                            placeholder = { Text("/sdcard/Download/Antigem/backups/projects_backup_....zip") },
+                            label = stringResource(R.string.settings_dialog_projects_archive_file_path),
+                            placeholder = "/sdcard/Download/Antigem/backups/projects_backup_....zip",
                             singleLine = true,
                             trailingIcon = {
-                                IconButton(onClick = { filePickerLauncher.launch("*/*") }) {
-                                    Icon(Icons.Outlined.FolderOpen, contentDescription = stringResource(R.string.settings_dialog_choose_file), tint = AppColors.primary)
-                                }
+                                DsIconButton(
+                                    icon = Icons.Outlined.FolderOpen,
+                                    label = stringResource(R.string.settings_dialog_choose_file),
+                                    onClick = { filePickerLauncher.launch("*/*") }
+                                )
                             },
                             modifier = Modifier.fillMaxWidth()
                         )
 
                         // Archive Inspection Summary
                         if (isInspectingArchive) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                modifier = Modifier.padding(vertical = 4.dp)
-                            ) {
-                                CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp, color = AppColors.primary)
-                                Text(stringResource(R.string.settings_dialog_inspecting_archive_contents_manifest), fontSize = 11.5.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            }
+                            DsLoadingRow(label = stringResource(R.string.settings_dialog_inspecting_archive_contents_manifest))
                         }
 
                         archiveError?.let { err ->
@@ -1796,21 +1613,20 @@ private fun ProjectsBackupRestoreDialog(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            Checkbox(
+                            DsCheckbox(
                                 checked = useCustomRestoreDir,
                                 onCheckedChange = { useCustomRestoreDir = it },
-                                colors = CheckboxDefaults.colors(checkedColor = AppColors.primary),
                                 modifier = Modifier.size(20.dp)
                             )
                             Text(stringResource(R.string.settings_dialog_restore_to_custom_parent_directory), fontSize = 12.sp)
                         }
 
                         if (useCustomRestoreDir) {
-                            OutlinedTextField(
+                            DsTextField(
                                 value = customRestoreDir,
                                 onValueChange = { customRestoreDir = it },
-                                label = { Text(stringResource(R.string.settings_dialog_custom_restore_directory)) },
-                                placeholder = { Text("/data/data/${ai.antigem.data.preferences.AppBuildConfig.applicationId}/files/home/restored_projects") },
+                                label = stringResource(R.string.settings_dialog_custom_restore_directory),
+                                placeholder = "/data/data/${ai.antigem.data.preferences.AppBuildConfig.applicationId}/files/home/restored_projects",
                                 singleLine = true,
                                 modifier = Modifier.fillMaxWidth()
                             )
@@ -1819,12 +1635,13 @@ private fun ProjectsBackupRestoreDialog(
                         Spacer(modifier = Modifier.height(6.dp))
 
                         // Restore Action Button
-                        Button(
+                        DsButton(
+                            text = stringResource(R.string.settings_dialog_start_restore_restore_projects),
                             onClick = {
                                 val zipPath = restoreZipPath.trim()
                                 if (zipPath.isBlank()) {
                                     Toast.makeText(context, context.getString(R.string.settings_choose_backup_zip), Toast.LENGTH_SHORT).show()
-                                    return@Button
+                                    return@DsButton
                                 }
                                 onDismiss()
                                 onExecuteScript(
@@ -1839,15 +1656,11 @@ private fun ProjectsBackupRestoreDialog(
                                     IdeDaemonManager.loadProjects()
                                 }
                             },
+                            modifier = Modifier.fillMaxWidth(),
+                            kind = if (conflictStrategy == "overwrite") DsButtonKind.DANGER else DsButtonKind.PRIMARY,
                             enabled = restoreZipPath.isNotBlank(),
-                            shape = RoundedCornerShape(10.dp),
-                            colors = ButtonDefaults.buttonColors(containerColor = AppColors.primary),
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Icon(Icons.Outlined.SettingsBackupRestore, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Text(stringResource(R.string.settings_dialog_start_restore_restore_projects), fontWeight = FontWeight.Bold, fontSize = 13.sp)
-                        }
+                            leadingIcon = Icons.Outlined.SettingsBackupRestore
+                        )
                     }
                 }
             }
@@ -2027,30 +1840,23 @@ private fun ScriptExecutionDialog(
                     horizontalArrangement = Arrangement.End
                 ) {
                     if (isRunning) {
-                        Button(
+                        DsButton(
+                            text = stringResource(R.string.settings_dialog_stop_execution),
                             onClick = {
                                 executionJob?.cancel()
                                 isRunning = false
                                 exitCode = 130
                                 logs.add("🛑 Execution cancelled by user.")
                             },
-                            shape = RoundedCornerShape(8.dp),
-                            colors = ButtonDefaults.buttonColors(containerColor = ai.antigem.theme.AppColors.danger)
-                        ) {
-                            Icon(Icons.Default.Stop, contentDescription = null, modifier = Modifier.size(16.dp))
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text(stringResource(R.string.settings_dialog_stop_execution), fontWeight = FontWeight.Bold, fontSize = 13.sp)
-                        }
+                            kind = DsButtonKind.DANGER,
+                            leadingIcon = Icons.Default.Stop
+                        )
                     } else {
-                        Button(
+                        DsButton(
+                            text = stringResource(R.string.browser_screen_done),
                             onClick = onDismiss,
-                            shape = RoundedCornerShape(8.dp),
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = if (exitCode == 0) QuotaGreen else MaterialTheme.colorScheme.primary
-                            )
-                        ) {
-                            Text(stringResource(R.string.browser_screen_done), fontWeight = FontWeight.Bold, fontSize = 13.sp)
-                        }
+                            kind = DsButtonKind.PRIMARY
+                        )
                     }
                 }
             }
@@ -2229,30 +2035,23 @@ internal fun CommandExecutionDialog(
                     horizontalArrangement = Arrangement.End
                 ) {
                     if (isRunning) {
-                        Button(
+                        DsButton(
+                            text = stringResource(R.string.settings_dialog_stop_execution),
                             onClick = {
                                 executionJob?.cancel()
                                 isRunning = false
                                 exitCode = 130
                                 logs.add("🛑 Execution cancelled by user.")
                             },
-                            shape = RoundedCornerShape(8.dp),
-                            colors = ButtonDefaults.buttonColors(containerColor = ai.antigem.theme.AppColors.danger)
-                        ) {
-                            Icon(Icons.Default.Stop, contentDescription = null, modifier = Modifier.size(16.dp))
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text(stringResource(R.string.settings_dialog_stop_execution), fontWeight = FontWeight.Bold, fontSize = 13.sp)
-                        }
+                            kind = DsButtonKind.DANGER,
+                            leadingIcon = Icons.Default.Stop
+                        )
                     } else {
-                        Button(
+                        DsButton(
+                            text = stringResource(R.string.browser_screen_done),
                             onClick = onDismiss,
-                            shape = RoundedCornerShape(8.dp),
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = if (exitCode == 0) QuotaGreen else MaterialTheme.colorScheme.primary
-                            )
-                        ) {
-                            Text(stringResource(R.string.browser_screen_done), fontWeight = FontWeight.Bold, fontSize = 13.sp)
-                        }
+                            kind = DsButtonKind.PRIMARY
+                        )
                     }
                 }
             }

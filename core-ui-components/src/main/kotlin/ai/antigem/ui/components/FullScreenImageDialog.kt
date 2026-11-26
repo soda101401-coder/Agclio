@@ -1,6 +1,8 @@
 package ai.antigem.ui.components
 
 import ai.antigem.core.resources.R
+import ai.antigem.ui.designsystem.DsIconButton
+import ai.antigem.ui.designsystem.DsIconKind
 import androidx.compose.ui.res.stringResource
 import android.content.Context
 import android.content.Intent
@@ -158,7 +160,7 @@ fun FullScreenImageDialog(
                 }
             }
 
-            // Top Overlay Bar (Title, Zoom Reset, Share, Close)
+            // Top Overlay Bar (Title, Zoom Reset, Download, Close)
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -167,19 +169,16 @@ fun FullScreenImageDialog(
                     .align(Alignment.TopCenter),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                IconButton(
+                DsIconButton(
+                    icon = DsIconKind.Close.vector,
+                    label = stringResource(R.string.accounts_ui_close),
                     onClick = onDismiss,
+                    tint = Color.White,
                     modifier = Modifier
                         .size(38.dp)
                         .clip(CircleShape)
                         .background(Color.White.copy(alpha = 0.15f))
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.Close,
-                        contentDescription = stringResource(R.string.accounts_ui_close),
-                        tint = Color.White
-                    )
-                }
+                )
 
                 Spacer(modifier = Modifier.width(12.dp))
 
@@ -194,27 +193,26 @@ fun FullScreenImageDialog(
                 )
 
                 if (scale != 1f) {
-                    IconButton(
+                    DsIconButton(
+                        icon = Icons.Default.Refresh,
+                        label = stringResource(R.string.full_screen_image_dialog_reset_zoom),
                         onClick = {
                             scale = 1f
                             offset = Offset.Zero
                         },
+                        tint = Color.White,
+                        iconSize = 18.dp,
                         modifier = Modifier
                             .size(38.dp)
                             .clip(CircleShape)
                             .background(Color.White.copy(alpha = 0.12f))
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.Refresh,
-                            contentDescription = stringResource(R.string.full_screen_image_dialog_reset_zoom),
-                            tint = Color.White,
-                            modifier = Modifier.size(18.dp)
-                        )
-                    }
+                    )
                     Spacer(modifier = Modifier.width(8.dp))
                 }
 
-                IconButton(
+                DsIconButton(
+                    icon = DsIconKind.Download.vector,
+                    label = stringResource(R.string.full_screen_image_dialog_download),
                     onClick = {
                         ImageDownloadHelper.downloadImage(
                             context = context,
@@ -224,18 +222,13 @@ fun FullScreenImageDialog(
                             snackbarHostState = dialogSnackbarHostState
                         )
                     },
+                    tint = Color.White,
+                    iconSize = 18.dp,
                     modifier = Modifier
                         .size(38.dp)
                         .clip(CircleShape)
                         .background(Color.White.copy(alpha = 0.15f))
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.Download,
-                        contentDescription = stringResource(R.string.full_screen_image_dialog_download),
-                        tint = Color.White,
-                        modifier = Modifier.size(18.dp)
-                    )
-                }
+                )
             }
 
             // In-dialog Snackbar Host

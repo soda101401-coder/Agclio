@@ -12,6 +12,13 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.platform.LocalResources
 import ai.antigem.ui.components.bouncyVerticalScroll
 import ai.antigem.ui.components.composerActiveBorderGlow
+import ai.antigem.ui.designsystem.DsButton
+import ai.antigem.ui.designsystem.DsButtonKind
+import ai.antigem.ui.designsystem.DsCheckbox
+import ai.antigem.ui.designsystem.DsHairlineDivider
+import ai.antigem.ui.designsystem.DsRadioButton
+import ai.antigem.ui.designsystem.DsSlider
+import ai.antigem.ui.designsystem.DsSwitch
 import ai.antigem.ui.designsystem.dsHighContrastFill
 import ai.antigem.ui.designsystem.dsOnHighContrastFill
 import android.Manifest
@@ -392,12 +399,12 @@ private fun AppearanceSubScreen(
                 )
             }
             if (chatFontScale != 1.0f) {
-                TextButton(
+                DsButton(
+                    text = stringResource(R.string.settings_dialog_reset_1_0x),
                     onClick = { onSetChatFontScale(1.0f) },
-                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp)
-                ) {
-                    Text(stringResource(R.string.settings_dialog_reset_1_0x), fontSize = 12.sp, color = AppColors.primary)
-                }
+                    kind = DsButtonKind.TEXT,
+                    minHeight = 32.dp
+                )
             }
         }
 
@@ -409,16 +416,12 @@ private fun AppearanceSubScreen(
                 ) {
                     Text("A", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.5f))
                     Spacer(modifier = Modifier.width(10.dp))
-                    Slider(
+                    DsSlider(
                         value = chatFontScale,
                         onValueChange = onSetChatFontScale,
                         valueRange = 0.75f..1.60f,
                         steps = 16,
-                        modifier = Modifier.weight(1f),
-                        colors = SliderDefaults.colors(
-                            thumbColor = AppColors.primary,
-                            activeTrackColor = AppColors.primary
-                        )
+                        modifier = Modifier.weight(1f)
                     )
                     Spacer(modifier = Modifier.width(10.dp))
                     Text("A", fontSize = 20.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface)
@@ -551,13 +554,9 @@ private fun AppearanceSubScreen(
                         color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f)
                     )
                 }
-                Switch(
+                DsSwitch(
                     checked = groupChatsByWorkspace,
-                    onCheckedChange = onToggleGroupChatsByWorkspace,
-                    colors = SwitchDefaults.colors(
-                        checkedThumbColor = Color.White,
-                        checkedTrackColor = AppColors.primary
-                    )
+                    onCheckedChange = onToggleGroupChatsByWorkspace
                 )
             }
         }
@@ -594,7 +593,7 @@ private fun AppearanceSubScreen(
                 }
 
                 Spacer(modifier = Modifier.height(14.dp))
-                HorizontalDivider(color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f))
+                DsHairlineDivider()
                 Spacer(modifier = Modifier.height(14.dp))
 
                 // Layout Orientation Selector
@@ -739,7 +738,7 @@ private fun AppearanceSubScreen(
                             horizontalArrangement = Arrangement.SpaceBetween
                         ) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
-                                Checkbox(
+                                DsCheckbox(
                                     checked = isEnabled,
                                     onCheckedChange = { checked ->
                                         val updated = if (checked) {
@@ -749,7 +748,6 @@ private fun AppearanceSubScreen(
                                         }
                                         onSetFloatingSwitcherItems(updated)
                                     },
-                                    colors = CheckboxDefaults.colors(checkedColor = AppColors.primary),
                                     modifier = Modifier.size(24.dp)
                                 )
                                 Spacer(modifier = Modifier.width(8.dp))
@@ -804,16 +802,13 @@ private fun AppearanceSubScreen(
                 Spacer(modifier = Modifier.height(10.dp))
 
                 // Reset Position Button
-                OutlinedButton(
+                DsButton(
+                    text = stringResource(R.string.settings_dialog_reset_screen_position_to_right_center),
                     onClick = onResetFloatingSwitcherPosition,
                     modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(8.dp),
-                    colors = ButtonDefaults.outlinedButtonColors(contentColor = AppColors.primary)
-                ) {
-                    Icon(Icons.Outlined.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text(stringResource(R.string.settings_dialog_reset_screen_position_to_right_center), fontSize = 12.sp)
-                }
+                    kind = DsButtonKind.OUTLINE,
+                    leadingIcon = Icons.Outlined.Refresh
+                )
             }
         }
 
@@ -857,7 +852,7 @@ private fun AppearanceSubScreen(
                             color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f)
                         )
                     }
-                    Switch(
+                    DsSwitch(
                         checked = isTerminalLauncherEnabled,
                         onCheckedChange = { enable ->
                             isTerminalLauncherEnabled = enable
@@ -869,11 +864,7 @@ private fun AppearanceSubScreen(
                             coroutineScope.launch {
                                 authPrefs.setTerminalLauncherEnabled(enable)
                             }
-                        },
-                        colors = SwitchDefaults.colors(
-                            checkedThumbColor = Color.White,
-                            checkedTrackColor = AppColors.primary
-                        )
+                        }
                     )
                 }
 
@@ -887,10 +878,7 @@ private fun AppearanceSubScreen(
                             .fillMaxWidth()
                             .padding(top = 12.dp)
                     ) {
-                        HorizontalDivider(
-                            modifier = Modifier.padding(vertical = 8.dp),
-                            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.2f)
-                        )
+                        DsHairlineDivider(modifier = Modifier.padding(vertical = 8.dp))
 
                         Text(
                             text = stringResource(R.string.settings_dialog_launcher_icon_name_style),
@@ -957,7 +945,7 @@ private fun AppearanceSubScreen(
                                     )
                                 }
 
-                                RadioButton(
+                                DsRadioButton(
                                     selected = isAntiTerm,
                                     onClick = {
                                         terminalLauncherStyle = ai.antigem.data.preferences.TerminalLauncherManager.STYLE_ANTITERM
@@ -969,8 +957,7 @@ private fun AppearanceSubScreen(
                                         coroutineScope.launch {
                                             authPrefs.setTerminalLauncherStyle(ai.antigem.data.preferences.TerminalLauncherManager.STYLE_ANTITERM)
                                         }
-                                    },
-                                    colors = RadioButtonDefaults.colors(selectedColor = AppColors.primary)
+                                    }
                                 )
                             }
                         }
@@ -1037,7 +1024,7 @@ private fun AppearanceSubScreen(
                                     )
                                 }
 
-                                RadioButton(
+                                DsRadioButton(
                                     selected = isTermux,
                                     onClick = {
                                         terminalLauncherStyle = ai.antigem.data.preferences.TerminalLauncherManager.STYLE_TERMUX
@@ -1049,8 +1036,7 @@ private fun AppearanceSubScreen(
                                         coroutineScope.launch {
                                             authPrefs.setTerminalLauncherStyle(ai.antigem.data.preferences.TerminalLauncherManager.STYLE_TERMUX)
                                         }
-                                    },
-                                    colors = RadioButtonDefaults.colors(selectedColor = AppColors.primary)
+                                    }
                                 )
                             }
                         }
@@ -1091,7 +1077,7 @@ private fun ChatHeaderIconsCard(
             )
 
             Spacer(modifier = Modifier.height(14.dp))
-            HorizontalDivider(color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f))
+            DsHairlineDivider()
             Spacer(modifier = Modifier.height(10.dp))
 
             val allAvailable = listOf("newchat", "ide", "terminal", "browser", "notes", "files", "run")
@@ -1137,12 +1123,11 @@ private fun ChatHeaderIconsCard(
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            Checkbox(
+                            DsCheckbox(
                                 checked = isEnabled,
                                 onCheckedChange = { checked ->
                                     onSetItems(if (checked) currentItems + itemId else currentItems.filter { it != itemId })
                                 },
-                                colors = CheckboxDefaults.colors(checkedColor = AppColors.primary),
                                 modifier = Modifier.size(24.dp)
                             )
                             Spacer(modifier = Modifier.width(8.dp))

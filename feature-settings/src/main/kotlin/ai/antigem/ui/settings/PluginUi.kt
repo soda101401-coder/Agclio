@@ -32,6 +32,10 @@ import coil.decode.SvgDecoder
 import coil.request.ImageRequest
 import ai.antigem.ui.browser.PluginVersions
 import ai.antigem.ui.components.MarkdownContent
+import ai.antigem.ui.designsystem.DsButton
+import ai.antigem.ui.designsystem.DsButtonKind
+import ai.antigem.ui.designsystem.DsHairlineDivider
+import ai.antigem.ui.designsystem.DsIconButton
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -136,10 +140,19 @@ fun MarkdownViewerDialog(title: String, markdown: String, fileName: String, onDi
             Column(Modifier.fillMaxSize()) {
                 Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text(title, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f).padding(start = 8.dp))
-                    IconButton(onClick = { scope.launch { saveToDownloads(context, fileName, markdown) } }) { Icon(Icons.Outlined.Download, stringResource(R.string.full_screen_image_dialog_download)) }
-                    TextButton(onClick = onDismiss) { Text(stringResource(R.string.accounts_ui_close)) }
+                    DsIconButton(
+                        icon = Icons.Outlined.Download,
+                        label = stringResource(R.string.full_screen_image_dialog_download),
+                        onClick = { scope.launch { saveToDownloads(context, fileName, markdown) } }
+                    )
+                    DsButton(
+                        text = stringResource(R.string.accounts_ui_close),
+                        onClick = onDismiss,
+                        kind = DsButtonKind.TEXT,
+                        minHeight = 36.dp
+                    )
                 }
-                HorizontalDivider()
+                DsHairlineDivider()
                 Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(16.dp)) { MarkdownContent(content = markdown) }
             }
         }

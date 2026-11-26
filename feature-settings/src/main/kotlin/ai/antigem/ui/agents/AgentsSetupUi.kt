@@ -3,10 +3,11 @@ package ai.antigem.ui.agents
 import ai.antigem.core.resources.R
 import androidx.compose.ui.res.stringResource
 import ai.antigem.ui.components.bouncyVerticalScroll
+import ai.antigem.ui.designsystem.DsButton
+import ai.antigem.ui.designsystem.DsButtonKind
+import ai.antigem.ui.designsystem.DsCheckbox
+import ai.antigem.ui.designsystem.DsConfirmDialog
 import ai.antigem.ui.designsystem.dsGroupedCardColor
-import ai.antigem.ui.designsystem.dsHighContrastFill
-import ai.antigem.ui.designsystem.dsOnHighContrastFill
-import ai.antigem.ui.designsystem.dsSoftSelectedFill
 import ai.antigem.ui.settings.GroupedSettingsSurface
 import ai.antigem.ui.settings.SettingsDesign
 import ai.antigem.ui.settings.SettingsRowGroup
@@ -34,9 +35,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.Checklist
 import androidx.compose.material.icons.outlined.Hub
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -44,7 +42,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -117,16 +114,7 @@ fun AgentSelector(selected: Set<AgentKind>, onSelect: (Set<AgentKind>) -> Unit, 
                         Text(stringResource(option.description), fontSize = 12.sp, lineHeight = 16.sp, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.62f))
                     }
                     Spacer(Modifier.width(10.dp))
-                    Box(
-                        Modifier
-                            .size(20.dp)
-                            .clip(RoundedCornerShape(6.dp))
-                            .border(1.5.dp, if (isOn) accent else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.3f), RoundedCornerShape(6.dp))
-                            .background(if (isOn) accent else Color.Transparent),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        if (isOn) Text("✓", color = MaterialTheme.colorScheme.onPrimary, fontSize = 13.sp, fontWeight = FontWeight.Bold)
-                    }
+                    DsCheckbox(checked = isOn, onCheckedChange = null)
                 }
             }
         }
@@ -290,58 +278,28 @@ fun AgentsEnablePage(
         }
 
         if (hasChanges || isApplying) {
-            Button(
+            DsButton(
+                text = if (isApplying) stringResource(R.string.agents_setup_ui_restarting) else stringResource(R.string.agents_setup_ui_apply_and_restart_app),
                 onClick = { confirm = true },
+                kind = DsButtonKind.PRIMARY,
                 enabled = hasChanges && !isApplying,
-                shape = RoundedCornerShape(14.dp),
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = dsHighContrastFill(),
-                    contentColor = dsOnHighContrastFill()
-                ),
-                contentPadding = PaddingValues(vertical = 13.dp),
+                loading = isApplying,
                 modifier = Modifier.fillMaxWidth()
-            ) {
-                if (isApplying) {
-                    CircularProgressIndicator(
-                        Modifier.size(16.dp),
-                        strokeWidth = 2.dp,
-                        color = dsOnHighContrastFill()
-                    )
-                    Spacer(Modifier.width(10.dp))
-                    Text(stringResource(R.string.agents_setup_ui_restarting))
-                } else {
-                    Text(
-                        stringResource(R.string.agents_setup_ui_apply_and_restart_app),
-                        fontWeight = FontWeight.SemiBold
-                    )
-                }
-            }
+            )
         }
     }
 
     if (confirm) {
-        AlertDialog(
-            onDismissRequest = { confirm = false },
-            title = { Text(stringResource(R.string.agents_setup_ui_restart_to_apply), fontWeight = FontWeight.Bold) },
-            text = {
-                Text(
-                    stringResource(R.string.main_ui_the_local_server_stops_and_the_app),
-                    fontSize = 13.5.sp
-                )
+        DsConfirmDialog(
+            title = stringResource(R.string.agents_setup_ui_restart_to_apply),
+            message = stringResource(R.string.main_ui_the_local_server_stops_and_the_app),
+            confirmLabel = stringResource(R.string.agents_setup_ui_restart_app),
+            dismissLabel = stringResource(R.string.accounts_ui_cancel),
+            onConfirm = {
+                confirm = false
+                onApply(selected)
             },
-            confirmButton = {
-                Button(
-                    onClick = {
-                        confirm = false
-                        onApply(selected)
-                    },
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = dsHighContrastFill(),
-                        contentColor = dsOnHighContrastFill()
-                    )
-                ) { Text(stringResource(R.string.agents_setup_ui_restart_app)) }
-            },
-            dismissButton = { TextButton(onClick = { confirm = false }) { Text(stringResource(R.string.accounts_ui_cancel)) } }
+            onDismiss = { confirm = false }
         )
     }
 }

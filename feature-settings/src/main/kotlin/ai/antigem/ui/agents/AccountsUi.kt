@@ -35,7 +35,6 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -59,9 +58,10 @@ import ai.antigem.data.remote.AgyHubClient
 import ai.antigem.domain.model.AgentKind
 import ai.antigem.theme.AntiGemDesign
 import ai.antigem.ui.components.label
+import ai.antigem.ui.designsystem.DsButton
+import ai.antigem.ui.designsystem.DsButtonKind
 import ai.antigem.ui.designsystem.DsCircleIconButton
 import ai.antigem.ui.designsystem.DsGroupedCard
-import ai.antigem.ui.designsystem.DsPrimaryPillButton
 import ai.antigem.ui.designsystem.DsStatusPill
 import ai.antigem.ui.designsystem.dsGroupedCanvasColor
 import ai.antigem.ui.designsystem.dsSoftSelectedFill
@@ -396,23 +396,11 @@ private fun SectionButton(
     primary: Boolean = false,
     onClick: () -> Unit
 ) {
-    val color = when {
-        danger -> ai.antigem.theme.AppColors.danger
-        else -> MaterialTheme.colorScheme.onSurface.copy(alpha = 0.85f)
-    }
-    if (primary) {
-        DsPrimaryPillButton(
-            text = text,
-            leadingIcon = icon,
-            onClick = onClick
-        )
-        return
-    }
-    TextButton(onClick = onClick, contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 10.dp, vertical = 6.dp)) {
-        icon?.let {
-            Icon(it, null, tint = color, modifier = Modifier.size(16.dp))
-            Spacer(Modifier.width(5.dp))
-        }
-        Text(text, fontSize = 13.sp, fontWeight = FontWeight.Medium, color = color)
-    }
+    DsButton(
+        text = text,
+        onClick = onClick,
+        kind = if (primary) DsButtonKind.PRIMARY else DsButtonKind.TEXT,
+        leadingIcon = icon,
+        contentColor = if (!primary && danger) ai.antigem.theme.AppColors.danger else null
+    )
 }

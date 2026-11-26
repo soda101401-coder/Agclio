@@ -1,6 +1,10 @@
 package ai.antigem.ui.onboarding
 
+import ai.antigem.theme.AntiGemDesign
 import ai.antigem.theme.AppColors
+import ai.antigem.ui.designsystem.DsRadioButton
+import ai.antigem.ui.designsystem.DsSwitch
+import ai.antigem.ui.designsystem.dsSoftSelectedFill
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.tween
@@ -246,13 +250,9 @@ fun TerminalLauncherOnboardingDialog(
                             )
                         }
 
-                        Switch(
+                        DsSwitch(
                             checked = isEnabled,
-                            onCheckedChange = { isEnabled = it },
-                            colors = SwitchDefaults.colors(
-                                checkedThumbColor = Color.White,
-                                checkedTrackColor = AppColors.primary
-                            )
+                            onCheckedChange = { isEnabled = it }
                         )
                     }
                 }
@@ -280,11 +280,11 @@ fun TerminalLauncherOnboardingDialog(
                         // Option 1: AntiTerm (Branded)
                         val isAntiTermSelected = selectedStyle == TerminalLauncherManager.STYLE_ANTITERM
                         Surface(
-                            shape = RoundedCornerShape(12.dp),
-                            color = if (isAntiTermSelected) AppColors.primary.copy(alpha = 0.12f) else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.25f),
+                            shape = RoundedCornerShape(AntiGemDesign.radii.md),
+                            color = if (isAntiTermSelected) dsSoftSelectedFill() else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.25f),
                             border = BorderStroke(
-                                1.5.dp,
-                                if (isAntiTermSelected) AppColors.primary else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.3f)
+                                AntiGemDesign.borders.hairline,
+                                if (isAntiTermSelected) MaterialTheme.colorScheme.onSurface.copy(alpha = 0.25f) else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)
                             ),
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -324,10 +324,9 @@ fun TerminalLauncherOnboardingDialog(
                                     )
                                 }
 
-                                RadioButton(
+                                DsRadioButton(
                                     selected = isAntiTermSelected,
-                                    onClick = { selectedStyle = TerminalLauncherManager.STYLE_ANTITERM },
-                                    colors = RadioButtonDefaults.colors(selectedColor = AppColors.primary)
+                                    onClick = { selectedStyle = TerminalLauncherManager.STYLE_ANTITERM }
                                 )
                             }
                         }
@@ -337,11 +336,11 @@ fun TerminalLauncherOnboardingDialog(
                         // Option 2: Termux (Classic)
                         val isTermuxSelected = selectedStyle == TerminalLauncherManager.STYLE_TERMUX
                         Surface(
-                            shape = RoundedCornerShape(12.dp),
-                            color = if (isTermuxSelected) AppColors.primary.copy(alpha = 0.12f) else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.25f),
+                            shape = RoundedCornerShape(AntiGemDesign.radii.md),
+                            color = if (isTermuxSelected) dsSoftSelectedFill() else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.25f),
                             border = BorderStroke(
-                                1.5.dp,
-                                if (isTermuxSelected) AppColors.primary else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.3f)
+                                AntiGemDesign.borders.hairline,
+                                if (isTermuxSelected) MaterialTheme.colorScheme.onSurface.copy(alpha = 0.25f) else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)
                             ),
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -384,10 +383,9 @@ fun TerminalLauncherOnboardingDialog(
                                     )
                                 }
 
-                                RadioButton(
+                                DsRadioButton(
                                     selected = isTermuxSelected,
-                                    onClick = { selectedStyle = TerminalLauncherManager.STYLE_TERMUX },
-                                    colors = RadioButtonDefaults.colors(selectedColor = AppColors.primary)
+                                    onClick = { selectedStyle = TerminalLauncherManager.STYLE_TERMUX }
                                 )
                             }
                         }

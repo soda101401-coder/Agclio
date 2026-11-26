@@ -2,14 +2,22 @@ package ai.antigem.ui.components
 
 import ai.antigem.data.local.LocalPtySession
 import ai.antigem.domain.model.AgentKind
+import ai.antigem.theme.AntiGemDesign
 import ai.antigem.theme.AppColors
+import ai.antigem.ui.designsystem.DsButton
+import ai.antigem.ui.designsystem.DsButtonKind
+import ai.antigem.ui.designsystem.DsConfirmDialog
+import ai.antigem.ui.designsystem.DsEmptyState
+import ai.antigem.ui.designsystem.DsHairlineDivider
+import ai.antigem.ui.designsystem.DsLoadingRow
+import ai.antigem.ui.designsystem.DsStatusPill
+import ai.antigem.ui.designsystem.DsStatusTone
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -22,20 +30,13 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.Refresh
-import androidx.compose.material.icons.filled.Terminal
-import androidx.compose.material.icons.filled.Warning
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material.icons.automirrored.outlined.ArrowBack
+import androidx.compose.material.icons.outlined.Refresh
+import androidx.compose.material.icons.outlined.Terminal
+import androidx.compose.material.icons.outlined.WarningAmber
 import androidx.compose.material3.Icon
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -139,105 +140,28 @@ fun NativeCliTerminalDialog(
     }
 
     if (stage == HandoffStage.CONFIRM_ACTIVE_TURN) {
-        AlertDialog(
-            onDismissRequest = cleanupAndDismiss,
-            shape = RoundedCornerShape(18.dp),
-            containerColor = AppColors.editorBg,
-            title = {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Box(
-                        modifier = Modifier
-                            .size(32.dp)
-                            .clip(CircleShape)
-                            .background(AppColors.primary.copy(alpha = 0.16f)),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.Warning,
-                            contentDescription = null,
-                            tint = AppColors.primary,
-                            modifier = Modifier.size(18.dp)
-                        )
-                    }
-                    Spacer(modifier = Modifier.width(10.dp))
-                    Text(
-                        text = "切换到 ${capability.displayName}",
-                        fontSize = 16.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = AppColors.editorText
-                    )
-                }
+        DsConfirmDialog(
+            title = "切换到 ${capability.displayName}",
+            message = "当前统一聊天前端有正在运行的任务，切换到原生 CLI 终端接管同一会话前建议先停止当前轮次，避免并发冲突。\n\n${capability.handoffNote}",
+            confirmLabel = "停止并进入",
+            dismissLabel = "取消",
+            onConfirm = {
+                onStopFrontendTurn()
+                attachSameSession = canResumeSameSession
+                stage = HandoffStage.RUNNING_TERMINAL
             },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text(
-                        text = "当前统一聊天前端有正在运行的任务，切换到原生 CLI 终端接管同一会话前建议先停止当前轮次，避免并发冲突。",
-                        fontSize = 13.sp,
-                        color = AppColors.editorText,
-                        lineHeight = 19.sp
-                    )
-                    Text(
-                        text = capability.handoffNote,
-                        fontSize = 12.sp,
-                        color = AppColors.editorText.copy(alpha = 0.72f),
-                        lineHeight = 17.sp
-                    )
-                    Column(
-                        verticalArrangement = Arrangement.spacedBy(8.dp),
-                        modifier = Modifier.padding(top = 4.dp)
-                    ) {
-                        Button(
-                            onClick = {
-                                onStopFrontendTurn()
-                                attachSameSession = canResumeSameSession
-                                stage = HandoffStage.RUNNING_TERMINAL
-                            },
-                            colors = ButtonDefaults.buttonColors(containerColor = AppColors.primary),
-                            shape = RoundedCornerShape(10.dp),
-                            modifier = Modifier.fillMaxWidth(),
-                            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp)
-                        ) {
-                            Text(
-                                text = "停止当前任务并进入原生终端",
-                                color = Color.White,
-                                fontSize = 13.sp,
-                                fontWeight = FontWeight.SemiBold
-                            )
-                        }
-                        OutlinedButton(
-                            onClick = {
-                                attachSameSession = false
-                                stage = HandoffStage.RUNNING_TERMINAL
-                            },
-                            border = BorderStroke(1.dp, AppColors.editorText.copy(alpha = 0.28f)),
-                            shape = RoundedCornerShape(10.dp),
-                            modifier = Modifier.fillMaxWidth(),
-                            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp)
-                        ) {
-                            Text(
-                                text = "仅以独立终端打开",
-                                color = AppColors.editorText,
-                                fontSize = 13.sp,
-                                fontWeight = FontWeight.Medium
-                            )
-                        }
-                    }
-                }
-            },
-            confirmButton = {},
-            dismissButton = {
-                TextButton(
-                    onClick = cleanupAndDismiss,
-                    shape = RoundedCornerShape(10.dp)
-                ) {
-                    Text(
-                        text = "取消",
-                        color = AppColors.editorText.copy(alpha = 0.75f),
-                        fontSize = 13.sp
-                    )
-                }
-            }
-        )
+            onDismiss = cleanupAndDismiss
+        ) {
+            DsButton(
+                text = "仅以独立终端打开",
+                onClick = {
+                    attachSameSession = false
+                    stage = HandoffStage.RUNNING_TERMINAL
+                },
+                kind = DsButtonKind.OUTLINE,
+                modifier = Modifier.fillMaxWidth()
+            )
+        }
         return
     }
 
@@ -295,7 +219,7 @@ fun NativeCliTerminalDialog(
                         )
 
                         Icon(
-                            imageVector = Icons.Default.Terminal,
+                            imageVector = Icons.Outlined.Terminal,
                             contentDescription = null,
                             tint = AppColors.editorText.copy(alpha = 0.85f),
                             modifier = Modifier.size(16.dp)
@@ -310,29 +234,19 @@ fun NativeCliTerminalDialog(
                             overflow = TextOverflow.Ellipsis
                         )
 
-                        Surface(
-                            color = badgeColor.copy(alpha = 0.16f),
-                            shape = RoundedCornerShape(6.dp),
-                            border = BorderStroke(0.5.dp, badgeColor.copy(alpha = 0.45f))
-                        ) {
-                            Text(
-                                text = badgeText,
-                                color = badgeColor,
-                                fontSize = 10.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                maxLines = 1,
-                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
-                            )
-                        }
+                        DsStatusPill(
+                            label = badgeText,
+                            tone = if (isSameSessionMode) DsStatusTone.SUCCESS else DsStatusTone.NEUTRAL
+                        )
 
                         Spacer(modifier = Modifier.weight(1f))
 
                         Surface(
                             color = AppColors.primary.copy(alpha = 0.18f),
-                            shape = RoundedCornerShape(8.dp),
+                            shape = RoundedCornerShape(AntiGemDesign.radii.pill),
                             border = BorderStroke(0.5.dp, AppColors.primary.copy(alpha = 0.5f)),
                             modifier = Modifier
-                                .clip(RoundedCornerShape(8.dp))
+                                .clip(RoundedCornerShape(AntiGemDesign.radii.pill))
                                 .clickable { cleanupAndDismiss() }
                         ) {
                             Row(
@@ -341,7 +255,7 @@ fun NativeCliTerminalDialog(
                                 horizontalArrangement = Arrangement.spacedBy(4.dp)
                             ) {
                                 Icon(
-                                    imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                                    imageVector = Icons.AutoMirrored.Outlined.ArrowBack,
                                     contentDescription = "返回统一聊天",
                                     tint = AppColors.primary,
                                     modifier = Modifier.size(14.dp)
@@ -368,10 +282,7 @@ fun NativeCliTerminalDialog(
                 }
             }
 
-            HorizontalDivider(
-                color = AppColors.editorText.copy(alpha = 0.12f),
-                thickness = 0.5.dp
-            )
+            DsHairlineDivider()
 
             Box(
                 modifier = Modifier
@@ -400,48 +311,23 @@ fun NativeCliTerminalDialog(
                             verticalArrangement = Arrangement.Center,
                             horizontalAlignment = Alignment.CenterHorizontally
                         ) {
-                            Icon(
-                                imageVector = Icons.Default.Warning,
-                                contentDescription = null,
-                                tint = AppColors.danger,
-                                modifier = Modifier.size(32.dp)
+                            DsEmptyState(
+                                icon = Icons.Outlined.WarningAmber,
+                                title = "无法启动 ${capability.displayName} 终端会话",
+                                subtitle = capability.handoffNote
                             )
-                            Spacer(modifier = Modifier.height(12.dp))
-                            Text(
-                                text = "无法启动 ${capability.displayName} 终端会话",
-                                color = AppColors.editorText,
-                                fontSize = 15.sp,
-                                fontWeight = FontWeight.SemiBold
-                            )
-                            Spacer(modifier = Modifier.height(6.dp))
-                            Text(
-                                text = capability.handoffNote,
-                                color = AppColors.editorText.copy(alpha = 0.72f),
-                                fontSize = 12.sp,
-                                lineHeight = 18.sp
-                            )
-                            Spacer(modifier = Modifier.height(16.dp))
                             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                                Button(
+                                DsButton(
+                                    text = "重试启动",
                                     onClick = { launchAttempt++ },
-                                    colors = ButtonDefaults.buttonColors(containerColor = AppColors.primary),
-                                    shape = RoundedCornerShape(10.dp)
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Default.Refresh,
-                                        contentDescription = null,
-                                        modifier = Modifier.size(16.dp)
-                                    )
-                                    Spacer(modifier = Modifier.width(6.dp))
-                                    Text("重试启动", color = Color.White, fontSize = 13.sp)
-                                }
-                                OutlinedButton(
+                                    kind = DsButtonKind.PRIMARY,
+                                    leadingIcon = Icons.Outlined.Refresh
+                                )
+                                DsButton(
+                                    text = "返回统一聊天",
                                     onClick = cleanupAndDismiss,
-                                    border = BorderStroke(1.dp, AppColors.editorText.copy(alpha = 0.3f)),
-                                    shape = RoundedCornerShape(10.dp)
-                                ) {
-                                    Text("返回统一聊天", color = AppColors.editorText, fontSize = 13.sp)
-                                }
+                                    kind = DsButtonKind.OUTLINE
+                                )
                             }
                         }
                     }
@@ -451,11 +337,7 @@ fun NativeCliTerminalDialog(
                             modifier = Modifier.fillMaxSize(),
                             contentAlignment = Alignment.Center
                         ) {
-                            CircularProgressIndicator(
-                                color = AppColors.primary,
-                                strokeWidth = 2.dp,
-                                modifier = Modifier.size(28.dp)
-                            )
+                            DsLoadingRow(label = "正在启动 ${capability.displayName}…")
                         }
                     }
                 }

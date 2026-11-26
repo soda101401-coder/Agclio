@@ -44,6 +44,10 @@ import ai.antigem.data.files.FileKind
 import ai.antigem.data.files.FileKinds
 import ai.antigem.theme.AntiGemDesign
 import ai.antigem.theme.isAppInDarkTheme
+import ai.antigem.ui.designsystem.DsCheckbox
+import ai.antigem.ui.designsystem.DsEmptyState
+import ai.antigem.ui.designsystem.DsIconButton
+import ai.antigem.ui.designsystem.DsIconKind
 import ai.antigem.ui.designsystem.dsGroupedCardColor
 import ai.antigem.ui.designsystem.dsHighContrastFill
 import ai.antigem.ui.designsystem.dsOnHighContrastFill
@@ -202,11 +206,15 @@ internal fun EntryRow(
             )
         }
         if (selecting) {
-            Box(Modifier.size(44.dp), contentAlignment = Alignment.Center) { SelectionMark(selected) }
-        } else {
-            IconButton(onClick = onMore) {
-                Icon(Icons.Outlined.MoreVert, contentDescription = stringResource(R.string.explorer_components_more_for, entry.name.toString()), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+            Box(Modifier.size(44.dp), contentAlignment = Alignment.Center) {
+                DsCheckbox(checked = selected, onCheckedChange = null)
             }
+        } else {
+            DsIconButton(
+                icon = DsIconKind.More.vector,
+                label = stringResource(R.string.explorer_components_more_for, entry.name.toString()),
+                onClick = onMore
+            )
         }
     }
 }
@@ -394,27 +402,16 @@ internal fun SectionLabel(text: String) {
 @Composable
 internal fun EmptyState(icon: ImageVector, title: String, body: String, action: (@Composable () -> Unit)? = null) {
     Column(
-        Modifier
-            .fillMaxSize()
-            .padding(32.dp),
+        Modifier.fillMaxSize(),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center
     ) {
-        Box(
-            Modifier
-                .size(84.dp)
-                .clip(RoundedCornerShape(26.dp))
-                .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.10f)),
-            contentAlignment = Alignment.Center
-        ) {
-            Icon(icon, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(40.dp))
-        }
-        Spacer(Modifier.height(16.dp))
-        Text(title, fontSize = 17.sp, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center)
-        Spacer(Modifier.height(6.dp))
-        Text(body, fontSize = 13.5.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center)
+        DsEmptyState(
+            icon = icon,
+            title = title,
+            subtitle = body
+        )
         if (action != null) {
-            Spacer(Modifier.height(18.dp))
             action()
         }
     }

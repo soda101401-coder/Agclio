@@ -1,7 +1,14 @@
 package ai.antigem.ui.components
 
+import ai.antigem.theme.AntiGemDesign
 import ai.antigem.theme.AppColors
 import ai.antigem.core.resources.R
+import ai.antigem.ui.designsystem.DsHairlineDivider
+import ai.antigem.ui.designsystem.DsIconButton
+import ai.antigem.ui.designsystem.DsIconKind
+import ai.antigem.ui.designsystem.DsPageFrame
+import ai.antigem.ui.designsystem.DsPresetChip
+import ai.antigem.ui.designsystem.DsTopBar
 import androidx.compose.ui.res.stringResource
 import android.content.ClipData
 import android.content.ClipboardManager
@@ -62,33 +69,47 @@ fun SelectTextSheet(content: String, onDismiss: () -> Unit) {
         onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)
     ) {
-        Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
-            Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
-                Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                    IconButton(onClick = onDismiss) { Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.accounts_ui_close)) }
-                    Text(stringResource(R.string.message_bubble_select_text), fontSize = 17.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
-                    IconButton(onClick = {
-                        val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                        clipboard.setPrimaryClip(ClipData.newPlainText("Copied Response", content))
-                        Toast.makeText(context, "回复已复制", Toast.LENGTH_SHORT).show()
-                    }) { Icon(Icons.Outlined.ContentCopy, stringResource(R.string.full_prompt_dialog_copy_all)) }
-                }
-                Row(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    ModeChip("Formatted", selected = !markdown) { markdown = false }
-                    ModeChip("Markdown", selected = markdown) { markdown = true }
-                }
-                Spacer(Modifier.height(8.dp))
-                HorizontalDivider(color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f))
-                SelectionContainer(Modifier.weight(1f)) {
-                    Column(
-                        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 12.dp),
-                        verticalArrangement = Arrangement.spacedBy(2.dp)
-                    ) {
-                        if (markdown) {
-                            Text(content, fontFamily = FontFamily.Monospace, fontSize = 13.sp, lineHeight = 19.sp)
-                        } else {
-                            blocks.forEach { block -> SelectableBlock(block) }
+        DsPageFrame(
+            containerColor = MaterialTheme.colorScheme.background,
+            header = {
+                Column {
+                    DsTopBar(
+                        title = stringResource(R.string.message_bubble_select_text),
+                        navigationIcon = DsIconKind.Back.vector,
+                        navigationDescription = stringResource(R.string.accounts_ui_close),
+                        onNavigateBack = onDismiss,
+                        actions = {
+                            DsIconButton(
+                                icon = DsIconKind.Copy.vector,
+                                label = stringResource(R.string.full_prompt_dialog_copy_all),
+                                onClick = {
+                                    val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                                    clipboard.setPrimaryClip(ClipData.newPlainText("Copied Response", content))
+                                    Toast.makeText(context, "回复已复制", Toast.LENGTH_SHORT).show()
+                                }
+                            )
                         }
+                    )
+                    Row(
+                        Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        DsPresetChip(label = "Formatted", selected = !markdown, onClick = { markdown = false })
+                        DsPresetChip(label = "Markdown", selected = markdown, onClick = { markdown = true })
+                    }
+                    DsHairlineDivider()
+                }
+            }
+        ) {
+            SelectionContainer(Modifier.fillMaxSize()) {
+                Column(
+                    Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 12.dp),
+                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                ) {
+                    if (markdown) {
+                        Text(content, fontFamily = FontFamily.Monospace, fontSize = 13.sp, lineHeight = 19.sp)
+                    } else {
+                        blocks.forEach { block -> SelectableBlock(block) }
                     }
                 }
             }
@@ -123,26 +144,5 @@ private fun SelectableBlock(block: MarkdownBlock) {
         )
     } else {
         MarkdownBlockView(block = block)
-    }
-}
-
-@Composable
-private fun ModeChip(text: String, selected: Boolean, onClick: () -> Unit) {
-    Surface(
-        onClick = onClick,
-        shape = androidx.compose.foundation.shape.RoundedCornerShape(14.dp),
-        color = if (selected) AppColors.primary.copy(alpha = 0.14f) else MaterialTheme.colorScheme.background,
-        border = androidx.compose.foundation.BorderStroke(
-            1.dp,
-            if (selected) AppColors.primary.copy(alpha = 0.45f) else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.1f)
-        )
-    ) {
-        Text(
-            text,
-            fontSize = 12.sp,
-            fontWeight = FontWeight.SemiBold,
-            color = if (selected) AppColors.primary else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.75f),
-            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
-        )
     }
 }

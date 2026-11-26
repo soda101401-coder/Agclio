@@ -49,6 +49,13 @@ import ai.antigem.data.checkpoint.ProjectCheckpoints
 import ai.antigem.domain.model.AgentKind
 import ai.antigem.theme.AppColors
 import ai.antigem.ui.components.label
+import ai.antigem.ui.designsystem.DsActionPair
+import ai.antigem.ui.designsystem.DsBottomSheet
+import ai.antigem.ui.designsystem.DsButton
+import ai.antigem.ui.designsystem.DsButtonKind
+import ai.antigem.ui.designsystem.DsExpandableContent
+import ai.antigem.ui.designsystem.DsHairlineDivider
+import ai.antigem.ui.designsystem.DsLoadingRow
 import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -102,12 +109,10 @@ fun CheckpointRestoreSheet(
     }
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val accent = MaterialTheme.colorScheme.primary
-    ModalBottomSheet(
-        onDismissRequest = { if (state !is SheetState.Working) onDismiss() },
-        sheetState = sheetState,
-        containerColor = MaterialTheme.colorScheme.background,
-        tonalElevation = 0.dp,
-        shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp)
+    DsBottomSheet(
+        onDismiss = { if (state !is SheetState.Working) onDismiss() },
+        skipPartiallyExpanded = true,
+        sheetState = sheetState
     ) {
         Column(
             Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 18.dp).padding(bottom = 22.dp)
@@ -121,11 +126,12 @@ fun CheckpointRestoreSheet(
                 is SheetState.Failed -> {
                     Notice(Icons.Outlined.ErrorOutline, AppColors.danger, s.message)
                     Spacer(Modifier.height(12.dp))
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                        TextButton(onClick = onDismiss) { Text(stringResource(R.string.accounts_ui_close)) }
-                        Spacer(Modifier.width(6.dp))
-                        FilledTonalButton(onClick = { reload++ }) { Text(stringResource(R.string.checkpoint_restore_sheet_try_again)) }
-                    }
+                    DsActionPair(
+                        secondaryLabel = stringResource(R.string.accounts_ui_close),
+                        primaryLabel = stringResource(R.string.checkpoint_restore_sheet_try_again),
+                        onSecondary = onDismiss,
+                        onPrimary = { reload++ }
+                    )
                 }
                 is SheetState.Ready -> {
                     val pv = s.preview
@@ -161,51 +167,51 @@ fun CheckpointRestoreSheet(
                     }
                     Spacer(Modifier.height(18.dp))
                     val nothingToRestore = !mode.chat && pv.files.isEmpty()
-                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                        if (onDelete != null) {
-                            TextButton(onClick = onDelete) { Text(stringResource(R.string.browser_screen_delete), color = AppColors.danger) }
-                        }
-                        Spacer(Modifier.weight(1f))
-                        TextButton(onClick = onDismiss) { Text(stringResource(R.string.accounts_ui_cancel)) }
-                        Spacer(Modifier.width(6.dp))
-                        Button(
-                            enabled = !agentBusy && !nothingToRestore,
-                            onClick = {
-                                val chosen = mode
-                                if (!chosen.files) {
-                                    onRestoreChat?.invoke()
-                                    onDismiss()
-                                    return@Button
-                                }
-                                state = SheetState.Working
-                                scope.launch {
-                                    ProjectCheckpoints.restore(projectPath, checkpoint.id).fold(
-                                        onSuccess = { res ->
-                                            if (chosen.chat) onRestoreChat?.invoke()
-                                            state = SheetState.Done(res, chosen)
-                                        },
-                                        onFailure = { state = SheetState.Failed(it.message ?: "还原失败：没有做任何改动") }
-                                    )
-                                }
-                            },
-                            colors = ButtonDefaults.buttonColors(containerColor = accent)
-                        ) {
-                            Text(when (mode) {
-                                RestoreMode.CHAT_AND_FILES -> stringResource(R.string.checkpoint_restore_sheet_restore_chat_files)
-                                RestoreMode.FILES -> stringResource(R.string.checkpoint_restore_sheet_restore_files)
-                                RestoreMode.CHAT -> stringResource(R.string.checkpoint_restore_sheet_restore_chat)
-                            }, fontWeight = FontWeight.SemiBold)
-                        }
+                    if (onDelete != null) {
+                        DsButton(
+                            text = stringResource(R.string.browser_screen_delete),
+                            onClick = onDelete,
+                            kind = DsButtonKind.TEXT,
+                            contentColor = AppColors.danger,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                        Spacer(Modifier.height(6.dp))
                     }
+                    DsActionPair(
+                        secondaryLabel = stringResource(R.string.accounts_ui_cancel),
+                        primaryLabel = when (mode) {
+                            RestoreMode.CHAT_AND_FILES -> stringResource(R.string.checkpoint_restore_sheet_restore_chat_files)
+                            RestoreMode.FILES -> stringResource(R.string.checkpoint_restore_sheet_restore_files)
+                            RestoreMode.CHAT -> stringResource(R.string.checkpoint_restore_sheet_restore_chat)
+                        },
+                        onSecondary = onDismiss,
+                        primaryEnabled = !agentBusy && !nothingToRestore,
+                        onPrimary = {
+                            val chosen = mode
+                            if (!chosen.files) {
+                                onRestoreChat?.invoke()
+                                onDismiss()
+                                return@DsActionPair
+                            }
+                            state = SheetState.Working
+                            scope.launch {
+                                ProjectCheckpoints.restore(projectPath, checkpoint.id).fold(
+                                    onSuccess = { res ->
+                                        if (chosen.chat) onRestoreChat?.invoke()
+                                        state = SheetState.Done(res, chosen)
+                                    },
+                                    onFailure = { state = SheetState.Failed(it.message ?: "还原失败：没有做任何改动") }
+                                )
+                            }
+                        }
+                    )
                 }
                 is SheetState.Done -> DoneBody(s, projectPath, onDismiss, onUndone = { state = SheetState.Undone }, onUndoing = { state = SheetState.Working },
                     onUndoFailed = { state = SheetState.Failed(it) })
                 SheetState.Undone -> {
                     Notice(Icons.Outlined.CheckCircle, AppColors.success, "已撤销还原：文件恢复到了还原前的样子。")
                     Spacer(Modifier.height(14.dp))
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                        Button(onClick = onDismiss) { Text(stringResource(R.string.browser_screen_done)) }
-                    }
+                    DsButton(text = stringResource(R.string.browser_screen_done), onClick = onDismiss, kind = DsButtonKind.PRIMARY, modifier = Modifier.fillMaxWidth())
                 }
             }
         }
@@ -243,10 +249,8 @@ private fun SheetHeader(cp: CheckpointSummary, fromChat: Boolean) {
 
 @Composable
 private fun Busy(text: String) {
-    Row(Modifier.fillMaxWidth().padding(vertical = 26.dp), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
-        CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
-        Spacer(Modifier.width(12.dp))
-        Text(text, fontSize = 13.5.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    Box(Modifier.fillMaxWidth().padding(vertical = 26.dp), contentAlignment = Alignment.Center) {
+        DsLoadingRow(label = text)
     }
 }
 
@@ -282,7 +286,7 @@ private fun PreviewBody(projectPath: String, cp: CheckpointSummary, pv: Checkpoi
         Surface(shape = RoundedCornerShape(14.dp), color = MaterialTheme.colorScheme.surfaceContainerLow, modifier = Modifier.fillMaxWidth()) {
             Column(Modifier.heightIn(max = 380.dp).verticalScroll(rememberScrollState()).padding(vertical = 4.dp)) {
                 pv.files.forEachIndexed { i, f ->
-                    if (i > 0) HorizontalDivider(color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.05f))
+                    if (i > 0) DsHairlineDivider()
                     FileRow(projectPath, cp.id, f)
                 }
             }
@@ -371,7 +375,7 @@ private fun FileRow(projectPath: String, checkpointId: String, f: CheckpointFile
             Spacer(Modifier.width(6.dp))
             Icon(if (open) Icons.Outlined.ExpandLess else Icons.Outlined.ExpandMore, null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(18.dp))
         }
-        AnimatedVisibility(visible = open, enter = fadeIn() + expandVertically(), exit = fadeOut() + shrinkVertically()) {
+        DsExpandableContent(expanded = open) {
             Column(Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, bottom = 10.dp)) {
                 when {
                     f.binary -> Text(stringResource(R.string.checkpoint_restore_sheet_a_binary_file_it_is_put_back), fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -447,22 +451,21 @@ private fun DoneBody(
         Notice(Icons.Outlined.ErrorOutline, AppColors.danger, r.errors.take(8).joinToString("\n") + if (r.errors.size > 8) "\n… 还有 ${r.errors.size - 8} 条" else "")
     }
     Spacer(Modifier.height(16.dp))
-    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        val undo = r.undoId
-        if (undo != null) {
-            OutlinedButton(onClick = {
+    val undo = r.undoId
+    if (undo != null) {
+        DsActionPair(
+            secondaryLabel = if (s.mode.chat) stringResource(R.string.checkpoint_restore_sheet_undo_files) else stringResource(R.string.checkpoint_restore_sheet_undo_restore),
+            primaryLabel = stringResource(R.string.browser_screen_done),
+            onSecondary = {
                 onUndoing()
                 scope.launch {
                     ProjectCheckpoints.restore(projectPath, undo).fold({ onUndone() }, { onUndoFailed(it.message ?: "无法撤销") })
                 }
-            }) {
-                Icon(Icons.AutoMirrored.Outlined.Undo, null, modifier = Modifier.size(17.dp))
-                Spacer(Modifier.width(6.dp))
-                Text(if (s.mode.chat) stringResource(R.string.checkpoint_restore_sheet_undo_files) else stringResource(R.string.checkpoint_restore_sheet_undo_restore))
-            }
-        }
-        Spacer(Modifier.weight(1f))
-        Button(onClick = onDismiss) { Text(stringResource(R.string.browser_screen_done)) }
+            },
+            onPrimary = onDismiss
+        )
+    } else {
+        DsButton(text = stringResource(R.string.browser_screen_done), onClick = onDismiss, kind = DsButtonKind.PRIMARY, modifier = Modifier.fillMaxWidth())
     }
     if (s.mode.chat && r.undoId != null) {
         Spacer(Modifier.height(6.dp))

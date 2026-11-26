@@ -40,7 +40,15 @@ import ai.antigem.domain.model.MessageRole
 import ai.antigem.domain.model.MetricSource
 import ai.antigem.domain.model.SessionUsageSummary
 import ai.antigem.domain.model.TurnUsageStats
+import ai.antigem.theme.AntiGemDesign
 import ai.antigem.theme.AppColors
+import ai.antigem.ui.designsystem.DsButton
+import ai.antigem.ui.designsystem.DsButtonKind
+import ai.antigem.ui.designsystem.DsHairlineDivider
+import ai.antigem.ui.designsystem.DsLoadingRow
+import ai.antigem.ui.designsystem.DsProgress
+import ai.antigem.ui.designsystem.DsStatusTone
+import ai.antigem.ui.designsystem.dsGroupedCardColor
 import java.text.NumberFormat
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -127,9 +135,9 @@ fun ChatTelemetryDialog(
 
     Dialog(onDismissRequest = onDismiss) {
         Surface(
-            shape = RoundedCornerShape(16.dp),
-            color = MaterialTheme.colorScheme.surface,
-            border = BorderStroke(0.75.dp, MaterialTheme.colorScheme.onSurface.copy(alpha = 0.10f)),
+            shape = RoundedCornerShape(AntiGemDesign.radii.sheet),
+            color = dsGroupedCardColor(),
+            border = BorderStroke(AntiGemDesign.borders.hairline, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)),
             modifier = Modifier
                 .fillMaxWidth(0.95f)
                 .fillMaxHeight(0.84f)
@@ -158,16 +166,14 @@ fun ChatTelemetryDialog(
                             overflow = TextOverflow.Ellipsis
                         )
                     }
-                    TextButton(onClick = onDismiss) {
-                        Text(
-                            text = stringResource(R.string.accounts_ui_close),
-                            fontSize = 13.sp,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
+                    DsButton(
+                        text = stringResource(R.string.accounts_ui_close),
+                        onClick = onDismiss,
+                        kind = DsButtonKind.TEXT
+                    )
                 }
 
-                HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp), color = dividerColor)
+                DsHairlineDivider(modifier = Modifier.padding(vertical = 8.dp))
 
                 Column(
                     modifier = Modifier
@@ -182,28 +188,20 @@ fun ChatTelemetryDialog(
                     )
 
                     val fraction = contextState.usageFraction
-                    if (fraction != null || contextState.isCompacting) {
-                        val barColor = when {
-                            contextState.isCompacting -> AppColors.warning
-                            fraction != null && fraction >= 0.90f -> AppColors.danger
-                            fraction != null && fraction >= 0.75f -> AppColors.warning
-                            else -> MaterialTheme.colorScheme.onSurface.copy(alpha = 0.65f)
+                    if (fraction != null) {
+                        val barTone = when {
+                            contextState.isCompacting -> DsStatusTone.WARNING
+                            fraction >= 0.90f -> DsStatusTone.DANGER
+                            fraction >= 0.75f -> DsStatusTone.WARNING
+                            else -> DsStatusTone.NEUTRAL
                         }
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(vertical = 6.dp)
-                                .height(4.dp)
-                                .clip(RoundedCornerShape(2.dp))
-                                .background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.10f))
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxHeight()
-                                    .fillMaxWidth((fraction ?: 0.5f).coerceIn(0.02f, 1f))
-                                    .background(barColor)
-                            )
-                        }
+                        DsProgress(
+                            progress = fraction,
+                            tone = barTone,
+                            modifier = Modifier.padding(vertical = 6.dp)
+                        )
+                    } else if (contextState.isCompacting) {
+                        DsLoadingRow(label = "正在压缩上下文…")
                     }
 
                     val usedText = contextState.currentTokens.value?.let { "${numberFormat.format(it)} tokens" } ?: "未知"
@@ -336,7 +334,7 @@ fun ChatTelemetryDialog(
                     TelemetryKeyValueRow("工具调用", "$toolsExecutedCount")
 
                     if (onOpenSystemPrompt != null) {
-                        HorizontalDivider(modifier = Modifier.padding(vertical = 10.dp), color = dividerColor)
+                        DsHairlineDivider(modifier = Modifier.padding(vertical = 10.dp))
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             verticalAlignment = Alignment.CenterVertically
@@ -347,14 +345,11 @@ fun ChatTelemetryDialog(
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 modifier = Modifier.weight(1f)
                             )
-                            TextButton(onClick = { onDismiss(); onOpenSystemPrompt() }) {
-                                Text(
-                                    text = stringResource(R.string.chat_screen_edit),
-                                    fontSize = 13.sp,
-                                    color = AppColors.primary,
-                                    fontWeight = FontWeight.Medium
-                                )
-                            }
+                            DsButton(
+                                text = stringResource(R.string.chat_screen_edit),
+                                onClick = { onDismiss(); onOpenSystemPrompt() },
+                                kind = DsButtonKind.TEXT
+                            )
                         }
                     }
                 }

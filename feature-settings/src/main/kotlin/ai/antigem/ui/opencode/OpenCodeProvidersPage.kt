@@ -47,24 +47,24 @@ import androidx.compose.material.icons.outlined.Link
 import androidx.compose.material.icons.outlined.OpenInBrowser
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Search
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
-import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
-import androidx.compose.material3.rememberModalBottomSheetState
+import ai.antigem.ui.designsystem.DsBottomSheet
+import ai.antigem.ui.designsystem.DsButton
+import ai.antigem.ui.designsystem.DsButtonKind
+import ai.antigem.ui.designsystem.DsHairlineDivider
+import ai.antigem.ui.designsystem.DsIconButton
+import ai.antigem.ui.designsystem.DsPasswordField
+import ai.antigem.ui.designsystem.DsSearchField
+import ai.antigem.ui.designsystem.DsStatusPill
+import ai.antigem.ui.designsystem.DsStatusTone
+import ai.antigem.ui.designsystem.DsSwitch
+import ai.antigem.ui.designsystem.DsTextField
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -159,7 +159,7 @@ fun OpenCodeProvidersPage(backend: OpenCodeChatBackend) {
                 )
             }
             if (loading) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp, color = AppColors.primary)
-            else IconButton(onClick = { scope.launch { reload() } }) { Icon(Icons.Outlined.Refresh, stringResource(R.string.agent_sheet_ui_refresh)) }
+            else DsIconButton(icon = Icons.Outlined.Refresh, label = stringResource(R.string.agent_sheet_ui_refresh), onClick = { scope.launch { reload() } })
         }
         error?.let { Text(it, fontSize = 11.5.sp, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(top = 4.dp)) }
 
@@ -169,7 +169,7 @@ fun OpenCodeProvidersPage(backend: OpenCodeChatBackend) {
                 color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f), modifier = Modifier.padding(top = 8.dp))
         }
         connected.forEach { integ ->
-            HorizontalDivider(Modifier.padding(vertical = 8.dp), color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f))
+            DsHairlineDivider(Modifier.padding(vertical = 8.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
                 val providerMark = remember(integ.id, integ.name) {
                     ai.antigem.ui.components.BrandMarks.forProvider(integ.id, integ.name)
@@ -183,7 +183,7 @@ fun OpenCodeProvidersPage(backend: OpenCodeChatBackend) {
                     Spacer(Modifier.width(8.dp))
                 }
                 Text(integ.name, fontWeight = FontWeight.SemiBold, fontSize = 13.5.sp, modifier = Modifier.weight(1f))
-                TextButton(onClick = { signingIn = integ }) { Text(stringResource(R.string.open_code_providers_page_add_account), fontSize = 12.sp) }
+                DsButton(text = stringResource(R.string.open_code_providers_page_add_account), kind = DsButtonKind.TEXT, onClick = { signingIn = integ })
             }
             val creds = credentials.filter { it.integrationId == integ.id }
             integ.connections.forEach { conn ->
@@ -204,24 +204,33 @@ fun OpenCodeProvidersPage(backend: OpenCodeChatBackend) {
                         )
                     }
                     if (!active && conn.id.startsWith("cred")) {
-                        TextButton(onClick = {
-                            scope.launch {
-                                backend.client.activateCredential(conn.id)
-                                    .onSuccess { toast("已切换到 ${conn.label}"); backend.refreshModels() }
-                                    .onFailure { toast("无法切换：${it.message}", ok = false) }
-                                reload()
+                        DsButton(
+                            text = stringResource(R.string.open_code_providers_page_use_this),
+                            kind = DsButtonKind.TEXT,
+                            onClick = {
+                                scope.launch {
+                                    backend.client.activateCredential(conn.id)
+                                        .onSuccess { toast("已切换到 ${conn.label}"); backend.refreshModels() }
+                                        .onFailure { toast("无法切换：${it.message}", ok = false) }
+                                    reload()
+                                }
                             }
-                        }) { Text(stringResource(R.string.open_code_providers_page_use_this), fontSize = 12.sp) }
+                        )
                     }
                     if (conn.id.startsWith("cred")) {
-                        TextButton(onClick = {
-                            scope.launch {
-                                backend.client.removeCredential(conn.id)
-                                    .onSuccess { toast("${integ.name} 已断开"); backend.refreshModels() }
-                                    .onFailure { toast("无法断开：${it.message}", ok = false) }
-                                reload()
+                        DsButton(
+                            text = stringResource(R.string.agy_cloud_ui_disconnect),
+                            kind = DsButtonKind.TEXT,
+                            contentColor = MaterialTheme.colorScheme.error,
+                            onClick = {
+                                scope.launch {
+                                    backend.client.removeCredential(conn.id)
+                                        .onSuccess { toast("${integ.name} 已断开"); backend.refreshModels() }
+                                        .onFailure { toast("无法断开：${it.message}", ok = false) }
+                                    reload()
+                                }
                             }
-                        }) { Text(stringResource(R.string.agy_cloud_ui_disconnect), fontSize = 12.sp, color = MaterialTheme.colorScheme.error) }
+                        )
                     }
                 }
             }
@@ -250,16 +259,14 @@ fun OpenCodeProvidersPage(backend: OpenCodeChatBackend) {
             }
         }
         Spacer(Modifier.height(10.dp))
-        Button(
+        DsButton(
+            text = stringResource(R.string.open_code_providers_page_all_providers, (integrations.size.takeIf { it > 0 } ?: "").toString()),
             onClick = { showAll = true },
+            kind = DsButtonKind.PRIMARY,
             enabled = integrations.isNotEmpty(),
-            shape = RoundedCornerShape(12.dp),
-            colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary, contentColor = MaterialTheme.colorScheme.onPrimary),
+            leadingIcon = Icons.Outlined.Search,
             modifier = Modifier.fillMaxWidth()
-        ) {
-            Icon(Icons.Outlined.Search, null, Modifier.size(16.dp)); Spacer(Modifier.width(6.dp))
-            Text(stringResource(R.string.open_code_providers_page_all_providers, (integrations.size.takeIf { it > 0 } ?: "").toString()))
-        }
+        )
     }
 
     if (showAll) {
@@ -290,7 +297,6 @@ private fun ModelsCard(backend: OpenCodeChatBackend) {
     if (all.isEmpty()) return
     val groups = all.groupBy { backend.providerOf(it.id) }.toList().sortedBy { (_, ms) -> ms.first().baseName.lowercase() }
     val expanded = remember { mutableStateMapOf<String, Boolean>() }
-    val switchColors = SwitchDefaults.colors(checkedTrackColor = AppColors.primary)
     val dim = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.55f)
 
     ClaudeCard {
@@ -303,7 +309,7 @@ private fun ModelsCard(backend: OpenCodeChatBackend) {
             val providerOn = providerId !in hiddenProviders
             val onCount = models.count { it.id !in hiddenModels }
             val open = expanded[providerId] == true
-            HorizontalDivider(Modifier.padding(vertical = 6.dp), color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f))
+            DsHairlineDivider(Modifier.padding(vertical = 6.dp))
             Row(
                 Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).clickable { expanded[providerId] = !open }.padding(vertical = 2.dp),
                 verticalAlignment = Alignment.CenterVertically
@@ -320,20 +326,21 @@ private fun ModelsCard(backend: OpenCodeChatBackend) {
                         fontSize = 10.5.sp, color = dim
                     )
                 }
-                Switch(checked = providerOn, onCheckedChange = { backend.setProviderEnabled(providerId, it) }, colors = switchColors)
+                DsSwitch(checked = providerOn, onCheckedChange = { backend.setProviderEnabled(providerId, it) })
             }
             if (open) {
                 var query by remember(providerId) { mutableStateOf("") }
                 Column(Modifier.padding(start = 24.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        TextButton(onClick = { backend.setProviderModelsEnabled(providerId, true) }, enabled = providerOn) { Text(stringResource(R.string.open_code_providers_page_all_on), fontSize = 12.sp) }
-                        TextButton(onClick = { backend.setProviderModelsEnabled(providerId, false) }, enabled = providerOn) { Text(stringResource(R.string.open_code_providers_page_all_off), fontSize = 12.sp) }
+                        DsButton(text = stringResource(R.string.open_code_providers_page_all_on), kind = DsButtonKind.TEXT, enabled = providerOn, onClick = { backend.setProviderModelsEnabled(providerId, true) })
+                        DsButton(text = stringResource(R.string.open_code_providers_page_all_off), kind = DsButtonKind.TEXT, enabled = providerOn, onClick = { backend.setProviderModelsEnabled(providerId, false) })
                     }
                     if (models.size > 12) {
-                        OutlinedTextField(
-                            value = query, onValueChange = { query = it }, singleLine = true, shape = RoundedCornerShape(12.dp),
-                            leadingIcon = { Icon(Icons.Outlined.Search, null, Modifier.size(18.dp)) },
-                            placeholder = { Text(stringResource(R.string.open_code_providers_page_search_models, models.size.toString()), fontSize = 13.sp) },
+                        DsSearchField(
+                            value = query,
+                            onValueChange = { query = it },
+                            placeholder = stringResource(R.string.open_code_providers_page_search_models, models.size.toString()),
+                            clearDescription = stringResource(R.string.accounts_ui_close),
                             modifier = Modifier.fillMaxWidth().padding(bottom = 4.dp)
                         )
                     }
@@ -349,9 +356,10 @@ private fun ModelsCard(backend: OpenCodeChatBackend) {
                                     )
                                     Text(m.id.substringAfter('/'), fontSize = 10.sp, color = dim, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                 }
-                                Switch(
-                                    checked = m.id !in hiddenModels, onCheckedChange = { backend.setModelEnabled(m.id, it) },
-                                    enabled = providerOn, colors = switchColors
+                                DsSwitch(
+                                    checked = m.id !in hiddenModels,
+                                    onCheckedChange = { backend.setModelEnabled(m.id, it) },
+                                    enabled = providerOn
                                 )
                             }
                         }
@@ -366,18 +374,15 @@ private fun ModelsCard(backend: OpenCodeChatBackend) {
 @Composable
 private fun AllProvidersSheet(list: List<OpenCodeAuth.Integration>, onDismiss: () -> Unit, onPick: (OpenCodeAuth.Integration) -> Unit) {
     var query by remember { mutableStateOf("") }
-    ModalBottomSheet(
-        onDismissRequest = onDismiss,
-        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-        containerColor = MaterialTheme.colorScheme.background,
-        shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp)
-    ) {
+    DsBottomSheet(onDismiss = onDismiss, skipPartiallyExpanded = true) {
         Column(Modifier.fillMaxWidth().padding(horizontal = 18.dp).padding(bottom = 16.dp).navigationBarsPadding()) {
             Text(stringResource(R.string.open_code_providers_page_connect_a_provider), fontSize = 17.sp, fontWeight = FontWeight.Bold)
             Spacer(Modifier.height(10.dp))
-            OutlinedTextField(
-                value = query, onValueChange = { query = it }, singleLine = true, shape = RoundedCornerShape(14.dp),
-                leadingIcon = { Icon(Icons.Outlined.Search, null) }, placeholder = { Text(stringResource(R.string.open_code_providers_page_search_providers, list.size.toString())) },
+            DsSearchField(
+                value = query,
+                onValueChange = { query = it },
+                placeholder = stringResource(R.string.open_code_providers_page_search_providers, list.size.toString()),
+                clearDescription = stringResource(R.string.accounts_ui_close),
                 modifier = Modifier.fillMaxWidth()
             )
             Spacer(Modifier.height(8.dp))
@@ -397,7 +402,7 @@ private fun AllProvidersSheet(list: List<OpenCodeAuth.Integration>, onDismiss: (
                                 fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.5f)
                             )
                         }
-                        if (integ.connected) Text(stringResource(R.string.open_code_providers_page_connected), fontSize = 11.sp, color = AppColors.success)
+                        if (integ.connected) DsStatusPill(label = stringResource(R.string.open_code_providers_page_connected), tone = DsStatusTone.SUCCESS)
                     }
                 }
             }
@@ -458,12 +463,7 @@ private fun ProviderSignInSheet(backend: OpenCodeChatBackend, integ: OpenCodeAut
         }
     }
 
-    ModalBottomSheet(
-        onDismissRequest = onDismiss,
-        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-        containerColor = MaterialTheme.colorScheme.background,
-        shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp)
-    ) {
+    DsBottomSheet(onDismiss = onDismiss, skipPartiallyExpanded = true) {
         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 18.dp).padding(bottom = 22.dp).navigationBarsPadding()) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 ai.antigem.ui.agents.AgentMark(ai.antigem.domain.model.AgentKind.OPENCODE, size = 36.dp)
@@ -518,10 +518,15 @@ private fun ProviderSignInSheet(backend: OpenCodeChatBackend, integ: OpenCodeAut
                             Row(Modifier.padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                                 Text(code, fontSize = 26.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace, letterSpacing = 2.sp,
                                     modifier = Modifier.weight(1f), textAlign = TextAlign.Center)
-                                IconButton(onClick = {
-                                    (context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager).setPrimaryClip(ClipData.newPlainText("Code", code))
-                                    toast("代码已复制")
-                                }) { Icon(Icons.Outlined.ContentCopy, stringResource(R.string.code_block_copy_code), tint = AppColors.primary) }
+                                DsIconButton(
+                                    icon = Icons.Outlined.ContentCopy,
+                                    label = stringResource(R.string.code_block_copy_code),
+                                    tint = AppColors.primary,
+                                    onClick = {
+                                        (context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager).setPrimaryClip(ClipData.newPlainText("Code", code))
+                                        toast("代码已复制")
+                                    }
+                                )
                             }
                         }
                         Spacer(Modifier.height(10.dp))
@@ -529,19 +534,17 @@ private fun ProviderSignInSheet(backend: OpenCodeChatBackend, integ: OpenCodeAut
                         Text(a.instructions, fontSize = 12.5.sp, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f))
                         Spacer(Modifier.height(10.dp))
                     }
-                    Button(
+                    DsButton(
+                        text = if (code != null) stringResource(R.string.open_code_providers_page_copy_code_open_sign_in_page) else stringResource(R.string.codex_settings_screen_open_sign_in_page),
+                        kind = DsButtonKind.PRIMARY,
+                        leadingIcon = Icons.AutoMirrored.Outlined.OpenInNew,
+                        modifier = Modifier.fillMaxWidth(),
                         onClick = {
                             if (code != null) (context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager).setPrimaryClip(ClipData.newPlainText("Code", code))
                             runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(a.url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
                                 .onFailure { toast("没有可打开该页面的浏览器", ok = false) }
-                        },
-                        shape = RoundedCornerShape(12.dp),
-                        colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary, contentColor = MaterialTheme.colorScheme.onPrimary),
-                        modifier = Modifier.fillMaxWidth().height(48.dp)
-                    ) {
-                        Icon(Icons.AutoMirrored.Outlined.OpenInNew, null, Modifier.size(17.dp)); Spacer(Modifier.width(6.dp))
-                        Text(if (code != null) stringResource(R.string.open_code_providers_page_copy_code_open_sign_in_page) else stringResource(R.string.codex_settings_screen_open_sign_in_page))
-                    }
+                        }
+                    )
                     Spacer(Modifier.height(10.dp))
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         CircularProgressIndicator(Modifier.size(14.dp), strokeWidth = 2.dp, color = AppColors.primary)
@@ -555,15 +558,21 @@ private fun ProviderSignInSheet(backend: OpenCodeChatBackend, integ: OpenCodeAut
                     // the provider shows a code to paste back
                     if (a.mode == "code" || a.paste) {
                         Spacer(Modifier.height(12.dp))
-                        OutlinedTextField(pasted, { pasted = it }, label = { Text(stringResource(R.string.open_code_providers_page_code_from_the_provider)) }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                        DsTextField(value = pasted, onValueChange = { pasted = it }, label = stringResource(R.string.open_code_providers_page_code_from_the_provider), modifier = Modifier.fillMaxWidth())
                         Spacer(Modifier.height(6.dp))
-                        OutlinedButton(onClick = {
-                            busy = true
-                            scope.launch {
-                                backend.client.completeOAuth(integ.id, a.id, pasted.trim()).onFailure { failed = it.message }
-                                busy = false
+                        DsButton(
+                            text = stringResource(R.string.claude_login_dialog_submit_code),
+                            kind = DsButtonKind.OUTLINE,
+                            enabled = pasted.isNotBlank() && !busy,
+                            loading = busy,
+                            onClick = {
+                                busy = true
+                                scope.launch {
+                                    backend.client.completeOAuth(integ.id, a.id, pasted.trim()).onFailure { failed = it.message }
+                                    busy = false
+                                }
                             }
-                        }, enabled = pasted.isNotBlank() && !busy, shape = RoundedCornerShape(12.dp)) { Text(stringResource(R.string.claude_login_dialog_submit_code)) }
+                        )
                     } else if (a.returnsToLoopback && remote) {
                         // server mode: the browser lands on this phone's 127.0.0.1; its address goes to the server
                         Spacer(Modifier.height(12.dp))
@@ -576,26 +585,41 @@ private fun ProviderSignInSheet(backend: OpenCodeChatBackend, integ: OpenCodeAut
                                     fontSize = 12.sp, lineHeight = 16.sp, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.65f)
                                 )
                                 Spacer(Modifier.height(8.dp))
-                                OutlinedTextField(pasted, { pasted = it }, placeholder = { Text("http://127.0.0.1:…/callback?code=…") }, singleLine = true,
-                                    modifier = Modifier.fillMaxWidth(), keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri))
+                                DsTextField(
+                                    value = pasted,
+                                    onValueChange = { pasted = it },
+                                    placeholder = "http://127.0.0.1:…/callback?code=…",
+                                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
+                                    modifier = Modifier.fillMaxWidth()
+                                )
                                 Spacer(Modifier.height(6.dp))
-                                OutlinedButton(onClick = {
-                                    busy = true
-                                    scope.launch {
-                                        backend.client.forwardOAuthCallback(pasted.trim())
-                                            .onSuccess { toast("已发送到服务器，正在完成…") }
-                                            .onFailure { failed = it.message }
-                                        busy = false
+                                DsButton(
+                                    text = stringResource(R.string.open_code_providers_page_finish_sign_in),
+                                    kind = DsButtonKind.OUTLINE,
+                                    enabled = pasted.isNotBlank() && !busy,
+                                    loading = busy,
+                                    onClick = {
+                                        busy = true
+                                        scope.launch {
+                                            backend.client.forwardOAuthCallback(pasted.trim())
+                                                .onSuccess { toast("已发送到服务器，正在完成…") }
+                                                .onFailure { failed = it.message }
+                                            busy = false
+                                        }
                                     }
-                                }, enabled = pasted.isNotBlank() && !busy, shape = RoundedCornerShape(12.dp)) { Text(stringResource(R.string.open_code_providers_page_finish_sign_in)) }
+                                )
                             }
                         }
                     }
                     failed?.let { Text(it, color = MaterialTheme.colorScheme.error, fontSize = 12.sp, modifier = Modifier.padding(top = 8.dp)) }
-                    TextButton(onClick = {
-                        scope.launch { backend.client.cancelOAuth(integ.id, a.id) }
-                        attempt = null
-                    }) { Text(stringResource(R.string.accounts_ui_cancel)) }
+                    DsButton(
+                        text = stringResource(R.string.accounts_ui_cancel),
+                        kind = DsButtonKind.TEXT,
+                        onClick = {
+                            scope.launch { backend.client.cancelOAuth(integ.id, a.id) }
+                            attempt = null
+                        }
+                    )
                 }
 
                 // ---- the chosen method: its form, then the action
@@ -604,15 +628,19 @@ private fun ProviderSignInSheet(backend: OpenCodeChatBackend, integ: OpenCodeAut
                         Icon(methodIcon(m), null, tint = AppColors.primary, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(8.dp))
                         Text(OpenCodeAuth.methodTitle(m), fontWeight = FontWeight.SemiBold, fontSize = 14.sp, modifier = Modifier.weight(1f))
-                        if (methods.size > 1) TextButton(onClick = { method = null; failed = null }) { Text(stringResource(R.string.open_code_providers_page_other_ways)) }
+                        if (methods.size > 1) DsButton(text = stringResource(R.string.open_code_providers_page_other_ways), kind = DsButtonKind.TEXT, onClick = { method = null; failed = null })
                     }
                     Text(methodHint(m, remote), fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f))
                     Spacer(Modifier.height(10.dp))
                     AuthForm(m.form, answers)
                     if (m.isKey) {
-                        OutlinedTextField(
-                            key, { key = it }, label = { Text(stringResource(R.string.claude_providers_page_api_key)) }, singleLine = true, modifier = Modifier.fillMaxWidth(),
-                            visualTransformation = PasswordVisualTransformation(), keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password)
+                        DsPasswordField(
+                            value = key,
+                            onValueChange = { key = it },
+                            label = stringResource(R.string.claude_providers_page_api_key),
+                            showDescription = "显示",
+                            hideDescription = "隐藏",
+                            modifier = Modifier.fillMaxWidth()
                         )
                         Spacer(Modifier.height(4.dp))
                         Text(
@@ -624,7 +652,16 @@ private fun ProviderSignInSheet(backend: OpenCodeChatBackend, integ: OpenCodeAut
                     failed?.let { Text(it, color = MaterialTheme.colorScheme.error, fontSize = 12.sp, modifier = Modifier.padding(top = 8.dp)) }
                     Spacer(Modifier.height(12.dp))
                     val missing = OpenCodeAuth.missing(m.form, answers)
-                    Button(
+                    DsButton(
+                        text = when {
+                            m.isKey -> stringResource(R.string.agy_cloud_ui_connect)
+                            m.isExternal -> stringResource(R.string.open_code_providers_page_use_the_server_s_login)
+                            else -> stringResource(R.string.open_code_providers_page_start_sign_in)
+                        },
+                        kind = DsButtonKind.PRIMARY,
+                        enabled = !busy && missing == null && (!m.isKey || key.isNotBlank()),
+                        loading = busy,
+                        modifier = Modifier.fillMaxWidth(),
                         onClick = {
                             busy = true
                             failed = null
@@ -649,15 +686,8 @@ private fun ProviderSignInSheet(backend: OpenCodeChatBackend, integ: OpenCodeAut
                                 }
                                 busy = false
                             }
-                        },
-                        enabled = !busy && missing == null && (!m.isKey || key.isNotBlank()),
-                        shape = RoundedCornerShape(12.dp),
-                        colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary, contentColor = MaterialTheme.colorScheme.onPrimary),
-                        modifier = Modifier.fillMaxWidth().height(48.dp)
-                    ) {
-                        if (busy) CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp, color = MaterialTheme.colorScheme.onPrimary)
-                        else Text(when { m.isKey -> stringResource(R.string.agy_cloud_ui_connect); m.isExternal -> stringResource(R.string.open_code_providers_page_use_the_server_s_login); else -> stringResource(R.string.open_code_providers_page_start_sign_in) })
-                    }
+                        }
+                    )
                     if (missing != null) Text(stringResource(R.string.open_code_providers_page_fill_in, missing.toString()), fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.5f), modifier = Modifier.padding(top = 4.dp))
                 }
             }
@@ -682,7 +712,12 @@ private fun AuthForm(form: List<OpenCodeAuth.Field>, answers: MutableMap<String,
                 }
             }
             if (f.custom) {
-                OutlinedTextField(value, { answers[f.key] = it }, placeholder = { Text(f.placeholder ?: stringResource(R.string.open_code_providers_page_or_type_it)) }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                DsTextField(
+                    value = value,
+                    onValueChange = { answers[f.key] = it },
+                    placeholder = f.placeholder ?: stringResource(R.string.open_code_providers_page_or_type_it),
+                    modifier = Modifier.fillMaxWidth()
+                )
             }
         } else if (f.type == "boolean") {
             FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -690,9 +725,12 @@ private fun AuthForm(form: List<OpenCodeAuth.Field>, answers: MutableMap<String,
                 FilterChip(selected = value == "false", onClick = { answers[f.key] = "false" }, label = { Text("否") })
             }
         } else {
-            OutlinedTextField(
-                value, { answers[f.key] = it }, placeholder = { f.placeholder?.let { Text(it) } }, singleLine = true, modifier = Modifier.fillMaxWidth(),
-                keyboardOptions = KeyboardOptions(keyboardType = if (f.type == "number" || f.type == "integer") KeyboardType.Number else KeyboardType.Text)
+            DsTextField(
+                value = value,
+                onValueChange = { answers[f.key] = it },
+                placeholder = f.placeholder,
+                keyboardOptions = KeyboardOptions(keyboardType = if (f.type == "number" || f.type == "integer") KeyboardType.Number else KeyboardType.Text),
+                modifier = Modifier.fillMaxWidth()
             )
         }
         Spacer(Modifier.height(10.dp))

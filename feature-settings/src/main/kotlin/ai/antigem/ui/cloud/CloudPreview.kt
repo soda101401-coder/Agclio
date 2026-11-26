@@ -33,12 +33,15 @@ import androidx.compose.material.icons.outlined.Cloud
 import androidx.compose.material.icons.outlined.OpenInBrowser
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import ai.antigem.ui.designsystem.DsButton
+import ai.antigem.ui.designsystem.DsButtonKind
+import ai.antigem.ui.designsystem.DsConfirmDialog
+import ai.antigem.ui.designsystem.DsIconButton
+import ai.antigem.ui.designsystem.DsTextField
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
@@ -103,58 +106,62 @@ fun CloudPreviewChooser(
     val ports = remember(suggestedPorts) { (suggestedPorts + DEFAULT_PORTS).distinct().take(8) }
     var portText by remember { mutableStateOf(ports.first().toString()) }
     val port = portText.toIntOrNull()?.takeIf { it in 1..65535 }
-    androidx.compose.material3.AlertDialog(
-        onDismissRequest = onDismiss,
-        icon = { Icon(Icons.Outlined.Cloud, null, tint = AppColors.info) },
-        title = { Text(stringResource(R.string.cloud_preview_preview_the_cloud_vm)) },
-        text = {
-            Column {
-                Text(
-                    if (suggestedPorts.isNotEmpty()) stringResource(R.string.cloud_preview_ports_from_the_agent_s_commands_are)
-                    else stringResource(R.string.cloud_preview_pick_the_port_your_server_listens_on),
-                    fontSize = 12.5.sp, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.65f)
-                )
-                Spacer(Modifier.height(10.dp))
-                LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    items(ports) { p ->
-                        val on = p == port
-                        Surface(
-                            onClick = { portText = p.toString() },
-                            shape = RoundedCornerShape(50),
-                            color = if (on) AppColors.info else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.06f)
-                        ) {
-                            Text(
-                                ":$p" + if (p in suggestedPorts) " ·" else "",
-                                fontSize = 12.5.sp, fontFamily = FontFamily.Monospace,
-                                color = if (on) androidx.compose.ui.graphics.Color.White else MaterialTheme.colorScheme.onSurface,
-                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
-                            )
-                        }
+    DsConfirmDialog(
+        title = stringResource(R.string.cloud_preview_preview_the_cloud_vm),
+        confirmLabel = stringResource(R.string.cloud_preview_open_in_app),
+        dismissLabel = stringResource(R.string.accounts_ui_cancel),
+        confirmEnabled = port != null,
+        onConfirm = { port?.let(onOpenInApp) },
+        onDismiss = onDismiss
+    ) {
+        Column {
+            Text(
+                if (suggestedPorts.isNotEmpty()) stringResource(R.string.cloud_preview_ports_from_the_agent_s_commands_are)
+                else stringResource(R.string.cloud_preview_pick_the_port_your_server_listens_on),
+                fontSize = 12.5.sp, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.65f)
+            )
+            Spacer(Modifier.height(10.dp))
+            LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                items(ports) { p ->
+                    val on = p == port
+                    Surface(
+                        onClick = { portText = p.toString() },
+                        shape = RoundedCornerShape(50),
+                        color = if (on) AppColors.info else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.06f)
+                    ) {
+                        Text(
+                            ":$p" + if (p in suggestedPorts) " ·" else "",
+                            fontSize = 12.5.sp, fontFamily = FontFamily.Monospace,
+                            color = if (on) androidx.compose.ui.graphics.Color.White else MaterialTheme.colorScheme.onSurface,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                        )
                     }
                 }
-                Spacer(Modifier.height(10.dp))
-                OutlinedTextField(
-                    value = portText,
-                    onValueChange = { v -> portText = v.filter { it.isDigit() }.take(5) },
-                    label = { Text(stringResource(R.string.cloud_preview_port)) },
-                    singleLine = true,
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                    modifier = Modifier.fillMaxWidth()
-                )
-                Spacer(Modifier.height(6.dp))
-                Text(
-                    stringResource(R.string.cloud_preview_in_the_browser_it_opens_as_http),
-                    fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.55f)
-                )
             }
-        },
-        confirmButton = {
-            androidx.compose.material3.TextButton(enabled = port != null, onClick = { port?.let(onOpenInApp) }) { Text(stringResource(R.string.cloud_preview_open_in_app)) }
-        },
-        dismissButton = {
-            androidx.compose.material3.TextButton(enabled = port != null, onClick = { port?.let(onOpenInBrowser) }) { Text(stringResource(R.string.cloud_preview_open_in_browser)) }
+            Spacer(Modifier.height(10.dp))
+            DsTextField(
+                value = portText,
+                onValueChange = { v -> portText = v.filter { it.isDigit() }.take(5) },
+                label = stringResource(R.string.cloud_preview_port),
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                modifier = Modifier.fillMaxWidth()
+            )
+            Spacer(Modifier.height(6.dp))
+            Text(
+                stringResource(R.string.cloud_preview_in_the_browser_it_opens_as_http),
+                fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.55f)
+            )
+            Spacer(Modifier.height(8.dp))
+            DsButton(
+                text = stringResource(R.string.cloud_preview_open_in_browser),
+                onClick = { port?.let(onOpenInBrowser) },
+                kind = DsButtonKind.OUTLINE,
+                enabled = port != null,
+                leadingIcon = Icons.Outlined.OpenInBrowser,
+                modifier = Modifier.fillMaxWidth()
+            )
         }
-    )
+    }
 }
 
 @SuppressLint("SetJavaScriptEnabled")
@@ -180,33 +187,34 @@ fun CloudPreviewDialog(conversationId: String, suggestedPorts: List<Int>, initia
         Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
             Column(Modifier.systemBarsPadding()) {
                 Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                    IconButton(onClick = onDismiss) { Icon(Icons.Outlined.Close, stringResource(R.string.accounts_ui_close)) }
+                    DsIconButton(icon = Icons.Outlined.Close, label = stringResource(R.string.accounts_ui_close), onClick = onDismiss)
                     Icon(Icons.Outlined.Cloud, null, tint = AppColors.info, modifier = Modifier.size(18.dp))
                     Spacer(Modifier.width(6.dp))
                     Text(stringResource(R.string.cloud_preview_preview), fontSize = 16.sp, modifier = Modifier.weight(1f))
                     // the same page in the system browser (served on this phone through the hub)
-                    IconButton(onClick = {
-                        val p = path.trim().ifBlank { "/" }.removePrefix("/")
-                        uriHandler.openUri(ai.antigem.data.agent.agy.CloudPreviewServer.urlFor(conversationId, port) + p)
-                    }) { Icon(Icons.Outlined.OpenInBrowser, stringResource(R.string.cloud_preview_open_in_browser)) }
-                    IconButton(onClick = { reloadKey++; open() }) { Icon(Icons.Outlined.Refresh, stringResource(R.string.browser_screen_reload)) }
+                    DsIconButton(
+                        icon = Icons.Outlined.OpenInBrowser,
+                        label = stringResource(R.string.cloud_preview_open_in_browser),
+                        onClick = {
+                            val p = path.trim().ifBlank { "/" }.removePrefix("/")
+                            uriHandler.openUri(ai.antigem.data.agent.agy.CloudPreviewServer.urlFor(conversationId, port) + p)
+                        }
+                    )
+                    DsIconButton(icon = Icons.Outlined.Refresh, label = stringResource(R.string.browser_screen_reload), onClick = { reloadKey++; open() })
                 }
                 Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedTextField(
+                    DsTextField(
                         value = portText,
                         onValueChange = { v -> portText = v.filter { it.isDigit() }.take(5) },
-                        label = { Text(stringResource(R.string.cloud_preview_port)) },
-                        singleLine = true,
+                        label = stringResource(R.string.cloud_preview_port),
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = ImeAction.Go),
                         keyboardActions = KeyboardActions(onGo = { portText.toIntOrNull()?.let { port = it; client.port = it; open() } }),
                         modifier = Modifier.width(96.dp)
                     )
-                    OutlinedTextField(
+                    DsTextField(
                         value = path,
                         onValueChange = { path = it },
-                        label = { Text(stringResource(R.string.cloud_preview_path)) },
-                        singleLine = true,
-                        textStyle = androidx.compose.ui.text.TextStyle(fontFamily = FontFamily.Monospace, fontSize = 14.sp),
+                        label = stringResource(R.string.cloud_preview_path),
                         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Go),
                         keyboardActions = KeyboardActions(onGo = { portText.toIntOrNull()?.let { port = it; client.port = it }; open() }),
                         modifier = Modifier.weight(1f)

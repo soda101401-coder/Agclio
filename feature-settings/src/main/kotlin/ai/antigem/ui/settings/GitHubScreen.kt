@@ -39,6 +39,19 @@ import ai.antigem.data.github.GitHubManager
 import ai.antigem.data.github.GitHubManager.Login
 import ai.antigem.theme.QuotaGreen
 import ai.antigem.ui.components.bouncyVerticalScroll
+import ai.antigem.ui.designsystem.DsActionItem
+import ai.antigem.ui.designsystem.DsAnchoredPopup
+import ai.antigem.ui.designsystem.DsButton
+import ai.antigem.ui.designsystem.DsButtonKind
+import ai.antigem.ui.designsystem.DsConfirmDialog
+import ai.antigem.ui.designsystem.DsHairlineDivider
+import ai.antigem.ui.designsystem.DsHintBanner
+import ai.antigem.ui.designsystem.DsIconButton
+import ai.antigem.ui.designsystem.DsLoadingRow
+import ai.antigem.ui.designsystem.DsPasswordField
+import ai.antigem.ui.designsystem.DsSearchField
+import ai.antigem.ui.designsystem.DsStatusTone
+import ai.antigem.ui.designsystem.DsTextField
 
 /**
  * Settings → GitHub: installs the GitHub CLI, signs in with it, makes git use that login, and lists the account's
@@ -66,9 +79,11 @@ fun GitHubScreen(cardBg: Color, cardBorder: BorderStroke, onBack: () -> Unit, on
             { if (advanced) advanced = false else onBack() }
         ) {
             if (state.refreshing) CircularProgressIndicator(Modifier.padding(horizontal = 12.dp).size(22.dp), strokeWidth = 2.dp)
-            else IconButton(onClick = { GitHubManager.refresh() }) {
-                Icon(Icons.Outlined.Refresh, stringResource(R.string.agent_sheet_ui_refresh))
-            }
+            else DsIconButton(
+                icon = Icons.Outlined.Refresh,
+                label = stringResource(R.string.agent_sheet_ui_refresh),
+                onClick = { GitHubManager.refresh() }
+            )
         }
         val overviewScroll = rememberScrollState()
         val advancedScroll = rememberScrollState()
@@ -79,15 +94,12 @@ fun GitHubScreen(cardBg: Color, cardBorder: BorderStroke, onBack: () -> Unit, on
             verticalArrangement = Arrangement.spacedBy(SettingsDesign.GroupSpacing)
         ) {
             state.message?.let { msg ->
-                Surface(
-                    shape = RoundedCornerShape(12.dp),
-                    color = (if (state.isError) MaterialTheme.colorScheme.error else QuotaGreen).copy(alpha = 0.1f)
-                ) {
-                    Row(Modifier.fillMaxWidth().padding(start = 14.dp, top = 4.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Text(msg, fontSize = 12.5.sp, color = if (state.isError) MaterialTheme.colorScheme.error else QuotaGreen, modifier = Modifier.weight(1f))
-                        IconButton(onClick = GitHubManager::clearMessage) { Icon(Icons.Default.Close, stringResource(R.string.browser_screen_dismiss), Modifier.size(18.dp)) }
-                    }
-                }
+                DsHintBanner(
+                    text = msg,
+                    tone = if (state.isError) DsStatusTone.DANGER else DsStatusTone.SUCCESS,
+                    actionLabel = stringResource(R.string.browser_screen_dismiss),
+                    onAction = GitHubManager::clearMessage
+                )
             }
 
             if (advanced) {
@@ -186,19 +198,29 @@ private fun InstallCard(state: GitHubManager.State, cardBg: Color, cardBorder: B
             Hint(stringResource(R.string.git_hub_screen_the_github_cli_gh_isn_t_installed))
             Mono("sudo apt install gh        # Debian / Ubuntu\nsudo dnf install gh        # Fedora\nbrew install gh            # macOS / Homebrew")
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedButton(onClick = { openUrl(context, GitHubManager.INSTALL_DOCS_URL) }) { Text(stringResource(R.string.git_hub_screen_install_guide)) }
-                Button(onClick = { GitHubManager.refresh() }) { Text(stringResource(R.string.agent_sheet_ui_refresh)) }
+                DsButton(
+                    text = stringResource(R.string.git_hub_screen_install_guide),
+                    onClick = { openUrl(context, GitHubManager.INSTALL_DOCS_URL) },
+                    kind = DsButtonKind.OUTLINE
+                )
+                DsButton(
+                    text = stringResource(R.string.agent_sheet_ui_refresh),
+                    onClick = { GitHubManager.refresh() },
+                    kind = DsButtonKind.PRIMARY
+                )
             }
             return@StepCard
         }
         if (!state.installing) {
             Hint(stringResource(R.string.git_hub_screen_gh_isn_t_installed_in_the_terminal))
-            Button(onClick = GitHubManager::installGh) {
-                Icon(Icons.Outlined.Download, null, Modifier.size(18.dp)); Spacer(Modifier.width(8.dp)); Text(stringResource(R.string.git_hub_screen_install_gh))
-            }
+            DsButton(
+                text = stringResource(R.string.git_hub_screen_install_gh),
+                onClick = GitHubManager::installGh,
+                kind = DsButtonKind.PRIMARY,
+                leadingIcon = Icons.Outlined.Download
+            )
         } else {
-            LinearProgressIndicator(Modifier.fillMaxWidth().clip(CircleShape))
-            Hint(state.installLog.lastOrNull { !it.startsWith("$") } ?: stringResource(R.string.claude_login_dialog_starting))
+            DsLoadingRow(label = state.installLog.lastOrNull { !it.startsWith("$") } ?: stringResource(R.string.claude_login_dialog_starting))
         }
         if (state.installLog.isNotEmpty()) LogBox(state.installLog)
         state.installError?.let { Text(it, fontSize = 12.sp, color = MaterialTheme.colorScheme.error) }
@@ -216,13 +238,14 @@ private fun SignInCard(state: GitHubManager.State, cardBg: Color, cardBorder: Bo
             Login.Idle, is Login.Failed -> {
                 Hint(stringResource(R.string.git_hub_screen_sign_in_with_your_browser_github_shows))
                 if (login is Login.Failed) {
-                    Surface(shape = RoundedCornerShape(10.dp), color = MaterialTheme.colorScheme.error.copy(alpha = 0.1f)) {
-                        Text(login.message, fontSize = 12.5.sp, color = MaterialTheme.colorScheme.error, modifier = Modifier.fillMaxWidth().padding(12.dp))
-                    }
+                    DsHintBanner(text = login.message, tone = DsStatusTone.DANGER)
                 }
-                Button(onClick = GitHubManager::startBrowserLogin) {
-                    Icon(Icons.Outlined.Login, null, Modifier.size(18.dp)); Spacer(Modifier.width(8.dp)); Text(stringResource(R.string.git_hub_screen_sign_in_with_browser))
-                }
+                DsButton(
+                    text = stringResource(R.string.git_hub_screen_sign_in_with_browser),
+                    onClick = GitHubManager::startBrowserLogin,
+                    kind = DsButtonKind.PRIMARY,
+                    leadingIcon = Icons.Outlined.Login
+                )
                 TokenLogin()
             }
             Login.Starting -> Busy("正在向 GitHub 申请登录码…") { GitHubManager.cancelLogin() }
@@ -236,12 +259,16 @@ private fun SignInCard(state: GitHubManager.State, cardBg: Color, cardBorder: Bo
                     )
                 }
                 Hint(stringResource(R.string.git_hub_screen_1_tap_the_button_below_the_code))
-                Button(onClick = {
-                    clipboard.setText(AnnotatedString(login.code))
-                    openUrl(context, login.url)
-                }, modifier = Modifier.fillMaxWidth()) {
-                    Icon(Icons.Outlined.OpenInBrowser, null, Modifier.size(18.dp)); Spacer(Modifier.width(8.dp)); Text(stringResource(R.string.git_hub_screen_copy_code_open_github))
-                }
+                DsButton(
+                    text = stringResource(R.string.git_hub_screen_copy_code_open_github),
+                    onClick = {
+                        clipboard.setText(AnnotatedString(login.code))
+                        openUrl(context, login.url)
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                    kind = DsButtonKind.PRIMARY,
+                    leadingIcon = Icons.Outlined.OpenInBrowser
+                )
                 Busy("正在等待你在浏览器中确认…") { GitHubManager.cancelLogin() }
             }
             Login.Finishing -> Busy("正在完成登录并配置 git…", onCancel = null)
@@ -254,31 +281,46 @@ private fun TokenLogin() {
     val context = LocalContext.current
     var open by remember { mutableStateOf(false) }
     var token by remember { mutableStateOf("") }
-    TextButton(onClick = { open = !open }, contentPadding = PaddingValues(0.dp)) {
-        Text(if (open) stringResource(R.string.git_hub_screen_hide_token_sign_in) else stringResource(R.string.git_hub_screen_use_a_personal_access_token_instead), fontSize = 12.5.sp)
-    }
+    DsButton(
+        text = if (open) stringResource(R.string.git_hub_screen_hide_token_sign_in) else stringResource(R.string.git_hub_screen_use_a_personal_access_token_instead),
+        onClick = { open = !open },
+        kind = DsButtonKind.TEXT,
+        minHeight = 36.dp
+    )
     if (!open) return
     Hint(stringResource(R.string.git_hub_screen_classic_tokens_need_the_repo_and_read))
-    TextButton(onClick = { openUrl(context, GitHubManager.TOKEN_URL) }, contentPadding = PaddingValues(0.dp)) {
-        Text(stringResource(R.string.git_hub_screen_create_a_token_on_github), fontSize = 12.5.sp)
-    }
-    OutlinedTextField(
-        value = token, onValueChange = { token = it.trim() }, label = { Text(stringResource(R.string.git_hub_screen_token)) }, singleLine = true,
-        placeholder = { Text(stringResource(R.string.git_hub_screen_ghp_or_github_pat)) },
-        visualTransformation = PasswordVisualTransformation(),
-        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+    DsButton(
+        text = stringResource(R.string.git_hub_screen_create_a_token_on_github),
+        onClick = { openUrl(context, GitHubManager.TOKEN_URL) },
+        kind = DsButtonKind.TEXT,
+        minHeight = 36.dp
+    )
+    DsPasswordField(
+        value = token,
+        onValueChange = { token = it.trim() },
+        label = stringResource(R.string.git_hub_screen_token),
+        showDescription = stringResource(R.string.git_hub_screen_token),
+        hideDescription = stringResource(R.string.git_hub_screen_token),
         modifier = Modifier.fillMaxWidth()
     )
-    Button(enabled = token.isNotEmpty(), onClick = { GitHubManager.loginWithToken(token); token = "" }) { Text(stringResource(R.string.git_hub_screen_sign_in_with_token)) }
+    DsButton(
+        text = stringResource(R.string.git_hub_screen_sign_in_with_token),
+        onClick = { GitHubManager.loginWithToken(token); token = "" },
+        kind = DsButtonKind.PRIMARY,
+        enabled = token.isNotEmpty()
+    )
 }
 
 @Composable
 private fun Busy(text: String, onCancel: (() -> Unit)?) {
     Row(verticalAlignment = Alignment.CenterVertically) {
-        CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
-        Spacer(Modifier.width(10.dp))
-        Text(text, fontSize = 12.5.sp, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f), modifier = Modifier.weight(1f))
-        if (onCancel != null) TextButton(onClick = onCancel) { Text(stringResource(R.string.accounts_ui_cancel)) }
+        DsLoadingRow(label = text, modifier = Modifier.weight(1f))
+        if (onCancel != null) DsButton(
+            text = stringResource(R.string.accounts_ui_cancel),
+            onClick = onCancel,
+            kind = DsButtonKind.TEXT,
+            minHeight = 36.dp
+        )
     }
 }
 
@@ -360,13 +402,15 @@ private fun GitHubSignOut(state: GitHubManager.State, cardBg: Color) {
     }
     state.busy?.let { Busy(it, onCancel = null) }
     if (confirmLogout) {
-        AlertDialog(
-            onDismissRequest = { confirmLogout = false },
-            title = { Text(stringResource(R.string.git_hub_screen_sign_out_of_github)) },
-            text = { Text("gh 会忘记此次登录，因此在重新登录之前，git 无法推送，也无法访问私有仓库" +
-                (if (GitHubManager.remote) "（服务器上）" else "（终端中）") + "。已克隆的项目仍保留在原处。") },
-            confirmButton = { TextButton(onClick = { confirmLogout = false; GitHubManager.logout() }) { Text(stringResource(R.string.accounts_ui_sign_out), color = MaterialTheme.colorScheme.error) } },
-            dismissButton = { TextButton(onClick = { confirmLogout = false }) { Text(stringResource(R.string.accounts_ui_cancel)) } }
+        DsConfirmDialog(
+            title = stringResource(R.string.git_hub_screen_sign_out_of_github),
+            message = "gh 会忘记此次登录，因此在重新登录之前，git 无法推送，也无法访问私有仓库" +
+                (if (GitHubManager.remote) "（服务器上）" else "（终端中）") + "。已克隆的项目仍保留在原处。",
+            confirmLabel = stringResource(R.string.accounts_ui_sign_out),
+            dismissLabel = stringResource(R.string.accounts_ui_cancel),
+            onConfirm = { confirmLogout = false; GitHubManager.logout() },
+            onDismiss = { confirmLogout = false },
+            destructive = true
         )
     }
 }
@@ -390,21 +434,34 @@ private fun GitSetupCard(state: GitHubManager.State, cardBg: Color) {
                     (if (GitHubManager.remote) "（在服务器上）。" else "。"))
             } else {
                 Hint(stringResource(R.string.git_hub_screen_without_this_git_asks_for_a_password))
-                Button(enabled = state.busy == null, onClick = { GitHubManager.setupGit() }) { Text(stringResource(R.string.git_hub_screen_set_up_git)) }
+                DsButton(
+                    text = stringResource(R.string.git_hub_screen_set_up_git),
+                    onClick = { GitHubManager.setupGit() },
+                    kind = DsButtonKind.PRIMARY,
+                    enabled = state.busy == null
+                )
             }
-            HorizontalDivider(color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f))
+            DsHairlineDivider()
             Text(stringResource(R.string.git_hub_screen_commit_identity), fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold)
             Hint(if (state.gitUserName == null || state.gitUserEmail == null) stringResource(R.string.git_hub_screen_not_set_yet_git_won_t_commit)
                 else stringResource(R.string.git_hub_screen_new_commits_are_signed_as, state.gitUserName.toString(), state.gitUserEmail.toString()))
-            OutlinedTextField(value = name, onValueChange = { name = it }, label = { Text("user.name") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-            OutlinedTextField(
-                value = email, onValueChange = { email = it.trim() }, label = { Text("user.email") }, singleLine = true,
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email), modifier = Modifier.fillMaxWidth()
+            DsTextField(value = name, onValueChange = { name = it }, label = "user.name", singleLine = true, modifier = Modifier.fillMaxWidth())
+            DsTextField(
+                value = email,
+                onValueChange = { email = it.trim() },
+                label = "user.email",
+                singleLine = true,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email),
+                modifier = Modifier.fillMaxWidth()
             )
             if (account != null && account.email == null) Hint(stringResource(R.string.git_hub_screen_your_github_email_is_private_keeps_it, account.noreplyEmail.toString()))
             val changed = name.trim() != state.gitUserName.orEmpty() || email.trim() != state.gitUserEmail.orEmpty()
-            Button(enabled = changed && name.isNotBlank() && email.contains('@') && state.busy == null,
-                onClick = { GitHubManager.setGitIdentity(name, email) }) { Text(stringResource(R.string.claude_providers_page_save)) }
+            DsButton(
+                text = stringResource(R.string.claude_providers_page_save),
+                onClick = { GitHubManager.setGitIdentity(name, email) },
+                kind = DsButtonKind.PRIMARY,
+                enabled = changed && name.isNotBlank() && email.contains('@') && state.busy == null
+            )
         }
     }
 }
@@ -425,26 +482,38 @@ private fun ReposCard(state: GitHubManager.State, cardBg: Color, onClone: (Strin
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(if (state.reposLoaded) stringResource(R.string.github_screen_repositories_count, state.repos.size) else stringResource(R.string.github_screen_repositories), fontSize = 14.5.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
                 if (state.reposLoading) CircularProgressIndicator(Modifier.padding(8.dp).size(18.dp), strokeWidth = 2.dp)
-                else IconButton(onClick = GitHubManager::loadRepos) { Icon(Icons.Outlined.Refresh, stringResource(R.string.git_hub_screen_reload_repositories), Modifier.size(20.dp)) }
+                else DsIconButton(
+                    icon = Icons.Outlined.Refresh,
+                    label = stringResource(R.string.git_hub_screen_reload_repositories),
+                    onClick = GitHubManager::loadRepos,
+                    iconSize = 20.dp
+                )
             }
             state.reposError?.let { Text(it, fontSize = 12.sp, color = MaterialTheme.colorScheme.error) }
             if (state.repos.isNotEmpty()) {
-                OutlinedTextField(
-                    value = query, onValueChange = { query = it; shown = REPO_PAGE }, singleLine = true,
-                    placeholder = { Text(stringResource(R.string.git_clone_dialog_search_repositories)) }, leadingIcon = { Icon(Icons.Outlined.Search, null) },
+                DsSearchField(
+                    value = query,
+                    onValueChange = { query = it; shown = REPO_PAGE },
+                    placeholder = stringResource(R.string.git_clone_dialog_search_repositories),
+                    clearDescription = stringResource(R.string.custom_system_prompt_dialog_clear),
                     modifier = Modifier.fillMaxWidth()
                 )
             } else if (state.reposLoaded && !state.reposLoading) {
                 Hint(stringResource(R.string.git_hub_screen_no_repositories_yet))
             } else if (state.reposLoading) {
-                Hint(stringResource(R.string.git_clone_dialog_loading_your_repositories))
+                DsLoadingRow(label = stringResource(R.string.git_clone_dialog_loading_your_repositories))
             }
             filtered.take(shown).forEachIndexed { i, repo ->
-                if (i > 0) HorizontalDivider(color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.06f))
+                if (i > 0) DsHairlineDivider()
                 RepoRow(repo, ownLogin = state.account?.login, onClone = { onClone(repo.cloneUrl) })
             }
             if (filtered.size > shown) {
-                TextButton(onClick = { shown += REPO_PAGE }) { Text(stringResource(R.string.git_hub_screen_show_more_left, (filtered.size - shown).toString())) }
+                DsButton(
+                    text = stringResource(R.string.git_hub_screen_show_more_left, (filtered.size - shown).toString()),
+                    onClick = { shown += REPO_PAGE },
+                    kind = DsButtonKind.TEXT,
+                    minHeight = 36.dp
+                )
             } else if (q.isNotEmpty() && filtered.isEmpty()) {
                 Hint(stringResource(R.string.git_clone_dialog_no_repository_matches, q.toString()))
             }
@@ -474,13 +543,22 @@ private fun RepoRow(repo: GitHubManager.Repo, ownLogin: String?, onClone: () -> 
             val meta = listOfNotNull(repo.language, if (repo.stars > 0) "★ ${repo.stars}" else null, repo.pushedAt?.take(10)?.let { "更新于 $it" })
             if (meta.isNotEmpty()) Text(meta.joinToString("  ·  "), fontSize = 11.sp, color = dim)
         }
-        DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-            DropdownMenuItem(text = { Text(stringResource(R.string.git_hub_screen_clone_and_open)) }, leadingIcon = { Icon(Icons.Outlined.CloudDownload, null) },
-                onClick = { menu = false; onClone() })
-            DropdownMenuItem(text = { Text(stringResource(R.string.git_hub_screen_open_on_github)) }, leadingIcon = { Icon(Icons.Outlined.OpenInBrowser, null) },
-                onClick = { menu = false; openUrl(context, repo.htmlUrl) })
-            DropdownMenuItem(text = { Text(stringResource(R.string.git_hub_screen_copy_clone_url)) }, leadingIcon = { Icon(Icons.Outlined.ContentCopy, null) },
-                onClick = { menu = false; clipboard.setText(AnnotatedString(repo.cloneUrl)) })
+        DsAnchoredPopup(expanded = menu, onDismissRequest = { menu = false }) {
+            DsActionItem(
+                text = { Text(stringResource(R.string.git_hub_screen_clone_and_open)) },
+                leadingIcon = { Icon(Icons.Outlined.CloudDownload, null) },
+                onClick = { menu = false; onClone() }
+            )
+            DsActionItem(
+                text = { Text(stringResource(R.string.git_hub_screen_open_on_github)) },
+                leadingIcon = { Icon(Icons.Outlined.OpenInBrowser, null) },
+                onClick = { menu = false; openUrl(context, repo.htmlUrl) }
+            )
+            DsActionItem(
+                text = { Text(stringResource(R.string.git_hub_screen_copy_clone_url)) },
+                leadingIcon = { Icon(Icons.Outlined.ContentCopy, null) },
+                onClick = { menu = false; clipboard.setText(AnnotatedString(repo.cloneUrl)) }
+            )
         }
     }
 }

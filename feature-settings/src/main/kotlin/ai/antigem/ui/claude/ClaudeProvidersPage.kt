@@ -41,26 +41,26 @@ import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.ErrorOutline
 import androidx.compose.material.icons.outlined.NetworkCheck
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Checkbox
-import androidx.compose.material3.CheckboxDefaults
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
-import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
+import ai.antigem.theme.AntiGemDesign
+import ai.antigem.ui.designsystem.DsActionItem
+import ai.antigem.ui.designsystem.DsAnchoredPopup
+import ai.antigem.ui.designsystem.DsButton
+import ai.antigem.ui.designsystem.DsButtonKind
+import ai.antigem.ui.designsystem.DsCheckbox
+import ai.antigem.ui.designsystem.DsConfirmDialog
+import ai.antigem.ui.designsystem.DsHairlineDivider
+import ai.antigem.ui.designsystem.DsIconButton
+import ai.antigem.ui.designsystem.DsPasswordField
+import ai.antigem.ui.designsystem.DsSwitch
+import ai.antigem.ui.designsystem.DsTextField
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -188,13 +188,20 @@ fun ProvidersPage(deps: ClaudeSettingsDeps) {
                     stringResource(R.string.claude_providers_page_then_even_chats_on_claude_s_models),
                     fontSize = 11.5.sp, color = muted
                 )
-                TextButton(enabled = !importing, onClick = {
-                    importing = true
-                    backend.importSettingsProvider { err ->
-                        importing = false
-                        Toast.makeText(context, err ?: "已移入提供商", Toast.LENGTH_SHORT).show()
+                DsButton(
+                    text = if (importing) stringResource(R.string.claude_providers_page_moving) else stringResource(R.string.claude_providers_page_move_into_a_provider),
+                    kind = DsButtonKind.TEXT,
+                    enabled = !importing,
+                    loading = importing,
+                    contentColor = AppColors.primary,
+                    onClick = {
+                        importing = true
+                        backend.importSettingsProvider { err ->
+                            importing = false
+                            Toast.makeText(context, err ?: "已移入提供商", Toast.LENGTH_SHORT).show()
+                        }
                     }
-                }) { Text(if (importing) stringResource(R.string.claude_providers_page_moving) else stringResource(R.string.claude_providers_page_move_into_a_provider), color = AppColors.primary) }
+                )
             }
         }
     }
@@ -209,19 +216,39 @@ fun ProvidersPage(deps: ClaudeSettingsDeps) {
     Text(stringResource(R.string.claude_providers_page_add_a_provider), fontWeight = FontWeight.SemiBold, fontSize = 12.5.sp)
     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         PRESETS.filter { it.label != "OpenRouter" || providers.none { p -> p.openrouter } }.forEach { preset ->
-            OutlinedButton(onClick = { editing = preset.provider }) {
-                val providerMark = remember(preset.label) {
-                    ai.antigem.ui.components.BrandMarks.forProvider(preset.label, preset.label)
+            val providerMark = remember(preset.label) {
+                ai.antigem.ui.components.BrandMarks.forProvider(preset.label, preset.label)
+            }
+            if (providerMark == null) {
+                DsButton(
+                    text = if (preset.label == "Custom") stringResource(R.string.claude_providers_page_custom) else "+ ${preset.label}",
+                    onClick = { editing = preset.provider },
+                    kind = DsButtonKind.OUTLINE
+                )
+            } else {
+                Surface(
+                    onClick = { editing = preset.provider },
+                    shape = RoundedCornerShape(AntiGemDesign.radii.pill),
+                    color = androidx.compose.ui.graphics.Color.Transparent,
+                    border = BorderStroke(AntiGemDesign.borders.thin, MaterialTheme.colorScheme.outline)
+                ) {
+                    Row(
+                        Modifier.padding(horizontal = 14.dp, vertical = 9.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        ai.antigem.ui.components.BrandLogo(
+                            spec = providerMark,
+                            size = 15.dp,
+                            tone = ai.antigem.ui.components.BrandLogoTone.BrandColor
+                        )
+                        Spacer(Modifier.width(6.dp))
+                        Text(
+                            "+ ${preset.label}",
+                            style = MaterialTheme.typography.labelLarge.copy(fontSize = 14.sp, fontWeight = FontWeight.SemiBold),
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                    }
                 }
-                if (providerMark != null) {
-                    ai.antigem.ui.components.BrandLogo(
-                        spec = providerMark,
-                        size = 15.dp,
-                        tone = ai.antigem.ui.components.BrandLogoTone.BrandColor
-                    )
-                    Spacer(Modifier.width(6.dp))
-                }
-                Text(if (preset.label == "Custom") stringResource(R.string.claude_providers_page_custom) else "+ ${preset.label}")
             }
         }
     }
@@ -268,41 +295,38 @@ fun ProvidersPage(deps: ClaudeSettingsDeps) {
     }
 
     savedProvider?.let { p ->
-        AlertDialog(
-            onDismissRequest = { savedProvider = null },
-            title = { Text(stringResource(R.string.claude_providers_page_saved, p.name.toString()), fontWeight = FontWeight.Bold) },
-            text = {
-                Text(
-                    "新聊天和你重新打开的聊天会立即使用这些设置。已经在 ${p.name} 上运行的聊天会保持" +
-                        "启动时的设置，直到重启（对话内容会保留）。你也可以在聊天菜单中使用“重启聊天”。",
-                    fontSize = 13.5.sp
-                )
-            },
-            confirmButton = {
-                TextButton(enabled = !restarting, onClick = {
-                    restarting = true
-                    backend.restartProviderChats(p.id) { restarted, busy, err ->
-                        restarting = false
-                        savedProvider = null
-                        val msg = err?.let { "无法重启：$it" } ?: buildString {
-                            append(if (restarted == 0) "没有正在运行的聊天需要重启" else "已重启 $restarted 个聊天")
-                            if (busy > 0) append("；还有 $busy 个正在回复，等它们结束后再重启")
-                        }
-                        Toast.makeText(context, msg, Toast.LENGTH_LONG).show()
+        DsConfirmDialog(
+            title = stringResource(R.string.claude_providers_page_saved, p.name.toString()),
+            message = "新聊天和你重新打开的聊天会立即使用这些设置。已经在 ${p.name} 上运行的聊天会保持" +
+                "启动时的设置，直到重启（对话内容会保留）。你也可以在聊天菜单中使用“重启聊天”。",
+            confirmLabel = if (restarting) stringResource(R.string.agents_setup_ui_restarting) else stringResource(R.string.claude_providers_page_restart_idle_chats_now),
+            dismissLabel = stringResource(R.string.bridge_ui_later),
+            confirmEnabled = !restarting,
+            onDismiss = { savedProvider = null },
+            onConfirm = {
+                restarting = true
+                backend.restartProviderChats(p.id) { restarted, busy, err ->
+                    restarting = false
+                    savedProvider = null
+                    val msg = err?.let { "无法重启：$it" } ?: buildString {
+                        append(if (restarted == 0) "没有正在运行的聊天需要重启" else "已重启 $restarted 个聊天")
+                        if (busy > 0) append("；还有 $busy 个正在回复，等它们结束后再重启")
                     }
-                }) { Text(if (restarting) stringResource(R.string.agents_setup_ui_restarting) else stringResource(R.string.claude_providers_page_restart_idle_chats_now), color = AppColors.primary) }
-            },
-            dismissButton = { TextButton(onClick = { savedProvider = null }) { Text(stringResource(R.string.bridge_ui_later)) } }
+                    Toast.makeText(context, msg, Toast.LENGTH_LONG).show()
+                }
+            }
         )
     }
 
     toDelete?.let { p ->
-        AlertDialog(
-            onDismissRequest = { toDelete = null },
-            title = { Text(stringResource(R.string.claude_providers_page_remove, p.name.toString()), fontWeight = FontWeight.Bold) },
-            text = { Text(stringResource(R.string.claude_providers_page_its_key_headers_and_models_are_removed), fontSize = 13.5.sp) },
-            confirmButton = { TextButton(onClick = { backend.deleteProvider(p.id); toDelete = null }) { Text(stringResource(R.string.browser_screen_remove), color = QuotaRed) } },
-            dismissButton = { TextButton(onClick = { toDelete = null }) { Text(stringResource(R.string.accounts_ui_cancel)) } }
+        DsConfirmDialog(
+            title = stringResource(R.string.claude_providers_page_remove, p.name.toString()),
+            message = stringResource(R.string.claude_providers_page_its_key_headers_and_models_are_removed),
+            confirmLabel = stringResource(R.string.browser_screen_remove),
+            dismissLabel = stringResource(R.string.accounts_ui_cancel),
+            destructive = true,
+            onConfirm = { backend.deleteProvider(p.id); toDelete = null },
+            onDismiss = { toDelete = null }
         )
     }
 }
@@ -325,8 +349,8 @@ private fun ProviderCard(
                 Text(p.name, fontWeight = FontWeight.Bold, fontSize = 14.5.sp)
                 Text(p.base_url, fontSize = 11.sp, fontFamily = FontFamily.Monospace, color = muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
-            IconButton(onClick = onEdit) { Icon(Icons.Outlined.Edit, stringResource(R.string.chat_screen_edit)) }
-            IconButton(onClick = onDelete) { Icon(Icons.Outlined.Delete, stringResource(R.string.browser_screen_remove), tint = QuotaRed.copy(alpha = 0.8f)) }
+            DsIconButton(icon = Icons.Outlined.Edit, label = stringResource(R.string.chat_screen_edit), onClick = onEdit)
+            DsIconButton(icon = Icons.Outlined.Delete, label = stringResource(R.string.browser_screen_remove), tint = QuotaRed.copy(alpha = 0.8f), onClick = onDelete)
         }
         FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             p.api_key_hint?.let { Badge(stringResource(R.string.claude_providers_page_key, it.toString())) }
@@ -352,18 +376,22 @@ private fun ProviderCard(
             }
         }
         if (p.models.size > 5) {
-            TextButton(onClick = { expanded = !expanded }) {
-                Text(if (expanded) stringResource(R.string.claude_providers_page_show_fewer) else stringResource(R.string.claude_providers_page_show_all, p.models.size.toString()), color = AppColors.primary, fontSize = 12.sp)
-            }
+            DsButton(
+                text = if (expanded) stringResource(R.string.claude_providers_page_show_fewer) else stringResource(R.string.claude_providers_page_show_all, p.models.size.toString()),
+                onClick = { expanded = !expanded },
+                kind = DsButtonKind.TEXT,
+                contentColor = AppColors.primary
+            )
         }
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            TextButton(enabled = !testing, onClick = onTest) {
-                Icon(Icons.Outlined.NetworkCheck, null, Modifier.size(16.dp), tint = AppColors.primary)
-                Spacer(Modifier.width(6.dp))
-                Text(stringResource(R.string.claude_providers_page_test_connection), color = AppColors.primary)
-            }
-            if (testing) CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp, color = AppColors.primary)
-        }
+        DsButton(
+            text = stringResource(R.string.claude_providers_page_test_connection),
+            onClick = onTest,
+            kind = DsButtonKind.TEXT,
+            enabled = !testing,
+            loading = testing,
+            leadingIcon = Icons.Outlined.NetworkCheck,
+            contentColor = AppColors.primary
+        )
         result?.let { TestResultView(it) }
     }
 }
@@ -562,15 +590,19 @@ private fun ProviderEditor(
         Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
             Column(Modifier.fillMaxSize().systemBarsPadding().imePadding()) {
                 Row(Modifier.fillMaxWidth().padding(horizontal = 6.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                    IconButton(onClick = onDismiss) { Icon(Icons.Outlined.Close, stringResource(R.string.accounts_ui_close)) }
+                    DsIconButton(icon = Icons.Outlined.Close, label = stringResource(R.string.accounts_ui_close), onClick = onDismiss)
                     Text(if (isNew) stringResource(R.string.claude_providers_page_add_provider) else stringResource(R.string.claude_providers_page_edit, initial.name.toString()), fontWeight = FontWeight.Bold, fontSize = 17.sp, modifier = Modifier.weight(1f))
-                    TextButton(
+                    DsButton(
+                        text = if (saving) stringResource(R.string.claude_providers_page_saving) else stringResource(R.string.claude_providers_page_save),
+                        kind = DsButtonKind.TEXT,
                         enabled = !saving && name.isNotBlank() && baseUrl.isNotBlank() && (!isNew || key.isNotBlank()),
+                        loading = saving,
+                        contentColor = AppColors.primary,
                         onClick = {
                             val (p, err) = build()
                             if (p == null) {
                                 error = err
-                                return@TextButton
+                                return@DsButton
                             }
                             saving = true
                             error = null
@@ -579,9 +611,9 @@ private fun ProviderEditor(
                                 error = e
                             }
                         }
-                    ) { Text(if (saving) stringResource(R.string.claude_providers_page_saving) else stringResource(R.string.claude_providers_page_save), color = AppColors.primary, fontWeight = FontWeight.Bold) }
+                    )
                 }
-                HorizontalDivider(color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f))
+                DsHairlineDivider()
                 Column(
                     Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 12.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp)
@@ -591,16 +623,23 @@ private fun ProviderEditor(
 
                     // ---- connection
                     EditorSection("连接", "聊天把请求发到哪里，以及怎样鉴权。") {
-                        OutlinedTextField(name, { name = it }, label = { Text(stringResource(R.string.browser_screen_name)) }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                        OutlinedTextField(
-                            baseUrl, { baseUrl = it }, label = { Text(stringResource(R.string.claude_providers_page_base_url)) }, singleLine = true,
-                            placeholder = { Text("https://api.example.com/anthropic") }, modifier = Modifier.fillMaxWidth(),
-                            supportingText = { Text(stringResource(R.string.claude_providers_page_claude_code_calls_base_url_v1_messages)) }
+                        DsTextField(value = name, onValueChange = { name = it }, label = stringResource(R.string.browser_screen_name), modifier = Modifier.fillMaxWidth())
+                        DsTextField(
+                            value = baseUrl,
+                            onValueChange = { baseUrl = it },
+                            label = stringResource(R.string.claude_providers_page_base_url),
+                            placeholder = "https://api.example.com/anthropic",
+                            supportingText = stringResource(R.string.claude_providers_page_claude_code_calls_base_url_v1_messages),
+                            modifier = Modifier.fillMaxWidth()
                         )
-                        OutlinedTextField(
-                            key, { key = it }, label = { Text(stringResource(R.string.claude_providers_page_api_key)) }, singleLine = true,
-                            placeholder = { Text(if (isNew) "sk-…" else stringResource(R.string.claude_providers_page_unchanged, (initial.api_key_hint ?: "saved").toString())) },
-                            visualTransformation = PasswordVisualTransformation(), modifier = Modifier.fillMaxWidth()
+                        DsPasswordField(
+                            value = key,
+                            onValueChange = { key = it },
+                            label = stringResource(R.string.claude_providers_page_api_key),
+                            showDescription = "显示",
+                            hideDescription = "隐藏",
+                            supportingText = if (isNew) "sk-…" else stringResource(R.string.claude_providers_page_unchanged, (initial.api_key_hint ?: "saved").toString()),
+                            modifier = Modifier.fillMaxWidth()
                         )
                         Text(stringResource(R.string.claude_providers_page_how_the_key_is_sent), fontSize = 12.sp, color = muted)
                         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -616,15 +655,14 @@ private fun ProviderEditor(
                             else stringResource(R.string.claude_providers_page_x_api_key_key_anthropic_api_key),
                             fontSize = 11.sp, color = muted
                         )
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            OutlinedButton(enabled = !testing && baseUrl.isNotBlank(), onClick = { runTest(models.firstOrNull()?.id ?: newModel.trim()) }) {
-                                Icon(Icons.Outlined.NetworkCheck, null, Modifier.size(16.dp))
-                                Spacer(Modifier.width(6.dp))
-                                Text(stringResource(R.string.claude_providers_page_test_connection))
-                            }
-                            Spacer(Modifier.width(10.dp))
-                            if (testing) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp, color = AppColors.primary)
-                        }
+                        DsButton(
+                            text = stringResource(R.string.claude_providers_page_test_connection),
+                            onClick = { runTest(models.firstOrNull()?.id ?: newModel.trim()) },
+                            kind = DsButtonKind.OUTLINE,
+                            enabled = !testing && baseUrl.isNotBlank(),
+                            loading = testing,
+                            leadingIcon = Icons.Outlined.NetworkCheck
+                        )
                         Text(
                             stringResource(R.string.claude_providers_page_sends_one_short_message_to_with_these, (models.firstOrNull()?.id ?: "下面输入的模型 ID").toString()),
                             fontSize = 11.sp, color = muted
@@ -635,38 +673,47 @@ private fun ProviderEditor(
                     // ---- models
                     EditorSection("模型（${models.size}）", "这些会出现在聊天的模型选择器里。填好上下文窗口，上下文标签和自动压缩才准确。") {
                         if (!openRouter) {
-                            OutlinedTextField(
-                                modelsUrl, { modelsUrl = it }, label = { Text(stringResource(R.string.claude_providers_page_models_url_optional)) }, singleLine = true,
-                                placeholder = { Text("https://api.example.com/v1/models") }, modifier = Modifier.fillMaxWidth()
+                            DsTextField(
+                                value = modelsUrl,
+                                onValueChange = { modelsUrl = it },
+                                label = stringResource(R.string.claude_providers_page_models_url_optional),
+                                placeholder = "https://api.example.com/v1/models",
+                                modifier = Modifier.fillMaxWidth()
                             )
                         } else {
                             Row(verticalAlignment = Alignment.CenterVertically) {
-                                Switch(checked = freeOnly, onCheckedChange = { freeOnly = it }, colors = SwitchDefaults.colors(checkedTrackColor = AppColors.primary))
+                                DsSwitch(checked = freeOnly, onCheckedChange = { freeOnly = it })
                                 Spacer(Modifier.width(10.dp))
                                 Text(stringResource(R.string.claude_providers_page_only_free_models_that_can_call_tools), fontSize = 12.5.sp)
                             }
                         }
                         val canFetch = openRouter || modelsUrl.isNotBlank()
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            OutlinedButton(enabled = canFetch && !fetching && baseUrl.isNotBlank(), onClick = { runFetch() }) {
-                                Icon(Icons.Outlined.CloudDownload, null, Modifier.size(16.dp))
-                                Spacer(Modifier.width(6.dp))
-                                Text(stringResource(R.string.claude_providers_page_fetch_the_provider_s_list))
-                            }
-                            Spacer(Modifier.width(4.dp))
-                            if (fetching) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp, color = AppColors.primary)
-                            fetchRaw?.let { raw ->
-                                IconButton(onClick = { showRaw = true }) {
-                                    Icon(Icons.Outlined.Code, stringResource(R.string.claude_providers_page_show_the_raw_response), tint = if (raw.status in 200..299) AppColors.primary else QuotaAmber)
-                                }
-                            }
-                        }
-                        TextButton(enabled = canFetch, onClick = { showMapping = true }) {
-                            Text(
-                                if (mapping == null) stringResource(R.string.claude_providers_page_field_mapping_pagination) else stringResource(R.string.claude_providers_page_field_mapping_pagination_customised),
-                                color = AppColors.primary, fontSize = 12.sp
+                            DsButton(
+                                text = stringResource(R.string.claude_providers_page_fetch_the_provider_s_list),
+                                onClick = { runFetch() },
+                                kind = DsButtonKind.OUTLINE,
+                                enabled = canFetch && !fetching && baseUrl.isNotBlank(),
+                                loading = fetching,
+                                leadingIcon = Icons.Outlined.CloudDownload
                             )
+                            Spacer(Modifier.width(4.dp))
+                            fetchRaw?.let { raw ->
+                                DsIconButton(
+                                    icon = Icons.Outlined.Code,
+                                    label = stringResource(R.string.claude_providers_page_show_the_raw_response),
+                                    tint = if (raw.status in 200..299) AppColors.primary else QuotaAmber,
+                                    onClick = { showRaw = true }
+                                )
+                            }
                         }
+                        DsButton(
+                            text = if (mapping == null) stringResource(R.string.claude_providers_page_field_mapping_pagination) else stringResource(R.string.claude_providers_page_field_mapping_pagination_customised),
+                            onClick = { showMapping = true },
+                            kind = DsButtonKind.TEXT,
+                            enabled = canFetch,
+                            contentColor = AppColors.primary
+                        )
                         fetchError?.let { msg ->
                             Surface(shape = RoundedCornerShape(10.dp), color = QuotaRed.copy(alpha = 0.1f), border = BorderStroke(1.dp, QuotaRed.copy(alpha = 0.35f)), modifier = Modifier.fillMaxWidth()) {
                                 Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -701,26 +748,34 @@ private fun ProviderEditor(
                                         color = if (m.contextLabel(draft) != null) muted else QuotaAmber, maxLines = 1, overflow = TextOverflow.Ellipsis
                                     )
                                 }
-                                TextButton(enabled = !testing, onClick = { runTest(m.id) }, contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 8.dp)) {
-                                    Text(stringResource(R.string.claude_providers_page_test), color = AppColors.primary, fontSize = 12.sp)
-                                }
-                                IconButton(onClick = { editingModel = m }, modifier = Modifier.size(32.dp)) { Icon(Icons.Outlined.Edit, stringResource(R.string.claude_providers_page_edit_model), Modifier.size(16.dp)) }
-                                IconButton(onClick = { models = models - m }, modifier = Modifier.size(32.dp)) { Icon(Icons.Outlined.Close, stringResource(R.string.claude_providers_page_remove_model), Modifier.size(16.dp)) }
+                                DsButton(
+                                    text = stringResource(R.string.claude_providers_page_test),
+                                    onClick = { runTest(m.id) },
+                                    kind = DsButtonKind.TEXT,
+                                    enabled = !testing,
+                                    contentColor = AppColors.primary
+                                )
+                                DsIconButton(icon = Icons.Outlined.Edit, label = stringResource(R.string.claude_providers_page_edit_model), iconSize = 16.dp, modifier = Modifier.size(32.dp), onClick = { editingModel = m })
+                                DsIconButton(icon = Icons.Outlined.Close, label = stringResource(R.string.claude_providers_page_remove_model), iconSize = 16.dp, modifier = Modifier.size(32.dp), onClick = { models = models - m })
                             }
                         }
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            OutlinedTextField(
-                                value = newModel, onValueChange = { newModel = it }, singleLine = true, modifier = Modifier.weight(1f),
-                                placeholder = { Text("模型 ID，例如 kimi-k2-0905-preview", fontSize = 12.sp) },
-                                textStyle = MaterialTheme.typography.bodySmall
+                            DsTextField(
+                                value = newModel,
+                                onValueChange = { newModel = it },
+                                placeholder = "模型 ID，例如 kimi-k2-0905-preview",
+                                modifier = Modifier.weight(1f)
                             )
-                            IconButton(
+                            DsIconButton(
+                                icon = Icons.Outlined.Add,
+                                label = stringResource(R.string.claude_providers_page_add_model),
+                                tint = AppColors.primary,
                                 enabled = newModel.isNotBlank() && newModel.none { it.isWhitespace() } && models.none { it.id == newModel.trim() },
                                 onClick = {
                                     models = models + ClaudeProviderModel(newModel.trim())
                                     newModel = ""
                                 }
-                            ) { Icon(Icons.Outlined.Add, stringResource(R.string.claude_providers_page_add_model), tint = AppColors.primary) }
+                            )
                         }
                     }
 
@@ -742,12 +797,15 @@ private fun ProviderEditor(
                                     fontSize = 11.sp, color = muted
                                 )
                             }
-                            Switch(checked = sendThinking, onCheckedChange = { sendThinking = it }, colors = SwitchDefaults.colors(checkedTrackColor = AppColors.primary))
+                            DsSwitch(checked = sendThinking, onCheckedChange = { sendThinking = it })
                         }
                         if (sendThinking) {
-                            OutlinedTextField(
-                                budgetText, { budgetText = it.filter(Char::isDigit) }, label = { Text(stringResource(R.string.claude_providers_page_thinking_budget_tokens)) }, singleLine = true,
-                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = Modifier.fillMaxWidth()
+                            DsTextField(
+                                value = budgetText,
+                                onValueChange = { budgetText = it.filter(Char::isDigit) },
+                                label = stringResource(R.string.claude_providers_page_thinking_budget_tokens),
+                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                                modifier = Modifier.fillMaxWidth()
                             )
                         }
                         Text(
@@ -755,44 +813,69 @@ private fun ProviderEditor(
                             fontSize = 11.sp, color = muted
                         )
                         Text(stringResource(R.string.claude_providers_page_defaults_for_models_without_their_own_size), fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
-                        OutlinedTextField(
-                            defaultCtxText, { defaultCtxText = it }, label = { Text(stringResource(R.string.claude_providers_page_default_context_window)) }, singleLine = true,
-                            isError = parseTokens(defaultCtxText) == null, placeholder = { Text(stringResource(R.string.claude_providers_page_e_g_128k_blank_unknown)) }, modifier = Modifier.fillMaxWidth()
+                        DsTextField(
+                            value = defaultCtxText,
+                            onValueChange = { defaultCtxText = it },
+                            label = stringResource(R.string.claude_providers_page_default_context_window),
+                            isError = parseTokens(defaultCtxText) == null,
+                            placeholder = stringResource(R.string.claude_providers_page_e_g_128k_blank_unknown),
+                            modifier = Modifier.fillMaxWidth()
                         )
-                        OutlinedTextField(
-                            defaultOutText, { defaultOutText = it }, label = { Text(stringResource(R.string.claude_providers_page_default_max_output)) }, singleLine = true,
-                            isError = parseTokens(defaultOutText) == null, placeholder = { Text(stringResource(R.string.claude_providers_page_e_g_8k_blank_unknown)) }, modifier = Modifier.fillMaxWidth()
+                        DsTextField(
+                            value = defaultOutText,
+                            onValueChange = { defaultOutText = it },
+                            label = stringResource(R.string.claude_providers_page_default_max_output),
+                            isError = parseTokens(defaultOutText) == null,
+                            placeholder = stringResource(R.string.claude_providers_page_e_g_8k_blank_unknown),
+                            modifier = Modifier.fillMaxWidth()
                         )
-                        OutlinedTextField(
-                            timeoutText, { timeoutText = it.filter(Char::isDigit) }, label = { Text(stringResource(R.string.claude_providers_page_request_timeout_seconds_optional)) }, singleLine = true,
-                            placeholder = { Text(stringResource(R.string.claude_providers_page_default)) }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = Modifier.fillMaxWidth()
+                        DsTextField(
+                            value = timeoutText,
+                            onValueChange = { timeoutText = it.filter(Char::isDigit) },
+                            label = stringResource(R.string.claude_providers_page_request_timeout_seconds_optional),
+                            placeholder = stringResource(R.string.claude_providers_page_default),
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                            modifier = Modifier.fillMaxWidth()
                         )
-                        OutlinedTextField(
-                            retriesText, { retriesText = it.filter(Char::isDigit) }, label = { Text(stringResource(R.string.claude_providers_page_retries_when_a_request_fails_0_10)) }, singleLine = true,
-                            placeholder = { Text(stringResource(R.string.claude_providers_page_default_3)) }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                            modifier = Modifier.fillMaxWidth(),
-                            supportingText = { Text(stringResource(R.string.claude_providers_page_rate_limits_rejected_keys_and_network_errors)) }
+                        DsTextField(
+                            value = retriesText,
+                            onValueChange = { retriesText = it.filter(Char::isDigit) },
+                            label = stringResource(R.string.claude_providers_page_retries_when_a_request_fails_0_10),
+                            placeholder = stringResource(R.string.claude_providers_page_default_3),
+                            supportingText = stringResource(R.string.claude_providers_page_rate_limits_rejected_keys_and_network_errors),
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                            modifier = Modifier.fillMaxWidth()
                         )
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Column(Modifier.weight(1f)) {
                                 Text(stringResource(R.string.claude_providers_page_disable_experimental_betas), fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
                                 Text(stringResource(R.string.claude_providers_page_turn_on_if_the_provider_answers_400), fontSize = 11.sp, color = muted)
                             }
-                            Switch(checked = disableBetas, onCheckedChange = { disableBetas = it }, colors = SwitchDefaults.colors(checkedTrackColor = AppColors.primary))
+                            DsSwitch(checked = disableBetas, onCheckedChange = { disableBetas = it })
                         }
                     }
 
                     // ---- advanced
                     EditorSection("高级", "为这个提供商上的聊天附加请求头和环境变量。") {
-                        OutlinedTextField(
-                            headers, { headers = it }, label = { Text(stringResource(R.string.claude_providers_page_headers_one_per_line)) }, minLines = 2, maxLines = 6,
-                            placeholder = { Text(stringResource(R.string.claude_providers_page_x_title_antigem_http_referer_https_example)) },
-                            textStyle = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace), modifier = Modifier.fillMaxWidth()
+                        DsTextField(
+                            value = headers,
+                            onValueChange = { headers = it },
+                            label = stringResource(R.string.claude_providers_page_headers_one_per_line),
+                            singleLine = false,
+                            minLines = 2,
+                            maxLines = 6,
+                            placeholder = stringResource(R.string.claude_providers_page_x_title_antigem_http_referer_https_example),
+                            modifier = Modifier.fillMaxWidth()
                         )
-                        OutlinedTextField(
-                            env, { env = it }, label = { Text(stringResource(R.string.claude_providers_page_environment_name_value_one_per_line)) }, minLines = 2, maxLines = 6,
-                            placeholder = { Text("CLAUDE_CODE_MAX_OUTPUT_TOKENS=8192") },
-                            textStyle = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace), modifier = Modifier.fillMaxWidth()
+                        DsTextField(
+                            value = env,
+                            onValueChange = { env = it },
+                            label = stringResource(R.string.claude_providers_page_environment_name_value_one_per_line),
+                            singleLine = false,
+                            minLines = 2,
+                            maxLines = 6,
+                            placeholder = "CLAUDE_CODE_MAX_OUTPUT_TOKENS=8192",
+                            modifier = Modifier.fillMaxWidth()
                         )
                         Text(stringResource(R.string.claude_providers_page_these_win_over_everything_above_so_they), fontSize = 11.sp, color = muted)
                     }
@@ -865,56 +948,65 @@ private fun ModelEditDialog(model: ClaudeProviderModel, provider: ClaudeProvider
     val budget = budgetText.trim().toIntOrNull()
     val budgetOk = thinkMode != "budget" || (budget != null && budget >= 1024)
     val inherited = if (provider.thinking_budget > 0) "思考预算：${tokenLabel(provider.thinking_budget.toLong())}" else "不设思考预算"
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text(model.id, fontWeight = FontWeight.Bold, fontSize = 15.sp, fontFamily = FontFamily.Monospace) },
-        text = {
-            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedTextField(name, { name = it }, label = { Text(stringResource(R.string.claude_providers_page_display_name_optional)) }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                OutlinedTextField(
-                    ctx, { ctx = it }, label = { Text(stringResource(R.string.claude_providers_page_context_window_tokens)) }, singleLine = true, isError = ctxValue == null,
-                    placeholder = { Text(if (provider.default_context > 0) stringResource(R.string.claude_providers_page_default_2, (tokenLabel(provider.default_context)).toString()) else "例如 128k、200000、1m") },
-                    modifier = Modifier.fillMaxWidth(),
-                    supportingText = { Text(stringResource(R.string.claude_providers_page_used_by_the_context_chip_and_for)) }
+    DsConfirmDialog(
+        title = model.id,
+        confirmLabel = "确定",
+        dismissLabel = stringResource(R.string.accounts_ui_cancel),
+        confirmEnabled = ctxValue != null && outValue != null && budgetOk,
+        onDismiss = onDismiss,
+        onConfirm = {
+            onSave(
+                model.copy(
+                    name = name.trim().ifBlank { null }, context_length = ctxValue ?: 0, max_output_tokens = outValue ?: 0,
+                    thinking_mode = thinkMode, thinking_budget = if (thinkMode == "budget") budget ?: 0 else 0
                 )
-                OutlinedTextField(
-                    out, { out = it }, label = { Text(stringResource(R.string.claude_providers_page_max_output_tokens_optional)) }, singleLine = true, isError = outValue == null,
-                    placeholder = { Text(if (provider.default_max_output > 0) stringResource(R.string.claude_providers_page_default_2, (tokenLabel(provider.default_max_output)).toString()) else stringResource(R.string.claude_providers_page_e_g_8k)) },
-                    modifier = Modifier.fillMaxWidth()
-                )
-                Text(stringResource(R.string.claude_chat_controls_thinking), fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
-                if (model.can_think) Text(stringResource(R.string.claude_providers_page_the_provider_s_model_list_says_this), fontSize = 11.sp, color = muted)
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    listOf("" to "跟随提供商", "off" to "从不发送", "budget" to "自定义预算").forEach { (mode, label) ->
-                        FilterChip(
-                            selected = thinkMode == mode, onClick = { thinkMode = mode }, label = { Text(label) },
-                            colors = FilterChipDefaults.filterChipColors(selectedContainerColor = AppColors.primary.copy(alpha = 0.2f))
-                        )
-                    }
-                }
-                if (thinkMode == "") Text(stringResource(R.string.claude_providers_page_inherits_the_provider, inherited.toString()), fontSize = 11.sp, color = muted)
-                if (thinkMode == "off") Text(stringResource(R.string.claude_providers_page_thinking_in_the_chat_never_sends_a), fontSize = 11.sp, color = muted)
-                if (thinkMode == "budget") {
-                    OutlinedTextField(
-                        budgetText, { budgetText = it.filter(Char::isDigit) }, label = { Text(stringResource(R.string.claude_providers_page_thinking_budget_tokens)) }, singleLine = true,
-                        isError = !budgetOk, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = Modifier.fillMaxWidth(),
-                        supportingText = { Text(stringResource(R.string.claude_providers_page_at_least_1024_sent_when_thinking_is)) }
+            )
+        }
+    ) {
+        Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            DsTextField(value = name, onValueChange = { name = it }, label = stringResource(R.string.claude_providers_page_display_name_optional), modifier = Modifier.fillMaxWidth())
+            DsTextField(
+                value = ctx,
+                onValueChange = { ctx = it },
+                label = stringResource(R.string.claude_providers_page_context_window_tokens),
+                isError = ctxValue == null,
+                placeholder = if (provider.default_context > 0) stringResource(R.string.claude_providers_page_default_2, (tokenLabel(provider.default_context)).toString()) else "例如 128k、200000、1m",
+                supportingText = stringResource(R.string.claude_providers_page_used_by_the_context_chip_and_for),
+                modifier = Modifier.fillMaxWidth()
+            )
+            DsTextField(
+                value = out,
+                onValueChange = { out = it },
+                label = stringResource(R.string.claude_providers_page_max_output_tokens_optional),
+                isError = outValue == null,
+                placeholder = if (provider.default_max_output > 0) stringResource(R.string.claude_providers_page_default_2, (tokenLabel(provider.default_max_output)).toString()) else stringResource(R.string.claude_providers_page_e_g_8k),
+                modifier = Modifier.fillMaxWidth()
+            )
+            Text(stringResource(R.string.claude_chat_controls_thinking), fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+            if (model.can_think) Text(stringResource(R.string.claude_providers_page_the_provider_s_model_list_says_this), fontSize = 11.sp, color = muted)
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                listOf("" to "跟随提供商", "off" to "从不发送", "budget" to "自定义预算").forEach { (mode, label) ->
+                    FilterChip(
+                        selected = thinkMode == mode, onClick = { thinkMode = mode }, label = { Text(label) },
+                        colors = FilterChipDefaults.filterChipColors(selectedContainerColor = AppColors.primary.copy(alpha = 0.2f))
                     )
                 }
             }
-        },
-        confirmButton = {
-            TextButton(enabled = ctxValue != null && outValue != null && budgetOk, onClick = {
-                onSave(
-                    model.copy(
-                        name = name.trim().ifBlank { null }, context_length = ctxValue ?: 0, max_output_tokens = outValue ?: 0,
-                        thinking_mode = thinkMode, thinking_budget = if (thinkMode == "budget") budget ?: 0 else 0
-                    )
+            if (thinkMode == "") Text(stringResource(R.string.claude_providers_page_inherits_the_provider, inherited.toString()), fontSize = 11.sp, color = muted)
+            if (thinkMode == "off") Text(stringResource(R.string.claude_providers_page_thinking_in_the_chat_never_sends_a), fontSize = 11.sp, color = muted)
+            if (thinkMode == "budget") {
+                DsTextField(
+                    value = budgetText,
+                    onValueChange = { budgetText = it.filter(Char::isDigit) },
+                    label = stringResource(R.string.claude_providers_page_thinking_budget_tokens),
+                    isError = !budgetOk,
+                    supportingText = stringResource(R.string.claude_providers_page_at_least_1024_sent_when_thinking_is),
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    modifier = Modifier.fillMaxWidth()
                 )
-            }) { Text("确定", color = AppColors.primary) }
-        },
-        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.accounts_ui_cancel)) } }
-    )
+            }
+        }
+    }
 }
 
 @Composable
@@ -929,50 +1021,43 @@ private fun FetchedModelsDialog(
     var picked by remember { mutableStateOf(models.map { it.id }.filter { it !in existing }.toSet()) }
     var query by remember { mutableStateOf("") }
     val shown = models.filter { query.isBlank() || it.id.contains(query, true) || it.name.orEmpty().contains(query, true) }
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text(stringResource(R.string.claude_providers_page_models_2, providerName.toString(), models.size.toString()), fontWeight = FontWeight.Bold) },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                if (models.size > 8) {
-                    OutlinedTextField(query, { query = it }, placeholder = { Text(stringResource(R.string.browser_screen_search)) }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                }
-                Row {
-                    TextButton(onClick = { picked = picked + shown.map { it.id }.filter { it !in existing } }) { Text(stringResource(R.string.claude_providers_page_select_all)) }
-                    TextButton(onClick = { picked = picked - shown.map { it.id }.toSet() }) { Text(stringResource(R.string.claude_providers_page_none)) }
-                }
-                LazyColumn(Modifier.heightIn(max = 380.dp)) {
-                    items(shown, key = { it.id }) { m ->
-                        val added = m.id in existing
-                        Row(
-                            Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp))
-                                .clickable(enabled = !added) { picked = if (m.id in picked) picked - m.id else picked + m.id },
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Checkbox(
-                                checked = added || m.id in picked, onCheckedChange = null, enabled = !added,
-                                colors = CheckboxDefaults.colors(checkedColor = AppColors.primary)
+    DsConfirmDialog(
+        title = stringResource(R.string.claude_providers_page_models_2, providerName.toString(), models.size.toString()),
+        confirmLabel = if (picked.isEmpty()) stringResource(R.string.claude_providers_page_update_sizes) else stringResource(R.string.claude_providers_page_add, picked.size.toString()),
+        dismissLabel = stringResource(R.string.accounts_ui_cancel),
+        onConfirm = { onAdd(models.filter { it.id in picked }) },
+        onDismiss = onDismiss
+    ) {
+        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            if (models.size > 8) {
+                DsTextField(value = query, onValueChange = { query = it }, placeholder = stringResource(R.string.browser_screen_search), modifier = Modifier.fillMaxWidth())
+            }
+            Row {
+                DsButton(text = stringResource(R.string.claude_providers_page_select_all), kind = DsButtonKind.TEXT, onClick = { picked = picked + shown.map { it.id }.filter { it !in existing } })
+                DsButton(text = stringResource(R.string.claude_providers_page_none), kind = DsButtonKind.TEXT, onClick = { picked = picked - shown.map { it.id }.toSet() })
+            }
+            LazyColumn(Modifier.heightIn(max = 380.dp)) {
+                items(shown, key = { it.id }) { m ->
+                    val added = m.id in existing
+                    Row(
+                        Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp))
+                            .clickable(enabled = !added) { picked = if (m.id in picked) picked - m.id else picked + m.id },
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        DsCheckbox(checked = added || m.id in picked, onCheckedChange = null, enabled = !added)
+                        Spacer(Modifier.width(6.dp))
+                        Column(Modifier.weight(1f).padding(vertical = 4.dp)) {
+                            Text(m.name?.takeIf { it.isNotBlank() } ?: m.id, fontSize = 13.sp)
+                            Text(
+                                listOfNotNull(m.id, m.contextLabel(), "支持推理".takeIf { m.can_think }, "已添加".takeIf { added }).joinToString(" · "),
+                                fontSize = 10.5.sp, fontFamily = FontFamily.Monospace, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.55f)
                             )
-                            Spacer(Modifier.width(6.dp))
-                            Column(Modifier.weight(1f).padding(vertical = 4.dp)) {
-                                Text(m.name?.takeIf { it.isNotBlank() } ?: m.id, fontSize = 13.sp)
-                                Text(
-                                    listOfNotNull(m.id, m.contextLabel(), "支持推理".takeIf { m.can_think }, "已添加".takeIf { added }).joinToString(" · "),
-                                    fontSize = 10.5.sp, fontFamily = FontFamily.Monospace, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.55f)
-                                )
-                            }
                         }
                     }
                 }
             }
-        },
-        confirmButton = {
-            TextButton(onClick = { onAdd(models.filter { it.id in picked }) }) {
-                Text(if (picked.isEmpty()) stringResource(R.string.claude_providers_page_update_sizes) else stringResource(R.string.claude_providers_page_add, picked.size.toString()), color = AppColors.primary)
-            }
-        },
-        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.accounts_ui_cancel)) } }
-    )
+        }
+    }
 }
 
 /** A text field for a model id with a dropdown of the provider's models (typing any id still works). */
@@ -986,22 +1071,29 @@ private fun ModelIdField(
 ) {
     var open by remember { mutableStateOf(false) }
     Box(Modifier.fillMaxWidth()) {
-        OutlinedTextField(
-            value, onValueChange, label = { Text(label) }, singleLine = true, placeholder = { Text(placeholder) },
+        DsTextField(
+            value = value,
+            onValueChange = onValueChange,
+            label = label,
+            placeholder = placeholder,
             modifier = Modifier.fillMaxWidth(),
-            trailingIcon = {
-                if (models.isNotEmpty()) {
-                    IconButton(onClick = { open = !open }) { Icon(Icons.Filled.ArrowDropDown, stringResource(R.string.claude_providers_page_choose_from_the_provider_s_models)) }
+            trailingIcon = if (models.isNotEmpty()) {
+                {
+                    DsIconButton(
+                        icon = Icons.Filled.ArrowDropDown,
+                        label = stringResource(R.string.claude_providers_page_choose_from_the_provider_s_models),
+                        onClick = { open = !open }
+                    )
                 }
-            }
+            } else null
         )
-        DropdownMenu(expanded = open, onDismissRequest = { open = false }, modifier = Modifier.heightIn(max = 320.dp)) {
-            DropdownMenuItem(
+        DsAnchoredPopup(expanded = open, onDismissRequest = { open = false }) {
+            DsActionItem(
                 text = { Text(stringResource(R.string.claude_providers_page_same_as_the_chat_s_model), fontSize = 13.sp) },
                 onClick = { onValueChange(""); open = false }
             )
             models.forEach { m ->
-                DropdownMenuItem(
+                DsActionItem(
                     text = {
                         Column {
                             Text(m.name?.takeIf { it.isNotBlank() } ?: m.id, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -1036,39 +1128,37 @@ private fun RawResponseDialog(raw: ClaudeFetchRaw, onDismiss: () -> Unit) {
         append(raw.body)
         if (raw.truncated) append("\n…（已截断）")
     }
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text(stringResource(R.string.claude_providers_page_raw_response), fontWeight = FontWeight.Bold) },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(verdict, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold)
-                Text("GET ${raw.url}", fontSize = 11.sp, fontFamily = FontFamily.Monospace)
-                raw.request_headers.forEach { Text(it, fontSize = 10.5.sp, fontFamily = FontFamily.Monospace, color = muted) }
-                HorizontalDivider()
-                Text(stringResource(R.string.claude_providers_page_http_listed_kept, raw.status.toString(), raw.entries.toString(), raw.kept.toString()), fontSize = 11.sp, color = muted)
-                if (raw.pages > 0) {
-                    Text(
-                        stringResource(R.string.claude_providers_page_page_read_pagination, raw.pages.toString(), (if (raw.pages == 1) "" else "s").toString(), (raw.pagination.ifBlank { "无" }).toString()),
-                        fontSize = 11.sp, color = muted
-                    )
-                }
-                if (raw.paging_error.isNotBlank()) Text(stringResource(R.string.claude_providers_page_stopped_early, raw.paging_error.toString()), fontSize = 11.sp, color = QuotaAmber)
-                Text(stringResource(R.string.claude_providers_page_the_body_below_is_the_first_page), fontSize = 10.5.sp, color = muted)
-                Surface(shape = RoundedCornerShape(8.dp), color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.06f), modifier = Modifier.fillMaxWidth().heightIn(max = 300.dp)) {
-                    Column(Modifier.verticalScroll(rememberScrollState()).horizontalScroll(rememberScrollState()).padding(8.dp)) {
-                        Text(raw.body.ifBlank { "（空响应体）" } + if (raw.truncated) "\n…（已截断）" else "", fontSize = 10.5.sp, fontFamily = FontFamily.Monospace)
-                    }
+    DsConfirmDialog(
+        title = stringResource(R.string.claude_providers_page_raw_response),
+        confirmLabel = stringResource(R.string.copy_text),
+        dismissLabel = stringResource(R.string.accounts_ui_close),
+        onConfirm = {
+            clipboard.setText(AnnotatedString(text))
+            Toast.makeText(context, "已复制", Toast.LENGTH_SHORT).show()
+        },
+        onDismiss = onDismiss
+    ) {
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(verdict, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold)
+            Text("GET ${raw.url}", fontSize = 11.sp, fontFamily = FontFamily.Monospace)
+            raw.request_headers.forEach { Text(it, fontSize = 10.5.sp, fontFamily = FontFamily.Monospace, color = muted) }
+            DsHairlineDivider()
+            Text(stringResource(R.string.claude_providers_page_http_listed_kept, raw.status.toString(), raw.entries.toString(), raw.kept.toString()), fontSize = 11.sp, color = muted)
+            if (raw.pages > 0) {
+                Text(
+                    stringResource(R.string.claude_providers_page_page_read_pagination, raw.pages.toString(), (if (raw.pages == 1) "" else "s").toString(), (raw.pagination.ifBlank { "无" }).toString()),
+                    fontSize = 11.sp, color = muted
+                )
+            }
+            if (raw.paging_error.isNotBlank()) Text(stringResource(R.string.claude_providers_page_stopped_early, raw.paging_error.toString()), fontSize = 11.sp, color = QuotaAmber)
+            Text(stringResource(R.string.claude_providers_page_the_body_below_is_the_first_page), fontSize = 10.5.sp, color = muted)
+            Surface(shape = RoundedCornerShape(8.dp), color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.06f), modifier = Modifier.fillMaxWidth().heightIn(max = 300.dp)) {
+                Column(Modifier.verticalScroll(rememberScrollState()).horizontalScroll(rememberScrollState()).padding(8.dp)) {
+                    Text(raw.body.ifBlank { "（空响应体）" } + if (raw.truncated) "\n…（已截断）" else "", fontSize = 10.5.sp, fontFamily = FontFamily.Monospace)
                 }
             }
-        },
-        confirmButton = {
-            TextButton(onClick = {
-                clipboard.setText(AnnotatedString(text))
-                Toast.makeText(context, "已复制", Toast.LENGTH_SHORT).show()
-            }) { Icon(Icons.Outlined.ContentCopy, null, Modifier.size(14.dp), tint = AppColors.primary); Spacer(Modifier.width(6.dp)); Text(stringResource(R.string.copy_text), color = AppColors.primary) }
-        },
-        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.accounts_ui_close)) } }
-    )
+        }
+    }
 }
 
 /** A text field for a path / name with a dropdown of suggestions (typing anything still works). */
@@ -1083,15 +1173,24 @@ private fun SuggestField(
 ) {
     var open by remember { mutableStateOf(false) }
     Box(Modifier.fillMaxWidth()) {
-        OutlinedTextField(
-            value, onValueChange, label = { Text(label) }, singleLine = true, placeholder = { Text(placeholder) },
+        DsTextField(
+            value = value,
+            onValueChange = onValueChange,
+            label = label,
+            placeholder = placeholder,
             modifier = Modifier.fillMaxWidth(),
-            trailingIcon = { IconButton(onClick = { open = !open }) { Icon(Icons.Filled.ArrowDropDown, stringResource(R.string.claude_providers_page_choose)) } }
+            trailingIcon = {
+                DsIconButton(
+                    icon = Icons.Filled.ArrowDropDown,
+                    label = stringResource(R.string.claude_providers_page_choose),
+                    onClick = { open = !open }
+                )
+            }
         )
-        DropdownMenu(expanded = open, onDismissRequest = { open = false }, modifier = Modifier.heightIn(max = 320.dp)) {
-            DropdownMenuItem(text = { Text(autoLabel, fontSize = 13.sp) }, onClick = { onValueChange(""); open = false })
+        DsAnchoredPopup(expanded = open, onDismissRequest = { open = false }) {
+            DsActionItem(text = { Text(autoLabel, fontSize = 13.sp) }, onClick = { onValueChange(""); open = false })
             options.forEach { o ->
-                DropdownMenuItem(
+                DsActionItem(
                     text = {
                         Column {
                             Text(o.path.ifBlank { "（顶层）" }, fontSize = 13.sp, fontFamily = FontFamily.Monospace)
@@ -1125,89 +1224,101 @@ private fun ModelsMappingDialog(
     val current = lists.firstOrNull { it.path == m.list_path } ?: lists.firstOrNull()
     val itemKeys = current?.keys.orEmpty()
     var sizeText by remember { mutableStateOf(if (initial.page_size > 0) initial.page_size.toString() else "") }
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text(stringResource(R.string.claude_providers_page_field_mapping_pagination_2), fontWeight = FontWeight.Bold) },
-        text = {
-            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(
-                    if (raw == null || lists.isEmpty()) stringResource(R.string.claude_providers_page_fetch_once_to_get_suggestions_from_the)
-                    else stringResource(R.string.claude_providers_page_suggestions_come_from_the_last_answer_leave),
-                    fontSize = 11.5.sp, color = muted
-                )
-                Text(stringResource(R.string.claude_providers_page_where_the_models_are), fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
-                SuggestField(
-                    m.list_path, { m = m.copy(list_path = it) }, "列表路径",
-                    lists.map { ClaudeRawKey(it.path, "${it.count} 项" + if (it.strings) "（ID 为纯文本）" else "") }
-                )
-                Text(stringResource(R.string.claude_providers_page_fields_of_one_model), fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
-                SuggestField(m.id_field, { m = m.copy(id_field = it) }, "ID", itemKeys)
-                SuggestField(m.name_field, { m = m.copy(name_field = it) }, "显示名称", itemKeys, "无")
-                SuggestField(m.context_field, { m = m.copy(context_field = it) }, "上下文窗口", itemKeys, "无")
-                SuggestField(m.max_output_field, { m = m.copy(max_output_field = it) }, "最大输出", itemKeys, "无")
-                OutlinedTextField(
-                    m.strip_prefix, { m = m.copy(strip_prefix = it) }, label = { Text(stringResource(R.string.claude_providers_page_remove_from_the_start_of_every_id)) },
-                    singleLine = true, placeholder = { Text(stringResource(R.string.claude_providers_page_e_g_models)) }, modifier = Modifier.fillMaxWidth()
-                )
+    DsConfirmDialog(
+        title = stringResource(R.string.claude_providers_page_field_mapping_pagination_2),
+        confirmLabel = stringResource(R.string.claude_providers_page_apply_fetch),
+        dismissLabel = stringResource(R.string.accounts_ui_cancel),
+        onConfirm = { onApply(m) },
+        onDismiss = onDismiss
+    ) {
+        Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(
+                if (raw == null || lists.isEmpty()) stringResource(R.string.claude_providers_page_fetch_once_to_get_suggestions_from_the)
+                else stringResource(R.string.claude_providers_page_suggestions_come_from_the_last_answer_leave),
+                fontSize = 11.5.sp, color = muted
+            )
+            Text(stringResource(R.string.claude_providers_page_where_the_models_are), fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+            SuggestField(
+                m.list_path, { m = m.copy(list_path = it) }, "列表路径",
+                lists.map { ClaudeRawKey(it.path, "${it.count} 项" + if (it.strings) "（ID 为纯文本）" else "") }
+            )
+            Text(stringResource(R.string.claude_providers_page_fields_of_one_model), fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+            SuggestField(m.id_field, { m = m.copy(id_field = it) }, "ID", itemKeys)
+            SuggestField(m.name_field, { m = m.copy(name_field = it) }, "显示名称", itemKeys, "无")
+            SuggestField(m.context_field, { m = m.copy(context_field = it) }, "上下文窗口", itemKeys, "无")
+            SuggestField(m.max_output_field, { m = m.copy(max_output_field = it) }, "最大输出", itemKeys, "无")
+            DsTextField(
+                value = m.strip_prefix,
+                onValueChange = { m = m.copy(strip_prefix = it) },
+                label = stringResource(R.string.claude_providers_page_remove_from_the_start_of_every_id),
+                placeholder = stringResource(R.string.claude_providers_page_e_g_models),
+                modifier = Modifier.fillMaxWidth()
+            )
 
-                Text(stringResource(R.string.claude_providers_page_pagination), fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    listOf("" to "自动检测", "none" to "不分页", "cursor" to "游标", "token" to "页令牌", "next_url" to "下一页 URL").forEach { (mode, label) ->
-                        FilterChip(
-                            selected = m.pagination == mode, onClick = { m = m.copy(pagination = mode) }, label = { Text(label) },
-                            colors = FilterChipDefaults.filterChipColors(selectedContainerColor = AppColors.primary.copy(alpha = 0.2f))
-                        )
-                    }
+            Text(stringResource(R.string.claude_providers_page_pagination), fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                listOf("" to "自动检测", "none" to "不分页", "cursor" to "游标", "token" to "页令牌", "next_url" to "下一页 URL").forEach { (mode, label) ->
+                    FilterChip(
+                        selected = m.pagination == mode, onClick = { m = m.copy(pagination = mode) }, label = { Text(label) },
+                        colors = FilterChipDefaults.filterChipColors(selectedContainerColor = AppColors.primary.copy(alpha = 0.2f))
+                    )
                 }
-                Text(
-                    when (m.pagination) {
-                        "" -> "从第一次响应里自动判断：has_more + last_id（Anthropic）、nextPageToken / next_page_token（Google），或者一个下一页 URL。" +
-                            (raw?.takeIf { it.pages > 0 }?.let { " 上次抓取：${it.pages} 页，${it.pagination.ifBlank { "无" }}。" } ?: "")
-                        "none" -> stringResource(R.string.claude_providers_page_only_the_first_page_is_read)
-                        "cursor" -> stringResource(R.string.claude_providers_page_while_the_flag_is_true_the_next)
-                        "token" -> stringResource(R.string.claude_providers_page_the_next_request_sends_the_token_from)
-                        else -> stringResource(R.string.claude_providers_page_the_next_request_goes_to_the_url)
-                    },
-                    fontSize = 11.sp, color = muted
+            }
+            Text(
+                when (m.pagination) {
+                    "" -> "从第一次响应里自动判断：has_more + last_id（Anthropic）、nextPageToken / next_page_token（Google），或者一个下一页 URL。" +
+                        (raw?.takeIf { it.pages > 0 }?.let { " 上次抓取：${it.pages} 页，${it.pagination.ifBlank { "无" }}。" } ?: "")
+                    "none" -> stringResource(R.string.claude_providers_page_only_the_first_page_is_read)
+                    "cursor" -> stringResource(R.string.claude_providers_page_while_the_flag_is_true_the_next)
+                    "token" -> stringResource(R.string.claude_providers_page_the_next_request_sends_the_token_from)
+                    else -> stringResource(R.string.claude_providers_page_the_next_request_goes_to_the_url)
+                },
+                fontSize = 11.sp, color = muted
+            )
+            if (m.pagination == "cursor") {
+                SuggestField(m.more_field, { m = m.copy(more_field = it) }, "表示还有下一页的字段", topKeys, "has_more")
+            }
+            if (m.pagination == "cursor" || m.pagination == "token" || m.pagination == "next_url") {
+                SuggestField(
+                    m.next_field, { m = m.copy(next_field = it) },
+                    when (m.pagination) { "cursor" -> "包含最后一个 ID 的字段"; "token" -> "包含下一页令牌的字段"; else -> "包含下一页 URL 的字段" },
+                    topKeys, "默认"
                 )
-                if (m.pagination == "cursor") {
-                    SuggestField(m.more_field, { m = m.copy(more_field = it) }, "表示还有下一页的字段", topKeys, "has_more")
-                }
-                if (m.pagination == "cursor" || m.pagination == "token" || m.pagination == "next_url") {
-                    SuggestField(
-                        m.next_field, { m = m.copy(next_field = it) },
-                        when (m.pagination) { "cursor" -> "包含最后一个 ID 的字段"; "token" -> "包含下一页令牌的字段"; else -> "包含下一页 URL 的字段" },
-                        topKeys, "默认"
-                    )
-                }
-                if (m.pagination == "cursor" || m.pagination == "token") {
-                    OutlinedTextField(
-                        m.page_param, { m = m.copy(page_param = it) }, label = { Text(stringResource(R.string.claude_providers_page_query_parameter_to_send_it_in)) },
-                        singleLine = true, placeholder = { Text(if (m.pagination == "cursor") "after_id" else "page_token") }, modifier = Modifier.fillMaxWidth()
-                    )
-                }
-                if (m.pagination != "none") {
-                    OutlinedTextField(
-                        sizeText, { sizeText = it.filter(Char::isDigit); m = m.copy(page_size = sizeText.toIntOrNull() ?: 0) },
-                        label = { Text(stringResource(R.string.claude_providers_page_page_size_optional)) }, singleLine = true, placeholder = { Text(stringResource(R.string.claude_providers_page_provider_s_default)) },
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = Modifier.fillMaxWidth()
-                    )
-                    if (m.page_size > 0) {
-                        OutlinedTextField(
-                            m.limit_param, { m = m.copy(limit_param = it) }, label = { Text(stringResource(R.string.claude_providers_page_parameter_name_for_the_page_size)) },
-                            singleLine = true, placeholder = { Text("limit") }, modifier = Modifier.fillMaxWidth()
-                        )
-                    }
-                }
-                Text(stringResource(R.string.claude_providers_page_at_most_100_pages_20_000_models), fontSize = 10.5.sp, color = muted)
             }
-        },
-        confirmButton = { TextButton(onClick = { onApply(m) }) { Text(stringResource(R.string.claude_providers_page_apply_fetch), color = AppColors.primary) } },
-        dismissButton = {
-            Row {
-                TextButton(onClick = { m = ClaudeModelsMapping(); sizeText = "" }) { Text(stringResource(R.string.claude_providers_page_reset)) }
-                TextButton(onClick = onDismiss) { Text(stringResource(R.string.accounts_ui_cancel)) }
+            if (m.pagination == "cursor" || m.pagination == "token") {
+                DsTextField(
+                    value = m.page_param,
+                    onValueChange = { m = m.copy(page_param = it) },
+                    label = stringResource(R.string.claude_providers_page_query_parameter_to_send_it_in),
+                    placeholder = if (m.pagination == "cursor") "after_id" else "page_token",
+                    modifier = Modifier.fillMaxWidth()
+                )
             }
+            if (m.pagination != "none") {
+                DsTextField(
+                    value = sizeText,
+                    onValueChange = { sizeText = it.filter(Char::isDigit); m = m.copy(page_size = sizeText.toIntOrNull() ?: 0) },
+                    label = stringResource(R.string.claude_providers_page_page_size_optional),
+                    placeholder = stringResource(R.string.claude_providers_page_provider_s_default),
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    modifier = Modifier.fillMaxWidth()
+                )
+                if (m.page_size > 0) {
+                    DsTextField(
+                        value = m.limit_param,
+                        onValueChange = { m = m.copy(limit_param = it) },
+                        label = stringResource(R.string.claude_providers_page_parameter_name_for_the_page_size),
+                        placeholder = "limit",
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+            }
+            Text(stringResource(R.string.claude_providers_page_at_most_100_pages_20_000_models), fontSize = 10.5.sp, color = muted)
+            DsButton(
+                text = stringResource(R.string.claude_providers_page_reset),
+                onClick = { m = ClaudeModelsMapping(); sizeText = "" },
+                kind = DsButtonKind.TEXT
+            )
         }
-    )
+    }
 }

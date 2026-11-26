@@ -31,10 +31,19 @@ import ai.antigem.data.context.GlobalContext
 import ai.antigem.theme.AntiGemDesign
 import ai.antigem.theme.AppColors
 import ai.antigem.ui.components.bouncyVerticalScroll
+import ai.antigem.ui.designsystem.DsButton
+import ai.antigem.ui.designsystem.DsButtonKind
 import ai.antigem.ui.designsystem.DsChoiceRow
+import ai.antigem.ui.designsystem.DsConfirmDialog
+import ai.antigem.ui.designsystem.DsDisclosureHeader
+import ai.antigem.ui.designsystem.DsExpandableContent
 import ai.antigem.ui.designsystem.DsGroupedCard
 import ai.antigem.ui.designsystem.DsPrimaryPillButton
+import ai.antigem.ui.designsystem.DsRadioButton
 import ai.antigem.ui.designsystem.DsSettingsRow
+import ai.antigem.ui.designsystem.DsStatusPill
+import ai.antigem.ui.designsystem.DsStatusTone
+import ai.antigem.ui.designsystem.DsTextField
 import ai.antigem.ui.designsystem.dsSoftSelectedFill
 
 /** The row on Settings → Agents that opens [GlobalContextScreen]. */
@@ -101,10 +110,13 @@ fun GlobalContextScreen() {
                     } + "）、权限约束与媒体展示规则。",
                     fontSize = 12.5.sp, lineHeight = 17.sp, color = muted
                 )
-                TextButton(onClick = { showBuiltIn = !showBuiltIn }, contentPadding = PaddingValues(horizontal = 0.dp)) {
-                    Text(if (showBuiltIn) stringResource(R.string.global_context_screen_hide_the_text) else stringResource(R.string.global_context_screen_show_exactly_what_is_sent))
-                }
-                if (showBuiltIn) {
+                DsDisclosureHeader(
+                    title = if (showBuiltIn) stringResource(R.string.global_context_screen_hide_the_text) else stringResource(R.string.global_context_screen_show_exactly_what_is_sent),
+                    expanded = showBuiltIn,
+                    onToggle = { showBuiltIn = !showBuiltIn },
+                    compact = true
+                )
+                DsExpandableContent(expanded = showBuiltIn) {
                     SelectionContainer {
                         Text(
                             builtIn,
@@ -192,10 +204,9 @@ private fun EntryCard(e: GlobalContext.Entry, onToggle: (Boolean) -> Unit, onCli
 
 @Composable
 private fun Chip(label: String, highlight: Boolean) {
-    val c = if (highlight) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.primary
-    Text(
-        label, fontSize = 10.5.sp, fontWeight = FontWeight.SemiBold, color = c,
-        modifier = Modifier.clip(RoundedCornerShape(6.dp)).background(c.copy(alpha = 0.13f)).padding(horizontal = 6.dp, vertical = 2.dp)
+    DsStatusPill(
+        label = label,
+        tone = if (highlight) DsStatusTone.WARNING else DsStatusTone.NEUTRAL
     )
 }
 
@@ -217,18 +228,19 @@ private fun EntryEditor(
         canSave = text.isNotBlank(),
         onSave = { onSave(entry.copy(title = title.trim(), text = text.trim(), everyMessage = everyMessage)) }
     ) {
-        OutlinedTextField(
+        DsTextField(
             value = title,
             onValueChange = { title = it },
             singleLine = true,
-            label = { Text(stringResource(R.string.global_context_screen_title)) },
-            placeholder = { Text(stringResource(R.string.global_context_screen_e_g_language)) },
+            label = stringResource(R.string.global_context_screen_title),
+            placeholder = stringResource(R.string.global_context_screen_e_g_language),
             modifier = Modifier.fillMaxWidth()
         )
-        OutlinedTextField(
+        DsTextField(
             value = text,
             onValueChange = { text = it },
-            label = { Text(stringResource(R.string.global_context_screen_what_the_agent_should_know_or_do)) },
+            label = stringResource(R.string.global_context_screen_what_the_agent_should_know_or_do),
+            singleLine = false,
             minLines = 5,
             maxLines = 12,
             modifier = Modifier.fillMaxWidth()
@@ -247,20 +259,24 @@ private fun EntryEditor(
             }
         }
         if (!isNew) {
-            TextButton(onClick = { confirmDelete = true }) {
-                Text(stringResource(R.string.browser_screen_delete), color = MaterialTheme.colorScheme.error)
-            }
+            DsButton(
+                text = stringResource(R.string.browser_screen_delete),
+                onClick = { confirmDelete = true },
+                kind = DsButtonKind.TEXT,
+                contentColor = MaterialTheme.colorScheme.error
+            )
         }
     }
 
     if (confirmDelete) {
-        AlertDialog(
-            onDismissRequest = { confirmDelete = false },
-            shape = RoundedCornerShape(AntiGemDesign.radii.popover),
-            title = { Text(stringResource(R.string.run_screen_delete, (entry.title.ifBlank { "无标题" }).toString())) },
-            text = { Text(stringResource(R.string.global_context_screen_new_messages_will_no_longer_carry_it)) },
-            confirmButton = { TextButton(onClick = { confirmDelete = false; onDelete() }) { Text(stringResource(R.string.browser_screen_delete), color = AppColors.danger) } },
-            dismissButton = { TextButton(onClick = { confirmDelete = false }) { Text(stringResource(R.string.accounts_ui_cancel)) } }
+        DsConfirmDialog(
+            title = stringResource(R.string.run_screen_delete, (entry.title.ifBlank { "无标题" }).toString()),
+            message = stringResource(R.string.global_context_screen_new_messages_will_no_longer_carry_it),
+            confirmLabel = stringResource(R.string.browser_screen_delete),
+            dismissLabel = stringResource(R.string.accounts_ui_cancel),
+            onConfirm = { confirmDelete = false; onDelete() },
+            onDismiss = { confirmDelete = false },
+            destructive = true
         )
     }
 }
@@ -276,7 +292,7 @@ private fun WhenOption(title: String, subtitle: String, selected: Boolean, onSel
             .padding(horizontal = 16.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        RadioButton(selected = selected, onClick = null)
+        DsRadioButton(selected = selected, onClick = null)
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
             Text(title, fontSize = 14.sp)

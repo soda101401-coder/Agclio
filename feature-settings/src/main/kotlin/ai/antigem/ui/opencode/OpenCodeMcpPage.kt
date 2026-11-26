@@ -33,17 +33,16 @@ import androidx.compose.material.icons.outlined.PhoneAndroid
 import androidx.compose.material.icons.outlined.RecordVoiceOver
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Terminal
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
+import ai.antigem.ui.designsystem.DsButton
+import ai.antigem.ui.designsystem.DsButtonKind
+import ai.antigem.ui.designsystem.DsConfirmDialog
+import ai.antigem.ui.designsystem.DsHairlineDivider
+import ai.antigem.ui.designsystem.DsIconButton
+import ai.antigem.ui.designsystem.DsTextField
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -195,7 +194,7 @@ fun OpenCodeMcpPage(backend: OpenCodeChatBackend, onOpenRea: () -> Unit = {}, on
                 )
             }
             if (loading) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp, color = AppColors.primary)
-            else IconButton(onClick = { scope.launch { reload() } }) { Icon(Icons.Outlined.Refresh, stringResource(R.string.agent_sheet_ui_refresh)) }
+            else DsIconButton(icon = Icons.Outlined.Refresh, label = stringResource(R.string.agent_sheet_ui_refresh), onClick = { scope.launch { reload() } })
         }
         Spacer(Modifier.height(10.dp))
         Text(stringResource(R.string.claude_settings_screen_quick_presets), fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f))
@@ -236,7 +235,7 @@ fun OpenCodeMcpPage(backend: OpenCodeChatBackend, onOpenRea: () -> Unit = {}, on
             Text(stringResource(R.string.codex_mcp_page_none_yet_add_one_from_the_presets), fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f), modifier = Modifier.padding(top = 4.dp))
         }
         servers.forEachIndexed { i, srv ->
-            if (i > 0) HorizontalDivider(Modifier.padding(vertical = 6.dp), color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f))
+            if (i > 0) DsHairlineDivider(Modifier.padding(vertical = 6.dp))
             val (label, color) = when (srv.status) {
                 "connected" -> "已连接" to AppColors.success
                 "failed" -> "失败" to MaterialTheme.colorScheme.error
@@ -260,27 +259,36 @@ fun OpenCodeMcpPage(backend: OpenCodeChatBackend, onOpenRea: () -> Unit = {}, on
                     srv.error?.let { Text(it, fontSize = 10.5.sp, color = MaterialTheme.colorScheme.error, maxLines = 2, overflow = TextOverflow.Ellipsis) }
                 }
                 if (srv.saved) {
-                    TextButton(onClick = {
-                        val c = srv.config
-                        draft = if (c?.str("type") == "local") McpDraft(
-                            name = srv.name, remote = false,
-                            command = c.a("command").orEmpty().joinToString(" ") { e -> (e as? JsonPrimitive)?.content.orEmpty().let { if (it.contains(' ')) "\"$it\"" else it } },
-                            env = c.o("environment")?.entries?.joinToString("\n") { "${it.key}=${(it.value as? JsonPrimitive)?.content.orEmpty()}" }.orEmpty(),
-                            isNew = false
-                        ) else McpDraft(
-                            name = srv.name, url = c.str("url").orEmpty(),
-                            headers = c.o("headers")?.entries?.joinToString("\n") { "${it.key}: ${(it.value as? JsonPrimitive)?.content.orEmpty()}" }.orEmpty(),
-                            isNew = false
-                        )
-                    }) { Text(stringResource(R.string.chat_screen_edit)) }
-                    IconButton(onClick = {
-                        scope.launch {
-                            backend.client.removeMcp(srv.name)
-                                .onSuccess { AppToastHelper.showToast("${srv.name} 已移除", ChatToastType.SUCCESS) }
-                                .onFailure { AppToastHelper.showToast("无法移除：${it.message}", ChatToastType.ERROR) }
-                            reload()
+                    DsButton(
+                        text = stringResource(R.string.chat_screen_edit),
+                        kind = DsButtonKind.TEXT,
+                        onClick = {
+                            val c = srv.config
+                            draft = if (c?.str("type") == "local") McpDraft(
+                                name = srv.name, remote = false,
+                                command = c.a("command").orEmpty().joinToString(" ") { e -> (e as? JsonPrimitive)?.content.orEmpty().let { if (it.contains(' ')) "\"$it\"" else it } },
+                                env = c.o("environment")?.entries?.joinToString("\n") { "${it.key}=${(it.value as? JsonPrimitive)?.content.orEmpty()}" }.orEmpty(),
+                                isNew = false
+                            ) else McpDraft(
+                                name = srv.name, url = c.str("url").orEmpty(),
+                                headers = c.o("headers")?.entries?.joinToString("\n") { "${it.key}: ${(it.value as? JsonPrimitive)?.content.orEmpty()}" }.orEmpty(),
+                                isNew = false
+                            )
                         }
-                    }) { Icon(Icons.Outlined.Delete, stringResource(R.string.browser_screen_remove), tint = MaterialTheme.colorScheme.error) }
+                    )
+                    DsIconButton(
+                        icon = Icons.Outlined.Delete,
+                        label = stringResource(R.string.browser_screen_remove),
+                        tint = MaterialTheme.colorScheme.error,
+                        onClick = {
+                            scope.launch {
+                                backend.client.removeMcp(srv.name)
+                                    .onSuccess { AppToastHelper.showToast("${srv.name} 已移除", ChatToastType.SUCCESS) }
+                                    .onFailure { AppToastHelper.showToast("无法移除：${it.message}", ChatToastType.ERROR) }
+                                reload()
+                            }
+                        }
+                    )
                 }
             }
         }
@@ -308,53 +316,74 @@ private fun McpServerDialog(initial: McpDraft, onDismiss: () -> Unit, onSave: (M
     var saving by remember { mutableStateOf(false) }
     val nameOk = Regex("^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$").matches(d.name.trim())
     val ok = nameOk && if (d.remote) d.url.trim().let { it.startsWith("http://") || it.startsWith("https://") } else splitCommand(d.command).isNotEmpty()
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text(if (initial.isNew) stringResource(R.string.codex_mcp_page_add_an_mcp_server) else stringResource(R.string.claude_providers_page_edit, initial.name.toString()), fontWeight = FontWeight.Bold) },
-        text = {
-            Column(Modifier.verticalScroll(rememberScrollState())) {
-                OutlinedTextField(
-                    d.name, { d = d.copy(name = it) }, label = { Text(stringResource(R.string.browser_screen_name)) }, singleLine = true, enabled = initial.isNew,
-                    isError = d.name.isNotBlank() && !nameOk, modifier = Modifier.fillMaxWidth()
+    DsConfirmDialog(
+        title = if (initial.isNew) stringResource(R.string.codex_mcp_page_add_an_mcp_server) else stringResource(R.string.claude_providers_page_edit, initial.name.toString()),
+        confirmLabel = if (saving) stringResource(R.string.claude_providers_page_saving) else stringResource(R.string.claude_providers_page_save),
+        dismissLabel = stringResource(R.string.accounts_ui_cancel),
+        confirmEnabled = ok && !saving,
+        onConfirm = { saving = true; onSave(d) { saving = false } },
+        onDismiss = onDismiss
+    ) {
+        Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            DsTextField(
+                value = d.name,
+                onValueChange = { d = d.copy(name = it) },
+                label = stringResource(R.string.browser_screen_name),
+                enabled = initial.isNew,
+                isError = d.name.isNotBlank() && !nameOk,
+                modifier = Modifier.fillMaxWidth()
+            )
+            ai.antigem.ui.designsystem.DsSlidingSelector(
+                options = listOf(
+                    ai.antigem.ui.designsystem.DsSegmentOption(true, stringResource(R.string.codex_mcp_page_remote_http)),
+                    ai.antigem.ui.designsystem.DsSegmentOption(false, stringResource(R.string.codex_mcp_page_local_command))
+                ),
+                selected = d.remote,
+                onSelect = { d = d.copy(remote = it) },
+                equalWidth = true,
+                contentPadding = PaddingValues(3.dp),
+                itemSpacing = 4.dp,
+                itemContentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
+                minItemHeight = 36.dp,
+                textStyle = MaterialTheme.typography.labelSmall.copy(
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.SemiBold
                 )
-                Spacer(Modifier.height(8.dp))
-                ai.antigem.ui.designsystem.DsSlidingSelector(
-                    options = listOf(
-                        ai.antigem.ui.designsystem.DsSegmentOption(true, stringResource(R.string.codex_mcp_page_remote_http)),
-                        ai.antigem.ui.designsystem.DsSegmentOption(false, stringResource(R.string.codex_mcp_page_local_command))
-                    ),
-                    selected = d.remote,
-                    onSelect = { d = d.copy(remote = it) },
-                    equalWidth = true,
-                    contentPadding = PaddingValues(3.dp),
-                    itemSpacing = 4.dp,
-                    itemContentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
-                    minItemHeight = 36.dp,
-                    textStyle = MaterialTheme.typography.labelSmall.copy(
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.SemiBold
-                    )
+            )
+            if (d.remote) {
+                DsTextField(
+                    value = d.url,
+                    onValueChange = { d = d.copy(url = it) },
+                    label = "URL",
+                    placeholder = "https://example.com/mcp",
+                    modifier = Modifier.fillMaxWidth()
                 )
-                Spacer(Modifier.height(4.dp))
-                if (d.remote) {
-                    OutlinedTextField(d.url, { d = d.copy(url = it) }, label = { Text("URL") }, singleLine = true, modifier = Modifier.fillMaxWidth(),
-                        placeholder = { Text("https://example.com/mcp") })
-                    Spacer(Modifier.height(8.dp))
-                    OutlinedTextField(d.headers, { d = d.copy(headers = it) }, label = { Text(stringResource(R.string.codex_mcp_page_headers_one_per_line_name_value)) },
-                        minLines = 2, modifier = Modifier.fillMaxWidth())
-                } else {
-                    OutlinedTextField(d.command, { d = d.copy(command = it) }, label = { Text(stringResource(R.string.agy_cloud_ui_command)) }, singleLine = true, modifier = Modifier.fillMaxWidth(),
-                        placeholder = { Text("npx -y @modelcontextprotocol/server-filesystem ~/projects") })
-                    Spacer(Modifier.height(8.dp))
-                    OutlinedTextField(d.env, { d = d.copy(env = it) }, label = { Text(stringResource(R.string.codex_mcp_page_environment_one_per_line_key_value)) },
-                        minLines = 2, modifier = Modifier.fillMaxWidth())
-                    Text(stringResource(R.string.open_code_mcp_page_it_runs_on_the_server_in_opencode), fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.55f))
-                }
+                DsTextField(
+                    value = d.headers,
+                    onValueChange = { d = d.copy(headers = it) },
+                    label = stringResource(R.string.codex_mcp_page_headers_one_per_line_name_value),
+                    singleLine = false,
+                    minLines = 2,
+                    modifier = Modifier.fillMaxWidth()
+                )
+            } else {
+                DsTextField(
+                    value = d.command,
+                    onValueChange = { d = d.copy(command = it) },
+                    label = stringResource(R.string.agy_cloud_ui_command),
+                    placeholder = "npx -y @modelcontextprotocol/server-filesystem ~/projects",
+                    modifier = Modifier.fillMaxWidth()
+                )
+                DsTextField(
+                    value = d.env,
+                    onValueChange = { d = d.copy(env = it) },
+                    label = stringResource(R.string.codex_mcp_page_environment_one_per_line_key_value),
+                    singleLine = false,
+                    minLines = 2,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                Text(stringResource(R.string.open_code_mcp_page_it_runs_on_the_server_in_opencode), fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.55f))
             }
-        },
-        confirmButton = {
-            Button(onClick = { saving = true; onSave(d) { saving = false } }, enabled = ok && !saving) { Text(if (saving) stringResource(R.string.claude_providers_page_saving) else stringResource(R.string.claude_providers_page_save)) }
-        },
-        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.accounts_ui_cancel)) } }
-    )
+        }
+    }
 }

@@ -1,7 +1,11 @@
 package ai.antigem.ui.components
 
+import ai.antigem.theme.AntiGemDesign
 import ai.antigem.theme.AppColors
 import ai.antigem.core.resources.R
+import ai.antigem.ui.designsystem.DsButton
+import ai.antigem.ui.designsystem.DsButtonKind
+import ai.antigem.ui.designsystem.DsIconKind
 import androidx.compose.ui.res.stringResource
 import android.content.ClipData
 import android.content.ClipboardManager
@@ -171,32 +175,24 @@ fun RawPayloadDialog(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Button(
+                    DsButton(
+                        text = stringResource(R.string.raw_payload_dialog_copy_json),
                         onClick = {
                             val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
                             clipboard.setPrimaryClip(ClipData.newPlainText("Raw Payload JSON", prettyJson))
                             Toast.makeText(context, "格式化 JSON 已复制到剪贴板", Toast.LENGTH_SHORT).show()
                         },
-                        colors = ButtonDefaults.buttonColors(containerColor = ai.antigem.theme.AppColors.editorPanel),
-                        shape = RoundedCornerShape(8.dp)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Outlined.ContentCopy,
-                            contentDescription = stringResource(R.string.copy_text),
-                            tint = Color.White,
-                            modifier = Modifier.size(16.dp)
-                        )
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text(stringResource(R.string.raw_payload_dialog_copy_json), fontSize = 12.5.sp, color = Color.White)
-                    }
+                        kind = DsButtonKind.SECONDARY,
+                        leadingIcon = DsIconKind.Copy.vector,
+                        containerColor = ai.antigem.theme.AppColors.editorPanel,
+                        contentColor = Color.White
+                    )
 
-                    Button(
+                    DsButton(
+                        text = stringResource(R.string.accounts_ui_close),
                         onClick = onDismiss,
-                        colors = ButtonDefaults.buttonColors(containerColor = AppColors.primary),
-                        shape = RoundedCornerShape(8.dp)
-                    ) {
-                        Text(stringResource(R.string.accounts_ui_close), fontSize = 13.sp, color = Color.White)
-                    }
+                        kind = DsButtonKind.PRIMARY
+                    )
                 }
             }
         }

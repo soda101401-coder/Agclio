@@ -43,6 +43,8 @@ import ai.antigem.theme.QuotaGreen
 import ai.antigem.theme.QuotaRed
 import ai.antigem.theme.isAppInDarkTheme
 import ai.antigem.ui.designsystem.DsGroupedCard
+import ai.antigem.ui.designsystem.DsMetricBar
+import ai.antigem.ui.designsystem.DsStatusTone
 import ai.antigem.ui.designsystem.dsGroupedCardColor
 import ai.antigem.ui.designsystem.dsSoftSelectedFill
 
@@ -112,29 +114,21 @@ fun usageColor(fraction: Double): Color = when {
 /** One plan-limit bar: label, percent used, reset time. */
 @Composable
 fun UsageBar(label: String, usedFraction: Double, resetText: String?, modifier: Modifier = Modifier, compact: Boolean = false) {
-    val color = usageColor(usedFraction)
-    val percent = (usedFraction * 100).toInt()
-    Column(modifier.fillMaxWidth()) {
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            Text(label, fontSize = if (compact) 10.5.sp else 12.sp, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.75f))
-            Text(
-                if (resetText != null) stringResource(R.string.claude_ui_kit_percent_used_resets, percent, resetText)
-                else stringResource(R.string.claude_ui_kit_percent_used, percent),
-                fontSize = if (compact) 10.sp else 11.sp,
-                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.55f)
-            )
-        }
-        Spacer(Modifier.height(3.dp))
-        Box(
-            Modifier.fillMaxWidth().height(if (compact) 4.dp else 6.dp).clip(RoundedCornerShape(3.dp))
-                .background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f))
-        ) {
-            Box(
-                Modifier.fillMaxWidth(usedFraction.toFloat().coerceIn(0f, 1f)).height(if (compact) 4.dp else 6.dp)
-                    .clip(RoundedCornerShape(3.dp)).background(color)
-            )
-        }
+    val tone = when {
+        usedFraction >= 0.9 -> DsStatusTone.DANGER
+        usedFraction >= 0.7 -> DsStatusTone.WARNING
+        else -> DsStatusTone.SUCCESS
     }
+    val percent = (usedFraction * 100).toInt()
+    val valueText = if (resetText != null) stringResource(R.string.claude_ui_kit_percent_used_resets, percent, resetText)
+    else stringResource(R.string.claude_ui_kit_percent_used, percent)
+    DsMetricBar(
+        label = label,
+        value = valueText,
+        fraction = usedFraction.toFloat().takeIf { it.isFinite() }?.coerceIn(0f, 1f),
+        modifier = modifier,
+        tone = tone
+    )
 }
 
 /** Small pill used in the chat controls strip. */

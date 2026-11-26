@@ -14,6 +14,9 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
+import ai.antigem.ui.designsystem.DsIconButton
+import ai.antigem.ui.designsystem.DsIconKind
+import ai.antigem.ui.designsystem.dsGroupedCardColor
 import ai.antigem.ui.designsystem.dsSoftSelectedFill
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -83,7 +86,7 @@ fun ProjectPickerDialog(
             val panelWidth = (maxWidth - 32.dp).coerceIn(0.dp, 400.dp)
             Surface(
                 shape = RoundedCornerShape(AntiGemDesign.radii.composer),
-                color = MaterialTheme.colorScheme.surface,
+                color = dsGroupedCardColor(),
                 border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                 shadowElevation = if (isAppInDarkTheme()) 0.dp else 4.dp,
                 tonalElevation = 0.dp,
@@ -135,14 +138,19 @@ fun ProjectPickerContent(
                 modifier = Modifier.weight(1f)
             )
             if (onRefresh != null) {
-                IconButton(onClick = onRefresh) {
-                    Icon(Icons.Default.Refresh, stringResource(R.string.agent_sheet_ui_refresh), tint = colors.onSurfaceVariant)
-                }
+                DsIconButton(
+                    icon = Icons.Default.Refresh,
+                    label = stringResource(R.string.agent_sheet_ui_refresh),
+                    onClick = onRefresh,
+                    tint = colors.onSurfaceVariant
+                )
             }
-            IconButton(onClick = onDismiss) {
-                Icon(if (inline) Icons.Outlined.KeyboardArrowDown else Icons.Outlined.Close,
-                    stringResource(R.string.accounts_ui_close), tint = colors.onSurfaceVariant)
-            }
+            DsIconButton(
+                icon = if (inline) Icons.Outlined.KeyboardArrowDown else DsIconKind.Close.vector,
+                label = stringResource(R.string.accounts_ui_close),
+                onClick = onDismiss,
+                tint = colors.onSurfaceVariant
+            )
         }
         if (!editable) {
             Text("当前会话的工作区已绑定", style = MaterialTheme.typography.bodySmall,

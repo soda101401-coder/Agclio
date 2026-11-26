@@ -25,6 +25,20 @@ import ai.antigem.ui.browser.BrowserExtension
 import ai.antigem.ui.browser.BrowserExtensionManager
 import ai.antigem.ui.browser.PluginRepositories
 import ai.antigem.ui.browser.PluginVersions
+import ai.antigem.ui.designsystem.DsBottomSheet
+import ai.antigem.ui.designsystem.DsButton
+import ai.antigem.ui.designsystem.DsButtonKind
+import ai.antigem.ui.designsystem.DsCheckbox
+import ai.antigem.ui.designsystem.DsConfirmDialog
+import ai.antigem.ui.designsystem.DsEmptyState
+import ai.antigem.ui.designsystem.DsGroupedCard
+import ai.antigem.ui.designsystem.DsHintBanner
+import ai.antigem.ui.designsystem.DsIconButton
+import ai.antigem.ui.designsystem.DsLoadingRow
+import ai.antigem.ui.designsystem.DsObjectRow
+import ai.antigem.ui.designsystem.DsStatusTone
+import ai.antigem.ui.designsystem.DsTextField
+import androidx.compose.material.icons.outlined.Extension
 import kotlinx.coroutines.launch
 
 @Composable
@@ -99,27 +113,42 @@ fun WebViewExtensionsScreen(onChanged: () -> Unit) {
                 fontWeight = FontWeight.SemiBold
             )
         )
-        error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
-        notice?.let { Text(it, color = MaterialTheme.colorScheme.primary) }
+        error?.let { DsHintBanner(text = it, tone = DsStatusTone.DANGER) }
+        notice?.let { DsHintBanner(text = it, tone = DsStatusTone.SUCCESS) }
         if (tab == 1) {
             val progress = PluginRepositories.installProgress
             if (progress != null) PluginInstallProgress(progress)
-            else if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
+            else if (busy) DsLoadingRow(label = "正在处理…")
             PluginRepositoriesTab(busy, ::runOperation, ::folderTaken, ::freeFolder)
             return@Column
         }
         Text(stringResource(R.string.web_view_extensions_screen_install_custom_antigem_plugins_from_zip_files), style = MaterialTheme.typography.bodyMedium)
-        Text(stringResource(R.string.web_view_extensions_screen_to_create_a_plugin_with_your_model), style = MaterialTheme.typography.bodySmall)
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Button(enabled = !busy, onClick = { update = null; picker.launch(arrayOf("*/*")) }) { Text(stringResource(R.string.web_view_extensions_screen_install_zip)) }
-            OutlinedButton(enabled = !busy, onClick = { runOperation { manager.refreshExtensions(); null } }) { Text(stringResource(R.string.agent_sheet_ui_refresh)) }
-            if (busy) CircularProgressIndicator(Modifier.size(24.dp))
+        Text(stringResource(R.string.web_view_extensions_screen_to_create_a_plugin_with_your_model), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+            DsButton(
+                text = stringResource(R.string.web_view_extensions_screen_install_zip),
+                onClick = { update = null; picker.launch(arrayOf("*/*")) },
+                kind = DsButtonKind.PRIMARY,
+                enabled = !busy,
+                loading = busy
+            )
+            DsButton(
+                text = stringResource(R.string.agent_sheet_ui_refresh),
+                onClick = { runOperation { manager.refreshExtensions(); null } },
+                kind = DsButtonKind.OUTLINE,
+                enabled = !busy
+            )
         }
         PluginRepositories.installProgress?.let { PluginInstallProgress(it) }
-        manager.lastError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
-        if (manager.extensions.isEmpty()) Text(stringResource(R.string.web_view_extensions_screen_no_plugins_installed_choose_a_zip_containing))
+        manager.lastError?.let { DsHintBanner(text = it, tone = DsStatusTone.DANGER) }
+        if (manager.extensions.isEmpty()) {
+            DsEmptyState(
+                icon = Icons.Outlined.Extension,
+                title = stringResource(R.string.web_view_extensions_screen_no_plugins_installed_choose_a_zip_containing)
+            )
+        }
         manager.extensions.forEach { extension ->
-            Card(Modifier.fillMaxWidth()) {
+            DsGroupedCard(Modifier.fillMaxWidth()) {
                 Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         PluginIcon(extension.iconPath)
@@ -130,17 +159,28 @@ fun WebViewExtensionsScreen(onChanged: () -> Unit) {
                             extension.source?.let { Text("来自 ${it.repo}" + (if (it.ref.isNotBlank()) "@${it.ref}" else ""), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
                         }
                         if (exporting == extension.id) Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator(Modifier.size(22.dp), strokeWidth = 2.dp) }
-                        else IconButton(enabled = exporting == null, onClick = {
-                            scope.launch {
-                                exporting = extension.id; error = null
-                                runCatching {
-                                    val zip = manager.exportZip(extension.id)
-                                    try { saveToDownloads(context, zip, "application/zip") } finally { zip.parentFile?.deleteRecursively() }
-                                }.onFailure { error = "无法打包 ${extension.folderName}：${it.message}" }
-                                exporting = null
+                        else DsIconButton(
+                            icon = Icons.Outlined.Download,
+                            label = stringResource(R.string.web_view_extensions_screen_download_as_zip),
+                            enabled = exporting == null,
+                            onClick = {
+                                scope.launch {
+                                    exporting = extension.id; error = null
+                                    runCatching {
+                                        val zip = manager.exportZip(extension.id)
+                                        try { saveToDownloads(context, zip, "application/zip") } finally { zip.parentFile?.deleteRecursively() }
+                                    }.onFailure { error = "无法打包 ${extension.folderName}：${it.message}" }
+                                    exporting = null
+                                }
                             }
-                        }) { Icon(Icons.Outlined.Download, stringResource(R.string.web_view_extensions_screen_download_as_zip)) }
-                        IconButton(enabled = !busy, onClick = { removing = extension; deleteData = false }) { Icon(Icons.Outlined.Delete, stringResource(R.string.browser_screen_remove), tint = MaterialTheme.colorScheme.error) }
+                        )
+                        DsIconButton(
+                            icon = Icons.Outlined.Delete,
+                            label = stringResource(R.string.browser_screen_remove),
+                            tint = MaterialTheme.colorScheme.error,
+                            enabled = !busy,
+                            onClick = { removing = extension; deleteData = false }
+                        )
                         SettingsSwitch(checked = extension.isEnabled, enabled = !busy, onCheckedChange = { enabled -> runOperation { manager.setEnabled(extension.id, enabled); null } })
                     }
                     if (extension.description.isNotBlank()) Text(extension.description, style = MaterialTheme.typography.bodySmall)
@@ -149,100 +189,146 @@ fun WebViewExtensionsScreen(onChanged: () -> Unit) {
                     val offered = PluginRepositories.updateFor(extension)
                     offered?.let { Text(stringResource(R.string.plugin_repositories_tab_update_available, (PluginVersions.label(extension.version)).toString(), (PluginVersions.label(it.version)).toString()), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary) }
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                        if (repo != null && offered != null) TextButton(enabled = !busy, onClick = {
-                            runOperation {
-                                val updated = PluginRepositories.install(repo, offered, extension.folderName, extension.id)
-                                "已更新 ${updated.folderName}：${PluginVersions.label(extension.version)} → ${PluginVersions.label(updated.version)}"
-                            }
-                        }) { Text(stringResource(R.string.claude_settings_screen_update)) }
-                        TextButton(enabled = !busy, onClick = { update = extension; picker.launch(arrayOf("*/*")) }) { Text(stringResource(R.string.web_view_extensions_screen_update_zip)) }
-                        TextButton(enabled = !busy && extension.isEnabled, onClick = { runOperation { manager.reload(extension.id); null } }) { Text(stringResource(R.string.browser_screen_reload)) }
+                        if (repo != null && offered != null) DsButton(
+                            text = stringResource(R.string.claude_settings_screen_update),
+                            onClick = {
+                                runOperation {
+                                    val updated = PluginRepositories.install(repo, offered, extension.folderName, extension.id)
+                                    "已更新 ${updated.folderName}：${PluginVersions.label(extension.version)} → ${PluginVersions.label(updated.version)}"
+                                }
+                            },
+                            kind = DsButtonKind.TEXT,
+                            enabled = !busy,
+                            minHeight = 36.dp
+                        )
+                        DsButton(
+                            text = stringResource(R.string.web_view_extensions_screen_update_zip),
+                            onClick = { update = extension; picker.launch(arrayOf("*/*")) },
+                            kind = DsButtonKind.TEXT,
+                            enabled = !busy,
+                            minHeight = 36.dp
+                        )
+                        DsButton(
+                            text = stringResource(R.string.browser_screen_reload),
+                            onClick = { runOperation { manager.reload(extension.id); null } },
+                            kind = DsButtonKind.TEXT,
+                            enabled = !busy && extension.isEnabled,
+                            minHeight = 36.dp
+                        )
                     }
                 }
             }
         }
-        Text(stringResource(R.string.web_view_extensions_screen_add_an_enabled_plugin_to_your_model), style = MaterialTheme.typography.bodySmall)
+        Text(stringResource(R.string.web_view_extensions_screen_add_an_enabled_plugin_to_your_model), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
-    conflict?.takeIf { zip != null }?.let { existing -> AlertDialog(
-        onDismissRequest = { zip = null; conflict = null },
-        title = { Text(stringResource(R.string.web_view_extensions_screen_plugin_already_installed)) },
-        text = { Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text(stringResource(R.string.web_view_extensions_screen_is_already_installed_update_it_with_this, existing.folderName.toString(), existing.name.toString()))
+    conflict?.takeIf { zip != null }?.let { existing ->
+        DsConfirmDialog(
+            title = stringResource(R.string.web_view_extensions_screen_plugin_already_installed),
+            message = stringResource(R.string.web_view_extensions_screen_is_already_installed_update_it_with_this, existing.folderName.toString(), existing.name.toString()),
+            confirmLabel = stringResource(R.string.claude_settings_screen_update),
+            dismissLabel = stringResource(R.string.accounts_ui_cancel),
+            onConfirm = {
+                val uri = zip!!; zip = null; conflict = null
+                install(uri, existing.folderName, existing.id, copy = false, previousVersion = existing.version)
+            },
+            onDismiss = { zip = null; conflict = null }
+        ) {
             VersionChange(existing.version, zipVersion)
-        } },
-        confirmButton = { TextButton(onClick = {
-            val uri = zip!!; zip = null; conflict = null
-            install(uri, existing.folderName, existing.id, copy = false, previousVersion = existing.version)
-        }) { Text(stringResource(R.string.claude_settings_screen_update)) } },
-        dismissButton = { Row {
-            TextButton(onClick = { zip = null; conflict = null }) { Text(stringResource(R.string.accounts_ui_cancel)) }
-            TextButton(onClick = { conflict = null; asNew = true; folder = freeFolder(folder) }) { Text(stringResource(R.string.web_view_extensions_screen_install_as_new)) }
-        } }
-    ) }
-    removing?.let { extension -> AlertDialog(
-        onDismissRequest = { removing = null },
-        title = { Text(stringResource(R.string.claude_providers_page_remove, extension.folderName.toString())) },
-        text = { Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text(when (extension.location) {
+            DsButton(
+                text = stringResource(R.string.web_view_extensions_screen_install_as_new),
+                onClick = { conflict = null; asNew = true; folder = freeFolder(folder) },
+                kind = DsButtonKind.OUTLINE,
+                modifier = Modifier.fillMaxWidth()
+            )
+        }
+    }
+    removing?.let { extension ->
+        DsConfirmDialog(
+            title = stringResource(R.string.claude_providers_page_remove, extension.folderName.toString()),
+            message = when (extension.location) {
                 BrowserExtension.Location.BUNDLED -> stringResource(R.string.web_view_extensions_screen_this_is_built_into_the_app_it)
                 BrowserExtension.Location.USER_FOLDER -> stringResource(R.string.web_view_extensions_screen_this_deletes_the_folder_from_your_files, extension.dirPath.toString())
                 BrowserExtension.Location.INSTALLED -> stringResource(R.string.web_view_extensions_screen_deletes_the_plugin_from, extension.dirPath.toString())
-            })
-            Text(stringResource(R.string.web_view_extensions_screen_if_you_added_it_in_mcp_settings), style = MaterialTheme.typography.bodySmall)
+            },
+            confirmLabel = stringResource(R.string.browser_screen_remove),
+            dismissLabel = stringResource(R.string.accounts_ui_cancel),
+            onConfirm = {
+                val wipe = deleteData; removing = null
+                runOperation { manager.uninstall(extension.id, wipe); "已移除 ${extension.folderName}" }
+            },
+            onDismiss = { removing = null },
+            destructive = true
+        ) {
+            Text(stringResource(R.string.web_view_extensions_screen_if_you_added_it_in_mcp_settings), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Checkbox(checked = deleteData, onCheckedChange = { deleteData = it })
+                DsCheckbox(checked = deleteData, onCheckedChange = { deleteData = it })
                 Text(stringResource(R.string.web_view_extensions_screen_also_delete_its_stored_data_otherwise_kept), style = MaterialTheme.typography.bodySmall)
             }
-        } },
-        confirmButton = { TextButton(onClick = {
-            val wipe = deleteData; removing = null
-            runOperation { manager.uninstall(extension.id, wipe); "已移除 ${extension.folderName}" }
-        }) { Text(stringResource(R.string.browser_screen_remove), color = MaterialTheme.colorScheme.error) } },
-        dismissButton = { TextButton(onClick = { removing = null }) { Text(stringResource(R.string.accounts_ui_cancel)) } }
-    ) }
+        }
+    }
     if (zip != null && conflict == null) {
         val taken = update == null && folderTaken(folder)
-        AlertDialog(
-            onDismissRequest = { zip = null }, title = { Text(if (update != null) stringResource(R.string.web_view_extensions_screen_update_plugin) else if (asNew) stringResource(R.string.web_view_extensions_screen_install_as_new_plugin) else stringResource(R.string.web_view_extensions_screen_install_plugin)) },
-            text = { Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedTextField(value = folder, onValueChange = { folder = it }, enabled = update == null, label = { Text(stringResource(R.string.plugin_repositories_tab_folder_name)) }, singleLine = true,
-                    isError = taken, supportingText = if (taken) {{ Text(stringResource(R.string.plugin_repositories_tab_a_plugin_already_uses_this_folder_name)) }} else null)
-                update?.let { VersionChange(it.version, zipVersion) }
-                if (update == null) Text(stringResource(R.string.web_view_extensions_screen_version, (PluginVersions.label(zipVersion)).toString()), style = MaterialTheme.typography.bodySmall)
-                Text(when {
-                    update != null -> stringResource(R.string.web_view_extensions_screen_the_plugin_s_id_and_stored_data)
-                    asNew -> stringResource(R.string.web_view_extensions_screen_installed_as_a_separate_plugin_next_to)
-                    else -> stringResource(R.string.web_view_extensions_screen_the_zip_may_contain_manifest_json_directly)
-                })
-            } },
-            confirmButton = { TextButton(enabled = folder.isNotBlank() && !taken, onClick = {
+        DsConfirmDialog(
+            title = if (update != null) stringResource(R.string.web_view_extensions_screen_update_plugin) else if (asNew) stringResource(R.string.web_view_extensions_screen_install_as_new_plugin) else stringResource(R.string.web_view_extensions_screen_install_plugin),
+            confirmLabel = if (update == null) stringResource(R.string.claude_settings_screen_install) else stringResource(R.string.claude_settings_screen_update),
+            dismissLabel = stringResource(R.string.accounts_ui_cancel),
+            onConfirm = {
                 val uri = zip!!; val id = update?.id; val name = folder.trim(); val copy = asNew; val previous = update?.version; zip = null
                 install(uri, name, id, copy, previous)
-            }) { Text(if (update == null) stringResource(R.string.claude_settings_screen_install) else stringResource(R.string.claude_settings_screen_update)) } },
-            dismissButton = { TextButton(onClick = { zip = null }) { Text(stringResource(R.string.accounts_ui_cancel)) } }
-        )
+            },
+            onDismiss = { zip = null },
+            confirmEnabled = folder.isNotBlank() && !taken
+        ) {
+            DsTextField(
+                value = folder,
+                onValueChange = { folder = it },
+                enabled = update == null,
+                label = stringResource(R.string.plugin_repositories_tab_folder_name),
+                singleLine = true,
+                isError = taken,
+                supportingText = if (taken) stringResource(R.string.plugin_repositories_tab_a_plugin_already_uses_this_folder_name) else null
+            )
+            update?.let { VersionChange(it.version, zipVersion) }
+            if (update == null) Text(stringResource(R.string.web_view_extensions_screen_version, (PluginVersions.label(zipVersion)).toString()), style = MaterialTheme.typography.bodySmall)
+            Text(when {
+                update != null -> stringResource(R.string.web_view_extensions_screen_the_plugin_s_id_and_stored_data)
+                asNew -> stringResource(R.string.web_view_extensions_screen_installed_as_a_separate_plugin_next_to)
+                else -> stringResource(R.string.web_view_extensions_screen_the_zip_may_contain_manifest_json_directly)
+            }, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun WebViewExtensionMcpPicker(onDismiss: () -> Unit, onSelect: (BrowserExtension) -> Unit) {
     val manager = remember { BrowserExtensionManager.instance }
     LaunchedEffect(Unit) { manager.loadExtensions() }
-    AlertDialog(onDismissRequest = onDismiss, title = { Text(stringResource(R.string.web_view_extensions_screen_custom_antigem_plugin_mcp)) },
-        text = { Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    DsBottomSheet(onDismiss = onDismiss) {
+        Column(
+            Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Text(stringResource(R.string.web_view_extensions_screen_custom_antigem_plugin_mcp), style = MaterialTheme.typography.titleMedium)
             val available = manager.extensions.filter { it.isEnabled && (it.toolCount > 0 || it.skillCount > 0) }
-            if (available.isEmpty()) Text(stringResource(R.string.web_view_extensions_screen_enable_or_install_a_plugin_in_settings))
-            available.forEach { extension ->
-                OutlinedButton(onClick = { onSelect(extension) }, modifier = Modifier.fillMaxWidth()) {
-                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                        PluginIcon(extension.iconPath, 28.dp)
-                        Spacer(Modifier.width(10.dp))
-                        Column(Modifier.weight(1f)) {
-                        Text(extension.folderName)
-                        Text("${extension.name} · ${extension.toolCount} 个工具" + (if (extension.skillCount > 0) " · ${extension.skillCount} 个技能" else ""), style = MaterialTheme.typography.bodySmall)
-                        }
+            if (available.isEmpty()) {
+                DsEmptyState(
+                    icon = Icons.Outlined.Extension,
+                    title = stringResource(R.string.web_view_extensions_screen_enable_or_install_a_plugin_in_settings)
+                )
+            } else {
+                DsGroupedCard(Modifier.fillMaxWidth()) {
+                    available.forEach { extension ->
+                        DsObjectRow(
+                            title = extension.folderName,
+                            subtitle = "${extension.name} · ${extension.toolCount} 个工具" + (if (extension.skillCount > 0) " · ${extension.skillCount} 个技能" else ""),
+                            leading = { PluginIcon(extension.iconPath, 28.dp) },
+                            onClick = { onSelect(extension) }
+                        )
                     }
                 }
             }
-        } }, confirmButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.accounts_ui_close)) } })
+            Spacer(Modifier.height(8.dp))
+        }
+    }
 }

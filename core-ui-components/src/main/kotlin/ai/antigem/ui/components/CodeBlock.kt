@@ -1,6 +1,9 @@
 package ai.antigem.ui.components
 
 import ai.antigem.core.resources.R
+import ai.antigem.ui.designsystem.DsHairlineDivider
+import ai.antigem.ui.designsystem.DsIconButton
+import ai.antigem.ui.designsystem.DsIconKind
 import androidx.compose.ui.res.stringResource
 import android.annotation.SuppressLint
 import android.content.ClipData
@@ -306,50 +309,43 @@ fun CodeBlock(
 
                 // In Preview Mode: Reload button
                 if (selectedTab == 1) {
-                    IconButton(
+                    DsIconButton(
+                        icon = Icons.Default.Refresh,
+                        label = stringResource(R.string.code_block_reload_preview),
                         onClick = { reloadKey++ },
+                        tint = AppColors.codeText.copy(alpha = 0.7f),
+                        iconSize = 15.dp,
                         modifier = Modifier.size(28.dp)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.Refresh,
-                            contentDescription = stringResource(R.string.code_block_reload_preview),
-                            tint = AppColors.codeText.copy(alpha = 0.7f),
-                            modifier = Modifier.size(15.dp)
-                        )
-                    }
-                }
-            }
-
-            // Fullscreen Button (always present for all code blocks and preview modes)
-            IconButton(
-                onClick = { isFullscreen = true },
-                modifier = Modifier.size(28.dp)
-            ) {
-                Icon(
-                    imageVector = Icons.Outlined.OpenInFull,
-                    contentDescription = stringResource(R.string.code_block_fullscreen),
-                    tint = AppColors.codeText.copy(alpha = 0.7f),
-                    modifier = Modifier.size(14.dp)
-                )
-            }
-
-            // Expand / Collapse toggle for long code
-            if (isLongCode && selectedTab == 0) {
-                IconButton(
-                    onClick = { toggleExpand() },
-                    modifier = Modifier.size(28.dp)
-                ) {
-                    Icon(
-                        imageVector = if (isExpanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
-                        contentDescription = if (isExpanded) stringResource(R.string.code_block_collapse_code_block) else stringResource(R.string.code_block_expand_full_height),
-                        tint = if (isExpanded) AppColors.primary else AppColors.codeText.copy(alpha = 0.7f),
-                        modifier = Modifier.size(17.dp)
                     )
                 }
             }
 
+            // Fullscreen Button (always present for all code blocks and preview modes)
+            DsIconButton(
+                icon = Icons.Outlined.OpenInFull,
+                label = stringResource(R.string.code_block_fullscreen),
+                onClick = { isFullscreen = true },
+                tint = AppColors.codeText.copy(alpha = 0.7f),
+                iconSize = 14.dp,
+                modifier = Modifier.size(28.dp)
+            )
+
+            // Expand / Collapse toggle for long code
+            if (isLongCode && selectedTab == 0) {
+                DsIconButton(
+                    icon = if (isExpanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
+                    label = if (isExpanded) stringResource(R.string.code_block_collapse_code_block) else stringResource(R.string.code_block_expand_full_height),
+                    onClick = { toggleExpand() },
+                    tint = if (isExpanded) AppColors.primary else AppColors.codeText.copy(alpha = 0.7f),
+                    iconSize = 17.dp,
+                    modifier = Modifier.size(28.dp)
+                )
+            }
+
             // Copy Button
-            IconButton(
+            DsIconButton(
+                icon = if (isCopied) Icons.Default.Check else DsIconKind.Copy.vector,
+                label = if (isCopied) stringResource(R.string.code_block_copied) else stringResource(R.string.code_block_copy_code),
                 onClick = {
                     val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
                     val clip = ClipData.newPlainText("Copied Code", code)
@@ -357,38 +353,21 @@ fun CodeBlock(
                     isCopied = true
                     Toast.makeText(context, "代码已复制到剪贴板", Toast.LENGTH_SHORT).show()
                 },
+                tint = if (isCopied) QuotaGreen else AppColors.codeText.copy(alpha = 0.7f),
+                iconSize = if (isCopied) 16.dp else 15.dp,
                 modifier = Modifier.size(28.dp)
-            ) {
-                if (isCopied) {
-                    Icon(
-                        imageVector = Icons.Default.Check,
-                        contentDescription = stringResource(R.string.code_block_copied),
-                        tint = QuotaGreen,
-                        modifier = Modifier.size(16.dp)
-                    )
-                } else {
-                    Icon(
-                        imageVector = Icons.Outlined.ContentCopy,
-                        contentDescription = stringResource(R.string.code_block_copy_code),
-                        tint = AppColors.codeText.copy(alpha = 0.7f),
-                        modifier = Modifier.size(15.dp)
-                    )
-                }
-            }
+            )
 
             // Run Button (shell code only): edit the command, then run it in a terminal over the chat
             if (isShellCode) {
-                IconButton(
+                DsIconButton(
+                    icon = Icons.Filled.PlayArrow,
+                    label = stringResource(R.string.chat_command_run_dialog_run_in_terminal),
                     onClick = { showRunDialog = true },
+                    tint = AppColors.primary,
+                    iconSize = 18.dp,
                     modifier = Modifier.size(28.dp)
-                ) {
-                    Icon(
-                        imageVector = Icons.Filled.PlayArrow,
-                        contentDescription = stringResource(R.string.chat_command_run_dialog_run_in_terminal),
-                        tint = AppColors.primary,
-                        modifier = Modifier.size(18.dp)
-                    )
-                }
+                )
             }
         }
 
@@ -527,9 +506,11 @@ fun CodeBlock(
                             }
                         },
                         navigationIcon = {
-                            IconButton(onClick = { isFullscreen = false }) {
-                                Icon(Icons.Default.Close, contentDescription = stringResource(R.string.accounts_ui_close))
-                            }
+                            DsIconButton(
+                                icon = DsIconKind.Close.vector,
+                                label = stringResource(R.string.accounts_ui_close),
+                                onClick = { isFullscreen = false }
+                            )
                         },
                         actions = {
                             if (isPreviewable) {
@@ -571,9 +552,11 @@ fun CodeBlock(
                                 }
 
                                 if (selectedTab == 1) {
-                                    IconButton(onClick = { reloadKey++ }) {
-                                        Icon(Icons.Default.Refresh, contentDescription = stringResource(R.string.browser_screen_reload))
-                                    }
+                                    DsIconButton(
+                                        icon = Icons.Default.Refresh,
+                                        label = stringResource(R.string.browser_screen_reload),
+                                        onClick = { reloadKey++ }
+                                    )
                                 }
                             }
 
@@ -585,28 +568,25 @@ fun CodeBlock(
                                 }
                             }
 
-                            IconButton(
+                            DsIconButton(
+                                icon = if (modalCopied) Icons.Default.Check else DsIconKind.Copy.vector,
+                                label = stringResource(R.string.code_block_copy_code),
                                 onClick = {
                                     val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
                                     val clip = ClipData.newPlainText("Copied Code", code)
                                     clipboard.setPrimaryClip(clip)
                                     modalCopied = true
                                     Toast.makeText(context, "代码已复制到剪贴板", Toast.LENGTH_SHORT).show()
-                                }
-                            ) {
-                                Icon(
-                                    imageVector = if (modalCopied) Icons.Default.Check else Icons.Outlined.ContentCopy,
-                                    contentDescription = stringResource(R.string.code_block_copy_code),
-                                    tint = if (modalCopied) QuotaGreen else MaterialTheme.colorScheme.onSurface
-                                )
-                            }
+                                },
+                                tint = if (modalCopied) QuotaGreen else MaterialTheme.colorScheme.onSurface
+                            )
                         },
                         colors = TopAppBarDefaults.topAppBarColors(
                             containerColor = MaterialTheme.colorScheme.surface
                         )
                     )
 
-                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+                    DsHairlineDivider()
 
                     if (selectedTab == 1 && isPreviewable) {
                         // Fullscreen WebView preview

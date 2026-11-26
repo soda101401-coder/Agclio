@@ -32,6 +32,16 @@ import ai.antigem.data.memory.MemoryBridgeClient
 import ai.antigem.domain.model.AgentKind
 import ai.antigem.ui.components.bouncyVerticalScroll
 import ai.antigem.ui.components.label
+import ai.antigem.ui.designsystem.DsButton
+import ai.antigem.ui.designsystem.DsButtonKind
+import ai.antigem.ui.designsystem.DsConfirmDialog
+import ai.antigem.ui.designsystem.DsHintBanner
+import ai.antigem.ui.designsystem.DsIconButton
+import ai.antigem.ui.designsystem.DsRadioButton
+import ai.antigem.ui.designsystem.DsSearchField
+import ai.antigem.ui.designsystem.DsStatusPill
+import ai.antigem.ui.designsystem.DsStatusTone
+import ai.antigem.ui.designsystem.DsTextField
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
@@ -185,16 +195,22 @@ fun AgentMemoryScreen(onOpenHistory: (() -> Unit)? = null) {
                             fontSize = 12.sp, lineHeight = 16.sp, color = muted
                         )
                     }
-                    IconButton(onClick = { AgentMemory.setListLimit(listLimit - 1) }, enabled = listLimit > 0) {
-                        Icon(Icons.Outlined.Remove, stringResource(R.string.agent_memory_screen_fewer))
-                    }
+                    DsIconButton(
+                        icon = Icons.Outlined.Remove,
+                        label = stringResource(R.string.agent_memory_screen_fewer),
+                        onClick = { AgentMemory.setListLimit(listLimit - 1) },
+                        enabled = listLimit > 0
+                    )
                     Text(
                         "$listLimit", fontSize = 16.sp, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center,
                         modifier = Modifier.widthIn(min = 26.dp)
                     )
-                    IconButton(onClick = { AgentMemory.setListLimit(listLimit + 1) }, enabled = listLimit < AgentMemory.MAX_LIST_LIMIT) {
-                        Icon(Icons.Outlined.Add, stringResource(R.string.text_selection_more))
-                    }
+                    DsIconButton(
+                        icon = Icons.Outlined.Add,
+                        label = stringResource(R.string.text_selection_more),
+                        onClick = { AgentMemory.setListLimit(listLimit + 1) },
+                        enabled = listLimit < AgentMemory.MAX_LIST_LIMIT
+                    )
                 }
             }
 
@@ -244,18 +260,20 @@ fun AgentMemoryScreen(onOpenHistory: (() -> Unit)? = null) {
                 )
             }
             if (loading || searching) CircularProgressIndicator(Modifier.padding(end = 12.dp).size(18.dp), strokeWidth = 2.dp)
-            FilledTonalButton(onClick = { editing = MemoryBridgeClient.Memory() }) {
-                Icon(Icons.Outlined.Add, null, modifier = Modifier.size(18.dp))
-                Spacer(Modifier.width(6.dp))
-                Text(stringResource(R.string.browser_screen_add))
-            }
+            DsButton(
+                text = stringResource(R.string.browser_screen_add),
+                onClick = { editing = MemoryBridgeClient.Memory() },
+                kind = DsButtonKind.SECONDARY,
+                leadingIcon = Icons.Outlined.Add,
+                minHeight = 36.dp
+            )
         }
         Spacer(Modifier.height(10.dp))
-        OutlinedTextField(
-            value = query, onValueChange = { query = it }, singleLine = true,
-            placeholder = { Text(stringResource(R.string.agent_memory_screen_search_memories_and_past_chats)) },
-            leadingIcon = { Icon(Icons.Outlined.Search, null) },
-            trailingIcon = if (query.isNotEmpty()) ({ IconButton(onClick = { query = "" }) { Icon(Icons.Outlined.Close, stringResource(R.string.custom_system_prompt_dialog_clear)) } }) else null,
+        DsSearchField(
+            value = query,
+            onValueChange = { query = it },
+            placeholder = stringResource(R.string.agent_memory_screen_search_memories_and_past_chats),
+            clearDescription = stringResource(R.string.custom_system_prompt_dialog_clear),
             modifier = Modifier.fillMaxWidth()
         )
         Spacer(Modifier.height(4.dp))
@@ -286,7 +304,12 @@ fun AgentMemoryScreen(onOpenHistory: (() -> Unit)? = null) {
         } else {
             loadError?.let { err ->
                 ErrorText(err)
-                TextButton(onClick = { reload++ }, contentPadding = PaddingValues(horizontal = 0.dp)) { Text(stringResource(R.string.checkpoint_restore_sheet_try_again)) }
+                DsButton(
+                    text = stringResource(R.string.checkpoint_restore_sheet_try_again),
+                    onClick = { reload++ },
+                    kind = DsButtonKind.TEXT,
+                    minHeight = 36.dp
+                )
             }
             if (memories.isEmpty() && !loading && loadError == null) {
                 Text(
@@ -422,10 +445,9 @@ private fun HistoryCard(h: MemoryBridgeClient.HistoryHit) {
 
 @Composable
 private fun MemoryChip(label: String, highlight: Boolean) {
-    val c = if (highlight) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.primary
-    Text(
-        label, fontSize = 10.5.sp, fontWeight = FontWeight.SemiBold, color = c, maxLines = 1, overflow = TextOverflow.Ellipsis,
-        modifier = Modifier.clip(RoundedCornerShape(6.dp)).background(c.copy(alpha = 0.13f)).padding(horizontal = 6.dp, vertical = 2.dp)
+    DsStatusPill(
+        label = label,
+        tone = if (highlight) DsStatusTone.WARNING else DsStatusTone.NEUTRAL
     )
 }
 
@@ -449,130 +471,139 @@ private fun MemoryEditor(
     var confirmDelete by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
 
-    AlertDialog(
-        onDismissRequest = { if (!saving) onDismiss() },
-        properties = DialogProperties(usePlatformDefaultWidth = false),
-        modifier = Modifier.fillMaxWidth(0.94f).widthIn(max = 560.dp),
-        title = { Text(if (isNew) stringResource(R.string.agent_memory_screen_new_memory) else stringResource(R.string.agent_memory_screen_edit_memory), fontWeight = FontWeight.SemiBold) },
-        text = {
-            Column(Modifier.verticalScroll(rememberScrollState())) {
-                OutlinedTextField(
-                    value = name, onValueChange = { name = it }, singleLine = true,
-                    label = { Text(stringResource(R.string.browser_screen_name)) }, placeholder = { Text("短名称") },
-                    modifier = Modifier.fillMaxWidth()
-                )
-                Spacer(Modifier.height(10.dp))
-                OutlinedTextField(
-                    value = description, onValueChange = { description = it }, singleLine = true,
-                    label = { Text(stringResource(R.string.agent_memory_screen_description)) }, placeholder = { Text(stringResource(R.string.agent_memory_screen_one_line_what_it_is_about)) },
-                    modifier = Modifier.fillMaxWidth()
-                )
-                Spacer(Modifier.height(10.dp))
-                OutlinedTextField(
-                    value = text, onValueChange = { text = it },
-                    label = { Text(stringResource(R.string.agent_memory_screen_what_the_agents_should_remember)) },
-                    minLines = 6, maxLines = 14,
-                    modifier = Modifier.fillMaxWidth()
-                )
-                Spacer(Modifier.height(14.dp))
-                Text(stringResource(R.string.agent_memory_screen_mode), fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-                MemoryOption("始终", "每个聊天都会完整带上它。", always) { always = true }
-                MemoryOption("被动", "相关时列出；智能体需要时才读取。", !always) { always = false }
-                Spacer(Modifier.height(10.dp))
-                Text(stringResource(R.string.agent_memory_screen_scope), fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-                MemoryOption("所有项目", "任何聊天都能用到。", !oneProject) { oneProject = false }
-                MemoryOption("单个项目", "只有该项目文件夹里的聊天能用。", oneProject) { oneProject = true }
-                if (oneProject) {
-                    Spacer(Modifier.height(6.dp))
-                    OutlinedTextField(
-                        value = project, onValueChange = { project = it }, singleLine = true,
-                        label = { Text(stringResource(R.string.agent_memory_screen_project_folder)) }, placeholder = { Text("/path/to/project") },
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                    if (knownProjects.isNotEmpty()) {
-                        Spacer(Modifier.height(6.dp))
-                        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                            knownProjects.forEach { p ->
-                                FilterChip(
-                                    selected = p == project.trim(),
-                                    onClick = { project = p },
-                                    label = {
-                                        Text(
-                                            p.trimEnd('/').substringAfterLast('/').ifBlank { p },
-                                            fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis
-                                        )
-                                    }
-                                )
-                            }
-                        }
-                    }
-                }
-                error?.let {
-                    Spacer(Modifier.height(10.dp))
-                    Text(it, fontSize = 12.5.sp, lineHeight = 17.sp, color = MaterialTheme.colorScheme.error)
+    DsConfirmDialog(
+        title = if (isNew) stringResource(R.string.agent_memory_screen_new_memory) else stringResource(R.string.agent_memory_screen_edit_memory),
+        confirmLabel = if (saving) stringResource(R.string.claude_providers_page_saving) else stringResource(R.string.claude_providers_page_save),
+        dismissLabel = stringResource(R.string.accounts_ui_cancel),
+        onConfirm = {
+            saving = true
+            error = null
+            scope.launch {
+                MemoryBridgeClient.save(
+                    id = memory.id.ifBlank { null },
+                    file = name.trim(),
+                    scope = if (oneProject) "project" else "global",
+                    project = if (oneProject) project.trim() else null,
+                    mode = if (always) "always" else "passive",
+                    description = description.trim(),
+                    text = text.trim()
+                ).onSuccess {
+                    AgentMemory.changed()
+                    onDone()
+                }.onFailure {
+                    error = it.message ?: "无法保存记忆。"
+                    saving = false
                 }
             }
         },
-        confirmButton = {
-            Button(
-                enabled = !saving && name.isNotBlank() && text.isNotBlank() && (!oneProject || project.isNotBlank()),
-                onClick = {
-                    saving = true
-                    error = null
-                    scope.launch {
-                        MemoryBridgeClient.save(
-                            id = memory.id.ifBlank { null },
-                            file = name.trim(),
-                            scope = if (oneProject) "project" else "global",
-                            project = if (oneProject) project.trim() else null,
-                            mode = if (always) "always" else "passive",
-                            description = description.trim(),
-                            text = text.trim()
-                        ).onSuccess {
-                            AgentMemory.changed()
-                            onDone()
-                        }.onFailure {
-                            error = it.message ?: "无法保存记忆。"
-                            saving = false
+        onDismiss = { if (!saving) onDismiss() },
+        confirmEnabled = !saving && name.isNotBlank() && text.isNotBlank() && (!oneProject || project.isNotBlank()),
+        properties = DialogProperties(usePlatformDefaultWidth = false)
+    ) {
+        Column(Modifier.fillMaxWidth().heightIn(max = 460.dp).verticalScroll(rememberScrollState())) {
+            DsTextField(
+                value = name,
+                onValueChange = { name = it },
+                singleLine = true,
+                label = stringResource(R.string.browser_screen_name),
+                placeholder = "短名称",
+                modifier = Modifier.fillMaxWidth()
+            )
+            Spacer(Modifier.height(10.dp))
+            DsTextField(
+                value = description,
+                onValueChange = { description = it },
+                singleLine = true,
+                label = stringResource(R.string.agent_memory_screen_description),
+                placeholder = stringResource(R.string.agent_memory_screen_one_line_what_it_is_about),
+                modifier = Modifier.fillMaxWidth()
+            )
+            Spacer(Modifier.height(10.dp))
+            DsTextField(
+                value = text,
+                onValueChange = { text = it },
+                label = stringResource(R.string.agent_memory_screen_what_the_agents_should_remember),
+                singleLine = false,
+                minLines = 6,
+                maxLines = 14,
+                modifier = Modifier.fillMaxWidth()
+            )
+            Spacer(Modifier.height(14.dp))
+            Text(stringResource(R.string.agent_memory_screen_mode), fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+            MemoryOption("始终", "每个聊天都会完整带上它。", always) { always = true }
+            MemoryOption("被动", "相关时列出；智能体需要时才读取。", !always) { always = false }
+            Spacer(Modifier.height(10.dp))
+            Text(stringResource(R.string.agent_memory_screen_scope), fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+            MemoryOption("所有项目", "任何聊天都能用到。", !oneProject) { oneProject = false }
+            MemoryOption("单个项目", "只有该项目文件夹里的聊天能用。", oneProject) { oneProject = true }
+            if (oneProject) {
+                Spacer(Modifier.height(6.dp))
+                DsTextField(
+                    value = project,
+                    onValueChange = { project = it },
+                    singleLine = true,
+                    label = stringResource(R.string.agent_memory_screen_project_folder),
+                    placeholder = "/path/to/project",
+                    modifier = Modifier.fillMaxWidth()
+                )
+                if (knownProjects.isNotEmpty()) {
+                    Spacer(Modifier.height(6.dp))
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        knownProjects.forEach { p ->
+                            FilterChip(
+                                selected = p == project.trim(),
+                                onClick = { project = p },
+                                label = {
+                                    Text(
+                                        p.trimEnd('/').substringAfterLast('/').ifBlank { p },
+                                        fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                            )
                         }
                     }
                 }
-            ) { Text(if (saving) stringResource(R.string.claude_providers_page_saving) else stringResource(R.string.claude_providers_page_save)) }
-        },
-        dismissButton = {
-            Row {
-                if (!isNew) {
-                    TextButton(onClick = { confirmDelete = true }, enabled = !saving) {
-                        Text(stringResource(R.string.browser_screen_delete), color = MaterialTheme.colorScheme.error)
-                    }
-                }
-                TextButton(onClick = onDismiss, enabled = !saving) { Text(stringResource(R.string.accounts_ui_cancel)) }
+            }
+            error?.let {
+                Spacer(Modifier.height(10.dp))
+                DsHintBanner(text = it, tone = DsStatusTone.DANGER)
+            }
+            if (!isNew) {
+                Spacer(Modifier.height(8.dp))
+                DsButton(
+                    text = stringResource(R.string.browser_screen_delete),
+                    onClick = { confirmDelete = true },
+                    kind = DsButtonKind.TEXT,
+                    enabled = !saving,
+                    contentColor = MaterialTheme.colorScheme.error,
+                    minHeight = 36.dp
+                )
             }
         }
-    )
+    }
 
     if (confirmDelete) {
-        AlertDialog(
-            onDismissRequest = { confirmDelete = false },
-            title = { Text(stringResource(R.string.run_screen_delete, (memory.name.ifBlank { "无标题" }).toString())) },
-            text = { Text(stringResource(R.string.agent_memory_screen_agents_will_no_longer_get_it_chats)) },
-            confirmButton = {
-                TextButton(onClick = {
-                    confirmDelete = false
-                    saving = true
-                    error = null
-                    scope.launch {
-                        MemoryBridgeClient.delete(memory.id).onSuccess {
-                            AgentMemory.changed()
-                            onDone()
-                        }.onFailure {
-                            error = it.message ?: "无法删除记忆。"
-                            saving = false
-                        }
+        DsConfirmDialog(
+            title = stringResource(R.string.run_screen_delete, (memory.name.ifBlank { "无标题" }).toString()),
+            message = stringResource(R.string.agent_memory_screen_agents_will_no_longer_get_it_chats),
+            confirmLabel = stringResource(R.string.browser_screen_delete),
+            dismissLabel = stringResource(R.string.accounts_ui_cancel),
+            onConfirm = {
+                confirmDelete = false
+                saving = true
+                error = null
+                scope.launch {
+                    MemoryBridgeClient.delete(memory.id).onSuccess {
+                        AgentMemory.changed()
+                        onDone()
+                    }.onFailure {
+                        error = it.message ?: "无法删除记忆。"
+                        saving = false
                     }
-                }) { Text(stringResource(R.string.browser_screen_delete), color = MaterialTheme.colorScheme.error) }
+                }
             },
-            dismissButton = { TextButton(onClick = { confirmDelete = false }) { Text(stringResource(R.string.accounts_ui_cancel)) } }
+            onDismiss = { confirmDelete = false },
+            destructive = true
         )
     }
 }
@@ -587,7 +618,7 @@ private fun MemoryOption(title: String, subtitle: String, selected: Boolean, onS
             .padding(vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        RadioButton(selected = selected, onClick = onSelect)
+        DsRadioButton(selected = selected, onClick = onSelect)
         Column(Modifier.weight(1f)) {
             Text(title, fontSize = 14.sp)
             Text(subtitle, fontSize = 11.5.sp, lineHeight = 15.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)

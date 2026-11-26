@@ -12,11 +12,9 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.outlined.Delete
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -29,6 +27,7 @@ import androidx.compose.ui.unit.sp
 import ai.antigem.theme.AppTheme
 import ai.antigem.theme.BuiltInThemes
 import ai.antigem.theme.ThemeManager
+import ai.antigem.ui.designsystem.DsConfirmDialog
 
 /**
  * Settings → Themes: pick the light theme and the dark theme from previews of every built-in and custom theme.
@@ -62,12 +61,14 @@ fun ThemeGallery(cardBg: Color, themeMode: String, onSetThemeMode: (String) -> U
     }
 
     toDelete?.let { t ->
-        AlertDialog(
-            onDismissRequest = { toDelete = null },
-            title = { Text(stringResource(R.string.theme_gallery_delete, t.name.toString())) },
-            text = { Text(stringResource(R.string.theme_gallery_this_custom_theme_is_removed_if_it)) },
-            confirmButton = { TextButton(onClick = { ThemeManager.deleteCustom(t.id); toDelete = null }) { Text(stringResource(R.string.browser_screen_delete)) } },
-            dismissButton = { TextButton(onClick = { toDelete = null }) { Text(stringResource(R.string.accounts_ui_cancel)) } }
+        DsConfirmDialog(
+            title = stringResource(R.string.theme_gallery_delete, t.name.toString()),
+            message = stringResource(R.string.theme_gallery_this_custom_theme_is_removed_if_it),
+            confirmLabel = stringResource(R.string.browser_screen_delete),
+            dismissLabel = stringResource(R.string.accounts_ui_cancel),
+            onConfirm = { ThemeManager.deleteCustom(t.id); toDelete = null },
+            onDismiss = { toDelete = null },
+            destructive = true
         )
     }
 }

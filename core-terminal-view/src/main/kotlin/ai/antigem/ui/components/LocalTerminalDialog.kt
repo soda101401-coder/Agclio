@@ -139,21 +139,9 @@ fun LocalTerminalContent(
                 .background(backgroundColor),
             contentAlignment = Alignment.Center
         ) {
-            Column(
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                CircularProgressIndicator(
-                    color = AppColors.primary,
-                    strokeWidth = 2.dp,
-                    modifier = Modifier.size(28.dp)
-                )
-                Text(
-                    text = stringResource(R.string.local_terminal_dialog_restoring_active_terminal_sessions),
-                    color = Color.LightGray,
-                    fontSize = 13.sp
-                )
-            }
+            ai.antigem.ui.designsystem.DsLoadingRow(
+                label = stringResource(R.string.local_terminal_dialog_restoring_active_terminal_sessions)
+            )
         }
         return
     }
@@ -955,65 +943,18 @@ fun LocalTerminalContent(
         if (sessionToClose != null) {
             val targetSession = sessionToClose!!
             val sessTitle by targetSession.title.collectAsState()
-            AlertDialog(
-                onDismissRequest = { sessionToClose = null },
-                shape = RoundedCornerShape(18.dp),
-                containerColor = ai.antigem.theme.AppColors.editorBg,
-                title = {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Box(
-                            modifier = Modifier
-                                .size(32.dp)
-                                .clip(CircleShape)
-                                .background(ai.antigem.theme.AppColors.danger.copy(alpha = 0.13f)),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.Close,
-                                contentDescription = null,
-                                tint = ai.antigem.theme.AppColors.danger,
-                                modifier = Modifier.size(16.dp)
-                            )
-                        }
-                        Spacer(modifier = Modifier.width(10.dp))
-                        Text(
-                            text = stringResource(R.string.local_terminal_dialog_close_tab),
-                            fontSize = 17.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            color = Color.White
-                        )
-                    }
+            ai.antigem.ui.designsystem.DsConfirmDialog(
+                title = stringResource(R.string.local_terminal_dialog_close_tab),
+                message = stringResource(R.string.local_terminal_dialog_are_you_sure_you_want_to_close, sessTitle.toString()),
+                confirmLabel = stringResource(R.string.floating_terminal_inspector_close_tab),
+                dismissLabel = stringResource(R.string.accounts_ui_cancel),
+                destructive = true,
+                onConfirm = {
+                    val idToClose = targetSession.id
+                    sessionToClose = null
+                    LocalTerminalManager.closeSession(idToClose)
                 },
-                text = {
-                    Text(
-                        text = stringResource(R.string.local_terminal_dialog_are_you_sure_you_want_to_close, sessTitle.toString()),
-                        fontSize = 13.sp,
-                        color = ai.antigem.theme.AppColors.editorText,
-                        lineHeight = 18.sp
-                    )
-                },
-                confirmButton = {
-                    Button(
-                        onClick = {
-                            val idToClose = targetSession.id
-                            sessionToClose = null
-                            LocalTerminalManager.closeSession(idToClose)
-                        },
-                        colors = ButtonDefaults.buttonColors(containerColor = ai.antigem.theme.AppColors.danger),
-                        shape = RoundedCornerShape(10.dp),
-                        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp)
-                    ) {
-                        Text(stringResource(R.string.floating_terminal_inspector_close_tab), color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-                    }
-                },
-                dismissButton = {
-                    TextButton(
-                        onClick = { sessionToClose = null },
-                        shape = RoundedCornerShape(10.dp)
-                    ) {
-                        Text(stringResource(R.string.accounts_ui_cancel), color = Color.Gray, fontSize = 13.sp)
-                    }
-                }
+                onDismiss = { sessionToClose = null }
             )
         }
     }

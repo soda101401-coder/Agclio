@@ -1,7 +1,24 @@
 package ai.antigem.ui.settings
 
 import ai.antigem.core.resources.R
-import androidx.compose.ui.res.stringResource
+import ai.antigem.data.rea.ReaManager
+import ai.antigem.theme.AntiGemDesign
+import ai.antigem.theme.QuotaGreen
+import ai.antigem.ui.designsystem.DsActionItem
+import ai.antigem.ui.designsystem.DsAnchoredPopup
+import ai.antigem.ui.designsystem.DsButton
+import ai.antigem.ui.designsystem.DsButtonKind
+import ai.antigem.ui.designsystem.DsCheckbox
+import ai.antigem.ui.designsystem.DsConfirmDialog
+import ai.antigem.ui.designsystem.DsDisclosureHeader
+import ai.antigem.ui.designsystem.DsEmptyState
+import ai.antigem.ui.designsystem.DsGroupedCard
+import ai.antigem.ui.designsystem.DsIconButton
+import ai.antigem.ui.designsystem.DsLoadingRow
+import ai.antigem.ui.designsystem.DsPresetChip
+import ai.antigem.ui.designsystem.DsSearchField
+import ai.antigem.ui.designsystem.DsTextField
+import ai.antigem.ui.designsystem.dsSoftSelectedFill
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
@@ -20,13 +37,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import ai.antigem.data.rea.ReaManager
-import ai.antigem.theme.QuotaGreen
 
 /**
  * Settings → REA → Tool groups: the groups of REA tools that REA MCP servers show. Built-in groups come with the
@@ -91,7 +107,7 @@ private sealed interface GroupDialog {
 private fun GroupList(
     state: ReaManager.State,
     cardBg: Color,
-    cardBorder: BorderStroke,
+    @Suppress("UNUSED_PARAMETER") cardBorder: BorderStroke,
     onOpen: (String) -> Unit,
     onDialog: (GroupDialog) -> Unit,
     onOpenRea: () -> Unit
@@ -103,7 +119,7 @@ private fun GroupList(
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
         item {
-            SettingsGroupCard(color = cardBg) {
+            DsGroupedCard(containerColor = cardBg) {
                 Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Icon(Icons.Outlined.Category, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(22.dp))
@@ -113,39 +129,52 @@ private fun GroupList(
                     Hint(stringResource(R.string.rea_groups_screen_each_rea_mcp_server_lets_the_agent))
                     Text(
                         state.toolsServer?.let { "${state.allToolNames.size} 个工具，来自 $it" } ?: stringResource(R.string.rea_groups_screen_install_rea_to_see_every_tool_with),
-                        fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f)
+                        fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Button(enabled = state.groups.isNotEmpty() || state.filesReady, onClick = { onDialog(GroupDialog.Create) }) {
-                            Icon(Icons.Outlined.Add, null, Modifier.size(18.dp)); Spacer(Modifier.width(6.dp)); Text(stringResource(R.string.rea_groups_screen_new_group))
-                        }
-                        OutlinedButton(enabled = !state.busy && state.usable, onClick = ReaManager::refreshTools) { Text(stringResource(R.string.rea_groups_screen_refresh_tools)) }
+                        DsButton(
+                            text = stringResource(R.string.rea_groups_screen_new_group),
+                            enabled = state.groups.isNotEmpty() || state.filesReady,
+                            leadingIcon = Icons.Outlined.Add,
+                            onClick = { onDialog(GroupDialog.Create) }
+                        )
+                        DsButton(
+                            text = stringResource(R.string.rea_groups_screen_refresh_tools),
+                            enabled = !state.busy && state.usable,
+                            kind = DsButtonKind.OUTLINE,
+                            onClick = ReaManager::refreshTools
+                        )
                     }
-                    if (state.task == "tools") LinearProgressIndicator(Modifier.fillMaxWidth())
+                    if (state.task == "tools") DsLoadingRow(stringResource(R.string.rea_groups_screen_refresh_tools))
                 }
             }
         }
         if (state.groups.isEmpty()) {
             item {
-                SettingsGroupCard(color = cardBg) {
-                    Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text(stringResource(R.string.rea_groups_screen_no_groups_yet), fontSize = 14.5.sp, fontWeight = FontWeight.Bold)
-                        Hint(stringResource(R.string.rea_groups_screen_the_built_in_groups_come_with_rea))
-                        OutlinedButton(onClick = onOpenRea) { Text(stringResource(R.string.rea_groups_screen_open_rea_setup)) }
-                    }
+                DsGroupedCard(containerColor = cardBg) {
+                    DsEmptyState(
+                        icon = Icons.Outlined.Category,
+                        title = stringResource(R.string.rea_groups_screen_no_groups_yet),
+                        subtitle = stringResource(R.string.rea_groups_screen_the_built_in_groups_come_with_rea),
+                        actionLabel = stringResource(R.string.rea_groups_screen_open_rea_setup),
+                        onAction = onOpenRea
+                    )
                 }
             }
         }
-        items(state.groups, key = { it.id }) { g -> GroupCard(g, state, cardBg, cardBorder, onOpen = { onOpen(g.id) }, onDialog = onDialog) }
+        items(state.groups, key = { it.id }) { g -> GroupCard(g, state, cardBg, onOpen = { onOpen(g.id) }, onDialog = onDialog) }
         if (state.ungrouped.isNotEmpty()) {
             item {
-                SettingsGroupCard(color = cardBg) {
-                    Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text(stringResource(R.string.rea_groups_screen_in_no_group, state.ungrouped.size.toString()), fontSize = 14.5.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
-                            TextButton(onClick = { showUngrouped = !showUngrouped }) { Text(if (showUngrouped) stringResource(R.string.claude_settings_screen_hide) else stringResource(R.string.claude_settings_screen_show), fontSize = 12.5.sp) }
+                DsGroupedCard(containerColor = cardBg) {
+                    Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        DsDisclosureHeader(
+                            title = stringResource(R.string.rea_groups_screen_in_no_group, state.ungrouped.size.toString()),
+                            expanded = showUngrouped,
+                            onToggle = { showUngrouped = !showUngrouped }
+                        )
+                        Box(Modifier.padding(horizontal = 8.dp, vertical = 2.dp)) {
+                            Hint(stringResource(R.string.rea_groups_screen_only_servers_that_show_all_tools_offer))
                         }
-                        Hint(stringResource(R.string.rea_groups_screen_only_servers_that_show_all_tools_offer))
                     }
                 }
             }
@@ -153,9 +182,12 @@ private fun GroupList(
         }
         if (state.defaultGroups.isNotEmpty()) {
             item {
-                TextButton(onClick = { onDialog(GroupDialog.ResetAll) }) {
-                    Text(stringResource(R.string.rea_groups_screen_reset_all_groups_to_the_defaults), fontSize = 12.5.sp, color = MaterialTheme.colorScheme.error)
-                }
+                DsButton(
+                    text = stringResource(R.string.rea_groups_screen_reset_all_groups_to_the_defaults),
+                    kind = DsButtonKind.TEXT,
+                    contentColor = MaterialTheme.colorScheme.error,
+                    onClick = { onDialog(GroupDialog.ResetAll) }
+                )
             }
         }
     }
@@ -166,39 +198,40 @@ private fun GroupCard(
     g: ReaManager.Group,
     state: ReaManager.State,
     cardBg: Color,
-    cardBorder: BorderStroke,
     onOpen: () -> Unit,
     onDialog: (GroupDialog) -> Unit
 ) {
     var menu by remember { mutableStateOf(false) }
     val tokens = state.tokensFor(listOf(g.id))
     val unknown = if (state.tools.isNotEmpty()) g.tools.count { it !in state.toolsByName } else 0
-    Card(
-        shape = RoundedCornerShape(14.dp), colors = CardDefaults.cardColors(containerColor = cardBg), border = cardBorder,
-        modifier = Modifier.fillMaxWidth().clickable(onClick = onOpen)
-    ) {
-        Row(Modifier.fillMaxWidth().padding(start = 16.dp, top = 12.dp, bottom = 12.dp), verticalAlignment = Alignment.Top) {
+    DsGroupedCard(containerColor = cardBg, modifier = Modifier.clickable(onClick = onOpen)) {
+        Row(Modifier.fillMaxWidth().padding(start = 16.dp, top = 12.dp, bottom = 12.dp, end = 4.dp), verticalAlignment = Alignment.Top) {
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text(g.name, fontSize = 14.sp, fontWeight = FontWeight.Bold)
-                    if (g.builtin) Pill(stringResource(R.string.custom_slash_commands_screen_built_in), MaterialTheme.colorScheme.primary) else Pill(stringResource(R.string.rea_groups_screen_yours), QuotaGreen)
+                    if (g.builtin) Pill(stringResource(R.string.custom_slash_commands_screen_built_in), MaterialTheme.colorScheme.primary)
+                    else Pill(stringResource(R.string.rea_groups_screen_yours), QuotaGreen)
                 }
                 Text(
                     "${g.tools.size} 个工具" + (tokens?.let { " · ≈${formatTokens(it)} token" } ?: "") + " · id ${g.id}",
-                    fontSize = 11.5.sp, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f)
+                    fontSize = 11.5.sp, color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
-                if (g.description.isNotBlank()) Text(g.description, fontSize = 12.sp, maxLines = 3, overflow = TextOverflow.Ellipsis, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.75f))
+                if (g.description.isNotBlank()) Text(g.description, fontSize = 12.sp, maxLines = 3, overflow = TextOverflow.Ellipsis, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.78f))
                 if (unknown > 0) Text(stringResource(R.string.rea_groups_screen_tools_this_rea_version_doesn_t_have, unknown.toString()), fontSize = 11.5.sp, color = Amber)
             }
             Box {
-                IconButton(onClick = { menu = true }) { Icon(Icons.Default.MoreVert, stringResource(R.string.text_selection_more)) }
-                DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-                    DropdownMenuItem(text = { Text(stringResource(R.string.rea_groups_screen_edit_tools)) }, onClick = { menu = false; onOpen() })
-                    DropdownMenuItem(text = { Text(stringResource(R.string.rea_groups_screen_rename_describe)) }, onClick = { menu = false; onDialog(GroupDialog.Edit(g)) })
+                DsIconButton(
+                    icon = Icons.Default.MoreVert,
+                    label = stringResource(R.string.text_selection_more),
+                    onClick = { menu = true }
+                )
+                DsAnchoredPopup(expanded = menu, onDismissRequest = { menu = false }) {
+                    DsActionItem(text = { Text(stringResource(R.string.rea_groups_screen_edit_tools)) }, onClick = { menu = false; onOpen() })
+                    DsActionItem(text = { Text(stringResource(R.string.rea_groups_screen_rename_describe)) }, onClick = { menu = false; onDialog(GroupDialog.Edit(g)) })
                     if (g.builtin && state.defaultGroups.any { it.id == g.id }) {
-                        DropdownMenuItem(text = { Text(stringResource(R.string.rea_groups_screen_reset_to_default)) }, onClick = { menu = false; onDialog(GroupDialog.Reset(g)) })
+                        DsActionItem(text = { Text(stringResource(R.string.rea_groups_screen_reset_to_default)) }, onClick = { menu = false; onDialog(GroupDialog.Reset(g)) })
                     }
-                    DropdownMenuItem(text = { Text(stringResource(R.string.browser_screen_delete), color = MaterialTheme.colorScheme.error) }, onClick = { menu = false; onDialog(GroupDialog.Delete(g)) })
+                    DsActionItem(text = { Text(stringResource(R.string.browser_screen_delete)) }, destructive = true, onClick = { menu = false; onDialog(GroupDialog.Delete(g)) })
                 }
             }
         }
@@ -209,17 +242,23 @@ private fun GroupCard(
 private fun UngroupedRow(name: String, state: ReaManager.State) {
     var menu by remember { mutableStateOf(false) }
     val tool = state.toolsByName[name]
-    Surface(shape = RoundedCornerShape(10.dp), color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.03f)) {
-        Row(Modifier.fillMaxWidth().padding(start = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+    Surface(shape = RoundedCornerShape(AntiGemDesign.radii.sm), color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.03f)) {
+        Row(Modifier.fillMaxWidth().padding(start = 12.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f).padding(vertical = 8.dp)) {
                 Text(name, fontSize = 12.5.sp, fontFamily = FontFamily.Monospace)
-                tool?.description?.takeIf { it.isNotBlank() }?.let { Text(it, fontSize = 11.5.sp, maxLines = 2, overflow = TextOverflow.Ellipsis, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f)) }
+                tool?.description?.takeIf { it.isNotBlank() }?.let { Text(it, fontSize = 11.5.sp, maxLines = 2, overflow = TextOverflow.Ellipsis, color = MaterialTheme.colorScheme.onSurfaceVariant) }
             }
             Box {
-                TextButton(enabled = state.groups.isNotEmpty(), onClick = { menu = true }) { Text(stringResource(R.string.rea_groups_screen_add_to), fontSize = 12.sp) }
-                DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                DsButton(
+                    text = stringResource(R.string.rea_groups_screen_add_to),
+                    enabled = state.groups.isNotEmpty(),
+                    kind = DsButtonKind.TEXT,
+                    minHeight = 34.dp,
+                    onClick = { menu = true }
+                )
+                DsAnchoredPopup(expanded = menu, onDismissRequest = { menu = false }) {
                     state.groups.forEach { g ->
-                        DropdownMenuItem(text = { Text(g.name) }, onClick = { menu = false; ReaManager.toggleTool(g.id, name) })
+                        DsActionItem(text = { Text(g.name) }, onClick = { menu = false; ReaManager.toggleTool(g.id, name) })
                     }
                 }
             }
@@ -235,7 +274,7 @@ private fun GroupEditor(
     group: ReaManager.Group,
     state: ReaManager.State,
     cardBg: Color,
-    cardBorder: BorderStroke,
+    @Suppress("UNUSED_PARAMETER") cardBorder: BorderStroke,
     onBack: () -> Unit,
     onEditInfo: () -> Unit
 ) {
@@ -258,48 +297,64 @@ private fun GroupEditor(
 
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         item {
-            SettingsGroupCard(color = cardBg) {
+            DsGroupedCard(containerColor = cardBg) {
                 Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, stringResource(R.string.rea_groups_screen_back_to_groups)) }
+                        DsIconButton(
+                            icon = Icons.AutoMirrored.Outlined.ArrowBack,
+                            label = stringResource(R.string.rea_groups_screen_back_to_groups),
+                            onClick = onBack
+                        )
                         Column(Modifier.weight(1f)) {
                             Text(group.name, fontSize = 15.sp, fontWeight = FontWeight.Bold)
                             Text(
                                 "${group.tools.size} 个工具" + (tokens?.let { " · ≈${formatTokens(it)} token" } ?: "") + " · id ${group.id}",
-                                fontSize = 11.5.sp, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f)
+                                fontSize = 11.5.sp, color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
-                        IconButton(onClick = onEditInfo) { Icon(Icons.Outlined.Edit, stringResource(R.string.agy_cloud_ui_rename)) }
+                        DsIconButton(
+                            icon = Icons.Outlined.Edit,
+                            label = stringResource(R.string.agy_cloud_ui_rename),
+                            onClick = onEditInfo
+                        )
                     }
                     if (group.description.isNotBlank()) Hint(group.description)
-                    OutlinedTextField(
-                        value = query, onValueChange = { query = it }, singleLine = true,
-                        placeholder = { Text(stringResource(R.string.rea_groups_screen_search_tools)) },
-                        leadingIcon = { Icon(Icons.Outlined.Search, null) },
+                    DsSearchField(
+                        value = query,
+                        onValueChange = { query = it },
+                        placeholder = stringResource(R.string.rea_groups_screen_search_tools),
+                        clearDescription = stringResource(R.string.custom_system_prompt_dialog_clear),
                         modifier = Modifier.fillMaxWidth()
                     )
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         ToolFilter.entries.forEach { f ->
-                            FilterChip(selected = filter == f, onClick = { filter = f }, label = {
-                                Text(
-                                    when (f) {
-                                        ToolFilter.ALL -> stringResource(R.string.rea_groups_screen_all, state.allToolNames.size.toString())
-                                        ToolFilter.IN -> stringResource(R.string.rea_groups_screen_in_group, inGroup.size.toString())
-                                        ToolFilter.OUT -> stringResource(R.string.rea_groups_screen_not_in_group)
-                                        ToolFilter.NONE -> stringResource(R.string.rea_groups_screen_in_no_group_2, ungrouped.size.toString())
-                                    },
-                                    fontSize = 12.sp
-                                )
-                            })
+                            DsPresetChip(
+                                label = when (f) {
+                                    ToolFilter.ALL -> stringResource(R.string.rea_groups_screen_all, state.allToolNames.size.toString())
+                                    ToolFilter.IN -> stringResource(R.string.rea_groups_screen_in_group, inGroup.size.toString())
+                                    ToolFilter.OUT -> stringResource(R.string.rea_groups_screen_not_in_group)
+                                    ToolFilter.NONE -> stringResource(R.string.rea_groups_screen_in_no_group_2, ungrouped.size.toString())
+                                },
+                                selected = filter == f,
+                                onClick = { filter = f }
+                            )
                         }
                     }
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        OutlinedButton(enabled = shown.any { it !in inGroup }, onClick = { ReaManager.setGroupTools(group.id, group.tools + shown) }) {
-                            Text(stringResource(R.string.rea_groups_screen_add_shown, (shown.count { it !in inGroup }).toString()), fontSize = 12.5.sp)
-                        }
-                        OutlinedButton(enabled = shown.any { it in inGroup }, onClick = { ReaManager.setGroupTools(group.id, group.tools - shown.toSet()) }) {
-                            Text(stringResource(R.string.rea_groups_screen_remove_shown, (shown.count { it in inGroup }).toString()), fontSize = 12.5.sp)
-                        }
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        DsButton(
+                            text = stringResource(R.string.rea_groups_screen_add_shown, (shown.count { it !in inGroup }).toString()),
+                            enabled = shown.any { it !in inGroup },
+                            kind = DsButtonKind.OUTLINE,
+                            minHeight = 36.dp,
+                            onClick = { ReaManager.setGroupTools(group.id, group.tools + shown) }
+                        )
+                        DsButton(
+                            text = stringResource(R.string.rea_groups_screen_remove_shown, (shown.count { it in inGroup }).toString()),
+                            enabled = shown.any { it in inGroup },
+                            kind = DsButtonKind.OUTLINE,
+                            minHeight = 36.dp,
+                            onClick = { ReaManager.setGroupTools(group.id, group.tools - shown.toSet()) }
+                        )
                     }
                     if (state.tools.isEmpty()) Hint(stringResource(R.string.rea_groups_screen_install_rea_and_refresh_tools_to_see))
                 }
@@ -317,18 +372,18 @@ private fun GroupEditor(
 @Composable
 private fun ToolRow(name: String, checked: Boolean, tool: ReaManager.Tool?, alsoIn: List<String>, onToggle: () -> Unit) {
     Surface(
-        shape = RoundedCornerShape(10.dp),
-        color = if (checked) MaterialTheme.colorScheme.primary.copy(alpha = 0.07f) else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.03f),
+        shape = RoundedCornerShape(AntiGemDesign.radii.sm),
+        color = if (checked) dsSoftSelectedFill() else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.03f),
         modifier = Modifier.fillMaxWidth().clickable(onClick = onToggle)
     ) {
         Row(Modifier.padding(end = 12.dp, top = 4.dp, bottom = 4.dp), verticalAlignment = Alignment.Top) {
-            Checkbox(checked = checked, onCheckedChange = { onToggle() })
+            DsCheckbox(checked = checked, onCheckedChange = { onToggle() })
             Column(Modifier.weight(1f).padding(top = 10.dp, bottom = 6.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(name, fontSize = 12.5.sp, fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Medium)
                 if (tool == null) {
                     Text(stringResource(R.string.rea_groups_screen_not_in_the_installed_rea_s_tool), fontSize = 11.sp, color = Amber)
                 } else if (tool.description.isNotBlank()) {
-                    Text(tool.description, fontSize = 11.5.sp, maxLines = 3, overflow = TextOverflow.Ellipsis, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f))
+                    Text(tool.description, fontSize = 11.5.sp, maxLines = 3, overflow = TextOverflow.Ellipsis, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 val meta = listOfNotNull(
                     tool?.takeIf { it.changes }?.let { "✎ 会改动内容" },
@@ -336,7 +391,7 @@ private fun ToolRow(name: String, checked: Boolean, tool: ReaManager.Tool?, also
                     tool?.bytes?.takeIf { it > 0 }?.let { "≈${formatTokens(it / 4)} token" },
                     alsoIn.takeIf { it.isNotEmpty() }?.let { "也在 ${it.joinToString(", ")} 中" }
                 )
-                if (meta.isNotEmpty()) Text(meta.joinToString(" · "), fontSize = 10.5.sp, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.5f))
+                if (meta.isNotEmpty()) Text(meta.joinToString(" · "), fontSize = 10.5.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
     }
@@ -346,27 +401,28 @@ private fun ToolRow(name: String, checked: Boolean, tool: ReaManager.Tool?, also
 private fun GroupInfoDialog(title: String, name0: String, description0: String, onDismiss: () -> Unit, onSave: (String, String) -> Unit) {
     var name by remember { mutableStateOf(name0) }
     var description by remember { mutableStateOf(description0) }
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text(title) },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedTextField(value = name, onValueChange = { name = it.take(60) }, singleLine = true, label = { Text(stringResource(R.string.browser_screen_name)) }, modifier = Modifier.fillMaxWidth())
-                OutlinedTextField(value = description, onValueChange = { description = it.take(300) }, label = { Text(stringResource(R.string.rea_groups_screen_what_it_is_for_optional)) }, minLines = 2, modifier = Modifier.fillMaxWidth())
-            }
-        },
-        confirmButton = { TextButton(enabled = name.isNotBlank(), onClick = { onSave(name, description) }) { Text(stringResource(R.string.claude_providers_page_save)) } },
-        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.accounts_ui_cancel)) } }
-    )
+    DsConfirmDialog(
+        title = title,
+        confirmLabel = stringResource(R.string.claude_providers_page_save),
+        dismissLabel = stringResource(R.string.accounts_ui_cancel),
+        confirmEnabled = name.isNotBlank(),
+        onConfirm = { onSave(name, description) },
+        onDismiss = onDismiss
+    ) {
+        DsTextField(value = name, onValueChange = { name = it.take(60) }, singleLine = true, label = stringResource(R.string.browser_screen_name), modifier = Modifier.fillMaxWidth())
+        DsTextField(value = description, onValueChange = { description = it.take(300) }, label = stringResource(R.string.rea_groups_screen_what_it_is_for_optional), singleLine = false, minLines = 2, modifier = Modifier.fillMaxWidth())
+    }
 }
 
 @Composable
 private fun ConfirmDialog(title: String, text: String, action: String, onDismiss: () -> Unit, onConfirm: () -> Unit) {
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text(title) },
-        text = { Text(text) },
-        confirmButton = { TextButton(onClick = onConfirm) { Text(action, color = MaterialTheme.colorScheme.error) } },
-        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.accounts_ui_cancel)) } }
+    DsConfirmDialog(
+        title = title,
+        message = text,
+        confirmLabel = action,
+        dismissLabel = stringResource(R.string.accounts_ui_cancel),
+        destructive = true,
+        onConfirm = onConfirm,
+        onDismiss = onDismiss
     )
 }

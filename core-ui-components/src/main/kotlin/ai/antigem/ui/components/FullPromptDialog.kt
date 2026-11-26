@@ -1,6 +1,12 @@
 package ai.antigem.ui.components
 
 import ai.antigem.core.resources.R
+import ai.antigem.theme.AntiGemDesign
+import ai.antigem.ui.designsystem.DsButton
+import ai.antigem.ui.designsystem.DsButtonKind
+import ai.antigem.ui.designsystem.DsIconButton
+import ai.antigem.ui.designsystem.DsIconKind
+import ai.antigem.ui.designsystem.dsGroupedCardColor
 import androidx.compose.ui.res.stringResource
 import android.content.ClipData
 import android.content.ClipboardManager
@@ -83,9 +89,9 @@ fun FullPromptDialog(prompt: String, attachmentCount: Int = 0, onDismiss: () -> 
 
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         Surface(
-            shape = RoundedCornerShape(20.dp),
-            color = MaterialTheme.colorScheme.surface,
-            tonalElevation = 6.dp,
+            shape = RoundedCornerShape(AntiGemDesign.radii.sheet),
+            color = dsGroupedCardColor(),
+            tonalElevation = AntiGemDesign.elevation.flat,
             modifier = Modifier.fillMaxWidth(0.95f).widthIn(max = 720.dp).fillMaxHeight(0.88f)
         ) {
             Column(Modifier.padding(start = 18.dp, end = 10.dp, top = 12.dp, bottom = 10.dp)) {
@@ -94,7 +100,11 @@ fun FullPromptDialog(prompt: String, attachmentCount: Int = 0, onDismiss: () -> 
                         Text(stringResource(R.string.full_prompt_dialog_full_prompt), fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
                         Text(stats, fontSize = 12.sp, color = muted)
                     }
-                    IconButton(onClick = onDismiss) { Icon(Icons.Outlined.Close, contentDescription = stringResource(R.string.accounts_ui_close)) }
+                    DsIconButton(
+                        icon = DsIconKind.Close.vector,
+                        label = stringResource(R.string.accounts_ui_close),
+                        onClick = onDismiss
+                    )
                 }
                 Text(
                     "发送给智能体的完整内容，包括聊天中隐藏的部分。" +
@@ -119,19 +129,25 @@ fun FullPromptDialog(prompt: String, attachmentCount: Int = 0, onDismiss: () -> 
                     }
                 }
                 Row(
-                    Modifier.fillMaxWidth().padding(top = 6.dp),
-                    horizontalArrangement = Arrangement.End,
+                    Modifier.fillMaxWidth().padding(top = 8.dp, end = 8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    TextButton(onClick = {
-                        val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                        clipboard.setPrimaryClip(ClipData.newPlainText("Full prompt", prompt))
-                        Toast.makeText(context, "完整提示已复制", Toast.LENGTH_SHORT).show()
-                    }) {
-                        Icon(Icons.Outlined.ContentCopy, contentDescription = null, modifier = Modifier.size(16.dp))
-                        Text(stringResource(R.string.full_prompt_dialog_copy_all), modifier = Modifier.padding(start = 6.dp))
-                    }
-                    TextButton(onClick = onDismiss) { Text(stringResource(R.string.accounts_ui_close)) }
+                    DsButton(
+                        text = stringResource(R.string.full_prompt_dialog_copy_all),
+                        onClick = {
+                            val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                            clipboard.setPrimaryClip(ClipData.newPlainText("Full prompt", prompt))
+                            Toast.makeText(context, "完整提示已复制", Toast.LENGTH_SHORT).show()
+                        },
+                        kind = DsButtonKind.TEXT,
+                        leadingIcon = DsIconKind.Copy.vector
+                    )
+                    DsButton(
+                        text = stringResource(R.string.accounts_ui_close),
+                        onClick = onDismiss,
+                        kind = DsButtonKind.PRIMARY
+                    )
                 }
             }
         }

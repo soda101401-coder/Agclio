@@ -17,8 +17,6 @@ import ai.antigem.ui.models.ModelChoiceMessage
 import ai.antigem.ui.models.ModelChoiceGroupLabel
 import androidx.compose.ui.res.stringResource
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.DropdownMenu
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -52,15 +50,17 @@ import androidx.compose.material.icons.outlined.Lightbulb
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Speed
 import androidx.compose.material.icons.outlined.Timer
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
+import ai.antigem.ui.designsystem.DsAnchoredPopup
+import ai.antigem.ui.designsystem.DsButton
+import ai.antigem.ui.designsystem.DsButtonKind
+import ai.antigem.ui.designsystem.DsConfirmDialog
+import ai.antigem.ui.designsystem.DsHairlineDivider
+import ai.antigem.ui.designsystem.DsLoadingRow
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -238,23 +238,21 @@ fun ClaudeControlsStrip(
 
     if (showCache) {
         val c = cache
-        AlertDialog(
-            onDismissRequest = { showCache = false },
-            title = { Text(stringResource(R.string.claude_chat_controls_prompt_cache), fontWeight = FontWeight.Bold) },
-            text = {
-                val left = c?.let { it.anchorMs + it.ttlMs - now } ?: 0
-                Text(
-                    when {
-                        c == null -> stringResource(R.string.claude_chat_controls_no_cache_information_yet)
-                        c.compacted -> stringResource(R.string.claude_chat_controls_the_conversation_was_compacted_so_your_next)
-                        left > 0 -> "缓存是热的，还剩约 ${(left + 59_999) / 60_000} 分钟（${if (c.ttlMs >= 3_600_000) "1 小时" else "5 分钟"}缓存）。" +
-                            "过期前发送的消息会复用它，花费更少。"
-                        else -> stringResource(R.string.claude_chat_controls_the_prompt_cache_has_likely_expired_so, (compactTokens(c.recacheTokens)).toString())
-                    },
-                    fontSize = 13.5.sp
-                )
-            },
-            confirmButton = { TextButton(onClick = { showCache = false }) { Text("知道了") } }
+        val left = c?.let { it.anchorMs + it.ttlMs - now } ?: 0
+        val cacheMessage = when {
+            c == null -> stringResource(R.string.claude_chat_controls_no_cache_information_yet)
+            c.compacted -> stringResource(R.string.claude_chat_controls_the_conversation_was_compacted_so_your_next)
+            left > 0 -> "缓存是热的，还剩约 ${(left + 59_999) / 60_000} 分钟（${if (c.ttlMs >= 3_600_000) "1 小时" else "5 分钟"}缓存）。" +
+                "过期前发送的消息会复用它，花费更少。"
+            else -> stringResource(R.string.claude_chat_controls_the_prompt_cache_has_likely_expired_so, (compactTokens(c.recacheTokens)).toString())
+        }
+        DsConfirmDialog(
+            title = stringResource(R.string.claude_chat_controls_prompt_cache),
+            message = cacheMessage,
+            confirmLabel = "知道了",
+            dismissLabel = stringResource(R.string.accounts_ui_close),
+            onConfirm = { showCache = false },
+            onDismiss = { showCache = false }
         )
     }
 }
@@ -454,36 +452,36 @@ fun ClaudeModelSheet(
 fun ClaudeContextDialog(backend: ClaudeChatBackend, onDismiss: () -> Unit) {
     val ctx by backend.contextUsage.collectAsState()
     LaunchedEffect(Unit) { backend.refreshContextUsage() }
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text(stringResource(R.string.claude_chat_controls_context_window), fontWeight = FontWeight.Bold) },
-        text = {
-            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                val c = ctx
-                if (c == null) {
-                    Text(stringResource(R.string.claude_chat_controls_context_usage_shows_once_this_chat_has), fontSize = 13.sp)
-                } else {
-                    Text(stringResource(R.string.claude_chat_controls_of_tokens_used, (compactTokens(c.totalTokens)).toString(), (compactTokens(c.maxTokens)).toString(), (c.percentage.toInt()).toString()), fontSize = 13.sp)
-                    UsageBar(stringResource(R.string.claude_chat_controls_used), c.percentage / 100.0, null)
-                    HorizontalDivider(Modifier.padding(vertical = 4.dp))
-                    c.categories.forEach { cat ->
-                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                            Text(cat.name, fontSize = 12.5.sp)
-                            Text(compactTokens(cat.tokens), fontSize = 12.5.sp, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f))
-                        }
+    DsConfirmDialog(
+        title = stringResource(R.string.claude_chat_controls_context_window),
+        confirmLabel = stringResource(R.string.agent_sheet_ui_refresh),
+        dismissLabel = stringResource(R.string.accounts_ui_close),
+        onConfirm = { backend.refreshContextUsage() },
+        onDismiss = onDismiss
+    ) {
+        Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            val c = ctx
+            if (c == null) {
+                Text(stringResource(R.string.claude_chat_controls_context_usage_shows_once_this_chat_has), fontSize = 13.sp)
+            } else {
+                Text(stringResource(R.string.claude_chat_controls_of_tokens_used, (compactTokens(c.totalTokens)).toString(), (compactTokens(c.maxTokens)).toString(), (c.percentage.toInt()).toString()), fontSize = 13.sp)
+                UsageBar(stringResource(R.string.claude_chat_controls_used), c.percentage / 100.0, null)
+                DsHairlineDivider(Modifier.padding(vertical = 4.dp))
+                c.categories.forEach { cat ->
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                        Text(cat.name, fontSize = 12.5.sp)
+                        Text(compactTokens(cat.tokens), fontSize = 12.5.sp, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f))
                     }
-                    Text(
-                        stringResource(R.string.claude_chat_controls_send_compact_to_summarize_the_conversation_and),
-                        fontSize = 11.5.sp,
-                        color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.55f),
-                        modifier = Modifier.padding(top = 6.dp)
-                    )
                 }
+                Text(
+                    stringResource(R.string.claude_chat_controls_send_compact_to_summarize_the_conversation_and),
+                    fontSize = 11.5.sp,
+                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.55f),
+                    modifier = Modifier.padding(top = 6.dp)
+                )
             }
-        },
-        confirmButton = { TextButton(onClick = { backend.refreshContextUsage() }) { Text(stringResource(R.string.agent_sheet_ui_refresh)) } },
-        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.accounts_ui_close)) } }
-    )
+        }
+    }
 }
 
 /** Plan limits and this chat's cost (the `/usage` command). */
@@ -496,16 +494,13 @@ fun ClaudeUsageDialog(account: ClaudeAccountManager, backend: ClaudeChatBackend,
     val selected by backend.selectedModelId.collectAsState()
     // usage and cost are shown for Claude's own models only (a provider's cost from the CLI is a guess)
     if (ClaudeChatBackend.providerOf(selected).isNotEmpty()) {
-        AlertDialog(
-            onDismissRequest = onDismiss,
-            title = { Text(stringResource(R.string.claude_chat_controls_usage), fontWeight = FontWeight.Bold) },
-            text = {
-                Text(
-                    stringResource(R.string.claude_chat_controls_custom_provider_usage_note, backend.modelLabel(selected)),
-                    fontSize = 13.sp
-                )
-            },
-            confirmButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.accounts_ui_close)) } }
+        DsConfirmDialog(
+            title = stringResource(R.string.claude_chat_controls_usage),
+            message = stringResource(R.string.claude_chat_controls_custom_provider_usage_note, backend.modelLabel(selected)),
+            confirmLabel = stringResource(R.string.accounts_ui_close),
+            dismissLabel = stringResource(R.string.accounts_ui_close),
+            onConfirm = onDismiss,
+            onDismiss = onDismiss
         )
         return
     }
@@ -515,58 +510,50 @@ fun ClaudeUsageDialog(account: ClaudeAccountManager, backend: ClaudeChatBackend,
         delay(1_500)
         loading = false
     }
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = {
-            Column {
-                Text(stringResource(R.string.claude_chat_controls_usage), fontWeight = FontWeight.Bold)
-                val plan = (usage?.subscription_type ?: status?.auth?.subscriptionType)?.let { ai.antigem.ui.agents.claudePlanLabel(it) }
-                Text(
-                    listOfNotNull("Claude Code", plan?.let { stringResource(R.string.claude_chat_controls_plan_suffix, it) }).joinToString(" · "),
-                    fontSize = 12.sp,
-                    color = AppColors.primary
-                )
-            }
-        },
-        text = {
-            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                val rl = usage?.rate_limits
-                // live windows from the chat stream are fresher than the cached call
-                val five = live["five_hour"]?.let { it.utilization to formatReset(null, it.resetsAt) }
-                    ?: rl?.five_hour?.let { (it.utilization ?: 0.0) / 100.0 to formatReset(it.resets_at) }
-                val week = live["seven_day"]?.let { it.utilization to formatReset(null, it.resetsAt) }
-                    ?: rl?.seven_day?.let { (it.utilization ?: 0.0) / 100.0 to formatReset(it.resets_at) }
-                when {
-                    five != null || week != null -> {
-                        five?.let { UsageBar(stringResource(R.string.claude_chat_controls_current_session_five_hour), it.first, it.second) }
-                        week?.let { UsageBar(stringResource(R.string.claude_chat_controls_this_week_all_models), it.first, it.second) }
-                        // a model's own weekly share (Fable on Max), on top of the all-models limit
-                        ClaudeQuotaGroups.scopedLimits(rl).forEach { UsageBar(stringResource(R.string.claude_chat_controls_this_week_scoped, it.name), it.used, formatReset(it.resetsAt)) }
-                    }
-                    loading -> Row(verticalAlignment = Alignment.CenterVertically) {
-                        androidx.compose.material3.CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp, color = AppColors.primary)
-                        Spacer(Modifier.width(10.dp))
-                        Text(stringResource(R.string.claude_chat_controls_loading_plan_usage), fontSize = 13.sp)
-                    }
-                    usage != null && !usage!!.rate_limits_available ->
-                        Text(stringResource(R.string.claude_chat_controls_plan_limits_do_not_apply_to_this), fontSize = 13.sp)
-                    else -> Text(stringResource(R.string.claude_chat_controls_plan_usage_is_not_available_right_now), fontSize = 13.sp)
+    val plan = (usage?.subscription_type ?: status?.auth?.subscriptionType)?.let { ai.antigem.ui.agents.claudePlanLabel(it) }
+    DsConfirmDialog(
+        title = stringResource(R.string.claude_chat_controls_usage),
+        confirmLabel = stringResource(R.string.agent_sheet_ui_refresh),
+        dismissLabel = stringResource(R.string.accounts_ui_close),
+        onConfirm = { account.refreshUsage(force = true) },
+        onDismiss = onDismiss
+    ) {
+        Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Text(
+                listOfNotNull("Claude Code", plan?.let { stringResource(R.string.claude_chat_controls_plan_suffix, it) }).joinToString(" · "),
+                fontSize = 12.sp,
+                color = AppColors.primary
+            )
+            val rl = usage?.rate_limits
+            // live windows from the chat stream are fresher than the cached call
+            val five = live["five_hour"]?.let { it.utilization to formatReset(null, it.resetsAt) }
+                ?: rl?.five_hour?.let { (it.utilization ?: 0.0) / 100.0 to formatReset(it.resets_at) }
+            val week = live["seven_day"]?.let { it.utilization to formatReset(null, it.resetsAt) }
+                ?: rl?.seven_day?.let { (it.utilization ?: 0.0) / 100.0 to formatReset(it.resets_at) }
+            when {
+                five != null || week != null -> {
+                    five?.let { UsageBar(stringResource(R.string.claude_chat_controls_current_session_five_hour), it.first, it.second) }
+                    week?.let { UsageBar(stringResource(R.string.claude_chat_controls_this_week_all_models), it.first, it.second) }
+                    // a model's own weekly share (Fable on Max), on top of the all-models limit
+                    ClaudeQuotaGroups.scopedLimits(rl).forEach { UsageBar(stringResource(R.string.claude_chat_controls_this_week_scoped, it.name), it.used, formatReset(it.resetsAt)) }
                 }
-                HorizontalDivider()
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                    Text(stringResource(R.string.claude_chat_controls_this_chat), fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.75f))
-                    Text(if (cost > 0) String.format(java.util.Locale.US, "$%.2f", cost) else "–", fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-                }
-                Text(
-                    stringResource(R.string.claude_chat_controls_cost_is_what_this_chat_would_cost),
-                    fontSize = 11.5.sp,
-                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.55f)
-                )
+                loading -> DsLoadingRow(stringResource(R.string.claude_chat_controls_loading_plan_usage))
+                usage != null && !usage!!.rate_limits_available ->
+                    Text(stringResource(R.string.claude_chat_controls_plan_limits_do_not_apply_to_this), fontSize = 13.sp)
+                else -> Text(stringResource(R.string.claude_chat_controls_plan_usage_is_not_available_right_now), fontSize = 13.sp)
             }
-        },
-        confirmButton = { TextButton(onClick = { account.refreshUsage(force = true) }) { Text(stringResource(R.string.agent_sheet_ui_refresh)) } },
-        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.accounts_ui_close)) } }
-    )
+            DsHairlineDivider()
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                Text(stringResource(R.string.claude_chat_controls_this_chat), fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.75f))
+                Text(if (cost > 0) String.format(java.util.Locale.US, "$%.2f", cost) else "–", fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+            }
+            Text(
+                stringResource(R.string.claude_chat_controls_cost_is_what_this_chat_would_cost),
+                fontSize = 11.5.sp,
+                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.55f)
+            )
+        }
+    }
 }
 
 /**
@@ -586,39 +573,33 @@ fun ClaudeProviderSwitchDialog(backend: ClaudeChatBackend) {
         }
     }
     val muted = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f)
-    AlertDialog(
-        onDismissRequest = { backend.cancelProviderSwitch() },
-        title = { Text(stringResource(R.string.claude_chat_controls_switch_provider_in_this_chat), fontWeight = FontWeight.Bold) },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(stringResource(R.string.claude_chat_controls_this_chat_runs_on_moving_it_to, pending.fromLabel.toString(), pending.toLabel.toString()), fontSize = 13.5.sp)
-                Text(stringResource(R.string.claude_chat_controls_claude_code_is_stopped_and_started_again), fontSize = 13.sp, color = muted)
-                Text(
-                    "• The whole conversation" + (pending.resendTokens?.let { " (about ${compactTokens(it)} tokens)" } ?: "") +
-                        " is sent to the new provider again, without cache, so the next reply costs far more than usual.",
-                    fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = QuotaRed
-                )
-                Text(stringResource(R.string.claude_chat_controls_thinking_effort_and_auto_mode_may_not), fontSize = 13.sp, color = muted)
-                Text(stringResource(R.string.claude_chat_controls_starting_a_new_chat_is_usually_the), fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold)
-            }
-        },
-        confirmButton = {
-            Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Button(
-                    onClick = { backend.startNewChatWithPendingModel() },
-                    colors = ButtonDefaults.buttonColors(containerColor = AppColors.primary)
-                ) { Text(stringResource(R.string.claude_chat_controls_start_a_new_chat_with_it)) }
-                TextButton(onClick = { backend.cancelProviderSwitch() }) { Text(stringResource(R.string.accounts_ui_cancel)) }
-                TextButton(onClick = { backend.confirmProviderSwitch() }, enabled = wait == 0) {
-                    Text(
-                        (if (running) "这条回复后切换" else "仍要切换") + if (wait > 0) " ($wait)" else "",
-                        color = if (wait == 0) QuotaRed else QuotaRed.copy(alpha = 0.4f),
-                        fontSize = 12.5.sp
-                    )
-                }
-            }
+    DsConfirmDialog(
+        title = stringResource(R.string.claude_chat_controls_switch_provider_in_this_chat),
+        confirmLabel = stringResource(R.string.claude_chat_controls_start_a_new_chat_with_it),
+        dismissLabel = stringResource(R.string.accounts_ui_cancel),
+        onConfirm = { backend.startNewChatWithPendingModel() },
+        onDismiss = { backend.cancelProviderSwitch() }
+    ) {
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(stringResource(R.string.claude_chat_controls_this_chat_runs_on_moving_it_to, pending.fromLabel.toString(), pending.toLabel.toString()), fontSize = 13.5.sp)
+            Text(stringResource(R.string.claude_chat_controls_claude_code_is_stopped_and_started_again), fontSize = 13.sp, color = muted)
+            Text(
+                "• The whole conversation" + (pending.resendTokens?.let { " (about ${compactTokens(it)} tokens)" } ?: "") +
+                    " is sent to the new provider again, without cache, so the next reply costs far more than usual.",
+                fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = QuotaRed
+            )
+            Text(stringResource(R.string.claude_chat_controls_thinking_effort_and_auto_mode_may_not), fontSize = 13.sp, color = muted)
+            Text(stringResource(R.string.claude_chat_controls_starting_a_new_chat_is_usually_the), fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold)
+            DsButton(
+                text = (if (running) "这条回复后切换" else "仍要切换") + if (wait > 0) " ($wait)" else "",
+                onClick = { backend.confirmProviderSwitch() },
+                kind = DsButtonKind.TEXT,
+                enabled = wait == 0,
+                contentColor = QuotaRed,
+                modifier = Modifier.fillMaxWidth()
+            )
         }
-    )
+    }
 }
 
 
@@ -671,16 +652,13 @@ private fun SubagentsChip(subagents: List<ai.antigem.domain.model.Conversation>,
                 Text(if (running == 1) stringResource(R.string.claude_chat_controls_1_agent) else stringResource(R.string.claude_chat_controls_agents, running.toString()), fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold, color = color, maxLines = 1)
             }
         }
-        DropdownMenu(
+        DsAnchoredPopup(
             expanded = open,
             onDismissRequest = { open = false },
-            shape = RoundedCornerShape(16.dp),
-            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)),
-            modifier = Modifier.widthIn(min = 270.dp, max = 340.dp)
+            maxMenuWidth = 340.dp
         ) {
             SubagentsMenuHeader(subagents.size, running)
-            HorizontalDivider(color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f))
+            DsHairlineDivider()
             Spacer(Modifier.height(4.dp))
             subagentTree(subagents).forEach { row ->
                 SubagentTreeRow(row) { open = false; onOpen(row.conv.id) }

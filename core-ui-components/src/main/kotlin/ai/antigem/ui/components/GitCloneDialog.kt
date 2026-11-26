@@ -1,7 +1,19 @@
 package ai.antigem.ui.components
 
+import ai.antigem.theme.AntiGemDesign
 import ai.antigem.theme.AppColors
 import ai.antigem.core.resources.R
+import ai.antigem.ui.designsystem.DsActionPair
+import ai.antigem.ui.designsystem.DsButton
+import ai.antigem.ui.designsystem.DsButtonKind
+import ai.antigem.ui.designsystem.DsIconButton
+import ai.antigem.ui.designsystem.DsIconKind
+import ai.antigem.ui.designsystem.DsLoadingRow
+import ai.antigem.ui.designsystem.DsSearchField
+import ai.antigem.ui.designsystem.DsStatusPill
+import ai.antigem.ui.designsystem.DsStatusTone
+import ai.antigem.ui.designsystem.DsTextField
+import ai.antigem.ui.designsystem.dsGroupedCardColor
 import androidx.compose.ui.res.stringResource
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -156,9 +168,9 @@ fun GitCloneDialog(
         )
     ) {
         Surface(
-            shape = RoundedCornerShape(16.dp),
-            color = MaterialTheme.colorScheme.surface,
-            border = BorderStroke(1.dp, MaterialTheme.colorScheme.onSurface.copy(alpha = 0.15f)),
+            shape = RoundedCornerShape(AntiGemDesign.radii.sheet),
+            color = dsGroupedCardColor(),
+            border = BorderStroke(AntiGemDesign.borders.hairline, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)),
             modifier = Modifier
                 .widthIn(max = 480.dp)
                 .fillMaxWidth(0.92f)
@@ -220,36 +232,42 @@ fun GitCloneDialog(
                         }
                     }
                     if (!isRunning) {
-                        IconButton(onClick = onDismiss, modifier = Modifier.size(28.dp)) {
-                            Icon(Icons.Default.Close, contentDescription = stringResource(R.string.accounts_ui_close), modifier = Modifier.size(18.dp))
-                        }
+                        DsIconButton(
+                            icon = DsIconKind.Close.vector,
+                            label = stringResource(R.string.accounts_ui_close),
+                            onClick = onDismiss
+                        )
                     }
                 }
 
                 Spacer(modifier = Modifier.height(14.dp))
 
                 if (!started) {
-                    OutlinedTextField(
+                    DsTextField(
                         value = repoUrl,
                         onValueChange = { repoUrl = it },
-                        label = { Text(stringResource(R.string.git_clone_dialog_repository_url)) },
-                        placeholder = { Text("https://github.com/owner/repo") },
+                        label = stringResource(R.string.git_clone_dialog_repository_url),
+                        placeholder = "https://github.com/owner/repo",
                         singleLine = true,
                         isError = trimmedUrl.isNotEmpty() && !urlValid,
                         supportingText = if (trimmedUrl.isNotEmpty() && !urlValid) {
-                            { Text(if (githubSignedIn) stringResource(R.string.git_clone_dialog_paste_an_https_repository_url) else stringResource(R.string.git_clone_dialog_paste_a_public_https_repository_url)) }
+                            if (githubSignedIn) stringResource(R.string.git_clone_dialog_paste_an_https_repository_url)
+                            else stringResource(R.string.git_clone_dialog_paste_a_public_https_repository_url)
                         } else null,
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Next),
-                        shape = RoundedCornerShape(12.dp),
                         modifier = Modifier.fillMaxWidth()
                     )
                     if (githubSignedIn) {
-                        TextButton(onClick = {
-                            showRepoPicker = !showRepoPicker
-                            if (showRepoPicker && !github.reposLoaded) ai.antigem.data.github.GitHubManager.loadRepos()
-                        }, contentPadding = PaddingValues(horizontal = 4.dp)) {
-                            Text(if (showRepoPicker) stringResource(R.string.git_clone_dialog_hide_my_github_repositories) else stringResource(R.string.git_clone_dialog_choose_from_my_github_repositories), fontSize = 12.5.sp)
-                        }
+                        DsButton(
+                            text = if (showRepoPicker) stringResource(R.string.git_clone_dialog_hide_my_github_repositories)
+                                else stringResource(R.string.git_clone_dialog_choose_from_my_github_repositories),
+                            onClick = {
+                                showRepoPicker = !showRepoPicker
+                                if (showRepoPicker && !github.reposLoaded) ai.antigem.data.github.GitHubManager.loadRepos()
+                            },
+                            kind = DsButtonKind.TEXT,
+                            minHeight = 36.dp
+                        )
                         if (showRepoPicker) {
                             GitHubRepoPicker(github) { url ->
                                 repoUrl = url
@@ -258,37 +276,26 @@ fun GitCloneDialog(
                         }
                     }
                     Spacer(modifier = Modifier.height(10.dp))
-                    OutlinedTextField(
+                    DsTextField(
                         value = projectName,
                         onValueChange = { projectName = it },
-                        label = { Text(stringResource(R.string.git_clone_dialog_project_name_optional)) },
-                        placeholder = { Text(repoNameOf(trimmedUrl).ifBlank { "与仓库同名" }) },
+                        label = stringResource(R.string.git_clone_dialog_project_name_optional),
+                        placeholder = repoNameOf(trimmedUrl).ifBlank { "与仓库同名" },
                         singleLine = true,
                         isError = !nameValid,
-                        supportingText = {
-                            Text(
-                                if (!nameValid) stringResource(R.string.git_clone_dialog_use_letters_numbers_or)
-                                else "~/${projectName.trim().ifBlank { repoNameOf(trimmedUrl).ifBlank { "<repo>" } }}"
-                            )
-                        },
+                        supportingText = if (!nameValid) stringResource(R.string.git_clone_dialog_use_letters_numbers_or)
+                            else "~/${projectName.trim().ifBlank { repoNameOf(trimmedUrl).ifBlank { "<repo>" } }}",
                         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
-                        shape = RoundedCornerShape(12.dp),
                         modifier = Modifier.fillMaxWidth()
                     )
                     Spacer(modifier = Modifier.height(14.dp))
-                    Button(
+                    DsButton(
+                        text = stringResource(R.string.git_clone_dialog_clone),
                         onClick = { startClone() },
                         enabled = urlValid && nameValid,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(46.dp),
-                        shape = RoundedCornerShape(14.dp),
-                        colors = ButtonDefaults.buttonColors(containerColor = AppColors.primary)
-                    ) {
-                        Icon(Icons.Outlined.CloudDownload, contentDescription = null, tint = Color.White, modifier = Modifier.size(18.dp))
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text(stringResource(R.string.git_clone_dialog_clone), fontSize = 13.5.sp, fontWeight = FontWeight.Bold)
-                    }
+                        leadingIcon = Icons.Outlined.CloudDownload,
+                        modifier = Modifier.fillMaxWidth()
+                    )
                 } else {
                     // Terminal output container
                     Surface(
@@ -327,41 +334,30 @@ fun GitCloneDialog(
 
                     Spacer(modifier = Modifier.height(12.dp))
 
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.End
-                    ) {
-                        if (isRunning) {
-                            Button(
+                    if (isRunning) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.End
+                        ) {
+                            DsButton(
+                                text = stringResource(R.string.chat_input_bar_stop),
                                 onClick = {
                                     executionJob?.cancel()
                                     isRunning = false
                                     exitCode = 130
                                     logs.add("🛑 Clone cancelled by user.")
                                 },
-                                shape = RoundedCornerShape(8.dp),
-                                colors = ButtonDefaults.buttonColors(containerColor = ai.antigem.theme.AppColors.danger)
-                            ) {
-                                Icon(Icons.Default.Stop, contentDescription = null, modifier = Modifier.size(16.dp))
-                                Spacer(modifier = Modifier.width(6.dp))
-                                Text(stringResource(R.string.chat_input_bar_stop), fontWeight = FontWeight.Bold, fontSize = 13.sp)
-                            }
-                        } else if (exitCode != 0) {
-                            OutlinedButton(
-                                onClick = { started = false },
-                                shape = RoundedCornerShape(8.dp)
-                            ) {
-                                Text(stringResource(R.string.agent_approval_panel_back), fontWeight = FontWeight.Bold, fontSize = 13.sp)
-                            }
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Button(
-                                onClick = onDismiss,
-                                shape = RoundedCornerShape(8.dp),
-                                colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary)
-                            ) {
-                                Text(stringResource(R.string.accounts_ui_close), fontWeight = FontWeight.Bold, fontSize = 13.sp)
-                            }
+                                kind = DsButtonKind.DANGER,
+                                leadingIcon = Icons.Default.Stop
+                            )
                         }
+                    } else if (exitCode != 0) {
+                        DsActionPair(
+                            secondaryLabel = stringResource(R.string.agent_approval_panel_back),
+                            primaryLabel = stringResource(R.string.accounts_ui_close),
+                            onSecondary = { started = false },
+                            onPrimary = onDismiss
+                        )
                     }
                 }
             }
@@ -378,17 +374,16 @@ private fun GitHubRepoPicker(github: ai.antigem.data.github.GitHubManager.State,
         github.repos.filter { q.isEmpty() || it.fullName.contains(q, true) || it.description?.contains(q, true) == true }.take(100)
     }
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        OutlinedTextField(
-            value = query, onValueChange = { query = it }, singleLine = true,
-            placeholder = { Text(stringResource(R.string.git_clone_dialog_search_repositories)) },
-            shape = RoundedCornerShape(12.dp), modifier = Modifier.fillMaxWidth()
+        DsSearchField(
+            value = query,
+            onValueChange = { query = it },
+            placeholder = stringResource(R.string.git_clone_dialog_search_repositories),
+            clearDescription = stringResource(R.string.custom_system_prompt_dialog_clear),
+            modifier = Modifier.fillMaxWidth()
         )
         when {
-            github.reposLoading && github.repos.isEmpty() -> Row(verticalAlignment = Alignment.CenterVertically) {
-                CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
-                Spacer(Modifier.width(8.dp))
-                Text(stringResource(R.string.git_clone_dialog_loading_your_repositories), fontSize = 12.sp)
-            }
+            github.reposLoading && github.repos.isEmpty() ->
+                DsLoadingRow(label = stringResource(R.string.git_clone_dialog_loading_your_repositories))
             github.reposError != null && github.repos.isEmpty() ->
                 Text(github.reposError.orEmpty(), fontSize = 12.sp, color = ai.antigem.theme.AppColors.danger)
             matches.isEmpty() -> Text(if (q.isEmpty()) stringResource(R.string.git_clone_dialog_no_repositories) else stringResource(R.string.git_clone_dialog_no_repository_matches, q.toString()), fontSize = 12.sp)
@@ -411,7 +406,10 @@ private fun GitHubRepoPicker(github: ai.antigem.data.github.GitHubManager.State,
                                     overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
                                 if (repo.isPrivate) {
                                     Spacer(Modifier.width(6.dp))
-                                    Text(stringResource(R.string.agy_cloud_ui_private), fontSize = 10.sp, fontWeight = FontWeight.Bold, color = ai.antigem.theme.AppColors.warning)
+                                    DsStatusPill(
+                                        label = stringResource(R.string.agy_cloud_ui_private),
+                                        tone = DsStatusTone.WARNING
+                                    )
                                 }
                             }
                             repo.description?.let {

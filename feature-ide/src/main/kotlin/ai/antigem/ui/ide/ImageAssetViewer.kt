@@ -32,6 +32,8 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import ai.antigem.data.preferences.AuthPreferences
+import ai.antigem.ui.designsystem.DsEmptyState
+import ai.antigem.ui.designsystem.DsIconButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -183,23 +185,10 @@ fun ImageAssetViewer(
                     )
                 }
                 is AsyncImagePainter.State.Error -> {
-                    Column(
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.Center
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.BrokenImage,
-                            contentDescription = stringResource(R.string.markdown_content_failed_to_load_image),
-                            tint = Color.Gray,
-                            modifier = Modifier.size(48.dp)
-                        )
-                        Spacer(modifier = Modifier.height(8.dp))
-                        Text(
-                            text = stringResource(R.string.image_asset_viewer_could_not_preview_image_asset),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = Color.LightGray
-                        )
-                    }
+                    DsEmptyState(
+                        icon = Icons.Default.BrokenImage,
+                        title = stringResource(R.string.image_asset_viewer_could_not_preview_image_asset)
+                    )
                 }
                 else -> {}
             }
@@ -253,32 +242,26 @@ fun ImageAssetViewer(
                 // Controls Section
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     // Background Canvas Switcher
-                    IconButton(
+                    DsIconButton(
+                        icon = Icons.Default.Contrast,
+                        label = stringResource(R.string.image_asset_viewer_toggle_background),
                         onClick = { bgMode = (bgMode + 1) % 3 },
+                        tint = when (bgMode) {
+                            1 -> Color.White
+                            2 -> Color.DarkGray
+                            else -> MaterialTheme.colorScheme.primary
+                        },
+                        iconSize = 18.dp,
                         modifier = Modifier.size(32.dp)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.Contrast,
-                            contentDescription = stringResource(R.string.image_asset_viewer_toggle_background),
-                            tint = when (bgMode) {
-                                1 -> Color.White
-                                2 -> Color.DarkGray
-                                else -> MaterialTheme.colorScheme.primary
-                            },
-                            modifier = Modifier.size(18.dp)
-                        )
-                    }
-                    IconButton(
+                    )
+                    DsIconButton(
+                        icon = Icons.Default.ZoomOut,
+                        label = stringResource(R.string.markdown_content_zoom_out),
                         onClick = { scale = (scale - 0.25f).coerceAtLeast(0.25f) },
+                        tint = Color.LightGray,
+                        iconSize = 18.dp,
                         modifier = Modifier.size(32.dp)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.ZoomOut,
-                            contentDescription = stringResource(R.string.markdown_content_zoom_out),
-                            tint = Color.LightGray,
-                            modifier = Modifier.size(18.dp)
-                        )
-                    }
+                    )
                     IconButton(
                         onClick = {
                             scale = 1f
@@ -294,30 +277,24 @@ fun ImageAssetViewer(
                             color = MaterialTheme.colorScheme.primary
                         )
                     }
-                    IconButton(
+                    DsIconButton(
+                        icon = Icons.Default.ZoomIn,
+                        label = stringResource(R.string.markdown_content_zoom_in),
                         onClick = { scale = (scale + 0.25f).coerceAtMost(10f) },
+                        tint = Color.LightGray,
+                        iconSize = 18.dp,
                         modifier = Modifier.size(32.dp)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.ZoomIn,
-                            contentDescription = stringResource(R.string.markdown_content_zoom_in),
-                            tint = Color.LightGray,
-                            modifier = Modifier.size(18.dp)
-                        )
-                    }
+                    )
                     if (isSvg && onToggleXmlSource != null) {
                         Spacer(modifier = Modifier.width(4.dp))
-                        IconButton(
+                        DsIconButton(
+                            icon = Icons.Default.Code,
+                            label = stringResource(R.string.image_asset_viewer_view_svg_xml_source),
                             onClick = onToggleXmlSource,
+                            tint = MaterialTheme.colorScheme.primary,
+                            iconSize = 18.dp,
                             modifier = Modifier.size(32.dp)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.Code,
-                                contentDescription = stringResource(R.string.image_asset_viewer_view_svg_xml_source),
-                                tint = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.size(18.dp)
-                            )
-                        }
+                        )
                     }
                 }
             }

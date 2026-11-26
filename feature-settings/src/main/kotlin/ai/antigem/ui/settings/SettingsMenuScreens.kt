@@ -14,6 +14,9 @@ import ai.antigem.core.resources.R
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.platform.LocalResources
 import ai.antigem.ui.components.bouncyVerticalScroll
+import ai.antigem.ui.designsystem.DsButton
+import ai.antigem.ui.designsystem.DsButtonKind
+import ai.antigem.ui.designsystem.DsRadioButton
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
@@ -710,26 +713,28 @@ internal fun TermuxApiSubScreen(cardBg: Color, cardBorder: BorderStroke) {
                     detail = stringResource(R.string.settings_termux_package_desc),
                     installed = packageInstalled
                 ) {
-                    OutlinedButton(
+                    DsButton(
+                        text = stringResource(R.string.claude_settings_screen_install),
                         onClick = { activeCommandExecution = context.getString(R.string.settings_termux_install_title) to "pkg install -y termux-api" },
-                        shape = RoundedCornerShape(8.dp),
-                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)
-                    ) { Text(stringResource(R.string.claude_settings_screen_install), fontSize = 12.sp, fontWeight = FontWeight.SemiBold) }
+                        kind = DsButtonKind.OUTLINE,
+                        minHeight = 36.dp
+                    )
                 }
                 TermuxApiStatusRow(
                     title = stringResource(R.string.settings_termux_external_title),
                     detail = stringResource(R.string.settings_termux_external_status, apiApp),
                     installed = appInstalled
                 ) {
-                    OutlinedButton(
+                    DsButton(
+                        text = stringResource(R.string.settings_dialog_get_the_app),
                         onClick = {
                             try {
                                 context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/santoshkurmi/termux-api/releases")))
                             } catch (_: Exception) {}
                         },
-                        shape = RoundedCornerShape(8.dp),
-                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)
-                    ) { Text(stringResource(R.string.settings_dialog_get_the_app), fontSize = 12.sp, fontWeight = FontWeight.SemiBold) }
+                        kind = DsButtonKind.OUTLINE,
+                        minHeight = 36.dp
+                    )
                 }
             }
         }
@@ -769,7 +774,7 @@ private fun TermuxApiModeOption(
         border = BorderStroke(1.dp, if (selected) AppColors.primary else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.12f))
     ) {
         Row(modifier = Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
-            RadioButton(selected = selected, onClick = onClick, enabled = enabled, colors = RadioButtonDefaults.colors(selectedColor = AppColors.primary))
+            DsRadioButton(selected = selected, onClick = onClick, enabled = enabled)
             Spacer(modifier = Modifier.width(8.dp))
             Column {
                 Row(verticalAlignment = Alignment.CenterVertically) {

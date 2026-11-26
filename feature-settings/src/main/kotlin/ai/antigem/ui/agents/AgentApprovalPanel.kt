@@ -31,18 +31,9 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.ExpandMore
 import androidx.compose.material.icons.outlined.MoreVert
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -52,8 +43,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -68,14 +57,17 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import ai.antigem.domain.model.AgentKind
 import ai.antigem.theme.AntiGemDesign
-import ai.antigem.theme.isAppInDarkTheme
+import ai.antigem.ui.components.AgentRequestFrame
 import ai.antigem.ui.components.MarkdownContent
 import ai.antigem.ui.components.label
-import ai.antigem.ui.designsystem.DsPrimaryPillButton
-import ai.antigem.ui.designsystem.dsGroupedCardColor
-import ai.antigem.ui.designsystem.dsHighContrastFill
-import ai.antigem.ui.designsystem.dsOnHighContrastFill
-import ai.antigem.ui.designsystem.dsSoftSelectedFill
+import ai.antigem.ui.designsystem.DsActionItem
+import ai.antigem.ui.designsystem.DsActionPair
+import ai.antigem.ui.designsystem.DsAnchoredPopup
+import ai.antigem.ui.designsystem.DsButton
+import ai.antigem.ui.designsystem.DsButtonKind
+import ai.antigem.ui.designsystem.DsIconButton
+import ai.antigem.ui.designsystem.DsStatusTone
+import ai.antigem.ui.designsystem.DsTextField
 
 private val AllowGreen: androidx.compose.ui.graphics.Color get() = ai.antigem.theme.AppColors.success
 private val DenyRed: androidx.compose.ui.graphics.Color get() = ai.antigem.theme.AppColors.danger
@@ -120,14 +112,21 @@ fun AgentApprovalPanel(
     onDenyAll: (() -> Unit)? = null
 ) {
     val item = items.firstOrNull() ?: return
+    val reducedMotion = AntiGemDesign.reducedMotion
     val pulseScale = remember { Animatable(1f) }
-    LaunchedEffect(item.key) {
+    LaunchedEffect(item.key, reducedMotion) {
+        if (reducedMotion) {
+            pulseScale.snapTo(1f)
+            return@LaunchedEffect
+        }
         pulseScale.snapTo(0.985f)
         pulseScale.animateTo(1.015f, tween(130))
         pulseScale.animateTo(1f, spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessMediumLow))
     }
-    val isDark = isAppInDarkTheme()
-    Surface(
+    AnimatedContent(
+        targetState = item,
+        contentKey = { it.key },
+        transitionSpec = { fadeIn(tween(180)) togetherWith fadeOut(tween(140)) },
         modifier = modifier
             .fillMaxWidth()
             .padding(horizontal = 14.dp, vertical = 6.dp)
@@ -136,229 +135,206 @@ fun AgentApprovalPanel(
                 scaleY = pulseScale.value
                 transformOrigin = TransformOrigin(0.5f, 1f)
             },
-        shape = RoundedCornerShape(AntiGemDesign.radii.cardGroup),
-        color = dsGroupedCardColor(),
-        border = BorderStroke(
-            AntiGemDesign.borders.hairline,
-            MaterialTheme.colorScheme.outlineVariant.copy(alpha = if (isDark) 0.55f else 0.35f)
-        ),
-        shadowElevation = if (isDark) 0.dp else 4.dp
-    ) {
-        AnimatedContent(targetState = item, contentKey = { it.key }, transitionSpec = { fadeIn(tween(180)) togetherWith fadeOut(tween(140)) }, label = "approval") { current ->
-            key(current.key) {
-                ApprovalBody(current, count = items.size, onAllowAll = onAllowAll, onDenyAll = onDenyAll)
-            }
+        label = "approval"
+    ) { current ->
+        key(current.key) {
+            ApprovalBody(current, count = items.size, onAllowAll = onAllowAll, onDenyAll = onDenyAll)
         }
     }
 }
 
 @Composable
 private fun ApprovalBody(item: ApprovalItem, count: Int, onAllowAll: (() -> Unit)?, onDenyAll: (() -> Unit)?) {
-    val accent = AppColors.primary
-    var denying by remember { mutableStateOf(false) }
+    var denying by remember(item.key) { mutableStateOf(false) }
+    var submitted by remember(item.key) { mutableStateOf(false) }
     val denyLabel = item.denyLabel ?: stringResource(R.string.mini_app_ui_deny)
     val denyPlaceholder = item.denyPlaceholder ?: stringResource(R.string.main_ui_tell_the_agent_what_to_do_instead)
-    var feedback by remember { mutableStateOf("") }
-    var alwaysMenu by remember { mutableStateOf(false) }
-    var overflow by remember { mutableStateOf(false) }
+    var feedback by remember(item.key) { mutableStateOf("") }
+    var alwaysMenu by remember(item.key) { mutableStateOf(false) }
+    var overflow by remember(item.key) { mutableStateOf(false) }
 
-    Column(Modifier.padding(start = 16.dp, end = 12.dp, top = 14.dp, bottom = 14.dp)) {
-        // Restrained header: clean typography without loud tinted icon boxes
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f)) {
-                Text(item.title, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface)
-                Text(
-                    listOfNotNull(item.agent.label(), item.subtitle).joinToString(" · "),
-                    fontSize = 12.sp,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
-            if (count > 1) {
-                Text(
-                    stringResource(R.string.agent_approval_panel_1_of, count.toString()),
-                    fontSize = 11.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f),
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(8.dp))
-                        .background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.06f))
-                        .padding(horizontal = 7.dp, vertical = 2.dp)
-                )
-            }
-            if (count > 1 && (onAllowAll != null || onDenyAll != null)) {
-                Box {
-                    IconButton(onClick = { overflow = true }, modifier = Modifier.size(32.dp)) {
-                        Icon(Icons.Outlined.MoreVert, stringResource(R.string.text_selection_more), tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f), modifier = Modifier.size(18.dp))
-                    }
-                    DropdownMenu(expanded = overflow, onDismissRequest = { overflow = false }) {
-                        onAllowAll?.let {
-                            DropdownMenuItem(text = { Text(stringResource(R.string.agent_approval_panel_allow_all, count.toString())) }, onClick = {
-                                overflow = false
-                                it()
-                            })
-                        }
-                        onDenyAll?.let {
-                            DropdownMenuItem(text = { Text(stringResource(R.string.agent_approval_panel_deny_all, count.toString()), color = DenyRed) }, onClick = {
-                                overflow = false
-                                it()
-                            })
-                        }
-                    }
-                }
-            } else {
-                Spacer(Modifier.width(6.dp))
-            }
-        }
+    fun submitOnce(action: () -> Unit) {
+        if (submitted) return
+        submitted = true
+        action()
+    }
 
-        Column(Modifier.padding(end = 6.dp)) {
-            item.target?.let {
-                Spacer(Modifier.height(8.dp))
-                Text(
-                    it,
-                    fontFamily = FontFamily.Monospace,
-                    fontSize = 11.5.sp,
-                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.75f),
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
-            if (!item.preview.isNullOrBlank()) {
-                Spacer(Modifier.height(8.dp))
-                Surface(
-                    shape = RoundedCornerShape(10.dp),
-                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.05f),
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.onSurface.copy(alpha = 0.07f)),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Text(
-                        previewText(item.preview),
-                        fontFamily = FontFamily.Monospace,
-                        fontSize = 11.5.sp,
-                        lineHeight = 16.sp,
-                        color = MaterialTheme.colorScheme.onSurface,
-                        modifier = Modifier.heightIn(max = 170.dp).verticalScroll(rememberScrollState()).padding(horizontal = 10.dp, vertical = 8.dp)
-                    )
-                }
-            }
-            if (!item.markdown.isNullOrBlank()) {
-                Spacer(Modifier.height(8.dp))
-                Surface(
-                    shape = RoundedCornerShape(10.dp),
-                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.04f),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Column(Modifier.heightIn(max = 280.dp).verticalScroll(rememberScrollState()).padding(10.dp)) {
-                        MarkdownContent(content = item.markdown)
-                    }
-                }
-            }
-            item.reason?.takeIf { it.isNotBlank() }?.let {
-                Spacer(Modifier.height(6.dp))
-                Text(it, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.65f))
-            }
-
-            Spacer(Modifier.height(10.dp))
+    AgentRequestFrame(
+        title = item.title,
+        subtitle = listOfNotNull(item.agent.label(), item.subtitle).joinToString(" · "),
+        counter = if (count > 1) stringResource(R.string.agent_approval_panel_1_of, count.toString()) else null,
+        icon = item.icon,
+        tone = DsStatusTone.NEUTRAL,
+        actions = {
             if (denying) {
-                OutlinedTextField(
+                DsTextField(
                     value = feedback,
                     onValueChange = { feedback = it },
-                    placeholder = { Text(denyPlaceholder, fontSize = 12.5.sp) },
-                    textStyle = MaterialTheme.typography.bodyMedium,
-                    shape = RoundedCornerShape(12.dp),
-                    modifier = Modifier.fillMaxWidth(),
-                    maxLines = 4
+                    placeholder = denyPlaceholder,
+                    enabled = !submitted,
+                    singleLine = false,
+                    maxLines = 4,
+                    modifier = Modifier.fillMaxWidth()
                 )
-                Row(Modifier.fillMaxWidth().padding(top = 8.dp), horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically) {
-                    TextButton(onClick = { denying = false }) { Text(stringResource(R.string.agent_approval_panel_back)) }
-                    Spacer(Modifier.width(6.dp))
-                    Button(
-                        onClick = { item.onDeny(feedback.trim().ifBlank { null }) },
-                        colors = ButtonDefaults.buttonColors(containerColor = if (item.secondary.isEmpty()) DenyRed else accent),
-                        shape = RoundedCornerShape(12.dp)
-                    ) { Text(denyLabel, fontSize = 13.sp, fontWeight = FontWeight.SemiBold) }
-                }
-                return@Column
-            }
-
-            if (item.secondary.isNotEmpty()) {
+                DsActionPair(
+                    secondaryLabel = stringResource(R.string.agent_approval_panel_back),
+                    primaryLabel = denyLabel,
+                    onSecondary = { denying = false },
+                    onPrimary = { submitOnce { item.onDeny(feedback.trim().ifBlank { null }) } },
+                    secondaryEnabled = !submitted,
+                    primaryEnabled = !submitted,
+                    destructive = item.secondary.isEmpty(),
+                    primaryLoading = submitted
+                )
+            } else if (item.secondary.isNotEmpty()) {
                 // plan review: stacked choices
-                Button(
-                    onClick = item.primary.onClick,
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(AntiGemDesign.radii.pill),
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = dsHighContrastFill(),
-                        contentColor = dsOnHighContrastFill()
-                    )
-                ) { Text(item.primary.label, fontWeight = FontWeight.SemiBold) }
+                DsButton(
+                    text = item.primary.label,
+                    onClick = { submitOnce(item.primary.onClick) },
+                    kind = DsButtonKind.PRIMARY,
+                    enabled = !submitted,
+                    loading = submitted,
+                    modifier = Modifier.fillMaxWidth()
+                )
                 item.secondary.forEach { choice ->
-                    Spacer(Modifier.height(6.dp))
-                    OutlinedButton(onClick = choice.onClick, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(AntiGemDesign.radii.pill)) {
-                        Text(choice.label, color = MaterialTheme.colorScheme.onSurface)
-                    }
-                }
-                TextButton(onClick = { denying = true }, modifier = Modifier.fillMaxWidth()) {
-                    Text("$denyLabel…", color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-                return@Column
-            }
-
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Surface(
-                    onClick = { denying = true },
-                    shape = RoundedCornerShape(AntiGemDesign.radii.pill),
-                    color = dsSoftSelectedFill()
-                ) {
-                    Text(
-                        denyLabel,
-                        color = MaterialTheme.colorScheme.onSurface,
-                        fontSize = 13.5.sp,
-                        fontWeight = FontWeight.Medium,
-                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 9.dp)
+                    DsButton(
+                        text = choice.label,
+                        onClick = { submitOnce(choice.onClick) },
+                        kind = DsButtonKind.OUTLINE,
+                        enabled = !submitted,
+                        modifier = Modifier.fillMaxWidth()
                     )
                 }
-                Spacer(Modifier.weight(1f))
+                DsButton(
+                    text = "$denyLabel…",
+                    onClick = { denying = true },
+                    kind = DsButtonKind.TEXT,
+                    enabled = !submitted,
+                    modifier = Modifier.fillMaxWidth()
+                )
+            } else {
                 if (item.always.isNotEmpty()) {
-                    Box {
-                        Surface(
+                    Box(Modifier.fillMaxWidth()) {
+                        DsButton(
+                            text = stringResource(R.string.agent_approval_panel_always),
                             onClick = { alwaysMenu = true },
-                            shape = RoundedCornerShape(AntiGemDesign.radii.pill),
-                            color = dsSoftSelectedFill()
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(start = 14.dp, end = 10.dp, top = 9.dp, bottom = 9.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Text(stringResource(R.string.agent_approval_panel_always), fontSize = 13.5.sp, fontWeight = FontWeight.Medium, color = MaterialTheme.colorScheme.onSurface)
-                                Icon(Icons.Outlined.ExpandMore, null, modifier = Modifier.size(16.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
-                            }
-                        }
-                        DropdownMenu(expanded = alwaysMenu, onDismissRequest = { alwaysMenu = false }) {
+                            kind = DsButtonKind.OUTLINE,
+                            enabled = !submitted,
+                            leadingIcon = Icons.Outlined.ExpandMore,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                        DsAnchoredPopup(expanded = alwaysMenu, onDismissRequest = { alwaysMenu = false }) {
                             item.always.forEach { choice ->
-                                DropdownMenuItem(
+                                DsActionItem(
                                     text = {
                                         Column {
                                             Text(choice.label, fontSize = 13.5.sp)
-                                            choice.description?.let { Text(it, fontSize = 11.5.sp, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                                            choice.description?.let {
+                                                Text(it, fontSize = 11.5.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                            }
                                         }
                                     },
+                                    enabled = !submitted,
                                     onClick = {
                                         alwaysMenu = false
-                                        choice.onClick()
+                                        submitOnce(choice.onClick)
                                     }
                                 )
                             }
                         }
                     }
-                    Spacer(Modifier.width(8.dp))
                 }
-                DsPrimaryPillButton(
-                    text = item.primary.label,
-                    onClick = item.primary.onClick
+                DsActionPair(
+                    secondaryLabel = denyLabel,
+                    primaryLabel = item.primary.label,
+                    onSecondary = { denying = true },
+                    onPrimary = { submitOnce(item.primary.onClick) },
+                    secondaryEnabled = !submitted,
+                    primaryEnabled = !submitted,
+                    primaryLoading = submitted
                 )
             }
+        }
+    ) {
+        if (count > 1 && (onAllowAll != null || onDenyAll != null)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.End,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Box {
+                    DsIconButton(
+                        icon = Icons.Outlined.MoreVert,
+                        label = stringResource(R.string.text_selection_more),
+                        onClick = { overflow = true },
+                        enabled = !submitted
+                    )
+                    DsAnchoredPopup(expanded = overflow, onDismissRequest = { overflow = false }) {
+                        onAllowAll?.let {
+                            DsActionItem(
+                                text = { Text(stringResource(R.string.agent_approval_panel_allow_all, count.toString())) },
+                                enabled = !submitted,
+                                onClick = {
+                                    overflow = false
+                                    submitOnce(it)
+                                }
+                            )
+                        }
+                        onDenyAll?.let {
+                            DsActionItem(
+                                text = { Text(stringResource(R.string.agent_approval_panel_deny_all, count.toString())) },
+                                destructive = true,
+                                enabled = !submitted,
+                                onClick = {
+                                    overflow = false
+                                    submitOnce(it)
+                                }
+                            )
+                        }
+                    }
+                }
+            }
+        }
+        item.target?.let {
+            Text(
+                it,
+                fontFamily = FontFamily.Monospace,
+                fontSize = 11.5.sp,
+                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.75f),
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+        if (!item.preview.isNullOrBlank()) {
+            Surface(
+                shape = RoundedCornerShape(10.dp),
+                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.05f),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.onSurface.copy(alpha = 0.07f)),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Text(
+                    previewText(item.preview),
+                    fontFamily = FontFamily.Monospace,
+                    fontSize = 11.5.sp,
+                    lineHeight = 16.sp,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    modifier = Modifier.heightIn(max = 170.dp).verticalScroll(rememberScrollState()).padding(horizontal = 10.dp, vertical = 8.dp)
+                )
+            }
+        }
+        if (!item.markdown.isNullOrBlank()) {
+            Surface(
+                shape = RoundedCornerShape(10.dp),
+                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.04f),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(Modifier.heightIn(max = 280.dp).verticalScroll(rememberScrollState()).padding(10.dp)) {
+                    MarkdownContent(content = item.markdown)
+                }
+            }
+        }
+        item.reason?.takeIf { it.isNotBlank() }?.let {
+            Text(it, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.65f))
         }
     }
 }

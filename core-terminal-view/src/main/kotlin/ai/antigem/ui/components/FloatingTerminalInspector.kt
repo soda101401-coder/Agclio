@@ -448,20 +448,13 @@ private fun TerminalInspectorDialogContent(
                         modifier = Modifier.padding(start = 4.dp, end = 8.dp)
                     )
 
-                    OutlinedTextField(
+                    ai.antigem.ui.designsystem.DsTextField(
                         value = commandInput,
                         onValueChange = { commandInput = it },
-                        placeholder = { Text(stringResource(R.string.floating_terminal_inspector_run_bash_command_in_termux), fontSize = 12.5.sp, color = Color.Gray) },
+                        placeholder = stringResource(R.string.floating_terminal_inspector_run_bash_command_in_termux),
                         modifier = Modifier.weight(1f),
                         singleLine = true,
-                        colors = OutlinedTextFieldDefaults.colors(
-                            focusedTextColor = Color.White,
-                            unfocusedTextColor = Color.White,
-                            focusedBorderColor = AppColors.primary,
-                            unfocusedBorderColor = Color.White.copy(alpha = 0.15f),
-                            focusedContainerColor = ai.antigem.theme.AppColors.terminalBg,
-                            unfocusedContainerColor = ai.antigem.theme.AppColors.terminalBg
-                        )
+                        colors = ai.antigem.ui.designsystem.dsTextFieldColors(ai.antigem.theme.AppColors.terminalBg)
                     )
 
                     Spacer(modifier = Modifier.width(8.dp))

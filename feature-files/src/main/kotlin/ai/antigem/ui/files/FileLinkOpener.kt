@@ -27,9 +27,15 @@ import ai.antigem.data.files.FileProbe
 import ai.antigem.data.files.IdeFileLauncher
 import ai.antigem.data.files.OpenChoice
 import ai.antigem.data.preferences.AuthPreferences
+import ai.antigem.theme.AntiGemDesign
 import ai.antigem.ui.components.AppToastHelper
 import ai.antigem.ui.components.ChatToastType
 import ai.antigem.ui.components.FullscreenVideo
+import ai.antigem.ui.designsystem.DsButton
+import ai.antigem.ui.designsystem.DsButtonKind
+import ai.antigem.ui.designsystem.DsLoadingRow
+import ai.antigem.ui.designsystem.DsProgress
+import ai.antigem.ui.designsystem.dsGroupedCardColor
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -261,27 +267,23 @@ fun FileLinkOpenerHost(opener: FileLinkOpener) {
 @Composable
 private fun BusyDialog(label: String, progress: Float?, onCancel: () -> Unit) {
     Dialog(onDismissRequest = onCancel, properties = DialogProperties(dismissOnClickOutside = false)) {
-        Surface(shape = RoundedCornerShape(24.dp), color = MaterialTheme.colorScheme.surfaceContainerHigh, modifier = Modifier.widthIn(min = 260.dp, max = 360.dp)) {
-            Column(Modifier.padding(start = 22.dp, end = 22.dp, top = 22.dp, bottom = 8.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    if (progress == null) {
-                        CircularProgressIndicator(modifier = Modifier.size(22.dp), strokeWidth = 2.5.dp)
-                    } else {
-                        CircularProgressIndicator(progress = { progress }, modifier = Modifier.size(22.dp), strokeWidth = 2.5.dp)
-                    }
-                    Spacer(Modifier.width(16.dp))
-                    Column(Modifier.weight(1f)) {
-                        Text(label, fontSize = 15.sp, fontWeight = FontWeight.Medium, maxLines = 2, overflow = TextOverflow.MiddleEllipsis)
-                        if (progress != null) {
-                            Text(stringResource(R.string.file_link_opener_copying_to_this_phone, ((progress * 100).toInt()).toString()), fontSize = 12.5.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        }
-                    }
+        Surface(shape = RoundedCornerShape(AntiGemDesign.radii.sheet), color = dsGroupedCardColor(), modifier = Modifier.widthIn(min = 260.dp, max = 360.dp)) {
+            Column(Modifier.padding(start = 22.dp, end = 22.dp, top = 22.dp, bottom = 12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                if (progress == null) {
+                    DsLoadingRow(label = label)
+                } else {
+                    Text(label, fontSize = 15.sp, fontWeight = FontWeight.Medium, maxLines = 2, overflow = TextOverflow.MiddleEllipsis)
+                    DsProgress(
+                        progress = progress,
+                        label = stringResource(R.string.file_link_opener_copying_to_this_phone, ((progress * 100).toInt()).toString())
+                    )
                 }
-                if (progress != null) {
-                    Spacer(Modifier.height(14.dp))
-                    LinearProgressIndicator(progress = { progress }, modifier = Modifier.fillMaxWidth())
-                }
-                TextButton(onClick = onCancel, modifier = Modifier.align(Alignment.End).padding(top = 6.dp)) { Text(stringResource(R.string.accounts_ui_cancel)) }
+                DsButton(
+                    text = stringResource(R.string.accounts_ui_cancel),
+                    onClick = onCancel,
+                    kind = DsButtonKind.TEXT,
+                    modifier = Modifier.align(Alignment.End)
+                )
             }
         }
     }

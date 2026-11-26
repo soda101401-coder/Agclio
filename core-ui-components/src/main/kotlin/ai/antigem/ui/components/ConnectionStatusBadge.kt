@@ -2,6 +2,10 @@ package ai.antigem.ui.components
 
 import ai.antigem.theme.AppColors
 import ai.antigem.core.resources.R
+import ai.antigem.ui.designsystem.DsConfirmDialog
+import ai.antigem.ui.designsystem.DsHairlineDivider
+import ai.antigem.ui.designsystem.DsStatusPill
+import ai.antigem.ui.designsystem.DsStatusTone
 import androidx.compose.ui.res.stringResource
 import androidx.compose.animation.core.*
 import androidx.compose.foundation.BorderStroke
@@ -61,107 +65,80 @@ fun ConnectionStatusBadge(
         )
     }
 
+    val statusTone = when (state) {
+        BridgeConnectionState.SPAWNING_INSTANCE -> DsStatusTone.WARNING
+        BridgeConnectionState.OFFLINE_ERROR -> DsStatusTone.DANGER
+        else -> DsStatusTone.NEUTRAL
+    }
+
     if (showDialog) {
-        AlertDialog(
-            onDismissRequest = { showDialog = false },
-            title = {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Box(
-                        modifier = Modifier
-                            .size(10.dp)
-                            .background(dotColor, CircleShape)
-                    )
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text(text = stringResource(R.string.connection_status_badge_bridge_status), style = MaterialTheme.typography.titleMedium)
-                }
+        DsConfirmDialog(
+            title = stringResource(R.string.connection_status_badge_bridge_status),
+            confirmLabel = stringResource(R.string.chat_screen_reconnect),
+            dismissLabel = stringResource(R.string.accounts_ui_close),
+            onConfirm = {
+                showDialog = false
+                onReconnect()
             },
-            text = {
-                Column(modifier = Modifier.fillMaxWidth()) {
-                    Text(
-                        text = stringResource(R.string.connection_status_badge_status, labelText.toString()),
-                        fontWeight = FontWeight.SemiBold,
-                        color = MaterialTheme.colorScheme.onSurface,
-                        fontSize = 14.sp
-                    )
-                    Spacer(modifier = Modifier.height(6.dp))
-                    Text(
-                        text = stringResource(R.string.connection_status_badge_endpoint, bridgeUrl.toString()),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    Spacer(modifier = Modifier.height(10.dp))
-                    Divider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
-                    Spacer(modifier = Modifier.height(10.dp))
+            onDismiss = { showDialog = false }
+        ) {
+            DsStatusPill(label = labelText, tone = statusTone)
+            Text(
+                text = stringResource(R.string.connection_status_badge_endpoint, bridgeUrl),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            DsHairlineDivider()
 
-                    Text(
-                        text = stringResource(R.string.connection_status_badge_active_worker_instances, activeInstances.size.toString()),
-                        style = MaterialTheme.typography.labelMedium,
-                        fontWeight = FontWeight.SemiBold,
-                        color = MaterialTheme.colorScheme.onSurface
-                    )
-                    Spacer(modifier = Modifier.height(6.dp))
+            Text(
+                text = stringResource(R.string.connection_status_badge_active_worker_instances, activeInstances.size.toString()),
+                style = MaterialTheme.typography.labelMedium,
+                fontWeight = FontWeight.SemiBold,
+                color = MaterialTheme.colorScheme.onSurface
+            )
 
-                    if (activeInstances.isEmpty()) {
-                        Text(
-                            text = stringResource(R.string.connection_status_badge_no_active_warm_processes_in_ram),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    } else {
-                        activeInstances.forEach { inst ->
-                            Surface(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(vertical = 3.dp),
-                                shape = RoundedCornerShape(8.dp),
-                                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)
+            if (activeInstances.isEmpty()) {
+                Text(
+                    text = stringResource(R.string.connection_status_badge_no_active_warm_processes_in_ram),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            } else {
+                activeInstances.forEach { inst ->
+                    Surface(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 2.dp),
+                        shape = RoundedCornerShape(8.dp),
+                        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)
+                    ) {
+                        Column(modifier = Modifier.padding(8.dp)) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween
                             ) {
-                                Column(modifier = Modifier.padding(8.dp)) {
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.SpaceBetween
-                                    ) {
-                                        Text(
-                                            text = inst.model,
-                                            fontWeight = FontWeight.Medium,
-                                            fontSize = 12.5.sp,
-                                            color = AppColors.primary
-                                        )
-                                        Text(
-                                            text = stringResource(R.string.connection_status_badge_pid, inst.pid.toString()),
-                                            fontSize = 11.sp,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                                        )
-                                    }
-                                    Spacer(modifier = Modifier.height(2.dp))
-                                    Text(
-                                        text = stringResource(R.string.connection_status_badge_chat_uptime_s, (inst.conversationId.take(12)).toString(), inst.uptimeSeconds.toString()),
-                                        fontSize = 11.sp,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
-                                }
+                                Text(
+                                    text = inst.model,
+                                    fontWeight = FontWeight.Medium,
+                                    fontSize = 12.5.sp,
+                                    color = AppColors.primary
+                                )
+                                Text(
+                                    text = stringResource(R.string.connection_status_badge_pid, inst.pid.toString()),
+                                    fontSize = 11.sp,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
                             }
+                            Spacer(modifier = Modifier.height(2.dp))
+                            Text(
+                                text = stringResource(R.string.connection_status_badge_chat_uptime_s, (inst.conversationId.take(12)), inst.uptimeSeconds.toString()),
+                                fontSize = 11.sp,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
                         }
                     }
                 }
-            },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        showDialog = false
-                        onReconnect()
-                    }
-                ) {
-                    Icon(imageVector = Icons.Outlined.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
-                    Spacer(modifier = Modifier.width(4.dp))
-                    Text(stringResource(R.string.chat_screen_reconnect))
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { showDialog = false }) {
-                    Text(stringResource(R.string.accounts_ui_close))
-                }
             }
-        )
+        }
     }
 }

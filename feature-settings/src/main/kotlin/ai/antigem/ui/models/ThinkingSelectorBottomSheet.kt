@@ -29,12 +29,13 @@ import ai.antigem.theme.isAppInDarkTheme
 import androidx.compose.ui.graphics.Color
 import ai.antigem.domain.model.ThinkingLevel
 import ai.antigem.domain.model.ThinkingPreference
+import ai.antigem.ui.designsystem.DsBottomSheet
+import ai.antigem.ui.designsystem.DsButton
+import ai.antigem.ui.designsystem.DsButtonKind
 import ai.antigem.ui.designsystem.DsSegmentOption
 import ai.antigem.ui.designsystem.DsSlidingSelector
-import ai.antigem.ui.designsystem.dsGroupedCanvasColor
+import ai.antigem.ui.designsystem.DsTextField
 import ai.antigem.ui.designsystem.dsGroupedCardColor
-import ai.antigem.ui.designsystem.dsHighContrastFill
-import ai.antigem.ui.designsystem.dsOnHighContrastFill
 import ai.antigem.ui.designsystem.dsSoftSelectedFill
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -47,13 +48,7 @@ fun ThinkingSelectorBottomSheet(
     var selectedLevel by remember { mutableStateOf(currentPreference.level) }
     var customTokensText by remember { mutableStateOf(currentPreference.customTokens.toString()) }
 
-    ModalBottomSheet(
-        onDismissRequest = onDismiss,
-        containerColor = dsGroupedCanvasColor(),
-        tonalElevation = 0.dp,
-        dragHandle = { BottomSheetDefaults.DragHandle() },
-        shape = RoundedCornerShape(topStart = AntiGemDesign.radii.sheet, topEnd = AntiGemDesign.radii.sheet)
-    ) {
+    DsBottomSheet(onDismiss = onDismiss) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -179,39 +174,30 @@ fun ThinkingSelectorBottomSheet(
 
                     if (selectedLevel == ThinkingLevel.CUSTOM) {
                         Spacer(modifier = Modifier.height(12.dp))
-                        OutlinedTextField(
+                        val tokens = customTokensText.toIntOrNull() ?: 0
+                        val chars = tokens * 4
+                        DsTextField(
                             value = customTokensText,
                             onValueChange = { customTokensText = it.filter { char -> char.isDigit() } },
-                            shape = RoundedCornerShape(14.dp),
-                            label = { Text(stringResource(R.string.thinking_selector_bottom_sheet_token_budget_1_32_768)) },
-                            placeholder = { Text(stringResource(R.string.thinking_selector_bottom_sheet_e_g_2048)) },
+                            label = stringResource(R.string.thinking_selector_bottom_sheet_token_budget_1_32_768),
+                            placeholder = stringResource(R.string.thinking_selector_bottom_sheet_e_g_2048),
+                            supportingText = stringResource(R.string.thinking_selector_bottom_sheet_allocates_characters_of_reasoning_capacity, chars.toString()),
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                            singleLine = true,
-                            modifier = Modifier.fillMaxWidth(),
-                            supportingText = {
-                                val tokens = customTokensText.toIntOrNull() ?: 0
-                                val chars = tokens * 4
-                                Text(stringResource(R.string.thinking_selector_bottom_sheet_allocates_characters_of_reasoning_capacity, chars.toString()))
-                            }
+                            modifier = Modifier.fillMaxWidth()
                         )
 
                         Spacer(modifier = Modifier.height(8.dp))
 
-                        Button(
-                            onClick = {
-                                val tokens = (customTokensText.toIntOrNull() ?: 2048).coerceIn(1, 32768)
-                                onPreferenceSelected(ThinkingPreference(level = ThinkingLevel.CUSTOM, customTokens = tokens))
-                                onDismiss()
-                            },
+                        DsButton(
+                            text = stringResource(R.string.thinking_selector_bottom_sheet_apply_custom_budget),
+                            kind = DsButtonKind.PRIMARY,
                             modifier = Modifier.fillMaxWidth(),
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = dsHighContrastFill(),
-                                contentColor = dsOnHighContrastFill()
-                            ),
-                            shape = RoundedCornerShape(AntiGemDesign.radii.pill)
-                        ) {
-                            Text(stringResource(R.string.thinking_selector_bottom_sheet_apply_custom_budget), fontWeight = FontWeight.SemiBold)
-                        }
+                            onClick = {
+                                val parsedTokens = (customTokensText.toIntOrNull() ?: 2048).coerceIn(1, 32768)
+                                onPreferenceSelected(ThinkingPreference(level = ThinkingLevel.CUSTOM, customTokens = parsedTokens))
+                                onDismiss()
+                            }
+                        )
                     }
                 }
             }

@@ -47,7 +47,13 @@ import ai.antigem.data.changelog.ChangeKind
 import ai.antigem.data.changelog.ChangeLine
 import ai.antigem.data.changelog.Changelog
 import ai.antigem.data.changelog.ChangelogVersion
+import ai.antigem.theme.AntiGemDesign
 import ai.antigem.theme.AppColors
+import ai.antigem.ui.designsystem.DsExpandableContent
+import ai.antigem.ui.designsystem.DsHairlineDivider
+import ai.antigem.ui.designsystem.DsMetricTile
+import ai.antigem.ui.designsystem.DsStatusPill
+import ai.antigem.ui.designsystem.DsStatusTone
 
 // Timeline geometry: the rail runs down the left gutter, each version's dot sits level with its card's title.
 private val RailWidth = 34.dp
@@ -155,15 +161,7 @@ private fun HeroCard(releases: Int, changes: Int, since: String?, latest: Change
 
 @Composable
 private fun HeroStat(value: String, label: String, modifier: Modifier) {
-    Column(
-        modifier.clip(RoundedCornerShape(14.dp))
-            .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.55f))
-            .padding(vertical = 10.dp, horizontal = 8.dp),
-        horizontalAlignment = Alignment.CenterHorizontally
-    ) {
-        Text(value, fontSize = 17.sp, fontWeight = FontWeight.Bold, maxLines = 1)
-        Text(label, fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
-    }
+    DsMetricTile(label = label, value = value, modifier = modifier)
 }
 
 /** Draws the timeline rail in the gutter: from [from] to [to] (the row's top/bottom when null). */
@@ -217,7 +215,7 @@ private fun TimelineDot(version: ChangelogVersion, modifier: Modifier) {
     val primary = MaterialTheme.colorScheme.primary
     val surface = MaterialTheme.colorScheme.surface
     Box(modifier.size(16.dp), contentAlignment = Alignment.Center) {
-        if (version.isLatest) {
+        if (version.isLatest && !AntiGemDesign.reducedMotion) {
             val pulse = rememberInfiniteTransition(label = "latestPulse")
             val scale by pulse.animateFloat(1f, 2.1f, infiniteRepeatable(tween(1600, easing = FastOutSlowInEasing), RepeatMode.Restart), label = "scale")
             val alpha by pulse.animateFloat(0.45f, 0f, infiniteRepeatable(tween(1600, easing = FastOutSlowInEasing), RepeatMode.Restart), label = "alpha")
@@ -285,13 +283,9 @@ private fun VersionCard(
             }
             Spacer(Modifier.height(9.dp))
             KindSummary(version)
-            AnimatedVisibility(
-                visible = expanded,
-                enter = expandVertically(tween(240)) + fadeIn(tween(240)),
-                exit = shrinkVertically(tween(200)) + fadeOut(tween(160))
-            ) {
+            DsExpandableContent(expanded = expanded) {
                 Column(Modifier.padding(top = 12.dp, end = 4.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    HorizontalDivider(color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.07f))
+                    DsHairlineDivider()
                     localizedChanges(version).forEach { line -> ChangeRow(line.text, line.kind) }
                 }
             }

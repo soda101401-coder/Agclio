@@ -11,6 +11,8 @@ import ai.antigem.data.preferences.AuthPreferences
 import ai.antigem.theme.AntiGemDesign
 import ai.antigem.theme.isAppInDarkTheme
 import ai.antigem.ui.components.bouncyVerticalScroll
+import ai.antigem.ui.designsystem.DsAnchoredChoiceRow
+import ai.antigem.ui.designsystem.DsSegmentOption
 import ai.antigem.ui.designsystem.dsGroupedCanvasColor
 import ai.antigem.ui.designsystem.dsGroupedCardColor
 import androidx.activity.compose.BackHandler
@@ -37,17 +39,9 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.outlined.Hub
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
-import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -645,26 +639,10 @@ internal fun SettingsNumberMenu(
     label: (Int) -> String,
     onSelect: (Int) -> Unit
 ) {
-    var open by remember { mutableStateOf(false) }
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Text(title, modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
-        Box {
-            TextButton(onClick = { open = true }) { Text(label(selected)) }
-            DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
-                values.forEach { value ->
-                    DropdownMenuItem(
-                        text = { Text(label(value)) },
-                        onClick = {
-                            open = false
-                            onSelect(value)
-                        }
-                    )
-                }
-            }
-        }
-    }
+    DsAnchoredChoiceRow(
+        title = title,
+        options = values.map { DsSegmentOption(it, label(it)) },
+        selected = selected,
+        onSelect = onSelect
+    )
 }

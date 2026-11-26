@@ -2,6 +2,13 @@ package ai.antigem.ui.components
 
 import ai.antigem.theme.AppColors
 import ai.antigem.core.resources.R
+import ai.antigem.ui.designsystem.DsButton
+import ai.antigem.ui.designsystem.DsButtonKind
+import ai.antigem.ui.designsystem.DsConfirmDialog
+import ai.antigem.ui.designsystem.DsHairlineDivider
+import ai.antigem.ui.designsystem.DsIconButton
+import ai.antigem.ui.designsystem.DsIconKind
+import ai.antigem.ui.designsystem.DsTopBar
 import androidx.compose.ui.res.stringResource
 import android.content.ClipData
 import android.content.ClipboardManager
@@ -100,151 +107,113 @@ fun FileDetailsDialog(
     // only text belongs in the editor; videos, PDFs, archives… get the app chooser
     val opensInIde = kind.isTextual
 
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Surface(
-                    shape = RoundedCornerShape(8.dp),
-                    color = AppColors.primary.copy(alpha = 0.15f),
-                    modifier = Modifier.size(36.dp)
-                ) {
-                    Box(contentAlignment = Alignment.Center) {
-                        Icon(
-                            imageVector = ai.antigem.data.files.FileKinds.icon(kind, details.name),
-                            contentDescription = null,
-                            tint = AppColors.primary,
-                            modifier = Modifier.size(20.dp)
-                        )
-                    }
-                }
-                Spacer(modifier = Modifier.width(12.dp))
-                Column {
-                    Text(
-                        text = details.name,
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Bold,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                    Text(
-                        text = if (details.extension.isNotBlank()) stringResource(R.string.file_link_handler_file, details.extension.toString()) else stringResource(R.string.file_link_handler_file_reference),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
+    DsConfirmDialog(
+        title = details.name,
+        confirmLabel = when {
+            details.isMarkdown -> stringResource(R.string.file_link_handler_read_markdown)
+            opensInIde -> stringResource(R.string.file_link_handler_open_in_ide)
+            else -> stringResource(R.string.file_link_handler_open_with)
+        },
+        dismissLabel = stringResource(R.string.accounts_ui_close),
+        onConfirm = {
+            onDismiss()
+            when {
+                details.isMarkdown -> onOpenMarkdownViewer(details.fullPath)
+                opensInIde -> onOpenInIde(details.fullPath)
+                else -> onOpenWith(details.fullPath)
             }
         },
-        text = {
-            Column(modifier = Modifier.fillMaxWidth()) {
-                Surface(
-                    shape = RoundedCornerShape(8.dp),
-                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Column(modifier = Modifier.padding(10.dp)) {
-                        Text(
-                            text = stringResource(R.string.file_link_handler_full_path),
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                        Spacer(modifier = Modifier.height(2.dp))
-                        Text(
-                            text = details.fullPath,
-                            fontFamily = FontFamily.Monospace,
-                            fontSize = 12.sp,
-                            color = MaterialTheme.colorScheme.onSurface
-                        )
-                    }
-                }
-
-                Spacer(modifier = Modifier.height(10.dp))
-
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    Column {
-                        Text(stringResource(R.string.file_details_dialog_size), fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        Text(
-                            text = formatFileSize(details.sizeBytes),
-                            fontSize = 13.sp,
-                            fontWeight = FontWeight.Medium
-                        )
-                    }
-                    if (details.lineCount != null) {
-                        Column {
-                            Text(stringResource(R.string.file_link_handler_lines), fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            Text(
-                                text = stringResource(R.string.code_block_lines_2, details.lineCount.toString()),
-                                fontSize = 13.sp,
-                                fontWeight = FontWeight.Medium
-                            )
-                        }
-                    }
-                    Column {
-                        Text(stringResource(R.string.file_link_handler_modified), fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        Text(
-                            text = details.lastModified.take(12),
-                            fontSize = 13.sp,
-                            fontWeight = FontWeight.Medium
-                        )
-                    }
-                }
-            }
-        },
-        confirmButton = {
-            Row {
-                TextButton(
-                    onClick = {
-                        val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                        cm.setPrimaryClip(ClipData.newPlainText("File Path", details.fullPath))
-                        Toast.makeText(context, "路径已复制到剪贴板", Toast.LENGTH_SHORT).show()
-                    }
-                ) {
-                    Icon(Icons.Outlined.ContentCopy, contentDescription = null, modifier = Modifier.size(16.dp))
-                    Spacer(modifier = Modifier.width(4.dp))
-                    Text(stringResource(R.string.file_link_handler_copy_path))
-                }
-                Spacer(modifier = Modifier.width(4.dp))
-                Button(
-                    onClick = {
-                        onDismiss()
-                        when {
-                            details.isMarkdown -> onOpenMarkdownViewer(details.fullPath)
-                            opensInIde -> onOpenInIde(details.fullPath)
-                            else -> onOpenWith(details.fullPath)
-                        }
-                    },
-                    colors = ButtonDefaults.buttonColors(containerColor = AppColors.primary)
-                ) {
+        onDismiss = onDismiss
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Surface(
+                shape = RoundedCornerShape(8.dp),
+                color = AppColors.primary.copy(alpha = 0.15f),
+                modifier = Modifier.size(36.dp)
+            ) {
+                Box(contentAlignment = Alignment.Center) {
                     Icon(
-                        imageVector = when {
-                            details.isMarkdown -> Icons.Outlined.Visibility
-                            opensInIde -> Icons.Outlined.Code
-                            else -> Icons.Outlined.Apps
-                        },
+                        imageVector = ai.antigem.data.files.FileKinds.icon(kind, details.name),
                         contentDescription = null,
-                        modifier = Modifier.size(16.dp)
-                    )
-                    Spacer(modifier = Modifier.width(4.dp))
-                    Text(
-                        when {
-                            details.isMarkdown -> stringResource(R.string.file_link_handler_read_markdown)
-                            opensInIde -> stringResource(R.string.file_link_handler_open_in_ide)
-                            else -> stringResource(R.string.file_link_handler_open_with)
-                        }
+                        tint = AppColors.primary,
+                        modifier = Modifier.size(20.dp)
                     )
                 }
             }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss) {
-                Text(stringResource(R.string.accounts_ui_close))
+            Spacer(modifier = Modifier.width(12.dp))
+            Text(
+                text = if (details.extension.isNotBlank()) stringResource(R.string.file_link_handler_file, details.extension.toString()) else stringResource(R.string.file_link_handler_file_reference),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+
+        Surface(
+            shape = RoundedCornerShape(8.dp),
+            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Column(modifier = Modifier.padding(10.dp)) {
+                Text(
+                    text = stringResource(R.string.file_link_handler_full_path),
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Spacer(modifier = Modifier.height(2.dp))
+                Text(
+                    text = details.fullPath,
+                    fontFamily = FontFamily.Monospace,
+                    fontSize = 12.sp,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
             }
         }
-    )
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Column {
+                Text(stringResource(R.string.file_details_dialog_size), fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(
+                    text = formatFileSize(details.sizeBytes),
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.Medium
+                )
+            }
+            if (details.lineCount != null) {
+                Column {
+                    Text(stringResource(R.string.file_link_handler_lines), fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(
+                        text = stringResource(R.string.code_block_lines_2, details.lineCount.toString()),
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Medium
+                    )
+                }
+            }
+            Column {
+                Text(stringResource(R.string.file_link_handler_modified), fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(
+                    text = details.lastModified.take(12),
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.Medium
+                )
+            }
+        }
+
+        DsButton(
+            text = stringResource(R.string.file_link_handler_copy_path),
+            onClick = {
+                val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                cm.setPrimaryClip(ClipData.newPlainText("File Path", details.fullPath))
+                Toast.makeText(context, "路径已复制到剪贴板", Toast.LENGTH_SHORT).show()
+            },
+            kind = DsButtonKind.OUTLINE,
+            leadingIcon = Icons.Outlined.ContentCopy,
+            modifier = Modifier.fillMaxWidth()
+        )
+    }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -273,59 +242,34 @@ fun MarkdownDocViewerModal(
         ) {
             Column(modifier = Modifier.fillMaxSize()) {
                 // Top App Bar
-                TopAppBar(
-                    title = {
-                        Column {
-                            Text(
-                                text = fileName,
-                                style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.Bold,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                            Text(
-                                text = filePath,
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-                    },
-                    navigationIcon = {
-                        IconButton(onClick = onDismiss) {
-                            Icon(Icons.Default.Close, contentDescription = stringResource(R.string.accounts_ui_close))
-                        }
-                    },
+                DsTopBar(
+                    title = fileName,
+                    navigationIcon = DsIconKind.Close.vector,
+                    navigationDescription = stringResource(R.string.accounts_ui_close),
+                    onNavigateBack = onDismiss,
                     actions = {
-                        IconButton(
+                        DsIconButton(
+                            icon = DsIconKind.Copy.vector,
+                            label = stringResource(R.string.file_link_handler_copy_content),
                             onClick = {
                                 val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
                                 cm.setPrimaryClip(ClipData.newPlainText("Markdown Content", content))
                                 Toast.makeText(context, "Markdown 内容已复制", Toast.LENGTH_SHORT).show()
                             }
-                        ) {
-                            Icon(Icons.Outlined.ContentCopy, contentDescription = stringResource(R.string.file_link_handler_copy_content))
-                        }
-                        IconButton(
+                        )
+                        DsIconButton(
+                            icon = DsIconKind.Edit.vector,
+                            label = stringResource(R.string.file_link_handler_edit_in_ide),
+                            tint = AppColors.primary,
                             onClick = {
                                 onDismiss()
                                 onOpenInIde(filePath)
                             }
-                        ) {
-                            Icon(
-                                imageVector = Icons.Outlined.Edit,
-                                contentDescription = stringResource(R.string.file_link_handler_edit_in_ide),
-                                tint = AppColors.primary
-                            )
-                        }
-                    },
-                    colors = TopAppBarDefaults.topAppBarColors(
-                        containerColor = MaterialTheme.colorScheme.surface
-                    )
+                        )
+                    }
                 )
 
-                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+                DsHairlineDivider()
 
                 // Rendered Markdown Content
                 LazyColumn(

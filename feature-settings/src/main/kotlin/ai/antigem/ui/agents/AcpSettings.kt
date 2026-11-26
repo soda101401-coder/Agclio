@@ -20,14 +20,8 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.OpenInNew
 import androidx.compose.material.icons.outlined.WarningAmber
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -55,9 +49,15 @@ import ai.antigem.theme.AppColors
 import ai.antigem.ui.components.AgentBrandLogo
 import ai.antigem.ui.components.BrandLogoTone
 import ai.antigem.ui.components.label
+import ai.antigem.ui.designsystem.DsButton
+import ai.antigem.ui.designsystem.DsButtonKind
+import ai.antigem.ui.designsystem.DsConfirmDialog
 import ai.antigem.ui.designsystem.DsGroupedCard
 import ai.antigem.ui.designsystem.DsHairlineDivider
+import ai.antigem.ui.designsystem.DsHintBanner
 import ai.antigem.ui.designsystem.DsPrimaryPillButton
+import ai.antigem.ui.designsystem.DsStatusTone
+import ai.antigem.ui.designsystem.DsTextField
 import ai.antigem.ui.designsystem.dsHighContrastFill
 import ai.antigem.ui.designsystem.dsOnHighContrastFill
 import ai.antigem.ui.designsystem.dsSoftSelectedFill
@@ -228,45 +228,13 @@ internal fun AcpSettings(enabled: Set<AgentKind>) {
                             val guide = builtInAcpDownloadInfo(agent)
                             if (guide != null) {
                                 Spacer(Modifier.height(8.dp))
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .clip(RoundedCornerShape(12.dp))
-                                        .background(AppColors.warning.copy(alpha = 0.1f))
-                                        .clickable { runCatching { uriHandler.openUri(guide.url) } }
-                                        .padding(horizontal = 12.dp, vertical = 8.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Outlined.WarningAmber,
-                                        contentDescription = null,
-                                        tint = AppColors.warning,
-                                        modifier = Modifier.size(15.dp),
-                                    )
-                                    Spacer(Modifier.width(6.dp))
-                                    Text(
-                                        text = "未找到 ${guide.binary} 服务，需单独安装",
-                                        fontSize = 12.sp,
-                                        color = MaterialTheme.colorScheme.onSurface,
-                                        modifier = Modifier.weight(1f),
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                    )
-                                    Spacer(Modifier.width(6.dp))
-                                    Text(
-                                        text = guide.label,
-                                        fontSize = 12.sp,
-                                        fontWeight = FontWeight.SemiBold,
-                                        color = MaterialTheme.colorScheme.primary,
-                                    )
-                                    Spacer(Modifier.width(2.dp))
-                                    Icon(
-                                        imageVector = Icons.Outlined.OpenInNew,
-                                        contentDescription = null,
-                                        tint = MaterialTheme.colorScheme.primary,
-                                        modifier = Modifier.size(12.dp),
-                                    )
-                                }
+                                DsHintBanner(
+                                    text = "未找到 ${guide.binary} 服务，需单独安装",
+                                    icon = Icons.Outlined.WarningAmber,
+                                    tone = DsStatusTone.WARNING,
+                                    actionLabel = guide.label,
+                                    onAction = { runCatching { uriHandler.openUri(guide.url) } }
+                                )
                             }
                         }
                     }
@@ -302,21 +270,33 @@ internal fun AcpSettings(enabled: Set<AgentKind>) {
                             modifier = Modifier.horizontalScroll(rememberScrollState()),
                             horizontalArrangement = Arrangement.spacedBy(4.dp),
                         ) {
-                            TextButton(onClick = { editing = provider }) { Text("编辑", fontSize = 12.5.sp) }
-                            TextButton(onClick = { preferences.save(provider.copy(enabled = !provider.enabled)) }) {
-                                Text(if (provider.enabled) "停用" else "启用", fontSize = 12.5.sp)
-                            }
-                            TextButton(enabled = !checking, onClick = {
-                                check {
-                                    val result = backend.probe(provider)
-                                    val auth = result.authState ?: if (result.offersLogin) "提供登录方式，当前账号未知" else "未报告登录状态"
-                                    listOfNotNull(provider.name, result.version, "ACP v${result.protocol}", auth).joinToString(" · ")
+                            DsButton(text = "编辑", onClick = { editing = provider }, kind = DsButtonKind.TEXT)
+                            DsButton(
+                                text = if (provider.enabled) "停用" else "启用",
+                                onClick = { preferences.save(provider.copy(enabled = !provider.enabled)) },
+                                kind = DsButtonKind.TEXT
+                            )
+                            DsButton(
+                                text = "验证连接",
+                                enabled = !checking,
+                                kind = DsButtonKind.TEXT,
+                                onClick = {
+                                    check {
+                                        val result = backend.probe(provider)
+                                        val auth = result.authState ?: if (result.offersLogin) "提供登录方式，当前账号未知" else "未报告登录状态"
+                                        listOfNotNull(provider.name, result.version, "ACP v${result.protocol}", auth).joinToString(" · ")
+                                    }
                                 }
-                            }) { Text("验证连接", fontSize = 12.5.sp) }
+                            )
                             if (running > 0) {
-                                TextButton(onClick = { backend.disconnectProvider(provider.id) }) { Text("断开会话", fontSize = 12.5.sp) }
+                                DsButton(text = "断开会话", onClick = { backend.disconnectProvider(provider.id) }, kind = DsButtonKind.TEXT)
                             }
-                            TextButton(onClick = { deleting = provider }) { Text("移除", fontSize = 12.5.sp, color = AppColors.danger) }
+                            DsButton(
+                                text = "移除",
+                                onClick = { deleting = provider },
+                                kind = DsButtonKind.TEXT,
+                                contentColor = AppColors.danger
+                            )
                         }
                     }
                 }
@@ -328,7 +308,11 @@ internal fun AcpSettings(enabled: Set<AgentKind>) {
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Surface(
+                DsButton(
+                    text = if (checking) "检测中…" else "发现已安装 Agent",
+                    kind = DsButtonKind.SECONDARY,
+                    enabled = !checking,
+                    loading = checking,
                     onClick = {
                         if (!checking) {
                             check {
@@ -338,42 +322,14 @@ internal fun AcpSettings(enabled: Set<AgentKind>) {
                                 "找到 ${discovered.size} 个本地启动项$source"
                             }
                         }
-                    },
-                    shape = RoundedCornerShape(AntiGemDesign.radii.pill),
-                    color = dsSoftSelectedFill(),
-                ) {
-                    Text(
-                        text = if (checking) "检测中…" else "发现已安装 Agent",
-                        fontSize = 12.5.sp,
-                        fontWeight = FontWeight.Medium,
-                        color = MaterialTheme.colorScheme.onSurface,
-                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
-                    )
-                }
-                Surface(
-                    onClick = { runCatching { uriHandler.openUri("https://agentclientprotocol.com") } },
-                    shape = RoundedCornerShape(AntiGemDesign.radii.pill),
-                    color = Color.Transparent,
-                ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Text(
-                            text = "ACP 官方目录",
-                            fontSize = 12.5.sp,
-                            fontWeight = FontWeight.Medium,
-                            color = MaterialTheme.colorScheme.primary,
-                        )
-                        Spacer(Modifier.width(3.dp))
-                        Icon(
-                            imageVector = Icons.Outlined.OpenInNew,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(13.dp),
-                        )
                     }
-                }
+                )
+                DsButton(
+                    text = "ACP 官方目录",
+                    kind = DsButtonKind.TEXT,
+                    leadingIcon = Icons.Outlined.OpenInNew,
+                    onClick = { runCatching { uriHandler.openUri("https://agentclientprotocol.com") } }
+                )
             }
 
             status?.let { msg ->
@@ -386,24 +342,24 @@ internal fun AcpSettings(enabled: Set<AgentKind>) {
             }
 
             discovered.filterNot { found -> providers.any { it.command == found.command } }.forEach { candidate ->
-                TextButton(onClick = { editing = candidate.copy(id = AcpPreferences.newId()) }) {
-                    Text("添加 ${candidate.name} · ${candidate.command.first()}", fontSize = 12.5.sp)
-                }
+                DsButton(
+                    text = "添加 ${candidate.name} · ${candidate.command.first()}",
+                    kind = DsButtonKind.TEXT,
+                    onClick = { editing = candidate.copy(id = AcpPreferences.newId()) }
+                )
             }
         }
     }
 
     deleting?.let { provider ->
-        AlertDialog(
-            onDismissRequest = { deleting = null },
-            tonalElevation = 0.dp,
-            shape = RoundedCornerShape(AntiGemDesign.radii.popover),
-            title = { Text("移除 ${provider.name}？") },
-            text = { Text("历史会话保留注册时的 Provider 配置。") },
-            confirmButton = {
-                TextButton(onClick = { preferences.remove(provider.id); deleting = null }) { Text("移除", color = AppColors.danger) }
-            },
-            dismissButton = { TextButton(onClick = { deleting = null }) { Text("取消") } },
+        DsConfirmDialog(
+            title = "移除 ${provider.name}？",
+            message = "历史会话保留注册时的 Provider 配置。",
+            confirmLabel = "移除",
+            dismissLabel = "取消",
+            destructive = true,
+            onConfirm = { preferences.remove(provider.id); deleting = null },
+            onDismiss = { deleting = null }
         )
     }
 
@@ -419,46 +375,39 @@ internal fun AcpSettings(enabled: Set<AgentKind>) {
         val valid = servers != null && servers.all { it is JsonObject } && name.isNotBlank() && executable.isNotBlank() &&
             (directory.isBlank() || directory.startsWith("/")) &&
             lines.all { it.substringBefore('=').matches(Regex("[A-Za-z_][A-Za-z0-9_]*")) && '=' in it }
-        AlertDialog(
-            onDismissRequest = { editing = null },
-            tonalElevation = 0.dp,
-            shape = RoundedCornerShape(AntiGemDesign.radii.popover),
-            title = { Text("自定义 ACP Provider", fontSize = 17.sp, fontWeight = FontWeight.SemiBold) },
-            text = {
-                Column(
-                    modifier = Modifier.verticalScroll(rememberScrollState()),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    OutlinedTextField(name, { name = it }, Modifier.fillMaxWidth(), shape = RoundedCornerShape(14.dp), label = { Text("名称") }, singleLine = true)
-                    OutlinedTextField(executable, { executable = it }, Modifier.fillMaxWidth(), shape = RoundedCornerShape(14.dp), label = { Text("可执行程序") }, singleLine = true)
-                    OutlinedTextField(arguments, { arguments = it }, Modifier.fillMaxWidth(), shape = RoundedCornerShape(14.dp), label = { Text("启动参数，每行一个") })
-                    OutlinedTextField(directory, { directory = it }, Modifier.fillMaxWidth(), shape = RoundedCornerShape(14.dp), label = { Text("工作目录（可选）") }, singleLine = true)
-                    OutlinedTextField(environment, { environment = it }, Modifier.fillMaxWidth(), shape = RoundedCornerShape(14.dp), label = { Text("环境变量，每行 NAME=value") })
-                    OutlinedTextField(mcp, { mcp = it }, Modifier.fillMaxWidth(), shape = RoundedCornerShape(14.dp), label = { Text("MCP servers（ACP JSON 数组，可选）") })
-                }
-            },
-            confirmButton = {
-                DsPrimaryPillButton(
-                    text = "保存",
-                    enabled = valid,
-                    onClick = {
-                        val command = listOf(executable.trim()) + arguments.lines().filter(String::isNotBlank)
-                        val overrides = lines.associate { it.substringBefore('=') to it.substringAfter('=') }
-                        preferences.save(
-                            custom.copy(
-                                name = name.trim(),
-                                command = command,
-                                directory = directory.trim(),
-                                environment = overrides,
-                                usesAgyAccount = custom.usesAgyAccount && command == custom.command && overrides == custom.environment,
-                                mcpServers = servers ?: JsonArray(emptyList()),
-                            )
-                        )
-                        editing = null
-                    }
+        DsConfirmDialog(
+            title = "自定义 ACP Provider",
+            confirmLabel = "保存",
+            dismissLabel = "取消",
+            confirmEnabled = valid,
+            onDismiss = { editing = null },
+            onConfirm = {
+                val command = listOf(executable.trim()) + arguments.lines().filter(String::isNotBlank)
+                val overrides = lines.associate { it.substringBefore('=') to it.substringAfter('=') }
+                preferences.save(
+                    custom.copy(
+                        name = name.trim(),
+                        command = command,
+                        directory = directory.trim(),
+                        environment = overrides,
+                        usesAgyAccount = custom.usesAgyAccount && command == custom.command && overrides == custom.environment,
+                        mcpServers = servers ?: JsonArray(emptyList()),
+                    )
                 )
-            },
-            dismissButton = { TextButton(onClick = { editing = null }) { Text("取消") } },
-        )
+                editing = null
+            }
+        ) {
+            Column(
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                DsTextField(value = name, onValueChange = { name = it }, label = "名称", modifier = Modifier.fillMaxWidth())
+                DsTextField(value = executable, onValueChange = { executable = it }, label = "可执行程序", modifier = Modifier.fillMaxWidth())
+                DsTextField(value = arguments, onValueChange = { arguments = it }, label = "启动参数，每行一个", singleLine = false, modifier = Modifier.fillMaxWidth())
+                DsTextField(value = directory, onValueChange = { directory = it }, label = "工作目录（可选）", modifier = Modifier.fillMaxWidth())
+                DsTextField(value = environment, onValueChange = { environment = it }, label = "环境变量，每行 NAME=value", singleLine = false, modifier = Modifier.fillMaxWidth())
+                DsTextField(value = mcp, onValueChange = { mcp = it }, label = "MCP servers（ACP JSON 数组，可选）", singleLine = false, modifier = Modifier.fillMaxWidth())
+            }
+        }
     }
 }

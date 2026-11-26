@@ -1,8 +1,30 @@
 package ai.antigem.ui.settings
 
 import ai.antigem.core.resources.R
-import androidx.compose.ui.res.stringResource
+import ai.antigem.data.adb.AdbConnectManager
+import ai.antigem.data.adb.AdbConnectManager.Pairing
+import ai.antigem.theme.AntiGemDesign
+import ai.antigem.theme.AppColors
+import ai.antigem.theme.QuotaGreen
 import ai.antigem.ui.components.bouncyVerticalScroll
+import ai.antigem.ui.designsystem.DsButton
+import ai.antigem.ui.designsystem.DsButtonKind
+import ai.antigem.ui.designsystem.DsDisclosureHeader
+import ai.antigem.ui.designsystem.DsExpandableContent
+import ai.antigem.ui.designsystem.DsGroupedCard
+import ai.antigem.ui.designsystem.DsHairlineDivider
+import ai.antigem.ui.designsystem.DsHintBanner
+import ai.antigem.ui.designsystem.DsIconButton
+import ai.antigem.ui.designsystem.DsIconKind
+import ai.antigem.ui.designsystem.DsLoadingRow
+import ai.antigem.ui.designsystem.DsPageFrame
+import ai.antigem.ui.designsystem.DsSettingsRow
+import ai.antigem.ui.designsystem.DsStatusPill
+import ai.antigem.ui.designsystem.DsStatusTone
+import ai.antigem.ui.designsystem.DsSwitch
+import ai.antigem.ui.designsystem.DsTextField
+import ai.antigem.ui.designsystem.DsTopBar
+import ai.antigem.ui.designsystem.dsGroupedCanvasColor
 import android.content.Intent
 import android.os.Build
 import android.provider.Settings
@@ -16,7 +38,6 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
-import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -24,20 +45,24 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import androidx.compose.ui.window.DialogWindowProvider
 import androidx.core.app.NotificationManagerCompat
-import ai.antigem.data.adb.AdbConnectManager
-import ai.antigem.data.adb.AdbConnectManager.Pairing
-import ai.antigem.theme.QuotaGreen
+import androidx.core.view.WindowCompat
 import kotlinx.coroutines.delay
 
-internal val Amber: androidx.compose.ui.graphics.Color get() = ai.antigem.theme.AppColors.warning
+internal val Amber: Color get() = AppColors.warning
 
 @Composable
 fun AdbConnectScreen(cardBg: Color, cardBorder: BorderStroke) {
@@ -72,51 +97,62 @@ fun AdbConnectScreen(cardBg: Color, cardBorder: BorderStroke) {
         StatusCard(state, cardBg, cardBorder)
 
         state.message?.let { msg ->
-            Surface(
-                shape = RoundedCornerShape(12.dp),
-                color = (if (state.isError) MaterialTheme.colorScheme.error else QuotaGreen).copy(alpha = 0.1f)
-            ) {
-                Row(Modifier.fillMaxWidth().padding(start = 14.dp, top = 4.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text(msg, fontSize = 12.5.sp, color = if (state.isError) MaterialTheme.colorScheme.error else QuotaGreen, modifier = Modifier.weight(1f))
-                    IconButton(onClick = AdbConnectManager::clearMessage) { Icon(Icons.Default.Close, stringResource(R.string.browser_screen_dismiss), Modifier.size(18.dp)) }
-                }
-            }
+            DsHintBanner(
+                text = msg,
+                icon = if (state.isError) Icons.Outlined.ErrorOutline else Icons.Outlined.CheckCircle,
+                tone = if (state.isError) DsStatusTone.DANGER else DsStatusTone.SUCCESS,
+                actionLabel = stringResource(R.string.browser_screen_dismiss),
+                onAction = AdbConnectManager::clearMessage
+            )
         }
 
         // Step 1: adb in the terminal
-        StepCard(1, stringResource(R.string.adb_connect_screen_install_adb), if (installed) stringResource(R.string.claude_settings_screen_installed) else if (state.adbBroken != null) stringResource(R.string.adb_connect_screen_broken) else null, cardBg, cardBorder,
-            badgeColor = if (installed) QuotaGreen else MaterialTheme.colorScheme.error) {
+        StepCard(
+            1,
+            stringResource(R.string.adb_connect_screen_install_adb),
+            if (installed) stringResource(R.string.claude_settings_screen_installed) else if (state.adbBroken != null) stringResource(R.string.adb_connect_screen_broken) else null,
+            cardBg,
+            cardBorder,
+            badgeColor = if (installed) QuotaGreen else AppColors.danger
+        ) {
             when {
-                state.adbInstalled == null -> Hint(stringResource(R.string.adb_connect_screen_checking_the_terminal_for_adb))
+                state.adbInstalled == null -> DsLoadingRow(stringResource(R.string.adb_connect_screen_checking_the_terminal_for_adb))
                 installed && !state.installing -> Mono(state.adbVersion ?: "adb")
                 state.adbBroken != null && !state.installing -> {
                     Text(stringResource(R.string.adb_connect_screen_adb_is_installed_but_can_t_start), fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.error)
                     Mono(state.adbBroken!!)
                     Hint(stringResource(R.string.adb_connect_screen_usually_a_library_it_needs_such_as))
-                    Button(onClick = AdbConnectManager::installAdb) {
-                        Icon(Icons.Outlined.Build, null, Modifier.size(18.dp)); Spacer(Modifier.width(8.dp)); Text(stringResource(R.string.adb_connect_screen_repair_adb))
-                    }
+                    DsButton(
+                        text = stringResource(R.string.adb_connect_screen_repair_adb),
+                        onClick = AdbConnectManager::installAdb,
+                        leadingIcon = Icons.Outlined.Build
+                    )
                 }
                 !state.installing && AdbConnectManager.inChroot -> {
                     // the Ubuntu chroot is the phone's runtime: its agents use Ubuntu's adb
                     Hint("Ubuntu chroot 里还没装 adb。这里会安装 Ubuntu 的 adb 和 fastboot 包：以你的用户身份运行，不需要 sudo（USB / OTG 设备同样适用）。")
-                    Button(onClick = AdbConnectManager::installAdb) {
-                        Icon(Icons.Outlined.Download, null, Modifier.size(18.dp)); Spacer(Modifier.width(8.dp)); Text("安装 adb 和 fastboot")
-                    }
+                    DsButton(
+                        text = "安装 adb 和 fastboot",
+                        onClick = AdbConnectManager::installAdb,
+                        leadingIcon = Icons.Outlined.Download
+                    )
                 }
                 !state.installing -> {
                     Hint(stringResource(R.string.adb_connect_screen_adb_isn_t_installed_in_the_terminal))
-                    Button(onClick = AdbConnectManager::installAdb) {
-                        Icon(Icons.Outlined.Download, null, Modifier.size(18.dp)); Spacer(Modifier.width(8.dp)); Text(stringResource(R.string.adb_connect_screen_install_android_tools))
-                    }
+                    DsButton(
+                        text = stringResource(R.string.adb_connect_screen_install_android_tools),
+                        onClick = AdbConnectManager::installAdb,
+                        leadingIcon = Icons.Outlined.Download
+                    )
                 }
             }
             if (state.installing) {
-                LinearProgressIndicator(Modifier.fillMaxWidth().clip(CircleShape))
-                Hint(state.installLog.lastOrNull { !it.startsWith("$") } ?: stringResource(R.string.claude_login_dialog_starting))
+                DsLoadingRow(state.installLog.lastOrNull { !it.startsWith("$") } ?: stringResource(R.string.claude_login_dialog_starting))
             }
             if (state.installLog.isNotEmpty()) LogBox(state.installLog)
-            state.installError?.let { Text(it, fontSize = 12.sp, color = MaterialTheme.colorScheme.error) }
+            state.installError?.let {
+                DsHintBanner(text = it, icon = Icons.Outlined.ErrorOutline, tone = DsStatusTone.DANGER)
+            }
         }
 
         // Step 2: Wireless debugging
@@ -135,8 +171,12 @@ fun AdbConnectScreen(cardBg: Color, cardBorder: BorderStroke) {
                     else -> stringResource(R.string.adb_connect_screen_ready_wireless_debugging_uses_a_new_port)
                 }
             )
-            if (!wirelessReady) OutlinedButton(onClick = { AdbConnectManager.openWirelessDebuggingSettings(context) }) {
-                Text(if (devOptionsOn) stringResource(R.string.adb_connect_screen_open_wireless_debugging) else stringResource(R.string.adb_connect_screen_open_about_phone))
+            if (!wirelessReady) {
+                DsButton(
+                    text = if (devOptionsOn) stringResource(R.string.adb_connect_screen_open_wireless_debugging) else stringResource(R.string.adb_connect_screen_open_about_phone),
+                    onClick = { AdbConnectManager.openWirelessDebuggingSettings(context) },
+                    kind = DsButtonKind.OUTLINE
+                )
             }
         }
 
@@ -144,32 +184,41 @@ fun AdbConnectScreen(cardBg: Color, cardBorder: BorderStroke) {
         StepCard(3, stringResource(R.string.adb_connect_screen_pair_this_device), if (state.pairedOnce) stringResource(R.string.adb_connect_screen_paired) else stringResource(R.string.adb_connect_screen_once), cardBg, cardBorder, badgeColor = if (state.pairedOnce) QuotaGreen else Amber) {
             PairingSteps()
             if (!notificationsOn) {
-                Surface(shape = RoundedCornerShape(10.dp), color = Amber.copy(alpha = 0.12f)) {
-                    Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Text(stringResource(R.string.adb_connect_screen_notifications_are_off_for_antigem_the_pairing), fontSize = 12.sp)
-                        TextButton(onClick = {
-                            val intent = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O)
-                                Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
-                            else Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, android.net.Uri.fromParts("package", context.packageName, null))
-                            runCatching { context.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
-                        }, contentPadding = PaddingValues(0.dp)) { Text(stringResource(R.string.adb_connect_screen_allow_notifications)) }
+                DsHintBanner(
+                    text = stringResource(R.string.adb_connect_screen_notifications_are_off_for_antigem_the_pairing),
+                    icon = Icons.Outlined.NotificationsOff,
+                    tone = DsStatusTone.WARNING,
+                    actionLabel = stringResource(R.string.adb_connect_screen_allow_notifications),
+                    onAction = {
+                        val intent = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O)
+                            Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
+                        else Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, android.net.Uri.fromParts("package", context.packageName, null))
+                        runCatching { context.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
                     }
-                }
+                )
             }
             PairingStatus(state.pairing, state.host)
             val pairingActive = state.pairing !is Pairing.Idle && state.pairing !is Pairing.Paired
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (pairingActive) {
-                    OutlinedButton(onClick = { AdbConnectManager.stopPairing(context) }) { Text(stringResource(R.string.chat_input_bar_stop)) }
-                    Button(onClick = { AdbConnectManager.openWirelessDebuggingSettings(context) }) { Text(stringResource(R.string.adb_connect_screen_open_wireless_debugging)) }
+                    DsButton(
+                        text = stringResource(R.string.chat_input_bar_stop),
+                        onClick = { AdbConnectManager.stopPairing(context) },
+                        kind = DsButtonKind.OUTLINE
+                    )
+                    DsButton(
+                        text = stringResource(R.string.adb_connect_screen_open_wireless_debugging),
+                        onClick = { AdbConnectManager.openWirelessDebuggingSettings(context) }
+                    )
                 } else {
-                    Button(
+                    DsButton(
+                        text = if (state.pairedOnce) stringResource(R.string.adb_connect_screen_pair_again) else stringResource(R.string.adb_connect_screen_start_pairing),
                         enabled = installed && wirelessReady,
                         onClick = {
                             AdbConnectManager.startPairing(context)
                             AdbConnectManager.openWirelessDebuggingSettings(context)
                         }
-                    ) { Text(if (state.pairedOnce) stringResource(R.string.adb_connect_screen_pair_again) else stringResource(R.string.adb_connect_screen_start_pairing)) }
+                    )
                 }
             }
             if (!installed || !wirelessReady) Hint(stringResource(R.string.adb_connect_screen_finish_the_steps_above_first))
@@ -181,58 +230,74 @@ fun AdbConnectScreen(cardBg: Color, cardBorder: BorderStroke) {
             var host by remember(state.host) { mutableStateOf(state.host) }
             var port by remember { mutableStateOf("") }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedTextField(
-                    value = host, onValueChange = { host = it.trim() }, label = { Text("IP") }, singleLine = true,
+                DsTextField(
+                    value = host,
+                    onValueChange = { host = it.trim() },
+                    label = "IP",
+                    singleLine = true,
                     modifier = Modifier.weight(1.4f)
                 )
-                OutlinedTextField(
-                    value = port, onValueChange = { port = it.filter(Char::isDigit).take(5) }, label = { Text(stringResource(R.string.cloud_preview_port)) },
-                    placeholder = { Text(stringResource(R.string.adb_connect_screen_auto)) }, singleLine = true, modifier = Modifier.weight(1f),
+                DsTextField(
+                    value = port,
+                    onValueChange = { port = it.filter(Char::isDigit).take(5) },
+                    label = stringResource(R.string.cloud_preview_port),
+                    placeholder = stringResource(R.string.adb_connect_screen_auto),
+                    singleLine = true,
+                    modifier = Modifier.weight(1f),
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number)
                 )
             }
             Hint(stringResource(R.string.adb_connect_screen_leave_the_port_empty_to_find_it))
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                Button(
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                DsButton(
+                    text = stringResource(R.string.agy_cloud_ui_connect),
                     enabled = installed && state.busy == null,
+                    loading = state.busy != null,
                     onClick = { AdbConnectManager.setHost(host); AdbConnectManager.connect(port.toIntOrNull()) }
-                ) { Text(stringResource(R.string.agy_cloud_ui_connect)) }
+                )
                 if (state.busy != null) {
-                    OutlinedButton(onClick = AdbConnectManager::cancelConnect) { Text(stringResource(R.string.accounts_ui_cancel)) }
+                    DsButton(
+                        text = stringResource(R.string.accounts_ui_cancel),
+                        onClick = AdbConnectManager::cancelConnect,
+                        kind = DsButtonKind.OUTLINE
+                    )
                 } else if (connected != null) {
-                    OutlinedButton(onClick = AdbConnectManager::disconnectAll) { Text(stringResource(R.string.agy_cloud_ui_disconnect)) }
-                }
-                if (state.busy != null) {
-                    CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
-                    Text(state.busy!!, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f), modifier = Modifier.weight(1f))
+                    DsButton(
+                        text = stringResource(R.string.agy_cloud_ui_disconnect),
+                        onClick = AdbConnectManager::disconnectAll,
+                        kind = DsButtonKind.OUTLINE
+                    )
                 }
             }
-            HorizontalDivider(color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f))
+            state.busy?.let { DsLoadingRow(it) }
+            DsHairlineDivider()
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
                     Text(stringResource(R.string.adb_connect_screen_reconnect_automatically), fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold)
                     Hint(stringResource(R.string.adb_connect_screen_when_wireless_debugging_turns_on_again_for))
                 }
                 Spacer(Modifier.width(8.dp))
-                SettingsSwitch(checked = state.autoReconnect, onCheckedChange = AdbConnectManager::setAutoReconnect)
+                DsSwitch(checked = state.autoReconnect, onCheckedChange = AdbConnectManager::setAutoReconnect)
             }
             if (state.devices.isNotEmpty()) {
-                HorizontalDivider(color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f))
-                Text(stringResource(R.string.adb_connect_screen_devices), fontSize = 12.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f))
+                DsHairlineDivider()
+                Text(stringResource(R.string.adb_connect_screen_devices), fontSize = 12.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 state.devices.forEach { device ->
-                    Row(verticalAlignment = Alignment.CenterVertically) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Text(device.serial, fontFamily = FontFamily.Monospace, fontSize = 12.5.sp, modifier = Modifier.weight(1f))
-                        Pill(device.state, if (device.state == "device") QuotaGreen else Amber)
-                        IconButton(onClick = { AdbConnectManager.disconnect(device.serial) }) {
-                            Icon(Icons.Outlined.LinkOff, stringResource(R.string.agy_cloud_ui_disconnect), Modifier.size(18.dp))
-                        }
+                        DsStatusPill(device.state, if (device.state == "device") DsStatusTone.SUCCESS else DsStatusTone.WARNING)
+                        DsIconButton(
+                            icon = Icons.Outlined.LinkOff,
+                            label = stringResource(R.string.agy_cloud_ui_disconnect),
+                            onClick = { AdbConnectManager.disconnect(device.serial) }
+                        )
                     }
                 }
             }
         }
 
         if (connected != null) {
-            SettingsGroupCard(color = cardBg) {
+            DsGroupedCard(containerColor = cardBg) {
                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text(stringResource(R.string.adb_connect_screen_use_it_in_the_terminal), fontSize = 14.sp, fontWeight = FontWeight.Bold)
                     Mono("adb devices\nadb shell\nadb install app.apk")
@@ -254,7 +319,7 @@ private fun StatusCard(state: AdbConnectManager.State, cardBg: Color, cardBorder
         else -> Quad(Icons.Outlined.PhonelinkErase, MaterialTheme.colorScheme.onSurface.copy(alpha = 0.5f), "未连接",
             if (state.pairedOnce) "打开无线调试即可连接" else "配对一次，之后即可连接")
     }
-    SettingsGroupCard(color = cardBg) {
+    DsGroupedCard(containerColor = cardBg) {
         Row(Modifier.fillMaxWidth().padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.size(48.dp).clip(RoundedCornerShape(12.dp)).background(tint.copy(alpha = 0.12f)), contentAlignment = Alignment.Center) {
                 Icon(icon, null, tint = tint, modifier = Modifier.size(26.dp))
@@ -263,10 +328,10 @@ private fun StatusCard(state: AdbConnectManager.State, cardBg: Color, cardBorder
             Column(Modifier.weight(1f)) {
                 Text(title, fontSize = 16.sp, fontWeight = FontWeight.Bold)
                 Text(subtitle, fontSize = 12.sp, fontFamily = if (connected != null) FontFamily.Monospace else null,
-                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f))
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
-            if (state.refreshing) CircularProgressIndicator(Modifier.padding(12.dp).size(24.dp), strokeWidth = 2.dp)
-            else IconButton(onClick = { AdbConnectManager.refreshAndConnect() }) { Icon(Icons.Outlined.Refresh, stringResource(R.string.agent_sheet_ui_refresh)) }
+            if (state.refreshing) CircularProgressIndicator(Modifier.padding(12.dp).size(22.dp), strokeWidth = 2.dp)
+            else DsIconButton(icon = Icons.Outlined.Refresh, label = stringResource(R.string.agent_sheet_ui_refresh), onClick = { AdbConnectManager.refreshAndConnect() })
         }
     }
 }
@@ -279,12 +344,12 @@ internal fun StepCard(
     title: String,
     badge: String?,
     cardBg: Color,
-    cardBorder: BorderStroke,
+    @Suppress("UNUSED_PARAMETER") cardBorder: BorderStroke,
     badgeColor: Color = QuotaGreen,
     content: @Composable ColumnScope.() -> Unit
 ) {
     val done = badge != null && badgeColor == QuotaGreen
-    SettingsGroupCard(color = cardBg) {
+    DsGroupedCard(containerColor = cardBg) {
         Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Box(
@@ -321,22 +386,13 @@ private fun PairingSteps() {
 
 @Composable
 private fun PairingStatus(pairing: Pairing, host: String) {
-    val (text, color) = when (pairing) {
+    when (pairing) {
         Pairing.Idle -> return
-        Pairing.Searching -> "正在等待配对弹窗…" to MaterialTheme.colorScheme.primary
-        is Pairing.Ready -> "已在端口 ${pairing.port} 找到配对弹窗。请在通知里输入配对码。" to MaterialTheme.colorScheme.primary
-        is Pairing.InProgress -> "正在与 $host:${pairing.port} 配对…" to MaterialTheme.colorScheme.primary
-        Pairing.Paired -> "已配对。这台手机上不用再做一次了。" to QuotaGreen
-        is Pairing.Failed -> pairing.message to MaterialTheme.colorScheme.error
-    }
-    Surface(shape = RoundedCornerShape(10.dp), color = color.copy(alpha = 0.1f)) {
-        Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
-            if (pairing is Pairing.Searching || pairing is Pairing.InProgress) {
-                CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp, color = color)
-                Spacer(Modifier.width(10.dp))
-            }
-            Text(text, fontSize = 12.5.sp, color = color)
-        }
+        Pairing.Searching -> DsLoadingRow("正在等待配对弹窗…")
+        is Pairing.Ready -> DsHintBanner(text = "已在端口 ${pairing.port} 找到配对弹窗。请在通知里输入配对码。", icon = Icons.Outlined.Info, tone = DsStatusTone.NEUTRAL)
+        is Pairing.InProgress -> DsLoadingRow("正在与 $host:${pairing.port} 配对…")
+        Pairing.Paired -> DsHintBanner(text = "已配对。这台手机上不用再做一次了。", icon = Icons.Outlined.CheckCircle, tone = DsStatusTone.SUCCESS)
+        is Pairing.Failed -> DsHintBanner(text = pairing.message, icon = Icons.Outlined.ErrorOutline, tone = DsStatusTone.DANGER)
     }
 }
 
@@ -346,25 +402,40 @@ private fun ManualPairing(enabled: Boolean) {
     var open by remember { mutableStateOf(false) }
     var port by remember { mutableStateOf("") }
     var code by remember { mutableStateOf("") }
-    TextButton(onClick = { open = !open }, contentPadding = PaddingValues(0.dp)) {
-        Text(if (open) stringResource(R.string.adb_connect_screen_hide_manual_pairing) else stringResource(R.string.adb_connect_screen_pair_manually_instead), fontSize = 12.5.sp)
+    DsDisclosureHeader(
+        title = if (open) stringResource(R.string.adb_connect_screen_hide_manual_pairing) else stringResource(R.string.adb_connect_screen_pair_manually_instead),
+        expanded = open,
+        onToggle = { open = !open },
+        compact = true
+    )
+    DsExpandableContent(expanded = open) {
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.padding(top = 4.dp)) {
+            Hint(stringResource(R.string.adb_connect_screen_use_this_on_a_split_screen_or))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                DsTextField(
+                    value = port,
+                    onValueChange = { port = it.filter(Char::isDigit).take(5) },
+                    label = stringResource(R.string.cloud_preview_port),
+                    singleLine = true,
+                    modifier = Modifier.weight(1f),
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number)
+                )
+                DsTextField(
+                    value = code,
+                    onValueChange = { code = it.filter(Char::isDigit).take(6) },
+                    label = stringResource(R.string.code_block_code),
+                    singleLine = true,
+                    modifier = Modifier.weight(1f),
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number)
+                )
+            }
+            DsButton(
+                text = stringResource(R.string.adb_connect_screen_pair),
+                enabled = enabled && port.isNotEmpty() && code.length == 6,
+                onClick = { AdbConnectManager.pairManually(context, port.toInt(), code) }
+            )
+        }
     }
-    if (!open) return
-    Hint(stringResource(R.string.adb_connect_screen_use_this_on_a_split_screen_or))
-    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        OutlinedTextField(
-            value = port, onValueChange = { port = it.filter(Char::isDigit).take(5) }, label = { Text(stringResource(R.string.cloud_preview_port)) }, singleLine = true,
-            modifier = Modifier.weight(1f), keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number)
-        )
-        OutlinedTextField(
-            value = code, onValueChange = { code = it.filter(Char::isDigit).take(6) }, label = { Text(stringResource(R.string.code_block_code)) }, singleLine = true,
-            modifier = Modifier.weight(1f), keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number)
-        )
-    }
-    Button(
-        enabled = enabled && port.isNotEmpty() && code.length == 6,
-        onClick = { AdbConnectManager.pairManually(context, port.toInt(), code) }
-    ) { Text(stringResource(R.string.adb_connect_screen_pair)) }
 }
 
 @Composable
@@ -376,23 +447,21 @@ internal fun CheckRow(label: String, on: Boolean) {
         )
         Spacer(Modifier.width(8.dp))
         Text(label, fontSize = 13.sp, modifier = Modifier.weight(1f))
-        Text(if (on) "已开启" else stringResource(R.string.adb_connect_screen_off), fontSize = 12.sp, color = if (on) QuotaGreen else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.5f))
+        Text(if (on) "已开启" else stringResource(R.string.adb_connect_screen_off), fontSize = 12.sp, color = if (on) QuotaGreen else MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
 
 @Composable
 internal fun Pill(text: String, color: Color) {
-    Surface(shape = RoundedCornerShape(6.dp), color = color.copy(alpha = 0.12f)) {
-        Text(text, fontSize = 10.sp, fontWeight = FontWeight.Bold, color = color, modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp))
-    }
+    DsStatusPill(label = text, dotColor = color)
 }
 
 @Composable
 internal fun Hint(text: String) =
-    Text(text, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.65f))
+    Text(text, fontSize = 12.sp, lineHeight = 17.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
 
 @Composable
-internal fun Mono(text: String) = Surface(shape = RoundedCornerShape(8.dp), color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.05f)) {
+internal fun Mono(text: String) = Surface(shape = RoundedCornerShape(AntiGemDesign.radii.sm), color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.05f)) {
     Text(text, fontFamily = FontFamily.Monospace, fontSize = 12.sp, modifier = Modifier.fillMaxWidth().padding(10.dp))
 }
 
@@ -401,9 +470,78 @@ internal fun LogBox(lines: List<String>) {
     val scroll = rememberScrollState()
     LaunchedEffect(lines.size) { scroll.animateScrollTo(scroll.maxValue) }
     Box(
-        Modifier.fillMaxWidth().heightIn(max = 180.dp).clip(RoundedCornerShape(8.dp))
-            .background(ai.antigem.theme.AppColors.terminalBg).verticalScroll(scroll).padding(10.dp)
+        Modifier.fillMaxWidth().heightIn(max = 180.dp).clip(RoundedCornerShape(AntiGemDesign.radii.sm))
+            .background(AppColors.terminalBg).verticalScroll(scroll).padding(10.dp)
     ) {
-        Text(lines.joinToString("\n"), fontFamily = FontFamily.Monospace, fontSize = 10.5.sp, color = ai.antigem.theme.AppColors.editorText, lineHeight = 14.sp)
+        Text(lines.joinToString("\n"), fontFamily = FontFamily.Monospace, fontSize = 10.5.sp, color = AppColors.editorText, lineHeight = 14.sp)
+    }
+}
+
+/** Shared entry row for complex feature guides (per V1 copy & feature guide governance). */
+@Composable
+internal fun FeatureGuideRow(
+    title: String,
+    subtitle: String,
+    onClick: () -> Unit
+) {
+    DsGroupedCard {
+        DsSettingsRow(
+            title = title,
+            subtitle = subtitle,
+            icon = Icons.Outlined.MenuBook,
+            showChevron = true,
+            onClick = onClick
+        )
+    }
+}
+
+/** Full-screen V1 guide dialog reusing DsPageFrame + DsTopBar + DsGroupedCard. */
+@Composable
+internal fun FeatureGuideDialog(
+    title: String,
+    onDismiss: () -> Unit,
+    content: @Composable ColumnScope.() -> Unit
+) {
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)
+    ) {
+        val view = LocalView.current
+        val window = (view.parent as? DialogWindowProvider)?.window
+        val background = dsGroupedCanvasColor()
+        if (window != null) {
+            SideEffect {
+                window.statusBarColor = android.graphics.Color.TRANSPARENT
+                window.navigationBarColor = android.graphics.Color.TRANSPARENT
+                WindowCompat.getInsetsController(window, view).apply {
+                    val useDarkIcons = background.luminance() > 0.179f
+                    isAppearanceLightStatusBars = useDarkIcons
+                    isAppearanceLightNavigationBars = useDarkIcons
+                }
+            }
+        }
+        val scrollState = rememberScrollState()
+        DsPageFrame(
+            containerColor = background,
+            insets = WindowInsets.safeDrawing,
+            header = {
+                DsTopBar(
+                    title = title,
+                    navigationIcon = DsIconKind.Close.vector,
+                    navigationDescription = stringResource(R.string.browser_screen_dismiss),
+                    onNavigateBack = onDismiss,
+                    scrolled = scrollState.value > 0
+                )
+            }
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .bouncyVerticalScroll(scrollState)
+                    .padding(SettingsDesign.PageGutter),
+                verticalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.md),
+                content = content
+            )
+        }
     }
 }

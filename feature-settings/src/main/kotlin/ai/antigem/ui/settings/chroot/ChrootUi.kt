@@ -1,7 +1,12 @@
 package ai.antigem.ui.settings.chroot
 
+import ai.antigem.theme.AntiGemDesign
 import ai.antigem.theme.AppColors
-import ai.antigem.ui.settings.SettingsSwitch
+import ai.antigem.ui.designsystem.DsGroupedCard
+import ai.antigem.ui.designsystem.DsRadioButton
+import ai.antigem.ui.designsystem.DsStatusPill
+import ai.antigem.ui.designsystem.DsSwitch
+import ai.antigem.ui.designsystem.dsGroupedCardColor
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -21,8 +26,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Icon
-import androidx.compose.material3.RadioButton
-import androidx.compose.material3.RadioButtonDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -44,11 +47,11 @@ internal fun ChrootSection(
     subtitle: String? = null,
     icon: ImageVector? = null,
     tint: Color = AppColors.primary,
-    cardBg: Color = AppColors.card,
-    border: BorderStroke = BorderStroke(1.dp, AppColors.border.copy(alpha = 0.6f)),
+    cardBg: Color = dsGroupedCardColor(),
+    @Suppress("UNUSED_PARAMETER") border: BorderStroke = BorderStroke(1.dp, AppColors.border.copy(alpha = 0.6f)),
     content: @Composable ColumnScope.() -> Unit
 ) {
-    Surface(shape = RoundedCornerShape(16.dp), color = cardBg, border = border, modifier = Modifier.fillMaxWidth()) {
+    DsGroupedCard(containerColor = cardBg) {
         Column(Modifier.padding(16.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 if (icon != null) {
@@ -80,12 +83,11 @@ internal fun ChrootRadioRow(
     onClick: () -> Unit
 ) {
     Row(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).clickable(enabled = enabled, onClick = onClick)
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(AntiGemDesign.radii.sm)).clickable(enabled = enabled, onClick = onClick)
             .padding(vertical = 6.dp),
         verticalAlignment = Alignment.Top
     ) {
-        RadioButton(selected = selected, onClick = onClick, enabled = enabled,
-            colors = RadioButtonDefaults.colors(selectedColor = AppColors.primary))
+        DsRadioButton(selected = selected, onClick = onClick, enabled = enabled)
         Column(Modifier.weight(1f).padding(top = 10.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(title, fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold,
@@ -102,9 +104,7 @@ internal fun ChrootRadioRow(
 
 @Composable
 internal fun ChrootTag(text: String, color: Color) {
-    Box(Modifier.clip(RoundedCornerShape(5.dp)).background(color.copy(alpha = 0.15f)).padding(horizontal = 6.dp, vertical = 1.dp)) {
-        Text(text, fontSize = 10.sp, fontWeight = FontWeight.Bold, color = color)
-    }
+    DsStatusPill(label = text, dotColor = color)
 }
 
 @Composable
@@ -116,7 +116,7 @@ internal fun ChrootSwitchRow(
     onChange: (Boolean) -> Unit
 ) {
     Row(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).clickable(enabled = enabled) { onChange(!checked) }
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(AntiGemDesign.radii.sm)).clickable(enabled = enabled) { onChange(!checked) }
             .padding(vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
@@ -126,7 +126,7 @@ internal fun ChrootSwitchRow(
             if (description != null) Text(description, fontSize = 11.5.sp, lineHeight = 15.sp, color = AppColors.textSecondary)
         }
         Spacer(Modifier.width(10.dp))
-        SettingsSwitch(checked = checked, onCheckedChange = onChange, enabled = enabled)
+        DsSwitch(checked = checked, onCheckedChange = onChange, enabled = enabled)
     }
 }
 
@@ -149,7 +149,7 @@ internal fun ChrootNote(text: String, color: Color = AppColors.textSecondary) {
 internal fun ChrootLog(lines: List<String>, maxHeight: Int = 260) {
     val scroll = rememberScrollState()
     LaunchedEffect(lines.size) { scroll.scrollTo(scroll.maxValue) }
-    Surface(shape = RoundedCornerShape(10.dp), color = AppColors.codeBg, modifier = Modifier.fillMaxWidth()) {
+    Surface(shape = RoundedCornerShape(AntiGemDesign.radii.sm), color = AppColors.codeBg, modifier = Modifier.fillMaxWidth()) {
         Box(Modifier.heightIn(max = maxHeight.dp).verticalScroll(scroll).horizontalScroll(rememberScrollState()).padding(10.dp)) {
             Text(
                 lines.takeLast(400).joinToString("\n").ifEmpty { "…" },

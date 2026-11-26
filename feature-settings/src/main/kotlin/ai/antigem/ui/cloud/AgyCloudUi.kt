@@ -43,25 +43,24 @@ import androidx.compose.material.icons.outlined.PlayArrow
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Terminal
 import androidx.compose.material.icons.outlined.Visibility
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Tab
 import androidx.compose.material3.TabRow
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
+import ai.antigem.ui.designsystem.DsActionItem
+import ai.antigem.ui.designsystem.DsAnchoredPopup
+import ai.antigem.ui.designsystem.DsButton
+import ai.antigem.ui.designsystem.DsButtonKind
+import ai.antigem.ui.designsystem.DsCheckbox
+import ai.antigem.ui.designsystem.DsConfirmDialog
+import ai.antigem.ui.designsystem.DsHairlineDivider
+import ai.antigem.ui.designsystem.DsIconButton
+import ai.antigem.ui.designsystem.DsLoadingRow
+import ai.antigem.ui.designsystem.DsSwitch
+import ai.antigem.ui.designsystem.DsTextField
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -160,7 +159,7 @@ fun AgyCloudSettingsCard(modifier: Modifier = Modifier) {
                     Icon(Icons.Outlined.Cloud, null, tint = AppColors.info, modifier = Modifier.size(20.dp))
                     Spacer(Modifier.width(10.dp))
                     Text(stringResource(R.string.agy_cloud_ui_cloud_agents), fontWeight = FontWeight.Bold, fontSize = 14.sp, modifier = Modifier.weight(1f))
-                    Switch(checked = enabled, onCheckedChange = { AgyCloud.setEnabled(it) })
+                    DsSwitch(checked = enabled, onCheckedChange = { AgyCloud.setEnabled(it) })
                 }
                 Spacer(Modifier.height(6.dp))
                 Text(
@@ -195,7 +194,7 @@ fun AgyCloudSettingsCard(modifier: Modifier = Modifier) {
                         },
                         onClick = { dialogTab = 0 }
                     )
-                    HorizontalDivider(Modifier.padding(start = 48.dp), color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.07f))
+                    DsHairlineDivider(Modifier.padding(start = 48.dp))
                     CloudSettingsRow(
                         icon = Icons.Outlined.Link,
                         title = stringResource(R.string.agy_cloud_ui_connections_row),
@@ -324,7 +323,7 @@ fun CloudProjectsDialog(
                         Text(stringResource(R.string.agy_cloud_ui_cloud_agents), fontWeight = FontWeight.Bold, fontSize = 17.sp)
                         Text(stringResource(R.string.agy_cloud_ui_antigravity_remote_agents_google_ai_pro_ultra), fontSize = 11.5.sp, color = subtle())
                     }
-                    IconButton(onClick = onDismiss) { Icon(Icons.Outlined.Close, stringResource(R.string.accounts_ui_close)) }
+                    DsIconButton(icon = Icons.Outlined.Close, label = stringResource(R.string.accounts_ui_close), onClick = onDismiss)
                 }
                 TabRow(selectedTabIndex = tab, containerColor = Color.Transparent) {
                     Tab(selected = tab == 0, onClick = { tab = 0 }, text = { Text(stringResource(R.string.agy_cloud_ui_projects)) })
@@ -336,16 +335,15 @@ fun CloudProjectsDialog(
                 Spacer(Modifier.height(10.dp))
                 if (tab == 0) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Button(
+                        DsButton(
+                            text = stringResource(R.string.agy_cloud_ui_new_cloud_project),
                             onClick = { editor = EditorTarget.New },
-                            colors = ButtonDefaults.buttonColors(containerColor = AppColors.info),
-                            shape = RoundedCornerShape(12.dp)
-                        ) {
-                            Icon(Icons.Outlined.Add, null, modifier = Modifier.size(18.dp)); Spacer(Modifier.width(6.dp)); Text(stringResource(R.string.agy_cloud_ui_new_cloud_project))
-                        }
+                            kind = DsButtonKind.PRIMARY,
+                            leadingIcon = Icons.Outlined.Add
+                        )
                         Spacer(Modifier.weight(1f))
                         if (loading) CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
-                        else IconButton(onClick = { scope.launch { AgyCloud.refreshProjects() } }) { Icon(Icons.Outlined.Refresh, stringResource(R.string.agent_sheet_ui_refresh)) }
+                        else DsIconButton(icon = Icons.Outlined.Refresh, label = stringResource(R.string.agent_sheet_ui_refresh), onClick = { scope.launch { AgyCloud.refreshProjects() } })
                     }
                     if (error != null) Text(error!!, fontSize = 12.sp, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(vertical = 6.dp))
                     LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(10.dp), contentPadding = androidx.compose.foundation.layout.PaddingValues(vertical = 8.dp)) {
@@ -399,38 +397,39 @@ fun CloudProjectsDialog(
 
     renaming?.let { p ->
         var name by remember(p.id) { mutableStateOf(p.name) }
-        AlertDialog(
-            onDismissRequest = { renaming = null },
-            title = { Text(stringResource(R.string.agy_cloud_ui_rename_project)) },
-            text = { OutlinedTextField(name, { name = it }, singleLine = true, label = { Text(stringResource(R.string.browser_screen_name)) }) },
-            confirmButton = {
-                TextButton(enabled = name.isNotBlank(), onClick = {
-                    scope.launch {
-                        actionError = null
-                        AgyCloud.rename(p.id, name).onFailure { actionError = "无法重命名：${it.message ?: "未知错误"}" }
-                        renaming = null
-                    }
-                }) { Text(stringResource(R.string.agy_cloud_ui_rename)) }
-            },
-            dismissButton = { TextButton(onClick = { renaming = null }) { Text(stringResource(R.string.accounts_ui_cancel)) } }
-        )
+        DsConfirmDialog(
+            title = stringResource(R.string.agy_cloud_ui_rename_project),
+            confirmLabel = stringResource(R.string.agy_cloud_ui_rename),
+            dismissLabel = stringResource(R.string.accounts_ui_cancel),
+            confirmEnabled = name.isNotBlank(),
+            onDismiss = { renaming = null },
+            onConfirm = {
+                scope.launch {
+                    actionError = null
+                    AgyCloud.rename(p.id, name).onFailure { actionError = "无法重命名：${it.message ?: "未知错误"}" }
+                    renaming = null
+                }
+            }
+        ) {
+            DsTextField(value = name, onValueChange = { name = it }, label = stringResource(R.string.browser_screen_name), modifier = Modifier.fillMaxWidth())
+        }
     }
 
     deleting?.let { p ->
-        AlertDialog(
-            onDismissRequest = { deleting = null },
-            title = { Text(stringResource(R.string.claude_settings_screen_delete, p.name.toString())) },
-            text = { Text(stringResource(R.string.agy_cloud_ui_the_cloud_project_and_its_cloud_chats)) },
-            confirmButton = {
-                TextButton(onClick = {
-                    scope.launch {
-                        actionError = null
-                        AgyCloud.deleteProject(p.id).onFailure { actionError = "无法删除：${it.message ?: "未知错误"}" }
-                        deleting = null
-                    }
-                }) { Text(stringResource(R.string.browser_screen_delete), color = MaterialTheme.colorScheme.error) }
-            },
-            dismissButton = { TextButton(onClick = { deleting = null }) { Text(stringResource(R.string.accounts_ui_cancel)) } }
+        DsConfirmDialog(
+            title = stringResource(R.string.claude_settings_screen_delete, p.name.toString()),
+            message = stringResource(R.string.agy_cloud_ui_the_cloud_project_and_its_cloud_chats),
+            confirmLabel = stringResource(R.string.browser_screen_delete),
+            dismissLabel = stringResource(R.string.accounts_ui_cancel),
+            destructive = true,
+            onDismiss = { deleting = null },
+            onConfirm = {
+                scope.launch {
+                    actionError = null
+                    AgyCloud.deleteProject(p.id).onFailure { actionError = "无法删除：${it.message ?: "未知错误"}" }
+                    deleting = null
+                }
+            }
         )
     }
 }
@@ -456,10 +455,10 @@ private fun ProjectCard(
                 Spacer(Modifier.width(8.dp))
                 Text(p.name, fontWeight = FontWeight.Bold, fontSize = 15.sp, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Box {
-                    IconButton(onClick = { menu = true }, modifier = Modifier.size(32.dp)) { Icon(Icons.Outlined.MoreVert, stringResource(R.string.text_selection_more), modifier = Modifier.size(18.dp)) }
-                    DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-                        DropdownMenuItem(text = { Text(stringResource(R.string.agy_cloud_ui_rename)) }, onClick = { menu = false; onRename() })
-                        DropdownMenuItem(text = { Text(stringResource(R.string.browser_screen_delete), color = MaterialTheme.colorScheme.error) }, onClick = { menu = false; onDelete() })
+                    DsIconButton(icon = Icons.Outlined.MoreVert, label = stringResource(R.string.text_selection_more), iconSize = 18.dp, modifier = Modifier.size(32.dp), onClick = { menu = true })
+                    DsAnchoredPopup(expanded = menu, onDismissRequest = { menu = false }) {
+                        DsActionItem(text = { Text(stringResource(R.string.agy_cloud_ui_rename)) }, onClick = { menu = false; onRename() })
+                        DsActionItem(text = { Text(stringResource(R.string.browser_screen_delete)) }, destructive = true, onClick = { menu = false; onDelete() })
                     }
                 }
             }
@@ -474,10 +473,8 @@ private fun ProjectCard(
             }
             Spacer(Modifier.height(10.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                if (onNewChat != null) Button(onClick = onNewChat, colors = ButtonDefaults.buttonColors(containerColor = AppColors.info), shape = RoundedCornerShape(12.dp)) {
-                    Text(stringResource(R.string.agy_cloud_ui_new_chat_here), fontSize = 13.sp)
-                }
-                OutlinedButton(onClick = onRepos, shape = RoundedCornerShape(12.dp)) { Text(stringResource(R.string.agy_cloud_ui_repos), fontSize = 13.sp) }
+                if (onNewChat != null) DsButton(text = stringResource(R.string.agy_cloud_ui_new_chat_here), onClick = onNewChat, kind = DsButtonKind.PRIMARY)
+                DsButton(text = stringResource(R.string.agy_cloud_ui_repos), onClick = onRepos, kind = DsButtonKind.OUTLINE)
             }
         }
     }
@@ -522,73 +519,71 @@ private fun CloudProjectEditor(
         (available.orEmpty() + initialRepos).distinctBy { it.resource_id }
     }
 
-    AlertDialog(
-        onDismissRequest = { if (!saving) onDismiss() },
-        title = { Text(title) },
-        text = {
-            Column {
-                if (askName) {
-                    OutlinedTextField(name, { name = it }, singleLine = true, label = { Text(stringResource(R.string.agy_cloud_ui_project_name)) }, modifier = Modifier.fillMaxWidth())
-                    Spacer(Modifier.height(12.dp))
+    DsConfirmDialog(
+        title = title,
+        confirmLabel = if (saving) stringResource(R.string.claude_providers_page_saving) else confirm,
+        dismissLabel = stringResource(R.string.accounts_ui_cancel),
+        confirmEnabled = !saving && (!askName || name.isNotBlank()),
+        onDismiss = { if (!saving) onDismiss() },
+        onConfirm = {
+            saving = true
+            saveError = null
+            scope.launch {
+                val repos = all.filter { it.resource_id in picked }
+                onSave(name, repos).onFailure { saveError = "无法保存：${it.message ?: "未知错误"}" }
+                saving = false
+            }
+        }
+    ) {
+        Column {
+            if (askName) {
+                DsTextField(value = name, onValueChange = { name = it }, label = stringResource(R.string.agy_cloud_ui_project_name), modifier = Modifier.fillMaxWidth())
+                Spacer(Modifier.height(12.dp))
+            }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(stringResource(R.string.agy_cloud_ui_github_repos), fontWeight = FontWeight.SemiBold, fontSize = 14.sp, modifier = Modifier.weight(1f))
+                DsIconButton(icon = Icons.Outlined.Refresh, label = stringResource(R.string.browser_screen_reload), iconSize = 18.dp, modifier = Modifier.size(30.dp), onClick = { reload++ })
+            }
+            when {
+                notConnected -> {
+                    Text(
+                        "GitHub 尚未连接到你的云智能体。“连接”会用你的 Antigravity Google 账号在浏览器中打开 " +
+                            "Antigravity 的 GitHub 页面：在那里连接 GitHub 并选择允许使用的仓库，然后回到这里。",
+                        fontSize = 12.5.sp, lineHeight = 17.sp, color = subtle()
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    DsButton(
+                        text = stringResource(R.string.agy_cloud_ui_connect_github),
+                        kind = DsButtonKind.OUTLINE,
+                        onClick = { saveError = null; openConnect(connectScope, uri, "github", onError = { saveError = it }) { connecting = true } }
+                    )
                 }
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(stringResource(R.string.agy_cloud_ui_github_repos), fontWeight = FontWeight.SemiBold, fontSize = 14.sp, modifier = Modifier.weight(1f))
-                    IconButton(onClick = { reload++ }, modifier = Modifier.size(30.dp)) { Icon(Icons.Outlined.Refresh, stringResource(R.string.browser_screen_reload), modifier = Modifier.size(18.dp)) }
-                }
-                when {
-                    notConnected -> {
-                        Text(
-                            "GitHub 尚未连接到你的云智能体。“连接”会用你的 Antigravity Google 账号在浏览器中打开 " +
-                                "Antigravity 的 GitHub 页面：在那里连接 GitHub 并选择允许使用的仓库，然后回到这里。",
-                            fontSize = 12.5.sp, lineHeight = 17.sp, color = subtle()
-                        )
-                        Spacer(Modifier.height(8.dp))
-                        OutlinedButton(onClick = { saveError = null; openConnect(connectScope, uri, "github", onError = { saveError = it }) { connecting = true } }) { Text(stringResource(R.string.agy_cloud_ui_connect_github)) }
-                    }
-                    loadError != null -> Text(loadError!!, fontSize = 12.5.sp, color = MaterialTheme.colorScheme.error)
-                    available == null -> Row(verticalAlignment = Alignment.CenterVertically) {
-                        CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp); Spacer(Modifier.width(8.dp)); Text(stringResource(R.string.agy_cloud_ui_loading_your_repos), fontSize = 12.5.sp)
-                    }
-                    all.isEmpty() -> Text(stringResource(R.string.agy_cloud_ui_no_repos_are_shared_with_antigravity_add), fontSize = 12.5.sp, color = subtle())
-                }
-                if (all.isNotEmpty()) {
-                    LazyColumn(Modifier.heightIn(max = 300.dp)) {
-                        items(all, key = { it.resource_id }) { r ->
-                            val on = r.resource_id in picked
-                            Row(
-                                Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp))
-                                    .clickable { picked = if (on) picked - r.resource_id else picked + r.resource_id },
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Checkbox(checked = on, onCheckedChange = { picked = if (on) picked - r.resource_id else picked + r.resource_id })
-                                Column(Modifier.weight(1f)) {
-                                    Text(r.display_name.ifBlank { r.resource_id }, fontSize = 13.sp, fontFamily = FontFamily.Monospace, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                    if (r.is_private) Text(stringResource(R.string.agy_cloud_ui_private_2), fontSize = 10.5.sp, color = subtle())
-                                }
+                loadError != null -> Text(loadError!!, fontSize = 12.5.sp, color = MaterialTheme.colorScheme.error)
+                available == null -> DsLoadingRow(stringResource(R.string.agy_cloud_ui_loading_your_repos))
+                all.isEmpty() -> Text(stringResource(R.string.agy_cloud_ui_no_repos_are_shared_with_antigravity_add), fontSize = 12.5.sp, color = subtle())
+            }
+            if (all.isNotEmpty()) {
+                LazyColumn(Modifier.heightIn(max = 300.dp)) {
+                    items(all, key = { it.resource_id }) { r ->
+                        val on = r.resource_id in picked
+                        Row(
+                            Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp))
+                                .clickable { picked = if (on) picked - r.resource_id else picked + r.resource_id },
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            DsCheckbox(checked = on, onCheckedChange = { picked = if (on) picked - r.resource_id else picked + r.resource_id })
+                            Column(Modifier.weight(1f)) {
+                                Text(r.display_name.ifBlank { r.resource_id }, fontSize = 13.sp, fontFamily = FontFamily.Monospace, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                if (r.is_private) Text(stringResource(R.string.agy_cloud_ui_private_2), fontSize = 10.5.sp, color = subtle())
                             }
                         }
                     }
-                    Text(stringResource(R.string.agy_cloud_ui_private_repos_in_one_project_must_have), fontSize = 11.sp, color = subtle(), modifier = Modifier.padding(top = 4.dp))
                 }
-                saveError?.let { Text(it, fontSize = 12.5.sp, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(top = 8.dp)) }
+                Text(stringResource(R.string.agy_cloud_ui_private_repos_in_one_project_must_have), fontSize = 11.sp, color = subtle(), modifier = Modifier.padding(top = 4.dp))
             }
-        },
-        confirmButton = {
-            TextButton(
-                enabled = !saving && (!askName || name.isNotBlank()),
-                onClick = {
-                    saving = true
-                    saveError = null
-                    scope.launch {
-                        val repos = all.filter { it.resource_id in picked }
-                        onSave(name, repos).onFailure { saveError = "无法保存：${it.message ?: "未知错误"}" }
-                        saving = false
-                    }
-                }
-            ) { Text(if (saving) stringResource(R.string.claude_providers_page_saving) else confirm) }
-        },
-        dismissButton = { TextButton(enabled = !saving, onClick = onDismiss) { Text(stringResource(R.string.accounts_ui_cancel)) } }
-    )
+            saveError?.let { Text(it, fontSize = 12.5.sp, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(top = 8.dp)) }
+        }
+    }
 }
 
 /** The connections the cloud agent may use (GitHub, Google Drive, Docs, …): connected on antigravity.google.com. */
@@ -613,7 +608,7 @@ private fun ConnectionsTab(modifier: Modifier) {
                 stringResource(R.string.agy_cloud_ui_connect_opens_antigravity_s_page_for_it),
                 fontSize = 12.sp, color = subtle(), lineHeight = 16.sp, modifier = Modifier.weight(1f)
             )
-            IconButton(onClick = { reload++ }) { Icon(Icons.Outlined.Refresh, stringResource(R.string.agent_sheet_ui_refresh)) }
+            DsIconButton(icon = Icons.Outlined.Refresh, label = stringResource(R.string.agent_sheet_ui_refresh), onClick = { reload++ })
         }
         if (error != null) Text(error!!, fontSize = 12.5.sp, color = MaterialTheme.colorScheme.error)
         if (plugins == null && error == null) CircularProgressIndicator(Modifier.padding(16.dp).size(22.dp), strokeWidth = 2.dp)
@@ -633,28 +628,28 @@ private fun ConnectionsTab(modifier: Modifier) {
                                 color = if (p.connected) ai.antigem.theme.AppColors.success else subtle()
                             )
                         }
-                        if (p.connected) TextButton(onClick = { disconnecting = p }) { Text(stringResource(R.string.agy_cloud_ui_disconnect), color = MaterialTheme.colorScheme.error) }
-                        else OutlinedButton(onClick = { error = null; openConnect(scope, uri, p.id, onError = { error = it }) { connecting = true } }) { Text(if (p.expired) stringResource(R.string.chat_screen_reconnect) else stringResource(R.string.agy_cloud_ui_connect)) }
+                        if (p.connected) DsButton(text = stringResource(R.string.agy_cloud_ui_disconnect), kind = DsButtonKind.TEXT, contentColor = MaterialTheme.colorScheme.error, onClick = { disconnecting = p })
+                        else DsButton(text = if (p.expired) stringResource(R.string.chat_screen_reconnect) else stringResource(R.string.agy_cloud_ui_connect), kind = DsButtonKind.OUTLINE, onClick = { error = null; openConnect(scope, uri, p.id, onError = { error = it }) { connecting = true } })
                     }
                 }
             }
         }
     }
     disconnecting?.let { p ->
-        AlertDialog(
-            onDismissRequest = { disconnecting = null },
-            title = { Text(stringResource(R.string.agy_cloud_ui_disconnect_2, p.name.toString())) },
-            text = { Text(stringResource(R.string.agy_cloud_ui_cloud_agents_can_no_longer_use_until, p.name.toString())) },
-            confirmButton = {
-                TextButton(onClick = {
-                    scope.launch {
-                        AgyCloud.disconnectPlugin(p).onFailure { error = "无法断开：${it.message ?: "未知错误"}" }
-                        disconnecting = null
-                        reload++
-                    }
-                }) { Text(stringResource(R.string.agy_cloud_ui_disconnect), color = MaterialTheme.colorScheme.error) }
-            },
-            dismissButton = { TextButton(onClick = { disconnecting = null }) { Text(stringResource(R.string.accounts_ui_cancel)) } }
+        DsConfirmDialog(
+            title = stringResource(R.string.agy_cloud_ui_disconnect_2, p.name.toString()),
+            message = stringResource(R.string.agy_cloud_ui_cloud_agents_can_no_longer_use_until, p.name.toString()),
+            confirmLabel = stringResource(R.string.agy_cloud_ui_disconnect),
+            dismissLabel = stringResource(R.string.accounts_ui_cancel),
+            destructive = true,
+            onDismiss = { disconnecting = null },
+            onConfirm = {
+                scope.launch {
+                    AgyCloud.disconnectPlugin(p).onFailure { error = "无法断开：${it.message ?: "未知错误"}" }
+                    disconnecting = null
+                    reload++
+                }
+            }
         )
     }
 }
@@ -701,36 +696,35 @@ private fun StripChip(icon: androidx.compose.ui.graphics.vector.ImageVector, lab
 fun CloudRunCommandDialog(onRun: (String) -> Unit, onDismiss: () -> Unit) {
     var cmd by remember { mutableStateOf("") }
     val examples = listOf("git status", "npm run build", "npm test", "ls -la")
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        icon = { Icon(Icons.Outlined.Terminal, null) },
-        title = { Text(stringResource(R.string.agy_cloud_ui_run_a_command_in_the_cloud_vm)) },
-        text = {
-            Column {
-                OutlinedTextField(
-                    cmd, { cmd = it }, label = { Text(stringResource(R.string.agy_cloud_ui_command)) }, singleLine = false, maxLines = 4,
-                    textStyle = androidx.compose.ui.text.TextStyle(fontFamily = FontFamily.Monospace, fontSize = 14.sp),
-                    modifier = Modifier.fillMaxWidth()
-                )
-                Spacer(Modifier.height(8.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    examples.take(3).forEach { e ->
-                        Surface(onClick = { cmd = e }, shape = RoundedCornerShape(50), color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.06f)) {
-                            Text(e, fontSize = 11.5.sp, fontFamily = FontFamily.Monospace, modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp))
-                        }
+    DsConfirmDialog(
+        title = stringResource(R.string.agy_cloud_ui_run_a_command_in_the_cloud_vm),
+        confirmLabel = stringResource(R.string.agy_cloud_ui_run),
+        dismissLabel = stringResource(R.string.accounts_ui_cancel),
+        confirmEnabled = cmd.isNotBlank(),
+        onConfirm = { onRun(cmd.trim()); onDismiss() },
+        onDismiss = onDismiss
+    ) {
+        Column {
+            DsTextField(
+                value = cmd,
+                onValueChange = { cmd = it },
+                label = stringResource(R.string.agy_cloud_ui_command),
+                singleLine = false,
+                maxLines = 4,
+                modifier = Modifier.fillMaxWidth()
+            )
+            Spacer(Modifier.height(8.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                examples.take(3).forEach { e ->
+                    Surface(onClick = { cmd = e }, shape = RoundedCornerShape(50), color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.06f)) {
+                        Text(e, fontSize = 11.5.sp, fontFamily = FontFamily.Monospace, modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp))
                     }
                 }
-                Spacer(Modifier.height(8.dp))
-                Text(stringResource(R.string.agy_cloud_ui_the_agent_runs_it_and_the_output), fontSize = 11.5.sp, color = subtle())
             }
-        },
-        confirmButton = {
-            TextButton(enabled = cmd.isNotBlank(), onClick = { onRun(cmd.trim()); onDismiss() }) {
-                Icon(Icons.Outlined.PlayArrow, null, modifier = Modifier.size(16.dp)); Spacer(Modifier.width(4.dp)); Text(stringResource(R.string.agy_cloud_ui_run))
-            }
-        },
-        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.accounts_ui_cancel)) } }
-    )
+            Spacer(Modifier.height(8.dp))
+            Text(stringResource(R.string.agy_cloud_ui_the_agent_runs_it_and_the_output), fontSize = 11.5.sp, color = subtle())
+        }
+    }
 }
 
 /** The message that asks the cloud agent to run [command] as is. */

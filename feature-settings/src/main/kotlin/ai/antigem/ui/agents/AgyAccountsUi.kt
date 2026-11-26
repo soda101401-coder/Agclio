@@ -19,15 +19,17 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Delete
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
+import ai.antigem.ui.designsystem.DsButton
+import ai.antigem.ui.designsystem.DsButtonKind
+import ai.antigem.ui.designsystem.DsConfirmDialog
+import ai.antigem.ui.designsystem.DsIconButton
+import ai.antigem.ui.designsystem.DsLoadingRow
+import ai.antigem.ui.designsystem.DsStatusPill
+import ai.antigem.ui.designsystem.DsStatusTone
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -144,9 +146,9 @@ fun AgyAccountsCard(
             when {
                 st == null && error != null -> {
                     Text(error.orEmpty(), fontSize = 12.5.sp, color = MaterialTheme.colorScheme.error)
-                    TextButton(onClick = { AgyAccounts.refresh() }) { Text(stringResource(R.string.chat_screen_retry)) }
+                    DsButton(text = stringResource(R.string.chat_screen_retry), onClick = { AgyAccounts.refresh() }, kind = DsButtonKind.TEXT)
                 }
-                st == null -> Text(stringResource(R.string.upgrade_201_loading), fontSize = 12.5.sp, color = subtle)
+                st == null -> DsLoadingRow(stringResource(R.string.upgrade_201_loading))
                 !st.supported -> Text(
                     stringResource(R.string.upgrade_201_keychain_accounts_unavailable),
                     fontSize = 12.5.sp, color = subtle
@@ -164,11 +166,16 @@ fun AgyAccountsCard(
                                 Text(st.current.email.ifBlank { stringResource(R.string.upgrade_201_signed_in_account) }, fontWeight = FontWeight.SemiBold, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                 Text(stringResource(R.string.upgrade_201_signed_in_not_saved), fontSize = 11.5.sp, color = MaterialTheme.colorScheme.tertiary)
                             }
-                            TextButton(enabled = !busy, onClick = {
-                                AgyAccounts.saveCurrent { err ->
-                                    if (err == null) AppToastHelper.showToast(context.getString(R.string.upgrade_201_saved_account, st.current.email), ChatToastType.SUCCESS) else failed(err)
+                            DsButton(
+                                text = stringResource(R.string.upgrade_201_save),
+                                enabled = !busy,
+                                kind = DsButtonKind.TEXT,
+                                onClick = {
+                                    AgyAccounts.saveCurrent { err ->
+                                        if (err == null) AppToastHelper.showToast(context.getString(R.string.upgrade_201_saved_account, st.current.email), ChatToastType.SUCCESS) else failed(err)
+                                    }
                                 }
-                            }) { Text(stringResource(R.string.upgrade_201_save)) }
+                            )
                         }
                     }
                     st.accounts.forEach { acc ->
@@ -188,20 +195,26 @@ fun AgyAccountsCard(
                                 )
                             }
                             if (acc.active) {
-                                Text(stringResource(R.string.upgrade_201_active), fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(horizontal = 8.dp))
+                                DsStatusPill(label = stringResource(R.string.upgrade_201_active), tone = DsStatusTone.SUCCESS)
                             } else {
-                                TextButton(enabled = !busy, onClick = { switchTo(acc) }) { Text(stringResource(R.string.upgrade_201_switch)) }
+                                DsButton(text = stringResource(R.string.upgrade_201_switch), enabled = !busy, kind = DsButtonKind.TEXT, onClick = { switchTo(acc) })
                             }
-                            IconButton(enabled = !busy, onClick = {
-                                ask = AccountsAsk(
-                                    title = context.getString(R.string.upgrade_201_delete_saved_copy, acc.name),
-                                    text = context.getString(if (acc.active) R.string.upgrade_201_delete_copy_stays_signed_in else R.string.upgrade_201_sign_in_again_after_delete),
-                                    confirm = context.getString(R.string.browser_screen_remove), destructive = true,
-                                    onConfirm = { AgyAccounts.delete(acc.email) { err -> if (err != null) failed(err) } }
-                                )
-                            }, modifier = Modifier.size(34.dp)) {
-                                Icon(Icons.Outlined.Delete, contentDescription = stringResource(R.string.upgrade_201_delete_saved_copy_label), tint = subtle, modifier = Modifier.size(18.dp))
-                            }
+                            DsIconButton(
+                                icon = Icons.Outlined.Delete,
+                                label = stringResource(R.string.upgrade_201_delete_saved_copy_label),
+                                enabled = !busy,
+                                tint = subtle,
+                                iconSize = 18.dp,
+                                modifier = Modifier.size(34.dp),
+                                onClick = {
+                                    ask = AccountsAsk(
+                                        title = context.getString(R.string.upgrade_201_delete_saved_copy, acc.name),
+                                        text = context.getString(if (acc.active) R.string.upgrade_201_delete_copy_stays_signed_in else R.string.upgrade_201_sign_in_again_after_delete),
+                                        confirm = context.getString(R.string.browser_screen_remove), destructive = true,
+                                        onConfirm = { AgyAccounts.delete(acc.email) { err -> if (err != null) failed(err) } }
+                                    )
+                                }
+                            )
                         }
                     }
                     if (st.accounts.isEmpty() && !(st.current.signedIn && !st.current.saved)) {
@@ -210,7 +223,7 @@ fun AgyAccountsCard(
                     }
                     Spacer(Modifier.height(10.dp))
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                        OutlinedButton(enabled = !busy, onClick = { addAccount() }) { Text(stringResource(R.string.upgrade_201_add_account)) }
+                        DsButton(text = stringResource(R.string.upgrade_201_add_account), enabled = !busy, kind = DsButtonKind.OUTLINE, onClick = { addAccount() })
                         if (error != null) Text(error.orEmpty(), fontSize = 11.5.sp, color = MaterialTheme.colorScheme.error, maxLines = 2)
                     }
                 }
@@ -219,21 +232,22 @@ fun AgyAccountsCard(
     }
 
     ask?.let { a ->
-        AlertDialog(
-            onDismissRequest = { ask = null },
-            title = { Text(a.title) },
-            text = { Text(a.text) },
-            confirmButton = {
-                TextButton(onClick = { ask = null; a.onConfirm() }) {
-                    Text(a.confirm, color = if (a.destructive) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary)
-                }
-            },
-            dismissButton = {
-                Row {
-                    a.other?.let { label ->
-                        TextButton(onClick = { ask = null; a.onOther() }) { Text(label, color = MaterialTheme.colorScheme.error) }
-                    }
-                    TextButton(onClick = { ask = null }) { Text(stringResource(R.string.accounts_ui_cancel)) }
+        DsConfirmDialog(
+            title = a.title,
+            message = a.text,
+            confirmLabel = a.confirm,
+            dismissLabel = stringResource(R.string.accounts_ui_cancel),
+            destructive = a.destructive,
+            onConfirm = { ask = null; a.onConfirm() },
+            onDismiss = { ask = null },
+            content = a.other?.let { label ->
+                {
+                    DsButton(
+                        text = label,
+                        onClick = { ask = null; a.onOther() },
+                        kind = DsButtonKind.DANGER,
+                        modifier = Modifier.fillMaxWidth()
+                    )
                 }
             }
         )

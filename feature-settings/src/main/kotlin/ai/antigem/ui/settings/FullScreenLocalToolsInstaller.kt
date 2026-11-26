@@ -1,12 +1,42 @@
 package ai.antigem.ui.settings
 
 import ai.antigem.core.resources.R
-import androidx.compose.ui.res.stringResource
+import ai.antigem.data.local.BootstrapSource
+import ai.antigem.data.local.InstallMode
+import ai.antigem.data.local.LocalEnvironmentManager
+import ai.antigem.data.local.LocalInstallerState
+import ai.antigem.data.local.RootfsMirror
+import ai.antigem.data.preferences.AuthPreferences
+import ai.antigem.theme.AntiGemDesign
+import ai.antigem.theme.AppColors
+import ai.antigem.theme.QuotaGreen
+import ai.antigem.ui.designsystem.DsButton
+import ai.antigem.ui.designsystem.DsButtonKind
+import ai.antigem.ui.designsystem.DsCheckbox
+import ai.antigem.ui.designsystem.DsDisclosureHeader
+import ai.antigem.ui.designsystem.DsExpandableContent
+import ai.antigem.ui.designsystem.DsGroupedCard
+import ai.antigem.ui.designsystem.DsHairlineDivider
+import ai.antigem.ui.designsystem.DsHintBanner
+import ai.antigem.ui.designsystem.DsIconButton
+import ai.antigem.ui.designsystem.DsLoadingRow
+import ai.antigem.ui.designsystem.DsPageFrame
+import ai.antigem.ui.designsystem.DsProgress
+import ai.antigem.ui.designsystem.DsStatusTone
+import ai.antigem.ui.designsystem.dsGroupedCardColor
+import ai.antigem.ui.designsystem.dsSoftSelectedFill
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.animation.*
-import androidx.compose.animation.core.*
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -20,7 +50,10 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.*
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Download
+import androidx.compose.material.icons.filled.ErrorOutline
+import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -32,19 +65,13 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import ai.antigem.data.local.BootstrapSource
-import ai.antigem.data.local.InstallMode
-import ai.antigem.data.local.LocalEnvironmentManager
-import ai.antigem.data.local.LocalInstallerState
-import ai.antigem.data.local.RootfsMirror
-import ai.antigem.data.preferences.AuthPreferences
-import ai.antigem.theme.*
 
 /** First-launch setup of the local Linux environment (bootstrap / rootfs): pick a source, then watch it install. */
 @Composable
@@ -62,7 +89,6 @@ fun FullScreenLocalToolsInstaller(
         installerState is LocalInstallerState.Configuring ||
         installerState is LocalInstallerState.Verifying
 
-    // the screen stays on while installing
     val activity = (context as? android.app.Activity) ?: ((context as? android.content.ContextWrapper)?.baseContext as? android.app.Activity)
     DisposableEffect(isInstalling) {
         val window = activity?.window
@@ -81,7 +107,6 @@ fun FullScreenLocalToolsInstaller(
     var selectedFileUri by remember { mutableStateOf<Uri?>(null) }
     val hasExistingEnv = remember { LocalEnvironmentManager.isTermuxInstalled(context) }
     var overwriteHomeFromZip by remember { mutableStateOf(false) }
-    // the rooted Ubuntu chroot has its own full-page setup
     var showChrootSetup by remember { mutableStateOf(false) }
     if (showChrootSetup) {
         ai.antigem.ui.settings.chroot.ChrootSetupDialog(
@@ -94,7 +119,6 @@ fun FullScreenLocalToolsInstaller(
     }
     var showLogs by remember { mutableStateOf(false) }
     var selectedMirror by remember { mutableStateOf(RootfsMirror.GITHUB) }
-    // the site of the last full-rootfs download started here; null when the last install was something else
     var lastMirror by remember { mutableStateOf<RootfsMirror?>(null) }
 
     val zipPickerLauncher = rememberLauncherForActivityResult(
@@ -136,14 +160,9 @@ fun FullScreenLocalToolsInstaller(
     val canSkipTop = installerState !is LocalInstallerState.Downloading && installerState !is LocalInstallerState.Extracting &&
         installerState !is LocalInstallerState.Success
 
-    Surface(modifier = Modifier.fillMaxSize(), color = AppColors.background) {
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .statusBarsPadding()
-                .navigationBarsPadding()
-        ) {
-            // top: skip
+    DsPageFrame(
+        insets = WindowInsets.safeDrawing,
+        header = {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -153,109 +172,17 @@ fun FullScreenLocalToolsInstaller(
                 horizontalArrangement = Arrangement.End
             ) {
                 if (canSkipTop) {
-                    TextButton(onClick = onSkip, colors = ButtonDefaults.textButtonColors(contentColor = AppColors.textSecondary)) {
-                        Text(stringResource(R.string.agent_question_panel_skip), fontSize = 14.sp, fontWeight = FontWeight.Medium)
-                    }
+                    DsButton(
+                        text = stringResource(R.string.agent_question_panel_skip),
+                        kind = DsButtonKind.TEXT,
+                        contentColor = AppColors.textSecondary,
+                        minHeight = 36.dp,
+                        onClick = onSkip
+                    )
                 }
             }
-
-            Column(
-                modifier = Modifier
-                    .weight(1f)
-                    .verticalScroll(rememberScrollState())
-                    .padding(horizontal = 24.dp),
-                horizontalAlignment = Alignment.CenterHorizontally
-            ) {
-                InstallerHero(installerState, mirrorChoice = lastMirror != null)
-                Spacer(modifier = Modifier.height(28.dp))
-
-                AnimatedContent(
-                    targetState = installerState::class,
-                    transitionSpec = { fadeIn(tween(220)) togetherWith fadeOut(tween(160)) },
-                    label = "installerBody"
-                ) { _ ->
-                    when (val state = installerState) {
-                        is LocalInstallerState.Idle -> SourcePicker(
-                            selected = selectedSourceType,
-                            selectedFileName = selectedFileUri?.toString()?.substringAfterLast("/"),
-                            selectedMirror = selectedMirror,
-                            hasExistingEnv = hasExistingEnv,
-                            overwriteHomeFromZip = overwriteHomeFromZip,
-                            onOverwriteHomeChange = { overwriteHomeFromZip = it },
-                            onSelectMirror = { selectedMirror = it },
-                            onSelect = { selectedSourceType = it },
-                            onPickZip = { zipPickerLauncher.launch("*/*") },
-                            onOpenChroot = { showChrootSetup = true }
-                        )
-
-                        is LocalInstallerState.Discovering -> InstallerCard {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                CircularProgressIndicator(color = AppColors.primary, strokeWidth = 2.5.dp, modifier = Modifier.size(22.dp))
-                                Spacer(modifier = Modifier.width(14.dp))
-                                Text(state.message, fontSize = 14.sp, color = AppColors.onBackground)
-                            }
-                        }
-
-                        is LocalInstallerState.AwaitingConfirmation -> {
-                            val info = state.packageInfo
-                            InstallerCard {
-                                DetailRow(stringResource(R.string.full_screen_local_tools_installer_release), info.releaseTag)
-                                DetailRow(stringResource(R.string.full_screen_local_tools_installer_architecture), info.arch, AppColors.primary)
-                                DetailRow(stringResource(R.string.full_screen_local_tools_installer_download_size), info.sizeFormatted, QuotaGreen)
-                                HorizontalDivider(
-                                    modifier = Modifier.padding(vertical = 10.dp),
-                                    color = AppColors.border.copy(alpha = 0.5f)
-                                )
-                                Text(
-                                    text = info.url,
-                                    fontSize = 11.sp,
-                                    fontFamily = FontFamily.Monospace,
-                                    color = AppColors.textSecondary,
-                                    maxLines = 2,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            }
-                        }
-
-                        is LocalInstallerState.Downloading,
-                        is LocalInstallerState.Extracting,
-                        is LocalInstallerState.Configuring,
-                        is LocalInstallerState.Verifying -> InstallSteps(state)
-
-                        is LocalInstallerState.Success -> InstallerCard(tint = QuotaGreen) {
-                            Text(
-                                text = stringResource(R.string.full_screen_local_tools_installer_the_terminal_the_ide_backend_and_the),
-                                fontSize = 13.5.sp,
-                                lineHeight = 19.sp,
-                                color = AppColors.onBackground
-                            )
-                        }
-
-                        is LocalInstallerState.Error -> InstallerCard(tint = AppColors.danger) {
-                            Text(
-                                text = state.errorMessage,
-                                fontSize = 13.sp,
-                                lineHeight = 18.sp,
-                                color = AppColors.onBackground
-                            )
-                        }
-                    }
-                }
-
-                if (installerState is LocalInstallerState.Idle) {
-                    Spacer(modifier = Modifier.height(18.dp))
-                    DeviceInfoLine()
-                }
-
-                // details (installer log)
-                if (installerState !is LocalInstallerState.Idle && installerLogs.isNotEmpty()) {
-                    Spacer(modifier = Modifier.height(16.dp))
-                    InstallerLog(installerLogs, expanded = showLogs, onToggle = { showLogs = !showLogs })
-                }
-                Spacer(modifier = Modifier.height(24.dp))
-            }
-
-            // actions, pinned at the bottom
+        },
+        footer = {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -299,7 +226,6 @@ fun FullScreenLocalToolsInstaller(
                     is LocalInstallerState.Error -> {
                         val failedMirror = lastMirror
                         if (failedMirror != null) {
-                            // the full rootfs download failed: try the same site again or switch to the other one
                             MirrorChooser(selected = selectedMirror, onSelect = { selectedMirror = it })
                             if (selectedMirror == failedMirror) {
                                 PrimaryButton(stringResource(R.string.settings_retry_mirror, selectedMirror.label), Icons.Default.Refresh) { installFull() }
@@ -311,16 +237,96 @@ fun FullScreenLocalToolsInstaller(
                         }
                         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                             SecondaryButton(stringResource(R.string.settings_change_source), Modifier.weight(1f)) { LocalEnvironmentManager.resetState() }
-                            SecondaryButton("Skip", Modifier.weight(1f), onSkip)
+                            SecondaryButton(stringResource(R.string.agent_question_panel_skip), Modifier.weight(1f), onSkip)
                         }
                     }
                 }
             }
         }
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 24.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            InstallerHero(installerState, mirrorChoice = lastMirror != null)
+            Spacer(modifier = Modifier.height(28.dp))
+
+            AnimatedContent(
+                targetState = installerState::class,
+                transitionSpec = { fadeIn(tween(220)) togetherWith fadeOut(tween(160)) },
+                label = "installerBody"
+            ) { _ ->
+                when (val state = installerState) {
+                    is LocalInstallerState.Idle -> SourcePicker(
+                        selected = selectedSourceType,
+                        selectedFileName = selectedFileUri?.toString()?.substringAfterLast("/"),
+                        selectedMirror = selectedMirror,
+                        hasExistingEnv = hasExistingEnv,
+                        overwriteHomeFromZip = overwriteHomeFromZip,
+                        onOverwriteHomeChange = { overwriteHomeFromZip = it },
+                        onSelectMirror = { selectedMirror = it },
+                        onSelect = { selectedSourceType = it },
+                        onPickZip = { zipPickerLauncher.launch("*/*") },
+                        onOpenChroot = { showChrootSetup = true }
+                    )
+
+                    is LocalInstallerState.Discovering -> InstallerCard {
+                        DsLoadingRow(state.message)
+                    }
+
+                    is LocalInstallerState.AwaitingConfirmation -> {
+                        val info = state.packageInfo
+                        InstallerCard {
+                            DetailRow(stringResource(R.string.full_screen_local_tools_installer_release), info.releaseTag)
+                            DetailRow(stringResource(R.string.full_screen_local_tools_installer_architecture), info.arch, AppColors.primary)
+                            DetailRow(stringResource(R.string.full_screen_local_tools_installer_download_size), info.sizeFormatted, QuotaGreen)
+                            DsHairlineDivider(Modifier.padding(vertical = 10.dp))
+                            Text(
+                                text = info.url,
+                                fontSize = 11.sp,
+                                fontFamily = FontFamily.Monospace,
+                                color = AppColors.textSecondary,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+
+                    is LocalInstallerState.Downloading,
+                    is LocalInstallerState.Extracting,
+                    is LocalInstallerState.Configuring,
+                    is LocalInstallerState.Verifying -> InstallSteps(state)
+
+                    is LocalInstallerState.Success -> DsHintBanner(
+                        text = stringResource(R.string.full_screen_local_tools_installer_the_terminal_the_ide_backend_and_the),
+                        icon = Icons.Outlined.CheckCircle,
+                        tone = DsStatusTone.SUCCESS
+                    )
+
+                    is LocalInstallerState.Error -> DsHintBanner(
+                        text = state.errorMessage,
+                        icon = Icons.Outlined.ErrorOutline,
+                        tone = DsStatusTone.DANGER
+                    )
+                }
+            }
+
+            if (installerState is LocalInstallerState.Idle) {
+                Spacer(modifier = Modifier.height(18.dp))
+                DeviceInfoLine()
+            }
+
+            if (installerState !is LocalInstallerState.Idle && installerLogs.isNotEmpty()) {
+                Spacer(modifier = Modifier.height(16.dp))
+                InstallerLog(installerLogs, expanded = showLogs, onToggle = { showLogs = !showLogs })
+            }
+            Spacer(modifier = Modifier.height(24.dp))
+        }
     }
 }
-
-// ------------------------------------------------------------------ pieces
 
 @Composable
 private fun InstallerHero(state: LocalInstallerState, mirrorChoice: Boolean = false) {
@@ -364,7 +370,6 @@ private fun InstallerHero(state: LocalInstallerState, mirrorChoice: Boolean = fa
             is LocalInstallerState.Error -> if (mirrorChoice && LocalEnvironmentManager.ROOTFS_MIRRORS.size > 1) {
                 stringResource(R.string.settings_full_environment_error_multiple_mirrors)
             } else if (mirrorChoice) {
-                // one download site for this CPU (x86_64: GitHub)
                 stringResource(R.string.settings_full_environment_error_single_mirror)
             } else {
                 stringResource(R.string.settings_full_environment_error_zip)
@@ -436,13 +441,12 @@ private fun SourcePicker(
         ) {
             AnimatedVisibility(visible = selected == 2) {
                 Column(modifier = Modifier.padding(top = 12.dp)) {
-                    OutlinedButton(
-                        onClick = onPickZip,
-                        shape = RoundedCornerShape(12.dp),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Text(if (selectedFileName != null) stringResource(R.string.full_screen_local_tools_installer_choose_another_file) else stringResource(R.string.full_screen_local_tools_installer_choose_file), fontSize = 13.5.sp)
-                    }
+                    DsButton(
+                        text = if (selectedFileName != null) stringResource(R.string.full_screen_local_tools_installer_choose_another_file) else stringResource(R.string.full_screen_local_tools_installer_choose_file),
+                        kind = DsButtonKind.OUTLINE,
+                        modifier = Modifier.fillMaxWidth(),
+                        onClick = onPickZip
+                    )
                     if (selectedFileName != null) {
                         Text(
                             text = selectedFileName,
@@ -462,7 +466,7 @@ private fun SourcePicker(
                                 .padding(top = 8.dp)
                                 .clickable { onOverwriteHomeChange(!overwriteHomeFromZip) }
                         ) {
-                            Checkbox(
+                            DsCheckbox(
                                 checked = overwriteHomeFromZip,
                                 onCheckedChange = onOverwriteHomeChange
                             )
@@ -479,10 +483,6 @@ private fun SourcePicker(
     }
 }
 
-/**
- * GitHub | Hugging Face: where the full rootfs is downloaded from (the same zip on both). The ↗ on each opens that
- * site's page, where the zip can be downloaded by hand and installed with stringResource(R.string.settings_zip_environment).
- */
 @Composable
 private fun MirrorChooser(selected: RootfsMirror, onSelect: (RootfsMirror) -> Unit) {
     val uriHandler = LocalUriHandler.current
@@ -491,9 +491,9 @@ private fun MirrorChooser(selected: RootfsMirror, onSelect: (RootfsMirror) -> Un
             val isSelected = mirror == selected
             Surface(
                 onClick = { onSelect(mirror) },
-                shape = RoundedCornerShape(12.dp),
-                color = if (isSelected) AppColors.primary.copy(alpha = 0.12f) else AppColors.card,
-                border = BorderStroke(1.dp, if (isSelected) AppColors.primary else AppColors.border.copy(alpha = 0.6f)),
+                shape = RoundedCornerShape(AntiGemDesign.radii.md),
+                color = if (isSelected) dsSoftSelectedFill() else dsGroupedCardColor(),
+                border = BorderStroke(1.dp, if (isSelected) MaterialTheme.colorScheme.onSurface.copy(alpha = 0.35f) else AppColors.border.copy(alpha = 0.6f)),
                 modifier = Modifier.weight(1f)
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(start = 12.dp)) {
@@ -501,22 +501,17 @@ private fun MirrorChooser(selected: RootfsMirror, onSelect: (RootfsMirror) -> Un
                         text = mirror.label,
                         fontSize = 13.sp,
                         fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
-                        color = if (isSelected) AppColors.primary else AppColors.onBackground,
+                        color = MaterialTheme.colorScheme.onSurface,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f)
                     )
-                    IconButton(
-                        onClick = { runCatching { uriHandler.openUri(LocalEnvironmentManager.rootfsPage(mirror)) } },
-                        modifier = Modifier.size(36.dp)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Outlined.OpenInNew,
-                            contentDescription = stringResource(R.string.full_screen_local_tools_installer_open_the_download_page, mirror.label.toString()),
-                            tint = if (isSelected) AppColors.primary else AppColors.textSecondary,
-                            modifier = Modifier.size(16.dp)
-                        )
-                    }
+                    DsIconButton(
+                        icon = Icons.Outlined.OpenInNew,
+                        label = stringResource(R.string.full_screen_local_tools_installer_open_the_download_page, mirror.label.toString()),
+                        iconSize = 16.dp,
+                        onClick = { runCatching { uriHandler.openUri(LocalEnvironmentManager.rootfsPage(mirror)) } }
+                    )
                 }
             }
         }
@@ -534,13 +529,13 @@ private fun SourceOption(
     extra: @Composable ColumnScope.() -> Unit = {}
 ) {
     val borderColor by animateColorAsState(
-        if (selected) AppColors.primary else AppColors.border.copy(alpha = 0.6f),
+        if (selected) MaterialTheme.colorScheme.onSurface.copy(alpha = 0.35f) else AppColors.border.copy(alpha = 0.6f),
         label = "optionBorder"
     )
     Surface(
         onClick = onClick,
-        shape = RoundedCornerShape(18.dp),
-        color = if (selected) AppColors.primary.copy(alpha = 0.06f) else AppColors.card,
+        shape = RoundedCornerShape(AntiGemDesign.radii.cardGroup),
+        color = if (selected) dsSoftSelectedFill() else dsGroupedCardColor(),
         border = BorderStroke(if (selected) 1.5.dp else 1.dp, borderColor),
         modifier = Modifier.fillMaxWidth()
     ) {
@@ -570,7 +565,6 @@ private fun SourceOption(
                     Text(description, fontSize = 12.5.sp, lineHeight = 17.sp, color = AppColors.textSecondary)
                 }
                 Spacer(modifier = Modifier.width(10.dp))
-                // selection mark
                 Box(
                     modifier = Modifier
                         .size(22.dp)
@@ -591,7 +585,6 @@ private fun SourceOption(
     }
 }
 
-/** Download → Extract → Configure → Verify; the active step shows its progress and detail. */
 @Composable
 private fun InstallSteps(state: LocalInstallerState) {
     val active = when (state) {
@@ -697,18 +690,9 @@ private fun StepRow(
 @Composable
 private fun StepProgress(fraction: Float) {
     val animated by animateFloatAsState(fraction, animationSpec = tween(300, easing = LinearEasing), label = "stepProgress")
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        LinearProgressIndicator(
-            progress = { animated },
-            modifier = Modifier
-                .weight(1f)
-                .height(6.dp)
-                .clip(RoundedCornerShape(3.dp)),
-            color = AppColors.primary,
-            trackColor = AppColors.fill
-        )
-        Spacer(modifier = Modifier.width(10.dp))
-        Text("${(fraction * 100).toInt()}%", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = AppColors.primary)
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        DsProgress(progress = animated, modifier = Modifier.weight(1f))
+        Text("${(fraction * 100).toInt()}%", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface)
     }
 }
 
@@ -726,13 +710,8 @@ private fun StepDetail(text: String, mono: Boolean = false) {
 }
 
 @Composable
-private fun InstallerCard(tint: Color? = null, content: @Composable ColumnScope.() -> Unit) {
-    Surface(
-        shape = RoundedCornerShape(20.dp),
-        color = tint?.copy(alpha = 0.08f) ?: AppColors.card,
-        border = BorderStroke(1.dp, tint?.copy(alpha = 0.35f) ?: AppColors.border.copy(alpha = 0.6f)),
-        modifier = Modifier.fillMaxWidth()
-    ) {
+private fun InstallerCard(content: @Composable ColumnScope.() -> Unit) {
+    DsGroupedCard {
         Column(modifier = Modifier.padding(18.dp), content = content)
     }
 }
@@ -745,7 +724,6 @@ private fun DetailRow(label: String, value: String, valueColor: Color = AppColor
     }
 }
 
-/** This device's CPU facts, in one quiet line (they decide which archive fits). */
 @Composable
 private fun DeviceInfoLine() {
     val hw = remember { LocalEnvironmentManager.getDeviceHardwareInfo() }
@@ -769,12 +747,7 @@ private fun DeviceInfoLine() {
         Text(hw.arch, fontSize = 12.sp, fontFamily = FontFamily.Monospace, color = AppColors.textSecondary)
         listOfNotNull(va, atomics).forEach { (label, color) ->
             Text("  ·  ", fontSize = 12.sp, color = AppColors.textSecondary)
-            Box(
-                modifier = Modifier
-                    .size(6.dp)
-                    .clip(CircleShape)
-                    .background(color)
-            )
+            Box(modifier = Modifier.size(6.dp).clip(CircleShape).background(color))
             Spacer(modifier = Modifier.width(5.dp))
             Text(label, fontSize = 12.sp, color = AppColors.textSecondary)
         }
@@ -788,29 +761,20 @@ private fun InstallerLog(lines: List<String>, expanded: Boolean, onToggle: () ->
         if (expanded && lines.isNotEmpty()) listState.animateScrollToItem(lines.size - 1)
     }
     Column(modifier = Modifier.fillMaxWidth()) {
-        Row(
-            modifier = Modifier
-                .clip(RoundedCornerShape(10.dp))
-                .clickable(onClick = onToggle)
-                .padding(horizontal = 8.dp, vertical = 6.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Text(if (expanded) stringResource(R.string.full_screen_local_tools_installer_hide_details) else stringResource(R.string.full_screen_local_tools_installer_show_details), fontSize = 13.sp, fontWeight = FontWeight.Medium, color = AppColors.textSecondary)
-            Icon(
-                imageVector = if (expanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
-                contentDescription = null,
-                tint = AppColors.textSecondary,
-                modifier = Modifier.size(18.dp)
-            )
-        }
-        AnimatedVisibility(visible = expanded) {
+        DsDisclosureHeader(
+            title = if (expanded) stringResource(R.string.full_screen_local_tools_installer_hide_details) else stringResource(R.string.full_screen_local_tools_installer_show_details),
+            expanded = expanded,
+            onToggle = onToggle,
+            compact = true
+        )
+        DsExpandableContent(expanded = expanded) {
             LazyColumn(
                 state = listState,
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(top = 6.dp)
                     .heightIn(min = 80.dp, max = 220.dp)
-                    .clip(RoundedCornerShape(14.dp))
+                    .clip(RoundedCornerShape(AntiGemDesign.radii.md))
                     .background(AppColors.terminalBg)
                     .padding(12.dp)
             ) {
@@ -834,31 +798,23 @@ private fun InstallerLog(lines: List<String>, expanded: Boolean, onToggle: () ->
 
 @Composable
 private fun PrimaryButton(text: String, icon: ImageVector?, onClick: () -> Unit) {
-    Button(
+    DsButton(
+        text = text,
         onClick = onClick,
-        modifier = Modifier
-            .fillMaxWidth()
-            .height(54.dp),
-        shape = RoundedCornerShape(16.dp),
-        colors = ButtonDefaults.buttonColors(containerColor = AppColors.primary, contentColor = Color.White)
-    ) {
-        if (icon != null) {
-            Icon(icon, contentDescription = null, modifier = Modifier.size(18.dp))
-            Spacer(modifier = Modifier.width(8.dp))
-        }
-        Text(text, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
-    }
+        kind = DsButtonKind.PRIMARY,
+        leadingIcon = icon,
+        modifier = Modifier.fillMaxWidth(),
+        minHeight = 50.dp
+    )
 }
 
 @Composable
 private fun SecondaryButton(text: String, modifier: Modifier = Modifier.fillMaxWidth(), onClick: () -> Unit) {
-    OutlinedButton(
+    DsButton(
+        text = text,
         onClick = onClick,
-        modifier = modifier.height(48.dp),
-        shape = RoundedCornerShape(16.dp),
-        border = BorderStroke(1.dp, AppColors.border),
-        colors = ButtonDefaults.outlinedButtonColors(contentColor = AppColors.onBackground)
-    ) {
-        Text(text, fontSize = 14.5.sp, fontWeight = FontWeight.Medium)
-    }
+        kind = DsButtonKind.OUTLINE,
+        modifier = modifier,
+        minHeight = 46.dp
+    )
 }

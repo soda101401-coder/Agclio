@@ -1,7 +1,14 @@
 package ai.antigem.ui.components
 
 import ai.antigem.core.resources.R
+import ai.antigem.ui.designsystem.DsButton
+import ai.antigem.ui.designsystem.DsButtonKind
+import ai.antigem.ui.designsystem.DsConfirmDialog
+import ai.antigem.ui.designsystem.DsExpandableContent
+import ai.antigem.ui.designsystem.DsGroupedCard
+import ai.antigem.ui.designsystem.DsHairlineDivider
 import androidx.compose.ui.res.stringResource
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -154,15 +161,15 @@ fun MemoryChipView(body: String, complete: Boolean, modifier: Modifier = Modifie
     val summary = listOf(info.file, description).filter { it.isNotBlank() }.joinToString(" — ")
     val canUndo = complete && enabled && s?.found == true && !s.undone && s.action != "error"
 
-    Surface(
-        onClick = { expanded = !expanded },
-        shape = RoundedCornerShape(12.dp),
-        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f),
+    DsGroupedCard(
         modifier = modifier.fillMaxWidth().padding(vertical = 4.dp)
     ) {
-        Column {
+        Column(modifier = Modifier.fillMaxWidth()) {
             Row(
-                modifier = Modifier.fillMaxWidth().padding(start = 10.dp, end = 4.dp, top = 6.dp, bottom = 6.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable { expanded = !expanded }
+                    .padding(start = 12.dp, end = 6.dp, top = 8.dp, bottom = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
@@ -176,10 +183,13 @@ fun MemoryChipView(body: String, complete: Boolean, modifier: Modifier = Modifie
                 if (busy) {
                     CircularProgressIndicator(strokeWidth = 2.dp, modifier = Modifier.padding(horizontal = 12.dp).size(16.dp))
                 } else if (canUndo) {
-                    TextButton(onClick = { confirmUndo = true }) {
-                        Icon(Icons.AutoMirrored.Outlined.Undo, contentDescription = null, modifier = Modifier.size(16.dp))
-                        Text(stringResource(R.string.browser_screen_undo), fontSize = 13.sp, modifier = Modifier.padding(start = 4.dp))
-                    }
+                    DsButton(
+                        text = stringResource(R.string.browser_screen_undo),
+                        onClick = { confirmUndo = true },
+                        kind = DsButtonKind.TEXT,
+                        leadingIcon = Icons.AutoMirrored.Outlined.Undo,
+                        minHeight = 36.dp
+                    )
                 }
                 Icon(
                     if (expanded) Icons.Filled.KeyboardArrowUp else Icons.Filled.KeyboardArrowDown,
@@ -188,40 +198,42 @@ fun MemoryChipView(body: String, complete: Boolean, modifier: Modifier = Modifie
                     modifier = Modifier.padding(end = 6.dp).size(20.dp)
                 )
             }
-            if (expanded) {
-                HorizontalDivider(color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f))
-                Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp)) {
-                    if (info.delete) {
-                        MemoryField("请求删除", info.file.ifBlank { "（无名称）" })
-                    } else {
-                        MemoryField("名称", info.file)
-                        MemoryField("模式", when (info.mode) {
-                            "always" -> "始终：每个聊天都会完整带上"
-                            "passive" -> "被动：相关时列出"
-                            else -> ""
-                        })
-                        val savedScope = when {
-                            s?.id?.startsWith("projects/") == true -> "project"
-                            s?.id?.startsWith("global/") == true -> "global"
-                            else -> info.scope
+            DsExpandableContent(expanded = expanded) {
+                Column {
+                    DsHairlineDivider()
+                    Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp)) {
+                        if (info.delete) {
+                            MemoryField("请求删除", info.file.ifBlank { "（无名称）" })
+                        } else {
+                            MemoryField("名称", info.file)
+                            MemoryField("模式", when (info.mode) {
+                                "always" -> "始终：每个聊天都会完整带上"
+                                "passive" -> "被动：相关时列出"
+                                else -> ""
+                            })
+                            val savedScope = when {
+                                s?.id?.startsWith("projects/") == true -> "project"
+                                s?.id?.startsWith("global/") == true -> "global"
+                                else -> info.scope
+                            }
+                            MemoryField("范围", when (savedScope) {
+                                "project" -> "此项目"
+                                "global" -> "所有项目"
+                                else -> ""
+                            })
+                            MemoryField("描述", info.description)
                         }
-                        MemoryField("范围", when (savedScope) {
-                            "project" -> "此项目"
-                            "global" -> "所有项目"
-                            else -> ""
-                        })
-                        MemoryField("描述", info.description)
-                    }
-                    if (s?.found == true && s.id.isNotBlank()) MemoryField("文件", s.id)
-                    if (info.text.isNotBlank()) {
-                        Spacer(Modifier.height(4.dp))
-                        Surface(
-                            shape = RoundedCornerShape(8.dp),
-                            color = MaterialTheme.colorScheme.surface.copy(alpha = 0.7f),
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            SelectionContainer {
-                                Text(info.text, fontSize = 13.sp, lineHeight = 18.sp, modifier = Modifier.padding(10.dp))
+                        if (s?.found == true && s.id.isNotBlank()) MemoryField("文件", s.id)
+                        if (info.text.isNotBlank()) {
+                            Spacer(Modifier.height(4.dp))
+                            Surface(
+                                shape = RoundedCornerShape(8.dp),
+                                color = MaterialTheme.colorScheme.surface.copy(alpha = 0.7f),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                SelectionContainer {
+                                    Text(info.text, fontSize = 13.sp, lineHeight = 18.sp, modifier = Modifier.padding(10.dp))
+                                }
                             }
                         }
                     }
@@ -237,34 +249,30 @@ fun MemoryChipView(body: String, complete: Boolean, modifier: Modifier = Modifie
             "updated" -> "记忆“$name”将恢复为之前的文本。"
             else -> "记忆“$name”已移除。"
         }
-        AlertDialog(
-            onDismissRequest = { confirmUndo = false },
-            title = { Text(stringResource(R.string.memory_chip_undo_this_memory_change)) },
-            text = {
-                Text(
-                    "$what 此操作无法撤销：若要重新保存，请让智能体添加，或在" +
-                        "“设置 → 智能体 → 智能体记忆与历史”中添加。"
-                )
+        DsConfirmDialog(
+            title = stringResource(R.string.memory_chip_undo_this_memory_change),
+            message = "$what 此操作无法撤销：若要重新保存，请让智能体添加，或在" +
+                "“设置 → 智能体 → 智能体记忆与历史”中添加。",
+            confirmLabel = stringResource(R.string.browser_screen_undo),
+            dismissLabel = stringResource(R.string.accounts_ui_cancel),
+            destructive = true,
+            onConfirm = {
+                confirmUndo = false
+                busy = true
+                scope.launch {
+                    MemoryBridgeClient.undo(key)
+                        .onSuccess {
+                            status = it
+                            error = null
+                            AgentMemory.changed()
+                            // the chat's history file then notes it as undone
+                            ai.antigem.data.memory.MemorySync.refreshOpenChat()
+                        }
+                        .onFailure { error = it.message ?: "撤销失败" }
+                    busy = false
+                }
             },
-            confirmButton = {
-                TextButton(onClick = {
-                    confirmUndo = false
-                    busy = true
-                    scope.launch {
-                        MemoryBridgeClient.undo(key)
-                            .onSuccess {
-                                status = it
-                                error = null
-                                AgentMemory.changed()
-                                // the chat's history file then notes it as undone
-                                ai.antigem.data.memory.MemorySync.refreshOpenChat()
-                            }
-                            .onFailure { error = it.message ?: "撤销失败" }
-                        busy = false
-                    }
-                }) { Text(stringResource(R.string.browser_screen_undo), color = MaterialTheme.colorScheme.error) }
-            },
-            dismissButton = { TextButton(onClick = { confirmUndo = false }) { Text(stringResource(R.string.accounts_ui_cancel)) } }
+            onDismiss = { confirmUndo = false }
         )
     }
 }

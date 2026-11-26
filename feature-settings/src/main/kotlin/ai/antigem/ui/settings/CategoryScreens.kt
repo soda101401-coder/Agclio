@@ -10,8 +10,11 @@ import ai.antigem.theme.AntiGemDesign
 import ai.antigem.theme.AppColors
 import ai.antigem.theme.QuotaGreen
 import ai.antigem.ui.components.bouncyVerticalScroll
+import ai.antigem.ui.designsystem.DsButton
+import ai.antigem.ui.designsystem.DsButtonKind
 import ai.antigem.ui.designsystem.DsChoiceRow
 import ai.antigem.ui.designsystem.DsFloatingPopover
+import ai.antigem.ui.designsystem.DsSwitch
 import android.content.Intent
 import android.provider.Settings
 import androidx.compose.foundation.clickable
@@ -47,9 +50,7 @@ import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material3.Icon
 import androidx.compose.ui.window.Dialog
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -356,7 +357,7 @@ internal fun NotificationsSettingsScreen(cardBg: Color) {
                     )
                 }
                 Spacer(Modifier.width(12.dp))
-                Switch(
+                DsSwitch(
                     checked = vibrateOnDone,
                     onCheckedChange = { ChatCompletionMonitor.setVibrate(it) }
                 )
@@ -385,20 +386,23 @@ internal fun NotificationsSettingsScreen(cardBg: Color) {
                         fontWeight = FontWeight.SemiBold
                     )
                     Text(
-                        if (notificationsEnabled) "已开启，后台任务状态与完成提醒可正常推送" else "未开启，任务完成或无线调试配对通知将无法显示",
+                        if (notificationsEnabled) "已开启" else "未开启",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
                 Spacer(Modifier.width(8.dp))
-                OutlinedButton(onClick = {
-                    val intent = Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
-                        .putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
-                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                    context.startActivity(intent)
-                }) {
-                    Text(if (notificationsEnabled) "系统设置" else "去开启", fontSize = 12.sp)
-                }
+                DsButton(
+                    text = if (notificationsEnabled) "系统设置" else "去开启",
+                    onClick = {
+                        val intent = Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+                            .putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
+                            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                        context.startActivity(intent)
+                    },
+                    kind = DsButtonKind.OUTLINE,
+                    minHeight = 36.dp
+                )
             }
         }
     }

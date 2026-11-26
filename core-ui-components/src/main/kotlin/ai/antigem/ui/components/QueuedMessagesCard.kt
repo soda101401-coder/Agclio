@@ -37,6 +37,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import ai.antigem.domain.model.QueuedMessage
 import ai.antigem.theme.AppColors
+import ai.antigem.ui.designsystem.DsGroupedCard
+import ai.antigem.ui.designsystem.DsIconButton
+import ai.antigem.ui.designsystem.DsIconKind
 
 /**
  * Messages sent while the agent was working, waiting to be delivered (above the input box).
@@ -55,12 +58,7 @@ fun QueuedMessagesCard(
         exit = fadeOut() + shrinkVertically(),
         modifier = modifier
     ) {
-        Surface(
-            modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(18.dp),
-            color = AppColors.card,
-            border = BorderStroke(1.dp, MaterialTheme.colorScheme.onSurface.copy(alpha = 0.10f))
-        ) {
+        DsGroupedCard(modifier = Modifier.fillMaxWidth()) {
             Column(modifier = Modifier.padding(start = 12.dp, end = 4.dp, top = 8.dp, bottom = 4.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Icon(
@@ -125,24 +123,22 @@ private fun QueuedRow(msg: QueuedMessage, onSendNow: (String) -> Unit, onDelete:
             )
         }
         if (msg.canSendNow) {
-            IconButton(onClick = { onSendNow(msg.id) }, modifier = Modifier.size(36.dp)) {
-                Icon(
-                    imageVector = Icons.Rounded.ArrowUpward,
-                    contentDescription = stringResource(R.string.queued_messages_card_send_now, (msg.text.take(60)).toString()),
-                    tint = AppColors.onBackground,
-                    modifier = Modifier.size(18.dp)
-                )
-            }
+            DsIconButton(
+                icon = Icons.Rounded.ArrowUpward,
+                label = stringResource(R.string.queued_messages_card_send_now, (msg.text.take(60))),
+                onClick = { onSendNow(msg.id) },
+                tint = AppColors.onBackground,
+                iconSize = 18.dp
+            )
         }
         if (msg.canDelete) {
-            IconButton(onClick = { onDelete(msg.id) }, modifier = Modifier.size(36.dp)) {
-                Icon(
-                    imageVector = Icons.Rounded.Close,
-                    contentDescription = stringResource(R.string.queued_messages_card_delete, (msg.text.take(60)).toString()),
-                    tint = AppColors.textSecondary,
-                    modifier = Modifier.size(18.dp)
-                )
-            }
+            DsIconButton(
+                icon = DsIconKind.Close.vector,
+                label = stringResource(R.string.queued_messages_card_delete, (msg.text.take(60))),
+                onClick = { onDelete(msg.id) },
+                tint = AppColors.textSecondary,
+                iconSize = 18.dp
+            )
         }
     }
 }

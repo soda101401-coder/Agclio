@@ -2,6 +2,10 @@ package ai.antigem.ui.components
 
 import ai.antigem.theme.AppColors
 import ai.antigem.core.resources.R
+import ai.antigem.ui.designsystem.DsButton
+import ai.antigem.ui.designsystem.DsButtonKind
+import ai.antigem.ui.designsystem.DsIconButton
+import ai.antigem.ui.designsystem.DsIconKind
 import androidx.compose.ui.res.stringResource
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -213,33 +217,27 @@ fun FloatingVideoPlayerOverlay(
                                 horizontalArrangement = Arrangement.spacedBy(4.dp)
                             ) {
                                 // Collapse Button
-                                IconButton(
+                                DsIconButton(
+                                    icon = Icons.Filled.ExpandLess,
+                                    label = stringResource(R.string.agent_tool_call_card_collapse),
                                     onClick = { isExpanded = false },
-                                    modifier = Modifier.size(24.dp)
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Filled.ExpandLess,
-                                        contentDescription = stringResource(R.string.agent_tool_call_card_collapse),
-                                        tint = contentColor.copy(alpha = 0.6f),
-                                        modifier = Modifier.size(16.dp)
-                                    )
-                                }
+                                    tint = contentColor.copy(alpha = 0.6f),
+                                    iconSize = 16.dp,
+                                    modifier = Modifier.size(28.dp)
+                                )
 
                                 // Close / Stop Playback Button
-                                IconButton(
+                                DsIconButton(
+                                    icon = DsIconKind.Close.vector,
+                                    label = stringResource(R.string.floating_video_player_overlay_stop_close),
                                     onClick = {
                                         isExpanded = false
                                         YouTubeMediaSessionManager.release()
                                     },
-                                    modifier = Modifier.size(24.dp)
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Filled.Close,
-                                        contentDescription = stringResource(R.string.floating_video_player_overlay_stop_close),
-                                        tint = MaterialTheme.colorScheme.error.copy(alpha = 0.75f),
-                                        modifier = Modifier.size(14.dp)
-                                    )
-                                }
+                                    tint = MaterialTheme.colorScheme.error.copy(alpha = 0.75f),
+                                    iconSize = 16.dp,
+                                    modifier = Modifier.size(28.dp)
+                                )
                             }
                         }
 
@@ -252,16 +250,15 @@ fun FloatingVideoPlayerOverlay(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             // Seek -10s
-                            OutlinedButton(
+                            DsButton(
+                                text = stringResource(R.string.floating_video_player_overlay_10s),
                                 onClick = {
                                     val newPos = (activeState.positionMs - 10000L).coerceAtLeast(0L)
                                     YouTubeMediaSessionManager.seekTo(newPos)
                                 },
-                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp),
-                                modifier = Modifier.height(28.dp)
-                            ) {
-                                Text(stringResource(R.string.floating_video_player_overlay_10s), fontSize = 11.sp)
-                            }
+                                kind = DsButtonKind.OUTLINE,
+                                minHeight = 32.dp
+                            )
 
                             Spacer(modifier = Modifier.width(10.dp))
 
@@ -290,16 +287,15 @@ fun FloatingVideoPlayerOverlay(
                             Spacer(modifier = Modifier.width(10.dp))
 
                             // Seek +10s
-                            OutlinedButton(
+                            DsButton(
+                                text = stringResource(R.string.floating_video_player_overlay_10s_2),
                                 onClick = {
                                     val newPos = (activeState.positionMs + 10000L).coerceAtMost(activeState.durationMs.coerceAtLeast(0L))
                                     YouTubeMediaSessionManager.seekTo(newPos)
                                 },
-                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp),
-                                modifier = Modifier.height(28.dp)
-                            ) {
-                                Text(stringResource(R.string.floating_video_player_overlay_10s_2), fontSize = 11.sp)
-                            }
+                                kind = DsButtonKind.OUTLINE,
+                                minHeight = 32.dp
+                            )
                         }
                     }
                 }

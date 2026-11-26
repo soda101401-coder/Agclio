@@ -1,6 +1,12 @@
 package ai.antigem.ui.components
 
 import ai.antigem.core.resources.R
+import ai.antigem.theme.AntiGemDesign
+import ai.antigem.ui.designsystem.DsButton
+import ai.antigem.ui.designsystem.DsButtonKind
+import ai.antigem.ui.designsystem.DsHairlineDivider
+import ai.antigem.ui.designsystem.DsIconButton
+import ai.antigem.ui.designsystem.dsGroupedCardColor
 import androidx.compose.ui.res.stringResource
 import android.widget.Toast
 import androidx.compose.foundation.background
@@ -114,9 +120,8 @@ fun FileDetailsDialog(
 
     Dialog(onDismissRequest = onDismiss) {
         Surface(
-            shape = RoundedCornerShape(16.dp),
-            color = MaterialTheme.colorScheme.surface,
-            tonalElevation = 6.dp,
+            shape = RoundedCornerShape(AntiGemDesign.radii.sheet),
+            color = dsGroupedCardColor(),
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 8.dp)
@@ -178,7 +183,7 @@ fun FileDetailsDialog(
                 }
 
                 Spacer(modifier = Modifier.height(16.dp))
-                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.3f))
+                DsHairlineDivider()
                 Spacer(modifier = Modifier.height(14.dp))
 
                 // Detail Items
@@ -256,9 +261,11 @@ fun FileDetailsDialog(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.End
                 ) {
-                    TextButton(onClick = onDismiss) {
-                        Text(stringResource(R.string.accounts_ui_close), fontWeight = FontWeight.SemiBold)
-                    }
+                    DsButton(
+                        text = stringResource(R.string.accounts_ui_close),
+                        onClick = onDismiss,
+                        kind = DsButtonKind.SECONDARY
+                    )
                 }
             }
         }
@@ -314,17 +321,13 @@ private fun DetailRow(
             }
 
             if (actionIcon != null && onActionClick != null) {
-                IconButton(
+                DsIconButton(
+                    icon = actionIcon,
+                    label = actionDescription ?: "",
                     onClick = onActionClick,
+                    iconSize = 15.dp,
                     modifier = Modifier.size(28.dp)
-                ) {
-                    Icon(
-                        imageVector = actionIcon,
-                        contentDescription = actionDescription,
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.size(15.dp)
-                    )
-                }
+                )
             }
         }
     }

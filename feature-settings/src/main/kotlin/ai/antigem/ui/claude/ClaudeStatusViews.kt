@@ -1,30 +1,21 @@
 package ai.antigem.ui.claude
 
-import ai.antigem.ui.agents.agentStatusColor
-import ai.antigem.theme.AppColors
 import ai.antigem.core.resources.R
 import androidx.compose.ui.res.stringResource
-import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import ai.antigem.data.agent.claude.ClaudeStatus
-import ai.antigem.ui.agents.AgentActionPill
-import ai.antigem.ui.agents.AgentStatusDot
+import ai.antigem.ui.designsystem.DsGroupedCard
+import ai.antigem.ui.designsystem.DsHintBanner
+import ai.antigem.ui.designsystem.DsLoadingRow
+import ai.antigem.ui.designsystem.DsStatusTone
 
 /** One-line notice above the input of a Claude chat that has messages but Claude Code is not ready. */
 @Composable
@@ -44,53 +35,31 @@ fun ClaudeStatusBanner(
         ClaudeStatus.BRIDGE_OFFLINE -> "本地服务离线" to ("重试" to onRetry)
         else -> return
     }
-    Surface(
-        modifier = modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp),
-        shape = RoundedCornerShape(14.dp),
-        color = MaterialTheme.colorScheme.surface,
-        border = BorderStroke(1.dp, agentStatusColor(state).copy(alpha = 0.45f)),
-        shadowElevation = 2.dp
-    ) {
-        Row(Modifier.padding(start = 12.dp, end = 8.dp, top = 7.dp, bottom = 7.dp), verticalAlignment = Alignment.CenterVertically) {
-            AgentStatusDot(agentStatusColor(state), null, size = 9.dp)
-            Spacer(Modifier.width(10.dp))
-            Text(
-                text,
-                fontSize = 13.sp,
-                fontWeight = FontWeight.Medium,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f)
-            )
-            Spacer(Modifier.width(8.dp))
-            AgentActionPill(action.first, AppColors.primary, action.second)
-        }
+    val tone = when (state) {
+        ClaudeStatus.BRIDGE_OFFLINE -> DsStatusTone.DANGER
+        ClaudeStatus.SIGNED_OUT, ClaudeStatus.NOT_INSTALLED, ClaudeStatus.BRIDGE_OUTDATED -> DsStatusTone.WARNING
+        else -> DsStatusTone.NEUTRAL
     }
+    DsHintBanner(
+        text = text,
+        tone = tone,
+        actionLabel = action.first,
+        onAction = action.second,
+        modifier = modifier.padding(horizontal = 12.dp, vertical = 4.dp)
+    )
 }
 
 /** Above the input while a sent message waits for the claude process to boot. */
 @Composable
 fun ClaudeStartupNotice(text: String, modifier: Modifier = Modifier) {
-    Surface(
-        modifier = modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp),
-        shape = RoundedCornerShape(14.dp),
-        color = AppColors.primary.copy(alpha = 0.08f),
-        border = BorderStroke(1.dp, AppColors.primary.copy(alpha = 0.3f))
-    ) {
-        Row(Modifier.padding(horizontal = 12.dp, vertical = 9.dp), verticalAlignment = Alignment.CenterVertically) {
-            androidx.compose.material3.CircularProgressIndicator(
-                modifier = Modifier.padding(end = 10.dp).size(14.dp),
-                strokeWidth = 2.dp,
-                color = AppColors.primary
+    DsGroupedCard(modifier = modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp)) {
+        Column(Modifier.padding(horizontal = 14.dp, vertical = 10.dp)) {
+            DsLoadingRow(label = text)
+            Text(
+                stringResource(R.string.claude_status_views_the_first_message_of_a_chat_starts),
+                fontSize = 11.5.sp,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
             )
-            androidx.compose.foundation.layout.Column(Modifier.weight(1f)) {
-                Text(text, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-                Text(
-                    stringResource(R.string.claude_status_views_the_first_message_of_a_chat_starts),
-                    fontSize = 11.5.sp,
-                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f)
-                )
-            }
         }
     }
 }

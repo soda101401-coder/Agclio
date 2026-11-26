@@ -49,6 +49,14 @@ import ai.antigem.ui.components.AppToastHelper
 import ai.antigem.ui.components.ChatToastType
 import ai.antigem.ui.components.bouncyVerticalScroll
 import ai.antigem.ui.components.label
+import ai.antigem.ui.designsystem.DsButton
+import ai.antigem.ui.designsystem.DsButtonKind
+import ai.antigem.ui.designsystem.DsCheckbox
+import ai.antigem.ui.designsystem.DsConfirmDialog
+import ai.antigem.ui.designsystem.DsHairlineDivider
+import ai.antigem.ui.designsystem.DsIconButton
+import ai.antigem.ui.designsystem.DsLoadingRow
+import ai.antigem.ui.designsystem.DsRadioButton
 import kotlinx.coroutines.launch
 
 /**
@@ -153,7 +161,7 @@ fun ProjectCheckpointsScreen(onBack: () -> Unit) {
                 loadError?.let {
                     Spacer(Modifier.height(12.dp))
                     Notice(Icons.Outlined.WarningAmber, AppColors.danger, it)
-                    TextButton(onClick = { refresh++ }) { Text(stringResource(R.string.checkpoint_restore_sheet_try_again)) }
+                    DsButton(text = stringResource(R.string.checkpoint_restore_sheet_try_again), onClick = { refresh++ }, kind = DsButtonKind.TEXT)
                 }
 
                 if (!managing && s != null) {
@@ -164,7 +172,7 @@ fun ProjectCheckpointsScreen(onBack: () -> Unit) {
                                 ChoiceRow("每个项目占用空间", s.maxProjectMb, listOf(200 to "200 MB", 500 to "500 MB", 1024 to "1 GB", 2048 to "2 GB", 0 to "不限制")) {
                                     scope.launch { ProjectCheckpoints.updateSettings(maxProjectMb = it).onFailure(::toastError) }
                                 }
-                                HorizontalDivider(Modifier.padding(horizontal = 16.dp))
+                                DsHairlineDivider(Modifier.padding(horizontal = 16.dp))
                                 ChoiceRow("跳过大于此大小的文件", s.maxFileMb, listOf(5 to "5 MB", 20 to "20 MB", 50 to "50 MB", 100 to "100 MB")) {
                                     scope.launch { ProjectCheckpoints.updateSettings(maxFileMb = it).onFailure(::toastError) }
                                 }
@@ -172,11 +180,11 @@ fun ProjectCheckpointsScreen(onBack: () -> Unit) {
                                 ChoiceRow(stringResource(R.string.settings_checkpoint_duration), s.retentionDays, listOf(7 to "7 天", 30 to "30 天", 90 to "90 天", 0 to "从不")) {
                                     scope.launch { ProjectCheckpoints.updateSettings(retentionDays = it).onFailure(::toastError) }
                                 }
-                                HorizontalDivider(Modifier.padding(horizontal = 16.dp))
+                                DsHairlineDivider(Modifier.padding(horizontal = 16.dp))
                                 ChoiceRow(stringResource(R.string.settings_checkpoint_per_chat), s.maxPerChat, listOf(50 to "50", 100 to "100", 200 to "200", 0 to "不限制")) {
                                     scope.launch { ProjectCheckpoints.updateSettings(maxPerChat = it).onFailure(::toastError) }
                                 }
-                                HorizontalDivider(Modifier.padding(horizontal = 16.dp))
+                                DsHairlineDivider(Modifier.padding(horizontal = 16.dp))
                                 SettingsDetailRow(stringResource(R.string.settings_checkpoint_storage), onClick = { storageLimits = true })
                             }
                         }
@@ -197,11 +205,7 @@ fun ProjectCheckpointsScreen(onBack: () -> Unit) {
                         SectionLabel("项目")
                         val list = projects
                         when {
-                            list == null && loadError == null -> Row(Modifier.padding(vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-                                CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
-                                Spacer(Modifier.width(10.dp))
-                                Text(stringResource(R.string.project_checkpoints_screen_loading), fontSize = 13.sp, color = muted)
-                            }
+                            list == null && loadError == null -> DsLoadingRow(stringResource(R.string.project_checkpoints_screen_loading), Modifier.padding(vertical = 12.dp))
                             list.isNullOrEmpty() -> Text(
                                 if (mode == CheckpointSettings.MODE_OFF) stringResource(R.string.project_checkpoints_screen_turn_checkpoints_on_above_then_start_a)
                                 else stringResource(R.string.project_checkpoints_screen_no_project_has_checkpoints_yet_they_appear),
@@ -259,34 +263,29 @@ fun ProjectCheckpointsScreen(onBack: () -> Unit) {
     }
     deleteAllFor?.let { p ->
         var forget by remember(p.path) { mutableStateOf(false) }
-        AlertDialog(
-            onDismissRequest = { deleteAllFor = null },
-            shape = RoundedCornerShape(16.dp),
-            containerColor = MaterialTheme.colorScheme.surface,
-            title = { Text(stringResource(R.string.project_checkpoints_screen_delete_all_checkpoints), fontWeight = FontWeight.Bold, fontSize = 18.sp) },
-            text = {
-                Column {
-                    Text("将删除 ${p.name} 的所有检查点（释放 ${formatBytes(p.sizeBytes)}）。项目自身的文件和 git 不受影响。" +
-                        "若项目仍处于开启状态，下一条消息会重新开始创建检查点。", fontSize = 14.sp, lineHeight = 20.sp)
-                    Row(Modifier.padding(top = 10.dp).clickable { forget = !forget }, verticalAlignment = Alignment.CenterVertically) {
-                        Checkbox(checked = forget, onCheckedChange = { forget = it })
-                        Text(stringResource(R.string.project_checkpoints_screen_also_forget_my_answer_for_this_project), fontSize = 13.5.sp)
-                    }
+        DsConfirmDialog(
+            title = stringResource(R.string.project_checkpoints_screen_delete_all_checkpoints),
+            message = "将删除 ${p.name} 的所有检查点（释放 ${formatBytes(p.sizeBytes)}）。项目自身的文件和 git 不受影响。" +
+                "若项目仍处于开启状态，下一条消息会重新开始创建检查点。",
+            confirmLabel = stringResource(R.string.browser_screen_delete_all),
+            dismissLabel = stringResource(R.string.accounts_ui_cancel),
+            destructive = true,
+            onDismiss = { deleteAllFor = null },
+            onConfirm = {
+                deleteAllFor = null
+                if (historyFor?.path == p.path) historyFor = null
+                scope.launch {
+                    ProjectCheckpoints.delete(p.path, all = true, forget = forget).fold(
+                        { AppToastHelper.showToast("${p.name} 的所有检查点已删除", ChatToastType.SUCCESS) }, ::toastError
+                    )
                 }
-            },
-            confirmButton = {
-                TextButton(onClick = {
-                    deleteAllFor = null
-                    if (historyFor?.path == p.path) historyFor = null
-                    scope.launch {
-                        ProjectCheckpoints.delete(p.path, all = true, forget = forget).fold(
-                            { AppToastHelper.showToast("${p.name} 的所有检查点已删除", ChatToastType.SUCCESS) }, ::toastError
-                        )
-                    }
-                }) { Text(stringResource(R.string.browser_screen_delete_all), color = AppColors.danger, fontWeight = FontWeight.Bold) }
-            },
-            dismissButton = { TextButton(onClick = { deleteAllFor = null }) { Text(stringResource(R.string.accounts_ui_cancel)) } }
-        )
+            }
+        ) {
+            Row(Modifier.clickable { forget = !forget }, verticalAlignment = Alignment.CenterVertically) {
+                DsCheckbox(checked = forget, onCheckedChange = { forget = it })
+                Text(stringResource(R.string.project_checkpoints_screen_also_forget_my_answer_for_this_project), fontSize = 13.5.sp)
+            }
+        }
     }
 }
 
@@ -357,16 +356,9 @@ private fun ProjectCard(
         }
         if (p.hasData) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                TextButton(onClick = onHistory) {
-                    Icon(Icons.Outlined.History, null, Modifier.size(16.dp)); Spacer(Modifier.width(5.dp)); Text(stringResource(R.string.project_checkpoints_screen_history))
-                }
-                TextButton(onClick = onClean) {
-                    Icon(Icons.Outlined.CleaningServices, null, Modifier.size(16.dp)); Spacer(Modifier.width(5.dp)); Text(stringResource(R.string.project_checkpoints_screen_clean_old))
-                }
-                TextButton(onClick = onDeleteAll) {
-                    Icon(Icons.Outlined.DeleteOutline, null, Modifier.size(16.dp), tint = AppColors.danger); Spacer(Modifier.width(5.dp))
-                    Text(stringResource(R.string.browser_screen_delete_all), color = AppColors.danger)
-                }
+                DsButton(text = stringResource(R.string.project_checkpoints_screen_history), onClick = onHistory, kind = DsButtonKind.TEXT, leadingIcon = Icons.Outlined.History)
+                DsButton(text = stringResource(R.string.project_checkpoints_screen_clean_old), onClick = onClean, kind = DsButtonKind.TEXT, leadingIcon = Icons.Outlined.CleaningServices)
+                DsButton(text = stringResource(R.string.browser_screen_delete_all), onClick = onDeleteAll, kind = DsButtonKind.TEXT, leadingIcon = Icons.Outlined.DeleteOutline, contentColor = AppColors.danger)
             }
         } else Spacer(Modifier.height(6.dp))
     }
@@ -375,27 +367,25 @@ private fun ProjectCard(
 @Composable
 private fun CleanOldDialog(p: CheckpointProjectInfo, onDismiss: () -> Unit, onPick: (Int) -> Unit) {
     var days by remember { mutableIntStateOf(7) }
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        shape = RoundedCornerShape(16.dp),
-        containerColor = MaterialTheme.colorScheme.surface,
-        title = { Text(stringResource(R.string.project_checkpoints_screen_clean_old_checkpoints), fontWeight = FontWeight.Bold, fontSize = 18.sp) },
-        text = {
-            Column {
-                Text(stringResource(R.string.project_checkpoints_screen_delete_the_checkpoints_of_older_than, p.name.toString()), fontSize = 14.sp)
-                Spacer(Modifier.height(6.dp))
-                listOf(1 to "1 天", 3 to "3 天", 7 to "7 天", 30 to "30 天").forEach { (d, label) ->
-                    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).clickable { days = d }.padding(vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
-                        RadioButton(selected = days == d, onClick = { days = d })
-                        Text(label, fontSize = 14.sp)
-                    }
+    DsConfirmDialog(
+        title = stringResource(R.string.project_checkpoints_screen_clean_old_checkpoints),
+        message = stringResource(R.string.project_checkpoints_screen_delete_the_checkpoints_of_older_than, p.name.toString()),
+        confirmLabel = stringResource(R.string.browser_screen_delete),
+        dismissLabel = stringResource(R.string.accounts_ui_cancel),
+        destructive = true,
+        onConfirm = { onPick(days) },
+        onDismiss = onDismiss
+    ) {
+        Column {
+            listOf(1 to "1 天", 3 to "3 天", 7 to "7 天", 30 to "30 天").forEach { (d, label) ->
+                Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).clickable { days = d }.padding(vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+                    DsRadioButton(selected = days == d, onClick = { days = d })
+                    Text(label, fontSize = 14.sp)
                 }
-                Text(stringResource(R.string.project_checkpoints_screen_newer_checkpoints_stay_and_keep_working), fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
-        },
-        confirmButton = { TextButton(onClick = { onPick(days) }) { Text(stringResource(R.string.browser_screen_delete), color = AppColors.danger, fontWeight = FontWeight.Bold) } },
-        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.accounts_ui_cancel)) } }
-    )
+            Text(stringResource(R.string.project_checkpoints_screen_newer_checkpoints_stay_and_keep_working), fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+    }
 }
 
 /** One project's checkpoints, newest first: tap one to see what it would change and restore it (files only). */
@@ -412,13 +402,13 @@ private fun CheckpointHistory(project: CheckpointProjectInfo, onBack: () -> Unit
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
     Column(Modifier.fillMaxSize()) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-            IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, stringResource(R.string.agent_approval_panel_back)) }
+            DsIconButton(icon = Icons.AutoMirrored.Outlined.ArrowBack, label = stringResource(R.string.agent_approval_panel_back), onClick = onBack)
             Column(Modifier.weight(1f)) {
                 Text(project.name, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text(stringResource(R.string.project_checkpoints_screen_checkpoints, (items?.size ?: project.count).toString(), (formatBytes(project.sizeBytes)).toString()), fontSize = 12.sp, color = muted)
             }
-            IconButton(onClick = onClean) { Icon(Icons.Outlined.CleaningServices, stringResource(R.string.project_checkpoints_screen_clean_old)) }
-            IconButton(onClick = onDeleteAll) { Icon(Icons.Outlined.DeleteOutline, stringResource(R.string.browser_screen_delete_all), tint = AppColors.danger) }
+            DsIconButton(icon = Icons.Outlined.CleaningServices, label = stringResource(R.string.project_checkpoints_screen_clean_old), onClick = onClean)
+            DsIconButton(icon = Icons.Outlined.DeleteOutline, label = stringResource(R.string.browser_screen_delete_all), tint = AppColors.danger, onClick = onDeleteAll)
         }
         error?.let { Box(Modifier.padding(16.dp)) { Notice(Icons.Outlined.WarningAmber, AppColors.danger, it) } }
         val list = items
@@ -480,29 +470,21 @@ private fun HistoryRow(cp: CheckpointSummary, onClick: () -> Unit) {
 @Composable
 fun TrackProjectDialog(state: CheckpointProjectState, onAnswer: (String?) -> Unit) {
     val name = state.path.trimEnd('/').substringAfterLast('/').ifBlank { state.path }
-    AlertDialog(
-        onDismissRequest = { onAnswer(null) },
-        shape = RoundedCornerShape(16.dp),
-        containerColor = MaterialTheme.colorScheme.surface,
-        icon = { Icon(Icons.Outlined.History, null, tint = MaterialTheme.colorScheme.primary) },
-        title = { Text(stringResource(R.string.project_checkpoints_screen_keep_checkpoints_for, name.toString()), fontWeight = FontWeight.Bold, fontSize = 18.sp) },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text(
-                    "每条消息发送前，Agclio 都会保存一份该项目文件的隐藏副本。这样每条消息都有一个还原" +
-                        "点：可以回到它之前的状态，并预览每个发生变化的文件。你的 git 历史、分支和暂存区不受影响。",
-                    fontSize = 14.sp, lineHeight = 20.sp
-                )
-                if (!state.isGit) {
-                    Notice(Icons.Outlined.WarningAmber, AppColors.warning,
-                        "此文件夹不是 git 仓库。检查点仅适用于 git 项目：在此运行 git init 后才会开始工作。")
-                }
-                Text(stringResource(R.string.project_checkpoints_screen_you_can_change_this_any_time_in), fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    DsConfirmDialog(
+        title = stringResource(R.string.project_checkpoints_screen_keep_checkpoints_for, name.toString()),
+        message = "每条消息发送前，Agclio 都会保存一份该项目文件的隐藏副本。这样每条消息都有一个还原" +
+            "点：可以回到它之前的状态，并预览每个发生变化的文件。你的 git 历史、分支和暂存区不受影响。",
+        confirmLabel = stringResource(R.string.project_checkpoints_screen_keep_checkpoints),
+        dismissLabel = stringResource(R.string.project_checkpoints_screen_not_for_this_project),
+        onConfirm = { onAnswer("on") },
+        onDismiss = { onAnswer("off") }
+    ) {
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            if (!state.isGit) {
+                Notice(Icons.Outlined.WarningAmber, AppColors.warning,
+                    "此文件夹不是 git 仓库。检查点仅适用于 git 项目：在此运行 git init 后才会开始工作。")
             }
-        },
-        confirmButton = {
-            TextButton(onClick = { onAnswer("on") }) { Text(stringResource(R.string.project_checkpoints_screen_keep_checkpoints), fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary) }
-        },
-        dismissButton = { TextButton(onClick = { onAnswer("off") }) { Text(stringResource(R.string.project_checkpoints_screen_not_for_this_project)) } }
-    )
+            Text(stringResource(R.string.project_checkpoints_screen_you_can_change_this_any_time_in), fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+    }
 }

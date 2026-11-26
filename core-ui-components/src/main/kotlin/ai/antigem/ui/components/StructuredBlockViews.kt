@@ -61,7 +61,18 @@ import ai.antigem.domain.model.FileDiffEntry
 import ai.antigem.domain.model.OperationSummaryCount
 import ai.antigem.domain.model.StructuredBlock
 import ai.antigem.domain.model.ToolSemanticCategory
+import ai.antigem.theme.AntiGemDesign
 import ai.antigem.theme.AppColors
+import ai.antigem.ui.designsystem.DsButton
+import ai.antigem.ui.designsystem.DsButtonKind
+import ai.antigem.ui.designsystem.DsCompactRow
+import ai.antigem.ui.designsystem.DsDisclosureHeader
+import ai.antigem.ui.designsystem.DsExpandableContent
+import ai.antigem.ui.designsystem.DsGroupedCard
+import ai.antigem.ui.designsystem.DsHairlineDivider
+import ai.antigem.ui.designsystem.DsProgress
+import ai.antigem.ui.designsystem.DsStatusPill
+import ai.antigem.ui.designsystem.DsStatusTone
 import java.util.Locale
 
 private fun formatBlockDuration(ms: Long): String = when {
@@ -92,30 +103,19 @@ private fun formatCategoryCounts(counts: List<OperationSummaryCount>): String = 
 
 @Composable
 private fun ExecutionStateBadge(state: ExecutionState) {
-    val (label, color) = when (state) {
-        ExecutionState.QUEUED -> "排队中" to MaterialTheme.colorScheme.onSurfaceVariant
-        ExecutionState.RUNNING -> "运行中" to MaterialTheme.colorScheme.onSurfaceVariant
-        ExecutionState.WAITING_APPROVAL -> "待审批" to AppColors.warning
-        ExecutionState.WAITING_INPUT -> "待回复" to AppColors.warning
-        ExecutionState.SUCCESS -> "已完成" to MaterialTheme.colorScheme.onSurface
-        ExecutionState.FAILED -> "失败" to AppColors.danger
-        ExecutionState.REJECTED -> "已拒绝" to AppColors.danger
-        ExecutionState.TERMINATED -> "已终止" to AppColors.warning
-        ExecutionState.CANCELED -> "已取消" to MaterialTheme.colorScheme.onSurfaceVariant
-        ExecutionState.UNKNOWN -> "未知" to MaterialTheme.colorScheme.onSurfaceVariant
+    val (label, tone) = when (state) {
+        ExecutionState.QUEUED -> "排队中" to DsStatusTone.NEUTRAL
+        ExecutionState.RUNNING -> "运行中" to DsStatusTone.NEUTRAL
+        ExecutionState.WAITING_APPROVAL -> "待审批" to DsStatusTone.WARNING
+        ExecutionState.WAITING_INPUT -> "待回复" to DsStatusTone.WARNING
+        ExecutionState.SUCCESS -> "已完成" to DsStatusTone.SUCCESS
+        ExecutionState.FAILED -> "失败" to DsStatusTone.DANGER
+        ExecutionState.REJECTED -> "已拒绝" to DsStatusTone.DANGER
+        ExecutionState.TERMINATED -> "已终止" to DsStatusTone.WARNING
+        ExecutionState.CANCELED -> "已取消" to DsStatusTone.NEUTRAL
+        ExecutionState.UNKNOWN -> "未知" to DsStatusTone.NEUTRAL
     }
-    Surface(
-        shape = RoundedCornerShape(6.dp),
-        color = color.copy(alpha = 0.14f)
-    ) {
-        Text(
-            text = label,
-            fontSize = 10.5.sp,
-            fontWeight = FontWeight.Medium,
-            color = color,
-            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
-        )
-    }
+    DsStatusPill(label = label, tone = tone)
 }
 
 /**
@@ -130,12 +130,7 @@ fun PlanProgressCard(
     val done = block.completedCount
     val progress = if (total > 0) (done.toFloat() / total.toFloat()).coerceIn(0f, 1f) else 0f
 
-    Surface(
-        modifier = modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(14.dp),
-        color = AppColors.card,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f))
-    ) {
+    DsGroupedCard(modifier = modifier.fillMaxWidth()) {
         Column(modifier = Modifier.padding(12.dp)) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -170,21 +165,10 @@ fun PlanProgressCard(
 
             if (total > 0) {
                 Spacer(modifier = Modifier.height(8.dp))
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(5.dp)
-                        .clip(RoundedCornerShape(50))
-                        .background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.09f))
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth(progress.coerceAtLeast(if (done > 0) 0.03f else 0f))
-                            .fillMaxHeight()
-                            .clip(RoundedCornerShape(50))
-                            .background(if (done == total) AppColors.success else AppColors.primary)
-                    )
-                }
+                DsProgress(
+                    progress = progress,
+                    tone = if (done == total) DsStatusTone.SUCCESS else DsStatusTone.NEUTRAL
+                )
                 Spacer(modifier = Modifier.height(8.dp))
 
                 Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
@@ -244,12 +228,7 @@ fun SubagentActivityCard(
     val title = block.role.ifBlank { block.agentType.ifBlank { "子智能体任务" } }
     val subtitleType = block.agentType.takeIf { it.isNotBlank() && it != title }
 
-    Surface(
-        modifier = modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(14.dp),
-        color = AppColors.card,
-        border = BorderStroke(1.dp, AppColors.accentAlt.copy(alpha = 0.25f))
-    ) {
+    DsGroupedCard(modifier = modifier.fillMaxWidth()) {
         Column(modifier = Modifier.padding(12.dp)) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -327,21 +306,18 @@ fun SubagentActivityCard(
 
             val childId = block.childConversationId?.takeIf { it.isNotBlank() }
             if (childId != null && onOpenChild != null) {
-                Spacer(modifier = Modifier.height(4.dp))
+                Spacer(modifier = Modifier.height(6.dp))
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.End
                 ) {
-                    TextButton(onClick = { onOpenChild(childId) }) {
-                        Text("查看子对话", fontSize = 12.sp, color = AppColors.accentAlt)
-                        Spacer(modifier = Modifier.width(4.dp))
-                        Icon(
-                            imageVector = Icons.Outlined.OpenInNew,
-                            contentDescription = null,
-                            tint = AppColors.accentAlt,
-                            modifier = Modifier.size(14.dp)
-                        )
-                    }
+                    DsButton(
+                        text = "查看子对话",
+                        onClick = { onOpenChild(childId) },
+                        kind = DsButtonKind.TEXT,
+                        leadingIcon = Icons.Outlined.OpenInNew,
+                        contentColor = AppColors.accentAlt
+                    )
                 }
             }
         }
@@ -359,72 +335,37 @@ fun FileDiffCard(
     var expanded by remember(block.id) { mutableStateOf(false) }
     val totalAdded = block.entries.sumOf { it.addedLines ?: 0 }
     val totalRemoved = block.entries.sumOf { it.removedLines ?: 0 }
+    val diffStatSummary = buildList {
+        if (totalAdded > 0) add("+$totalAdded")
+        if (totalRemoved > 0) add("-$totalRemoved")
+    }.joinToString(" ").ifBlank { null }
 
-    Surface(
-        modifier = modifier
-            .fillMaxWidth()
-            .animateContentSize(),
-        shape = RoundedCornerShape(14.dp),
-        color = AppColors.card,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f))
-    ) {
+    DsGroupedCard(modifier = modifier.fillMaxWidth()) {
         Column {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clickable { expanded = !expanded }
-                    .padding(horizontal = 12.dp, vertical = 10.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                Icon(
-                    imageVector = Icons.Outlined.Difference,
-                    contentDescription = null,
-                    tint = AppColors.info,
-                    modifier = Modifier.size(17.dp)
-                )
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = block.summary.ifBlank { "文件变更（${block.entries.size} 个文件）" },
-                        fontSize = 13.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = MaterialTheme.colorScheme.onSurface,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
+            DsDisclosureHeader(
+                title = block.summary.ifBlank { "文件变更（${block.entries.size} 个文件）" },
+                expanded = expanded,
+                onToggle = { expanded = !expanded },
+                summary = diffStatSummary,
+                leading = {
+                    Icon(
+                        imageVector = Icons.Outlined.Difference,
+                        contentDescription = null,
+                        tint = AppColors.info,
+                        modifier = Modifier.size(17.dp)
                     )
-                    if (block.entries.size == 1) {
-                        Text(
-                            text = block.entries.first().path,
-                            fontSize = 11.sp,
-                            fontFamily = FontFamily.Monospace,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-                }
-                if (totalAdded > 0) {
-                    DiffStatBadge(text = "+$totalAdded", color = AppColors.success)
-                }
-                if (totalRemoved > 0) {
-                    DiffStatBadge(text = "-$totalRemoved", color = AppColors.danger)
-                }
-                Icon(
-                    imageVector = if (expanded) Icons.Outlined.ExpandLess else Icons.Outlined.ExpandMore,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.size(18.dp)
-                )
-            }
+                },
+                modifier = Modifier.padding(horizontal = AntiGemDesign.spacing.xs)
+            )
 
-            AnimatedVisibility(visible = expanded) {
+            DsExpandableContent(expanded = expanded) {
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(start = 12.dp, end = 12.dp, bottom = 12.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    HorizontalDivider(color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.06f))
+                    DsHairlineDivider()
                     block.entries.forEach { entry ->
                         FileDiffEntrySection(entry = entry)
                     }
@@ -521,62 +462,32 @@ fun ArtifactDeliveryCard(
     modifier: Modifier = Modifier
 ) {
     val canOpen = block.uri.isNotBlank() && onOpenUri != null
-    Surface(
-        modifier = modifier
-            .fillMaxWidth()
-            .then(if (canOpen) Modifier.clickable { onOpenUri?.invoke(block.uri) } else Modifier),
-        shape = RoundedCornerShape(14.dp),
-        color = AppColors.card,
-        border = BorderStroke(1.dp, AppColors.primary.copy(alpha = 0.32f))
-    ) {
-        Row(
-            modifier = Modifier.padding(12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
-            Box(
-                modifier = Modifier
-                    .size(34.dp)
-                    .clip(RoundedCornerShape(10.dp))
-                    .background(AppColors.primary.copy(alpha = 0.14f)),
-                contentAlignment = Alignment.Center
-            ) {
+    DsGroupedCard(modifier = modifier.fillMaxWidth()) {
+        DsCompactRow(
+            title = block.name,
+            subtitle = block.summary.ifBlank { null },
+            onClick = { if (canOpen) onOpenUri?.invoke(block.uri) },
+            enabled = canOpen,
+            leading = {
                 Icon(
                     imageVector = Icons.Outlined.Description,
                     contentDescription = null,
                     tint = AppColors.primary,
                     modifier = Modifier.size(18.dp)
                 )
-            }
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = block.name,
-                    fontSize = 13.5.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    color = MaterialTheme.colorScheme.onSurface,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-                if (block.summary.isNotBlank()) {
-                    Spacer(modifier = Modifier.height(2.dp))
-                    Text(
-                        text = block.summary,
-                        fontSize = 12.sp,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis
+            },
+            trailing = if (canOpen) {
+                {
+                    Icon(
+                        imageVector = Icons.Outlined.OpenInNew,
+                        contentDescription = "打开产物",
+                        tint = AppColors.primary,
+                        modifier = Modifier.size(18.dp)
                     )
                 }
-            }
-            if (canOpen) {
-                Icon(
-                    imageVector = Icons.Outlined.OpenInNew,
-                    contentDescription = "打开产物",
-                    tint = AppColors.primary,
-                    modifier = Modifier.size(18.dp)
-                )
-            }
-        }
+            } else null,
+            modifier = Modifier.padding(horizontal = AntiGemDesign.spacing.xs)
+        )
     }
 }
 
@@ -601,38 +512,13 @@ fun CompactionEventBanner(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        HorizontalDivider(
-            modifier = Modifier.weight(1f),
-            color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f)
+        DsHairlineDivider(modifier = Modifier.weight(1f))
+        DsStatusPill(
+            label = "${block.summary.ifBlank { "上下文已压缩" }}$delta",
+            tone = DsStatusTone.WARNING,
+            icon = Icons.Outlined.Compress
         )
-        Surface(
-            shape = RoundedCornerShape(50),
-            color = AppColors.warning.copy(alpha = 0.12f),
-            border = BorderStroke(0.75.dp, AppColors.warning.copy(alpha = 0.25f))
-        ) {
-            Row(
-                modifier = Modifier.padding(horizontal = 10.dp, vertical = 3.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(5.dp)
-            ) {
-                Icon(
-                    imageVector = Icons.Outlined.Compress,
-                    contentDescription = null,
-                    tint = AppColors.warning,
-                    modifier = Modifier.size(13.dp)
-                )
-                Text(
-                    text = "${block.summary.ifBlank { "上下文已压缩" }}$delta",
-                    fontSize = 11.sp,
-                    fontWeight = FontWeight.Medium,
-                    color = AppColors.warning
-                )
-            }
-        }
-        HorizontalDivider(
-            modifier = Modifier.weight(1f),
-            color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f)
-        )
+        DsHairlineDivider(modifier = Modifier.weight(1f))
     }
 }
 
@@ -664,38 +550,13 @@ fun ModelSwitchBanner(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        HorizontalDivider(
-            modifier = Modifier.weight(1f),
-            color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f)
+        DsHairlineDivider(modifier = Modifier.weight(1f))
+        DsStatusPill(
+            label = label,
+            tone = DsStatusTone.NEUTRAL,
+            icon = Icons.Outlined.SwapHoriz
         )
-        Surface(
-            shape = RoundedCornerShape(50),
-            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f)
-        ) {
-            Row(
-                modifier = Modifier.padding(horizontal = 10.dp, vertical = 3.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(5.dp)
-            ) {
-                Icon(
-                    imageVector = Icons.Outlined.SwapHoriz,
-                    contentDescription = null,
-                    tint = AppColors.info,
-                    modifier = Modifier.size(13.dp)
-                )
-                Text(
-                    text = label,
-                    fontSize = 11.sp,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
-        }
-        HorizontalDivider(
-            modifier = Modifier.weight(1f),
-            color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f)
-        )
+        DsHairlineDivider(modifier = Modifier.weight(1f))
     }
 }
 
@@ -709,46 +570,23 @@ fun RawEventFallbackCard(
 ) {
     var expanded by remember(block.id) { mutableStateOf(false) }
 
-    Surface(
-        modifier = modifier
-            .fillMaxWidth()
-            .animateContentSize(),
-        shape = RoundedCornerShape(12.dp),
-        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f),
-        border = BorderStroke(0.75.dp, MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f))
-    ) {
+    DsGroupedCard(modifier = modifier.fillMaxWidth()) {
         Column {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clickable { expanded = !expanded }
-                    .padding(horizontal = 10.dp, vertical = 8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(7.dp)
-            ) {
-                Icon(
-                    imageVector = Icons.Outlined.Code,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.size(15.dp)
-                )
-                Text(
-                    text = "${block.provider} · ${block.eventType}",
-                    fontSize = 11.5.sp,
-                    fontFamily = FontFamily.Monospace,
-                    fontWeight = FontWeight.Medium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f)
-                )
-                Icon(
-                    imageVector = if (expanded) Icons.Outlined.ExpandLess else Icons.Outlined.ExpandMore,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.size(16.dp)
-                )
-            }
+            DsDisclosureHeader(
+                title = "${block.provider} · ${block.eventType}",
+                expanded = expanded,
+                onToggle = { expanded = !expanded },
+                leading = {
+                    Icon(
+                        imageVector = Icons.Outlined.Code,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(15.dp)
+                    )
+                },
+                compact = true,
+                modifier = Modifier.padding(horizontal = AntiGemDesign.spacing.xs)
+            )
 
             if (block.summary.isNotBlank() && !expanded) {
                 Text(
@@ -757,12 +595,12 @@ fun RawEventFallbackCard(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.padding(start = 10.dp, end = 10.dp, bottom = 8.dp)
+                    modifier = Modifier.padding(start = 12.dp, end = 12.dp, bottom = 8.dp)
                 )
             }
 
-            AnimatedVisibility(visible = expanded) {
-                Column(modifier = Modifier.padding(start = 10.dp, end = 10.dp, bottom = 10.dp)) {
+            DsExpandableContent(expanded = expanded) {
+                Column(modifier = Modifier.padding(start = 12.dp, end = 12.dp, bottom = 10.dp)) {
                     if (block.summary.isNotBlank()) {
                         Text(
                             text = block.summary,
@@ -821,62 +659,29 @@ fun TurnExecutionSummaryCard(
         }
     }
 
-    Surface(
-        onClick = onToggle,
-        modifier = modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(12.dp),
-        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
-        border = BorderStroke(
-            0.75.dp,
-            if (isRunning) AppColors.info.copy(alpha = 0.35f)
-            else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f)
+    DsGroupedCard(modifier = modifier.fillMaxWidth()) {
+        DsDisclosureHeader(
+            title = headline,
+            expanded = expanded,
+            onToggle = onToggle,
+            leading = {
+                if (isRunning) {
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(14.dp),
+                        strokeWidth = 1.8.dp,
+                        color = AppColors.info
+                    )
+                } else {
+                    Icon(
+                        imageVector = if (stepCount > 0) Icons.Outlined.CheckCircle else Icons.Outlined.AutoAwesome,
+                        contentDescription = null,
+                        tint = AppColors.success,
+                        modifier = Modifier.size(15.dp)
+                    )
+                }
+            },
+            compact = true,
+            modifier = Modifier.padding(horizontal = AntiGemDesign.spacing.xs)
         )
-    ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 12.dp, vertical = 8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            if (isRunning) {
-                CircularProgressIndicator(
-                    modifier = Modifier.size(14.dp),
-                    strokeWidth = 1.8.dp,
-                    color = AppColors.info
-                )
-            } else {
-                Icon(
-                    imageVector = if (stepCount > 0) Icons.Outlined.CheckCircle else Icons.Outlined.AutoAwesome,
-                    contentDescription = null,
-                    tint = AppColors.success,
-                    modifier = Modifier.size(15.dp)
-                )
-            }
-
-            Text(
-                text = headline,
-                fontSize = 12.5.sp,
-                fontWeight = FontWeight.Medium,
-                color = MaterialTheme.colorScheme.onSurface,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f)
-            )
-
-            Box(
-                modifier = Modifier
-                    .size(20.dp)
-                    .clip(CircleShape),
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(
-                    imageVector = if (expanded) Icons.Outlined.ExpandLess else Icons.Outlined.ExpandMore,
-                    contentDescription = if (expanded) "折叠步骤" else "展开步骤",
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.size(18.dp)
-                )
-            }
-        }
     }
 }

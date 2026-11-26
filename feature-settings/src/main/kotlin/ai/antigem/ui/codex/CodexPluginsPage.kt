@@ -22,17 +22,18 @@ import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.ExpandLess
 import androidx.compose.material.icons.outlined.ExpandMore
 import androidx.compose.material.icons.outlined.Refresh
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Tab
-import androidx.compose.material3.TabRow
 import androidx.compose.material3.Text
+import ai.antigem.ui.designsystem.DsButton
+import ai.antigem.ui.designsystem.DsButtonKind
+import ai.antigem.ui.designsystem.DsIconButton
+import ai.antigem.ui.designsystem.DsLoadingRow
+import ai.antigem.ui.designsystem.DsSearchField
+import ai.antigem.ui.designsystem.DsStatusPill
+import ai.antigem.ui.designsystem.DsStatusTone
+import ai.antigem.ui.designsystem.DsTextField
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -208,11 +209,14 @@ fun CodexPluginsPage(backend: CodexChatBackend) {
                 if (error != null) {
                     Text(error!!, fontSize = 12.5.sp, color = MaterialTheme.colorScheme.error)
                     Spacer(Modifier.height(8.dp))
-                    OutlinedButton(onClick = { scope.launch { reload() } }, enabled = !loading) { Text(stringResource(R.string.checkpoint_restore_sheet_try_again)) }
-                } else Row(verticalAlignment = Alignment.CenterVertically) {
-                    CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp, color = AppColors.primary)
-                    Spacer(Modifier.width(8.dp))
-                    Text(stringResource(R.string.codex_plugins_page_loading_plugins), fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f))
+                    DsButton(
+                        text = stringResource(R.string.checkpoint_restore_sheet_try_again),
+                        onClick = { scope.launch { reload() } },
+                        kind = DsButtonKind.OUTLINE,
+                        enabled = !loading
+                    )
+                } else {
+                    DsLoadingRow(stringResource(R.string.codex_plugins_page_loading_plugins))
                 }
             }
             return@Column
@@ -241,23 +245,38 @@ fun CodexPluginsPage(backend: CodexChatBackend) {
                     items(installed.size, key = { "i_${installed[it].id}_$it" }) { i ->
                         val p = installed[i]
                         PluginCard(p, ops[p.id]) {
-                            OutlinedButton(onClick = {
-                                run(p.id, "uninstall", "plugin/uninstall", buildJsonObject { put("pluginId", p.id) }) { "${p.title} 已卸载" }
-                            }, enabled = ops[p.id] == null) { Text(stringResource(R.string.claude_settings_screen_uninstall), fontSize = 12.sp, color = QuotaRed) }
+                            DsButton(
+                                text = stringResource(R.string.claude_settings_screen_uninstall),
+                                onClick = {
+                                    run(p.id, "uninstall", "plugin/uninstall", buildJsonObject { put("pluginId", p.id) }) { "${p.title} 已卸载" }
+                                },
+                                kind = DsButtonKind.OUTLINE,
+                                enabled = ops[p.id] == null,
+                                contentColor = QuotaRed
+                            )
                         }
                     }
                 }
                 1 -> {
                     item(key = "search") {
-                        OutlinedTextField(query, { query = it }, singleLine = true, placeholder = { Text(stringResource(R.string.claude_settings_screen_search_plugins, available.size.toString())) }, modifier = Modifier.fillMaxWidth())
+                        DsSearchField(
+                            value = query,
+                            onValueChange = { query = it },
+                            placeholder = stringResource(R.string.claude_settings_screen_search_plugins, available.size.toString()),
+                            clearDescription = stringResource(R.string.accounts_ui_close),
+                            modifier = Modifier.fillMaxWidth()
+                        )
                     }
                     item(key = "count") { Hint(stringResource(R.string.claude_settings_screen_plugin_s, results.size.toString())) }
                     items(results.size, key = { "a_" + results[it].id }) { i ->
                         val p = results[i]
                         PluginCard(p, ops[p.id]) {
-                            Button(onClick = { install(p) }, enabled = ops[p.id] == null, colors = ButtonDefaults.buttonColors(containerColor = AppColors.primary)) {
-                                Text(stringResource(R.string.claude_settings_screen_install), fontSize = 12.sp)
-                            }
+                            DsButton(
+                                text = stringResource(R.string.claude_settings_screen_install),
+                                onClick = { install(p) },
+                                kind = DsButtonKind.PRIMARY,
+                                enabled = ops[p.id] == null
+                            )
                         }
                     }
                 }
@@ -274,34 +293,44 @@ fun CodexPluginsPage(backend: CodexChatBackend) {
                             }
                             Spacer(Modifier.height(6.dp))
                             Row(verticalAlignment = Alignment.CenterVertically) {
-                                OutlinedTextField(marketSource, { marketSource = it.trim() }, singleLine = true, placeholder = { Text("owner/repo") }, modifier = Modifier.weight(1f), enabled = !addingMarket)
+                                DsTextField(
+                                    value = marketSource,
+                                    onValueChange = { marketSource = it.trim() },
+                                    placeholder = "owner/repo",
+                                    enabled = !addingMarket,
+                                    modifier = Modifier.weight(1f)
+                                )
                                 Spacer(Modifier.width(8.dp))
-                                Button(onClick = {
-                                    addingMarket = true
-                                    scope.launch {
-                                        backend.client.rpc("marketplace/add", buildJsonObject { put("source", marketSource) }, timeoutMs = 300_000)
-                                            .onSuccess { res ->
-                                                val o = res as? JsonObject
-                                                val name = o.str("marketplaceName") ?: marketSource
-                                                toast(if (o.bool("alreadyAdded") == true) "$name 之前就添加过了" else "已添加 $name：在下面挑选它的插件。")
-                                                marketSource = ""
-                                                reload()
-                                                // open it with its plugins, so they can be installed right here
-                                                expandedMarket = name
-                                                marketQuery = ""
-                                                scrollToMarket = name
-                                                lastFailed = null
-                                            }
-                                            .onFailure {
-                                                toast(friendly(it, oldCodexMessage), ok = false)
-                                                aiSetup = marketSource to friendly(it, oldCodexMessage)
-                                                lastFailed = aiSetup
-                                            }
-                                        addingMarket = false
+                                DsButton(
+                                    text = stringResource(R.string.browser_screen_add),
+                                    kind = DsButtonKind.PRIMARY,
+                                    enabled = marketSource.isNotBlank() && !addingMarket,
+                                    loading = addingMarket,
+                                    onClick = {
+                                        addingMarket = true
+                                        scope.launch {
+                                            backend.client.rpc("marketplace/add", buildJsonObject { put("source", marketSource) }, timeoutMs = 300_000)
+                                                .onSuccess { res ->
+                                                    val o = res as? JsonObject
+                                                    val name = o.str("marketplaceName") ?: marketSource
+                                                    toast(if (o.bool("alreadyAdded") == true) "$name 之前就添加过了" else "已添加 $name：在下面挑选它的插件。")
+                                                    marketSource = ""
+                                                    reload()
+                                                    // open it with its plugins, so they can be installed right here
+                                                    expandedMarket = name
+                                                    marketQuery = ""
+                                                    scrollToMarket = name
+                                                    lastFailed = null
+                                                }
+                                                .onFailure {
+                                                    toast(friendly(it, oldCodexMessage), ok = false)
+                                                    aiSetup = marketSource to friendly(it, oldCodexMessage)
+                                                    lastFailed = aiSetup
+                                                }
+                                            addingMarket = false
+                                        }
                                     }
-                                }, enabled = marketSource.isNotBlank() && !addingMarket, colors = ButtonDefaults.buttonColors(containerColor = AppColors.primary)) {
-                                    if (addingMarket) CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp, color = MaterialTheme.colorScheme.onPrimary) else Text(stringResource(R.string.browser_screen_add))
-                                }
+                                )
                             }
                         }
                     }
@@ -325,15 +354,24 @@ fun CodexPluginsPage(backend: CodexChatBackend) {
                                     }
                                     if (op != null) Progress(op)
                                     else {
-                                        IconButton(onClick = {
-                                            run("m:" + m.name, "update", "marketplace/upgrade", buildJsonObject { put("marketplaceName", m.name) }) { res ->
-                                                val errs = (res as? JsonObject)?.a("errors").orEmpty().mapNotNull { (it as? JsonObject)?.str("message") }
-                                                if (errs.isEmpty()) "${m.title} 已是最新" else "${m.title}：${errs.first()}"
+                                        DsIconButton(
+                                            icon = Icons.Outlined.Refresh,
+                                            label = stringResource(R.string.codex_plugins_page_update_catalog),
+                                            onClick = {
+                                                run("m:" + m.name, "update", "marketplace/upgrade", buildJsonObject { put("marketplaceName", m.name) }) { res ->
+                                                    val errs = (res as? JsonObject)?.a("errors").orEmpty().mapNotNull { (it as? JsonObject)?.str("message") }
+                                                    if (errs.isEmpty()) "${m.title} 已是最新" else "${m.title}：${errs.first()}"
+                                                }
                                             }
-                                        }) { Icon(Icons.Outlined.Refresh, stringResource(R.string.codex_plugins_page_update_catalog)) }
-                                        if (!builtIn) IconButton(onClick = {
-                                            run("m:" + m.name, "remove", "marketplace/remove", buildJsonObject { put("marketplaceName", m.name) }) { "${m.title} 已移除" }
-                                        }) { Icon(Icons.Outlined.Delete, stringResource(R.string.browser_screen_remove), tint = QuotaRed.copy(alpha = 0.8f)) }
+                                        )
+                                        if (!builtIn) DsIconButton(
+                                            icon = Icons.Outlined.Delete,
+                                            label = stringResource(R.string.browser_screen_remove),
+                                            tint = QuotaRed.copy(alpha = 0.8f),
+                                            onClick = {
+                                                run("m:" + m.name, "remove", "marketplace/remove", buildJsonObject { put("marketplaceName", m.name) }) { "${m.title} 已移除" }
+                                            }
+                                        )
                                     }
                                 }
                             }
@@ -342,8 +380,13 @@ fun CodexPluginsPage(backend: CodexChatBackend) {
                             // its plugins, to install right here (the same as from Discover)
                             val plugins = m.plugins.sortedBy { it.title.lowercase() }
                             if (plugins.size > 8) item(key = "mq_" + m.name) {
-                                OutlinedTextField(marketQuery, { marketQuery = it }, singleLine = true, placeholder = { Text(stringResource(R.string.claude_settings_screen_search_plugins_in, plugins.size.toString(), m.title.toString())) },
-                                    modifier = Modifier.fillMaxWidth().padding(start = 12.dp))
+                                DsSearchField(
+                                    value = marketQuery,
+                                    onValueChange = { marketQuery = it },
+                                    placeholder = stringResource(R.string.claude_settings_screen_search_plugins_in, plugins.size.toString(), m.title.toString()),
+                                    clearDescription = stringResource(R.string.accounts_ui_close),
+                                    modifier = Modifier.fillMaxWidth().padding(start = 12.dp)
+                                )
                             }
                             val mq = marketQuery.trim().lowercase()
                             val shown = if (mq.isEmpty()) plugins else plugins.filter { "${it.title}\n${it.name}\n${it.description}\n${it.category.orEmpty()}".lowercase().contains(mq) }
@@ -354,9 +397,12 @@ fun CodexPluginsPage(backend: CodexChatBackend) {
                                 val p = shown[j]
                                 Column(Modifier.padding(start = 12.dp)) {
                                     PluginCard(p, ops[p.id]) {
-                                        if (!p.installed) Button(onClick = { install(p) }, enabled = ops[p.id] == null, colors = ButtonDefaults.buttonColors(containerColor = AppColors.primary)) {
-                                            Text(stringResource(R.string.claude_settings_screen_install), fontSize = 12.sp)
-                                        }
+                                        if (!p.installed) DsButton(
+                                            text = stringResource(R.string.claude_settings_screen_install),
+                                            onClick = { install(p) },
+                                            kind = DsButtonKind.PRIMARY,
+                                            enabled = ops[p.id] == null
+                                        )
                                     }
                                 }
                             }
@@ -403,7 +449,7 @@ private fun PluginCard(p: CxPlugin, op: String?, action: @Composable () -> Unit)
                 Hint(listOfNotNull(p.version?.let { "v$it" }, p.category, p.marketplace, if (p.installed && !p.enabled) "已停用" else null).joinToString(" · "))
             }
             if (op != null) Progress(op)
-            else if (p.installed) Text(stringResource(R.string.claude_settings_screen_installed), fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = QuotaGreen)
+            else if (p.installed) DsStatusPill(label = stringResource(R.string.claude_settings_screen_installed), tone = DsStatusTone.SUCCESS)
         }
         if (p.description.isNotBlank()) Text(p.description, fontSize = 11.5.sp, maxLines = 3, overflow = TextOverflow.Ellipsis,
             color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.65f))

@@ -3,6 +3,10 @@ package ai.antigem.ui.components
 import ai.antigem.theme.AppColors
 
 import ai.antigem.core.resources.R
+import ai.antigem.ui.designsystem.DsButton
+import ai.antigem.ui.designsystem.DsButtonKind
+import ai.antigem.ui.designsystem.DsIconButton
+import ai.antigem.ui.designsystem.DsIconKind
 import androidx.compose.ui.res.stringResource
 import android.annotation.SuppressLint
 import android.content.ClipData
@@ -1425,7 +1429,9 @@ fun AgentErrorCard(
                 }
                 Spacer(modifier = Modifier.weight(1f))
 
-                IconButton(
+                DsIconButton(
+                    icon = DsIconKind.Copy.vector,
+                    label = stringResource(R.string.markdown_content_copy_error_details),
                     onClick = {
                         val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
                         val copyText = buildString {
@@ -1441,15 +1447,10 @@ fun AgentErrorCard(
                         clipboard.setPrimaryClip(clip)
                         Toast.makeText(context, context.getString(R.string.markdown_content_error_details_copied), Toast.LENGTH_SHORT).show()
                     },
+                    tint = errorColor.copy(alpha = 0.7f),
+                    iconSize = 14.dp,
                     modifier = Modifier.size(24.dp)
-                ) {
-                    Icon(
-                        imageVector = Icons.Outlined.ContentCopy,
-                        contentDescription = stringResource(R.string.markdown_content_copy_error_details),
-                        tint = errorColor.copy(alpha = 0.7f),
-                        modifier = Modifier.size(14.dp)
-                    )
-                }
+                )
             }
 
             // User message / short error
@@ -1477,11 +1478,12 @@ fun AgentErrorCard(
             // the fix, when the agent knows it (an account to reconnect)
             if (error.action == ai.antigem.ui.opencode.OpenCodeUiEvents.ACTION_PROVIDERS) {
                 Spacer(modifier = Modifier.height(8.dp))
-                androidx.compose.material3.OutlinedButton(
+                DsButton(
+                    text = stringResource(R.string.markdown_content_reconnect_in_settings),
                     onClick = { ai.antigem.ui.opencode.OpenCodeUiEvents.requestProviders() },
-                    shape = RoundedCornerShape(10.dp),
-                    contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 12.dp, vertical = 4.dp)
-                ) { Text(stringResource(R.string.markdown_content_reconnect_in_settings), fontSize = 12.5.sp) }
+                    kind = DsButtonKind.OUTLINE,
+                    minHeight = 36.dp
+                )
             }
 
             // Full Error / Stack Trace / JSON Accordion if present

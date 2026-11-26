@@ -38,12 +38,23 @@ import androidx.compose.ui.unit.sp
 import ai.antigem.data.daemon.ProjectItem
 import ai.antigem.data.files.*
 import ai.antigem.theme.AntiGemDesign
+import ai.antigem.ui.designsystem.DsActionPair
+import ai.antigem.ui.designsystem.DsBottomSheet
+import ai.antigem.ui.designsystem.DsButton
+import ai.antigem.ui.designsystem.DsButtonKind
+import ai.antigem.ui.designsystem.DsCheckbox
+import ai.antigem.ui.designsystem.DsConfirmDialog
+import ai.antigem.ui.designsystem.DsHairlineDivider
+import ai.antigem.ui.designsystem.DsLoadingRow
 import ai.antigem.ui.designsystem.DsPresetChip
-import ai.antigem.ui.designsystem.DsPrimaryPillButton
+import ai.antigem.ui.designsystem.DsProgress
+import ai.antigem.ui.designsystem.DsStatusTone
+import ai.antigem.ui.designsystem.DsSwitch
+import ai.antigem.ui.designsystem.DsTextField
 import ai.antigem.ui.designsystem.dsGroupedCardColor
-import ai.antigem.ui.designsystem.dsHighContrastFill
-import ai.antigem.ui.designsystem.dsOnHighContrastFill
 import ai.antigem.ui.designsystem.dsSoftSelectedFill
+import ai.antigem.ui.designsystem.dsTextFieldColors
+import androidx.compose.ui.window.Dialog
 import kotlinx.coroutines.launch
 
 // ---------------- places ----------------
@@ -73,16 +84,14 @@ internal fun PlacesSheet(
     onPick: (String) -> Unit,
     onDismiss: () -> Unit
 ) {
-    ModalBottomSheet(
-        onDismissRequest = onDismiss,
-        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-        shape = RoundedCornerShape(topStart = AntiGemDesign.radii.sheet, topEnd = AntiGemDesign.radii.sheet),
-        containerColor = dsGroupedCardColor()
+    DsBottomSheet(
+        onDismiss = onDismiss,
+        skipPartiallyExpanded = true
     ) {
         LazyColumn(Modifier.fillMaxWidth().padding(horizontal = 12.dp), contentPadding = PaddingValues(bottom = 28.dp)) {
             item { Text(stringResource(R.string.explorer_components_places), fontSize = 20.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(start = 10.dp, bottom = 8.dp)) }
             if (roots.isEmpty()) {
-                item { Text(stringResource(R.string.explorer_dialogs_loading_places), modifier = Modifier.padding(14.dp), color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                item { DsLoadingRow(label = stringResource(R.string.explorer_dialogs_loading_places), modifier = Modifier.padding(horizontal = 14.dp)) }
             }
             items(roots, key = { "r" + it.path }) { r ->
                 PlaceRow(rootIcon(r.kind), r.name, r.path, currentPath == r.path, r.total, r.free) { onPick(r.path) }
@@ -125,12 +134,9 @@ private fun PlaceRow(icon: ImageVector, name: String, path: String, active: Bool
             if (total > 0) {
                 val used = (total - free).coerceAtLeast(0)
                 Spacer(Modifier.height(5.dp))
-                LinearProgressIndicator(
-                    progress = { (used.toFloat() / total).coerceIn(0f, 1f) },
-                    modifier = Modifier.fillMaxWidth().height(5.dp).clip(RoundedCornerShape(3.dp)),
-                    color = if (free < total / 10) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary,
-                    trackColor = MaterialTheme.colorScheme.surfaceContainerHighest,
-                    drawStopIndicator = {}
+                DsProgress(
+                    progress = (used.toFloat() / total).coerceIn(0f, 1f),
+                    tone = if (free < total / 10) DsStatusTone.DANGER else DsStatusTone.NEUTRAL
                 )
                 Spacer(Modifier.height(4.dp))
                 Text(stringResource(R.string.explorer_dialogs_free_of, (FileKinds.formatSize(free)).toString(), (FileKinds.formatSize(total)).toString()), fontSize = 11.5.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -174,11 +180,9 @@ internal fun EntryActionsSheet(
     onDetails: () -> Unit,
     onDelete: () -> Unit
 ) {
-    ModalBottomSheet(
-        onDismissRequest = onDismiss,
-        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-        shape = RoundedCornerShape(topStart = AntiGemDesign.radii.sheet, topEnd = AntiGemDesign.radii.sheet),
-        containerColor = dsGroupedCardColor()
+    DsBottomSheet(
+        onDismiss = onDismiss,
+        skipPartiallyExpanded = true
     ) {
         Column(
             Modifier
@@ -208,7 +212,7 @@ internal fun EntryActionsSheet(
                 QuickAction(Icons.Outlined.DriveFileRenameOutline, "重命名", onClick = onRename)
                 QuickAction(Icons.Outlined.Delete, "删除", tint = MaterialTheme.colorScheme.error, onClick = onDelete)
             }
-            HorizontalDivider(Modifier.padding(vertical = 8.dp), color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+            DsHairlineDivider(Modifier.padding(vertical = 8.dp))
             if (entry.isDir) {
                 if (caps.openFolderInIde) SheetRow(Icons.Outlined.Code, stringResource(R.string.explorer_dialogs_open_folder_in_ide), "把它作为当前项目", tint = MaterialTheme.colorScheme.primary, onClick = onOpenFolderInIde)
             } else {
@@ -298,11 +302,9 @@ internal fun OpenWithSheet(
     val options = openOptionsFor(entry, ideAvailable, contentIsText, allowPreview)
     val ext = FileKinds.extOf(entry.name)
     var remember by remember { mutableStateOf(false) }
-    ModalBottomSheet(
-        onDismissRequest = onDismiss,
-        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-        shape = RoundedCornerShape(topStart = AntiGemDesign.radii.sheet, topEnd = AntiGemDesign.radii.sheet),
-        containerColor = dsGroupedCardColor()
+    DsBottomSheet(
+        onDismiss = onDismiss,
+        skipPartiallyExpanded = true
     ) {
         Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = 24.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -355,7 +357,7 @@ internal fun OpenWithSheet(
                     Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).clickable { remember = !remember }.padding(vertical = 4.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Checkbox(checked = remember, onCheckedChange = { remember = it })
+                    DsCheckbox(checked = remember, onCheckedChange = { remember = it })
                     Text(stringResource(R.string.explorer_dialogs_always_open_files_this_way, ext.toString()), fontSize = 13.5.sp)
                 }
             }
@@ -372,56 +374,47 @@ internal fun DeleteConfirmDialog(entries: List<ExplorerEntry>, onConfirm: () -> 
     val needsAck = folders.any { it.childCount > 0 } || entries.size > 5
     var ack by remember { mutableStateOf(false) }
     val title = if (entries.size == 1) stringResource(R.string.workspace_file_delete_confirm_named, entries.first().name) else stringResource(R.string.workspace_file_delete_confirm_many, entries.size)
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        shape = RoundedCornerShape(AntiGemDesign.radii.popover),
-        containerColor = dsGroupedCardColor(),
-        icon = { Icon(Icons.Outlined.DeleteForever, null, tint = MaterialTheme.colorScheme.error, modifier = Modifier.size(30.dp)) },
-        title = { Text(title, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis) },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                if (entries.size > 1) {
-                    Surface(shape = RoundedCornerShape(12.dp), color = MaterialTheme.colorScheme.surfaceContainerHigh) {
-                        Column(Modifier.fillMaxWidth().padding(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                            entries.take(4).forEach { e ->
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    EntryIcon(e, 24.dp, thumbnails = false, corner = 7.dp)
-                                    Spacer(Modifier.width(8.dp))
-                                    Text(e.name, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.MiddleEllipsis)
-                                }
-                            }
-                            if (entries.size > 4) Text(stringResource(R.string.explorer_dialogs_and_more, (entries.size - 4).toString()), fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    DsConfirmDialog(
+        title = title,
+        confirmLabel = stringResource(R.string.browser_screen_delete),
+        dismissLabel = stringResource(R.string.accounts_ui_cancel),
+        onConfirm = onConfirm,
+        onDismiss = onDismiss,
+        destructive = true,
+        confirmEnabled = !needsAck || ack
+    ) {
+        if (entries.size > 1) {
+            Surface(shape = RoundedCornerShape(12.dp), color = MaterialTheme.colorScheme.surfaceContainerHigh) {
+                Column(Modifier.fillMaxWidth().padding(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    entries.take(4).forEach { e ->
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            EntryIcon(e, 24.dp, thumbnails = false, corner = 7.dp)
+                            Spacer(Modifier.width(8.dp))
+                            Text(e.name, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.MiddleEllipsis)
                         }
                     }
-                }
-                if (folders.isNotEmpty()) {
-                    Text(
-                        if (nested > 0) stringResource(R.string.explorer_dialogs_folders_are_deleted_with_everything_inside_them, (if (nested > 1000) "1000+" else nested).toString())
-                        else stringResource(R.string.explorer_dialogs_empty_folders_will_be_removed),
-                        fontSize = 13.5.sp
-                    )
-                }
-                Text(stringResource(R.string.explorer_dialogs_this_is_permanent_deleted_files_cannot_be), fontSize = 13.5.sp, color = MaterialTheme.colorScheme.error, fontWeight = FontWeight.Medium)
-                if (needsAck) {
-                    Row(
-                        Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).clickable { ack = !ack },
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Checkbox(checked = ack, onCheckedChange = { ack = it }, colors = CheckboxDefaults.colors(checkedColor = MaterialTheme.colorScheme.error))
-                        Text(stringResource(R.string.explorer_dialogs_i_understand_delete_permanently), fontSize = 13.5.sp)
-                    }
+                    if (entries.size > 4) Text(stringResource(R.string.explorer_dialogs_and_more, (entries.size - 4).toString()), fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
-        },
-        confirmButton = {
-            Button(
-                onClick = onConfirm,
-                enabled = !needsAck || ack,
-                colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error, contentColor = MaterialTheme.colorScheme.onError)
-            ) { Text(stringResource(R.string.browser_screen_delete)) }
-        },
-        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.accounts_ui_cancel)) } }
-    )
+        }
+        if (folders.isNotEmpty()) {
+            Text(
+                if (nested > 0) stringResource(R.string.explorer_dialogs_folders_are_deleted_with_everything_inside_them, (if (nested > 1000) "1000+" else nested).toString())
+                else stringResource(R.string.explorer_dialogs_empty_folders_will_be_removed),
+                fontSize = 13.5.sp
+            )
+        }
+        Text(stringResource(R.string.explorer_dialogs_this_is_permanent_deleted_files_cannot_be), fontSize = 13.5.sp, color = MaterialTheme.colorScheme.error, fontWeight = FontWeight.Medium)
+        if (needsAck) {
+            Row(
+                Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).clickable { ack = !ack },
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                DsCheckbox(checked = ack, onCheckedChange = { ack = it })
+                Text(stringResource(R.string.explorer_dialogs_i_understand_delete_permanently), fontSize = 13.5.sp)
+            }
+        }
+    }
 }
 
 // ---------------- name input (new / rename / compress) ----------------
@@ -462,40 +455,27 @@ internal fun NameDialog(
             busy = false
         }
     }
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        shape = RoundedCornerShape(AntiGemDesign.radii.popover),
-        containerColor = dsGroupedCardColor(),
-        icon = { Icon(icon, null, tint = MaterialTheme.colorScheme.onSurface) },
-        title = { Text(title, fontWeight = FontWeight.SemiBold) },
-        text = {
-            Column {
-                OutlinedTextField(
-                    value = value,
-                    onValueChange = { value = it; serverError = null },
-                    singleLine = true,
-                    isError = error != null,
-                    supportingText = { Text(error ?: helper ?: "") },
-                    shape = RoundedCornerShape(AntiGemDesign.radii.md),
-                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
-                    keyboardActions = KeyboardActions(onDone = { submit() }),
-                    modifier = Modifier.fillMaxWidth().focusRequester(focus)
-                )
-            }
-        },
-        confirmButton = {
-            Button(
-                onClick = { submit() },
-                enabled = name.isNotEmpty() && localError == null && !busy && (name != initial || !selectStem),
-                shape = RoundedCornerShape(AntiGemDesign.radii.pill),
-                colors = ButtonDefaults.buttonColors(containerColor = dsHighContrastFill(), contentColor = dsOnHighContrastFill())
-            ) {
-                if (busy) CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp, color = dsOnHighContrastFill())
-                else Text(confirmLabel, fontWeight = FontWeight.SemiBold)
-            }
-        },
-        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.accounts_ui_cancel)) } }
-    )
+    DsConfirmDialog(
+        title = title,
+        confirmLabel = confirmLabel,
+        dismissLabel = stringResource(R.string.accounts_ui_cancel),
+        onConfirm = { submit() },
+        onDismiss = onDismiss,
+        confirmEnabled = name.isNotEmpty() && localError == null && !busy && (name != initial || !selectStem)
+    ) {
+        OutlinedTextField(
+            value = value,
+            onValueChange = { value = it; serverError = null },
+            singleLine = true,
+            isError = error != null,
+            supportingText = (error ?: helper)?.let { { Text(it) } },
+            shape = RoundedCornerShape(AntiGemDesign.radii.md),
+            colors = dsTextFieldColors(),
+            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+            keyboardActions = KeyboardActions(onDone = { submit() }),
+            modifier = Modifier.fillMaxWidth().focusRequester(focus)
+        )
+    }
 }
 
 // ---------------- create menu + new project ----------------
@@ -503,11 +483,7 @@ internal fun NameDialog(
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun CreateSheet(allowProject: Boolean, onFolder: () -> Unit, onFile: () -> Unit, onProject: () -> Unit, onDismiss: () -> Unit) {
-    ModalBottomSheet(
-        onDismissRequest = onDismiss,
-        shape = RoundedCornerShape(topStart = AntiGemDesign.radii.sheet, topEnd = AntiGemDesign.radii.sheet),
-        containerColor = dsGroupedCardColor()
-    ) {
+    DsBottomSheet(onDismiss = onDismiss) {
         Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp).padding(bottom = 28.dp)) {
             Text(stringResource(R.string.workspace_folder_browser_dialog_create), fontSize = 20.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(start = 10.dp, bottom = 8.dp))
             SheetRow(Icons.Outlined.CreateNewFolder, stringResource(R.string.explorer_dialogs_folder), tint = MaterialTheme.colorScheme.primary, onClick = onFolder)
@@ -525,35 +501,30 @@ internal fun NewProjectDialog(onCreate: suspend (name: String, template: String)
     var error by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
     val templates = listOf("python" to "Python", "node" to "Node.js", "web" to "Web", "kotlin" to "Kotlin", "cpp" to "C++", "blank" to "空白")
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        shape = RoundedCornerShape(AntiGemDesign.radii.popover),
-        containerColor = dsGroupedCardColor(),
-        icon = { Icon(Icons.Outlined.RocketLaunch, null, tint = MaterialTheme.colorScheme.onSurface) },
-        title = { Text(stringResource(R.string.explorer_dialogs_new_project), fontWeight = FontWeight.SemiBold) },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                OutlinedTextField(
-                    value = name, onValueChange = { name = it; error = null }, label = { Text(stringResource(R.string.agy_cloud_ui_project_name)) }, singleLine = true,
-                    isError = error != null, supportingText = error?.let { { Text(it) } }, shape = RoundedCornerShape(AntiGemDesign.radii.md), modifier = Modifier.fillMaxWidth()
-                )
-                @OptIn(ExperimentalLayoutApi::class)
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    templates.forEach { (k, label) ->
-                        DsPresetChip(label = label, selected = template == k, onClick = { template = k })
-                    }
-                }
+    DsConfirmDialog(
+        title = stringResource(R.string.explorer_dialogs_new_project),
+        confirmLabel = if (busy) stringResource(R.string.explorer_dialogs_creating) else stringResource(R.string.explorer_dialogs_create_open),
+        dismissLabel = stringResource(R.string.accounts_ui_cancel),
+        confirmEnabled = name.isNotBlank() && !busy && !name.contains('/'),
+        onConfirm = { busy = true; scope.launch { error = onCreate(name.trim(), template); busy = false } },
+        onDismiss = onDismiss
+    ) {
+        DsTextField(
+            value = name,
+            onValueChange = { name = it; error = null },
+            label = stringResource(R.string.agy_cloud_ui_project_name),
+            singleLine = true,
+            isError = error != null,
+            supportingText = error,
+            modifier = Modifier.fillMaxWidth()
+        )
+        @OptIn(ExperimentalLayoutApi::class)
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            templates.forEach { (k, label) ->
+                DsPresetChip(label = label, selected = template == k, onClick = { template = k })
             }
-        },
-        confirmButton = {
-            DsPrimaryPillButton(
-                text = if (busy) stringResource(R.string.explorer_dialogs_creating) else stringResource(R.string.explorer_dialogs_create_open),
-                enabled = name.isNotBlank() && !busy && !name.contains('/'),
-                onClick = { busy = true; scope.launch { error = onCreate(name.trim(), template); busy = false } }
-            )
-        },
-        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.accounts_ui_cancel)) } }
-    )
+        }
+    }
 }
 
 // ---------------- details ----------------
@@ -568,11 +539,9 @@ internal fun DetailsSheet(entry: ExplorerEntry, onCopyPath: (String) -> Unit, on
     LaunchedEffect(entry.path, reload) {
         ExplorerSource.of(side).stat(entry.path).onSuccess { stat = it }.onFailure { error = it.message }
     }
-    ModalBottomSheet(
-        onDismissRequest = onDismiss,
-        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-        shape = RoundedCornerShape(topStart = AntiGemDesign.radii.sheet, topEnd = AntiGemDesign.radii.sheet),
-        containerColor = dsGroupedCardColor()
+    DsBottomSheet(
+        onDismiss = onDismiss,
+        skipPartiallyExpanded = true
     ) {
         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp).padding(bottom = 28.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -608,7 +577,7 @@ internal fun DetailsSheet(entry: ExplorerEntry, onCopyPath: (String) -> Unit, on
                             Text(stringResource(R.string.explorer_dialogs_executable), fontSize = 14.sp, fontWeight = FontWeight.Medium)
                             Text(stringResource(R.string.explorer_dialogs_lets_scripts_and_programs_run_chmod_x), fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
-                        Switch(checked = s.executable, onCheckedChange = { on ->
+                        DsSwitch(checked = s.executable, onCheckedChange = { on ->
                             scope.launch {
                                 FileExplorerApi.chmod(entry.path, if (on) "755" else "644")
                                 reload++
@@ -636,26 +605,34 @@ private fun DetailRow(label: String, value: String, mono: Boolean = false, onCop
 
 @Composable
 internal fun ConflictDialog(names: List<String>, move: Boolean, onChoose: (ConflictPolicy) -> Unit, onDismiss: () -> Unit) {
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        shape = RoundedCornerShape(AntiGemDesign.radii.popover),
-        containerColor = dsGroupedCardColor(),
-        icon = { Icon(Icons.Outlined.CopyAll, null, tint = MaterialTheme.colorScheme.onSurface) },
-        title = { Text(if (names.size == 1) stringResource(R.string.explorer_dialogs_already_exists, (names.first()).toString()) else stringResource(R.string.explorer_dialogs_items_already_exist_here, names.size.toString()), fontWeight = FontWeight.SemiBold) },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    Dialog(onDismissRequest = onDismiss) {
+        Surface(
+            shape = RoundedCornerShape(AntiGemDesign.radii.sheet),
+            color = dsGroupedCardColor(),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Column(Modifier.padding(22.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text(
+                    if (names.size == 1) stringResource(R.string.explorer_dialogs_already_exists, (names.first()).toString()) else stringResource(R.string.explorer_dialogs_items_already_exist_here, names.size.toString()),
+                    style = MaterialTheme.typography.titleLarge,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
                 if (names.size > 1) Text(names.take(5).joinToString("\n") + if (names.size > 5) "\n…" else "", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Text(stringResource(if (move) R.string.workspace_file_conflict_move else R.string.workspace_file_conflict_copy), fontSize = 14.sp)
+                Text(stringResource(if (move) R.string.workspace_file_conflict_move else R.string.workspace_file_conflict_copy), fontSize = 14.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     ChoiceButton(Icons.Outlined.ControlPointDuplicate, stringResource(R.string.workspace_file_keep_both), stringResource(R.string.workspace_file_rename_conflict)) { onChoose(ConflictPolicy.RENAME) }
                     ChoiceButton(Icons.Outlined.SkipNext, stringResource(R.string.workspace_file_skip), stringResource(R.string.workspace_file_skip_conflict)) { onChoose(ConflictPolicy.SKIP) }
                     ChoiceButton(Icons.Outlined.SwapHoriz, stringResource(R.string.workspace_file_replace), stringResource(R.string.workspace_file_replace_conflict), danger = true) { onChoose(ConflictPolicy.OVERWRITE) }
                 }
+                DsButton(
+                    text = stringResource(R.string.accounts_ui_cancel),
+                    onClick = onDismiss,
+                    kind = DsButtonKind.TEXT,
+                    modifier = Modifier.align(Alignment.End)
+                )
             }
-        },
-        confirmButton = {},
-        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.accounts_ui_cancel)) } }
-    )
+        }
+    }
 }
 
 @Composable
@@ -684,11 +661,9 @@ internal fun ArchiveSheet(entry: ExplorerEntry, onExtractHere: () -> Unit, onExt
     LaunchedEffect(entry.path) {
         ExplorerSource.of(side).archiveEntries(entry.path).onSuccess { entries = it.first; truncated = it.second }.onFailure { error = it.message }
     }
-    ModalBottomSheet(
-        onDismissRequest = onDismiss,
-        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-        shape = RoundedCornerShape(topStart = AntiGemDesign.radii.sheet, topEnd = AntiGemDesign.radii.sheet),
-        containerColor = dsGroupedCardColor()
+    DsBottomSheet(
+        onDismiss = onDismiss,
+        skipPartiallyExpanded = true
     ) {
         Column(Modifier.fillMaxWidth().fillMaxHeight(0.85f).padding(horizontal = 16.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -711,10 +686,18 @@ internal fun ArchiveSheet(entry: ExplorerEntry, onExtractHere: () -> Unit, onExt
             Spacer(Modifier.height(12.dp))
             if (FileKinds.isExtractable(entry.name)) {
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Button(onClick = onExtractHere, modifier = Modifier.weight(1f), shape = RoundedCornerShape(12.dp)) {
-                        Icon(Icons.Outlined.Unarchive, null, Modifier.size(18.dp)); Spacer(Modifier.width(6.dp)); Text(stringResource(R.string.explorer_dialogs_extract_here))
-                    }
-                    OutlinedButton(onClick = onExtractTo, modifier = Modifier.weight(1f), shape = RoundedCornerShape(12.dp)) { Text(stringResource(R.string.explorer_dialogs_extract_to)) }
+                    DsButton(
+                        text = stringResource(R.string.explorer_dialogs_extract_here),
+                        onClick = onExtractHere,
+                        leadingIcon = Icons.Outlined.Unarchive,
+                        modifier = Modifier.weight(1f)
+                    )
+                    DsButton(
+                        text = stringResource(R.string.explorer_dialogs_extract_to),
+                        onClick = onExtractTo,
+                        kind = DsButtonKind.OUTLINE,
+                        modifier = Modifier.weight(1f)
+                    )
                 }
             }
             Spacer(Modifier.height(8.dp))
@@ -744,24 +727,22 @@ internal fun ArchiveSheet(entry: ExplorerEntry, onExtractHere: () -> Unit, onExt
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 internal fun ViewOptionsSheet(settings: ExplorerSettings, onChange: ((ExplorerSettings) -> ExplorerSettings) -> Unit, onForgetChoices: () -> Unit, rememberedCount: Int, onDismiss: () -> Unit) {
-    ModalBottomSheet(
-        onDismissRequest = onDismiss,
-        shape = RoundedCornerShape(topStart = AntiGemDesign.radii.sheet, topEnd = AntiGemDesign.radii.sheet),
-        containerColor = dsGroupedCardColor()
-    ) {
+    DsBottomSheet(onDismiss = onDismiss) {
         Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(bottom = 28.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Text(stringResource(R.string.explorer_dialogs_sort_view), fontSize = 20.sp, fontWeight = FontWeight.SemiBold)
             Text(stringResource(R.string.explorer_dialogs_sort_by), fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 8.dp))
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 SortBy.entries.forEach { s ->
-                    FilterChip(selected = settings.sortBy == s, onClick = { onChange { it.copy(sortBy = s) } }, label = {
-                        Text(stringResource(when (s) {
+                    DsPresetChip(
+                        label = stringResource(when (s) {
                             SortBy.NAME -> R.string.browser_screen_name
                             SortBy.DATE -> R.string.workspace_file_sort_date
                             SortBy.SIZE -> R.string.file_details_dialog_size
                             SortBy.TYPE -> R.string.file_details_dialog_type
-                        }))
-                    })
+                        }),
+                        selected = settings.sortBy == s,
+                        onClick = { onChange { it.copy(sortBy = s) } }
+                    )
                 }
             }
             ai.antigem.ui.designsystem.DsSlidingSelector(
@@ -815,7 +796,11 @@ internal fun ViewOptionsSheet(settings: ExplorerSettings, onChange: ((ExplorerSe
             SwitchRow(stringResource(R.string.workspace_file_show_hidden), settings.showHidden, stringResource(R.string.workspace_file_hidden_help)) { v -> onChange { it.copy(showHidden = v) } }
             SwitchRow(stringResource(R.string.workspace_file_thumbnails), settings.thumbnails) { v -> onChange { it.copy(thumbnails = v) } }
             if (rememberedCount > 0) {
-                TextButton(onClick = onForgetChoices) { Text(stringResource(R.string.explorer_dialogs_forget_always_open_with_choices, rememberedCount.toString())) }
+                DsButton(
+                    text = stringResource(R.string.explorer_dialogs_forget_always_open_with_choices, rememberedCount.toString()),
+                    onClick = onForgetChoices,
+                    kind = DsButtonKind.TEXT
+                )
             }
         }
     }
@@ -828,7 +813,7 @@ private fun SwitchRow(title: String, checked: Boolean, subtitle: String? = null,
             Text(title, fontSize = 15.sp)
             if (subtitle != null) Text(subtitle, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
-        Switch(checked = checked, onCheckedChange = onChange)
+        DsSwitch(checked = checked, onCheckedChange = onChange)
     }
 }
 
@@ -836,24 +821,20 @@ private fun SwitchRow(title: String, checked: Boolean, subtitle: String? = null,
 
 @Composable
 internal fun NotTextDialog(name: String, mime: String, onOpenAnyway: () -> Unit, onOpenElsewhere: () -> Unit, onDismiss: () -> Unit) {
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        shape = RoundedCornerShape(AntiGemDesign.radii.popover),
-        containerColor = dsGroupedCardColor(),
-        icon = { Icon(Icons.Outlined.WarningAmber, null, tint = MaterialTheme.colorScheme.error) },
-        title = { Text(stringResource(R.string.explorer_dialogs_not_a_text_file), fontWeight = FontWeight.SemiBold) },
-        text = {
-            Text(
-                stringResource(R.string.explorer_dialogs_looks_like_the_code_editor_may_show, name.toString(), (mime.ifBlank { "binary data" }).toString()),
-                fontSize = 14.sp
-            )
-        },
-        confirmButton = { TextButton(onClick = onOpenAnyway) { Text(stringResource(R.string.explorer_dialogs_open_anyway), color = MaterialTheme.colorScheme.error) } },
-        dismissButton = {
-            Row {
-                TextButton(onClick = onDismiss) { Text(stringResource(R.string.accounts_ui_cancel)) }
-                Button(onClick = onOpenElsewhere) { Text(stringResource(R.string.explorer_dialogs_other_app)) }
-            }
-        }
-    )
+    DsConfirmDialog(
+        title = stringResource(R.string.explorer_dialogs_not_a_text_file),
+        message = stringResource(R.string.explorer_dialogs_looks_like_the_code_editor_may_show, name.toString(), (mime.ifBlank { "binary data" }).toString()),
+        confirmLabel = stringResource(R.string.explorer_dialogs_other_app),
+        dismissLabel = stringResource(R.string.accounts_ui_cancel),
+        onConfirm = onOpenElsewhere,
+        onDismiss = onDismiss
+    ) {
+        DsButton(
+            text = stringResource(R.string.explorer_dialogs_open_anyway),
+            onClick = onOpenAnyway,
+            kind = DsButtonKind.TEXT,
+            contentColor = MaterialTheme.colorScheme.error,
+            modifier = Modifier.fillMaxWidth()
+        )
+    }
 }

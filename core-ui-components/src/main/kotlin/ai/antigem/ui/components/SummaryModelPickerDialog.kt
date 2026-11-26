@@ -1,7 +1,14 @@
 package ai.antigem.ui.components
 
+import ai.antigem.theme.AntiGemDesign
 import ai.antigem.theme.AppColors
 import ai.antigem.core.resources.R
+import ai.antigem.ui.designsystem.DsActionPair
+import ai.antigem.ui.designsystem.DsHintBanner
+import ai.antigem.ui.designsystem.DsRadioButton
+import ai.antigem.ui.designsystem.DsStatusTone
+import ai.antigem.ui.designsystem.dsGroupedCardColor
+import ai.antigem.ui.designsystem.dsSoftSelectedFill
 import androidx.compose.ui.res.stringResource
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
@@ -46,8 +53,8 @@ fun SummaryModelPickerDialog(
 
     Dialog(onDismissRequest = onDismiss) {
         Surface(
-            shape = RoundedCornerShape(16.dp),
-            color = MaterialTheme.colorScheme.surface,
+            shape = RoundedCornerShape(AntiGemDesign.radii.sheet),
+            color = dsGroupedCardColor(),
             modifier = Modifier
                 .fillMaxWidth(0.92f)
                 .fillMaxHeight(0.65f)
@@ -83,30 +90,11 @@ fun SummaryModelPickerDialog(
 
                 if (errorMessage != null) {
                     Spacer(modifier = Modifier.height(8.dp))
-                    Surface(
-                        shape = RoundedCornerShape(8.dp),
-                        color = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.6f),
-                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.4f)),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(10.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Icon(
-                                imageVector = Icons.Outlined.ErrorOutline,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.error,
-                                modifier = Modifier.size(16.dp)
-                            )
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Text(
-                                text = stringResource(R.string.summary_model_picker_dialog_failed, errorMessage.toString()),
-                                fontSize = 11.5.sp,
-                                color = MaterialTheme.colorScheme.onErrorContainer
-                            )
-                        }
-                    }
+                    DsHintBanner(
+                        text = stringResource(R.string.summary_model_picker_dialog_failed, errorMessage.toString()),
+                        icon = Icons.Outlined.ErrorOutline,
+                        tone = DsStatusTone.DANGER
+                    )
                 }
 
                 Spacer(modifier = Modifier.height(10.dp))
@@ -123,13 +111,13 @@ fun SummaryModelPickerDialog(
                         Surface(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .clip(RoundedCornerShape(8.dp))
+                                .clip(RoundedCornerShape(AntiGemDesign.radii.md))
                                 .clickable { selectedModelId = model.id },
-                            shape = RoundedCornerShape(8.dp),
-                            color = if (isSelected) AppColors.primary.copy(alpha = 0.12f) else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f),
+                            shape = RoundedCornerShape(AntiGemDesign.radii.md),
+                            color = if (isSelected) dsSoftSelectedFill() else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f),
                             border = BorderStroke(
-                                1.dp,
-                                if (isSelected) AppColors.primary else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f)
+                                AntiGemDesign.borders.hairline,
+                                if (isSelected) MaterialTheme.colorScheme.onSurface.copy(alpha = 0.25f) else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)
                             )
                         ) {
                             Row(
@@ -138,10 +126,9 @@ fun SummaryModelPickerDialog(
                                     .padding(horizontal = 10.dp, vertical = 8.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                RadioButton(
+                                DsRadioButton(
                                     selected = isSelected,
-                                    onClick = { selectedModelId = model.id },
-                                    colors = RadioButtonDefaults.colors(selectedColor = AppColors.primary)
+                                    onClick = { selectedModelId = model.id }
                                 )
                                 Spacer(modifier = Modifier.width(6.dp))
                                 Text(
@@ -157,22 +144,12 @@ fun SummaryModelPickerDialog(
 
                 Spacer(modifier = Modifier.height(12.dp))
 
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.End
-                ) {
-                    TextButton(onClick = onDismiss) {
-                        Text(stringResource(R.string.accounts_ui_cancel), fontSize = 13.sp)
-                    }
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Button(
-                        onClick = { onSelectModel(selectedModelId) },
-                        colors = ButtonDefaults.buttonColors(containerColor = AppColors.primary),
-                        shape = RoundedCornerShape(8.dp)
-                    ) {
-                        Text(stringResource(R.string.summary_model_picker_dialog_start_summarize), fontSize = 13.sp)
-                    }
-                }
+                DsActionPair(
+                    secondaryLabel = stringResource(R.string.accounts_ui_cancel),
+                    primaryLabel = stringResource(R.string.summary_model_picker_dialog_start_summarize),
+                    onSecondary = onDismiss,
+                    onPrimary = { onSelectModel(selectedModelId) }
+                )
             }
         }
     }

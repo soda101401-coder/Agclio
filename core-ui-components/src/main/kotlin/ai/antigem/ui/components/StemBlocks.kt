@@ -358,7 +358,11 @@ private fun TikzBody(code: String, isDark: Boolean, onSvg: (String) -> Unit) {
                         .padding(8.dp)
                 )
             }
-            TextButton(onClick = { retry++ }) { Text(stringResource(R.string.chat_screen_retry)) }
+            ai.antigem.ui.designsystem.DsButton(
+                text = stringResource(R.string.chat_screen_retry),
+                onClick = { retry++ },
+                kind = ai.antigem.ui.designsystem.DsButtonKind.TEXT
+            )
         }
         "queued" -> StemStatus("正在等待另一张 TikZ 图完成…", Modifier.padding(16.dp))
         else -> Spacer(Modifier.height(80.dp))

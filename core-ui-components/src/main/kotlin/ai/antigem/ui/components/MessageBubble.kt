@@ -3,6 +3,9 @@ package ai.antigem.ui.components
 import ai.antigem.theme.AppColors
 
 import ai.antigem.core.resources.R
+import ai.antigem.ui.designsystem.DsConfirmDialog
+import ai.antigem.ui.designsystem.DsIconButton
+import ai.antigem.ui.designsystem.DsIconKind
 import androidx.compose.ui.res.stringResource
 import android.content.ClipData
 import android.content.ClipboardManager
@@ -509,7 +512,9 @@ fun UserMessageBubble(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 // Copy Prompt
-                IconButton(
+                DsIconButton(
+                    icon = DsIconKind.Copy.vector,
+                    label = stringResource(R.string.copy_text),
                     onClick = {
                         val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
                         val clip = ClipData.newPlainText("Copied Prompt", message.content)
@@ -517,86 +522,69 @@ fun UserMessageBubble(
                         Toast.makeText(context, context.getString(R.string.message_bubble_copied_prompt), Toast.LENGTH_SHORT).show()
                         showUserActions = false
                     },
+                    tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.5f),
+                    iconSize = 15.dp,
                     modifier = Modifier.size(28.dp)
-                ) {
-                    Icon(
-                        imageVector = Icons.Outlined.ContentCopy,
-                        contentDescription = stringResource(R.string.copy_text),
-                        tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.5f),
-                        modifier = Modifier.size(15.dp)
-                    )
-                }
+                )
 
                 // The full prompt as sent, hidden parts included
                 Spacer(modifier = Modifier.width(4.dp))
-                IconButton(
+                DsIconButton(
+                    icon = Icons.Outlined.Visibility,
+                    label = stringResource(R.string.message_bubble_view_full_prompt),
                     onClick = {
                         showFullPrompt = true
                         showUserActions = false
                     },
+                    tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.5f),
+                    iconSize = 16.dp,
                     modifier = Modifier.size(28.dp)
-                ) {
-                    Icon(
-                        imageVector = Icons.Outlined.Visibility,
-                        contentDescription = stringResource(R.string.message_bubble_view_full_prompt),
-                        tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.5f),
-                        modifier = Modifier.size(16.dp)
-                    )
-                }
+                )
 
                 // Edit Prompt
                 if (canEdit) Spacer(modifier = Modifier.width(4.dp))
-                if (canEdit) IconButton(
+                if (canEdit) DsIconButton(
+                    icon = DsIconKind.Edit.vector,
+                    label = stringResource(R.string.message_bubble_undo_and_edit_prompt),
                     onClick = {
                         onEdit(message)
                         showUserActions = false
                     },
+                    tint = AppColors.primary,
+                    iconSize = 15.dp,
                     modifier = Modifier.size(28.dp)
-                ) {
-                    Icon(
-                        imageVector = Icons.Outlined.Edit,
-                        contentDescription = stringResource(R.string.message_bubble_undo_and_edit_prompt),
-                        tint = AppColors.primary,
-                        modifier = Modifier.size(15.dp)
-                    )
-                }
+                )
 
                 // Go back to the project checkpoint saved before this message
                 if (checkpoint != null && onRestoreCheckpoint != null) {
                     Spacer(modifier = Modifier.width(4.dp))
-                    IconButton(
+                    DsIconButton(
+                        icon = Icons.Outlined.History,
+                        label = stringResource(R.string.message_bubble_restore_to_before_this_message),
                         onClick = {
                             onRestoreCheckpoint(message)
                             showUserActions = false
                         },
+                        tint = ai.antigem.theme.AppColors.info,
+                        iconSize = 16.dp,
                         modifier = Modifier.size(28.dp)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Outlined.History,
-                            contentDescription = stringResource(R.string.message_bubble_restore_to_before_this_message),
-                            tint = ai.antigem.theme.AppColors.info,
-                            modifier = Modifier.size(16.dp)
-                        )
-                    }
+                    )
                 }
 
                 val payloadToShow = message.rawContent ?: message.rawPayload
                 if (isDevModeEnabled && !payloadToShow.isNullOrBlank()) {
                     Spacer(modifier = Modifier.width(4.dp))
-                    IconButton(
+                    DsIconButton(
+                        icon = Icons.Outlined.DataObject,
+                        label = stringResource(R.string.message_bubble_view_raw_request_payload),
                         onClick = {
                             onViewRawPayload?.invoke(payloadToShow)
                             showUserActions = false
                         },
+                        tint = ai.antigem.theme.AppColors.accentTeal,
+                        iconSize = 16.dp,
                         modifier = Modifier.size(28.dp)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Outlined.DataObject,
-                            contentDescription = stringResource(R.string.message_bubble_view_raw_request_payload),
-                            tint = ai.antigem.theme.AppColors.accentTeal,
-                            modifier = Modifier.size(16.dp)
-                        )
-                    }
+                    )
                 }
             }
         }
@@ -627,38 +615,32 @@ fun AssistantMessageFooter(
         modifier = modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 2.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        IconButton(
+        DsIconButton(
+            icon = DsIconKind.Copy.vector,
+            label = stringResource(R.string.message_bubble_copy_message),
             onClick = {
                 val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
                 val clip = ClipData.newPlainText("Copied Response", MemoryBlocks.strip(message.content))
                 clipboard.setPrimaryClip(clip)
                 Toast.makeText(context, context.getString(R.string.message_bubble_copied_response), Toast.LENGTH_SHORT).show()
             },
+            tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.4f),
+            iconSize = 15.dp,
             modifier = Modifier.size(28.dp)
-        ) {
-            Icon(
-                imageVector = Icons.Outlined.ContentCopy,
-                contentDescription = stringResource(R.string.message_bubble_copy_message),
-                tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.4f),
-                modifier = Modifier.size(15.dp)
-            )
-        }
+        )
 
         Spacer(modifier = Modifier.width(4.dp))
 
         // the whole reply in one selection area (the feed selects one block at a time)
         var showSelectText by remember { mutableStateOf(false) }
-        IconButton(
+        DsIconButton(
+            icon = DsIconKind.SelectAll.vector,
+            label = stringResource(R.string.message_bubble_select_text),
             onClick = { showSelectText = true },
+            tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.4f),
+            iconSize = 16.dp,
             modifier = Modifier.size(28.dp)
-        ) {
-            Icon(
-                imageVector = Icons.Outlined.SelectAll,
-                contentDescription = stringResource(R.string.message_bubble_select_text),
-                tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.4f),
-                modifier = Modifier.size(16.dp)
-            )
-        }
+        )
         if (showSelectText) {
             SelectTextSheet(content = message.content) { showSelectText = false }
         }
@@ -667,58 +649,50 @@ fun AssistantMessageFooter(
 
         // a mistaken tap must not replace the reply: ask first
         var confirmRetry by remember { mutableStateOf(false) }
-        if (canRetry) IconButton(
+        if (canRetry) DsIconButton(
+            icon = Icons.Outlined.Refresh,
+            label = stringResource(R.string.message_bubble_regenerate_response),
             onClick = { confirmRetry = true },
+            tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.4f),
+            iconSize = 16.dp,
             modifier = Modifier.size(28.dp)
-        ) {
-            Icon(
-                imageVector = Icons.Outlined.Refresh,
-                contentDescription = stringResource(R.string.message_bubble_regenerate_response),
-                tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.4f),
-                modifier = Modifier.size(16.dp)
-            )
-        }
+        )
         if (confirmRetry) {
-            AlertDialog(
-                onDismissRequest = { confirmRetry = false },
-                title = { Text(stringResource(R.string.message_bubble_regenerate_response_2), fontWeight = FontWeight.Bold) },
-                text = {
-                    Text(
-                        stringResource(R.string.message_bubble_the_same_message_is_sent_again_and),
-                        fontSize = 14.sp
-                    )
+            DsConfirmDialog(
+                title = stringResource(R.string.message_bubble_regenerate_response_2),
+                message = stringResource(R.string.message_bubble_the_same_message_is_sent_again_and),
+                confirmLabel = stringResource(R.string.chat_screen_regenerate),
+                dismissLabel = stringResource(R.string.accounts_ui_cancel),
+                onConfirm = {
+                    confirmRetry = false
+                    onRetry(message)
                 },
-                confirmButton = {
-                    TextButton(onClick = {
-                        confirmRetry = false
-                        onRetry(message)
-                    }) { Text(stringResource(R.string.chat_screen_regenerate), color = AppColors.primary, fontWeight = FontWeight.Bold) }
-                },
-                dismissButton = { TextButton(onClick = { confirmRetry = false }) { Text(stringResource(R.string.accounts_ui_cancel)) } }
+                onDismiss = { confirmRetry = false }
             )
         }
 
         if (usage == null && viewPayload != null) {
             Spacer(modifier = Modifier.width(4.dp))
-            IconButton(onClick = viewPayload, modifier = Modifier.size(28.dp)) {
-                Icon(Icons.Outlined.DataObject, stringResource(R.string.message_bubble_view_raw_request_payload),
-                    tint = ai.antigem.theme.AppColors.accentTeal, modifier = Modifier.size(16.dp))
-            }
+            DsIconButton(
+                icon = Icons.Outlined.DataObject,
+                label = stringResource(R.string.message_bubble_view_raw_request_payload),
+                onClick = viewPayload,
+                tint = ai.antigem.theme.AppColors.accentTeal,
+                iconSize = 16.dp,
+                modifier = Modifier.size(28.dp)
+            )
         }
 
         if (onShowArtifacts != null && artifactsCount > 0) {
             Spacer(modifier = Modifier.width(4.dp))
-            IconButton(
+            DsIconButton(
+                icon = Icons.Outlined.Layers,
+                label = stringResource(R.string.message_bubble_view_artifacts, artifactsCount.toString()),
                 onClick = onShowArtifacts,
+                tint = AppColors.primary,
+                iconSize = 16.dp,
                 modifier = Modifier.size(28.dp)
-            ) {
-                Icon(
-                    imageVector = Icons.Outlined.Layers,
-                    contentDescription = stringResource(R.string.message_bubble_view_artifacts, artifactsCount.toString()),
-                    tint = AppColors.primary,
-                    modifier = Modifier.size(16.dp)
-                )
-            }
+            )
         }
         if (usage != null) {
             Spacer(Modifier.weight(1f))

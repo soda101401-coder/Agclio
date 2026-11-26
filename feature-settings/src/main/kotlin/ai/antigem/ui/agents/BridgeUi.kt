@@ -17,16 +17,14 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Refresh
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
+import ai.antigem.ui.designsystem.DsButton
+import ai.antigem.ui.designsystem.DsButtonKind
+import ai.antigem.ui.designsystem.DsConfirmDialog
+import ai.antigem.ui.designsystem.DsIconButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -68,20 +66,19 @@ fun BridgeVersionDialog() {
         remote -> stringResource(R.string.main_ui_the_ide_bridge_is_version_but_this, where, b, BridgeInfo.appVersion, RemoteServerManager.bridgeBinaryPath(context))
         else -> stringResource(R.string.main_ui_the_ide_bridge_is_version_but_this_2, where, b, BridgeInfo.appVersion)
     }
-    AlertDialog(
-        onDismissRequest = { BridgeInfo.snooze(b) },
-        title = { Text(stringResource(R.string.bridge_ui_update_the_ide_bridge), fontWeight = FontWeight.Bold, fontSize = 17.sp) },
-        text = { Text(text, fontSize = 13.sp, lineHeight = 18.sp) },
-        confirmButton = {
+    DsConfirmDialog(
+        title = stringResource(R.string.bridge_ui_update_the_ide_bridge),
+        message = text,
+        confirmLabel = if (cmp < 0) stringResource(R.string.agent_status_ui_restart_server) else stringResource(R.string.bridge_ui_later),
+        dismissLabel = if (cmp < 0) stringResource(R.string.bridge_ui_later) else stringResource(R.string.accounts_ui_close),
+        onConfirm = {
+            BridgeInfo.snooze(b)
             if (cmp < 0) {
-                Button(onClick = {
-                    BridgeInfo.snooze(b)
-                    BridgeInfo.reset()
-                    LocalServerManager.restartServer(context)
-                }) { Text(stringResource(R.string.agent_status_ui_restart_server)) }
+                BridgeInfo.reset()
+                LocalServerManager.restartServer(context)
             }
         },
-        dismissButton = { TextButton(onClick = { BridgeInfo.snooze(b) }) { Text(stringResource(R.string.bridge_ui_later)) } }
+        onDismiss = { BridgeInfo.snooze(b) }
     )
 }
 
@@ -119,7 +116,7 @@ fun AgyCliCard(modifier: Modifier = Modifier) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text("Antigravity CLI（agy）", fontWeight = FontWeight.Bold, fontSize = 14.sp, modifier = Modifier.weight(1f))
                 if (checking) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
-                else IconButton(onClick = { BridgeInfo.refreshAgyCli() }) { Icon(Icons.Outlined.Refresh, stringResource(R.string.agent_sheet_ui_refresh)) }
+                else DsIconButton(icon = Icons.Outlined.Refresh, label = stringResource(R.string.agent_sheet_ui_refresh), onClick = { BridgeInfo.refreshAgyCli() })
             }
             val running = job?.running == true
             when {
@@ -139,27 +136,25 @@ fun AgyCliCard(modifier: Modifier = Modifier) {
             }
             if (cli?.installed == false && error == null) {
                 Spacer(Modifier.height(8.dp))
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Button(onClick = { BridgeInfo.installAgy() }, enabled = !running) { Text(stringResource(R.string.bridge_ui_install_agy)) }
-                    if (running) {
-                        Spacer(Modifier.width(10.dp))
-                        CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
-                    }
-                }
+                DsButton(
+                    text = stringResource(R.string.bridge_ui_install_agy),
+                    onClick = { BridgeInfo.installAgy() },
+                    kind = DsButtonKind.PRIMARY,
+                    enabled = !running,
+                    loading = running
+                )
             }
             if (cli?.installed == true) {
                 val context = LocalContext.current
                 val updatedTo by BridgeInfo.agyUpdatedTo.collectAsState()
                 Spacer(Modifier.height(8.dp))
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    OutlinedButton(onClick = { BridgeInfo.updateAgy(context) }, enabled = !running) {
-                        Text(if (running && job?.kind == "update") stringResource(R.string.bridge_ui_checking) else stringResource(R.string.bridge_ui_check_for_updates))
-                    }
-                    if (running) {
-                        Spacer(Modifier.width(10.dp))
-                        CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
-                    }
-                }
+                DsButton(
+                    text = if (running && job?.kind == "update") stringResource(R.string.bridge_ui_checking) else stringResource(R.string.bridge_ui_check_for_updates),
+                    onClick = { BridgeInfo.updateAgy(context) },
+                    kind = DsButtonKind.OUTLINE,
+                    enabled = !running,
+                    loading = running
+                )
                 // a newer agy was installed: the server was restarted so the hub runs it
                 updatedTo?.let {
                     Spacer(Modifier.height(6.dp))
@@ -221,23 +216,40 @@ fun AgyAccountCard(
                             ?.let { Text(it, fontSize = 12.sp, color = subtle) }
                     }
                     Spacer(Modifier.width(8.dp))
-                    OutlinedButton(onClick = onSignOut) { Text(stringResource(R.string.accounts_ui_sign_out), color = MaterialTheme.colorScheme.error) }
+                    DsButton(
+                        text = stringResource(R.string.accounts_ui_sign_out),
+                        onClick = onSignOut,
+                        kind = DsButtonKind.OUTLINE,
+                        contentColor = MaterialTheme.colorScheme.error
+                    )
                 }
                 entry.isSignedOut -> {
                     Text(stringResource(R.string.main_ui_sign_in_with_google_to_chat_with), fontSize = 12.5.sp, color = subtle)
                     Spacer(Modifier.height(8.dp))
-                    Button(onClick = { entry.action?.onClick?.invoke() }) { Text(stringResource(R.string.upgrade_201_sign_in_google_button)) }
+                    DsButton(
+                        text = stringResource(R.string.upgrade_201_sign_in_google_button),
+                        onClick = { entry.action?.onClick?.invoke() },
+                        kind = DsButtonKind.PRIMARY
+                    )
                 }
                 entry.pending && entry.action != null -> {
                     entry.detail?.let { Text(it, fontSize = 12.5.sp, color = subtle) }
                     Spacer(Modifier.height(8.dp))
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         var checking by remember(entry.label) { mutableStateOf(false) }
-                        Button(enabled = !checking, onClick = { checking = true; entry.action.onClick() }) {
-                            Text(if (checking) stringResource(R.string.bridge_ui_checking) else entry.action.label)
-                        }
+                        DsButton(
+                            text = if (checking) stringResource(R.string.bridge_ui_checking) else entry.action.label,
+                            enabled = !checking,
+                            loading = checking,
+                            kind = DsButtonKind.PRIMARY,
+                            onClick = { checking = true; entry.action.onClick() }
+                        )
                         Spacer(Modifier.width(8.dp))
-                        TextButton(onClick = onCancelSignIn) { Text(stringResource(R.string.accounts_ui_cancel)) }
+                        DsButton(
+                            text = stringResource(R.string.accounts_ui_cancel),
+                            onClick = onCancelSignIn,
+                            kind = DsButtonKind.TEXT
+                        )
                     }
                 }
                 else -> {

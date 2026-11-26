@@ -20,21 +20,11 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.Refresh
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.Checkbox
-import androidx.compose.material3.CheckboxDefaults
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -64,6 +54,17 @@ import ai.antigem.theme.QuotaRed
 import ai.antigem.ui.claude.ClaudeCard
 import ai.antigem.ui.components.AppToastHelper
 import ai.antigem.ui.components.ChatToastType
+import ai.antigem.ui.designsystem.DsButton
+import ai.antigem.ui.designsystem.DsButtonKind
+import ai.antigem.ui.designsystem.DsCheckbox
+import ai.antigem.ui.designsystem.DsConfirmDialog
+import ai.antigem.ui.designsystem.DsHairlineDivider
+import ai.antigem.ui.designsystem.DsIconButton
+import ai.antigem.ui.designsystem.DsLoadingRow
+import ai.antigem.ui.designsystem.DsStatusPill
+import ai.antigem.ui.designsystem.DsStatusTone
+import ai.antigem.ui.designsystem.DsTextField
+import ai.antigem.ui.designsystem.dsGroupedCardColor
 import kotlinx.coroutines.launch
 
 private fun toast(msg: String, ok: Boolean = true) =
@@ -155,22 +156,26 @@ fun AgentSkillsPanel(agent: AgentKind, accent: Color, onChanged: () -> Unit = {}
         PanelHint("一个 GitHub 仓库（owner/repo），或仓库中某个文件夹的链接。每个包含 SKILL.md 的文件夹就是一个技能，你可以选择要添加哪些。")
         Spacer(Modifier.height(8.dp))
         Row(verticalAlignment = Alignment.CenterVertically) {
-            OutlinedTextField(
-                source, { source = it; findError = null }, singleLine = true,
-                placeholder = { Text(stringResource(R.string.agent_skills_panel_owner_repo_or_github_com_link)) },
+            DsTextField(
+                value = source,
+                onValueChange = { source = it; findError = null },
+                singleLine = true,
+                placeholder = stringResource(R.string.agent_skills_panel_owner_repo_or_github_com_link),
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Search),
                 keyboardActions = KeyboardActions(onSearch = { find() }),
-                modifier = Modifier.weight(1f), enabled = !installing
+                modifier = Modifier.weight(1f),
+                enabled = !installing
             )
             Spacer(Modifier.width(8.dp))
-            Button(
-                onClick = { find() }, enabled = source.isNotBlank() && !inspecting && !installing,
-                colors = ButtonDefaults.buttonColors(containerColor = accent)
-            ) {
-                if (inspecting) CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp, color = Color.White) else Text(stringResource(R.string.agent_skills_panel_find))
-            }
+            DsButton(
+                text = stringResource(R.string.agent_skills_panel_find),
+                onClick = { find() },
+                kind = DsButtonKind.PRIMARY,
+                enabled = source.isNotBlank() && !inspecting && !installing,
+                loading = inspecting
+            )
         }
-        if (inspecting) PanelHint("正在仓库中查找技能…", Modifier.padding(top = 6.dp))
+        if (inspecting) DsLoadingRow(label = "正在仓库中查找技能…")
         findError?.let {
             Text(it, fontSize = 12.sp, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(top = 6.dp))
             SetupWithAiLink(accent) { aiSetup = source.trim() to it }
@@ -187,17 +192,24 @@ fun AgentSkillsPanel(agent: AgentKind, accent: Color, onChanged: () -> Unit = {}
                 val count = picked.values.count { it }
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(stringResource(R.string.agent_skills_panel_skill_in, res.skills.size.toString(), (if (res.skills.size == 1) "" else "s").toString(), res.repo.toString()), fontWeight = FontWeight.SemiBold, fontSize = 13.sp, modifier = Modifier.weight(1f))
-                    if (res.skills.size > 1) TextButton(onClick = {
-                        val all = count < res.skills.size
-                        res.skills.forEach { picked[it.path] = all }
-                    }, enabled = !installing) { Text(if (count < res.skills.size) stringResource(R.string.claude_providers_page_select_all) else stringResource(R.string.open_code_settings_screen_select_none), fontSize = 12.sp) }
+                    if (res.skills.size > 1) DsButton(
+                        text = if (count < res.skills.size) stringResource(R.string.claude_providers_page_select_all) else stringResource(R.string.open_code_settings_screen_select_none),
+                        onClick = {
+                            val all = count < res.skills.size
+                            res.skills.forEach { picked[it.path] = all }
+                        },
+                        kind = DsButtonKind.TEXT,
+                        enabled = !installing,
+                        minHeight = 36.dp
+                    )
                 }
                 res.skills.forEach { s ->
-                    HorizontalDivider(Modifier.padding(vertical = 4.dp), color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.06f))
+                    DsHairlineDivider(Modifier.padding(vertical = 4.dp))
                     Row(verticalAlignment = Alignment.Top) {
-                        Checkbox(
-                            checked = picked[s.path] == true, onCheckedChange = { picked[s.path] = it }, enabled = !installing,
-                            colors = CheckboxDefaults.colors(checkedColor = accent)
+                        DsCheckbox(
+                            checked = picked[s.path] == true,
+                            onCheckedChange = { picked[s.path] = it },
+                            enabled = !installing
                         )
                         Column(Modifier.weight(1f).padding(top = 10.dp)) {
                             Text(s.name, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
@@ -213,8 +225,11 @@ fun AgentSkillsPanel(agent: AgentKind, accent: Color, onChanged: () -> Unit = {}
                     }
                 }
                 Spacer(Modifier.height(8.dp))
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Button(
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    DsButton(
+                        text = if (installing) stringResource(R.string.agent_skills_panel_adding)
+                            else if (count == 1) stringResource(R.string.agent_skills_panel_add_1_skill)
+                            else stringResource(R.string.agent_skills_panel_add_skills, count.toString()),
                         onClick = {
                             val paths = res.skills.filter { picked[it.path] == true }.map { it.path }
                             installing = true
@@ -239,16 +254,16 @@ fun AgentSkillsPanel(agent: AgentKind, accent: Color, onChanged: () -> Unit = {}
                                 installing = false
                             }
                         },
-                        enabled = count > 0 && !installing, colors = ButtonDefaults.buttonColors(containerColor = accent)
-                    ) {
-                        if (installing) {
-                            CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp, color = Color.White)
-                            Spacer(Modifier.width(8.dp))
-                            Text(stringResource(R.string.agent_skills_panel_adding))
-                        } else Text(if (count == 1) stringResource(R.string.agent_skills_panel_add_1_skill) else stringResource(R.string.agent_skills_panel_add_skills, count.toString()))
-                    }
-                    Spacer(Modifier.width(8.dp))
-                    TextButton(onClick = { found = null }, enabled = !installing) { Text(stringResource(R.string.accounts_ui_cancel)) }
+                        kind = DsButtonKind.PRIMARY,
+                        enabled = count > 0 && !installing,
+                        loading = installing
+                    )
+                    DsButton(
+                        text = stringResource(R.string.accounts_ui_cancel),
+                        onClick = { found = null },
+                        kind = DsButtonKind.TEXT,
+                        enabled = !installing
+                    )
                 }
             }
         }
@@ -262,15 +277,17 @@ fun AgentSkillsPanel(agent: AgentKind, accent: Color, onChanged: () -> Unit = {}
                 if (dir.isNotBlank()) Text(dir, fontSize = 10.5.sp, fontFamily = FontFamily.Monospace,
                     color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.45f), maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
-            IconButton(onClick = { scope.launch { reload() } }, enabled = !loading) {
-                if (loading) CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp, color = accent)
-                else Icon(Icons.Outlined.Refresh, stringResource(R.string.agent_sheet_ui_refresh))
-            }
+            if (loading) CircularProgressIndicator(Modifier.padding(12.dp).size(16.dp), strokeWidth = 2.dp, color = accent)
+            else DsIconButton(
+                icon = Icons.Outlined.Refresh,
+                label = stringResource(R.string.agent_sheet_ui_refresh),
+                onClick = { scope.launch { reload() } }
+            )
         }
         loadError?.let { Text(it, fontSize = 12.sp, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(top = 4.dp)) }
         val list = skills
         when {
-            list == null && loadError == null -> PanelHint("加载中…", Modifier.padding(top = 6.dp))
+            list == null && loadError == null -> DsLoadingRow(label = "加载中…")
             list != null && list.isEmpty() -> PanelHint("这里还没有技能。可在上方从 GitHub 添加。", Modifier.padding(top = 6.dp))
         }
         val query = skillQuery.trim()
@@ -287,7 +304,7 @@ fun AgentSkillsPanel(agent: AgentKind, accent: Color, onChanged: () -> Unit = {}
             }
         }
         visibleSkills.forEach { s ->
-            HorizontalDivider(Modifier.padding(vertical = 8.dp), color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f))
+            DsHairlineDivider(Modifier.padding(vertical = 8.dp))
             val op = busy[s.id]
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
@@ -295,9 +312,10 @@ fun AgentSkillsPanel(agent: AgentKind, accent: Color, onChanged: () -> Unit = {}
                         Text(s.name, fontWeight = FontWeight.SemiBold, fontSize = 13.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
                         if (s.kind == "plugin") {
                             Spacer(Modifier.width(6.dp))
-                            Surface(shape = RoundedCornerShape(6.dp), color = accent.copy(alpha = 0.15f)) {
-                                Text(stringResource(R.string.agent_skills_panel_plugin), fontSize = 10.sp, fontWeight = FontWeight.SemiBold, color = accent, modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp))
-                            }
+                            DsStatusPill(
+                                label = stringResource(R.string.agent_skills_panel_plugin),
+                                tone = DsStatusTone.NEUTRAL
+                            )
                         }
                     }
                     if (s.description.isNotBlank()) Text(s.description, fontSize = 11.5.sp, maxLines = 2, overflow = TextOverflow.Ellipsis,
@@ -313,16 +331,26 @@ fun AgentSkillsPanel(agent: AgentKind, accent: Color, onChanged: () -> Unit = {}
                     Spacer(Modifier.width(6.dp))
                     Text(if (op == "update") stringResource(R.string.claude_settings_screen_updating) else stringResource(R.string.claude_settings_screen_removing), fontSize = 11.5.sp, color = accent)
                 } else {
-                    if (s.source != null) IconButton(onClick = {
-                        busy[s.id] = "update"
-                        scope.launch {
-                            AgentSkillsClient.update(agent, s.id)
-                                .onSuccess { toast("${s.name} 已更新。开始新对话即可使用。"); reload(); onChanged() }
-                                .onFailure { toast(it.message ?: "无法更新 ${s.name}", ok = false) }
-                            busy.remove(s.id)
+                    if (s.source != null) DsIconButton(
+                        icon = Icons.Outlined.Refresh,
+                        label = stringResource(R.string.agent_skills_panel_update_from_github),
+                        tint = accent,
+                        onClick = {
+                            busy[s.id] = "update"
+                            scope.launch {
+                                AgentSkillsClient.update(agent, s.id)
+                                    .onSuccess { toast("${s.name} 已更新。开始新对话即可使用。"); reload(); onChanged() }
+                                    .onFailure { toast(it.message ?: "无法更新 ${s.name}", ok = false) }
+                                busy.remove(s.id)
+                            }
                         }
-                    }) { Icon(Icons.Outlined.Refresh, stringResource(R.string.agent_skills_panel_update_from_github), tint = accent) }
-                    IconButton(onClick = { confirmRemove = s }) { Icon(Icons.Outlined.Delete, stringResource(R.string.browser_screen_remove), tint = QuotaRed.copy(alpha = 0.85f)) }
+                    )
+                    DsIconButton(
+                        icon = Icons.Outlined.Delete,
+                        label = stringResource(R.string.browser_screen_remove),
+                        tint = QuotaRed.copy(alpha = 0.85f),
+                        onClick = { confirmRemove = s }
+                    )
                 }
             }
         }
@@ -333,23 +361,23 @@ fun AgentSkillsPanel(agent: AgentKind, accent: Color, onChanged: () -> Unit = {}
     aiSetup?.let { (src, why) -> SetupWithAiDialog(src, agent, why) { aiSetup = null } }
 
     confirmRemove?.let { s ->
-        AlertDialog(
-            onDismissRequest = { confirmRemove = null },
-            title = { Text(stringResource(R.string.claude_providers_page_remove, s.name.toString())) },
-            text = { Text("这将删除文件夹 ${s.path}" + if (s.source == null) "。它不是从 GitHub 添加的，无法重新下载。" else "。") },
-            confirmButton = {
-                TextButton(onClick = {
-                    confirmRemove = null
-                    busy[s.id] = "remove"
-                    scope.launch {
-                        AgentSkillsClient.remove(agent, s.id)
-                            .onSuccess { toast("${s.name} 已移除"); reload(); onChanged() }
-                            .onFailure { toast(it.message ?: "无法移除 ${s.name}", ok = false) }
-                        busy.remove(s.id)
-                    }
-                }) { Text(stringResource(R.string.browser_screen_remove), color = QuotaRed) }
+        DsConfirmDialog(
+            title = stringResource(R.string.claude_providers_page_remove, s.name.toString()),
+            message = "这将删除文件夹 ${s.path}" + if (s.source == null) "。它不是从 GitHub 添加的，无法重新下载。" else "。",
+            confirmLabel = stringResource(R.string.browser_screen_remove),
+            dismissLabel = stringResource(R.string.accounts_ui_cancel),
+            onConfirm = {
+                confirmRemove = null
+                busy[s.id] = "remove"
+                scope.launch {
+                    AgentSkillsClient.remove(agent, s.id)
+                        .onSuccess { toast("${s.name} 已移除"); reload(); onChanged() }
+                        .onFailure { toast(it.message ?: "无法移除 ${s.name}", ok = false) }
+                    busy.remove(s.id)
+                }
             },
-            dismissButton = { TextButton(onClick = { confirmRemove = null }) { Text(stringResource(R.string.accounts_ui_cancel)) } }
+            onDismiss = { confirmRemove = null },
+            destructive = true
         )
     }
 }
@@ -359,13 +387,18 @@ fun AgentSkillsPanel(agent: AgentKind, accent: Color, onChanged: () -> Unit = {}
 fun AgentSkillsDialog(agent: AgentKind, accent: Color, title: String, onDismiss: () -> Unit) {
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         Surface(
-            shape = RoundedCornerShape(18.dp), color = MaterialTheme.colorScheme.surface,
+            shape = RoundedCornerShape(18.dp), color = dsGroupedCardColor(),
             modifier = Modifier.fillMaxWidth(0.94f).fillMaxHeight(0.88f)
         ) {
             Column(Modifier.padding(top = 12.dp)) {
                 Row(Modifier.padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text(title, fontWeight = FontWeight.Bold, fontSize = 16.sp, modifier = Modifier.weight(1f))
-                    TextButton(onClick = onDismiss) { Text(stringResource(R.string.browser_screen_done)) }
+                    DsButton(
+                        text = stringResource(R.string.browser_screen_done),
+                        onClick = onDismiss,
+                        kind = DsButtonKind.TEXT,
+                        minHeight = 36.dp
+                    )
                 }
                 Column(
                     Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 8.dp),
@@ -412,42 +445,40 @@ fun AgyGitHubPluginDialog(accent: Color, onInstalled: () -> Unit, onDismiss: () 
             installing = false
         }
     }
-    AlertDialog(
-        onDismissRequest = { if (!installing) onDismiss() },
-        title = { Text(stringResource(R.string.agent_skills_panel_install_a_plugin_from_github)) },
-        text = {
-            Column(Modifier.verticalScroll(rememberScrollState())) {
-                PanelHint("Antigravity 或 Claude Code 插件（或 Claude Code 市场，会安装其中全部插件）：owner/repo 或 github.com 链接。由 agy 自带的安装器添加，等同于 `agy plugin install`。")
+    val finished = output != null && !failed
+    DsConfirmDialog(
+        title = stringResource(R.string.agent_skills_panel_install_a_plugin_from_github),
+        confirmLabel = if (finished) stringResource(R.string.browser_screen_done) else stringResource(R.string.claude_settings_screen_install),
+        dismissLabel = stringResource(R.string.accounts_ui_cancel),
+        onConfirm = { if (finished) onDismiss() else install() },
+        onDismiss = { if (!installing) onDismiss() },
+        confirmEnabled = finished || (source.isNotBlank() && !installing)
+    ) {
+        Column(Modifier.verticalScroll(rememberScrollState())) {
+            PanelHint("Antigravity 或 Claude Code 插件（或 Claude Code 市场，会安装其中全部插件）：owner/repo 或 github.com 链接。由 agy 自带的安装器添加，等同于 `agy plugin install`。")
+            Spacer(Modifier.height(10.dp))
+            DsTextField(
+                value = source,
+                onValueChange = { source = it },
+                singleLine = true,
+                enabled = !installing,
+                placeholder = stringResource(R.string.agent_skills_panel_owner_repo_or_github_com_link),
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Done),
+                keyboardActions = KeyboardActions(onDone = { install() }),
+                modifier = Modifier.fillMaxWidth()
+            )
+            if (installing) DsLoadingRow(label = "正在下载并安装…")
+            if (failed) SetupWithAiLink(accent) { aiSetup = source.trim() to output?.lines()?.firstOrNull() }
+            output?.let {
                 Spacer(Modifier.height(10.dp))
-                OutlinedTextField(
-                    source, { source = it }, singleLine = true, enabled = !installing,
-                    placeholder = { Text(stringResource(R.string.agent_skills_panel_owner_repo_or_github_com_link)) },
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Done),
-                    keyboardActions = KeyboardActions(onDone = { install() }),
-                    modifier = Modifier.fillMaxWidth()
-                )
-                if (installing) Row(Modifier.padding(top = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-                    CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp, color = accent)
-                    Spacer(Modifier.width(8.dp))
-                    PanelHint("正在下载并安装…")
-                }
-                if (failed) SetupWithAiLink(accent) { aiSetup = source.trim() to output?.lines()?.firstOrNull() }
-                output?.let {
-                    Spacer(Modifier.height(10.dp))
-                    Surface(shape = RoundedCornerShape(8.dp), color = (if (failed) MaterialTheme.colorScheme.error else accent).copy(alpha = 0.08f)) {
-                        Text(it, fontSize = 11.sp, fontFamily = FontFamily.Monospace, lineHeight = 14.sp,
-                            color = if (failed) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.8f),
-                            modifier = Modifier.padding(8.dp).fillMaxWidth())
-                    }
+                Surface(shape = RoundedCornerShape(8.dp), color = (if (failed) MaterialTheme.colorScheme.error else accent).copy(alpha = 0.08f)) {
+                    Text(it, fontSize = 11.sp, fontFamily = FontFamily.Monospace, lineHeight = 14.sp,
+                        color = if (failed) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.8f),
+                        modifier = Modifier.padding(8.dp).fillMaxWidth())
                 }
             }
-        },
-        confirmButton = {
-            if (output != null && !failed) TextButton(onClick = onDismiss) { Text(stringResource(R.string.browser_screen_done)) }
-            else Button(onClick = { install() }, enabled = source.isNotBlank() && !installing, colors = ButtonDefaults.buttonColors(containerColor = accent)) { Text(stringResource(R.string.claude_settings_screen_install)) }
-        },
-        dismissButton = { if (output == null || failed) TextButton(onClick = onDismiss, enabled = !installing) { Text(stringResource(R.string.accounts_ui_cancel)) } }
-    )
+        }
+    }
     aiSetup?.let { (src, why) -> SetupWithAiDialog(src, AgentKind.AGY, why) { aiSetup = null } }
 }
 
@@ -461,7 +492,13 @@ fun GitHubActionRow(title: String, subtitle: String, button: String, accent: Col
                 Text(subtitle, fontSize = 11.sp, lineHeight = 14.sp, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f))
             }
             Spacer(Modifier.width(8.dp))
-            OutlinedButton(onClick = onClick, shape = RoundedCornerShape(10.dp)) { Text(button, fontSize = 12.sp, color = accent) }
+            DsButton(
+                text = button,
+                onClick = onClick,
+                kind = DsButtonKind.OUTLINE,
+                contentColor = accent,
+                minHeight = 36.dp
+            )
         }
     }
 }

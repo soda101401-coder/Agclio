@@ -37,6 +37,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import ai.antigem.ui.designsystem.DsButton
+import ai.antigem.ui.designsystem.DsButtonKind
 import ai.antigem.ui.ide.IdeExecutionRequest
 import ai.antigem.ui.ide.IdeExecutionRunnerSheet
 
@@ -152,19 +154,21 @@ private fun CommandConfirmCard(initial: String, onCancel: () -> Unit, onRun: (St
                 color = ai.antigem.theme.AppColors.editorMuted
             )
 
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically) {
-                TextButton(onClick = onCancel) { Text(stringResource(R.string.accounts_ui_cancel), color = ai.antigem.theme.AppColors.editorMuted) }
-                Spacer(Modifier.width(6.dp))
-                Button(
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End), verticalAlignment = Alignment.CenterVertically) {
+                DsButton(
+                    text = stringResource(R.string.accounts_ui_cancel),
+                    onClick = onCancel,
+                    kind = DsButtonKind.TEXT,
+                    contentColor = ai.antigem.theme.AppColors.editorMuted
+                )
+                DsButton(
+                    text = stringResource(R.string.agy_cloud_ui_run),
                     onClick = run,
                     enabled = canRun,
-                    colors = ButtonDefaults.buttonColors(containerColor = AppColors.primary, contentColor = Color.White),
-                    contentPadding = PaddingValues(horizontal = 16.dp)
-                ) {
-                    Icon(Icons.Filled.PlayArrow, null, modifier = Modifier.size(18.dp))
-                    Spacer(Modifier.width(4.dp))
-                    Text(stringResource(R.string.agy_cloud_ui_run))
-                }
+                    leadingIcon = Icons.Filled.PlayArrow,
+                    containerColor = AppColors.primary,
+                    contentColor = Color.White
+                )
             }
         }
     }

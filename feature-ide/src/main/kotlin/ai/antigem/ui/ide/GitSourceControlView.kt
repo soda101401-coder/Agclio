@@ -31,11 +31,23 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import ai.antigem.data.daemon.*
 import ai.antigem.theme.AntiGemDesign
-import ai.antigem.ui.designsystem.DsPrimaryPillButton
+import ai.antigem.ui.designsystem.DsActionItem
+import ai.antigem.ui.designsystem.DsAnchoredPopup
+import ai.antigem.ui.designsystem.DsButton
+import ai.antigem.ui.designsystem.DsButtonKind
+import ai.antigem.ui.designsystem.DsCheckbox
+import ai.antigem.ui.designsystem.DsConfirmDialog
+import ai.antigem.ui.designsystem.DsDisclosureHeader
+import ai.antigem.ui.designsystem.DsEmptyState
+import ai.antigem.ui.designsystem.DsExpandableContent
+import ai.antigem.ui.designsystem.DsHairlineDivider
+import ai.antigem.ui.designsystem.DsHintBanner
+import ai.antigem.ui.designsystem.DsStatusPill
+import ai.antigem.ui.designsystem.DsStatusTone
+import ai.antigem.ui.designsystem.DsTextField
 import ai.antigem.ui.designsystem.dsGroupedCardColor
-import ai.antigem.ui.designsystem.dsHighContrastFill
-import ai.antigem.ui.designsystem.dsOnHighContrastFill
 import ai.antigem.ui.designsystem.dsSoftSelectedFill
+import androidx.compose.ui.window.Dialog
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.io.File
@@ -187,12 +199,11 @@ fun GitSourceControlView(
                             }
                         }
 
-                        DropdownMenu(
+                        DsAnchoredPopup(
                             expanded = showBranchMenu,
-                            onDismissRequest = { showBranchMenu = false },
-                            shape = RoundedCornerShape(AntiGemDesign.radii.md)
+                            onDismissRequest = { showBranchMenu = false }
                         ) {
-                            DropdownMenuItem(
+                            DsActionItem(
                                 text = { Text(stringResource(R.string.git_source_control_view_create_new_branch), fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary) },
                                 onClick = {
                                     showBranchMenu = false
@@ -200,30 +211,20 @@ fun GitSourceControlView(
                                     showNewBranchDialog = true
                                 }
                             )
-                            HorizontalDivider()
+                            DsHairlineDivider()
                             branches.forEach { b ->
-                                DropdownMenuItem(
+                                DsActionItem(
                                     text = {
-                                        Row(verticalAlignment = Alignment.CenterVertically) {
-                                            if (b.isCurrent) {
-                                                Icon(
-                                                    imageVector = Icons.Default.Check,
-                                                    contentDescription = null,
-                                                    tint = AppColors.primary,
-                                                    modifier = Modifier.size(14.dp)
-                                                )
-                                                Spacer(modifier = Modifier.width(4.dp))
-                                            }
-                                            Text(
-                                                text = b.name,
-                                                fontWeight = if (b.isCurrent) FontWeight.Bold else FontWeight.Normal,
-                                                color = if (b.isCurrent) AppColors.primary else MaterialTheme.colorScheme.onSurface
-                                            )
-                                        }
+                                        Text(
+                                            text = b.name,
+                                            fontWeight = if (b.isCurrent) FontWeight.Bold else FontWeight.Normal,
+                                            color = if (b.isCurrent) AppColors.primary else MaterialTheme.colorScheme.onSurface
+                                        )
                                     },
+                                    selected = b.isCurrent,
                                     onClick = {
                                         showBranchMenu = false
-                                        val projPath = activeProject?.path ?: return@DropdownMenuItem
+                                        val projPath = activeProject?.path ?: return@DsActionItem
                                         scope.launch {
                                             isOperating = true
                                             val ok = GitApiClient.checkoutBranch(projPath, b.name, create = false)
@@ -302,11 +303,11 @@ fun GitSourceControlView(
                             Icon(imageVector = Icons.Default.Archive, contentDescription = stringResource(R.string.git_source_control_view_stash), modifier = Modifier.size(16.dp))
                         }
 
-                        DropdownMenu(
+                        DsAnchoredPopup(
                             expanded = showStashMenu,
                             onDismissRequest = { showStashMenu = false }
                         ) {
-                            DropdownMenuItem(
+                            DsActionItem(
                                 text = { Text(stringResource(R.string.git_source_control_view_stash_changes)) },
                                 onClick = {
                                     showStashMenu = false
@@ -315,11 +316,11 @@ fun GitSourceControlView(
                                 }
                             )
                             if (status?.hasStash == true) {
-                                DropdownMenuItem(
+                                DsActionItem(
                                     text = { Text(stringResource(R.string.git_source_control_view_pop_stash_apply_drop)) },
                                     onClick = {
                                         showStashMenu = false
-                                        val projPath = activeProject?.path ?: return@DropdownMenuItem
+                                        val projPath = activeProject?.path ?: return@DsActionItem
                                         scope.launch {
                                             isOperating = true
                                             val ok = GitApiClient.stashPop(projPath)
@@ -377,60 +378,27 @@ fun GitSourceControlView(
                     .padding(16.dp),
                 contentAlignment = Alignment.Center
             ) {
-                Surface(
-                    shape = RoundedCornerShape(AntiGemDesign.radii.cardGroup),
-                    color = dsGroupedCardColor(),
-                    border = androidx.compose.foundation.BorderStroke(AntiGemDesign.borders.hairline, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(20.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.FolderOff,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.size(44.dp)
-                        )
-                        Spacer(modifier = Modifier.height(10.dp))
-                        Text(
-                            text = stringResource(R.string.git_source_control_view_not_a_git_repository),
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.onSurface
-                        )
-                        Spacer(modifier = Modifier.height(6.dp))
-                        Text(
-                            text = stringResource(R.string.git_source_control_view_initialize_this_workspace_to_track_changes_create),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            textAlign = androidx.compose.ui.text.style.TextAlign.Center
-                        )
-                        Spacer(modifier = Modifier.height(16.dp))
-                        DsPrimaryPillButton(
-                            text = stringResource(R.string.git_source_control_view_initialize_git_repository),
-                            leadingIcon = if (isOperating) null else Icons.Default.Add,
-                            enabled = !isOperating,
-                            onClick = {
-                                val projPath = activeProject?.path ?: return@DsPrimaryPillButton
-                                scope.launch {
-                                    isOperating = true
-                                    val res = GitApiClient.initRepo(projPath)
-                                    if (res.success) {
-                                        Toast.makeText(context, context.getString(R.string.git_sc_repo_initialized), Toast.LENGTH_SHORT).show()
-                                        refreshGitData()
-                                    } else {
-                                        executionError = Pair("初始化失败", res.error.ifBlank { "无法初始化 Git 仓库。" })
-                                    }
-                                    isOperating = false
-                                }
+                DsEmptyState(
+                    icon = Icons.Default.FolderOff,
+                    title = stringResource(R.string.git_source_control_view_not_a_git_repository),
+                    subtitle = stringResource(R.string.git_source_control_view_initialize_this_workspace_to_track_changes_create),
+                    actionLabel = stringResource(R.string.git_source_control_view_initialize_git_repository),
+                    onAction = {
+                        if (isOperating) return@DsEmptyState
+                        val projPath = activeProject?.path ?: return@DsEmptyState
+                        scope.launch {
+                            isOperating = true
+                            val res = GitApiClient.initRepo(projPath)
+                            if (res.success) {
+                                Toast.makeText(context, context.getString(R.string.git_sc_repo_initialized), Toast.LENGTH_SHORT).show()
+                                refreshGitData()
+                            } else {
+                                executionError = Pair("初始化失败", res.error.ifBlank { "无法初始化 Git 仓库。" })
                             }
-                        )
+                            isOperating = false
+                        }
                     }
-                }
+                )
             }
         } else {
             // --- 2. Commit Message Box ---
@@ -476,13 +444,14 @@ fun GitSourceControlView(
             Spacer(modifier = Modifier.height(6.dp))
 
             // Commit Button
-            Button(
+            DsButton(
+                text = stringResource(R.string.git_source_control_view_commit),
                 onClick = {
                     if (commitMessage.isBlank()) {
                         Toast.makeText(context, context.getString(R.string.git_sc_enter_commit_message), Toast.LENGTH_SHORT).show()
-                        return@Button
+                        return@DsButton
                     }
-                    val projPath = activeProject?.path ?: return@Button
+                    val projPath = activeProject?.path ?: return@DsButton
                     scope.launch {
                         isOperating = true
                         val cfg = GitApiClient.getConfig(projPath)
@@ -502,24 +471,11 @@ fun GitSourceControlView(
                     }
                 },
                 enabled = !isOperating && (status?.hasChanges == true || commitMessage.isNotBlank()),
-                shape = RoundedCornerShape(AntiGemDesign.radii.md),
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = dsHighContrastFill(),
-                    contentColor = dsOnHighContrastFill()
-                ),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(38.dp)
-            ) {
-                if (isOperating) {
-                    CircularProgressIndicator(modifier = Modifier.size(14.dp), color = dsOnHighContrastFill(), strokeWidth = 2.dp)
-                    Spacer(modifier = Modifier.width(6.dp))
-                } else {
-                    Icon(imageVector = Icons.Default.Check, contentDescription = null, modifier = Modifier.size(14.dp))
-                    Spacer(modifier = Modifier.width(6.dp))
-                }
-                Text(stringResource(R.string.git_source_control_view_commit), fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-            }
+                loading = isOperating,
+                leadingIcon = Icons.Default.Check,
+                minHeight = 38.dp,
+                modifier = Modifier.fillMaxWidth()
+            )
 
             Spacer(modifier = Modifier.height(8.dp))
 
@@ -683,18 +639,10 @@ fun GitSourceControlView(
                 // Empty state if no changes
                 if (status != null && status?.hasChanges == false) {
                     item {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(vertical = 24.dp),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                                Icon(imageVector = Icons.Default.CheckCircle, contentDescription = null, tint = ai.antigem.theme.AppColors.success, modifier = Modifier.size(28.dp))
-                                Spacer(modifier = Modifier.height(6.dp))
-                                Text(stringResource(R.string.git_source_control_view_working_tree_is_clean), fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            }
-                        }
+                        DsEmptyState(
+                            icon = Icons.Default.CheckCircle,
+                            title = stringResource(R.string.git_source_control_view_working_tree_is_clean)
+                        )
                     }
                 }
 
@@ -763,227 +711,189 @@ fun GitSourceControlView(
     if (showConfigDialog) {
         var pullRebaseMenuOpen by remember { mutableStateOf(false) }
 
-        AlertDialog(
-            onDismissRequest = {
+        DsConfirmDialog(
+            title = if (configPromptReason != null) stringResource(R.string.git_source_control_view_git_author_setup) else stringResource(R.string.git_source_control_view_git_configuration),
+            confirmLabel = if (configPromptReason != null) stringResource(R.string.git_source_control_view_save_continue) else stringResource(R.string.claude_providers_page_save),
+            dismissLabel = stringResource(R.string.accounts_ui_cancel),
+            onConfirm = {
+                val projPath = activeProject?.path ?: return@DsConfirmDialog
+                if (configUserName.trim().isBlank() || configUserEmail.trim().isBlank()) {
+                    Toast.makeText(context, context.getString(R.string.git_sc_author_empty), Toast.LENGTH_SHORT).show()
+                    return@DsConfirmDialog
+                }
+                scope.launch {
+                    isOperating = true
+                    val res = GitApiClient.setConfig(
+                        projectPath = projPath,
+                        userName = configUserName.trim(),
+                        userEmail = configUserEmail.trim(),
+                        pullRebase = configPullRebase.trim(),
+                        remoteUrl = configRemoteUrl.trim(),
+                        isGlobal = configIsGlobal
+                    )
+                    if (res.success) {
+                        Toast.makeText(context, context.getString(R.string.git_sc_config_saved), Toast.LENGTH_SHORT).show()
+                        val wasPromptedForCommit = configPromptReason != null
+                        showConfigDialog = false
+                        configPromptReason = null
+                        if (wasPromptedForCommit) {
+                            showCommitDialog = true
+                        }
+                    } else {
+                        executionError = Pair("配置更新失败", res.error.ifBlank { "无法保存 Git 配置。" })
+                    }
+                    isOperating = false
+                }
+            },
+            onDismiss = {
                 showConfigDialog = false
                 configPromptReason = null
-            },
-            icon = { Icon(Icons.Default.Tune, contentDescription = null, tint = AppColors.primary) },
-            title = {
-                Text(
-                    text = if (configPromptReason != null) stringResource(R.string.git_source_control_view_git_author_setup) else stringResource(R.string.git_source_control_view_git_configuration),
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 16.sp
+            }
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                if (configPromptReason != null) {
+                    DsHintBanner(
+                        text = configPromptReason!!,
+                        icon = Icons.Default.Info,
+                        tone = DsStatusTone.WARNING
+                    )
+                }
+
+                // user.name
+                DsTextField(
+                    value = configUserName,
+                    onValueChange = { configUserName = it },
+                    label = stringResource(R.string.git_source_control_view_author_name_user_name),
+                    placeholder = stringResource(R.string.git_source_control_view_e_g_john_doe),
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
                 )
-            },
-            text = {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .verticalScroll(rememberScrollState()),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    if (configPromptReason != null) {
-                        Surface(
-                            shape = RoundedCornerShape(8.dp),
-                            color = ai.antigem.theme.AppColors.warningContainer,
-                            border = androidx.compose.foundation.BorderStroke(1.dp, ai.antigem.theme.AppColors.warning),
+
+                // user.email
+                DsTextField(
+                    value = configUserEmail,
+                    onValueChange = { configUserEmail = it },
+                    label = stringResource(R.string.git_source_control_view_author_email_user_email),
+                    placeholder = stringResource(R.string.git_source_control_view_e_g_john_example_com),
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+
+                // pull.rebase strategy
+                Column {
+                    Text(stringResource(R.string.git_source_control_view_pull_rebase_strategy_pull_rebase), fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Spacer(modifier = Modifier.height(3.dp))
+                    Box {
+                        OutlinedCard(
+                            onClick = { pullRebaseMenuOpen = true },
+                            shape = RoundedCornerShape(AntiGemDesign.radii.md),
                             modifier = Modifier.fillMaxWidth()
                         ) {
                             Row(
-                                modifier = Modifier.padding(10.dp),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Icon(Icons.Default.Info, contentDescription = null, tint = ai.antigem.theme.AppColors.warning, modifier = Modifier.size(18.dp))
-                                Spacer(modifier = Modifier.width(8.dp))
-                                Text(
-                                    text = configPromptReason!!,
-                                    fontSize = 12.sp,
-                                    color = ai.antigem.theme.AppColors.warning,
-                                    lineHeight = 16.sp
-                                )
-                            }
-                        }
-                    }
-
-                    // user.name
-                    Column {
-                        Text(stringResource(R.string.git_source_control_view_author_name_user_name), fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        Spacer(modifier = Modifier.height(3.dp))
-                        OutlinedTextField(
-                            value = configUserName,
-                            onValueChange = { configUserName = it },
-                            placeholder = { Text(stringResource(R.string.git_source_control_view_e_g_john_doe), fontSize = 12.5.sp) },
-                            singleLine = true,
-                            textStyle = androidx.compose.ui.text.TextStyle(fontSize = 13.sp),
-                            modifier = Modifier.fillMaxWidth()
-                        )
-                    }
-
-                    // user.email
-                    Column {
-                        Text(stringResource(R.string.git_source_control_view_author_email_user_email), fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        Spacer(modifier = Modifier.height(3.dp))
-                        OutlinedTextField(
-                            value = configUserEmail,
-                            onValueChange = { configUserEmail = it },
-                            placeholder = { Text(stringResource(R.string.git_source_control_view_e_g_john_example_com), fontSize = 12.5.sp) },
-                            singleLine = true,
-                            textStyle = androidx.compose.ui.text.TextStyle(fontSize = 13.sp),
-                            modifier = Modifier.fillMaxWidth()
-                        )
-                    }
-
-                    // pull.rebase strategy
-                    Column {
-                        Text(stringResource(R.string.git_source_control_view_pull_rebase_strategy_pull_rebase), fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        Spacer(modifier = Modifier.height(3.dp))
-                        Box {
-                            OutlinedCard(
-                                onClick = { pullRebaseMenuOpen = true },
-                                shape = RoundedCornerShape(4.dp),
-                                modifier = Modifier.fillMaxWidth()
-                            ) {
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(horizontal = 12.dp, vertical = 10.dp),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    val label = when (configPullRebase) {
-                                        "true" -> "变基（true）"
-                                        "merges" -> "保留合并（merges）"
-                                        "false" -> "合并 / 默认（false）"
-                                        else -> if (configPullRebase.isNotBlank()) configPullRebase else "合并 / 默认（false）"
-                                    }
-                                    Text(label, fontSize = 13.sp)
-                                    Icon(Icons.Default.ArrowDropDown, contentDescription = null, modifier = Modifier.size(18.dp))
+                                val label = when (configPullRebase) {
+                                    "true" -> "变基（true）"
+                                    "merges" -> "保留合并（merges）"
+                                    "false" -> "合并 / 默认（false）"
+                                    else -> if (configPullRebase.isNotBlank()) configPullRebase else "合并 / 默认（false）"
                                 }
-                            }
-
-                            DropdownMenu(
-                                expanded = pullRebaseMenuOpen,
-                                onDismissRequest = { pullRebaseMenuOpen = false }
-                            ) {
-                                DropdownMenuItem(
-                                    text = { Text(stringResource(R.string.git_source_control_view_merge_default_false)) },
-                                    onClick = {
-                                        configPullRebase = "false"
-                                        pullRebaseMenuOpen = false
-                                    }
-                                )
-                                DropdownMenuItem(
-                                    text = { Text(stringResource(R.string.git_source_control_view_rebase_true)) },
-                                    onClick = {
-                                        configPullRebase = "true"
-                                        pullRebaseMenuOpen = false
-                                    }
-                                )
-                                DropdownMenuItem(
-                                    text = { Text(stringResource(R.string.git_source_control_view_preserve_merges_merges)) },
-                                    onClick = {
-                                        configPullRebase = "merges"
-                                        pullRebaseMenuOpen = false
-                                    }
-                                )
+                                Text(label, fontSize = 13.sp)
+                                Icon(Icons.Default.ArrowDropDown, contentDescription = null, modifier = Modifier.size(18.dp))
                             }
                         }
-                    }
 
-                    // Remote Origin URL
-                    Column {
-                        Text(stringResource(R.string.git_source_control_view_remote_origin_url), fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        Spacer(modifier = Modifier.height(3.dp))
-                        OutlinedTextField(
-                            value = configRemoteUrl,
-                            onValueChange = { configRemoteUrl = it },
-                            placeholder = { Text("https://github.com/user/repo.git", fontSize = 12.5.sp) },
-                            singleLine = true,
-                            textStyle = androidx.compose.ui.text.TextStyle(fontSize = 13.sp),
-                            modifier = Modifier.fillMaxWidth()
-                        )
-                    }
-
-                    // Global Checkbox
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clickable { configIsGlobal = !configIsGlobal }
-                            .padding(vertical = 4.dp)
-                    ) {
-                        Checkbox(
-                            checked = configIsGlobal,
-                            onCheckedChange = { configIsGlobal = it },
-                            colors = CheckboxDefaults.colors(checkedColor = AppColors.primary)
-                        )
-                        Spacer(modifier = Modifier.width(4.dp))
-                        Column {
-                            Text(stringResource(R.string.git_source_control_view_save_as_global_config_global), fontSize = 12.5.sp, fontWeight = FontWeight.Medium)
-                            Text(stringResource(R.string.git_source_control_view_applies_across_all_repositories_in_termux), fontSize = 10.5.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        }
-                    }
-                }
-            },
-            confirmButton = {
-                Button(
-                    onClick = {
-                        val projPath = activeProject?.path ?: return@Button
-                        if (configUserName.trim().isBlank() || configUserEmail.trim().isBlank()) {
-                            Toast.makeText(context, context.getString(R.string.git_sc_author_empty), Toast.LENGTH_SHORT).show()
-                            return@Button
-                        }
-                        scope.launch {
-                            isOperating = true
-                            val res = GitApiClient.setConfig(
-                                projectPath = projPath,
-                                userName = configUserName.trim(),
-                                userEmail = configUserEmail.trim(),
-                                pullRebase = configPullRebase.trim(),
-                                remoteUrl = configRemoteUrl.trim(),
-                                isGlobal = configIsGlobal
+                        DsAnchoredPopup(
+                            expanded = pullRebaseMenuOpen,
+                            onDismissRequest = { pullRebaseMenuOpen = false }
+                        ) {
+                            DsActionItem(
+                                text = { Text(stringResource(R.string.git_source_control_view_merge_default_false)) },
+                                selected = configPullRebase == "false" || configPullRebase.isBlank(),
+                                onClick = {
+                                    configPullRebase = "false"
+                                    pullRebaseMenuOpen = false
+                                }
                             )
-                            if (res.success) {
-                                Toast.makeText(context, context.getString(R.string.git_sc_config_saved), Toast.LENGTH_SHORT).show()
-                                val wasPromptedForCommit = configPromptReason != null
-                                showConfigDialog = false
-                                configPromptReason = null
-                                if (wasPromptedForCommit) {
-                                    showCommitDialog = true
+                            DsActionItem(
+                                text = { Text(stringResource(R.string.git_source_control_view_rebase_true)) },
+                                selected = configPullRebase == "true",
+                                onClick = {
+                                    configPullRebase = "true"
+                                    pullRebaseMenuOpen = false
                                 }
-                            } else {
-                                executionError = Pair("配置更新失败", res.error.ifBlank { "无法保存 Git 配置。" })
-                            }
-                            isOperating = false
+                            )
+                            DsActionItem(
+                                text = { Text(stringResource(R.string.git_source_control_view_preserve_merges_merges)) },
+                                selected = configPullRebase == "merges",
+                                onClick = {
+                                    configPullRebase = "merges"
+                                    pullRebaseMenuOpen = false
+                                }
+                            )
                         }
-                    },
-                    colors = ButtonDefaults.buttonColors(containerColor = AppColors.primary)
-                ) {
-                    Text(if (configPromptReason != null) stringResource(R.string.git_source_control_view_save_continue) else stringResource(R.string.claude_providers_page_save))
+                    }
                 }
-            },
-            dismissButton = {
-                TextButton(onClick = {
-                    showConfigDialog = false
-                    configPromptReason = null
-                }) {
-                    Text(stringResource(R.string.accounts_ui_cancel))
+
+                // Remote Origin URL
+                DsTextField(
+                    value = configRemoteUrl,
+                    onValueChange = { configRemoteUrl = it },
+                    label = stringResource(R.string.git_source_control_view_remote_origin_url),
+                    placeholder = "https://github.com/user/repo.git",
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+
+                // Global Checkbox
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable { configIsGlobal = !configIsGlobal }
+                        .padding(vertical = 4.dp)
+                ) {
+                    DsCheckbox(
+                        checked = configIsGlobal,
+                        onCheckedChange = { configIsGlobal = it }
+                    )
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Column {
+                        Text(stringResource(R.string.git_source_control_view_save_as_global_config_global), fontSize = 12.5.sp, fontWeight = FontWeight.Medium)
+                        Text(stringResource(R.string.git_source_control_view_applies_across_all_repositories_in_termux), fontSize = 10.5.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
                 }
             }
-        )
+        }
     }
 
     // 2. Execution Error / Output Dialog
     if (executionError != null) {
-        AlertDialog(
-            onDismissRequest = { executionError = null },
-            icon = { Icon(Icons.Default.ErrorOutline, contentDescription = null, tint = ai.antigem.theme.AppColors.danger) },
-            title = { Text(executionError!!.first, fontWeight = FontWeight.Bold, fontSize = 16.sp) },
-            text = {
-                Column {
+        Dialog(onDismissRequest = { executionError = null }) {
+            Surface(
+                shape = RoundedCornerShape(AntiGemDesign.radii.sheet),
+                color = dsGroupedCardColor(),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(
+                    modifier = Modifier.padding(22.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Icon(Icons.Default.ErrorOutline, contentDescription = null, tint = ai.antigem.theme.AppColors.danger)
+                        Text(executionError!!.first, style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.onSurface)
+                    }
                     Surface(
-                        shape = RoundedCornerShape(8.dp),
+                        shape = RoundedCornerShape(AntiGemDesign.radii.sm),
                         color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f),
                         modifier = Modifier
                             .fillMaxWidth()
@@ -999,433 +909,278 @@ fun GitSourceControlView(
                                 .verticalScroll(rememberScrollState())
                         )
                     }
-                }
-            },
-            confirmButton = {
-                TextButton(onClick = { executionError = null }) {
-                    Text(stringResource(R.string.browser_screen_dismiss), fontWeight = FontWeight.Bold)
+                    DsButton(
+                        text = stringResource(R.string.browser_screen_dismiss),
+                        onClick = { executionError = null },
+                        kind = DsButtonKind.SECONDARY,
+                        modifier = Modifier.align(Alignment.End)
+                    )
                 }
             }
-        )
+        }
     }
 
     // 3. Create New Branch Dialog
     if (showNewBranchDialog) {
-        AlertDialog(
-            onDismissRequest = { showNewBranchDialog = false },
-            title = { Text(stringResource(R.string.git_source_control_view_create_checkout_branch), fontWeight = FontWeight.Bold, fontSize = 16.sp) },
-            text = {
-                Surface(
-                    shape = RoundedCornerShape(10.dp),
-                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
-                    border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.3f)),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    androidx.compose.foundation.text.BasicTextField(
-                        value = newBranchName,
-                        onValueChange = { newBranchName = it },
-                        singleLine = true,
-                        textStyle = androidx.compose.ui.text.TextStyle(
-                            color = MaterialTheme.colorScheme.onSurface,
-                            fontSize = 13.5.sp,
-                            lineHeight = 18.sp
-                        ),
-                        cursorBrush = androidx.compose.ui.graphics.SolidColor(AppColors.primary),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 12.dp, vertical = 10.dp),
-                        decorationBox = { innerTextField ->
-                            Box(contentAlignment = Alignment.CenterStart) {
-                                if (newBranchName.isEmpty()) {
-                                    Text(
-                                        text = stringResource(R.string.git_source_control_view_branch_name_e_g_feature_login),
-                                        fontSize = 13.5.sp,
-                                        lineHeight = 18.sp,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f)
-                                    )
-                                }
-                                innerTextField()
-                            }
+        DsConfirmDialog(
+            title = stringResource(R.string.git_source_control_view_create_checkout_branch),
+            confirmLabel = stringResource(R.string.workspace_folder_browser_dialog_create),
+            dismissLabel = stringResource(R.string.accounts_ui_cancel),
+            confirmEnabled = newBranchName.trim().isNotBlank(),
+            onConfirm = {
+                val projPath = activeProject?.path ?: return@DsConfirmDialog
+                val name = newBranchName.trim()
+                if (name.isNotBlank()) {
+                    scope.launch {
+                        isOperating = true
+                        val ok = GitApiClient.checkoutBranch(projPath, name, create = true)
+                        if (ok) {
+                            refreshGitData()
+                            Toast.makeText(context, context.getString(R.string.git_sc_branch_created, name), Toast.LENGTH_SHORT).show()
+                        } else {
+                            Toast.makeText(context, context.getString(R.string.git_sc_failed_create_branch), Toast.LENGTH_SHORT).show()
                         }
-                    )
-                }
-            },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        val projPath = activeProject?.path ?: return@TextButton
-                        val name = newBranchName.trim()
-                        if (name.isNotBlank()) {
-                            scope.launch {
-                                isOperating = true
-                                val ok = GitApiClient.checkoutBranch(projPath, name, create = true)
-                                if (ok) {
-                                    refreshGitData()
-                                    Toast.makeText(context, context.getString(R.string.git_sc_branch_created, name), Toast.LENGTH_SHORT).show()
-                                } else {
-                                    Toast.makeText(context, context.getString(R.string.git_sc_failed_create_branch), Toast.LENGTH_SHORT).show()
-                                }
-                                isOperating = false
-                            }
-                        }
-                        showNewBranchDialog = false
+                        isOperating = false
                     }
-                ) {
-                    Text(stringResource(R.string.workspace_folder_browser_dialog_create), fontWeight = FontWeight.Bold, color = AppColors.primary)
                 }
+                showNewBranchDialog = false
             },
-            dismissButton = {
-                TextButton(onClick = { showNewBranchDialog = false }) {
-                    Text(stringResource(R.string.accounts_ui_cancel))
-                }
-            }
-        )
+            onDismiss = { showNewBranchDialog = false }
+        ) {
+            DsTextField(
+                value = newBranchName,
+                onValueChange = { newBranchName = it },
+                placeholder = stringResource(R.string.git_source_control_view_branch_name_e_g_feature_login),
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth()
+            )
+        }
     }
 
     // 4. Stash Changes Dialog
     if (showStashDialog) {
-        AlertDialog(
-            onDismissRequest = { showStashDialog = false },
-            title = { Text(stringResource(R.string.git_source_control_view_stash_changes_2), fontWeight = FontWeight.Bold, fontSize = 16.sp) },
-            text = {
-                Surface(
-                    shape = RoundedCornerShape(10.dp),
-                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
-                    border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.3f)),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    androidx.compose.foundation.text.BasicTextField(
-                        value = stashMessage,
-                        onValueChange = { stashMessage = it },
-                        singleLine = true,
-                        textStyle = androidx.compose.ui.text.TextStyle(
-                            color = MaterialTheme.colorScheme.onSurface,
-                            fontSize = 13.5.sp,
-                            lineHeight = 18.sp
-                        ),
-                        cursorBrush = androidx.compose.ui.graphics.SolidColor(AppColors.primary),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 12.dp, vertical = 10.dp),
-                        decorationBox = { innerTextField ->
-                            Box(contentAlignment = Alignment.CenterStart) {
-                                if (stashMessage.isEmpty()) {
-                                    Text(
-                                        text = stringResource(R.string.git_source_control_view_stash_message_optional),
-                                        fontSize = 13.5.sp,
-                                        lineHeight = 18.sp,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f)
-                                    )
-                                }
-                                innerTextField()
-                            }
-                        }
-                    )
-                }
-            },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        val projPath = activeProject?.path ?: return@TextButton
-                        scope.launch {
-                            isOperating = true
-                            val ok = GitApiClient.stash(projPath, stashMessage.trim())
-                            if (ok) {
-                                refreshGitData()
-                                Toast.makeText(context, context.getString(R.string.git_sc_changes_stashed), Toast.LENGTH_SHORT).show()
-                            } else {
-                                Toast.makeText(context, context.getString(R.string.git_sc_stash_failed), Toast.LENGTH_SHORT).show()
-                            }
-                            isOperating = false
-                        }
-                        showStashDialog = false
+        DsConfirmDialog(
+            title = stringResource(R.string.git_source_control_view_stash_changes_2),
+            confirmLabel = stringResource(R.string.git_source_control_view_stash),
+            dismissLabel = stringResource(R.string.accounts_ui_cancel),
+            onConfirm = {
+                val projPath = activeProject?.path ?: return@DsConfirmDialog
+                scope.launch {
+                    isOperating = true
+                    val ok = GitApiClient.stash(projPath, stashMessage.trim())
+                    if (ok) {
+                        refreshGitData()
+                        Toast.makeText(context, context.getString(R.string.git_sc_changes_stashed), Toast.LENGTH_SHORT).show()
+                    } else {
+                        Toast.makeText(context, context.getString(R.string.git_sc_stash_failed), Toast.LENGTH_SHORT).show()
                     }
-                ) {
-                    Text(stringResource(R.string.git_source_control_view_stash), fontWeight = FontWeight.Bold, color = AppColors.primary)
+                    isOperating = false
                 }
+                showStashDialog = false
             },
-            dismissButton = {
-                TextButton(onClick = { showStashDialog = false }) {
-                    Text(stringResource(R.string.accounts_ui_cancel))
-                }
-            }
-        )
+            onDismiss = { showStashDialog = false }
+        ) {
+            DsTextField(
+                value = stashMessage,
+                onValueChange = { stashMessage = it },
+                placeholder = stringResource(R.string.git_source_control_view_stash_message_optional),
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth()
+            )
+        }
     }
 
     // 5. Discard Single File Confirmation Dialog
     if (pendingDiscardFile != null) {
         val targetPath = pendingDiscardFile!!
         val fileName = File(targetPath).name
-        AlertDialog(
-            onDismissRequest = { pendingDiscardFile = null },
-            icon = { Icon(Icons.Default.Warning, contentDescription = null, tint = ai.antigem.theme.AppColors.danger) },
-            title = { Text(stringResource(R.string.git_source_control_view_discard_changes), fontWeight = FontWeight.Bold) },
-            text = { Text(stringResource(R.string.git_source_control_view_are_you_sure_you_want_to_discard, fileName.toString())) },
-            confirmButton = {
-                Button(
-                    onClick = {
-                        val filePath = pendingDiscardFile ?: return@Button
-                        pendingDiscardFile = null
-                        val projPath = activeProject?.path ?: return@Button
-                        scope.launch {
-                            isOperating = true
-                            GitApiClient.discard(projPath, listOf(filePath))
-                            refreshGitData()
-                            isOperating = false
-                        }
-                    },
-                    colors = ButtonDefaults.buttonColors(containerColor = ai.antigem.theme.AppColors.danger)
-                ) {
-                    Text(stringResource(R.string.git_source_control_view_discard))
+        DsConfirmDialog(
+            title = stringResource(R.string.git_source_control_view_discard_changes),
+            message = stringResource(R.string.git_source_control_view_are_you_sure_you_want_to_discard, fileName.toString()),
+            confirmLabel = stringResource(R.string.git_source_control_view_discard),
+            dismissLabel = stringResource(R.string.accounts_ui_cancel),
+            destructive = true,
+            onConfirm = {
+                val filePath = pendingDiscardFile ?: return@DsConfirmDialog
+                pendingDiscardFile = null
+                val projPath = activeProject?.path ?: return@DsConfirmDialog
+                scope.launch {
+                    isOperating = true
+                    GitApiClient.discard(projPath, listOf(filePath))
+                    refreshGitData()
+                    isOperating = false
                 }
             },
-            dismissButton = {
-                TextButton(onClick = { pendingDiscardFile = null }) {
-                    Text(stringResource(R.string.accounts_ui_cancel))
-                }
-            }
+            onDismiss = { pendingDiscardFile = null }
         )
     }
 
     // 6. Discard All Unstaged Changes Confirmation Dialog
     if (showDiscardAllDialog) {
-        AlertDialog(
-            onDismissRequest = { showDiscardAllDialog = false },
-            icon = { Icon(Icons.Default.Warning, contentDescription = null, tint = ai.antigem.theme.AppColors.danger) },
-            title = { Text(stringResource(R.string.git_source_control_view_discard_all_changes), fontWeight = FontWeight.Bold) },
-            text = { Text(stringResource(R.string.git_source_control_view_are_you_sure_you_want_to_discard_2)) },
-            confirmButton = {
-                Button(
-                    onClick = {
-                        showDiscardAllDialog = false
-                        val projPath = activeProject?.path ?: return@Button
-                        scope.launch {
-                            isOperating = true
-                            GitApiClient.discard(projPath, emptyList())
-                            refreshGitData()
-                            isOperating = false
-                        }
-                    },
-                    colors = ButtonDefaults.buttonColors(containerColor = ai.antigem.theme.AppColors.danger)
-                ) {
-                    Text(stringResource(R.string.git_source_control_view_discard_all))
+        DsConfirmDialog(
+            title = stringResource(R.string.git_source_control_view_discard_all_changes),
+            message = stringResource(R.string.git_source_control_view_are_you_sure_you_want_to_discard_2),
+            confirmLabel = stringResource(R.string.git_source_control_view_discard_all),
+            dismissLabel = stringResource(R.string.accounts_ui_cancel),
+            destructive = true,
+            onConfirm = {
+                showDiscardAllDialog = false
+                val projPath = activeProject?.path ?: return@DsConfirmDialog
+                scope.launch {
+                    isOperating = true
+                    GitApiClient.discard(projPath, emptyList())
+                    refreshGitData()
+                    isOperating = false
                 }
             },
-            dismissButton = {
-                TextButton(onClick = { showDiscardAllDialog = false }) {
-                    Text(stringResource(R.string.accounts_ui_cancel))
-                }
-            }
+            onDismiss = { showDiscardAllDialog = false }
         )
     }
 
     // Discard All Untracked Files Confirmation Dialog
     if (showDiscardAllUntrackedDialog) {
-        AlertDialog(
-            onDismissRequest = { showDiscardAllUntrackedDialog = false },
-            icon = { Icon(Icons.Default.Warning, contentDescription = null, tint = ai.antigem.theme.AppColors.danger) },
-            title = { Text(stringResource(R.string.git_source_control_view_discard_untracked_files), fontWeight = FontWeight.Bold) },
-            text = { Text(stringResource(R.string.git_source_control_view_are_you_sure_you_want_to_delete)) },
-            confirmButton = {
-                Button(
-                    onClick = {
-                        showDiscardAllUntrackedDialog = false
-                        val projPath = activeProject?.path ?: return@Button
-                        val untrackedPaths = status?.untrackedFiles?.map { it.path } ?: emptyList()
-                        scope.launch {
-                            isOperating = true
-                            GitApiClient.discard(projPath, untrackedPaths)
-                            refreshGitData()
-                            isOperating = false
-                        }
-                    },
-                    colors = ButtonDefaults.buttonColors(containerColor = ai.antigem.theme.AppColors.danger)
-                ) {
-                    Text(stringResource(R.string.git_source_control_view_discard_untracked))
+        DsConfirmDialog(
+            title = stringResource(R.string.git_source_control_view_discard_untracked_files),
+            message = stringResource(R.string.git_source_control_view_are_you_sure_you_want_to_delete),
+            confirmLabel = stringResource(R.string.git_source_control_view_discard_untracked),
+            dismissLabel = stringResource(R.string.accounts_ui_cancel),
+            destructive = true,
+            onConfirm = {
+                showDiscardAllUntrackedDialog = false
+                val projPath = activeProject?.path ?: return@DsConfirmDialog
+                val untrackedPaths = status?.untrackedFiles?.map { it.path } ?: emptyList()
+                scope.launch {
+                    isOperating = true
+                    GitApiClient.discard(projPath, untrackedPaths)
+                    refreshGitData()
+                    isOperating = false
                 }
             },
-            dismissButton = {
-                TextButton(onClick = { showDiscardAllUntrackedDialog = false }) {
-                    Text(stringResource(R.string.accounts_ui_cancel))
-                }
-            }
+            onDismiss = { showDiscardAllUntrackedDialog = false }
         )
     }
 
     // Unstage All Confirmation Dialog
-
     if (showUnstageAllDialog) {
-        AlertDialog(
-            onDismissRequest = { showUnstageAllDialog = false },
-            icon = { Icon(Icons.Default.RemoveCircleOutline, contentDescription = null, tint = ai.antigem.theme.AppColors.danger) },
-            title = { Text(stringResource(R.string.git_source_control_view_unstage_all_changes), fontWeight = FontWeight.Bold) },
-            text = { Text(stringResource(R.string.git_source_control_view_are_you_sure_you_want_to_unstage)) },
-            confirmButton = {
-                Button(
-                    onClick = {
-                        showUnstageAllDialog = false
-                        val projPath = activeProject?.path ?: return@Button
-                        scope.launch {
-                            isOperating = true
-                            val stagedPaths = status?.stagedFiles?.map { it.path } ?: emptyList()
-                            GitApiClient.unstage(projPath, stagedPaths)
-                            refreshGitData()
-                            isOperating = false
-                        }
-                    },
-                    colors = ButtonDefaults.buttonColors(containerColor = AppColors.primary)
-                ) {
-                    Text(stringResource(R.string.git_source_control_view_unstage_all))
+        DsConfirmDialog(
+            title = stringResource(R.string.git_source_control_view_unstage_all_changes),
+            message = stringResource(R.string.git_source_control_view_are_you_sure_you_want_to_unstage),
+            confirmLabel = stringResource(R.string.git_source_control_view_unstage_all),
+            dismissLabel = stringResource(R.string.accounts_ui_cancel),
+            onConfirm = {
+                showUnstageAllDialog = false
+                val projPath = activeProject?.path ?: return@DsConfirmDialog
+                scope.launch {
+                    isOperating = true
+                    val stagedPaths = status?.stagedFiles?.map { it.path } ?: emptyList()
+                    GitApiClient.unstage(projPath, stagedPaths)
+                    refreshGitData()
+                    isOperating = false
                 }
             },
-            dismissButton = {
-                TextButton(onClick = { showUnstageAllDialog = false }) {
-                    Text(stringResource(R.string.accounts_ui_cancel))
-                }
-            }
+            onDismiss = { showUnstageAllDialog = false }
         )
     }
 
     // 7. Git Pull Confirmation Dialog
     if (showPullDialog) {
-        AlertDialog(
-            onDismissRequest = { showPullDialog = false },
-            icon = { Icon(Icons.Default.CloudDownload, contentDescription = null, tint = AppColors.primary) },
-            title = { Text(stringResource(R.string.git_source_control_view_git_pull), fontWeight = FontWeight.Bold) },
-            text = { Text(stringResource(R.string.git_source_control_view_pull_latest_changes_from_the_remote_repository)) },
-            confirmButton = {
-                Button(
-                    onClick = {
-                        showPullDialog = false
-                        val projPath = activeProject?.path ?: return@Button
-                        scope.launch {
-                            isOperating = true
-                            val res = GitApiClient.pullDetailed(projPath)
-                            refreshGitData()
-                            if (res.success) {
-                                Toast.makeText(context, context.getString(R.string.git_sc_pull_success), Toast.LENGTH_SHORT).show()
-                            } else {
-                                executionError = Pair("拉取失败", (res.error.ifBlank { res.output }).ifBlank { "Git 拉取失败。" })
-                            }
-                            isOperating = false
-                        }
-                    },
-                    colors = ButtonDefaults.buttonColors(containerColor = AppColors.primary)
-                ) {
-                    Text(stringResource(R.string.git_source_control_view_pull))
+        DsConfirmDialog(
+            title = stringResource(R.string.git_source_control_view_git_pull),
+            message = stringResource(R.string.git_source_control_view_pull_latest_changes_from_the_remote_repository),
+            confirmLabel = stringResource(R.string.git_source_control_view_pull),
+            dismissLabel = stringResource(R.string.accounts_ui_cancel),
+            onConfirm = {
+                showPullDialog = false
+                val projPath = activeProject?.path ?: return@DsConfirmDialog
+                scope.launch {
+                    isOperating = true
+                    val res = GitApiClient.pullDetailed(projPath)
+                    refreshGitData()
+                    if (res.success) {
+                        Toast.makeText(context, context.getString(R.string.git_sc_pull_success), Toast.LENGTH_SHORT).show()
+                    } else {
+                        executionError = Pair("拉取失败", (res.error.ifBlank { res.output }).ifBlank { "Git 拉取失败。" })
+                    }
+                    isOperating = false
                 }
             },
-            dismissButton = {
-                TextButton(onClick = { showPullDialog = false }) {
-                    Text(stringResource(R.string.accounts_ui_cancel))
-                }
-            }
+            onDismiss = { showPullDialog = false }
         )
     }
 
     // 8. Git Push Confirmation Dialog
     if (showPushDialog) {
         val unpushedCount = status?.unpushedCount ?: status?.ahead ?: 0
-        AlertDialog(
-            onDismissRequest = { showPushDialog = false },
-            icon = { Icon(Icons.Default.CloudUpload, contentDescription = null, tint = AppColors.primary) },
-            title = { Text(stringResource(R.string.git_source_control_view_git_push), fontWeight = FontWeight.Bold) },
-            text = {
-                Column {
-                    if (unpushedCount > 0) {
-                        Text(stringResource(R.string.git_source_control_view_push_unpushed_commit_on_branch_to_the, unpushedCount.toString(), (if (unpushedCount > 1) "s" else "").toString(), (status?.branch ?: "HEAD").toString()))
+        DsConfirmDialog(
+            title = stringResource(R.string.git_source_control_view_git_push),
+            message = if (unpushedCount > 0) {
+                stringResource(R.string.git_source_control_view_push_unpushed_commit_on_branch_to_the, unpushedCount.toString(), (if (unpushedCount > 1) "s" else "").toString(), (status?.branch ?: "HEAD").toString())
+            } else {
+                stringResource(R.string.git_source_control_view_push_committed_changes_on_branch_to_the, (status?.branch ?: "HEAD").toString())
+            },
+            confirmLabel = if (unpushedCount > 0) stringResource(R.string.git_source_control_view_push_2, unpushedCount.toString()) else stringResource(R.string.git_source_control_view_push),
+            dismissLabel = stringResource(R.string.accounts_ui_cancel),
+            onConfirm = {
+                showPushDialog = false
+                val projPath = activeProject?.path ?: return@DsConfirmDialog
+                scope.launch {
+                    isOperating = true
+                    val res = GitApiClient.pushDetailed(projPath)
+                    refreshGitData()
+                    if (res.success) {
+                        Toast.makeText(context, context.getString(R.string.git_sc_push_success), Toast.LENGTH_SHORT).show()
                     } else {
-                        Text(stringResource(R.string.git_source_control_view_push_committed_changes_on_branch_to_the, (status?.branch ?: "HEAD").toString()))
+                        executionError = Pair("推送失败", (res.error.ifBlank { res.output }).ifBlank { "Git 推送失败。" })
                     }
+                    isOperating = false
                 }
             },
-            confirmButton = {
-                Button(
-                    onClick = {
-                        showPushDialog = false
-                        val projPath = activeProject?.path ?: return@Button
-                        scope.launch {
-                            isOperating = true
-                            val res = GitApiClient.pushDetailed(projPath)
-                            refreshGitData()
-                            if (res.success) {
-                                Toast.makeText(context, context.getString(R.string.git_sc_push_success), Toast.LENGTH_SHORT).show()
-                            } else {
-                                executionError = Pair("推送失败", (res.error.ifBlank { res.output }).ifBlank { "Git 推送失败。" })
-                            }
-                            isOperating = false
-                        }
-                    },
-                    colors = ButtonDefaults.buttonColors(containerColor = AppColors.primary)
-                ) {
-                    Text(if (unpushedCount > 0) stringResource(R.string.git_source_control_view_push_2, unpushedCount.toString()) else stringResource(R.string.git_source_control_view_push))
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { showPushDialog = false }) {
-                    Text(stringResource(R.string.accounts_ui_cancel))
-                }
-            }
+            onDismiss = { showPushDialog = false }
         )
     }
 
     // 9. Commit Confirmation Dialog
     if (showCommitDialog) {
-        AlertDialog(
-            onDismissRequest = { showCommitDialog = false },
-            icon = { Icon(Icons.Default.CheckCircle, contentDescription = null, tint = AppColors.primary) },
-            title = { Text(stringResource(R.string.git_source_control_view_confirm_commit), fontWeight = FontWeight.Bold) },
-            text = {
-                Column {
-                    Text(stringResource(R.string.git_source_control_view_are_you_sure_you_want_to_commit))
-                    Spacer(modifier = Modifier.height(8.dp))
-                    Surface(
-                        shape = RoundedCornerShape(6.dp),
-                        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Text(
-                            text = commitMessage.trim(),
-                            fontSize = 12.sp,
-                            fontFamily = FontFamily.Monospace,
-                            modifier = Modifier.padding(8.dp)
-                        )
+        DsConfirmDialog(
+            title = stringResource(R.string.git_source_control_view_confirm_commit),
+            message = stringResource(R.string.git_source_control_view_are_you_sure_you_want_to_commit),
+            confirmLabel = stringResource(R.string.git_source_control_view_commit),
+            dismissLabel = stringResource(R.string.accounts_ui_cancel),
+            onConfirm = {
+                showCommitDialog = false
+                val projPath = activeProject?.path ?: return@DsConfirmDialog
+                scope.launch {
+                    isOperating = true
+                    if (status?.stagedFiles.isNullOrEmpty()) {
+                        GitApiClient.stage(projPath, emptyList())
                     }
+                    val res = GitApiClient.commitDetailed(projPath, commitMessage.trim())
+                    if (res.success) {
+                        commitMessage = ""
+                        refreshGitData()
+                        Toast.makeText(context, context.getString(R.string.git_sc_committed_success), Toast.LENGTH_SHORT).show()
+                    } else {
+                        val err = res.error.takeIf { it.isNotBlank() } ?: "提交失败"
+                        Toast.makeText(context, err, Toast.LENGTH_LONG).show()
+                    }
+                    isOperating = false
                 }
             },
-            confirmButton = {
-                Button(
-                    onClick = {
-                        showCommitDialog = false
-                        val projPath = activeProject?.path ?: return@Button
-                        scope.launch {
-                            isOperating = true
-                            if (status?.stagedFiles.isNullOrEmpty()) {
-                                GitApiClient.stage(projPath, emptyList())
-                            }
-                            val res = GitApiClient.commitDetailed(projPath, commitMessage.trim())
-                            if (res.success) {
-                                commitMessage = ""
-                                refreshGitData()
-                                Toast.makeText(context, context.getString(R.string.git_sc_committed_success), Toast.LENGTH_SHORT).show()
-                            } else {
-                                val err = res.error.takeIf { it.isNotBlank() } ?: "提交失败"
-                                Toast.makeText(context, err, Toast.LENGTH_LONG).show()
-                            }
-                            isOperating = false
-                        }
-                    },
-                    colors = ButtonDefaults.buttonColors(containerColor = AppColors.primary)
-                ) {
-                    Text(stringResource(R.string.git_source_control_view_commit))
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { showCommitDialog = false }) {
-                    Text(stringResource(R.string.accounts_ui_cancel))
-                }
+            onDismiss = { showCommitDialog = false }
+        ) {
+            Surface(
+                shape = RoundedCornerShape(AntiGemDesign.radii.sm),
+                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Text(
+                    text = commitMessage.trim(),
+                    fontSize = 12.sp,
+                    fontFamily = FontFamily.Monospace,
+                    modifier = Modifier.padding(8.dp)
+                )
             }
-        )
+        }
     }
 }
 
@@ -1438,40 +1193,17 @@ private fun SectionHeader(
     actions: @Composable (() -> Unit)? = null
 ) {
     Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clickable { onToggle() }
-            .padding(vertical = 4.dp),
+        modifier = Modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Icon(
-            imageVector = if (isExpanded) Icons.Default.ExpandMore else Icons.Default.ChevronRight,
-            contentDescription = null,
-            modifier = Modifier.size(16.dp),
-            tint = MaterialTheme.colorScheme.onSurfaceVariant
+        DsDisclosureHeader(
+            title = title,
+            expanded = isExpanded,
+            onToggle = onToggle,
+            summary = count.toString(),
+            compact = true,
+            modifier = Modifier.weight(1f)
         )
-        Spacer(modifier = Modifier.width(4.dp))
-        Text(
-            text = title,
-            style = MaterialTheme.typography.labelSmall,
-            fontWeight = FontWeight.Bold,
-            fontSize = 11.sp,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
-        Spacer(modifier = Modifier.width(6.dp))
-        Surface(
-            shape = RoundedCornerShape(10.dp),
-            color = MaterialTheme.colorScheme.surfaceVariant
-        ) {
-            Text(
-                text = count.toString(),
-                fontSize = 10.sp,
-                fontWeight = FontWeight.SemiBold,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp)
-            )
-        }
-        Spacer(modifier = Modifier.weight(1f))
         actions?.invoke()
     }
 }
@@ -1608,30 +1340,11 @@ private fun CommitLogRow(
                 }
                 if (commit.isUnpushed) {
                     Spacer(modifier = Modifier.width(4.dp))
-                    Surface(
-                        shape = RoundedCornerShape(4.dp),
-                        color = ai.antigem.theme.AppColors.warningContainer,
-                        border = androidx.compose.foundation.BorderStroke(0.5.dp, ai.antigem.theme.AppColors.warning)
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.dp)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.CloudOff,
-                                contentDescription = null,
-                                tint = ai.antigem.theme.AppColors.warning,
-                                modifier = Modifier.size(9.dp)
-                            )
-                            Spacer(modifier = Modifier.width(2.dp))
-                            Text(
-                                text = stringResource(R.string.git_source_control_view_not_pushed),
-                                fontSize = 9.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = ai.antigem.theme.AppColors.warning
-                            )
-                        }
-                    }
+                    DsStatusPill(
+                        label = stringResource(R.string.git_source_control_view_not_pushed),
+                        tone = DsStatusTone.WARNING,
+                        icon = Icons.Default.CloudOff
+                    )
                 }
                 Spacer(modifier = Modifier.width(6.dp))
                 Text(
@@ -1667,80 +1380,82 @@ private fun CommitLogRow(
             )
 
             // Expanded Commit Details
-            if (isExpanded) {
-                Spacer(modifier = Modifier.height(6.dp))
-                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.3f))
-                Spacer(modifier = Modifier.height(6.dp))
+            DsExpandableContent(expanded = isExpanded) {
+                Column {
+                    Spacer(modifier = Modifier.height(6.dp))
+                    DsHairlineDivider()
+                    Spacer(modifier = Modifier.height(6.dp))
 
-                if (isLoadingDetails) {
-                    Box(modifier = Modifier.fillMaxWidth().padding(8.dp), contentAlignment = Alignment.Center) {
-                        CircularProgressIndicator(modifier = Modifier.size(16.dp), color = AppColors.primary, strokeWidth = 2.dp)
-                    }
-                } else if (details != null) {
-                    if (details.body.isNotBlank()) {
-                        Text(
-                            text = details.body,
-                            fontSize = 11.sp,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.padding(vertical = 4.dp)
-                        )
-                    }
+                    if (isLoadingDetails) {
+                        Box(modifier = Modifier.fillMaxWidth().padding(8.dp), contentAlignment = Alignment.Center) {
+                            CircularProgressIndicator(modifier = Modifier.size(16.dp), color = AppColors.primary, strokeWidth = 2.dp)
+                        }
+                    } else if (details != null) {
+                        if (details.body.isNotBlank()) {
+                            Text(
+                                text = details.body,
+                                fontSize = 11.sp,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.padding(vertical = 4.dp)
+                            )
+                        }
 
-                    if (details.changedFiles.isNotEmpty()) {
-                        Text(
-                            text = stringResource(R.string.git_source_control_view_changed_files, details.changedFiles.size.toString()),
-                            fontSize = 10.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.padding(top = 4.dp, bottom = 2.dp)
-                        )
+                        if (details.changedFiles.isNotEmpty()) {
+                            Text(
+                                text = stringResource(R.string.git_source_control_view_changed_files, details.changedFiles.size.toString()),
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.padding(top = 4.dp, bottom = 2.dp)
+                            )
 
-                        details.changedFiles.forEach { fileChange ->
-                            val (badgeBg, badgeFg) = when (fileChange.status) {
-                                "M" -> Pair(ai.antigem.theme.AppColors.warningContainer, ai.antigem.theme.AppColors.warning)
-                                "A" -> Pair(ai.antigem.theme.AppColors.successContainer, ai.antigem.theme.AppColors.success)
-                                "D" -> Pair(ai.antigem.theme.AppColors.dangerContainer, ai.antigem.theme.AppColors.danger)
-                                else -> Pair(ai.antigem.theme.AppColors.fill, ai.antigem.theme.AppColors.textSecondary)
-                            }
+                            details.changedFiles.forEach { fileChange ->
+                                val (badgeBg, badgeFg) = when (fileChange.status) {
+                                    "M" -> Pair(ai.antigem.theme.AppColors.warningContainer, ai.antigem.theme.AppColors.warning)
+                                    "A" -> Pair(ai.antigem.theme.AppColors.successContainer, ai.antigem.theme.AppColors.success)
+                                    "D" -> Pair(ai.antigem.theme.AppColors.dangerContainer, ai.antigem.theme.AppColors.danger)
+                                    else -> Pair(ai.antigem.theme.AppColors.fill, ai.antigem.theme.AppColors.textSecondary)
+                                }
 
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clip(RoundedCornerShape(4.dp))
-                                    .clickable { onOpenFileDiff(fileChange.path) }
-                                    .padding(vertical = 3.dp, horizontal = 4.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Surface(shape = RoundedCornerShape(3.dp), color = badgeBg) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clip(RoundedCornerShape(4.dp))
+                                        .clickable { onOpenFileDiff(fileChange.path) }
+                                        .padding(vertical = 3.dp, horizontal = 4.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Surface(shape = RoundedCornerShape(3.dp), color = badgeBg) {
+                                        Text(
+                                            text = fileChange.status,
+                                            fontSize = 9.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            color = badgeFg,
+                                            modifier = Modifier.padding(horizontal = 3.dp, vertical = 0.5.dp)
+                                        )
+                                    }
+                                    Spacer(modifier = Modifier.width(6.dp))
                                     Text(
-                                        text = fileChange.status,
-                                        fontSize = 9.sp,
-                                        fontWeight = FontWeight.Bold,
-                                        color = badgeFg,
-                                        modifier = Modifier.padding(horizontal = 3.dp, vertical = 0.5.dp)
+                                        text = fileChange.path,
+                                        fontSize = 11.5.sp,
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
                                     )
                                 }
-                                Spacer(modifier = Modifier.width(6.dp))
-                                Text(
-                                    text = fileChange.path,
-                                    fontSize = 11.5.sp,
-                                    color = MaterialTheme.colorScheme.onSurface,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
                             }
+                        } else {
+                            Text(
+                                text = stringResource(R.string.git_source_control_view_no_changed_files_in_this_commit),
+                                fontSize = 11.sp,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f)
+                            )
                         }
-                    } else {
-                        Text(
-                            text = stringResource(R.string.git_source_control_view_no_changed_files_in_this_commit),
-                            fontSize = 11.sp,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f)
-                        )
                     }
                 }
             }
 
-            HorizontalDivider(modifier = Modifier.padding(top = 4.dp), color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.3f))
+            DsHairlineDivider(modifier = Modifier.padding(top = 4.dp))
         }
     }
 }

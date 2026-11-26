@@ -48,6 +48,12 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import ai.antigem.theme.*
+import ai.antigem.ui.designsystem.DsButton
+import ai.antigem.ui.designsystem.DsButtonKind
+import ai.antigem.ui.designsystem.DsGroupedCard
+import ai.antigem.ui.designsystem.DsInsetDivider
+import ai.antigem.ui.designsystem.DsProgress
+import ai.antigem.ui.designsystem.DsStatusTone
 
 object PermissionUtils {
 
@@ -258,68 +264,50 @@ fun AppPermissionsDialog(
                     )
                 }
                 Spacer(modifier = Modifier.height(8.dp))
-                LinearProgressIndicator(
-                    progress = { progress },
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(4.dp)
-                        .clip(RoundedCornerShape(2.dp)),
-                    color = AppColors.success,
-                    trackColor = AppColors.fill,
-                    drawStopIndicator = {}
+                DsProgress(
+                    progress = progress,
+                    tone = DsStatusTone.SUCCESS,
+                    modifier = Modifier.fillMaxWidth()
                 )
 
                 Spacer(modifier = Modifier.height(16.dp))
 
-                Surface(
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(20.dp),
-                    color = AppColors.card,
-                    border = BorderStroke(1.dp, AppColors.border.copy(alpha = if (isDark) 0.35f else 0.8f))
-                ) {
-                    Column {
-                        PermissionRow(
-                            icon = Icons.Outlined.NotificationsActive,
-                            accent = AppColors.primary,
-                            title = stringResource(R.string.app_permissions_notifications_title),
-                            subtitle = stringResource(R.string.app_permissions_notifications_subtitle),
-                            required = true,
-                            isGranted = hasNotification,
-                            onAllow = {
-                                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                                    notificationLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
-                                } else {
-                                    hasNotification = PermissionUtils.hasNotificationPermission(context)
-                                }
+                DsGroupedCard(modifier = Modifier.fillMaxWidth()) {
+                    PermissionRow(
+                        icon = Icons.Outlined.NotificationsActive,
+                        accent = AppColors.primary,
+                        title = stringResource(R.string.app_permissions_notifications_title),
+                        subtitle = stringResource(R.string.app_permissions_notifications_subtitle),
+                        required = true,
+                        isGranted = hasNotification,
+                        onAllow = {
+                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                                notificationLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                            } else {
+                                hasNotification = PermissionUtils.hasNotificationPermission(context)
                             }
-                        )
-                        HorizontalDivider(
-                            modifier = Modifier.padding(start = 68.dp),
-                            color = AppColors.border.copy(alpha = if (isDark) 0.25f else 0.6f)
-                        )
-                        PermissionRow(
-                            icon = Icons.Outlined.Folder,
-                            accent = AppColors.info,
-                            title = stringResource(R.string.app_permissions_files_title),
-                            subtitle = stringResource(R.string.app_permissions_files_subtitle),
-                            required = false,
-                            isGranted = hasStorage,
-                            onAllow = { requestStorage() }
-                        )
-                        HorizontalDivider(
-                            modifier = Modifier.padding(start = 68.dp),
-                            color = AppColors.border.copy(alpha = if (isDark) 0.25f else 0.6f)
-                        )
-                        PermissionRow(
-                            icon = Icons.Outlined.Mic,
-                            accent = AppColors.accentAlt,
-                            title = stringResource(R.string.app_permissions_microphone_title),
-                            subtitle = stringResource(R.string.app_permissions_microphone_subtitle),
-                            required = false,
-                            isGranted = hasAudio,
-                            onAllow = { audioLauncher.launch(Manifest.permission.RECORD_AUDIO) }
-                        )
-                    }
+                        }
+                    )
+                    DsInsetDivider(startIndent = 68.dp)
+                    PermissionRow(
+                        icon = Icons.Outlined.Folder,
+                        accent = AppColors.info,
+                        title = stringResource(R.string.app_permissions_files_title),
+                        subtitle = stringResource(R.string.app_permissions_files_subtitle),
+                        required = false,
+                        isGranted = hasStorage,
+                        onAllow = { requestStorage() }
+                    )
+                    DsInsetDivider(startIndent = 68.dp)
+                    PermissionRow(
+                        icon = Icons.Outlined.Mic,
+                        accent = AppColors.accentAlt,
+                        title = stringResource(R.string.app_permissions_microphone_title),
+                        subtitle = stringResource(R.string.app_permissions_microphone_subtitle),
+                        required = false,
+                        isGranted = hasAudio,
+                        onAllow = { audioLauncher.launch(Manifest.permission.RECORD_AUDIO) }
+                    )
                 }
 
                 Spacer(modifier = Modifier.height(12.dp))
@@ -347,22 +335,13 @@ fun AppPermissionsDialog(
                         modifier = Modifier.padding(bottom = 10.dp)
                     )
                 }
-                Button(
+                DsButton(
+                    text = stringResource(R.string.app_permissions_dialog_continue),
                     onClick = onDismissOrCompleted,
                     enabled = hasNotification,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(54.dp),
-                    shape = RoundedCornerShape(16.dp),
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = AppColors.primary,
-                        contentColor = Color.White,
-                        disabledContainerColor = AppColors.fill,
-                        disabledContentColor = AppColors.textSecondary
-                    )
-                ) {
-                    Text(text = stringResource(R.string.app_permissions_dialog_continue), fontWeight = FontWeight.SemiBold, fontSize = 16.sp)
-                }
+                    modifier = Modifier.fillMaxWidth(),
+                    minHeight = AntiGemDesign.sizes.primaryPillHeight
+                )
             }
         }
     }
@@ -440,18 +419,12 @@ private fun PermissionRow(
                     )
                 }
             } else {
-                FilledTonalButton(
+                DsButton(
+                    text = stringResource(R.string.app_permissions_dialog_allow),
                     onClick = onAllow,
-                    shape = RoundedCornerShape(50),
-                    colors = ButtonDefaults.filledTonalButtonColors(
-                        containerColor = accent.copy(alpha = 0.14f),
-                        contentColor = accent
-                    ),
-                    contentPadding = PaddingValues(horizontal = 16.dp),
-                    modifier = Modifier.height(34.dp)
-                ) {
-                    Text(text = stringResource(R.string.app_permissions_dialog_allow), fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-                }
+                    kind = DsButtonKind.SECONDARY,
+                    minHeight = 36.dp
+                )
             }
         }
     }

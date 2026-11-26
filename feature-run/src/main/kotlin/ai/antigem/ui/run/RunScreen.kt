@@ -57,11 +57,24 @@ import ai.antigem.theme.AntiGemDesign
 import ai.antigem.theme.AppColors
 import ai.antigem.theme.isAppInDarkTheme
 import ai.antigem.ui.components.WorkspaceFolderBrowserDialog
+import ai.antigem.ui.designsystem.DsActionItem
+import ai.antigem.ui.designsystem.DsActionPair
+import ai.antigem.ui.designsystem.DsAnchoredPopup
+import ai.antigem.ui.designsystem.DsButton
+import ai.antigem.ui.designsystem.DsButtonKind
+import ai.antigem.ui.designsystem.DsConfirmDialog
+import ai.antigem.ui.designsystem.DsEmptyState
 import ai.antigem.ui.designsystem.DsHairlineDivider
+import ai.antigem.ui.designsystem.DsHintBanner
+import ai.antigem.ui.designsystem.DsIcon
+import ai.antigem.ui.designsystem.DsIconKind
+import ai.antigem.ui.designsystem.DsLoadingRow
 import ai.antigem.ui.designsystem.DsPresetChip
 import ai.antigem.ui.designsystem.DsPrimaryPillButton
 import ai.antigem.ui.designsystem.DsSectionHeader
 import ai.antigem.ui.designsystem.DsStatusPill
+import ai.antigem.ui.designsystem.DsStatusTone
+import ai.antigem.ui.designsystem.DsTextField
 import ai.antigem.ui.designsystem.dsGroupedCanvasColor
 import ai.antigem.ui.designsystem.dsGroupedCardColor
 import ai.antigem.ui.designsystem.dsHighContrastFill
@@ -432,7 +445,7 @@ private fun CommandsView(
             verticalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.listItemGap)
         ) {
             if (loading) {
-                item { Box(Modifier.fillMaxWidth().padding(24.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator(Modifier.size(24.dp), strokeWidth = 2.dp, color = AppColors.primary) } }
+                item { Box(Modifier.fillMaxWidth().padding(24.dp), contentAlignment = Alignment.Center) { DsLoadingRow(label = "正在加载命令…") } }
             }
             when (filter) {
                 CommandFilter.PROJECT -> {
@@ -548,7 +561,7 @@ private fun FolderRow(
                 Icon(Icons.Filled.UnfoldMore, stringResource(R.string.run_screen_change_folder), tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(20.dp))
             }
         }
-        DropdownMenu(expanded = menu, onDismissRequest = { menu = false }, shape = RoundedCornerShape(AntiGemDesign.radii.md)) {
+        DsAnchoredPopup(expanded = menu, onDismissRequest = { menu = false }, maxMenuWidth = 300.dp) {
             val seen = mutableSetOf<String>()
             val choices = buildList {
                 activeProjectPath?.let { add(it to "IDE 项目") }
@@ -556,19 +569,20 @@ private fun FolderRow(
                 ideProjects.forEach { add(it to "项目") }
             }.filter { seen.add(it.first.trimEnd('/')) }.take(14)
             choices.forEach { (path, label) ->
-                DropdownMenuItem(
+                DsActionItem(
                     text = {
                         Column {
                             Text(path.substringAfterLast('/').ifBlank { path }, fontSize = 13.5.sp, fontWeight = if (path == folder) FontWeight.Bold else FontWeight.Normal)
-                            Text("$label · ${shortPath(path)}", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.55f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text("$label · ${shortPath(path)}", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
                     },
+                    selected = path == folder,
                     onClick = { menu = false; onPick(path) }
                 )
             }
-            if (choices.isNotEmpty()) HorizontalDivider()
-            DropdownMenuItem(
-                leadingIcon = { Icon(Icons.Outlined.Search, null) },
+            if (choices.isNotEmpty()) DsHairlineDivider()
+            DsActionItem(
+                leadingIcon = { DsIcon(DsIconKind.Search) },
                 text = { Text(stringResource(R.string.run_screen_browse)) },
                 onClick = { menu = false; onBrowse() }
             )
@@ -612,22 +626,22 @@ private fun CommandRow(
             }
             Box {
                 IconButton(onClick = { menu = true }) { Icon(Icons.Filled.MoreVert, stringResource(R.string.text_selection_more), tint = MaterialTheme.colorScheme.onSurfaceVariant) }
-                DropdownMenu(expanded = menu, onDismissRequest = { menu = false }, shape = RoundedCornerShape(AntiGemDesign.radii.md)) {
-                    DropdownMenuItem(leadingIcon = { Icon(Icons.Outlined.Edit, null) }, text = { Text(stringResource(R.string.chat_screen_edit)) }, onClick = { menu = false; onEdit() })
-                    DropdownMenuItem(leadingIcon = { Icon(Icons.Outlined.ContentCopy, null) }, text = { Text(stringResource(R.string.explorer_dialogs_duplicate)) }, onClick = { menu = false; onDuplicate() })
-                    DropdownMenuItem(leadingIcon = { Icon(Icons.Outlined.Delete, null, tint = AppColors.danger) }, text = { Text(stringResource(R.string.browser_screen_delete), color = AppColors.danger) }, onClick = { menu = false; confirmDelete = true })
+                DsAnchoredPopup(expanded = menu, onDismissRequest = { menu = false }, maxMenuWidth = 220.dp) {
+                    DsActionItem(leadingIcon = { DsIcon(DsIconKind.Edit) }, text = { Text(stringResource(R.string.chat_screen_edit)) }, onClick = { menu = false; onEdit() })
+                    DsActionItem(leadingIcon = { DsIcon(DsIconKind.Copy) }, text = { Text(stringResource(R.string.explorer_dialogs_duplicate)) }, onClick = { menu = false; onDuplicate() })
+                    DsActionItem(leadingIcon = { DsIcon(DsIconKind.Delete, tint = MaterialTheme.colorScheme.error) }, text = { Text(stringResource(R.string.browser_screen_delete)) }, destructive = true, onClick = { menu = false; confirmDelete = true })
                 }
             }
         }
     }
     if (confirmDelete) {
-        AlertDialog(
-            onDismissRequest = { confirmDelete = false },
-            shape = RoundedCornerShape(AntiGemDesign.radii.popover),
-            containerColor = dsGroupedCardColor(),
-            title = { Text(stringResource(R.string.run_screen_delete, name.toString())) },
-            confirmButton = { TextButton(onClick = { confirmDelete = false; onDelete() }) { Text(stringResource(R.string.browser_screen_delete), color = AppColors.danger) } },
-            dismissButton = { TextButton(onClick = { confirmDelete = false }) { Text(stringResource(R.string.accounts_ui_cancel)) } }
+        DsConfirmDialog(
+            title = stringResource(R.string.run_screen_delete, name.toString()),
+            confirmLabel = stringResource(R.string.browser_screen_delete),
+            dismissLabel = stringResource(R.string.accounts_ui_cancel),
+            destructive = true,
+            onConfirm = { confirmDelete = false; onDelete() },
+            onDismiss = { confirmDelete = false }
         )
     }
 }
@@ -668,19 +682,26 @@ private fun TemplateRow(t: RunTemplate, onRun: () -> Unit, onAdd: (() -> Unit)?)
 
 @Composable
 private fun Banner(text: String, color: Color) {
-    Surface(
-        shape = RoundedCornerShape(AntiGemDesign.radii.md),
-        color = color.copy(alpha = 0.11f),
-        border = BorderStroke(AntiGemDesign.borders.hairline, color.copy(alpha = 0.35f)),
-        modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp)
-    ) {
-        Text(text, fontSize = 12.5.sp, color = color, modifier = Modifier.padding(12.dp))
+    val tone = when (color) {
+        AppColors.danger -> DsStatusTone.DANGER
+        AppColors.warning -> DsStatusTone.WARNING
+        AppColors.success -> DsStatusTone.SUCCESS
+        else -> DsStatusTone.NEUTRAL
     }
+    DsHintBanner(
+        text = text,
+        icon = if (tone == DsStatusTone.DANGER) Icons.Outlined.ErrorOutline else Icons.Outlined.WarningAmber,
+        tone = tone,
+        modifier = Modifier.padding(vertical = 2.dp)
+    )
 }
 
 @Composable
 private fun EmptyHint(text: String) {
-    Text(text, fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.fillMaxWidth().padding(horizontal = 6.dp, vertical = 14.dp))
+    DsEmptyState(
+        icon = Icons.Outlined.Terminal,
+        title = text
+    )
 }
 
 // ---------------------------------------------------------------- editor
@@ -706,66 +727,55 @@ private fun CommandEditorDialog(
     var global by remember { mutableStateOf(edit.global || !canSaveToProject) }
     val canSave = name.isNotBlank() && command.isNotBlank()
 
-    Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-        Surface(
-            shape = RoundedCornerShape(AntiGemDesign.radii.popover),
-            color = dsGroupedCardColor(),
-            border = BorderStroke(AntiGemDesign.borders.hairline, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)),
-            modifier = Modifier.fillMaxWidth(0.94f).imePadding()
-        ) {
-            Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Text(
-                    if (edit.originalName == null) stringResource(R.string.run_screen_new_command) else stringResource(R.string.run_screen_edit_command),
-                    style = AntiGemDesign.typography.pageTitle,
-                    color = MaterialTheme.colorScheme.onSurface
-                )
-                OutlinedTextField(
-                    value = name, onValueChange = { name = it }, singleLine = true,
-                    shape = RoundedCornerShape(AntiGemDesign.radii.md),
-                    label = { Text(stringResource(R.string.browser_screen_name)) }, placeholder = { Text(stringResource(R.string.run_screen_build_debug_apk)) },
-                    modifier = Modifier.fillMaxWidth()
-                )
-                OutlinedTextField(
-                    value = command, onValueChange = { command = it },
-                    shape = RoundedCornerShape(AntiGemDesign.radii.md),
-                    label = { Text(stringResource(R.string.agy_cloud_ui_command)) }, placeholder = { Text(stringResource(R.string.run_screen_adev_gradlew_assembledebug)) },
-                    textStyle = TextStyle(fontFamily = FontFamily.Monospace, fontSize = 13.sp),
-                    keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.None, autoCorrectEnabled = false),
-                    minLines = 2, maxLines = 8,
-                    modifier = Modifier.fillMaxWidth()
-                )
-                OutlinedTextField(
-                    value = cwd, onValueChange = { cwd = it }, singleLine = true,
-                    shape = RoundedCornerShape(AntiGemDesign.radii.md),
-                    label = { Text(stringResource(R.string.run_screen_folder_optional)) }, placeholder = { Text(stringResource(R.string.run_screen_android_empty_the_project_folder)) },
-                    textStyle = TextStyle(fontFamily = FontFamily.Monospace, fontSize = 13.sp),
-                    keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.None, autoCorrectEnabled = false),
-                    modifier = Modifier.fillMaxWidth()
-                )
-                Text(stringResource(R.string.run_screen_save_to), style = AntiGemDesign.typography.sectionTitle, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    DsPresetChip("本项目", selected = !global, onClick = { if (canSaveToProject) global = false })
-                    DsPresetChip("全局（任何文件夹）", selected = global, onClick = { global = true })
-                }
-                Text(
-                    if (global) stringResource(R.string.run_screen_kept_in_the_app_s_home_antigem)
-                    else stringResource(R.string.run_screen_saved_in_the_project_s_antigem_run),
-                    fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically) {
-                    TextButton(onClick = onDismiss) { Text(stringResource(R.string.accounts_ui_cancel)) }
-                    Spacer(Modifier.width(8.dp))
-                    DsPrimaryPillButton(
-                        text = stringResource(R.string.claude_providers_page_save),
-                        enabled = canSave,
-                        onClick = {
-                            val base = edit.config ?: RunConfiguration(name = name.trim())
-                            onSave(base.copy(name = name.trim(), type = "terminal", command = command.trim(), cwd = cwd.trim().ifBlank { null }), global)
-                        }
-                    )
-                }
-            }
+    DsConfirmDialog(
+        title = if (edit.originalName == null) stringResource(R.string.run_screen_new_command) else stringResource(R.string.run_screen_edit_command),
+        confirmLabel = stringResource(R.string.claude_providers_page_save),
+        dismissLabel = stringResource(R.string.accounts_ui_cancel),
+        confirmEnabled = canSave,
+        onConfirm = {
+            val base = edit.config ?: RunConfiguration(name = name.trim())
+            onSave(base.copy(name = name.trim(), type = "terminal", command = command.trim(), cwd = cwd.trim().ifBlank { null }), global)
+        },
+        onDismiss = onDismiss
+    ) {
+        DsTextField(
+            value = name,
+            onValueChange = { name = it },
+            label = stringResource(R.string.browser_screen_name),
+            placeholder = stringResource(R.string.run_screen_build_debug_apk),
+            singleLine = true,
+            modifier = Modifier.fillMaxWidth()
+        )
+        DsTextField(
+            value = command,
+            onValueChange = { command = it },
+            label = stringResource(R.string.agy_cloud_ui_command),
+            placeholder = stringResource(R.string.run_screen_adev_gradlew_assembledebug),
+            keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.None, autoCorrectEnabled = false),
+            singleLine = false,
+            minLines = 2,
+            maxLines = 6,
+            modifier = Modifier.fillMaxWidth()
+        )
+        DsTextField(
+            value = cwd,
+            onValueChange = { cwd = it },
+            label = stringResource(R.string.run_screen_folder_optional),
+            placeholder = stringResource(R.string.run_screen_android_empty_the_project_folder),
+            keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.None, autoCorrectEnabled = false),
+            singleLine = true,
+            modifier = Modifier.fillMaxWidth()
+        )
+        Text(stringResource(R.string.run_screen_save_to), style = AntiGemDesign.typography.sectionTitle, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            DsPresetChip("本项目", selected = !global, onClick = { if (canSaveToProject) global = false })
+            DsPresetChip("全局（任何文件夹）", selected = global, onClick = { global = true })
         }
+        Text(
+            if (global) stringResource(R.string.run_screen_kept_in_the_app_s_home_antigem)
+            else stringResource(R.string.run_screen_saved_in_the_project_s_antigem_run),
+            fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
     }
 }
 
@@ -782,10 +792,12 @@ private fun RunsView(
     val context = LocalContext.current
     if (selected == null) {
         Box(Modifier.fillMaxSize().navigationBarsPadding(), contentAlignment = Alignment.Center) {
-            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                Text(stringResource(R.string.run_screen_nothing_running), color = AppColors.editorMuted)
-                TextButton(onClick = onBackToCommands) { Text(stringResource(R.string.run_screen_show_commands)) }
-            }
+            DsEmptyState(
+                icon = Icons.Outlined.Terminal,
+                title = stringResource(R.string.run_screen_nothing_running),
+                actionLabel = stringResource(R.string.run_screen_show_commands),
+                onAction = onBackToCommands
+            )
         }
         return
     }

@@ -1,6 +1,13 @@
 package ai.antigem.ui.components
 
 import ai.antigem.core.resources.R
+import ai.antigem.ui.designsystem.DsActionItem
+import ai.antigem.ui.designsystem.DsAnchoredPopup
+import ai.antigem.ui.designsystem.DsButton
+import ai.antigem.ui.designsystem.DsButtonKind
+import ai.antigem.ui.designsystem.DsHairlineDivider
+import ai.antigem.ui.designsystem.DsIconButton
+import ai.antigem.ui.designsystem.DsIconKind
 import androidx.compose.ui.res.stringResource
 import android.app.Activity
 import android.content.Context
@@ -392,8 +399,19 @@ private fun VideoOverlay(
                 Text(c.error ?: stringResource(R.string.video_player_ui_video_could_not_be_loaded), color = Color.White, fontSize = 12.5.sp, textAlign = TextAlign.Center)
                 Spacer(Modifier.height(8.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedButton(onClick = { c.retry() }, contentPadding = PaddingValues(horizontal = 12.dp)) { Text(stringResource(R.string.chat_screen_retry), color = Color.White, fontSize = 12.5.sp) }
-                    Button(onClick = { c.openElsewhere() }, contentPadding = PaddingValues(horizontal = 12.dp)) { Text(stringResource(R.string.video_player_ui_open_in_another_app), fontSize = 12.5.sp) }
+                    DsButton(
+                        text = stringResource(R.string.chat_screen_retry),
+                        onClick = { c.retry() },
+                        kind = DsButtonKind.OUTLINE,
+                        contentColor = Color.White,
+                        minHeight = 36.dp
+                    )
+                    DsButton(
+                        text = stringResource(R.string.video_player_ui_open_in_another_app),
+                        onClick = { c.openElsewhere() },
+                        kind = DsButtonKind.PRIMARY,
+                        minHeight = 36.dp
+                    )
                 }
             }
             if (fullscreen) TopBar(title, onBack = onToggleFullscreen, pad = pad, menu = {})
@@ -415,7 +433,13 @@ private fun VideoOverlay(
                         color = Color.White, fontSize = 12.sp,
                         modifier = Modifier.clip(RoundedCornerShape(6.dp)).background(Color.Black.copy(alpha = 0.55f)).padding(horizontal = 8.dp, vertical = 3.dp)
                     )
-                    TextButton(onClick = { c.cancelTask() }) { Text(stringResource(R.string.accounts_ui_cancel), color = Color.White, fontSize = 12.5.sp) }
+                    DsButton(
+                        text = stringResource(R.string.accounts_ui_cancel),
+                        onClick = { c.cancelTask() },
+                        kind = DsButtonKind.TEXT,
+                        contentColor = Color.White,
+                        minHeight = 36.dp
+                    )
                 }
             }
         }
@@ -447,44 +471,44 @@ private fun VideoOverlay(
             ) {
                 val menu: @Composable () -> Unit = {
                     Box {
-                        ControlIcon(Icons.Filled.MoreVert, "More") { menuOpen = true; poke() }
-                        DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
-                            DropdownMenuItem(
-                                text = { Text(stringResource(R.string.video_player_ui_playback_speed, (speedLabel(c.speed)).toString())) },
+                        ControlIcon(DsIconKind.More.vector, "More") { menuOpen = true; poke() }
+                        DsAnchoredPopup(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+                            DsActionItem(
+                                text = { Text(stringResource(R.string.video_player_ui_playback_speed, (speedLabel(c.speed)))) },
                                 leadingIcon = { Icon(Icons.Filled.Speed, null) },
                                 onClick = { menuOpen = false; speedMenuOpen = true }
                             )
-                            DropdownMenuItem(
+                            DsActionItem(
                                 text = { Text(if (c.muted) stringResource(R.string.video_player_ui_unmute) else stringResource(R.string.video_player_ui_mute)) },
                                 leadingIcon = { Icon(if (c.muted) Icons.AutoMirrored.Filled.VolumeUp else Icons.AutoMirrored.Filled.VolumeOff, null) },
                                 onClick = { menuOpen = false; c.toggleMute() }
                             )
-                            HorizontalDivider()
+                            DsHairlineDivider()
                             // A stream (.m3u8) is a playlist of pieces, not one file: saving or sharing it would only
                             // give the playlist text. Other players can still open it.
                             if (!c.isStream) {
-                                DropdownMenuItem(
+                                DsActionItem(
                                     text = { Text(stringResource(R.string.full_screen_image_dialog_download)) },
-                                    leadingIcon = { Icon(Icons.Filled.Download, null) },
+                                    leadingIcon = { Icon(DsIconKind.Download.vector, null) },
                                     onClick = { menuOpen = false; ImageDownloadHelper.downloadVideo(context, c.source, title, scope) }
                                 )
-                                DropdownMenuItem(
+                                DsActionItem(
                                     text = { Text(stringResource(R.string.share_text)) },
-                                    leadingIcon = { Icon(Icons.Filled.Share, null) },
+                                    leadingIcon = { Icon(DsIconKind.Share.vector, null) },
                                     onClick = { menuOpen = false; c.share() }
                                 )
                             }
-                            DropdownMenuItem(
+                            DsActionItem(
                                 text = { Text(stringResource(R.string.video_player_ui_open_in_another_app)) },
                                 leadingIcon = { Icon(Icons.AutoMirrored.Filled.OpenInNew, null) },
                                 onClick = { menuOpen = false; c.openElsewhere() }
                             )
                         }
-                        DropdownMenu(expanded = speedMenuOpen, onDismissRequest = { speedMenuOpen = false }) {
+                        DsAnchoredPopup(expanded = speedMenuOpen, onDismissRequest = { speedMenuOpen = false }) {
                             PLAYBACK_SPEEDS.forEach { s ->
-                                DropdownMenuItem(
+                                DsActionItem(
                                     text = { Text(speedLabel(s), fontWeight = if (s == c.speed) FontWeight.Bold else FontWeight.Normal) },
-                                    leadingIcon = { if (s == c.speed) Icon(Icons.Filled.Check, null) else Spacer(Modifier.size(24.dp)) },
+                                    selected = s == c.speed,
                                     onClick = { speedMenuOpen = false; c.setPlaybackSpeed(s) }
                                 )
                             }
@@ -578,9 +602,14 @@ private fun PlayDisc(icon: ImageVector, size: Dp, modifier: Modifier = Modifier,
 
 @Composable
 private fun ControlIcon(icon: ImageVector, description: String, size: Dp = 24.dp, onClick: () -> Unit) {
-    IconButton(onClick = onClick, modifier = Modifier.size(size + 16.dp)) {
-        Icon(icon, contentDescription = description, tint = Color.White, modifier = Modifier.size(size))
-    }
+    DsIconButton(
+        icon = icon,
+        label = description,
+        onClick = onClick,
+        tint = Color.White,
+        iconSize = size,
+        modifier = Modifier.size(size + 16.dp)
+    )
 }
 
 /**

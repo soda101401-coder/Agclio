@@ -24,6 +24,16 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import ai.antigem.data.daemon.DaemonStatus
 import ai.antigem.data.daemon.IdeDaemonManager
+import ai.antigem.theme.AntiGemDesign
+import ai.antigem.ui.designsystem.DsButton
+import ai.antigem.ui.designsystem.DsButtonKind
+import ai.antigem.ui.designsystem.DsEmptyState
+import ai.antigem.ui.designsystem.DsIconButton
+import ai.antigem.ui.designsystem.DsIconKind
+import ai.antigem.ui.designsystem.DsStatusPill
+import ai.antigem.ui.designsystem.DsStatusTone
+import ai.antigem.ui.designsystem.dsGroupedCardColor
+import androidx.compose.ui.window.Dialog
 import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -44,153 +54,158 @@ fun DaemonLogsDialog(
         }
     }
 
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(
-                        imageVector = Icons.Default.Terminal,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.primary
-                    )
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text(stringResource(R.string.daemon_logs_dialog_go_daemon_status_logs), style = MaterialTheme.typography.titleMedium)
-                }
-
-                IconButton(onClick = onDismiss) {
-                    Icon(imageVector = Icons.Default.Close, contentDescription = stringResource(R.string.accounts_ui_close))
-                }
-            }
-        },
-        text = {
+    Dialog(onDismissRequest = onDismiss) {
+        Surface(
+            shape = RoundedCornerShape(AntiGemDesign.radii.sheet),
+            color = dsGroupedCardColor(),
+            modifier = Modifier.fillMaxWidth()
+        ) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(360.dp)
+                    .padding(20.dp)
             ) {
-                // Status Header Card
-                Surface(
-                    shape = RoundedCornerShape(8.dp),
-                    color = when (status) {
-                        DaemonStatus.RUNNING -> ai.antigem.theme.AppColors.success
-                        DaemonStatus.STARTING -> ai.antigem.theme.AppColors.warning
-                        else -> ai.antigem.theme.AppColors.danger
-                    },
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
+                        Icon(
+                            imageVector = Icons.Default.Terminal,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            stringResource(R.string.daemon_logs_dialog_go_daemon_status_logs),
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
+
+                    DsIconButton(
+                        icon = DsIconKind.Close.vector,
+                        label = stringResource(R.string.accounts_ui_close),
+                        onClick = onDismiss
+                    )
+                }
+
+                Spacer(modifier = Modifier.height(12.dp))
+
+                Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(bottom = 8.dp)
+                        .height(360.dp)
                 ) {
+                    // Status Header Card
+                    val statusTone = when (status) {
+                        DaemonStatus.RUNNING -> DsStatusTone.SUCCESS
+                        DaemonStatus.STARTING -> DsStatusTone.WARNING
+                        else -> DsStatusTone.DANGER
+                    }
                     Row(
-                        modifier = Modifier.padding(12.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(bottom = 10.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Box(
-                                modifier = Modifier
-                                    .size(8.dp)
-                                    .background(Color.White, CircleShape)
+                        Column(
+                            modifier = Modifier.weight(1f),
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            DsStatusPill(
+                                label = status.name,
+                                tone = statusTone
                             )
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Column {
-                                Text(
-                                    text = status.name,
-                                    style = MaterialTheme.typography.labelLarge,
-                                    color = Color.White,
-                                    fontWeight = FontWeight.Bold
-                                )
+                            if (statusMessage.isNotBlank()) {
                                 Text(
                                     text = statusMessage,
                                     style = MaterialTheme.typography.bodySmall,
-                                    color = Color.White.copy(alpha = 0.9f)
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                             }
                         }
 
-                        Button(
+                        Spacer(modifier = Modifier.width(8.dp))
+
+                        DsButton(
+                            text = stringResource(R.string.chat_screen_retry),
                             onClick = {
                                 coroutineScope.launch {
                                     IdeDaemonManager.ensureDaemonStarted()
                                 }
                             },
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = Color.White.copy(alpha = 0.2f),
-                                contentColor = Color.White
-                            ),
-                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
-                            modifier = Modifier.height(32.dp)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.Refresh,
-                                contentDescription = stringResource(R.string.chat_screen_retry),
-                                modifier = Modifier.size(16.dp)
-                            )
-                            Spacer(modifier = Modifier.width(4.dp))
-                            Text(stringResource(R.string.chat_screen_retry), fontSize = 12.sp)
-                        }
+                            kind = DsButtonKind.SECONDARY,
+                            leadingIcon = Icons.Default.Refresh,
+                            minHeight = 36.dp
+                        )
                     }
-                }
 
-                Text(
-                    text = stringResource(R.string.daemon_logs_dialog_live_log_output),
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(bottom = 4.dp)
-                )
+                    Text(
+                        text = stringResource(R.string.daemon_logs_dialog_live_log_output),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(bottom = 4.dp)
+                    )
 
-                // Terminal Log Console
-                Surface(
-                    shape = RoundedCornerShape(6.dp),
-                    color = ai.antigem.theme.AppColors.editorBg,
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .weight(1f)
-                ) {
-                    if (logs.isEmpty()) {
-                        Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                            Text(
-                                stringResource(R.string.daemon_logs_dialog_no_log_entries_yet),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = Color.Gray
-                            )
-                        }
-                    } else {
-                        LazyColumn(
-                            state = listState,
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .padding(8.dp)
-                        ) {
-                            items(logs) { logLine ->
-                                Text(
-                                    text = logLine,
-                                    style = LocalTextStyle.current.copy(
-                                        fontFamily = FontFamily.Monospace,
-                                        fontSize = 11.sp,
-                                        color = when {
-                                            logLine.contains("🎉") || logLine.contains("✅") -> ai.antigem.theme.AppColors.success
-                                            logLine.contains("❌") -> ai.antigem.theme.AppColors.danger
-                                            logLine.contains("SSH Execution Output") -> ai.antigem.theme.AppColors.info
-                                            else -> ai.antigem.theme.AppColors.editorText
-                                        }
-                                    ),
-                                    modifier = Modifier.padding(vertical = 2.dp)
+                    // Terminal Log Console
+                    Surface(
+                        shape = RoundedCornerShape(AntiGemDesign.radii.sm),
+                        color = ai.antigem.theme.AppColors.editorBg,
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .weight(1f)
+                    ) {
+                        if (logs.isEmpty()) {
+                            Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                                DsEmptyState(
+                                    icon = Icons.Default.Terminal,
+                                    title = stringResource(R.string.daemon_logs_dialog_no_log_entries_yet)
                                 )
+                            }
+                        } else {
+                            LazyColumn(
+                                state = listState,
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .padding(8.dp)
+                            ) {
+                                items(logs) { logLine ->
+                                    Text(
+                                        text = logLine,
+                                        style = LocalTextStyle.current.copy(
+                                            fontFamily = FontFamily.Monospace,
+                                            fontSize = 11.sp,
+                                            color = when {
+                                                logLine.contains("🎉") || logLine.contains("✅") -> ai.antigem.theme.AppColors.success
+                                                logLine.contains("❌") -> ai.antigem.theme.AppColors.danger
+                                                logLine.contains("SSH Execution Output") -> ai.antigem.theme.AppColors.info
+                                                else -> ai.antigem.theme.AppColors.editorText
+                                            }
+                                        ),
+                                        modifier = Modifier.padding(vertical = 2.dp)
+                                    )
+                                }
                             }
                         }
                     }
                 }
-            }
-        },
-        confirmButton = {
-            TextButton(onClick = onDismiss) {
-                Text(stringResource(R.string.accounts_ui_close))
+
+                Spacer(modifier = Modifier.height(14.dp))
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.End
+                ) {
+                    DsButton(
+                        text = stringResource(R.string.accounts_ui_close),
+                        onClick = onDismiss,
+                        kind = DsButtonKind.SECONDARY
+                    )
+                }
             }
         }
-    )
+    }
 }

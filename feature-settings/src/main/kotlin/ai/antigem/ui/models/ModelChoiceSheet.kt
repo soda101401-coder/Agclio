@@ -109,24 +109,29 @@ internal fun ModelChoiceSheet(
             ) {
                 actions()
                 if (canSearch) {
-                    IconButton(onClick = {
-                        searchOpen = !searchOpen
-                        if (!searchOpen) query = ""
-                    }, enabled = !closing) {
-                        Icon(
-                            if (searchOpen) Icons.Outlined.Close else Icons.Outlined.Search,
-                            stringResource(R.string.open_code_model_sheet_search_models_or_providers),
-                            tint = colors.onSurfaceVariant
-                        )
-                    }
+                    ai.antigem.ui.designsystem.DsIconButton(
+                        icon = if (searchOpen) Icons.Outlined.Close else Icons.Outlined.Search,
+                        label = stringResource(R.string.open_code_model_sheet_search_models_or_providers),
+                        tint = colors.onSurfaceVariant,
+                        enabled = !closing,
+                        onClick = {
+                            searchOpen = !searchOpen
+                            if (!searchOpen) query = ""
+                        }
+                    )
                 }
-                IconButton(onClick = onRefresh, enabled = !refreshing && !closing) {
-                    if (refreshing) {
+                if (refreshing) {
+                    Box(Modifier.size(AntiGemDesign.sizes.touchTarget), contentAlignment = Alignment.Center) {
                         CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
-                    } else {
-                        Icon(Icons.Outlined.Refresh, stringResource(R.string.agent_sheet_ui_refresh),
-                            tint = colors.onSurfaceVariant)
                     }
+                } else {
+                    ai.antigem.ui.designsystem.DsIconButton(
+                        icon = Icons.Outlined.Refresh,
+                        label = stringResource(R.string.agent_sheet_ui_refresh),
+                        tint = colors.onSurfaceVariant,
+                        enabled = !closing,
+                        onClick = onRefresh
+                    )
                 }
             }
             if (canSearch && searchOpen) {

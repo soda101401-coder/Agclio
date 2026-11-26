@@ -36,6 +36,12 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import ai.antigem.theme.*
+import ai.antigem.ui.designsystem.DsButton
+import ai.antigem.ui.designsystem.DsButtonKind
+import ai.antigem.ui.designsystem.DsHairlineDivider
+import ai.antigem.ui.designsystem.DsHintBanner
+import ai.antigem.ui.designsystem.DsStatusPill
+import ai.antigem.ui.designsystem.DsStatusTone
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -177,7 +183,7 @@ internal fun AboutSubScreen(
                     )
                 }
 
-                HorizontalDivider(color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f))
+                DsHairlineDivider()
 
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -198,7 +204,7 @@ internal fun AboutSubScreen(
                     )
                 }
 
-                HorizontalDivider(color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f))
+                DsHairlineDivider()
 
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -219,7 +225,7 @@ internal fun AboutSubScreen(
                     )
                 }
 
-                HorizontalDivider(color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f))
+                DsHairlineDivider()
 
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -288,33 +294,16 @@ internal fun AboutSubScreen(
                 )
 
                 if (updateCheckResultText != null) {
-                    Surface(
-                        shape = RoundedCornerShape(8.dp),
-                        color = if (isUpdateCheckError) ai.antigem.theme.AppColors.danger.copy(alpha = 0.12f) else QuotaGreen.copy(alpha = 0.12f),
-                        border = BorderStroke(1.dp, if (isUpdateCheckError) ai.antigem.theme.AppColors.danger.copy(alpha = 0.3f) else QuotaGreen.copy(alpha = 0.3f)),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(10.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            Icon(
-                                imageVector = if (isUpdateCheckError) Icons.Default.Warning else Icons.Default.CheckCircle,
-                                contentDescription = null,
-                                tint = if (isUpdateCheckError) ai.antigem.theme.AppColors.danger else QuotaGreen,
-                                modifier = Modifier.size(18.dp)
-                            )
-                            Text(
-                                text = updateCheckResultText!!,
-                                fontSize = 12.sp,
-                                color = if (isUpdateCheckError) ai.antigem.theme.AppColors.danger else QuotaGreen
-                            )
-                        }
-                    }
+                    DsHintBanner(
+                        text = updateCheckResultText!!,
+                        icon = if (isUpdateCheckError) Icons.Default.Warning else Icons.Default.CheckCircle,
+                        tone = if (isUpdateCheckError) DsStatusTone.DANGER else DsStatusTone.SUCCESS
+                    )
                 }
 
-                Button(
+                DsButton(
+                    text = if (isCheckingUpdate) stringResource(R.string.settings_dialog_checking_github)
+                        else stringResource(R.string.settings_dialog_check_for_updates),
                     onClick = {
                         if (!isCheckingUpdate) {
                             isCheckingUpdate = true
@@ -342,29 +331,12 @@ internal fun AboutSubScreen(
                             }
                         }
                     },
-                    enabled = !isCheckingUpdate,
                     modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(10.dp),
-                    colors = ButtonDefaults.buttonColors(containerColor = AppColors.primary)
-                ) {
-                    if (isCheckingUpdate) {
-                        CircularProgressIndicator(
-                            modifier = Modifier.size(16.dp),
-                            color = Color.White,
-                            strokeWidth = 2.dp
-                        )
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text(stringResource(R.string.settings_dialog_checking_github))
-                    } else {
-                        Icon(
-                            imageVector = Icons.Default.Refresh,
-                            contentDescription = null,
-                            modifier = Modifier.size(16.dp)
-                        )
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text(stringResource(R.string.settings_dialog_check_for_updates))
-                    }
-                }
+                    kind = DsButtonKind.PRIMARY,
+                    enabled = !isCheckingUpdate,
+                    loading = isCheckingUpdate,
+                    leadingIcon = Icons.Default.Refresh
+                )
             }
         }
 
@@ -393,18 +365,10 @@ internal fun AboutSubScreen(
                             color = MaterialTheme.colorScheme.onSurface
                         )
                     }
-                    Surface(
-                        shape = RoundedCornerShape(4.dp),
-                        color = if (bridgeExists) QuotaGreen.copy(alpha = 0.15f) else Color.Gray.copy(alpha = 0.15f)
-                    ) {
-                        Text(
-                            text = if (bridgeExists) stringResource(R.string.settings_dialog_in_downloads) else stringResource(R.string.settings_dialog_not_exported),
-                            fontSize = 9.5.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = if (bridgeExists) QuotaGreen else Color.Gray,
-                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
-                        )
-                    }
+                    DsStatusPill(
+                        label = if (bridgeExists) stringResource(R.string.settings_dialog_in_downloads) else stringResource(R.string.settings_dialog_not_exported),
+                        tone = if (bridgeExists) DsStatusTone.SUCCESS else DsStatusTone.NEUTRAL
+                    )
                 }
 
                 Text(
@@ -443,7 +407,8 @@ internal fun AboutSubScreen(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    Button(
+                    DsButton(
+                        text = stringResource(R.string.settings_dialog_export_to_downloads),
                         onClick = {
                             isExportingBridge = true
                             coroutineScope.launch(Dispatchers.IO) {
@@ -459,30 +424,16 @@ internal fun AboutSubScreen(
                                 }
                             }
                         },
-                        enabled = !isExportingBridge,
                         modifier = Modifier.weight(1f),
-                        shape = RoundedCornerShape(10.dp),
-                        colors = ButtonDefaults.buttonColors(containerColor = ai.antigem.theme.AppColors.accentTeal)
-                    ) {
-                        if (isExportingBridge) {
-                            CircularProgressIndicator(
-                                modifier = Modifier.size(16.dp),
-                                color = Color.White,
-                                strokeWidth = 2.dp
-                            )
-                        } else {
-                            Icon(
-                                imageVector = Icons.Default.FileDownload,
-                                contentDescription = null,
-                                modifier = Modifier.size(16.dp)
-                            )
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text(stringResource(R.string.settings_dialog_export_to_downloads), fontSize = 12.5.sp)
-                        }
-                    }
+                        kind = DsButtonKind.PRIMARY,
+                        enabled = !isExportingBridge,
+                        loading = isExportingBridge,
+                        leadingIcon = Icons.Default.FileDownload
+                    )
 
                     if (bridgeExists) {
-                        OutlinedButton(
+                        DsButton(
+                            text = stringResource(R.string.settings_dialog_view_file),
                             onClick = {
                                 try {
                                     val intent = Intent(DownloadManager.ACTION_VIEW_DOWNLOADS).apply {
@@ -494,18 +445,9 @@ internal fun AboutSubScreen(
                                 }
                             },
                             modifier = Modifier.weight(0.7f),
-                            shape = RoundedCornerShape(10.dp),
-                            border = BorderStroke(1.dp, ai.antigem.theme.AppColors.accentTeal.copy(alpha = 0.5f))
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.OpenInNew,
-                                contentDescription = null,
-                                tint = ai.antigem.theme.AppColors.accentTeal,
-                                modifier = Modifier.size(16.dp)
-                            )
-                            Spacer(modifier = Modifier.width(4.dp))
-                            Text(stringResource(R.string.settings_dialog_view_file), fontSize = 12.5.sp, color = ai.antigem.theme.AppColors.accentTeal)
-                        }
+                            kind = DsButtonKind.OUTLINE,
+                            leadingIcon = Icons.Default.OpenInNew
+                        )
                     }
                 }
             }

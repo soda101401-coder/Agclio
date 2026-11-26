@@ -41,8 +41,14 @@ import ai.antigem.data.preferences.AuthPreferences
 import ai.antigem.theme.AntiGemDesign
 import ai.antigem.ui.components.AppToastHelper
 import ai.antigem.ui.components.ChatToastType
-import ai.antigem.ui.designsystem.DsPrimaryPillButton
-import ai.antigem.ui.designsystem.dsGroupedCardColor
+import ai.antigem.ui.designsystem.DsActionItem
+import ai.antigem.ui.designsystem.DsAnchoredPopup
+import ai.antigem.ui.designsystem.DsButton
+import ai.antigem.ui.designsystem.DsConfirmDialog
+import ai.antigem.ui.designsystem.DsEmptyState
+import ai.antigem.ui.designsystem.DsExpandableContent
+import ai.antigem.ui.designsystem.DsHairlineDivider
+import ai.antigem.ui.designsystem.DsTextField
 import ai.antigem.ui.designsystem.dsSoftSelectedFill
 import java.io.File
 import kotlinx.coroutines.Dispatchers
@@ -137,66 +143,60 @@ fun ProjectSidebar(
                     tint = MaterialTheme.colorScheme.onSurfaceVariant
                 )
 
-                DropdownMenu(
+                DsAnchoredPopup(
                     expanded = projectsDropdownExpanded,
-                    onDismissRequest = { projectsDropdownExpanded = false },
-                    shape = RoundedCornerShape(AntiGemDesign.radii.md)
+                    onDismissRequest = { projectsDropdownExpanded = false }
                 ) {
-                    DropdownMenuItem(
+                    DsActionItem(
                         text = { Text(stringResource(R.string.project_sidebar_available_projects), fontWeight = FontWeight.Bold) },
                         onClick = {},
                         enabled = false
                     )
-                    HorizontalDivider()
+                    DsHairlineDivider()
 
                     if (projects.isEmpty()) {
-                        DropdownMenuItem(
+                        DsActionItem(
                             text = { Text(stringResource(R.string.project_sidebar_no_projects_found_in_termux)) },
                             onClick = { projectsDropdownExpanded = false }
                         )
                     } else {
                         projects.forEach { proj ->
                             val isSelected = proj.path == activeProject?.path
-                            DropdownMenuItem(
+                            DsActionItem(
                                 text = {
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.SpaceBetween,
-                                        verticalAlignment = Alignment.CenterVertically
-                                    ) {
-                                        Column(modifier = Modifier.weight(1f)) {
-                                            Text(
-                                                text = proj.name,
-                                                fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
-                                                color = if (isSelected) AppColors.primary else MaterialTheme.colorScheme.onSurface,
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis
-                                            )
-                                            Text(
-                                                text = proj.path,
-                                                style = MaterialTheme.typography.labelSmall,
-                                                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis
-                                            )
-                                        }
-                                        if (proj.isCustom) {
-                                            IconButton(
-                                                onClick = {
-                                                    onRemoveProject(proj)
-                                                },
-                                                modifier = Modifier.size(24.dp)
-                                            ) {
-                                                Icon(
-                                                    imageVector = Icons.Outlined.Close,
-                                                    contentDescription = stringResource(R.string.project_sidebar_remove_project),
-                                                    tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f),
-                                                    modifier = Modifier.size(14.dp)
-                                                )
-                                            }
-                                        }
+                                    Column {
+                                        Text(
+                                            text = proj.name,
+                                            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
+                                            color = if (isSelected) AppColors.primary else MaterialTheme.colorScheme.onSurface,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                        Text(
+                                            text = proj.path,
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
                                     }
                                 },
+                                selected = if (proj.isCustom) null else isSelected,
+                                trailingIcon = if (proj.isCustom) {
+                                    {
+                                        IconButton(
+                                            onClick = { onRemoveProject(proj) },
+                                            modifier = Modifier.size(24.dp)
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Outlined.Close,
+                                                contentDescription = stringResource(R.string.project_sidebar_remove_project),
+                                                tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f),
+                                                modifier = Modifier.size(14.dp)
+                                            )
+                                        }
+                                    }
+                                } else null,
                                 onClick = {
                                     projectsDropdownExpanded = false
                                     onSelectProject(proj)
@@ -205,8 +205,8 @@ fun ProjectSidebar(
                         }
                     }
 
-                    HorizontalDivider()
-                    DropdownMenuItem(
+                    DsHairlineDivider()
+                    DsActionItem(
                         text = { Text(stringResource(R.string.project_sidebar_browse_file_manager), color = MaterialTheme.colorScheme.primary) },
                         leadingIcon = {
                             Icon(Icons.Default.FolderOpen, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
@@ -216,7 +216,7 @@ fun ProjectSidebar(
                             onOpenFileManager()
                         }
                     )
-                    DropdownMenuItem(
+                    DsActionItem(
                         text = { Text(stringResource(R.string.project_sidebar_new_project), color = MaterialTheme.colorScheme.primary) },
                         leadingIcon = {
                             Icon(Icons.Default.Add, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
@@ -403,7 +403,7 @@ fun ProjectSidebar(
                 }
             }
 
-            HorizontalDivider(modifier = Modifier.padding(vertical = 2.dp))
+            DsHairlineDivider(modifier = Modifier.padding(vertical = 2.dp))
 
             // --- 4. Recursive File Tree ---
             if (fileTree.isEmpty()) {
@@ -411,55 +411,22 @@ fun ProjectSidebar(
                     modifier = Modifier
                         .fillMaxSize()
                         .weight(1f)
-                        .padding(16.dp),
+                        .padding(8.dp),
                     contentAlignment = Alignment.Center
                 ) {
                     if (daemonStatus != ai.antigem.data.daemon.DaemonStatus.RUNNING) {
-                        Column(
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.Center
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.CloudOff,
-                                contentDescription = null,
-                                tint = ai.antigem.theme.AppColors.danger,
-                                modifier = Modifier.size(32.dp)
-                            )
-                            Spacer(modifier = Modifier.height(8.dp))
-                            Text(
-                                text = stringResource(R.string.project_sidebar_ide_server_offline),
-                                style = MaterialTheme.typography.titleSmall,
-                                fontWeight = FontWeight.Bold,
-                                color = MaterialTheme.colorScheme.onSurface
-                            )
-                            Spacer(modifier = Modifier.height(4.dp))
-                            val ep = AuthPreferences.currentBridgeHttpUrl.removePrefix("http://").removePrefix("https://")
-                            Text(
-                                text = stringResource(R.string.project_sidebar_checking_auto_retrying, ep.toString()),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                textAlign = androidx.compose.ui.text.style.TextAlign.Center
-                            )
-                            Spacer(modifier = Modifier.height(12.dp))
-                            Button(
-                                onClick = onRefreshTree,
-                                shape = RoundedCornerShape(8.dp),
-                                colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary)
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Default.Refresh,
-                                    contentDescription = null,
-                                    modifier = Modifier.size(16.dp)
-                                )
-                                Spacer(modifier = Modifier.width(6.dp))
-                                Text(stringResource(R.string.project_sidebar_retry_now), fontSize = 13.sp)
-                            }
-                        }
+                        val ep = AuthPreferences.currentBridgeHttpUrl.removePrefix("http://").removePrefix("https://")
+                        DsEmptyState(
+                            icon = Icons.Default.CloudOff,
+                            title = stringResource(R.string.project_sidebar_ide_server_offline),
+                            subtitle = stringResource(R.string.project_sidebar_checking_auto_retrying, ep.toString()),
+                            actionLabel = stringResource(R.string.project_sidebar_retry_now),
+                            onAction = onRefreshTree
+                        )
                     } else {
-                        Text(
-                            text = if (activeProject == null) stringResource(R.string.project_sidebar_open_or_create_a_project_to_view) else stringResource(R.string.project_sidebar_project_is_empty),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        DsEmptyState(
+                            icon = Icons.Outlined.FolderOpen,
+                            title = if (activeProject == null) stringResource(R.string.project_sidebar_open_or_create_a_project_to_view) else stringResource(R.string.project_sidebar_project_is_empty)
                         )
                     }
                 }
@@ -503,152 +470,77 @@ fun ProjectSidebar(
 
     // --- 1. Create File / Folder Dialog ---
     if (showCreateFileDialog != null) {
-        AlertDialog(
-            onDismissRequest = { showCreateFileDialog = null },
-            shape = RoundedCornerShape(AntiGemDesign.radii.popover),
-            containerColor = dsGroupedCardColor(),
-            icon = {
-                Icon(
-                    imageVector = if (isNewFolderMode) Icons.Default.CreateNewFolder else Icons.Default.NoteAdd,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.onSurface,
-                    modifier = Modifier.size(28.dp)
-                )
-            },
-            title = { Text(if (isNewFolderMode) stringResource(R.string.project_sidebar_create_folder) else stringResource(R.string.project_sidebar_create_file), fontWeight = FontWeight.Bold) },
-            text = {
-                OutlinedTextField(
-                    value = newItemName,
-                    onValueChange = { newItemName = it },
-                    shape = RoundedCornerShape(AntiGemDesign.radii.md),
-                    label = { Text(if (isNewFolderMode) stringResource(R.string.project_sidebar_folder_name) else stringResource(R.string.project_sidebar_file_name)) },
-                    placeholder = { Text(if (isNewFolderMode) stringResource(R.string.project_sidebar_e_g_components) else stringResource(R.string.project_sidebar_e_g_utils_py)) },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
-                )
-            },
-            confirmButton = {
-                DsPrimaryPillButton(
-                    text = stringResource(R.string.workspace_folder_browser_dialog_create),
-                    enabled = newItemName.isNotBlank(),
-                    onClick = {
-                        val parent = showCreateFileDialog ?: ""
-                        if (newItemName.isNotBlank() && parent.isNotBlank()) {
-                            val fullPath = "$parent/${newItemName.trim()}"
-                            expandedPaths = expandedPaths + parent
-                            onCreateFile(fullPath, newItemName.trim(), isNewFolderMode)
-                            newItemName = ""
-                            showCreateFileDialog = null
-                        }
-                    }
-                )
-            },
-            dismissButton = {
-                TextButton(onClick = { showCreateFileDialog = null }) {
-                    Text(stringResource(R.string.accounts_ui_cancel))
+        DsConfirmDialog(
+            title = if (isNewFolderMode) stringResource(R.string.project_sidebar_create_folder) else stringResource(R.string.project_sidebar_create_file),
+            confirmLabel = stringResource(R.string.workspace_folder_browser_dialog_create),
+            dismissLabel = stringResource(R.string.accounts_ui_cancel),
+            confirmEnabled = newItemName.isNotBlank(),
+            onConfirm = {
+                val parent = showCreateFileDialog ?: ""
+                if (newItemName.isNotBlank() && parent.isNotBlank()) {
+                    val fullPath = "$parent/${newItemName.trim()}"
+                    expandedPaths = expandedPaths + parent
+                    onCreateFile(fullPath, newItemName.trim(), isNewFolderMode)
+                    newItemName = ""
+                    showCreateFileDialog = null
                 }
-            }
-        )
+            },
+            onDismiss = { showCreateFileDialog = null }
+        ) {
+            DsTextField(
+                value = newItemName,
+                onValueChange = { newItemName = it },
+                label = if (isNewFolderMode) stringResource(R.string.project_sidebar_folder_name) else stringResource(R.string.project_sidebar_file_name),
+                placeholder = if (isNewFolderMode) stringResource(R.string.project_sidebar_e_g_components) else stringResource(R.string.project_sidebar_e_g_utils_py),
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth()
+            )
+        }
     }
 
     // --- 2. Rename Dialog ---
     showRenameDialog?.let { node ->
         var renameInput by remember(node) { mutableStateOf(node.name) }
-        AlertDialog(
-            onDismissRequest = { showRenameDialog = null },
-            shape = RoundedCornerShape(AntiGemDesign.radii.popover),
-            containerColor = dsGroupedCardColor(),
-            icon = {
-                Icon(
-                    imageVector = Icons.Default.DriveFileRenameOutline,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.onSurface,
-                    modifier = Modifier.size(28.dp)
-                )
-            },
-            title = {
-                Text(
-                    text = stringResource(R.string.project_sidebar_rename, (if (node.isDir) "Folder" else "File").toString()),
-                    fontWeight = FontWeight.Bold
-                )
-            },
-            text = {
-                OutlinedTextField(
-                    value = renameInput,
-                    onValueChange = { renameInput = it },
-                    shape = RoundedCornerShape(AntiGemDesign.radii.md),
-                    label = { Text(stringResource(R.string.project_sidebar_new_name)) },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
-                )
-            },
-            confirmButton = {
-                DsPrimaryPillButton(
-                    text = stringResource(R.string.agy_cloud_ui_rename),
-                    enabled = renameInput.trim().isNotBlank() && renameInput.trim() != node.name,
-                    onClick = {
-                        val trimmed = renameInput.trim()
-                        if (trimmed.isNotBlank() && trimmed != node.name) {
-                            val parent = java.io.File(node.path).parent ?: ""
-                            val newPath = if (parent.isNotBlank()) "$parent/$trimmed" else trimmed
-                            showRenameDialog = null
-                            onRenameFile(node.path, newPath)
-                        }
-                    }
-                )
-            },
-            dismissButton = {
-                TextButton(onClick = { showRenameDialog = null }) {
-                    Text(stringResource(R.string.accounts_ui_cancel))
+        DsConfirmDialog(
+            title = stringResource(R.string.project_sidebar_rename, (if (node.isDir) "Folder" else "File").toString()),
+            confirmLabel = stringResource(R.string.agy_cloud_ui_rename),
+            dismissLabel = stringResource(R.string.accounts_ui_cancel),
+            confirmEnabled = renameInput.trim().isNotBlank() && renameInput.trim() != node.name,
+            onConfirm = {
+                val trimmed = renameInput.trim()
+                if (trimmed.isNotBlank() && trimmed != node.name) {
+                    val parent = java.io.File(node.path).parent ?: ""
+                    val newPath = if (parent.isNotBlank()) "$parent/$trimmed" else trimmed
+                    showRenameDialog = null
+                    onRenameFile(node.path, newPath)
                 }
-            }
-        )
+            },
+            onDismiss = { showRenameDialog = null }
+        ) {
+            DsTextField(
+                value = renameInput,
+                onValueChange = { renameInput = it },
+                label = stringResource(R.string.project_sidebar_new_name),
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth()
+            )
+        }
     }
 
     // --- 3. Delete Confirmation Dialog ---
     showDeleteDialog?.let { node ->
-        AlertDialog(
-            onDismissRequest = { showDeleteDialog = null },
-            shape = RoundedCornerShape(AntiGemDesign.radii.popover),
-            containerColor = dsGroupedCardColor(),
-            icon = {
-                Icon(
-                    imageVector = Icons.Default.DeleteForever,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.error,
-                    modifier = Modifier.size(30.dp)
-                )
+        DsConfirmDialog(
+            title = stringResource(R.string.claude_settings_screen_delete, (if (node.isDir) "Folder" else "File").toString()),
+            message = stringResource(R.string.project_sidebar_are_you_sure_you_want_to_permanently, node.name.toString()),
+            confirmLabel = stringResource(R.string.browser_screen_delete),
+            dismissLabel = stringResource(R.string.accounts_ui_cancel),
+            destructive = true,
+            onConfirm = {
+                val path = node.path
+                showDeleteDialog = null
+                onDeleteFile(path)
             },
-            title = {
-                Text(
-                    text = stringResource(R.string.claude_settings_screen_delete, (if (node.isDir) "Folder" else "File").toString()),
-                    fontWeight = FontWeight.Bold
-                )
-            },
-            text = {
-                Text(
-                    text = stringResource(R.string.project_sidebar_are_you_sure_you_want_to_permanently, node.name.toString()),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            },
-            confirmButton = {
-                Button(
-                    onClick = {
-                        val path = node.path
-                        showDeleteDialog = null
-                        onDeleteFile(path)
-                    },
-                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error)
-                ) {
-                    Text(stringResource(R.string.browser_screen_delete))
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { showDeleteDialog = null }) {
-                    Text(stringResource(R.string.accounts_ui_cancel))
-                }
-            }
+            onDismiss = { showDeleteDialog = null }
         )
     }
 
@@ -757,16 +649,12 @@ fun FileTreeNodeItem(
                     )
                 }
 
-                DropdownMenu(
+                DsAnchoredPopup(
                     expanded = menuExpanded,
-                    onDismissRequest = { menuExpanded = false },
-                    shape = RoundedCornerShape(12.dp),
-                    containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)),
-                    modifier = Modifier.widthIn(min = 175.dp)
+                    onDismissRequest = { menuExpanded = false }
                 ) {
                     if (node.isDir) {
-                        DropdownMenuItem(
+                        DsActionItem(
                             text = { Text(stringResource(R.string.project_sidebar_new_file), fontSize = 13.5.sp) },
                             leadingIcon = {
                                 Icon(
@@ -781,7 +669,7 @@ fun FileTreeNodeItem(
                                 onCreateChildFile(node.path, false)
                             }
                         )
-                        DropdownMenuItem(
+                        DsActionItem(
                             text = { Text(stringResource(R.string.workspace_folder_browser_dialog_new_folder), fontSize = 13.5.sp) },
                             leadingIcon = {
                                 Icon(
@@ -796,7 +684,7 @@ fun FileTreeNodeItem(
                                 onCreateChildFile(node.path, true)
                             }
                         )
-                        DropdownMenuItem(
+                        DsActionItem(
                             text = { Text(stringResource(R.string.floating_terminal_inspector_terminal), fontSize = 13.5.sp) },
                             leadingIcon = {
                                 Icon(
@@ -811,9 +699,9 @@ fun FileTreeNodeItem(
                                 onOpenTerminal(node.path)
                             }
                         )
-                        HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
+                        DsHairlineDivider(modifier = Modifier.padding(vertical = 4.dp))
                     }
-                    DropdownMenuItem(
+                    DsActionItem(
                         text = { Text(stringResource(R.string.agy_cloud_ui_rename), fontSize = 13.5.sp) },
                         leadingIcon = {
                             Icon(
@@ -829,7 +717,7 @@ fun FileTreeNodeItem(
                         }
                     )
                     if (!node.isDir) {
-                        DropdownMenuItem(
+                        DsActionItem(
                             text = { Text(stringResource(R.string.share_text), fontSize = 13.5.sp) },
                             leadingIcon = {
                                 Icon(
@@ -852,7 +740,7 @@ fun FileTreeNodeItem(
                             }
                         )
                     }
-                    DropdownMenuItem(
+                    DsActionItem(
                         text = { Text(stringResource(R.string.explorer_dialogs_details), fontSize = 13.5.sp) },
                         leadingIcon = {
                             Icon(
@@ -867,17 +755,17 @@ fun FileTreeNodeItem(
                             onDetailsRequested(node)
                         }
                     )
-                    HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
-                    DropdownMenuItem(
-                        text = { Text(stringResource(R.string.browser_screen_delete), color = MaterialTheme.colorScheme.error, fontSize = 13.5.sp) },
+                    DsHairlineDivider(modifier = Modifier.padding(vertical = 4.dp))
+                    DsActionItem(
+                        text = { Text(stringResource(R.string.browser_screen_delete), fontSize = 13.5.sp) },
                         leadingIcon = {
                             Icon(
                                 imageVector = Icons.Default.DeleteOutline,
                                 contentDescription = null,
-                                tint = MaterialTheme.colorScheme.error,
                                 modifier = Modifier.size(18.dp)
                             )
                         },
+                        destructive = true,
                         onClick = {
                             menuExpanded = false
                             onDeleteRequested(node)
@@ -887,21 +775,25 @@ fun FileTreeNodeItem(
             }
         }
 
-        if (node.isDir && isExpanded && node.children.isNotEmpty()) {
-            node.children.forEach { child ->
-                FileTreeNodeItem(
-                    node = child,
-                    depth = depth + 1,
-                    activeFilePath = activeFilePath,
-                    expandedPaths = expandedPaths,
-                    onToggleExpand = onToggleExpand,
-                    onOpenFile = onOpenFile,
-                    onCreateChildFile = onCreateChildFile,
-                    onRenameRequested = onRenameRequested,
-                    onDetailsRequested = onDetailsRequested,
-                    onDeleteRequested = onDeleteRequested,
-                    onOpenTerminal = onOpenTerminal
-                )
+        if (node.isDir && node.children.isNotEmpty()) {
+            DsExpandableContent(expanded = isExpanded) {
+                Column {
+                    node.children.forEach { child ->
+                        FileTreeNodeItem(
+                            node = child,
+                            depth = depth + 1,
+                            activeFilePath = activeFilePath,
+                            expandedPaths = expandedPaths,
+                            onToggleExpand = onToggleExpand,
+                            onOpenFile = onOpenFile,
+                            onCreateChildFile = onCreateChildFile,
+                            onRenameRequested = onRenameRequested,
+                            onDetailsRequested = onDetailsRequested,
+                            onDeleteRequested = onDeleteRequested,
+                            onOpenTerminal = onOpenTerminal
+                        )
+                    }
+                }
             }
         }
     }

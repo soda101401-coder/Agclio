@@ -44,7 +44,9 @@ import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import ai.antigem.data.remote.SlashCommandItem
+import ai.antigem.theme.AntiGemDesign
 import ai.antigem.theme.QuotaGreen
+import ai.antigem.ui.designsystem.dsGroupedCardColor
 
 private data class SlashGroup(@androidx.annotation.StringRes val title: Int, val icon: ImageVector, val color: Color)
 
@@ -75,11 +77,11 @@ fun SlashCommandOverlay(
 
     Surface(
         modifier = modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(18.dp),
-        color = MaterialTheme.colorScheme.surface,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f)),
-        shadowElevation = 10.dp,
-        tonalElevation = 2.dp
+        shape = RoundedCornerShape(AntiGemDesign.radii.popover),
+        color = dsGroupedCardColor(),
+        border = BorderStroke(AntiGemDesign.borders.hairline, MaterialTheme.colorScheme.outlineVariant.copy(alpha = AntiGemDesign.alpha.hairlineBorder)),
+        shadowElevation = AntiGemDesign.elevation.floating,
+        tonalElevation = AntiGemDesign.elevation.flat
     ) {
         LazyColumn(
             modifier = Modifier.fillMaxWidth().heightIn(max = 300.dp),

@@ -37,7 +37,10 @@ import coil.request.ImageRequest
 import ai.antigem.domain.model.ArtifactSnapshot
 import ai.antigem.theme.AntiGemDesign
 import ai.antigem.ui.designsystem.DsCircleIconButton
+import ai.antigem.ui.designsystem.DsEmptyState
 import ai.antigem.ui.designsystem.DsHairlineDivider
+import ai.antigem.ui.designsystem.DsIconButton
+import ai.antigem.ui.designsystem.DsIconKind
 import ai.antigem.ui.designsystem.dsGroupedCanvasColor
 import ai.antigem.ui.designsystem.dsGroupedCardColor
 import ai.antigem.ui.designsystem.dsSoftSelectedFill
@@ -138,35 +141,14 @@ fun ArtifactsDrawerContent(
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .weight(1f)
-                    .padding(32.dp),
+                    .weight(1f),
                 contentAlignment = Alignment.Center
             ) {
-                Column(
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.Center
-                ) {
-                    Icon(
-                        imageVector = Icons.Outlined.FolderOpen,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.35f),
-                        modifier = Modifier.size(48.dp)
-                    )
-                    Spacer(modifier = Modifier.height(12.dp))
-                    Text(
-                        text = stringResource(R.string.artifacts_drawer_content_no_artifacts_generated_yet),
-                        fontSize = 14.sp,
-                        fontWeight = FontWeight.Medium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f)
-                    )
-                    Spacer(modifier = Modifier.height(4.dp))
-                    Text(
-                        text = stringResource(R.string.artifacts_drawer_content_plans_walkthroughs_and_generated_images_will_appear),
-                        fontSize = 12.sp,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f),
-                        textAlign = androidx.compose.ui.text.style.TextAlign.Center
-                    )
-                }
+                DsEmptyState(
+                    icon = DsIconKind.Folder.vector,
+                    title = stringResource(R.string.artifacts_drawer_content_no_artifacts_generated_yet),
+                    subtitle = stringResource(R.string.artifacts_drawer_content_plans_walkthroughs_and_generated_images_will_appear)
+                )
             }
         } else {
             LazyColumn(
@@ -326,20 +308,17 @@ private fun ArtifactCardItem(
                 }
 
                 // Download Button
-                IconButton(
+                DsIconButton(
+                    icon = DsIconKind.Download.vector,
+                    label = stringResource(R.string.artifacts_drawer_content_download_to_downloads_antigem),
                     onClick = onDownload,
+                    tint = MaterialTheme.colorScheme.onSurface,
+                    iconSize = 17.dp,
                     modifier = Modifier
                         .size(34.dp)
                         .clip(CircleShape)
                         .background(MaterialTheme.colorScheme.surfaceVariant)
-                ) {
-                    Icon(
-                        imageVector = Icons.Outlined.Download,
-                        contentDescription = stringResource(R.string.artifacts_drawer_content_download_to_downloads_antigem),
-                        tint = MaterialTheme.colorScheme.onSurface,
-                        modifier = Modifier.size(17.dp)
-                    )
-                }
+                )
             }
 
             // Summary box if present

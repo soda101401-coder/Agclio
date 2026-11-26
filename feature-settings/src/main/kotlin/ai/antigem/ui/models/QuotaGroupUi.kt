@@ -28,15 +28,15 @@ import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.SwapHoriz
 import androidx.compose.material.icons.outlined.Tune
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
+import ai.antigem.ui.designsystem.DsActionItem
+import ai.antigem.ui.designsystem.DsAnchoredPopup
+import ai.antigem.ui.designsystem.DsHairlineDivider
+import ai.antigem.ui.designsystem.DsHintBanner
+import ai.antigem.ui.designsystem.DsIconButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -202,40 +202,27 @@ fun PillWindowRow(selected: QuotaPillWindow, accent: Color, modifier: Modifier =
 @Composable
 fun EditGroupsAction(editing: Boolean, accent: Color, onToggle: () -> Unit) {
     val bg by animateColorAsState(if (editing) ai.antigem.ui.designsystem.dsSoftSelectedFill() else Color.Transparent, label = "edit_groups_bg")
-    IconButton(onClick = onToggle, modifier = Modifier.size(38.dp)) {
-        Box(Modifier.size(32.dp).clip(CircleShape).background(bg), contentAlignment = Alignment.Center) {
-            Icon(
-                if (editing) Icons.Filled.Check else Icons.Outlined.Edit,
-                contentDescription = if (editing) stringResource(R.string.quota_group_ui_done_editing_groups) else stringResource(R.string.quota_group_ui_edit_quota_groups),
-                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.size(18.dp)
-            )
-        }
+    Box(Modifier.size(38.dp).clip(CircleShape).background(bg), contentAlignment = Alignment.Center) {
+        DsIconButton(
+            icon = if (editing) Icons.Filled.Check else Icons.Outlined.Edit,
+            label = if (editing) stringResource(R.string.quota_group_ui_done_editing_groups) else stringResource(R.string.quota_group_ui_edit_quota_groups),
+            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            iconSize = 18.dp,
+            onClick = onToggle
+        )
     }
 }
 
 /** Shown while editing groups. */
 @Composable
 fun EditGroupsBanner(accent: Color, modifier: Modifier = Modifier, onDone: () -> Unit) {
-    Surface(
-        modifier = modifier.fillMaxWidth().padding(top = 10.dp),
-        shape = RoundedCornerShape(14.dp),
-        color = ai.antigem.ui.designsystem.dsSoftSelectedFill(),
-        border = BorderStroke(0.75.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
-    ) {
-        Row(Modifier.padding(start = 12.dp, end = 4.dp, top = 6.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-            Icon(Icons.Outlined.Tune, null, tint = MaterialTheme.colorScheme.onSurface, modifier = Modifier.size(18.dp))
-            Spacer(Modifier.width(10.dp))
-            Text(
-                stringResource(R.string.quota_group_ui_edit_quota_groups),
-                fontSize = 13.sp,
-                fontWeight = FontWeight.SemiBold,
-                color = MaterialTheme.colorScheme.onSurface,
-                modifier = Modifier.weight(1f)
-            )
-            TextButton(onClick = onDone) { Text(stringResource(R.string.browser_screen_done), color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.SemiBold) }
-        }
-    }
+    DsHintBanner(
+        text = stringResource(R.string.quota_group_ui_edit_quota_groups),
+        icon = Icons.Outlined.Tune,
+        actionLabel = stringResource(R.string.browser_screen_done),
+        onAction = onDone,
+        modifier = modifier.padding(top = 10.dp)
+    )
 }
 
 /** "⇄ Gemini 4 Argon ▾": moves a model to another quota group, or back to the automatic one. */
@@ -266,20 +253,20 @@ fun GroupMoveButton(
                 Icon(Icons.Filled.ArrowDropDown, null, tint = onSurface, modifier = Modifier.size(18.dp))
             }
         }
-        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
-            DropdownMenuItem(
+        DsAnchoredPopup(expanded = open, onDismissRequest = { open = false }) {
+            DsActionItem(
                 text = {
                     Column {
                         Text(stringResource(R.string.quota_group_ui_automatic), fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
                         Text(automatic?.title ?: stringResource(R.string.quota_group_ui_no_group), fontSize = 11.5.sp, color = muted)
                     }
                 },
-                leadingIcon = { CheckSlot(!isMoved, onSurface) },
+                selected = !isMoved,
                 onClick = { open = false; onPick(null) }
             )
-            HorizontalDivider(color = onSurface.copy(alpha = 0.08f))
+            DsHairlineDivider()
             groups.forEach { g ->
-                DropdownMenuItem(
+                DsActionItem(
                     text = {
                         Column {
                             Text(g.title, fontSize = 14.sp)
@@ -287,7 +274,7 @@ fun GroupMoveButton(
                             if (limits.isNotBlank()) Text(limits, fontSize = 11.5.sp, color = muted)
                         }
                     },
-                    leadingIcon = { CheckSlot(isMoved && g.id == current?.id, onSurface) },
+                    selected = isMoved && g.id == current?.id,
                     onClick = { open = false; onPick(g.id) }
                 )
             }

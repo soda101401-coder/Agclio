@@ -33,6 +33,19 @@ import ai.antigem.theme.QuotaGreen
 import ai.antigem.ui.components.MarkdownBlockView
 import ai.antigem.ui.components.bouncyVerticalScroll
 import ai.antigem.ui.components.parseMarkdownBlocks
+import ai.antigem.ui.designsystem.DsButton
+import ai.antigem.ui.designsystem.DsButtonKind
+import ai.antigem.ui.designsystem.DsConfirmDialog
+import ai.antigem.ui.designsystem.DsDisclosureHeader
+import ai.antigem.ui.designsystem.DsExpandableContent
+import ai.antigem.ui.designsystem.DsGroupedCard
+import ai.antigem.ui.designsystem.DsHairlineDivider
+import ai.antigem.ui.designsystem.DsHintBanner
+import ai.antigem.ui.designsystem.DsIconButton
+import ai.antigem.ui.designsystem.DsLoadingRow
+import ai.antigem.ui.designsystem.DsProgress
+import ai.antigem.ui.designsystem.DsStatusTone
+import ai.antigem.ui.designsystem.dsSoftSelectedFill
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -55,91 +68,75 @@ fun StemRenderingScreen() {
     var cacheTick by remember { mutableIntStateOf(0) }
     LaunchedEffect(installed, cacheTick) { cacheBytes = withContext(Dispatchers.IO) { RenderBundle.cacheSizeBytes() } }
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
-    val cardColor = MaterialTheme.colorScheme.surfaceContainerLow
 
     Column(Modifier.fillMaxSize().bouncyVerticalScroll(rememberScrollState()).padding(16.dp)) {
-        Text(
-            "聊天学习笔记的扩展块：化学式、分子结构、函数图像、几何、物理仿真以及 " +
-                "TikZ 图形（电路、受力分析图、光学）。全部在本机离线运行。",
-            fontSize = 12.5.sp, lineHeight = 17.sp, color = muted
-        )
-        Spacer(Modifier.height(16.dp))
-
         // ----- the bundle -----
-        Surface(shape = RoundedCornerShape(16.dp), color = cardColor, modifier = Modifier.fillMaxWidth()) {
+        DsGroupedCard(modifier = Modifier.fillMaxWidth()) {
             Column(Modifier.padding(14.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
                         Text(stringResource(R.string.stem_rendering_screen_offline_bundle), fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
                         Text(
-                            "${RenderBundle.BUNDLE_TAG} · ${mb(RenderBundle.BUNDLE_SIZE)} download" + if (installed) " · installed" else "",
+                            "${RenderBundle.BUNDLE_TAG} · ${mb(RenderBundle.BUNDLE_SIZE)}" + if (installed) " · 已安装" else "",
                             fontSize = 12.sp, color = if (installed) QuotaGreen else muted
                         )
                     }
                 }
-                Spacer(Modifier.height(8.dp))
-                Text(
-                    "SmilesDrawer、function-plot、JSXGraph、Matter.js、TikZJax（TeX 加 circuitikz、pgfplots、chemfig）以及 " +
-                        "Mermaid，均为固定版本，来自 AntiGem 的 GitHub Release。下载后按固定校验和核对，再存入应用的私有存储。",
-                    fontSize = 13.sp, lineHeight = 18.sp
-                )
                 Spacer(Modifier.height(10.dp))
-                // heavy: warn before (and after) installing
-                val warn = ai.antigem.theme.AppColors.warning
-                Row(
-                    Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(10.dp))
-                        .background(warn.copy(alpha = 0.12f))
-                        .padding(10.dp),
-                    verticalAlignment = Alignment.Top
-                ) {
-                    Icon(Icons.Outlined.Warning, null, tint = warn, modifier = Modifier.size(18.dp))
-                    Spacer(Modifier.width(8.dp))
-                    Text(
-                        "比较吃手机性能。每个图表块都在独立的 WebView 中运行，TikZ 图形会在手机上跑 TeX" +
-                            "（首次需要几秒并占用较多内存，且逐个执行；之后会缓存）。" +
-                            "图表较多的聊天可能卡顿或滚动不畅，旧机型尤为明显。" +
-                            "下方不用的项可以关掉。",
-                        fontSize = 12.5.sp, lineHeight = 17.sp
-                    )
-                }
+                DsHintBanner(
+                    text = "每个图表块在独立 WebView 中运行，TikZ 首次渲染较慢且占内存，不用的项可在下方关闭。",
+                    icon = Icons.Outlined.Warning,
+                    tone = DsStatusTone.WARNING
+                )
                 Spacer(Modifier.height(10.dp))
                 when (val s = status) {
                     is RenderBundle.Status.Downloading -> {
                         val fraction = if (s.total > 0) (s.done.toFloat() / s.total).coerceIn(0f, 1f) else 0f
-                        LinearProgressIndicator(progress = { fraction }, modifier = Modifier.fillMaxWidth())
+                        DsProgress(
+                            progress = fraction,
+                            label = stringResource(R.string.stem_rendering_screen_downloading_of, (mb(s.done)).toString(), (mb(s.total)).toString())
+                        )
                         Spacer(Modifier.height(6.dp))
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text(stringResource(R.string.stem_rendering_screen_downloading_of, (mb(s.done)).toString(), (mb(s.total)).toString()), fontSize = 12.sp, color = muted, modifier = Modifier.weight(1f))
-                            TextButton(onClick = { RenderBundle.cancel() }) { Text(stringResource(R.string.accounts_ui_cancel)) }
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                            DsButton(
+                                text = stringResource(R.string.accounts_ui_cancel),
+                                onClick = { RenderBundle.cancel() },
+                                kind = DsButtonKind.TEXT,
+                                minHeight = 36.dp
+                            )
                         }
                     }
                     RenderBundle.Status.Extracting -> {
-                        LinearProgressIndicator(Modifier.fillMaxWidth())
-                        Spacer(Modifier.height(6.dp))
-                        Text(stringResource(R.string.stem_rendering_screen_unpacking), fontSize = 12.sp, color = muted)
+                        DsLoadingRow(label = stringResource(R.string.stem_rendering_screen_unpacking))
                     }
                     else -> {
                         if (s is RenderBundle.Status.Failed) {
-                            Text(s.message, fontSize = 12.5.sp, color = MaterialTheme.colorScheme.error)
+                            DsHintBanner(text = s.message, tone = DsStatusTone.DANGER)
                             Spacer(Modifier.height(6.dp))
                         }
                         if (installed) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                OutlinedButton(onClick = { confirmRemove = true }) { Text(stringResource(R.string.browser_screen_remove)) }
-                                Spacer(Modifier.width(8.dp))
-                                TextButton(
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                DsButton(
+                                    text = stringResource(R.string.browser_screen_remove),
+                                    onClick = { confirmRemove = true },
+                                    kind = DsButtonKind.OUTLINE,
+                                    minHeight = 36.dp
+                                )
+                                DsButton(
+                                    text = stringResource(R.string.stem_rendering_screen_clear_tikz_cache, (mb(cacheBytes)).toString()),
                                     onClick = { RenderBundle.clearCache(); cacheTick++ },
-                                    enabled = cacheBytes > 0
-                                ) { Text(stringResource(R.string.stem_rendering_screen_clear_tikz_cache, (mb(cacheBytes)).toString())) }
+                                    kind = DsButtonKind.TEXT,
+                                    enabled = cacheBytes > 0,
+                                    minHeight = 36.dp
+                                )
                             }
                         } else {
-                            Button(onClick = { RenderBundle.download(context) }) {
-                                Icon(Icons.Outlined.CloudDownload, null, modifier = Modifier.size(18.dp))
-                                Spacer(Modifier.width(8.dp))
-                                Text(if (s is RenderBundle.Status.Failed) stringResource(R.string.checkpoint_restore_sheet_try_again) else stringResource(R.string.stem_rendering_screen_download_bundle))
-                            }
+                            DsButton(
+                                text = if (s is RenderBundle.Status.Failed) stringResource(R.string.checkpoint_restore_sheet_try_again) else stringResource(R.string.stem_rendering_screen_download_bundle),
+                                onClick = { RenderBundle.download(context) },
+                                kind = DsButtonKind.PRIMARY,
+                                leadingIcon = Icons.Outlined.CloudDownload
+                            )
                         }
                     }
                 }
@@ -148,23 +145,17 @@ fun StemRenderingScreen() {
 
         // ----- what to use -----
         Spacer(Modifier.height(22.dp))
-        Text(stringResource(R.string.stem_rendering_screen_what_to_use), fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
-        Text(
-            "初始全部关闭。关闭时：该块会以代码形式显示，也不会告知智能体。" +
-                if (installed) "" else " 下载离线包后即可开启依赖它的部分。",
-            fontSize = 12.sp, color = muted
-        )
-        Spacer(Modifier.height(10.dp))
-        Surface(shape = RoundedCornerShape(16.dp), color = cardColor, modifier = Modifier.fillMaxWidth()) {
+        SettingsSectionTitle(stringResource(R.string.stem_rendering_screen_what_to_use))
+        Spacer(Modifier.height(8.dp))
+        DsGroupedCard(modifier = Modifier.fillMaxWidth()) {
             Column(Modifier.padding(vertical = 6.dp)) {
                 RenderComponent.entries.forEachIndexed { i, c ->
-                    if (i > 0) HorizontalDivider(Modifier.padding(horizontal = 14.dp), thickness = 0.5.dp, color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
+                    if (i > 0) DsHairlineDivider(Modifier.padding(horizontal = 14.dp))
                     Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
                         Column(Modifier.weight(1f)) {
                             Text(stringResource(c.zhTitleRes), fontSize = 14.sp, fontWeight = FontWeight.Medium)
-                            Text(stringResource(c.zhSummaryRes), fontSize = 12.sp, lineHeight = 16.sp, color = muted)
                             val note = when {
-                                !c.fromBundle -> "${c.library} · 内置，无需下载"
+                                !c.fromBundle -> "${c.library} · 内置"
                                 !installed -> "${c.library} ${c.version} · 需要离线包"
                                 else -> "${c.library} ${c.version}"
                             }
@@ -184,7 +175,7 @@ fun StemRenderingScreen() {
 
         // ----- agents -----
         Spacer(Modifier.height(22.dp))
-        Surface(shape = RoundedCornerShape(16.dp), color = cardColor, modifier = Modifier.fillMaxWidth()) {
+        DsGroupedCard(modifier = Modifier.fillMaxWidth()) {
             Column(Modifier.padding(14.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
@@ -193,17 +184,14 @@ fun StemRenderingScreen() {
                     }
                     SettingsSwitch(checked = tellAgents, onCheckedChange = { RenderBundle.setTellAgents(it) })
                 }
-                Spacer(Modifier.height(8.dp))
-                Text(
-                    "简要列出本机可用的块及其确切版本，供智能体在回答中使用" +
-                        (if (GlobalContext.canReadAppFiles) "，并说明完整指南在本机的位置（仅在需要时读取）" else "") +
-                        "。内容变化后聊天会重新获取。",
-                    fontSize = 13.sp, lineHeight = 18.sp
+                Spacer(Modifier.height(6.dp))
+                DsDisclosureHeader(
+                    title = if (showPrompt) stringResource(R.string.global_context_screen_hide_the_text) else stringResource(R.string.global_context_screen_show_exactly_what_is_sent),
+                    expanded = showPrompt,
+                    onToggle = { showPrompt = !showPrompt },
+                    compact = true
                 )
-                TextButton(onClick = { showPrompt = !showPrompt }, contentPadding = PaddingValues(horizontal = 0.dp)) {
-                    Text(if (showPrompt) stringResource(R.string.global_context_screen_hide_the_text) else stringResource(R.string.global_context_screen_show_exactly_what_is_sent))
-                }
-                if (showPrompt) {
+                DsExpandableContent(expanded = showPrompt) {
                     val text = remember(active, tellAgents, installed) {
                         if (!tellAgents) "(off: nothing is sent)"
                         else RenderBundle.promptSection(canReadFiles = GlobalContext.canReadAppFiles) ?: "(nothing switched on)"
@@ -215,7 +203,7 @@ fun StemRenderingScreen() {
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .clip(RoundedCornerShape(10.dp))
-                                .background(MaterialTheme.colorScheme.surfaceContainerHighest)
+                                .background(dsSoftSelectedFill())
                                 .padding(10.dp)
                         )
                     }
@@ -225,23 +213,25 @@ fun StemRenderingScreen() {
 
         // ----- guide -----
         Spacer(Modifier.height(16.dp))
-        FilledTonalButton(onClick = { showGuide = true }, modifier = Modifier.fillMaxWidth()) {
-            Icon(Icons.AutoMirrored.Outlined.MenuBook, null, modifier = Modifier.size(18.dp))
-            Spacer(Modifier.width(8.dp))
-            Text(stringResource(R.string.stem_rendering_screen_guide_syntax_and_live_examples))
-        }
+        DsButton(
+            text = stringResource(R.string.stem_rendering_screen_guide_syntax_and_live_examples),
+            onClick = { showGuide = true },
+            modifier = Modifier.fillMaxWidth(),
+            kind = DsButtonKind.SECONDARY,
+            leadingIcon = Icons.AutoMirrored.Outlined.MenuBook
+        )
         Spacer(Modifier.height(24.dp))
     }
 
     if (confirmRemove) {
-        AlertDialog(
-            onDismissRequest = { confirmRemove = false },
-            title = { Text(stringResource(R.string.stem_rendering_screen_remove_the_bundle)) },
-            text = { Text(stringResource(R.string.stem_rendering_screen_blocks_that_need_it_show_as_code)) },
-            confirmButton = {
-                TextButton(onClick = { RenderBundle.remove(); confirmRemove = false; cacheTick++ }) { Text(stringResource(R.string.browser_screen_remove)) }
-            },
-            dismissButton = { TextButton(onClick = { confirmRemove = false }) { Text(stringResource(R.string.accounts_ui_cancel)) } }
+        DsConfirmDialog(
+            title = stringResource(R.string.stem_rendering_screen_remove_the_bundle),
+            message = stringResource(R.string.stem_rendering_screen_blocks_that_need_it_show_as_code),
+            confirmLabel = stringResource(R.string.browser_screen_remove),
+            dismissLabel = stringResource(R.string.accounts_ui_cancel),
+            onConfirm = { RenderBundle.remove(); confirmRemove = false; cacheTick++ },
+            onDismiss = { confirmRemove = false },
+            destructive = true
         )
     }
     if (showGuide) StemGuideDialog(onDismiss = { showGuide = false })
@@ -261,11 +251,16 @@ private fun StemGuideDialog(onDismiss: () -> Unit) {
                     Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface).padding(horizontal = 12.dp, vertical = 8.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    IconButton(onClick = onDismiss, modifier = Modifier.size(36.dp)) { Icon(Icons.Default.Close, stringResource(R.string.accounts_ui_close)) }
+                    DsIconButton(
+                        icon = Icons.Default.Close,
+                        label = stringResource(R.string.accounts_ui_close),
+                        onClick = onDismiss,
+                        modifier = Modifier.size(36.dp)
+                    )
                     Spacer(Modifier.width(6.dp))
                     Text(stringResource(R.string.stem_rendering_screen_stem_diagrams_guide), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                 }
-                HorizontalDivider(thickness = 0.5.dp, color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.3f))
+                DsHairlineDivider()
                 LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp)) {
                     items(blocks) { block -> MarkdownBlockView(block = block) }
                 }

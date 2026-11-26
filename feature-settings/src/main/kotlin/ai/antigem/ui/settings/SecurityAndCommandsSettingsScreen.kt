@@ -14,6 +14,14 @@ import ai.antigem.core.resources.R
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.platform.LocalResources
 import ai.antigem.ui.components.bouncyVerticalScroll
+import ai.antigem.ui.designsystem.DsButton
+import ai.antigem.ui.designsystem.DsButtonKind
+import ai.antigem.ui.designsystem.DsConfirmDialog
+import ai.antigem.ui.designsystem.DsHairlineDivider
+import ai.antigem.ui.designsystem.DsLoadingRow
+import ai.antigem.ui.designsystem.DsRadioButton
+import ai.antigem.ui.designsystem.DsSwitch
+import ai.antigem.ui.designsystem.DsTextField
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
@@ -279,18 +287,17 @@ internal fun DataProtectionSubScreen(
 
                 Spacer(modifier = Modifier.height(14.dp))
                 if (isAdminActive) {
-                    OutlinedButton(
+                    DsButton(
+                        text = stringResource(R.string.settings_dialog_deactivate_uninstall_protection),
                         onClick = { showDeactivateAdminDialog = true },
-                        shape = RoundedCornerShape(10.dp),
                         modifier = Modifier.fillMaxWidth(),
-                        colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error)
-                    ) {
-                        Icon(Icons.Outlined.LockOpen, contentDescription = null, modifier = Modifier.size(16.dp))
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text(stringResource(R.string.settings_dialog_deactivate_uninstall_protection), fontSize = 13.sp)
-                    }
+                        kind = DsButtonKind.OUTLINE,
+                        leadingIcon = Icons.Outlined.LockOpen,
+                        contentColor = MaterialTheme.colorScheme.error
+                    )
                 } else {
-                    Button(
+                    DsButton(
+                        text = stringResource(R.string.settings_dialog_activate_uninstall_protection),
                         onClick = {
                             try {
                                 val intent = AntiGemDeviceAdminReceiver.createActivationIntent(context)
@@ -304,17 +311,14 @@ internal fun DataProtectionSubScreen(
                                 }
                             }
                         },
-                        shape = RoundedCornerShape(10.dp),
                         modifier = Modifier.fillMaxWidth(),
-                        colors = ButtonDefaults.buttonColors(containerColor = QuotaGreen)
-                    ) {
-                        Icon(Icons.Outlined.Security, contentDescription = null, modifier = Modifier.size(16.dp))
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text(stringResource(R.string.settings_dialog_activate_uninstall_protection), fontWeight = FontWeight.Bold, fontSize = 13.sp)
-                    }
+                        kind = DsButtonKind.PRIMARY,
+                        leadingIcon = Icons.Outlined.Security
+                    )
 
                     Spacer(modifier = Modifier.height(8.dp))
-                    OutlinedButton(
+                    DsButton(
+                        text = stringResource(R.string.settings_dialog_open_system_device_admin_apps_list),
                         onClick = {
                             try {
                                 context.startActivity(AntiGemDeviceAdminReceiver.createDeviceAdminSettingsIntent())
@@ -322,13 +326,10 @@ internal fun DataProtectionSubScreen(
                                 Toast.makeText(context, context.getString(R.string.settings_system_settings_failed, e.message), Toast.LENGTH_SHORT).show()
                             }
                         },
-                        shape = RoundedCornerShape(10.dp),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Icon(Icons.Outlined.Settings, contentDescription = null, modifier = Modifier.size(15.dp))
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text(stringResource(R.string.settings_dialog_open_system_device_admin_apps_list), fontSize = 12.5.sp)
-                    }
+                        modifier = Modifier.fillMaxWidth(),
+                        kind = DsButtonKind.OUTLINE,
+                        leadingIcon = Icons.Outlined.Settings
+                    )
 
                     if (Build.VERSION.SDK_INT >= 33) {
                         Spacer(modifier = Modifier.height(10.dp))
@@ -345,7 +346,8 @@ internal fun DataProtectionSubScreen(
                                     lineHeight = 15.sp
                                 )
                                 Spacer(modifier = Modifier.height(6.dp))
-                                TextButton(
+                                DsButton(
+                                    text = stringResource(R.string.settings_dialog_open_app_info),
                                     onClick = {
                                         try {
                                             val appInfoIntent = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
@@ -355,10 +357,10 @@ internal fun DataProtectionSubScreen(
                                             context.startActivity(appInfoIntent)
                                         } catch (_: Exception) {}
                                     },
-                                    modifier = Modifier.align(Alignment.End)
-                                ) {
-                                    Text(stringResource(R.string.settings_dialog_open_app_info), fontSize = 11.5.sp)
-                                }
+                                    modifier = Modifier.align(Alignment.End),
+                                    kind = DsButtonKind.TEXT,
+                                    minHeight = 34.dp
+                                )
                             }
                         }
                     }
@@ -400,7 +402,7 @@ internal fun DataProtectionSubScreen(
                             color = if (isShieldEnabled) AppColors.info else Color.Gray
                         )
                     }
-                    Switch(
+                    DsSwitch(
                         checked = isShieldEnabled,
                         onCheckedChange = { enabled ->
                             ManageSpaceActivity.setShieldEnabled(context, enabled)
@@ -418,7 +420,8 @@ internal fun DataProtectionSubScreen(
                 )
 
                 Spacer(modifier = Modifier.height(12.dp))
-                OutlinedButton(
+                DsButton(
+                    text = stringResource(R.string.settings_dialog_open_space_manager_preview),
                     onClick = {
                         try {
                             context.startActivity(Intent(context, ManageSpaceActivity::class.java))
@@ -426,49 +429,31 @@ internal fun DataProtectionSubScreen(
                             Toast.makeText(context, context.getString(R.string.settings_space_manager_failed, e.message), Toast.LENGTH_SHORT).show()
                         }
                     },
-                    shape = RoundedCornerShape(10.dp),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Icon(Icons.Outlined.Storage, contentDescription = null, modifier = Modifier.size(16.dp))
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text(stringResource(R.string.settings_dialog_open_space_manager_preview), fontSize = 13.sp)
-                }
+                    modifier = Modifier.fillMaxWidth(),
+                    kind = DsButtonKind.OUTLINE,
+                    leadingIcon = Icons.Outlined.Storage
+                )
             }
         }
     }
 
     if (showDeactivateAdminDialog) {
-        AlertDialog(
-            onDismissRequest = { showDeactivateAdminDialog = false },
-            icon = { Icon(Icons.Default.Warning, contentDescription = null, tint = MaterialTheme.colorScheme.error) },
-            title = { Text(stringResource(R.string.settings_dialog_disable_uninstall_protection)) },
-            text = {
-                Text(
-                    stringResource(R.string.settings_dialog_this_will_remove_antigem_s_device_admin),
-                    fontSize = 13.sp
-                )
-            },
-            confirmButton = {
-                Button(
-                    onClick = {
-                        showDeactivateAdminDialog = false
-                        AntiGemDeviceAdminReceiver.deactivateAdmin(context)
-                        isAdminActive = false
-                        scope.launch {
-                            delay(300)
-                            isAdminActive = AntiGemDeviceAdminReceiver.isAdminActive(context)
-                        }
-                    },
-                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error)
-                ) {
-                    Text(stringResource(R.string.settings_dialog_deactivate))
+        DsConfirmDialog(
+            title = stringResource(R.string.settings_dialog_disable_uninstall_protection),
+            message = stringResource(R.string.settings_dialog_this_will_remove_antigem_s_device_admin),
+            confirmLabel = stringResource(R.string.settings_dialog_deactivate),
+            dismissLabel = stringResource(R.string.accounts_ui_cancel),
+            onConfirm = {
+                showDeactivateAdminDialog = false
+                AntiGemDeviceAdminReceiver.deactivateAdmin(context)
+                isAdminActive = false
+                scope.launch {
+                    delay(300)
+                    isAdminActive = AntiGemDeviceAdminReceiver.isAdminActive(context)
                 }
             },
-            dismissButton = {
-                TextButton(onClick = { showDeactivateAdminDialog = false }) {
-                    Text(stringResource(R.string.accounts_ui_cancel))
-                }
-            }
+            onDismiss = { showDeactivateAdminDialog = false },
+            destructive = true
         )
     }
 }
@@ -559,21 +544,7 @@ private fun CommandsSubScreen(
                         .padding(vertical = 56.dp),
                     contentAlignment = Alignment.Center
                 ) {
-                    Column(
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(14.dp)
-                    ) {
-                        CircularProgressIndicator(
-                            modifier = Modifier.size(32.dp),
-                            strokeWidth = 2.5.dp,
-                            color = AppColors.primary
-                        )
-                        Text(
-                            text = stringResource(R.string.settings_dialog_connecting_to_agy_hub_loading_permissions),
-                            fontSize = 13.sp,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
+                    DsLoadingRow(label = stringResource(R.string.settings_dialog_connecting_to_agy_hub_loading_permissions))
                 }
             } else {
                 Card(
@@ -608,15 +579,12 @@ private fun CommandsSubScreen(
                             lineHeight = 17.sp
                         )
                         Spacer(modifier = Modifier.height(4.dp))
-                        Button(
+                        DsButton(
+                            text = stringResource(R.string.settings_dialog_retry_connection),
                             onClick = onRefreshSecurityAndProjects,
-                            shape = RoundedCornerShape(10.dp),
-                            colors = ButtonDefaults.buttonColors(containerColor = AppColors.primary)
-                        ) {
-                            Icon(Icons.Default.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Text(stringResource(R.string.settings_dialog_retry_connection), fontWeight = FontWeight.Bold)
-                        }
+                            kind = DsButtonKind.PRIMARY,
+                            leadingIcon = Icons.Default.Refresh
+                        )
                     }
                 }
             }
@@ -734,10 +702,9 @@ private fun CommandsSubScreen(
                             fontWeight = FontWeight.Bold,
                             color = if (isAutoReview) AppColors.primary else MaterialTheme.colorScheme.onSurface
                         )
-                        RadioButton(
+                        DsRadioButton(
                             selected = isAutoReview,
                             onClick = { onSetGlobalArtifactReviewMode("ARTIFACT_REVIEW_MODE_TURBO") },
-                            colors = RadioButtonDefaults.colors(selectedColor = AppColors.primary),
                             modifier = Modifier.size(18.dp)
                         )
                     }
@@ -778,10 +745,9 @@ private fun CommandsSubScreen(
                             fontWeight = FontWeight.Bold,
                             color = if (isAlwaysReview) AppColors.primary else MaterialTheme.colorScheme.onSurface
                         )
-                        RadioButton(
+                        DsRadioButton(
                             selected = isAlwaysReview,
                             onClick = { onSetGlobalArtifactReviewMode("ARTIFACT_REVIEW_MODE_ALWAYS") },
-                            colors = RadioButtonDefaults.colors(selectedColor = AppColors.primary),
                             modifier = Modifier.size(18.dp)
                         )
                     }
@@ -887,7 +853,7 @@ private fun CommandsSubScreen(
                         modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        RadioButton(
+                        DsRadioButton(
                             selected = isSelected,
                             onClick = {
                                 when (presetKey) {
@@ -908,7 +874,6 @@ private fun CommandsSubScreen(
                                     }
                                 }
                             },
-                            colors = RadioButtonDefaults.colors(selectedColor = AppColors.primary),
                             modifier = Modifier.size(20.dp)
                         )
                         Spacer(modifier = Modifier.width(12.dp))
@@ -945,7 +910,7 @@ private fun CommandsSubScreen(
                     // Granular Controls inside Custom Mode
                     if (presetKey == "CUSTOM" && isSelected) {
                         Spacer(modifier = Modifier.height(12.dp))
-                        HorizontalDivider(thickness = 0.5.dp, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f))
+                        DsHairlineDivider()
                         Spacer(modifier = Modifier.height(10.dp))
 
                         // Granular: Terminal Execution
@@ -1066,17 +1031,13 @@ private fun CommandsSubScreen(
                             lineHeight = 15.sp
                         )
                     }
-                    Switch(
+                    DsSwitch(
                         checked = activeSandbox,
-                        onCheckedChange = { onSetGlobalTerminalSandbox(it) },
-                        colors = SwitchDefaults.colors(
-                            checkedThumbColor = Color.White,
-                            checkedTrackColor = AppColors.primary
-                        )
+                        onCheckedChange = { onSetGlobalTerminalSandbox(it) }
                     )
                 }
 
-                HorizontalDivider(thickness = 0.5.dp, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f))
+                DsHairlineDivider()
 
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -1098,13 +1059,9 @@ private fun CommandsSubScreen(
                             lineHeight = 15.sp
                         )
                     }
-                    Switch(
+                    DsSwitch(
                         checked = requireApprovalForFileEdits,
-                        onCheckedChange = onSetRequireApprovalForFileEdits,
-                        colors = SwitchDefaults.colors(
-                            checkedThumbColor = Color.White,
-                            checkedTrackColor = AppColors.primary
-                        )
+                        onCheckedChange = onSetRequireApprovalForFileEdits
                     )
                 }
             }
@@ -1153,16 +1110,13 @@ private fun CommandsSubScreen(
                     )
                 }
                 Spacer(modifier = Modifier.width(8.dp))
-                Button(
+                DsButton(
+                    text = stringResource(R.string.settings_dialog_add_rule),
                     onClick = { showAddRuleDialog = true },
-                    shape = RoundedCornerShape(10.dp),
-                    colors = ButtonDefaults.buttonColors(containerColor = AppColors.primary),
-                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
-                ) {
-                    Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(16.dp))
-                    Spacer(modifier = Modifier.width(4.dp))
-                    Text(stringResource(R.string.settings_dialog_add_rule), fontSize = 12.sp, fontWeight = FontWeight.Bold)
-                }
+                    kind = DsButtonKind.PRIMARY,
+                    leadingIcon = Icons.Default.Add,
+                    minHeight = 36.dp
+                )
             }
 
             Spacer(modifier = Modifier.height(10.dp))
@@ -1444,22 +1398,21 @@ private fun CommandsSubScreen(
 
                             if (projectExpanded) {
                                 Spacer(modifier = Modifier.height(10.dp))
-                                HorizontalDivider(thickness = 0.5.dp, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f))
+                                DsHairlineDivider()
                                 Spacer(modifier = Modifier.height(10.dp))
 
                                 // Quick button to Inherit Global
                                 if (!project.isInheritingGlobal) {
-                                    Button(
+                                    DsButton(
+                                        text = stringResource(R.string.settings_dialog_set_to_inherit_global_settings),
                                         onClick = {
                                             onSetProjectInheritGlobal(project)
                                             projectExpanded = false
                                         },
                                         modifier = Modifier.fillMaxWidth(),
-                                        shape = RoundedCornerShape(8.dp),
-                                        colors = ButtonDefaults.buttonColors(containerColor = QuotaGreen)
-                                    ) {
-                                        Text(stringResource(R.string.settings_dialog_set_to_inherit_global_settings), fontSize = 12.sp, fontWeight = FontWeight.Bold)
-                                    }
+                                        kind = DsButtonKind.PRIMARY,
+                                        minHeight = 36.dp
+                                    )
                                     Spacer(modifier = Modifier.height(8.dp))
                                 }
 
@@ -1475,39 +1428,36 @@ private fun CommandsSubScreen(
                                     modifier = Modifier.fillMaxWidth(),
                                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                                 ) {
-                                    OutlinedButton(
+                                    DsButton(
+                                        text = stringResource(R.string.settings_dialog_default),
                                         onClick = {
                                             onSetProjectPreset(project, "CASCADE_COMMANDS_AUTO_EXECUTION_OFF", "AGENT_SETTING_POLICY_ASK")
                                             projectExpanded = false
                                         },
                                         modifier = Modifier.weight(1f),
-                                        shape = RoundedCornerShape(8.dp),
-                                        contentPadding = PaddingValues(horizontal = 4.dp, vertical = 6.dp)
-                                    ) {
-                                        Text(stringResource(R.string.settings_dialog_default), fontSize = 10.5.sp)
-                                    }
-                                    OutlinedButton(
+                                        kind = DsButtonKind.OUTLINE,
+                                        minHeight = 34.dp
+                                    )
+                                    DsButton(
+                                        text = stringResource(R.string.settings_dialog_machine),
                                         onClick = {
                                             onSetProjectPreset(project, "CASCADE_COMMANDS_AUTO_EXECUTION_OFF", "AGENT_SETTING_POLICY_ALLOW")
                                             projectExpanded = false
                                         },
                                         modifier = Modifier.weight(1f),
-                                        shape = RoundedCornerShape(8.dp),
-                                        contentPadding = PaddingValues(horizontal = 4.dp, vertical = 6.dp)
-                                    ) {
-                                        Text(stringResource(R.string.settings_dialog_machine), fontSize = 10.5.sp)
-                                    }
-                                    OutlinedButton(
+                                        kind = DsButtonKind.OUTLINE,
+                                        minHeight = 34.dp
+                                    )
+                                    DsButton(
+                                        text = stringResource(R.string.settings_dialog_turbo),
                                         onClick = {
                                             onSetProjectPreset(project, "CASCADE_COMMANDS_AUTO_EXECUTION_EAGER", "AGENT_SETTING_POLICY_ALLOW")
                                             projectExpanded = false
                                         },
                                         modifier = Modifier.weight(1f),
-                                        shape = RoundedCornerShape(8.dp),
-                                        contentPadding = PaddingValues(horizontal = 4.dp, vertical = 6.dp)
-                                    ) {
-                                        Text(stringResource(R.string.settings_dialog_turbo), fontSize = 10.5.sp)
-                                    }
+                                        kind = DsButtonKind.OUTLINE,
+                                        minHeight = 34.dp
+                                    )
                                 }
                             }
                         }
@@ -1674,163 +1624,142 @@ private fun AddPermissionRuleDialog(
         Triple("write_file", "✏️ ${stringResource(R.string.review_ui_action_write_file)}", stringResource(R.string.review_ui_action_write_file_description))
     )
 
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = {
-            Text(text = stringResource(R.string.settings_dialog_add_permission_grant_rule), fontWeight = FontWeight.Bold, fontSize = 16.sp)
-        },
-        text = {
-            Column(
+    DsConfirmDialog(
+        title = stringResource(R.string.settings_dialog_add_permission_grant_rule),
+        confirmLabel = stringResource(R.string.settings_dialog_save_rule),
+        dismissLabel = stringResource(R.string.accounts_ui_cancel),
+        onConfirm = { onAdd(selectedAction, patternText.trim(), selectedDecision) },
+        onDismiss = onDismiss,
+        confirmEnabled = patternText.isNotBlank()
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(max = 420.dp)
+                .verticalScroll(rememberScrollState()),
+            verticalArrangement = Arrangement.spacedBy(14.dp)
+        ) {
+            // Step 1: Select Action
+            Text(stringResource(R.string.settings_dialog_1_operation_type), fontWeight = FontWeight.SemiBold, fontSize = 12.5.sp)
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                actionOptions.forEach { (key, label, desc) ->
+                    val isSel = selectedAction == key
+                    Surface(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(8.dp))
+                            .clickable {
+                                selectedAction = key
+                                if (patternText.isBlank() || patternText == "*") {
+                                    patternText = if (key == "mcp" || key == "command") "*" else ""
+                                }
+                            },
+                        shape = RoundedCornerShape(8.dp),
+                        color = if (isSel) AppColors.primary.copy(alpha = 0.1f) else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.3f),
+                        border = BorderStroke(
+                            if (isSel) 1.5.dp else 1.dp,
+                            if (isSel) AppColors.primary else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f)
+                        )
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(10.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            DsRadioButton(
+                                selected = isSel,
+                                onClick = { selectedAction = key },
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(modifier = Modifier.width(10.dp))
+                            Column {
+                                Text(label, fontWeight = FontWeight.Bold, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurface)
+                                Text(desc, fontSize = 10.5.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Step 2: Target Pattern
+            Text(stringResource(R.string.settings_dialog_2_target_pattern), fontWeight = FontWeight.SemiBold, fontSize = 12.5.sp)
+            DsTextField(
+                value = patternText,
+                onValueChange = { patternText = it },
+                modifier = Modifier.fillMaxWidth(),
+                placeholder = when (selectedAction) {
+                    "command" -> stringResource(R.string.settings_dialog_e_g_npm_git)
+                    "mcp" -> stringResource(R.string.settings_dialog_e_g_local_tools)
+                    "read_file" -> stringResource(R.string.settings_dialog_e_g_home_cat_gemini)
+                    "write_file" -> stringResource(R.string.settings_dialog_e_g_home_cat_extra)
+                    else -> stringResource(R.string.settings_dialog_e_g)
+                },
+                singleLine = true
+            )
+
+            // Quick Templates
+            Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(14.dp)
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(4.dp)
             ) {
-                // Step 1: Select Action
-                Text(stringResource(R.string.settings_dialog_1_operation_type), fontWeight = FontWeight.SemiBold, fontSize = 12.5.sp)
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    actionOptions.forEach { (key, label, desc) ->
-                        val isSel = selectedAction == key
-                        Surface(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(8.dp))
-                                .clickable {
-                                    selectedAction = key
-                                    if (patternText.isBlank() || patternText == "*") {
-                                        patternText = if (key == "mcp" || key == "command") "*" else ""
-                                    }
-                                },
-                            shape = RoundedCornerShape(8.dp),
-                            color = if (isSel) AppColors.primary.copy(alpha = 0.1f) else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.3f),
-                            border = BorderStroke(
-                                if (isSel) 1.5.dp else 1.dp,
-                                if (isSel) AppColors.primary else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f)
-                            )
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(10.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                RadioButton(
-                                    selected = isSel,
-                                    onClick = { selectedAction = key },
-                                    colors = RadioButtonDefaults.colors(selectedColor = AppColors.primary),
-                                    modifier = Modifier.size(18.dp)
-                                )
-                                Spacer(modifier = Modifier.width(10.dp))
-                                Column {
-                                    Text(label, fontWeight = FontWeight.Bold, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurface)
-                                    Text(desc, fontSize = 10.5.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                }
-                            }
-                        }
-                    }
-                }
-
-                // Step 2: Target Pattern
-                Text(stringResource(R.string.settings_dialog_2_target_pattern), fontWeight = FontWeight.SemiBold, fontSize = 12.5.sp)
-                OutlinedTextField(
-                    value = patternText,
-                    onValueChange = { patternText = it },
-                    modifier = Modifier.fillMaxWidth(),
-                    placeholder = {
-                        Text(
-                            when (selectedAction) {
-                                "command" -> stringResource(R.string.settings_dialog_e_g_npm_git)
-                                "mcp" -> stringResource(R.string.settings_dialog_e_g_local_tools)
-                                "read_file" -> stringResource(R.string.settings_dialog_e_g_home_cat_gemini)
-                                "write_file" -> stringResource(R.string.settings_dialog_e_g_home_cat_extra)
-                                else -> stringResource(R.string.settings_dialog_e_g)
-                            },
-                            fontSize = 12.sp
-                        )
-                    },
-                    singleLine = true,
-                    textStyle = androidx.compose.ui.text.TextStyle(fontSize = 12.sp, fontFamily = FontFamily.Monospace),
-                    shape = RoundedCornerShape(10.dp)
-                )
-
-                // Quick Templates
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(4.dp)
-                ) {
-                    quickTemplates.forEach { tpl ->
-                        SuggestionChip(
-                            onClick = { patternText = tpl },
-                            label = { Text(tpl, fontSize = 10.5.sp, fontFamily = FontFamily.Monospace) }
-                        )
-                    }
-                }
-
-                // Step 3: Decision
-                Text(stringResource(R.string.settings_dialog_3_policy_decision), fontWeight = FontWeight.SemiBold, fontSize = 12.5.sp)
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    val decs = listOf(
-                        Triple("ALLOW", "✅ Allow", QuotaGreen),
-                        Triple("DENY", "🚫 Deny", MaterialTheme.colorScheme.error),
-                        Triple("ASK", "❓ Ask", ai.antigem.theme.AppColors.warning)
+                quickTemplates.forEach { tpl ->
+                    SuggestionChip(
+                        onClick = { patternText = tpl },
+                        label = { Text(tpl, fontSize = 10.5.sp, fontFamily = FontFamily.Monospace) }
                     )
-                    decs.forEach { (key, label, col) ->
-                        val isSel = selectedDecision == key
-                        Surface(
-                            modifier = Modifier
-                                .weight(1f)
-                                .clip(RoundedCornerShape(8.dp))
-                                .clickable { selectedDecision = key },
-                            shape = RoundedCornerShape(8.dp),
-                            color = if (isSel) col.copy(alpha = 0.15f) else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.3f),
-                            border = BorderStroke(
-                                if (isSel) 1.5.dp else 0.5.dp,
-                                if (isSel) col else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f)
-                            )
-                        ) {
-                            Box(modifier = Modifier.padding(vertical = 8.dp), contentAlignment = Alignment.Center) {
-                                Text(label, fontSize = 11.5.sp, fontWeight = if (isSel) FontWeight.Bold else FontWeight.Medium, color = if (isSel) col else MaterialTheme.colorScheme.onSurface)
-                            }
+                }
+            }
+
+            // Step 3: Decision
+            Text(stringResource(R.string.settings_dialog_3_policy_decision), fontWeight = FontWeight.SemiBold, fontSize = 12.5.sp)
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                val decs = listOf(
+                    Triple("ALLOW", "✅ Allow", QuotaGreen),
+                    Triple("DENY", "🚫 Deny", MaterialTheme.colorScheme.error),
+                    Triple("ASK", "❓ Ask", ai.antigem.theme.AppColors.warning)
+                )
+                decs.forEach { (key, label, col) ->
+                    val isSel = selectedDecision == key
+                    Surface(
+                        modifier = Modifier
+                            .weight(1f)
+                            .clip(RoundedCornerShape(8.dp))
+                            .clickable { selectedDecision = key },
+                        shape = RoundedCornerShape(8.dp),
+                        color = if (isSel) col.copy(alpha = 0.15f) else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.3f),
+                        border = BorderStroke(
+                            if (isSel) 1.5.dp else 0.5.dp,
+                            if (isSel) col else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f)
+                        )
+                    ) {
+                        Box(modifier = Modifier.padding(vertical = 8.dp), contentAlignment = Alignment.Center) {
+                            Text(label, fontSize = 11.5.sp, fontWeight = if (isSel) FontWeight.Bold else FontWeight.Medium, color = if (isSel) col else MaterialTheme.colorScheme.onSurface)
                         }
                     }
                 }
+            }
 
-                // Preview
-                if (patternText.isNotBlank()) {
-                    Surface(
-                        shape = RoundedCornerShape(8.dp),
-                        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Text(
-                            text = stringResource(R.string.settings_dialog_rule, selectedAction.toString(), (patternText.trim()).toString(), selectedDecision.toString()),
-                            fontSize = 11.sp,
-                            fontFamily = FontFamily.Monospace,
-                            fontWeight = FontWeight.SemiBold,
-                            modifier = Modifier.padding(8.dp)
-                        )
-                    }
+            // Preview
+            if (patternText.isNotBlank()) {
+                Surface(
+                    shape = RoundedCornerShape(8.dp),
+                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(
+                        text = stringResource(R.string.settings_dialog_rule, selectedAction.toString(), (patternText.trim()).toString(), selectedDecision.toString()),
+                        fontSize = 11.sp,
+                        fontFamily = FontFamily.Monospace,
+                        fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier.padding(8.dp)
+                    )
                 }
-            }
-        },
-        confirmButton = {
-            Button(
-                onClick = { onAdd(selectedAction, patternText.trim(), selectedDecision) },
-                enabled = patternText.isNotBlank(),
-                shape = RoundedCornerShape(8.dp),
-                colors = ButtonDefaults.buttonColors(containerColor = AppColors.primary)
-            ) {
-                Text(stringResource(R.string.settings_dialog_save_rule), fontWeight = FontWeight.Bold)
-            }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss) {
-                Text(stringResource(R.string.accounts_ui_cancel))
             }
         }
-    )
+    }
 }
 

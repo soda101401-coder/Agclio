@@ -1,6 +1,17 @@
 package ai.antigem.crash
 
 import ai.antigem.core.resources.R
+import ai.antigem.theme.AntiGemDesign
+import ai.antigem.theme.GeminiTheme
+import ai.antigem.ui.designsystem.DsActionPair
+import ai.antigem.ui.designsystem.DsButton
+import ai.antigem.ui.designsystem.DsButtonKind
+import ai.antigem.ui.designsystem.DsDisclosureHeader
+import ai.antigem.ui.designsystem.DsExpandableContent
+import ai.antigem.ui.designsystem.DsGroupedCard
+import ai.antigem.ui.designsystem.DsHintBanner
+import ai.antigem.ui.designsystem.DsPageFrame
+import ai.antigem.ui.designsystem.DsStatusTone
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
@@ -12,7 +23,6 @@ import androidx.annotation.StringRes
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
@@ -32,30 +42,20 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.BugReport
-import androidx.compose.material.icons.filled.ContentCopy
-import androidx.compose.material.icons.filled.ExpandLess
-import androidx.compose.material.icons.filled.ExpandMore
-import androidx.compose.material.icons.filled.Refresh
-import androidx.compose.material.icons.filled.Share
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.Icon
+import androidx.compose.material.icons.outlined.BugReport
+import androidx.compose.material.icons.outlined.ContentCopy
+import androidx.compose.material.icons.outlined.ErrorOutline
+import androidx.compose.material.icons.outlined.Refresh
+import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
-import androidx.compose.material3.darkColorScheme
-import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -71,7 +71,6 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -96,11 +95,8 @@ class CrashActivity : ComponentActivity() {
         val errorLine = report.substringAfter("\n\n", report).lineSequence().firstOrNull { it.isNotBlank() }.orEmpty()
         setContent {
             val dark = isSystemInDarkTheme()
-            MaterialTheme(
-                colorScheme = if (dark) darkColorScheme(primary = Terracotta, onPrimary = Color.White)
-                else lightColorScheme(primary = Terracotta, onPrimary = Color.White)
-            ) {
-                Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+            GeminiTheme(darkTheme = dark) {
+                DsPageFrame {
                     CrashScreen(
                         errorLine = errorLine,
                         report = report,
@@ -199,7 +195,6 @@ private fun CrashScreen(
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .safeDrawingPadding()
             .verticalScroll(rememberScrollState())
             .padding(horizontal = 24.dp, vertical = 16.dp),
         horizontalAlignment = Alignment.CenterHorizontally
@@ -221,45 +216,44 @@ private fun CrashScreen(
         )
         if (errorLine.isNotBlank()) {
             Spacer(Modifier.height(16.dp))
-            Surface(
-                shape = RoundedCornerShape(12.dp),
-                color = MaterialTheme.colorScheme.errorContainer,
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Text(
-                    errorLine,
-                    modifier = Modifier.padding(12.dp),
-                    fontFamily = FontFamily.Monospace,
-                    fontSize = 12.sp,
-                    maxLines = 4,
-                    color = MaterialTheme.colorScheme.onErrorContainer
-                )
-            }
+            DsHintBanner(
+                text = errorLine,
+                icon = Icons.Outlined.ErrorOutline,
+                tone = DsStatusTone.DANGER
+            )
         }
         Spacer(Modifier.height(20.dp))
-        Button(onClick = onReport, modifier = Modifier.fillMaxWidth().height(48.dp)) {
-            ButtonIcon(Icons.Default.BugReport)
-            Text(stringResource(R.string.crash_screen_report_on_github))
-        }
+        DsButton(
+            text = stringResource(R.string.crash_screen_report_on_github),
+            onClick = onReport,
+            kind = DsButtonKind.PRIMARY,
+            leadingIcon = Icons.Outlined.BugReport,
+            modifier = Modifier.fillMaxWidth()
+        )
         Spacer(Modifier.height(8.dp))
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            OutlinedButton(onClick = onCopy, modifier = Modifier.weight(1f)) {
-                ButtonIcon(Icons.Default.ContentCopy)
-                Text(stringResource(R.string.copy_text))
-            }
-            OutlinedButton(onClick = onShare, modifier = Modifier.weight(1f)) {
-                ButtonIcon(Icons.Default.Share)
-                Text(stringResource(R.string.share_text))
-            }
+            DsButton(
+                text = stringResource(R.string.copy_text),
+                onClick = onCopy,
+                kind = DsButtonKind.SECONDARY,
+                leadingIcon = Icons.Outlined.ContentCopy,
+                modifier = Modifier.weight(1f)
+            )
+            DsButton(
+                text = stringResource(R.string.share_text),
+                onClick = onShare,
+                kind = DsButtonKind.SECONDARY,
+                leadingIcon = Icons.Outlined.Share,
+                modifier = Modifier.weight(1f)
+            )
         }
         Spacer(Modifier.height(8.dp))
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            OutlinedButton(onClick = onRestart, modifier = Modifier.weight(1f)) {
-                ButtonIcon(Icons.Default.Refresh)
-                Text(stringResource(R.string.crash_screen_restart))
-            }
-            TextButton(onClick = onClose, modifier = Modifier.weight(1f)) { Text(stringResource(R.string.crash_screen_close)) }
-        }
+        DsActionPair(
+            secondaryLabel = stringResource(R.string.crash_screen_close),
+            primaryLabel = stringResource(R.string.crash_screen_restart),
+            onSecondary = onClose,
+            onPrimary = onRestart
+        )
         Spacer(Modifier.height(12.dp))
         Text(
             stringResource(R.string.crash_screen_report_review),
@@ -267,27 +261,30 @@ private fun CrashScreen(
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             textAlign = TextAlign.Center
         )
-        Spacer(Modifier.height(8.dp))
-        TextButton(onClick = { showDetails = !showDetails }) {
-            ButtonIcon(if (showDetails) Icons.Default.ExpandLess else Icons.Default.ExpandMore)
-            Text(stringResource(if (showDetails) R.string.crash_screen_hide_details else R.string.crash_screen_show_details))
-        }
-        AnimatedVisibility(visible = showDetails) {
-            Surface(
-                shape = RoundedCornerShape(12.dp),
-                color = MaterialTheme.colorScheme.surfaceVariant,
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                SelectionContainer {
-                    Text(
-                        report,
-                        modifier = Modifier.horizontalScroll(rememberScrollState()).padding(12.dp),
-                        fontFamily = FontFamily.Monospace,
-                        fontSize = 11.sp,
-                        lineHeight = 15.sp,
-                        softWrap = false,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
+        Spacer(Modifier.height(12.dp))
+        DsGroupedCard {
+            DsDisclosureHeader(
+                title = stringResource(if (showDetails) R.string.crash_screen_hide_details else R.string.crash_screen_show_details),
+                expanded = showDetails,
+                onToggle = { showDetails = !showDetails }
+            )
+            DsExpandableContent(expanded = showDetails) {
+                Surface(
+                    shape = RoundedCornerShape(AntiGemDesign.radii.md),
+                    color = MaterialTheme.colorScheme.surfaceVariant,
+                    modifier = Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, bottom = 12.dp)
+                ) {
+                    SelectionContainer {
+                        Text(
+                            report,
+                            modifier = Modifier.horizontalScroll(rememberScrollState()).padding(12.dp),
+                            fontFamily = FontFamily.Monospace,
+                            fontSize = 11.sp,
+                            lineHeight = 15.sp,
+                            softWrap = false,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
                 }
             }
         }
@@ -295,21 +292,16 @@ private fun CrashScreen(
     }
 }
 
-@Composable
-private fun ButtonIcon(icon: ImageVector) {
-    Icon(icon, contentDescription = null, modifier = Modifier.size(18.dp))
-    Spacer(Modifier.width(8.dp))
-}
-
 /** A round little character that bobs, blinks, sweats and has stars circling its head. */
 @Composable
 private fun DizzyBlob(modifier: Modifier = Modifier) {
+    val reduced = AntiGemDesign.reducedMotion
     val t = rememberInfiniteTransition(label = "dizzyBlob")
-    val bob by t.animateFloat(
+    val bobAnim by t.animateFloat(
         0f, 1f, infiniteRepeatable(tween(1400, easing = FastOutSlowInEasing), RepeatMode.Reverse), label = "bob"
     )
-    val spin by t.animateFloat(0f, 360f, infiniteRepeatable(tween(2600, easing = LinearEasing)), label = "spin")
-    val blink by t.animateFloat(
+    val spinAnim by t.animateFloat(0f, 360f, infiniteRepeatable(tween(2600, easing = LinearEasing)), label = "spin")
+    val blinkAnim by t.animateFloat(
         1f, 1f,
         infiniteRepeatable(keyframes {
             durationMillis = 3400
@@ -320,7 +312,11 @@ private fun DizzyBlob(modifier: Modifier = Modifier) {
         }),
         label = "blink"
     )
-    val drop by t.animateFloat(0f, 1f, infiniteRepeatable(tween(1700, easing = LinearEasing)), label = "drop")
+    val dropAnim by t.animateFloat(0f, 1f, infiniteRepeatable(tween(1700, easing = LinearEasing)), label = "drop")
+    val bob = if (reduced) 0.5f else bobAnim
+    val spin = if (reduced) 0f else spinAnim
+    val blink = if (reduced) 1f else blinkAnim
+    val drop = if (reduced) 0.3f else dropAnim
     val ink = MaterialTheme.colorScheme.onBackground
 
     Canvas(modifier) {

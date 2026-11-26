@@ -2,33 +2,34 @@ package ai.antigem.ui.settings.chroot
 
 import ai.antigem.data.updater.AppUpdateManager
 import ai.antigem.theme.AppColors
+import ai.antigem.ui.designsystem.DsButton
+import ai.antigem.ui.designsystem.DsButtonKind
+import ai.antigem.ui.designsystem.DsHairlineDivider
+import ai.antigem.ui.designsystem.DsHintBanner
+import ai.antigem.ui.designsystem.DsIconKind
+import ai.antigem.ui.designsystem.DsLoadingRow
+import ai.antigem.ui.designsystem.DsPageFrame
+import ai.antigem.ui.designsystem.DsProgress
+import ai.antigem.ui.designsystem.DsStatusTone
+import ai.antigem.ui.designsystem.DsTopBar
 import android.content.Intent
 import android.net.Uri
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.outlined.CheckCircle
+import androidx.compose.material.icons.outlined.ErrorOutline
 import androidx.compose.material.icons.outlined.Storage
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.LinearProgressIndicator
-import androidx.compose.material3.OutlinedButton
+import androidx.compose.material.icons.outlined.WarningAmber
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -36,11 +37,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.launch
@@ -97,22 +95,51 @@ fun ChrootBuildScreen(onClose: () -> Unit) {
     // a download in progress is not left by Back (it would stop it)
     BackHandler { if (!busy) onClose() }
 
-    Column(Modifier.fillMaxSize()) {
-        // header, like the chroot setup page
-        Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-            IconButton(onClick = { if (!busy) onClose() }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "返回", tint = AppColors.onBackground) }
-            Column(Modifier.weight(1f)) {
-                Text("Ubuntu chroot（root）", fontSize = 18.sp, fontWeight = FontWeight.Bold, color = AppColors.onBackground)
-                Text("需要 Agclio 的 chroot 版本", fontSize = 11.5.sp, color = AppColors.textSecondary)
+    val scrollState = rememberScrollState()
+    DsPageFrame(
+        insets = WindowInsets(0, 0, 0, 0),
+        header = {
+            DsTopBar(
+                title = "Ubuntu chroot（root）",
+                navigationIcon = DsIconKind.Back.vector,
+                navigationDescription = "返回",
+                onNavigateBack = { if (!busy) onClose() },
+                scrolled = scrollState.value > 0
+            )
+        },
+        footer = {
+            Column(Modifier.fillMaxWidth()) {
+                DsHairlineDivider()
+                Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    val s = step
+                    DsButton(
+                        text = when (s) {
+                            is ChrootBuildStep.Downloaded -> "安装"
+                            is ChrootBuildStep.Failed -> "重试"
+                            else -> "下载并安装 chroot 版本"
+                        },
+                        enabled = !busy,
+                        loading = busy,
+                        modifier = Modifier.fillMaxWidth(),
+                        minHeight = 48.dp,
+                        onClick = { if (s is ChrootBuildStep.Downloaded) install(s.file) else start() }
+                    )
+                    DsButton(
+                        text = "打开发布页面（AntiGem-v…-chroot.apk）",
+                        kind = DsButtonKind.OUTLINE,
+                        modifier = Modifier.fillMaxWidth(),
+                        minHeight = 46.dp,
+                        onClick = { runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(RELEASES_PAGE)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) } }
+                    )
+                }
             }
         }
-        HorizontalDivider(color = AppColors.border.copy(alpha = 0.5f))
-
+    ) {
         Column(
-            Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(16.dp),
+            Modifier.fillMaxSize().verticalScroll(scrollState).padding(16.dp),
             verticalArrangement = chrootColumnSpacing
         ) {
-            ChrootSection("chroot 版本", "当前是 Agclio 的普通版本", Icons.Outlined.Storage, AppColors.success) {
+            ChrootSection("chroot 版本", "当前是 Agclio 的普通版本，需要 chroot 版本", Icons.Outlined.Storage, AppColors.success) {
                 Text(
                     "在已 root 的手机上，智能体可以通过 chroot 在真正的 Ubuntu（apt、glibc、sudo）中运行。它使用 Agclio " +
                         "桥接的 Linux 版本，该版本只有 chroot 版才包含（大约多 4 MB），因此其他手机不会下载它。",
@@ -126,55 +153,23 @@ fun ChrootBuildScreen(onClose: () -> Unit) {
 
             when (val s = step) {
                 ChrootBuildStep.Idle -> Unit
-                ChrootBuildStep.Looking -> Row(verticalAlignment = Alignment.CenterVertically) {
-                    CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp, color = AppColors.primary)
-                    Spacer(Modifier.width(10.dp))
-                    Text("正在 GitHub 上查找 chroot 版本…", fontSize = 12.5.sp, color = AppColors.onBackground)
-                }
-                is ChrootBuildStep.Downloading -> Column {
-                    Text(
-                        if (s.total > 0) "正在下载 chroot 版本：${mb(s.done)} / ${mb(s.total)}" else "正在下载 chroot 版本：${mb(s.done)}",
-                        fontSize = 12.5.sp, color = AppColors.onBackground
-                    )
-                    Spacer(Modifier.height(8.dp))
-                    LinearProgressIndicator(
-                        progress = { s.progress },
-                        modifier = Modifier.fillMaxWidth().height(4.dp).clip(RoundedCornerShape(2.dp)),
-                        color = AppColors.primary
-                    )
-                }
-                is ChrootBuildStep.Downloaded -> ChrootNote(
-                    if (s.opened) "已下载。请在 Android 安装器中确认更新：Agclio 将以 chroot 版本重启。"
+                ChrootBuildStep.Looking -> DsLoadingRow("正在 GitHub 上查找 chroot 版本…")
+                is ChrootBuildStep.Downloading -> DsProgress(
+                    progress = s.progress,
+                    label = if (s.total > 0) "正在下载 chroot 版本：${mb(s.done)} / ${mb(s.total)}" else "正在下载 chroot 版本：${mb(s.done)}"
+                )
+                is ChrootBuildStep.Downloaded -> DsHintBanner(
+                    text = if (s.opened) "已下载。请在 Android 安装器中确认更新：Agclio 将以 chroot 版本重启。"
                     else "已下载。请允许 Agclio 安装应用（Android 已打开该设置），然后返回并点击安装。",
-                    if (s.opened) AppColors.success else AppColors.warning
+                    icon = if (s.opened) Icons.Outlined.CheckCircle else Icons.Outlined.WarningAmber,
+                    tone = if (s.opened) DsStatusTone.SUCCESS else DsStatusTone.WARNING
                 )
-                is ChrootBuildStep.Failed -> ChrootNote(s.message, AppColors.danger)
-            }
-        }
-
-        // actions
-        HorizontalDivider(color = AppColors.border.copy(alpha = 0.5f))
-        Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            val s = step
-            Button(
-                onClick = { if (s is ChrootBuildStep.Downloaded) install(s.file) else start() },
-                enabled = !busy,
-                modifier = Modifier.fillMaxWidth().height(50.dp), shape = RoundedCornerShape(14.dp),
-                colors = ButtonDefaults.buttonColors(containerColor = AppColors.primary)
-            ) {
-                Text(
-                    when (s) {
-                        is ChrootBuildStep.Downloaded -> "安装"
-                        is ChrootBuildStep.Failed -> "重试"
-                        else -> "下载并安装 chroot 版本"
-                    },
-                    fontWeight = FontWeight.SemiBold
+                is ChrootBuildStep.Failed -> DsHintBanner(
+                    text = s.message,
+                    icon = Icons.Outlined.ErrorOutline,
+                    tone = DsStatusTone.DANGER
                 )
             }
-            OutlinedButton(
-                onClick = { runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(RELEASES_PAGE)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) } },
-                modifier = Modifier.fillMaxWidth().height(48.dp), shape = RoundedCornerShape(14.dp)
-            ) { Text("打开发布页面（AntiGem-v…-chroot.apk）") }
         }
     }
 }

@@ -42,18 +42,11 @@ import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Security
 import androidx.compose.material.icons.filled.Storage
 import androidx.compose.material.icons.filled.Warning
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -75,6 +68,11 @@ import androidx.compose.ui.unit.sp
 import ai.antigem.data.preferences.AuthPreferences
 import ai.antigem.theme.GeminiTheme
 import ai.antigem.theme.isSystemInDarkThemeRobust
+import ai.antigem.ui.designsystem.DsButton
+import ai.antigem.ui.designsystem.DsButtonKind
+import ai.antigem.ui.designsystem.DsConfirmDialog
+import ai.antigem.ui.designsystem.DsIconButton
+import ai.antigem.ui.designsystem.DsTextField
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -249,9 +247,11 @@ private fun ManageSpaceScreen(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                IconButton(onClick = onBack) {
-                    Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = stringResource(R.string.agent_approval_panel_back))
-                }
+                DsIconButton(
+                    icon = Icons.AutoMirrored.Filled.ArrowBack,
+                    label = stringResource(R.string.agent_approval_panel_back),
+                    onClick = onBack
+                )
                 Spacer(modifier = Modifier.width(8.dp))
                 Column {
                     Text(
@@ -339,7 +339,8 @@ private fun ManageSpaceScreen(
                         color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f)
                     )
                     Spacer(modifier = Modifier.height(12.dp))
-                    OutlinedButton(
+                    DsButton(
+                        text = stringResource(R.string.manage_space_activity_clear_temporary_cache),
                         onClick = {
                             scope.launch(Dispatchers.IO) {
                                 try {
@@ -349,11 +350,9 @@ private fun ManageSpaceScreen(
                                 refreshSizes()
                             }
                         },
-                        shape = RoundedCornerShape(10.dp),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Text(stringResource(R.string.manage_space_activity_clear_temporary_cache))
-                    }
+                        modifier = Modifier.fillMaxWidth(),
+                        kind = DsButtonKind.OUTLINE
+                    )
                 }
             }
 
@@ -384,132 +383,75 @@ private fun ManageSpaceScreen(
                         color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f)
                     )
                     Spacer(modifier = Modifier.height(12.dp))
-                    Button(
+                    DsButton(
+                        text = stringResource(R.string.manage_space_activity_wipe_all_app_data),
                         onClick = { showResetConfirmation = true },
-                        colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
-                        shape = RoundedCornerShape(10.dp),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Icon(Icons.Default.DeleteForever, contentDescription = null, modifier = Modifier.size(16.dp))
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text(stringResource(R.string.manage_space_activity_wipe_all_app_data))
-                    }
+                        modifier = Modifier.fillMaxWidth(),
+                        kind = DsButtonKind.DANGER,
+                        leadingIcon = Icons.Default.DeleteForever
+                    )
                 }
             }
         }
     }
 
     if (showResetConfirmation) {
-        AlertDialog(
-            onDismissRequest = { showResetConfirmation = false },
-            icon = { Icon(Icons.Default.Warning, contentDescription = null, tint = MaterialTheme.colorScheme.error) },
-            title = { Text(stringResource(R.string.manage_space_activity_confirm_full_reset), fontWeight = FontWeight.Bold) },
-            text = { Text(stringResource(R.string.manage_space_activity_are_you_sure_you_want_to_wipe)) },
-            confirmButton = {
-                Button(
-                    onClick = {
-                        showResetConfirmation = false
-                        resetPasswordInput = ""
-                        showResetPasswordDialog = true
-                    },
-                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error)
-                ) {
-                    Text(stringResource(R.string.manage_space_activity_proceed_to_confirmation))
-                }
+        DsConfirmDialog(
+            title = stringResource(R.string.manage_space_activity_confirm_full_reset),
+            message = stringResource(R.string.manage_space_activity_are_you_sure_you_want_to_wipe),
+            confirmLabel = stringResource(R.string.manage_space_activity_proceed_to_confirmation),
+            dismissLabel = stringResource(R.string.accounts_ui_cancel),
+            onConfirm = {
+                showResetConfirmation = false
+                resetPasswordInput = ""
+                showResetPasswordDialog = true
             },
-            dismissButton = {
-                TextButton(onClick = { showResetConfirmation = false }) {
-                    Text(stringResource(R.string.accounts_ui_cancel))
-                }
-            }
+            onDismiss = { showResetConfirmation = false },
+            destructive = true
         )
     }
 
     if (showResetPasswordDialog) {
         val isMatch = resetPasswordInput.trim() == "iknowwhatiamdoing"
-        AlertDialog(
-            onDismissRequest = {
+        DsConfirmDialog(
+            title = stringResource(R.string.manage_space_activity_confirm_destruction),
+            message = stringResource(R.string.manage_space_activity_to_confirm_and_permanently_wipe_all_app),
+            confirmLabel = stringResource(R.string.manage_space_activity_delete_everything),
+            dismissLabel = stringResource(R.string.accounts_ui_cancel),
+            onConfirm = {
+                if (isMatch) {
+                    showResetPasswordDialog = false
+                    resetPasswordInput = ""
+                    onFactoryReset()
+                }
+            },
+            onDismiss = {
                 showResetPasswordDialog = false
                 resetPasswordInput = ""
             },
-            icon = {
-                Icon(
-                    imageVector = Icons.Default.Lock,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.error,
-                    modifier = Modifier.size(28.dp)
-                )
-            },
-            title = {
+            destructive = true,
+            confirmEnabled = isMatch
+        ) {
+            Surface(
+                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
+                shape = RoundedCornerShape(6.dp)
+            ) {
                 Text(
-                    text = stringResource(R.string.manage_space_activity_confirm_destruction),
-                    fontSize = 17.sp,
+                    text = "iknowwhatiamdoing",
+                    fontFamily = FontFamily.Monospace,
                     fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.onSurface
+                    color = AppColors.primary,
+                    fontSize = 13.sp,
+                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
                 )
-            },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text(
-                        text = stringResource(R.string.manage_space_activity_to_confirm_and_permanently_wipe_all_app),
-                        fontSize = 13.sp,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    Surface(
-                        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
-                        shape = RoundedCornerShape(6.dp)
-                    ) {
-                        Text(
-                            text = "iknowwhatiamdoing",
-                            fontFamily = FontFamily.Monospace,
-                            fontWeight = FontWeight.Bold,
-                            color = AppColors.primary,
-                            fontSize = 13.sp,
-                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
-                        )
-                    }
-                    OutlinedTextField(
-                        value = resetPasswordInput,
-                        onValueChange = { resetPasswordInput = it },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(8.dp),
-                        isError = resetPasswordInput.isNotEmpty() && !isMatch
-                    )
-                }
-            },
-            confirmButton = {
-                Button(
-                    onClick = {
-                        if (isMatch) {
-                            showResetPasswordDialog = false
-                            resetPasswordInput = ""
-                            onFactoryReset()
-                        }
-                    },
-                    enabled = isMatch,
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = MaterialTheme.colorScheme.error,
-                        disabledContainerColor = MaterialTheme.colorScheme.error.copy(alpha = 0.3f)
-                    ),
-                    shape = RoundedCornerShape(8.dp)
-                ) {
-                    Text(stringResource(R.string.manage_space_activity_delete_everything), fontWeight = FontWeight.Bold, color = Color.White)
-                }
-            },
-            dismissButton = {
-                OutlinedButton(
-                    onClick = {
-                        showResetPasswordDialog = false
-                        resetPasswordInput = ""
-                    },
-                    shape = RoundedCornerShape(8.dp)
-                ) {
-                    Text(stringResource(R.string.accounts_ui_cancel))
-                }
-            },
-            shape = RoundedCornerShape(16.dp),
-            containerColor = MaterialTheme.colorScheme.surface
-        )
+            }
+            DsTextField(
+                value = resetPasswordInput,
+                onValueChange = { resetPasswordInput = it },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth(),
+                isError = resetPasswordInput.isNotEmpty() && !isMatch
+            )
+        }
     }
 }

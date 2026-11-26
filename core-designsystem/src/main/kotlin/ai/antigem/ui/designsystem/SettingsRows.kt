@@ -61,66 +61,41 @@ fun SettingsRowList(
     }
 }
 
-/** Rows in one rounded card, split by thin dividers that start after the icon. */
+/** Rows in one rounded group delegating to V1 [DsSettingsGroup] + [DsSettingsRow]. */
 @Composable
 fun SettingsRowGroup(items: List<SettingsRowItem>, cardBg: Color) {
-    val shape = RoundedCornerShape(AntiGemDesign.radii.lg)
-    Column(
-        Modifier
-            .fillMaxWidth()
-            .clip(shape)
-            .background(cardBg)
-            .border(BorderStroke(AntiGemDesign.borders.thin, MaterialTheme.colorScheme.onSurface.copy(alpha = AntiGemDesign.alpha.subtleBg)), shape)
-    ) {
-        items.forEachIndexed { i, item ->
-            SettingsRow(item)
-            if (i < items.lastIndex) {
-                HorizontalDivider(
-                    modifier = Modifier.padding(start = 60.dp),
-                    thickness = 0.6.dp,
-                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.07f)
-                )
-            }
-        }
+    DsSettingsGroup(count = items.size, containerColor = cardBg) { index ->
+        SettingsRow(items[index])
     }
 }
 
 @Composable
 private fun SettingsRow(item: SettingsRowItem) {
-    val onSurface = MaterialTheme.colorScheme.onSurface
-    Row(
-        Modifier
-            .fillMaxWidth()
-            .clickable(onClick = item.onClick)
-            .heightIn(min = AntiGemDesign.sizes.listRow)
-            .padding(start = 14.dp, end = 10.dp, top = 10.dp, bottom = 10.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Box(
-            Modifier.size(32.dp).clip(RoundedCornerShape(9.dp)).background(item.tint.copy(alpha = 0.14f)),
-            contentAlignment = Alignment.Center
-        ) {
-            Icon(item.icon, null, tint = item.tint, modifier = Modifier.size(19.dp))
-        }
-        Spacer(Modifier.width(14.dp))
-        Text(
-            item.title, fontSize = 15.sp, fontWeight = FontWeight.Medium, color = onSurface,
-            maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f)
-        )
-        if (!item.value.isNullOrBlank()) {
-            Spacer(Modifier.width(8.dp))
-            if (item.valueColor != null) {
-                Box(Modifier.size(7.dp).clip(CircleShape).background(item.valueColor))
-                Spacer(Modifier.width(5.dp))
+    val colors = MaterialTheme.colorScheme
+    DsSettingsRow(
+        title = item.title,
+        leading = {
+            Icon(item.icon, contentDescription = null, tint = item.tint, modifier = Modifier.size(22.dp))
+        },
+        trailing = if (!item.value.isNullOrBlank()) {
+            {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    if (item.valueColor != null) {
+                        Box(Modifier.size(7.dp).clip(CircleShape).background(item.valueColor))
+                        Spacer(Modifier.width(5.dp))
+                    }
+                    Text(
+                        item.value,
+                        style = AntiGemDesign.typography.rowSubtitle,
+                        color = colors.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.widthIn(max = 150.dp)
+                    )
+                }
             }
-            Text(
-                item.value, fontSize = 12.5.sp, color = onSurface.copy(alpha = 0.55f),
-                maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 150.dp)
-            )
-        }
-        Icon(
-            Icons.AutoMirrored.Filled.KeyboardArrowRight, null,
-            tint = onSurface.copy(alpha = 0.35f), modifier = Modifier.padding(start = 2.dp).size(20.dp)
-        )
-    }
+        } else null,
+        showChevron = true,
+        onClick = item.onClick
+    )
 }

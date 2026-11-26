@@ -64,25 +64,24 @@ import androidx.compose.material.icons.outlined.Psychology
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Security
 import androidx.compose.material.icons.outlined.Tune
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
-import androidx.compose.material3.SwitchDefaults
-import androidx.compose.material3.Tab
-import androidx.compose.material3.TabRow
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
+import ai.antigem.ui.designsystem.DsButton
+import ai.antigem.ui.designsystem.DsButtonKind
+import ai.antigem.ui.designsystem.DsConfirmDialog
+import ai.antigem.ui.designsystem.DsEmptyState
+import ai.antigem.ui.designsystem.DsHairlineDivider
+import ai.antigem.ui.designsystem.DsIconButton
+import ai.antigem.ui.designsystem.DsLoadingRow
+import ai.antigem.ui.designsystem.DsRadioButton
+import ai.antigem.ui.designsystem.DsSearchField
+import ai.antigem.ui.designsystem.DsStatusPill
+import ai.antigem.ui.designsystem.DsStatusTone
+import ai.antigem.ui.designsystem.DsSwitch
+import ai.antigem.ui.designsystem.DsTextField
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -254,10 +253,10 @@ private fun AccountPage(deps: ClaudeSettingsDeps) {
     SettingsContentCard {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text("Claude Code CLI", fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
-            IconButton(onClick = { deps.account.refreshStatus() }) { Icon(Icons.Outlined.Refresh, stringResource(R.string.agent_sheet_ui_refresh)) }
+            DsIconButton(icon = Icons.Outlined.Refresh, label = stringResource(R.string.agent_sheet_ui_refresh), onClick = { deps.account.refreshStatus() })
         }
         when (state) {
-            ClaudeStatus.CHECKING -> Text(stringResource(R.string.bridge_ui_checking), fontSize = 12.5.sp)
+            ClaudeStatus.CHECKING -> DsLoadingRow(stringResource(R.string.bridge_ui_checking))
             ClaudeStatus.BRIDGE_OFFLINE, ClaudeStatus.BRIDGE_OUTDATED, ClaudeStatus.ERROR -> {
                 Text(state.label, color = agentStatusColor(state), fontWeight = FontWeight.SemiBold, fontSize = 12.5.sp)
                 statusError?.let { Hint(it) }
@@ -272,12 +271,22 @@ private fun AccountPage(deps: ClaudeSettingsDeps) {
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             val running = job?.running == true
             if (state == ClaudeStatus.NOT_INSTALLED) {
-                Button(onClick = { deps.config.startCliJob("install") }, enabled = !running,
-                    colors = ButtonDefaults.buttonColors(containerColor = AppColors.primary)) { Text(stringResource(R.string.claude_settings_screen_install_claude_code)) }
+                DsButton(
+                    text = stringResource(R.string.claude_settings_screen_install_claude_code),
+                    onClick = { deps.config.startCliJob("install") },
+                    kind = DsButtonKind.PRIMARY,
+                    enabled = !running,
+                    loading = running
+                )
             } else if (status?.installed == true) {
-                OutlinedButton(onClick = { deps.config.startCliJob("update") }, enabled = !running) { Text(stringResource(R.string.bridge_ui_check_for_updates)) }
+                DsButton(
+                    text = stringResource(R.string.bridge_ui_check_for_updates),
+                    onClick = { deps.config.startCliJob("update") },
+                    kind = DsButtonKind.OUTLINE,
+                    enabled = !running,
+                    loading = running
+                )
             }
-            if (running) CircularProgressIndicator(Modifier.size(20.dp).align(Alignment.CenterVertically), strokeWidth = 2.dp)
         }
         job?.let { j ->
             Spacer(Modifier.height(8.dp))
@@ -311,15 +320,23 @@ private fun AccountPage(deps: ClaudeSettingsDeps) {
                     Hint(listOfNotNull(auth.subscriptionType?.let { "套餐：${it.replaceFirstChar { c -> c.uppercase() }}" },
                         auth.authMethod?.let { "通过 $it" }).joinToString(" · "))
                 }
-                OutlinedButton(onClick = { deps.account.logout() }, enabled = !busy) { Text(stringResource(R.string.accounts_ui_sign_out), color = QuotaRed) }
+                DsButton(
+                    text = stringResource(R.string.accounts_ui_sign_out),
+                    onClick = { deps.account.logout() },
+                    kind = DsButtonKind.OUTLINE,
+                    enabled = !busy,
+                    contentColor = QuotaRed
+                )
             }
         } else {
             Hint(stringResource(R.string.claude_settings_screen_sign_in_with_your_claude_subscription_or))
             Spacer(Modifier.height(8.dp))
-            Button(onClick = { showLogin = true }, enabled = !state.isBlocking && state != ClaudeStatus.CHECKING && (!busy || state == ClaudeStatus.SIGNING_IN),
-                colors = ButtonDefaults.buttonColors(containerColor = AppColors.primary)) {
-                Text(if (state == ClaudeStatus.SIGNING_IN) stringResource(R.string.claude_settings_screen_signing_in) else stringResource(R.string.claude_settings_screen_sign_in))
-            }
+            DsButton(
+                text = if (state == ClaudeStatus.SIGNING_IN) stringResource(R.string.claude_settings_screen_signing_in) else stringResource(R.string.claude_settings_screen_sign_in),
+                onClick = { showLogin = true },
+                kind = DsButtonKind.PRIMARY,
+                enabled = !state.isBlocking && state != ClaudeStatus.CHECKING && (!busy || state == ClaudeStatus.SIGNING_IN)
+            )
         }
     }
 
@@ -340,7 +357,7 @@ private fun AccountPage(deps: ClaudeSettingsDeps) {
                     )
                 }
                 if (usageRefreshing) CircularProgressIndicator(Modifier.padding(12.dp).size(20.dp), strokeWidth = 2.dp, color = AppColors.primary)
-                else IconButton(onClick = { deps.account.refreshUsage(force = true) }) { Icon(Icons.Outlined.Refresh, stringResource(R.string.claude_settings_screen_refresh_usage)) }
+                else DsIconButton(icon = Icons.Outlined.Refresh, label = stringResource(R.string.claude_settings_screen_refresh_usage), onClick = { deps.account.refreshUsage(force = true) })
             }
             usageError?.let { Text(stringResource(R.string.claude_settings_screen_could_not_update, it.toString()), fontSize = 12.sp, color = QuotaRed) }
             val u = usage ?: return@SettingsContentCard
@@ -415,8 +432,7 @@ private fun DefaultsPage(deps: ClaudeSettingsDeps) {
                 SectionTitle(stringResource(R.string.claude_chat_controls_thinking))
                 Hint(stringResource(R.string.claude_settings_screen_reason_before_answering))
             }
-            Switch(checked = thinking, onCheckedChange = { deps.config.setValue("alwaysThinkingEnabled", JsonPrimitive(it)) },
-                colors = SwitchDefaults.colors(checkedTrackColor = AppColors.primary))
+            DsSwitch(checked = thinking, onCheckedChange = { deps.config.setValue("alwaysThinkingEnabled", JsonPrimitive(it)) })
         }
     }
 
@@ -429,7 +445,7 @@ private fun DefaultsPage(deps: ClaudeSettingsDeps) {
                     .padding(vertical = 6.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                androidx.compose.material3.RadioButton(selected = value == mode, onClick = { deps.config.setDefaultMode(value) })
+                DsRadioButton(selected = value == mode, onClick = { deps.config.setDefaultMode(value) })
                 Column {
                     Text(permissionModeLabel(value), fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold)
                     Hint(permissionModeDescription(value))
@@ -459,9 +475,13 @@ private fun DefaultsPage(deps: ClaudeSettingsDeps) {
         Spacer(Modifier.height(6.dp))
         var lang by remember(voiceLang) { mutableStateOf(voiceLang) }
         Row(verticalAlignment = Alignment.CenterVertically) {
-            OutlinedTextField(lang, { lang = it.trim() }, singleLine = true, modifier = Modifier.weight(1f))
+            DsTextField(value = lang, onValueChange = { lang = it.trim() }, modifier = Modifier.weight(1f))
             Spacer(Modifier.width(8.dp))
-            Button(onClick = { deps.prefs.setVoiceLanguage(lang.ifBlank { "en" }) }, colors = ButtonDefaults.buttonColors(containerColor = AppColors.primary)) { Text(stringResource(R.string.claude_providers_page_save)) }
+            DsButton(
+                text = stringResource(R.string.claude_providers_page_save),
+                onClick = { deps.prefs.setVoiceLanguage(lang.ifBlank { "en" }) },
+                kind = DsButtonKind.PRIMARY
+            )
         }
     }
 }
@@ -491,11 +511,10 @@ private fun PermissionsPage(deps: ClaudeSettingsDeps) {
                     }
                 )
             }
-            Switch(
+            DsSwitch(
                 checked = sandbox?.enabled == true,
                 enabled = sandbox?.available == true,
-                onCheckedChange = { deps.config.setSandboxEnabled(it) },
-                colors = SwitchDefaults.colors(checkedTrackColor = AppColors.primary)
+                onCheckedChange = { deps.config.setSandboxEnabled(it) }
             )
         }
     }
@@ -504,17 +523,27 @@ private fun PermissionsPage(deps: ClaudeSettingsDeps) {
     SettingsContentCard {
         SectionTitle(stringResource(R.string.claude_settings_screen_add_a_rule))
         Spacer(Modifier.height(6.dp))
-        OutlinedTextField(newRule, { newRule = it }, singleLine = true, placeholder = { Text(stringResource(R.string.claude_settings_screen_bash_npm_run_test)) }, modifier = Modifier.fillMaxWidth())
+        DsTextField(
+            value = newRule,
+            onValueChange = { newRule = it },
+            placeholder = stringResource(R.string.claude_settings_screen_bash_npm_run_test),
+            modifier = Modifier.fillMaxWidth()
+        )
         Spacer(Modifier.height(6.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
             listOf("allow" to QuotaGreen, "ask" to QuotaAmber, "deny" to QuotaRed).forEach { (b, c) ->
                 ControlChip(b.replaceFirstChar { it.uppercase() }, highlighted = behavior == b, color = if (behavior == b) c else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f), onClick = { behavior = b })
             }
             Spacer(Modifier.weight(1f))
-            Button(onClick = {
-                deps.config.addRule(behavior, newRule)
-                newRule = ""
-            }, enabled = newRule.isNotBlank(), colors = ButtonDefaults.buttonColors(containerColor = AppColors.primary)) { Text(stringResource(R.string.browser_screen_add)) }
+            DsButton(
+                text = stringResource(R.string.browser_screen_add),
+                onClick = {
+                    deps.config.addRule(behavior, newRule)
+                    newRule = ""
+                },
+                kind = DsButtonKind.PRIMARY,
+                enabled = newRule.isNotBlank()
+            )
         }
     }
     listOf("allow" to "免询问直接允许", "ask" to "每次询问", "deny" to "从不允许").forEach { (b, title) ->
@@ -525,7 +554,12 @@ private fun PermissionsPage(deps: ClaudeSettingsDeps) {
             rules.forEach { rule ->
                 Row(Modifier.fillMaxWidth().padding(vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text(rule, fontFamily = FontFamily.Monospace, fontSize = 12.sp, modifier = Modifier.weight(1f), maxLines = 2, overflow = TextOverflow.Ellipsis)
-                    IconButton(onClick = { deps.config.removeRule(b, rule) }) { Icon(Icons.Outlined.Delete, stringResource(R.string.browser_screen_remove), tint = QuotaRed.copy(alpha = 0.8f)) }
+                    DsIconButton(
+                        icon = Icons.Outlined.Delete,
+                        label = stringResource(R.string.browser_screen_remove),
+                        tint = QuotaRed.copy(alpha = 0.8f),
+                        onClick = { deps.config.removeRule(b, rule) }
+                    )
                 }
             }
         }
@@ -554,7 +588,7 @@ private fun McpPage(deps: ClaudeSettingsDeps, onOpenRea: () -> Unit, onOpenReaGr
             Hint(if (cwd != null) stringResource(R.string.claude_settings_screen_includes_servers_of_the_open_project, cwd.toString()) else stringResource(R.string.claude_settings_screen_open_a_project_to_also_see_its))
         }
         if (loading) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp, color = AppColors.primary)
-        else IconButton(onClick = { deps.config.loadMcp(cwd) }) { Icon(Icons.Outlined.Refresh, stringResource(R.string.agent_sheet_ui_refresh)) }
+        else DsIconButton(icon = Icons.Outlined.Refresh, label = stringResource(R.string.agent_sheet_ui_refresh), onClick = { deps.config.loadMcp(cwd) })
     }
 
     // quick presets, like the Antigravity MCP screen
@@ -679,12 +713,11 @@ private fun McpPage(deps: ClaudeSettingsDeps, onOpenRea: () -> Unit, onOpenReaGr
             }
         }
         servers.isEmpty() && ops.isEmpty() -> SettingsContentCard {
-            Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
-                Icon(Icons.Outlined.Hub, null, tint = AppColors.primary.copy(alpha = 0.7f), modifier = Modifier.size(28.dp))
-                Spacer(Modifier.height(6.dp))
-                Text(stringResource(R.string.claude_settings_screen_no_mcp_servers_yet), fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
-                Hint(stringResource(R.string.claude_settings_screen_add_one_from_the_presets_above_or))
-            }
+            DsEmptyState(
+                icon = Icons.Outlined.Hub,
+                title = stringResource(R.string.claude_settings_screen_no_mcp_servers_yet),
+                subtitle = stringResource(R.string.claude_settings_screen_add_one_from_the_presets_above_or)
+            )
         }
     }
 
@@ -720,9 +753,12 @@ private fun McpPage(deps: ClaudeSettingsDeps, onOpenRea: () -> Unit, onOpenReaGr
                 }
                 when {
                     op != null -> CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp, color = AppColors.primary)
-                    srv.scope in setOf("user", "project", "local") -> IconButton(onClick = { toDelete = srv }) {
-                        Icon(Icons.Outlined.Delete, stringResource(R.string.browser_screen_remove), tint = QuotaRed.copy(alpha = 0.8f))
-                    }
+                    srv.scope in setOf("user", "project", "local") -> DsIconButton(
+                        icon = Icons.Outlined.Delete,
+                        label = stringResource(R.string.browser_screen_remove),
+                        tint = QuotaRed.copy(alpha = 0.8f),
+                        onClick = { toDelete = srv }
+                    )
                 }
             }
             if (target.isNotBlank()) {
@@ -779,17 +815,17 @@ private fun McpPage(deps: ClaudeSettingsDeps, onOpenRea: () -> Unit, onOpenReaGr
         }
     }
     toDelete?.let { srv ->
-        AlertDialog(
-            onDismissRequest = { toDelete = null },
-            title = { Text(stringResource(R.string.claude_providers_page_remove, srv.name.toString()), fontWeight = FontWeight.Bold) },
-            text = { Text(stringResource(R.string.claude_settings_screen_claude_will_no_longer_be_able_to), fontSize = 13.5.sp) },
-            confirmButton = {
-                TextButton(onClick = {
-                    deps.config.removeMcp(srv.name, srv.scope, cwd)
-                    toDelete = null
-                }) { Text(stringResource(R.string.browser_screen_remove), color = QuotaRed) }
+        DsConfirmDialog(
+            title = stringResource(R.string.claude_providers_page_remove, srv.name.toString()),
+            message = stringResource(R.string.claude_settings_screen_claude_will_no_longer_be_able_to),
+            confirmLabel = stringResource(R.string.browser_screen_remove),
+            dismissLabel = stringResource(R.string.accounts_ui_cancel),
+            destructive = true,
+            onConfirm = {
+                deps.config.removeMcp(srv.name, srv.scope, cwd)
+                toDelete = null
             },
-            dismissButton = { TextButton(onClick = { toDelete = null }) { Text(stringResource(R.string.accounts_ui_cancel)) } }
+            onDismiss = { toDelete = null }
         )
     }
 }
@@ -833,63 +869,87 @@ private fun AddMcpDialog(
             else initial.headers.entries.joinToString("\n") { "${it.key}: ${it.value}" }
         )
     }
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text(if (initial.name.isBlank()) stringResource(R.string.claude_settings_screen_add_mcp_server) else stringResource(R.string.claude_providers_page_add, initial.name.toString()), fontWeight = FontWeight.Bold) },
-        text = {
-            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                error?.let {
-                    Surface(shape = RoundedCornerShape(8.dp), color = QuotaRed.copy(alpha = 0.08f), modifier = Modifier.fillMaxWidth()) {
-                        Text(it, fontSize = 12.sp, color = QuotaRed, modifier = Modifier.padding(8.dp))
-                    }
-                }
-                OutlinedTextField(name, { name = it.trim() }, label = { Text(stringResource(R.string.browser_screen_name)) }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                Text(stringResource(R.string.claude_settings_screen_transport), fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    listOf("stdio", "http", "sse").forEach { t ->
-                        ControlChip(t, highlighted = transport == t, color = if (transport == t) AppColors.primary else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f), onClick = { transport = t })
-                    }
-                }
-                Text(stringResource(R.string.claude_settings_screen_available_in), fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    listOf("user" to "所有项目", "local" to "本项目（仅我）", "project" to "本项目（.mcp.json）").forEach { (sc, label) ->
-                        val enabled = sc == "user" || cwd != null
-                        ControlChip(label, highlighted = scope == sc, color = if (scope == sc) AppColors.primary else MaterialTheme.colorScheme.onSurface.copy(alpha = if (enabled) 0.7f else 0.3f),
-                            onClick = { if (enabled) scope = sc })
-                    }
-                }
-                if (transport == "stdio") {
-                    OutlinedTextField(command, { command = it }, label = { Text(stringResource(R.string.claude_settings_screen_command_and_arguments)) }, placeholder = { Text("npx -y @modelcontextprotocol/server-filesystem /sdcard") }, modifier = Modifier.fillMaxWidth())
-                    OutlinedTextField(pairs, { pairs = it }, label = { Text(stringResource(R.string.claude_settings_screen_environment_key_value_per_line)) }, minLines = 2, modifier = Modifier.fillMaxWidth())
-                } else {
-                    OutlinedTextField(url, { url = it.trim() }, label = { Text("URL") }, singleLine = true,
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri), modifier = Modifier.fillMaxWidth())
-                    OutlinedTextField(pairs, { pairs = it }, label = { Text(stringResource(R.string.claude_settings_screen_headers_name_value_per_line)) }, minLines = 2, modifier = Modifier.fillMaxWidth())
+    DsConfirmDialog(
+        title = if (initial.name.isBlank()) stringResource(R.string.claude_settings_screen_add_mcp_server) else stringResource(R.string.claude_providers_page_add, initial.name.toString()),
+        confirmLabel = stringResource(R.string.browser_screen_add),
+        dismissLabel = stringResource(R.string.accounts_ui_cancel),
+        confirmEnabled = name.isNotBlank() && (if (transport == "stdio") command.isNotBlank() else url.isNotBlank()),
+        onDismiss = onDismiss,
+        onConfirm = {
+            val parts = command.trim().split(Regex("\\s+")).filter { it.isNotBlank() }
+            val sep = if (transport == "stdio") "=" else ":"
+            val map = pairs.lines().mapNotNull { line ->
+                val i = line.indexOf(sep)
+                if (i <= 0) null else line.substring(0, i).trim() to line.substring(i + 1).trim()
+            }.toMap()
+            onAdd(
+                ClaudeMcpAddRequest(
+                    name = name, scope = scope, transport = transport,
+                    command = parts.firstOrNull().orEmpty(), args = parts.drop(1),
+                    env = if (transport == "stdio") map else emptyMap(),
+                    url = url, headers = if (transport != "stdio") map else emptyMap(),
+                    cwd = cwd.orEmpty()
+                )
+            )
+        }
+    ) {
+        Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            error?.let {
+                Surface(shape = RoundedCornerShape(8.dp), color = QuotaRed.copy(alpha = 0.08f), modifier = Modifier.fillMaxWidth()) {
+                    Text(it, fontSize = 12.sp, color = QuotaRed, modifier = Modifier.padding(8.dp))
                 }
             }
-        },
-        confirmButton = {
-            Button(onClick = {
-                val parts = command.trim().split(Regex("\\s+")).filter { it.isNotBlank() }
-                val sep = if (transport == "stdio") "=" else ":"
-                val map = pairs.lines().mapNotNull { line ->
-                    val i = line.indexOf(sep)
-                    if (i <= 0) null else line.substring(0, i).trim() to line.substring(i + 1).trim()
-                }.toMap()
-                onAdd(
-                    ClaudeMcpAddRequest(
-                        name = name, scope = scope, transport = transport,
-                        command = parts.firstOrNull().orEmpty(), args = parts.drop(1),
-                        env = if (transport == "stdio") map else emptyMap(),
-                        url = url, headers = if (transport != "stdio") map else emptyMap(),
-                        cwd = cwd.orEmpty()
-                    )
+            DsTextField(value = name, onValueChange = { name = it.trim() }, label = stringResource(R.string.browser_screen_name), modifier = Modifier.fillMaxWidth())
+            Text(stringResource(R.string.claude_settings_screen_transport), fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                listOf("stdio", "http", "sse").forEach { t ->
+                    ControlChip(t, highlighted = transport == t, color = if (transport == t) AppColors.primary else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f), onClick = { transport = t })
+                }
+            }
+            Text(stringResource(R.string.claude_settings_screen_available_in), fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                listOf("user" to "所有项目", "local" to "本项目（仅我）", "project" to "本项目（.mcp.json）").forEach { (sc, label) ->
+                    val enabled = sc == "user" || cwd != null
+                    ControlChip(label, highlighted = scope == sc, color = if (scope == sc) AppColors.primary else MaterialTheme.colorScheme.onSurface.copy(alpha = if (enabled) 0.7f else 0.3f),
+                        onClick = { if (enabled) scope = sc })
+                }
+            }
+            if (transport == "stdio") {
+                DsTextField(
+                    value = command,
+                    onValueChange = { command = it },
+                    label = stringResource(R.string.claude_settings_screen_command_and_arguments),
+                    placeholder = "npx -y @modelcontextprotocol/server-filesystem /sdcard",
+                    singleLine = false,
+                    modifier = Modifier.fillMaxWidth()
                 )
-            }, enabled = name.isNotBlank() && (if (transport == "stdio") command.isNotBlank() else url.isNotBlank()),
-                colors = ButtonDefaults.buttonColors(containerColor = AppColors.primary)) { Text(stringResource(R.string.browser_screen_add)) }
-        },
-        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.accounts_ui_cancel)) } }
-    )
+                DsTextField(
+                    value = pairs,
+                    onValueChange = { pairs = it },
+                    label = stringResource(R.string.claude_settings_screen_environment_key_value_per_line),
+                    singleLine = false,
+                    minLines = 2,
+                    modifier = Modifier.fillMaxWidth()
+                )
+            } else {
+                DsTextField(
+                    value = url,
+                    onValueChange = { url = it.trim() },
+                    label = "URL",
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
+                    modifier = Modifier.fillMaxWidth()
+                )
+                DsTextField(
+                    value = pairs,
+                    onValueChange = { pairs = it },
+                    label = stringResource(R.string.claude_settings_screen_headers_name_value_per_line),
+                    singleLine = false,
+                    minLines = 2,
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
+        }
+    }
 }
 
 // ======================================================================== Plugins
@@ -965,10 +1025,8 @@ private fun PluginsPage(deps: ClaudeSettingsDeps) {
         )
         val d = data
         if (d == null) {
-            Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
-                CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp, color = AppColors.primary)
-                Spacer(Modifier.width(8.dp))
-                Hint(stringResource(R.string.claude_settings_screen_loading_plugins_the_catalog_can_take_a))
+            Box(Modifier.padding(16.dp)) {
+                DsLoadingRow(stringResource(R.string.claude_settings_screen_loading_plugins_the_catalog_can_take_a))
             }
             return@Column
         }
@@ -1011,29 +1069,38 @@ private fun PluginsPage(deps: ClaudeSettingsDeps) {
                                 }
                                 val pEnabled = p.enabled
                                 if (op != null) PluginProgress(op)
-                                else if (pEnabled != null) Switch(
+                                else if (pEnabled != null) DsSwitch(
                                     checked = pEnabled,
-                                    onCheckedChange = { deps.config.pluginAction(if (it) "enable" else "disable", ClaudePluginAction(plugin = p.key, scope = p.scope)) },
-                                    colors = SwitchDefaults.colors(checkedTrackColor = AppColors.primary)
+                                    onCheckedChange = { deps.config.pluginAction(if (it) "enable" else "disable", ClaudePluginAction(plugin = p.key, scope = p.scope)) }
                                 )
                             }
                             if (p.description.isNotBlank()) Text(p.description, fontSize = 11.5.sp, maxLines = 3, overflow = TextOverflow.Ellipsis,
                                 color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.65f))
                             Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.padding(top = 6.dp)) {
-                                OutlinedButton(onClick = { deps.config.pluginAction("update", ClaudePluginAction(plugin = p.key)) }, enabled = op == null) { Text(stringResource(R.string.claude_settings_screen_update), fontSize = 12.sp) }
-                                OutlinedButton(onClick = { deps.config.pluginAction("uninstall", ClaudePluginAction(plugin = p.key, scope = p.scope)) }, enabled = op == null) {
-                                    Text(stringResource(R.string.claude_settings_screen_uninstall), fontSize = 12.sp, color = QuotaRed)
-                                }
+                                DsButton(
+                                    text = stringResource(R.string.claude_settings_screen_update),
+                                    onClick = { deps.config.pluginAction("update", ClaudePluginAction(plugin = p.key)) },
+                                    kind = DsButtonKind.OUTLINE,
+                                    enabled = op == null
+                                )
+                                DsButton(
+                                    text = stringResource(R.string.claude_settings_screen_uninstall),
+                                    onClick = { deps.config.pluginAction("uninstall", ClaudePluginAction(plugin = p.key, scope = p.scope)) },
+                                    kind = DsButtonKind.OUTLINE,
+                                    enabled = op == null,
+                                    contentColor = QuotaRed
+                                )
                             }
                         }
                     }
                 }
                 1 -> {
                     item(key = "search") {
-                        OutlinedTextField(
-                            query, { query = it }, singleLine = true,
-                            placeholder = { Text(stringResource(R.string.claude_settings_screen_search_plugins, available.size.toString())) },
-                            trailingIcon = { if (searching) CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp, color = AppColors.primary) },
+                        DsSearchField(
+                            value = query,
+                            onValueChange = { query = it },
+                            placeholder = stringResource(R.string.claude_settings_screen_search_plugins, available.size.toString()),
+                            clearDescription = stringResource(R.string.accounts_ui_close),
                             modifier = Modifier.fillMaxWidth()
                         )
                     }
@@ -1049,9 +1116,12 @@ private fun PluginsPage(deps: ClaudeSettingsDeps) {
                                 }
                                 when {
                                     op != null -> PluginProgress(op)
-                                    p.key in installedIds -> Text(stringResource(R.string.claude_settings_screen_installed), fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = QuotaGreen)
-                                    else -> Button(onClick = { deps.config.pluginAction("install", ClaudePluginAction(plugin = p.key, scope = "user")) },
-                                        colors = ButtonDefaults.buttonColors(containerColor = AppColors.primary)) { Text(stringResource(R.string.claude_settings_screen_install), fontSize = 12.sp) }
+                                    p.key in installedIds -> DsStatusPill(label = stringResource(R.string.claude_settings_screen_installed), tone = DsStatusTone.SUCCESS)
+                                    else -> DsButton(
+                                        text = stringResource(R.string.claude_settings_screen_install),
+                                        onClick = { deps.config.pluginAction("install", ClaudePluginAction(plugin = p.key, scope = "user")) },
+                                        kind = DsButtonKind.PRIMARY
+                                    )
                                 }
                             }
                             if (p.description.isNotBlank()) Text(p.description, fontSize = 11.5.sp, maxLines = 3, overflow = TextOverflow.Ellipsis,
@@ -1072,16 +1142,20 @@ private fun PluginsPage(deps: ClaudeSettingsDeps) {
                             }
                             Spacer(Modifier.height(6.dp))
                             Row(verticalAlignment = Alignment.CenterVertically) {
-                                OutlinedTextField(marketSource, { marketSource = it.trim() }, singleLine = true, placeholder = { Text("owner/repo") }, modifier = Modifier.weight(1f))
+                                DsTextField(value = marketSource, onValueChange = { marketSource = it.trim() }, placeholder = "owner/repo", modifier = Modifier.weight(1f))
                                 Spacer(Modifier.width(8.dp))
                                 val adding = addingMarket != null
-                                Button(onClick = {
-                                    namesBeforeAdd = d.marketplaces.map { it.name }.toSet()
-                                    addingMarket = marketSource
-                                    deps.config.pluginAction("marketplace-add", ClaudePluginAction(source = marketSource))
-                                }, enabled = marketSource.isNotBlank() && !adding, colors = ButtonDefaults.buttonColors(containerColor = AppColors.primary)) {
-                                    if (adding) CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp, color = MaterialTheme.colorScheme.onPrimary) else Text(stringResource(R.string.browser_screen_add))
-                                }
+                                DsButton(
+                                    text = stringResource(R.string.browser_screen_add),
+                                    kind = DsButtonKind.PRIMARY,
+                                    enabled = marketSource.isNotBlank() && !adding,
+                                    loading = adding,
+                                    onClick = {
+                                        namesBeforeAdd = d.marketplaces.map { it.name }.toSet()
+                                        addingMarket = marketSource
+                                        deps.config.pluginAction("marketplace-add", ClaudePluginAction(source = marketSource))
+                                    }
+                                )
                             }
                         }
                     }
@@ -1104,12 +1178,17 @@ private fun PluginsPage(deps: ClaudeSettingsDeps) {
                                     }
                                     if (op != null) PluginProgress(op)
                                     else {
-                                        IconButton(onClick = { deps.config.pluginAction("marketplace-update", ClaudePluginAction(name = m.name)) }) {
-                                            Icon(Icons.Outlined.Refresh, stringResource(R.string.claude_settings_screen_refresh_catalog))
-                                        }
-                                        IconButton(onClick = { deps.config.pluginAction("marketplace-remove", ClaudePluginAction(name = m.name)) }) {
-                                            Icon(Icons.Outlined.Delete, stringResource(R.string.browser_screen_remove), tint = QuotaRed.copy(alpha = 0.8f))
-                                        }
+                                        DsIconButton(
+                                            icon = Icons.Outlined.Refresh,
+                                            label = stringResource(R.string.claude_settings_screen_refresh_catalog),
+                                            onClick = { deps.config.pluginAction("marketplace-update", ClaudePluginAction(name = m.name)) }
+                                        )
+                                        DsIconButton(
+                                            icon = Icons.Outlined.Delete,
+                                            label = stringResource(R.string.browser_screen_remove),
+                                            tint = QuotaRed.copy(alpha = 0.8f),
+                                            onClick = { deps.config.pluginAction("marketplace-remove", ClaudePluginAction(name = m.name)) }
+                                        )
                                     }
                                 }
                             }
@@ -1117,8 +1196,13 @@ private fun PluginsPage(deps: ClaudeSettingsDeps) {
                         if (open) {
                             // its plugins, to install right here (the same as from Discover)
                             if (plugins.size > 8) item(key = "mq_" + m.name) {
-                                OutlinedTextField(marketQuery, { marketQuery = it }, singleLine = true, placeholder = { Text(stringResource(R.string.claude_settings_screen_search_plugins_in, plugins.size.toString(), m.name.toString())) },
-                                    modifier = Modifier.fillMaxWidth().padding(start = 12.dp))
+                                DsSearchField(
+                                    value = marketQuery,
+                                    onValueChange = { marketQuery = it },
+                                    placeholder = stringResource(R.string.claude_settings_screen_search_plugins_in, plugins.size.toString(), m.name.toString()),
+                                    clearDescription = stringResource(R.string.accounts_ui_close),
+                                    modifier = Modifier.fillMaxWidth().padding(start = 12.dp)
+                                )
                             }
                             val q = marketQuery.trim().lowercase()
                             val shown = if (q.isEmpty()) plugins else plugins.filter { "${it.name}\n${it.description}\n${it.category.orEmpty()}".lowercase().contains(q) }
@@ -1136,9 +1220,12 @@ private fun PluginsPage(deps: ClaudeSettingsDeps) {
                                         }
                                         when {
                                             pop != null -> PluginProgress(pop)
-                                            p.key in installedIds -> Text(stringResource(R.string.claude_settings_screen_installed), fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = QuotaGreen)
-                                            else -> Button(onClick = { deps.config.pluginAction("install", ClaudePluginAction(plugin = p.key, scope = "user")) },
-                                                colors = ButtonDefaults.buttonColors(containerColor = AppColors.primary)) { Text(stringResource(R.string.claude_settings_screen_install), fontSize = 12.sp) }
+                                            p.key in installedIds -> DsStatusPill(label = stringResource(R.string.claude_settings_screen_installed), tone = DsStatusTone.SUCCESS)
+                                            else -> DsButton(
+                                                text = stringResource(R.string.claude_settings_screen_install),
+                                                onClick = { deps.config.pluginAction("install", ClaudePluginAction(plugin = p.key, scope = "user")) },
+                                                kind = DsButtonKind.PRIMARY
+                                            )
                                         }
                                     }
                                     if (p.description.isNotBlank()) Text(p.description, fontSize = 11.5.sp, maxLines = 2, overflow = TextOverflow.Ellipsis,
@@ -1222,19 +1309,21 @@ private fun MemoryPage(deps: ClaudeSettingsDeps) {
                     m.path + if (!m.exists) "（保存时创建）" else ""
             )
             Spacer(Modifier.height(6.dp))
-            OutlinedTextField(
+            DsTextField(
                 value = text,
                 onValueChange = { text = it },
-                textStyle = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
-                placeholder = { Text(stringResource(R.string.claude_settings_screen_instructions_claude_follows_in_every_chat_prefer)) },
+                placeholder = stringResource(R.string.claude_settings_screen_instructions_claude_follows_in_every_chat_prefer),
+                singleLine = false,
+                minLines = 8,
                 modifier = Modifier.fillMaxWidth().heightIn(min = 220.dp)
             )
             Spacer(Modifier.height(8.dp))
-            Button(
+            DsButton(
+                text = stringResource(R.string.claude_providers_page_save),
                 onClick = { deps.config.saveMemory(scope, if (scope == "project") cwd else null, text) },
-                enabled = text != m.content,
-                colors = ButtonDefaults.buttonColors(containerColor = AppColors.primary)
-            ) { Text(stringResource(R.string.claude_providers_page_save)) }
+                kind = DsButtonKind.PRIMARY,
+                enabled = text != m.content
+            )
         }
     }
 
@@ -1245,7 +1334,7 @@ private fun MemoryPage(deps: ClaudeSettingsDeps) {
                 SectionTitle(stringResource(R.string.claude_settings_screen_claude_s_memory, projectName.toString()))
                 Hint(stringResource(R.string.claude_settings_screen_notes_claude_saved_by_itself_while_working))
             }
-            IconButton(onClick = { deps.config.loadAutoMemory(cwd) }) { Icon(Icons.Outlined.Refresh, stringResource(R.string.agent_sheet_ui_refresh)) }
+            DsIconButton(icon = Icons.Outlined.Refresh, label = stringResource(R.string.agent_sheet_ui_refresh), onClick = { deps.config.loadAutoMemory(cwd) })
         }
         val a = auto
         when {
@@ -1256,7 +1345,7 @@ private fun MemoryPage(deps: ClaudeSettingsDeps) {
                 Hint(a.dir)
                 a.files.forEach { f ->
                     val open = openNote == f.name
-                    HorizontalDivider(Modifier.padding(vertical = 6.dp), color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.06f))
+                    DsHairlineDivider(Modifier.padding(vertical = 6.dp))
                     Row(
                         Modifier.fillMaxWidth().clip(RoundedCornerShape(6.dp)).clickable { openNote = if (open) null else f.name },
                         verticalAlignment = Alignment.CenterVertically
@@ -1265,7 +1354,12 @@ private fun MemoryPage(deps: ClaudeSettingsDeps) {
                             Text(f.name, fontWeight = FontWeight.SemiBold, fontSize = 13.sp, fontFamily = FontFamily.Monospace)
                             Hint(java.text.SimpleDateFormat("d MMM yyyy, HH:mm", java.util.Locale.getDefault()).format(java.util.Date(f.modified)))
                         }
-                        IconButton(onClick = { noteToDelete = f.name }) { Icon(Icons.Outlined.Delete, stringResource(R.string.browser_screen_delete), tint = QuotaRed.copy(alpha = 0.8f)) }
+                        DsIconButton(
+                            icon = Icons.Outlined.Delete,
+                            label = stringResource(R.string.browser_screen_delete),
+                            tint = QuotaRed.copy(alpha = 0.8f),
+                            onClick = { noteToDelete = f.name }
+                        )
                     }
                     if (open) {
                         Surface(shape = RoundedCornerShape(8.dp), color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.05f), modifier = Modifier.fillMaxWidth()) {
@@ -1278,17 +1372,17 @@ private fun MemoryPage(deps: ClaudeSettingsDeps) {
     }
 
     noteToDelete?.let { name ->
-        AlertDialog(
-            onDismissRequest = { noteToDelete = null },
-            title = { Text(stringResource(R.string.claude_settings_screen_delete, name.toString()), fontWeight = FontWeight.Bold) },
-            text = { Text(stringResource(R.string.claude_settings_screen_claude_forgets_what_this_note_says), fontSize = 13.5.sp) },
-            confirmButton = {
-                TextButton(onClick = {
-                    deps.config.deleteAutoMemory(cwd, name)
-                    noteToDelete = null
-                }) { Text(stringResource(R.string.browser_screen_delete), color = QuotaRed) }
+        DsConfirmDialog(
+            title = stringResource(R.string.claude_settings_screen_delete, name.toString()),
+            message = stringResource(R.string.claude_settings_screen_claude_forgets_what_this_note_says),
+            confirmLabel = stringResource(R.string.browser_screen_delete),
+            dismissLabel = stringResource(R.string.accounts_ui_cancel),
+            destructive = true,
+            onConfirm = {
+                deps.config.deleteAutoMemory(cwd, name)
+                noteToDelete = null
             },
-            dismissButton = { TextButton(onClick = { noteToDelete = null }) { Text(stringResource(R.string.accounts_ui_cancel)) } }
+            onDismiss = { noteToDelete = null }
         )
     }
 }
@@ -1308,30 +1402,39 @@ private fun AdvancedPage(deps: ClaudeSettingsDeps) {
     Hint(stringResource(R.string.claude_settings_screen_every_claude_code_setting_lives_here_permissions))
     if (path.isNotBlank()) Hint(path)
     error?.let { Text(it, color = QuotaRed, fontSize = 12.sp) }
-    OutlinedTextField(
+    DsTextField(
         value = text,
         onValueChange = {
             text = it
             parseError = null
         },
-        textStyle = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
+        singleLine = false,
+        minLines = 12,
         modifier = Modifier.fillMaxWidth().heightIn(min = 320.dp),
         isError = parseError != null
     )
     parseError?.let { Text(it, color = QuotaRed, fontSize = 12.sp) }
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        OutlinedButton(onClick = { deps.config.loadSettings() }) { Text(stringResource(R.string.browser_screen_reload)) }
-        Button(onClick = {
-            val parsed: JsonElement? = runCatching { Json.parseToJsonElement(text) }.getOrElse {
-                parseError = "JSON 无效：${it.message}"
-                null
+        DsButton(
+            text = stringResource(R.string.browser_screen_reload),
+            onClick = { deps.config.loadSettings() },
+            kind = DsButtonKind.OUTLINE
+        )
+        DsButton(
+            text = stringResource(R.string.claude_settings_screen_validate_save),
+            kind = DsButtonKind.PRIMARY,
+            onClick = {
+                val parsed: JsonElement? = runCatching { Json.parseToJsonElement(text) }.getOrElse {
+                    parseError = "JSON 无效：${it.message}"
+                    null
+                }
+                when (parsed) {
+                    null -> Unit
+                    is JsonObject -> deps.config.saveSettings(parsed, "settings.json 已保存")
+                    else -> parseError = "settings.json 必须是 JSON 对象"
+                }
             }
-            when (parsed) {
-                null -> Unit
-                is JsonObject -> deps.config.saveSettings(parsed, "settings.json 已保存")
-                else -> parseError = "settings.json 必须是 JSON 对象"
-            }
-        }, colors = ButtonDefaults.buttonColors(containerColor = AppColors.primary)) { Text(stringResource(R.string.claude_settings_screen_validate_save)) }
+        )
     }
 }
 

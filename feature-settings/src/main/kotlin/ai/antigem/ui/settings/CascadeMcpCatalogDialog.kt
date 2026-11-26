@@ -32,6 +32,15 @@ import ai.antigem.data.remote.dto.AvailableCascadePluginDto
 import ai.antigem.domain.model.McpServerState
 import ai.antigem.theme.*
 import ai.antigem.ui.components.MarkdownContent
+import ai.antigem.ui.designsystem.DsButton
+import ai.antigem.ui.designsystem.DsButtonKind
+import ai.antigem.ui.designsystem.DsEmptyState
+import ai.antigem.ui.designsystem.DsHairlineDivider
+import ai.antigem.ui.designsystem.DsIconButton
+import ai.antigem.ui.designsystem.DsLoadingRow
+import ai.antigem.ui.designsystem.DsStatusPill
+import ai.antigem.ui.designsystem.DsStatusTone
+import ai.antigem.ui.designsystem.dsGroupedCardColor
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -64,8 +73,8 @@ fun CascadeMcpCatalogDialog(
                 .fillMaxWidth(0.95f)
                 .fillMaxHeight(0.88f),
             shape = RoundedCornerShape(24.dp),
-            color = MaterialTheme.colorScheme.surface,
-            tonalElevation = 6.dp
+            color = dsGroupedCardColor(),
+            tonalElevation = 0.dp
         ) {
             Column(
                 modifier = Modifier
@@ -110,9 +119,11 @@ fun CascadeMcpCatalogDialog(
                             )
                         }
                     }
-                    IconButton(onClick = onDismiss) {
-                        Icon(Icons.Default.Close, contentDescription = stringResource(R.string.accounts_ui_close))
-                    }
+                    DsIconButton(
+                        icon = Icons.Default.Close,
+                        label = stringResource(R.string.accounts_ui_close),
+                        onClick = onDismiss
+                    )
                 }
 
                 Spacer(modifier = Modifier.height(14.dp))
@@ -131,14 +142,14 @@ fun CascadeMcpCatalogDialog(
                 // Plugins List
                 if (isLoading && availablePlugins.isEmpty()) {
                     Box(modifier = Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
-                        Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                            CircularProgressIndicator(color = AppColors.primary, modifier = Modifier.size(32.dp))
-                            Text(stringResource(R.string.cascade_mcp_catalog_dialog_loading_available_mcp_catalog), fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f))
-                        }
+                        DsLoadingRow(label = stringResource(R.string.cascade_mcp_catalog_dialog_loading_available_mcp_catalog))
                     }
                 } else if (availablePlugins.isEmpty()) {
                     Box(modifier = Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
-                        Text(stringResource(R.string.cascade_mcp_catalog_dialog_no_mcp_packages_found_matching, searchQuery.toString()), fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f))
+                        DsEmptyState(
+                            icon = Icons.Outlined.Storefront,
+                            title = stringResource(R.string.cascade_mcp_catalog_dialog_no_mcp_packages_found_matching, searchQuery.toString())
+                        )
                     }
                 } else {
                     LazyColumn(
@@ -222,18 +233,10 @@ private fun CascadePluginCard(
                             modifier = Modifier.weight(1f, fill = false)
                         )
                         if (plugin.trustLevel.isNotBlank()) {
-                            Surface(
-                                shape = RoundedCornerShape(6.dp),
-                                color = AppColors.info.copy(alpha = 0.12f)
-                            ) {
-                                Text(
-                                    text = plugin.trustLevel,
-                                    fontSize = 9.5.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    color = AppColors.info,
-                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
-                                )
-                            }
+                            DsStatusPill(
+                                label = plugin.trustLevel,
+                                tone = DsStatusTone.NEUTRAL
+                            )
                         }
                     }
                     Text(
@@ -248,37 +251,21 @@ private fun CascadePluginCard(
 
                 // Install or Installed badge
                 if (isInstalled) {
-                    Surface(
-                        shape = RoundedCornerShape(8.dp),
-                        color = QuotaGreen.copy(alpha = 0.15f),
-                        border = BorderStroke(1.dp, QuotaGreen.copy(alpha = 0.4f))
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-                            horizontalArrangement = Arrangement.spacedBy(4.dp)
-                        ) {
-                            Icon(Icons.Default.Check, contentDescription = null, tint = QuotaGreen, modifier = Modifier.size(14.dp))
-                            Text(stringResource(R.string.claude_settings_screen_installed), fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = QuotaGreen)
-                        }
-                    }
+                    DsStatusPill(
+                        label = stringResource(R.string.claude_settings_screen_installed),
+                        tone = DsStatusTone.SUCCESS,
+                        icon = Icons.Default.Check
+                    )
                 } else {
-                    Button(
+                    DsButton(
+                        text = stringResource(R.string.claude_settings_screen_install),
                         onClick = onInstall,
+                        kind = DsButtonKind.PRIMARY,
                         enabled = !isInstalling,
-                        shape = RoundedCornerShape(8.dp),
-                        colors = ButtonDefaults.buttonColors(containerColor = AppColors.primary),
-                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
-                        modifier = Modifier.height(32.dp)
-                    ) {
-                        if (isInstalling) {
-                            CircularProgressIndicator(modifier = Modifier.size(14.dp), strokeWidth = 2.dp, color = Color.White)
-                        } else {
-                            Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(14.dp))
-                            Spacer(modifier = Modifier.width(4.dp))
-                            Text(stringResource(R.string.claude_settings_screen_install), fontSize = 12.sp, fontWeight = FontWeight.Bold)
-                        }
-                    }
+                        loading = isInstalling,
+                        leadingIcon = Icons.Default.Add,
+                        minHeight = 32.dp
+                    )
                 }
             }
 
@@ -321,14 +308,13 @@ private fun CascadePluginCard(
                 }
 
                 if (plugin.readme.isNotBlank()) {
-                    TextButton(
+                    DsButton(
+                        text = "README",
                         onClick = onViewReadme,
-                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp)
-                    ) {
-                        Icon(Icons.Outlined.Description, contentDescription = null, modifier = Modifier.size(14.dp))
-                        Spacer(modifier = Modifier.width(4.dp))
-                        Text("README", fontSize = 11.5.sp)
-                    }
+                        kind = DsButtonKind.TEXT,
+                        leadingIcon = Icons.Outlined.Description,
+                        minHeight = 32.dp
+                    )
                 }
             }
         }
@@ -376,8 +362,8 @@ fun ReadmePreviewDialog(
                 .fillMaxWidth(0.92f)
                 .fillMaxHeight(0.82f),
             shape = RoundedCornerShape(20.dp),
-            color = MaterialTheme.colorScheme.surface,
-            tonalElevation = 8.dp
+            color = dsGroupedCardColor(),
+            tonalElevation = 0.dp
         ) {
             Column(
                 modifier = Modifier
@@ -398,12 +384,14 @@ fun ReadmePreviewDialog(
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f)
                     )
-                    IconButton(onClick = onDismiss) {
-                        Icon(Icons.Default.Close, contentDescription = stringResource(R.string.accounts_ui_close))
-                    }
+                    DsIconButton(
+                        icon = Icons.Default.Close,
+                        label = stringResource(R.string.accounts_ui_close),
+                        onClick = onDismiss
+                    )
                 }
 
-                HorizontalDivider(modifier = Modifier.padding(vertical = 10.dp))
+                DsHairlineDivider(modifier = Modifier.padding(vertical = 10.dp))
 
                 Box(
                     modifier = Modifier
@@ -412,7 +400,7 @@ fun ReadmePreviewDialog(
                 ) {
                     if (isLoading) {
                         Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                            CircularProgressIndicator(color = AppColors.primary)
+                            DsLoadingRow(label = "正在加载 README…")
                         }
                     } else if (error != null) {
                         Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {

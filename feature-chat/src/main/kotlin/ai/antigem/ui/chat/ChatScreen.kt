@@ -131,6 +131,8 @@ import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.launch
 import ai.antigem.ui.cloud.cloudProjectsSection
+import ai.antigem.ui.designsystem.DsConfirmDialog
+import ai.antigem.ui.designsystem.DsToastNotice
 
 enum class ScrollDirection { UP, DOWN }
 
@@ -1900,90 +1902,64 @@ fun ChatScreen(
 
     // Confirmation Dialog for Edit / Retry when deleting subsequent output
     pendingMessageAction?.let { action ->
-        AlertDialog(
-            onDismissRequest = { pendingMessageAction = null },
-            shape = RoundedCornerShape(16.dp),
-            containerColor = MaterialTheme.colorScheme.surface,
-            title = {
-                Text(
-                    text = if (action.type == MessageActionType.EDIT) stringResource(R.string.chat_screen_edit_message) else stringResource(R.string.chat_screen_regenerate_response),
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 18.sp
-                )
+        val cp = messageCheckpoints[action.message.id]
+        val messageText = when {
+            (isClaudeChat || isOpenCodeChat || isCodexChat) && action.type == MessageActionType.EDIT ->
+                stringResource(R.string.chat_screen_this_chat_goes_back_to_right_before)
+            isClaudeChat || isOpenCodeChat || isCodexChat ->
+                stringResource(R.string.chat_screen_this_chat_goes_back_to_right_before_2, (if (isOpenCodeChat) "OpenCode" else if (isCodexChat) "Codex" else "Claude").toString())
+            action.type == MessageActionType.EDIT ->
+                stringResource(R.string.chat_screen_editing_this_message_will_delete_the_subsequent)
+            else ->
+                stringResource(R.string.chat_screen_retrying_will_delete_the_current_response_and)
+        }
+        val confirmText = when {
+            (isClaudeChat || isOpenCodeChat || isCodexChat) && action.type == MessageActionType.EDIT -> stringResource(R.string.chat_screen_edit)
+            action.type == MessageActionType.EDIT -> stringResource(R.string.chat_screen_edit_delete)
+            else -> stringResource(R.string.chat_screen_regenerate)
+        }
+        DsConfirmDialog(
+            title = if (action.type == MessageActionType.EDIT) stringResource(R.string.chat_screen_edit_message) else stringResource(R.string.chat_screen_regenerate_response),
+            confirmLabel = confirmText,
+            dismissLabel = stringResource(R.string.accounts_ui_cancel),
+            onConfirm = {
+                val target = action.message
+                if ((isClaudeChat || isOpenCodeChat || isCodexChat) && action.type == MessageActionType.EDIT) {
+                    viewModel.editClaudeMessage(target, restoreCode = false) { restoredText ->
+                        inputState.setTextAndPlaceCursorAtEnd(restoredText)
+                    }
+                } else if (action.type == MessageActionType.EDIT) {
+                    viewModel.revertAndEditLastUserMessage(target) { restoredText ->
+                        inputState.setTextAndPlaceCursorAtEnd(restoredText)
+                    }
+                } else {
+                    viewModel.retryMessage(target.id)
+                    userSentMessageTrigger++
+                }
+                pendingMessageAction = null
             },
-            text = {
-                Column {
-                    Text(
-                        text = when {
-                            (isClaudeChat || isOpenCodeChat || isCodexChat) && action.type == MessageActionType.EDIT ->
-                                stringResource(R.string.chat_screen_this_chat_goes_back_to_right_before)
-                            isClaudeChat || isOpenCodeChat || isCodexChat ->
-                                stringResource(R.string.chat_screen_this_chat_goes_back_to_right_before_2, (if (isOpenCodeChat) "OpenCode" else if (isCodexChat) "Codex" else "Claude").toString())
-                            action.type == MessageActionType.EDIT ->
-                                stringResource(R.string.chat_screen_editing_this_message_will_delete_the_subsequent)
-                            else ->
-                                stringResource(R.string.chat_screen_retrying_will_delete_the_current_response_and)
-                        },
-                        fontSize = 14.5.sp,
-                        lineHeight = 21.sp,
-                        color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.8f)
-                    )
+            onDismiss = { pendingMessageAction = null },
+            message = messageText,
+            destructive = action.type == MessageActionType.EDIT && !(isClaudeChat || isOpenCodeChat || isCodexChat),
+            content = if (action.type == MessageActionType.EDIT && cp != null) {
+                {
                     // files go back only through the message's restore point (Settings → Project checkpoints)
-                    val cp = messageCheckpoints[action.message.id]
-                    if (action.type == MessageActionType.EDIT && cp != null) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            modifier = Modifier
-                                .padding(top = 12.dp)
-                                .clip(RoundedCornerShape(10.dp))
-                                .clickable {
-                                    restoreSheetFor = action.message to cp
-                                    pendingMessageAction = null
-                                }
-                                .padding(horizontal = 6.dp, vertical = 6.dp)
-                        ) {
-                            Icon(androidx.compose.material.icons.Icons.Outlined.History, null, tint = ai.antigem.theme.AppColors.info, modifier = Modifier.size(18.dp))
-                            Spacer(Modifier.width(8.dp))
-                            Text(stringResource(R.string.chat_screen_put_files_back_too_use_this_message), fontSize = 13.5.sp, color = ai.antigem.theme.AppColors.info)
-                        }
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(AntiGemDesign.radii.sm))
+                            .clickable {
+                                restoreSheetFor = action.message to cp
+                                pendingMessageAction = null
+                            }
+                            .padding(horizontal = 6.dp, vertical = 6.dp)
+                    ) {
+                        Icon(androidx.compose.material.icons.Icons.Outlined.History, null, tint = ai.antigem.theme.AppColors.info, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Text(stringResource(R.string.chat_screen_put_files_back_too_use_this_message), fontSize = 13.5.sp, color = ai.antigem.theme.AppColors.info)
                     }
                 }
-            },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        val target = action.message
-                        if ((isClaudeChat || isOpenCodeChat || isCodexChat) && action.type == MessageActionType.EDIT) {
-                            viewModel.editClaudeMessage(target, restoreCode = false) { restoredText ->
-                                inputState.setTextAndPlaceCursorAtEnd(restoredText)
-                            }
-                        } else if (action.type == MessageActionType.EDIT) {
-                            viewModel.revertAndEditLastUserMessage(target) { restoredText ->
-                                inputState.setTextAndPlaceCursorAtEnd(restoredText)
-                            }
-                        } else {
-                            viewModel.retryMessage(target.id)
-                            userSentMessageTrigger++
-                        }
-                        pendingMessageAction = null
-                    }
-                ) {
-                    Text(
-                        text = when {
-                            (isClaudeChat || isOpenCodeChat || isCodexChat) && action.type == MessageActionType.EDIT -> stringResource(R.string.chat_screen_edit)
-                            action.type == MessageActionType.EDIT -> stringResource(R.string.chat_screen_edit_delete)
-                            else -> stringResource(R.string.chat_screen_regenerate)
-                        },
-                        color = AppColors.primary,
-                        fontWeight = FontWeight.Bold
-                    )
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { pendingMessageAction = null }) {
-                    Text(text = stringResource(R.string.accounts_ui_cancel), color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f))
-                }
-            }
+            } else null
         )
     }
 
@@ -2066,65 +2042,13 @@ fun ChatToastBanner(
     onDismiss: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val bgColor = ai.antigem.ui.designsystem.dsGroupedCardColor()
-    val borderColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f)
-    val iconColor = when (toast.type) {
-        ChatToastType.SUCCESS -> ai.antigem.theme.AppColors.success
-        ChatToastType.ERROR -> ai.antigem.theme.AppColors.danger
-        ChatToastType.INFO -> MaterialTheme.colorScheme.onSurface
-    }
-    val icon = when (toast.type) {
-        ChatToastType.SUCCESS -> Icons.Outlined.CheckCircle
-        ChatToastType.ERROR -> Icons.Outlined.ErrorOutline
-        ChatToastType.INFO -> Icons.Outlined.Info
-    }
-    val textColor = MaterialTheme.colorScheme.onSurface
-
-    Surface(
+    DsToastNotice(
+        toast = toast,
         modifier = modifier
-            .fillMaxWidth()
-            .shadow(elevation = 10.dp, shape = RoundedCornerShape(18.dp)),
-        shape = RoundedCornerShape(18.dp),
-        color = bgColor,
-        border = BorderStroke(0.75.dp, borderColor)
-    ) {
-        Row(
-            modifier = Modifier
-                .padding(horizontal = 14.dp, vertical = 10.dp)
-                .fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Icon(
-                imageVector = icon,
-                contentDescription = null,
-                tint = iconColor,
-                modifier = Modifier.size(20.dp)
-            )
-            Spacer(modifier = Modifier.width(10.dp))
-            Text(
-                text = toast.message,
-                color = textColor,
-                fontSize = 13.5.sp,
-                fontWeight = FontWeight.Medium,
-                lineHeight = 18.sp,
-                modifier = Modifier.weight(1f),
-                maxLines = 3,
-                overflow = TextOverflow.Ellipsis
-            )
-            Spacer(modifier = Modifier.width(8.dp))
-            IconButton(
-                onClick = onDismiss,
-                modifier = Modifier.size(24.dp)
-            ) {
-                Icon(
-                    imageVector = Icons.Outlined.Close,
-                    contentDescription = stringResource(R.string.browser_screen_dismiss),
-                    tint = textColor.copy(alpha = 0.6f),
-                    modifier = Modifier.size(16.dp)
-                )
-            }
-        }
-    }
+            .shadow(elevation = AntiGemDesign.elevation.floating, shape = RoundedCornerShape(AntiGemDesign.radii.md))
+            .clip(RoundedCornerShape(AntiGemDesign.radii.md))
+            .clickable(onClick = onDismiss)
+    )
 }
 
 enum class MessageActionType { EDIT, RETRY }

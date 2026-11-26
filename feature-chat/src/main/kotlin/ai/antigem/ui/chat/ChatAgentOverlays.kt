@@ -18,12 +18,10 @@ import ai.antigem.domain.model.Conversation
 import ai.antigem.domain.model.ModelQuota
 import ai.antigem.ui.components.AppToastHelper
 import ai.antigem.ui.components.ChatToastType
+import ai.antigem.ui.designsystem.DsConfirmDialog
 import ai.antigem.ui.models.ModelSelectorBottomSheet
 import ai.antigem.ui.models.ThinkingSelectorBottomSheet
-import androidx.compose.foundation.layout.Column
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -51,17 +49,16 @@ internal fun ChatPaseoDialogsHost(
     onDismissDelegateDialog: () -> Unit
 ) {
     if (showWorkspaceDialog && isPaseoChat && !paseoDraft) {
-        AlertDialog(
-            onDismissRequest = onDismissWorkspaceDialog,
-            title = { Text("Paseo 会话工作区") },
-            text = {
-                Column {
-                    boundPaseoWorkspace?.let { Text(it.displayName) }
-                    Text(conversationDirectory.ifBlank { "Daemon 未返回工作区目录。" })
-                }
-            },
-            confirmButton = { TextButton(onClick = onDismissWorkspaceDialog) { Text("关闭") } }
-        )
+        DsConfirmDialog(
+            title = "Paseo 会话工作区",
+            confirmLabel = "确定",
+            dismissLabel = "关闭",
+            onConfirm = onDismissWorkspaceDialog,
+            onDismiss = onDismissWorkspaceDialog,
+            message = boundPaseoWorkspace?.displayName
+        ) {
+            Text(conversationDirectory.ifBlank { "Daemon 未返回工作区目录。" })
+        }
     }
     if (showUsageDialog) {
         paseoChatUsage?.let { usage -> PaseoUsageDialog(usage, onDismissUsageDialog) }

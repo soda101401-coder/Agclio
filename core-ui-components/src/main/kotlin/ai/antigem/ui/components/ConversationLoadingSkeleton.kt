@@ -4,6 +4,8 @@ package ai.antigem.ui.components
 import androidx.compose.material.icons.filled.PlayArrow
 import ai.antigem.theme.AppColors
 import ai.antigem.core.resources.R
+import ai.antigem.ui.designsystem.DsSkeletonLine
+import ai.antigem.ui.designsystem.dsSkeletonBrush
 import androidx.compose.ui.res.stringResource
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.animation.core.*
@@ -42,34 +44,13 @@ fun DrawerEngineWarmingUpView(
 }
 
 @Composable
-fun shimmerBrush(): Brush {
-    val shimmerColors = listOf(
-        MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.65f),
-        MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.25f),
-        MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.65f)
-    )
-    val transition = rememberInfiniteTransition(label = "shimmerTransition")
-    val translateAnim by transition.animateFloat(
-        initialValue = 0f,
-        targetValue = 1200f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 1100, easing = LinearEasing),
-            repeatMode = RepeatMode.Restart
-        ),
-        label = "shimmerTranslate"
-    )
-    return Brush.linearGradient(
-        colors = shimmerColors,
-        start = Offset(translateAnim - 400f, translateAnim - 400f),
-        end = Offset(translateAnim, translateAnim)
-    )
-}
+fun shimmerBrush(): Brush = dsSkeletonBrush()
 
 @Composable
 fun ConversationLoadingSkeleton(
     modifier: Modifier = Modifier
 ) {
-    val brush = shimmerBrush()
+    val brush = dsSkeletonBrush()
 
     Column(
         modifier = modifier
@@ -105,36 +86,12 @@ fun ConversationLoadingSkeleton(
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 // Simulated thinking chip
-                Box(
-                    modifier = Modifier
-                        .width(110.dp)
-                        .height(20.dp)
-                        .clip(RoundedCornerShape(10.dp))
-                        .background(brush)
-                )
+                DsSkeletonLine(brush = brush, height = 20.dp, modifier = Modifier.width(110.dp))
 
                 // Simulated text lines
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth(0.95f)
-                        .height(13.dp)
-                        .clip(RoundedCornerShape(4.dp))
-                        .background(brush)
-                )
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth(0.82f)
-                        .height(13.dp)
-                        .clip(RoundedCornerShape(4.dp))
-                        .background(brush)
-                )
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth(0.58f)
-                        .height(13.dp)
-                        .clip(RoundedCornerShape(4.dp))
-                        .background(brush)
-                )
+                DsSkeletonLine(brush = brush, height = 13.dp, modifier = Modifier.fillMaxWidth(0.95f))
+                DsSkeletonLine(brush = brush, height = 13.dp, modifier = Modifier.fillMaxWidth(0.82f))
+                DsSkeletonLine(brush = brush, height = 13.dp, modifier = Modifier.fillMaxWidth(0.58f))
             }
         }
 
@@ -165,27 +122,9 @@ fun ConversationLoadingSkeleton(
                     .padding(14.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(13.dp)
-                        .clip(RoundedCornerShape(4.dp))
-                        .background(brush)
-                )
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth(0.88f)
-                        .height(13.dp)
-                        .clip(RoundedCornerShape(4.dp))
-                        .background(brush)
-                )
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth(0.65f)
-                        .height(13.dp)
-                        .clip(RoundedCornerShape(4.dp))
-                        .background(brush)
-                )
+                DsSkeletonLine(brush = brush, height = 13.dp, modifier = Modifier.fillMaxWidth())
+                DsSkeletonLine(brush = brush, height = 13.dp, modifier = Modifier.fillMaxWidth(0.88f))
+                DsSkeletonLine(brush = brush, height = 13.dp, modifier = Modifier.fillMaxWidth(0.65f))
             }
         }
     }
@@ -196,7 +135,7 @@ fun SidebarChatListSkeleton(
     modifier: Modifier = Modifier,
     itemCount: Int = 8
 ) {
-    val brush = shimmerBrush()
+    val brush = dsSkeletonBrush()
     val widths = listOf(0.78f, 0.60f, 0.88f, 0.52f, 0.70f, 0.82f, 0.65f, 0.75f)
 
     Column(
@@ -215,12 +154,7 @@ fun SidebarChatListSkeleton(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 // Chat bubble icon placeholder
-                Box(
-                    modifier = Modifier
-                        .size(18.dp)
-                        .clip(RoundedCornerShape(5.dp))
-                        .background(brush)
-                )
+                DsSkeletonLine(brush = brush, height = 18.dp, modifier = Modifier.width(18.dp))
 
                 Spacer(modifier = Modifier.width(10.dp))
 
@@ -230,35 +164,21 @@ fun SidebarChatListSkeleton(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Box(
-                        modifier = Modifier
-                            .weight(1f, fill = false)
-                            .fillMaxWidth(fraction)
-                            .height(13.5.dp)
-                            .clip(RoundedCornerShape(4.dp))
-                            .background(brush)
+                    DsSkeletonLine(
+                        brush = brush,
+                        height = 13.5.dp,
+                        modifier = Modifier.weight(1f, fill = false).fillMaxWidth(fraction)
                     )
 
                     Spacer(modifier = Modifier.width(8.dp))
 
-                    Box(
-                        modifier = Modifier
-                            .width(22.dp)
-                            .height(11.dp)
-                            .clip(RoundedCornerShape(3.dp))
-                            .background(brush)
-                    )
+                    DsSkeletonLine(brush = brush, height = 11.dp, modifier = Modifier.width(22.dp))
                 }
 
                 Spacer(modifier = Modifier.width(8.dp))
 
                 // Menu icon placeholder
-                Box(
-                    modifier = Modifier
-                        .size(16.dp)
-                        .clip(RoundedCornerShape(4.dp))
-                        .background(brush)
-                )
+                DsSkeletonLine(brush = brush, height = 16.dp, modifier = Modifier.width(16.dp))
             }
         }
     }

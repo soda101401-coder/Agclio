@@ -29,6 +29,20 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import ai.antigem.data.daemon.IdeApiClient
 import ai.antigem.data.daemon.ProjectItem
+import ai.antigem.theme.AntiGemDesign
+import ai.antigem.ui.designsystem.DsActionPair
+import ai.antigem.ui.designsystem.DsButton
+import ai.antigem.ui.designsystem.DsCompactRow
+import ai.antigem.ui.designsystem.DsConfirmDialog
+import ai.antigem.ui.designsystem.DsEmptyState
+import ai.antigem.ui.designsystem.DsHairlineDivider
+import ai.antigem.ui.designsystem.DsIcon
+import ai.antigem.ui.designsystem.DsIconButton
+import ai.antigem.ui.designsystem.DsIconKind
+import ai.antigem.ui.designsystem.DsLoadingRow
+import ai.antigem.ui.designsystem.DsTextField
+import ai.antigem.ui.designsystem.dsGroupedCardColor
+import androidx.compose.material.icons.outlined.FolderOpen
 import kotlinx.coroutines.launch
 import java.io.File
 
@@ -70,8 +84,8 @@ fun WorkspaceFolderBrowserDialog(
 
     Dialog(onDismissRequest = onDismiss) {
         Surface(
-            shape = RoundedCornerShape(16.dp),
-            color = MaterialTheme.colorScheme.surface,
+            shape = RoundedCornerShape(AntiGemDesign.radii.sheet),
+            color = dsGroupedCardColor(),
             modifier = Modifier
                 .fillMaxWidth(0.95f)
                 .fillMaxHeight(0.75f)
@@ -86,20 +100,17 @@ fun WorkspaceFolderBrowserDialog(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    IconButton(
+                    DsIconButton(
+                        icon = DsIconKind.Back.vector,
+                        label = stringResource(R.string.file_details_dialog_parent_directory),
                         onClick = {
                             if (parentPath.isNotBlank()) {
                                 loadDir(parentPath)
                             }
                         },
-                        enabled = parentPath.isNotBlank() && !isLoading
-                    ) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Outlined.ArrowBack,
-                            contentDescription = stringResource(R.string.file_details_dialog_parent_directory),
-                            tint = if (parentPath.isNotBlank()) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.3f)
-                        )
-                    }
+                        enabled = parentPath.isNotBlank() && !isLoading,
+                        tint = if (parentPath.isNotBlank()) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.3f)
+                    )
 
                     Column(
                         modifier = Modifier
@@ -121,36 +132,26 @@ fun WorkspaceFolderBrowserDialog(
                         )
                     }
 
-                    IconButton(
+                    DsIconButton(
+                        icon = Icons.Outlined.Refresh,
+                        label = stringResource(R.string.agent_sheet_ui_refresh),
                         onClick = { loadDir(currentPath) },
                         enabled = !isLoading
-                    ) {
-                        Icon(
-                            imageVector = Icons.Outlined.Refresh,
-                            contentDescription = stringResource(R.string.agent_sheet_ui_refresh),
-                            tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f)
-                        )
-                    }
+                    )
 
-                    IconButton(
+                    DsIconButton(
+                        icon = Icons.Default.CreateNewFolder,
+                        label = stringResource(R.string.workspace_folder_browser_dialog_new_folder),
                         onClick = {
                             newFolderName = ""
                             showNewFolderDialog = true
                         },
-                        enabled = !isLoading
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.CreateNewFolder,
-                            contentDescription = stringResource(R.string.workspace_folder_browser_dialog_new_folder),
-                            tint = AppColors.primary
-                        )
-                    }
+                        enabled = !isLoading,
+                        tint = AppColors.primary
+                    )
                 }
 
-                HorizontalDivider(
-                    modifier = Modifier.padding(vertical = 8.dp),
-                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
-                )
+                DsHairlineDivider(modifier = Modifier.padding(vertical = 8.dp))
 
                 // Body: Directory listing
                 Box(
@@ -164,11 +165,7 @@ fun WorkspaceFolderBrowserDialog(
                                 modifier = Modifier.fillMaxSize(),
                                 contentAlignment = Alignment.Center
                             ) {
-                                CircularProgressIndicator(
-                                    modifier = Modifier.size(32.dp),
-                                    color = AppColors.primary,
-                                    strokeWidth = 2.5.dp
-                                )
+                                DsLoadingRow(label = stringResource(R.string.explorer_dialogs_reading))
                             }
                         }
                         errorMessage != null -> {
@@ -185,9 +182,10 @@ fun WorkspaceFolderBrowserDialog(
                                         fontSize = 12.5.sp
                                     )
                                     Spacer(modifier = Modifier.height(10.dp))
-                                    Button(onClick = { loadDir(currentPath) }) {
-                                        Text(stringResource(R.string.chat_screen_retry))
-                                    }
+                                    DsButton(
+                                        text = stringResource(R.string.chat_screen_retry),
+                                        onClick = { loadDir(currentPath) }
+                                    )
                                 }
                             }
                         }
@@ -196,49 +194,29 @@ fun WorkspaceFolderBrowserDialog(
                                 modifier = Modifier.fillMaxSize(),
                                 contentAlignment = Alignment.Center
                             ) {
-                                Text(
-                                    text = stringResource(R.string.workspace_folder_browser_dialog_no_subfolders_found_you_can_select_this),
-                                    fontSize = 13.sp,
-                                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.5f),
-                                    textAlign = androidx.compose.ui.text.style.TextAlign.Center
+                                DsEmptyState(
+                                    icon = Icons.Outlined.FolderOpen,
+                                    title = stringResource(R.string.workspace_folder_browser_dialog_no_subfolders_found_you_can_select_this)
                                 )
                             }
                         }
                         else -> {
                             LazyColumn(
                                 modifier = Modifier.fillMaxSize(),
-                                verticalArrangement = Arrangement.spacedBy(4.dp)
+                                verticalArrangement = Arrangement.spacedBy(2.dp)
                             ) {
                                 items(directories, key = { it.path }) { dir ->
-                                    Surface(
-                                        shape = RoundedCornerShape(8.dp),
-                                        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f),
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .clip(RoundedCornerShape(8.dp))
-                                            .clickable { loadDir(dir.path) }
-                                    ) {
-                                        Row(
-                                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
-                                            verticalAlignment = Alignment.CenterVertically
-                                        ) {
-                                            Icon(
-                                                imageVector = Icons.Default.Folder,
-                                                contentDescription = null,
-                                                tint = AppColors.primary,
-                                                modifier = Modifier.size(20.dp)
+                                    DsCompactRow(
+                                        title = dir.name,
+                                        onClick = { loadDir(dir.path) },
+                                        leading = {
+                                            DsIcon(
+                                                kind = DsIconKind.Folder,
+                                                tint = AppColors.primary
                                             )
-                                            Spacer(modifier = Modifier.width(10.dp))
-                                            Text(
-                                                text = dir.name,
-                                                fontSize = 13.5.sp,
-                                                fontWeight = FontWeight.Medium,
-                                                color = MaterialTheme.colorScheme.onSurface,
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis
-                                            )
-                                        }
-                                    }
+                                        },
+                                        modifier = Modifier.clip(RoundedCornerShape(AntiGemDesign.radii.sm))
+                                    )
                                 }
                             }
                         }
@@ -248,100 +226,51 @@ fun WorkspaceFolderBrowserDialog(
                 Spacer(modifier = Modifier.height(12.dp))
 
                 // Bottom Actions
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    OutlinedButton(
-                        onClick = onDismiss,
-                        modifier = Modifier.weight(1f),
-                        shape = RoundedCornerShape(10.dp)
-                    ) {
-                        Text(stringResource(R.string.accounts_ui_cancel), fontSize = 13.sp)
-                    }
-
-                    Button(
-                        onClick = {
-                            val folderName = File(currentPath).name.ifBlank { "Workspace" }
-                            onSelectFolder(ProjectItem(name = folderName, path = currentPath))
-                        },
-                        modifier = Modifier.weight(1.4f),
-                        shape = RoundedCornerShape(10.dp),
-                        colors = ButtonDefaults.buttonColors(containerColor = AppColors.primary),
-                        enabled = !isLoading && errorMessage == null && currentPath.isNotBlank() && currentPath != "~"
-                    ) {
-                        Icon(
-                            imageVector = Icons.Outlined.Check,
-                            contentDescription = null,
-                            tint = Color.White,
-                            modifier = Modifier.size(16.dp)
-                        )
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text(
-                            text = stringResource(R.string.workspace_folder_browser_dialog_choose_this_folder),
-                            color = Color.White,
-                            fontSize = 13.sp,
-                            fontWeight = FontWeight.SemiBold
-                        )
-                    }
-                }
+                DsActionPair(
+                    secondaryLabel = stringResource(R.string.accounts_ui_cancel),
+                    primaryLabel = stringResource(R.string.workspace_folder_browser_dialog_choose_this_folder),
+                    onSecondary = onDismiss,
+                    onPrimary = {
+                        val folderName = File(currentPath).name.ifBlank { "Workspace" }
+                        onSelectFolder(ProjectItem(name = folderName, path = currentPath))
+                    },
+                    primaryEnabled = !isLoading && errorMessage == null && currentPath.isNotBlank() && currentPath != "~"
+                )
             }
         }
     }
 
     if (showNewFolderDialog) {
-        AlertDialog(
-            onDismissRequest = { showNewFolderDialog = false },
-            title = {
-                Text(stringResource(R.string.workspace_folder_browser_dialog_new_folder), fontWeight = FontWeight.Bold, fontSize = 16.sp)
-            },
-            text = {
-                Column {
-                    Text(
-                        text = stringResource(R.string.workspace_folder_browser_dialog_create_folder_inside, currentPath.toString()),
-                        fontSize = 11.5.sp,
-                        color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f)
-                    )
-                    Spacer(modifier = Modifier.height(10.dp))
-                    OutlinedTextField(
-                        value = newFolderName,
-                        onValueChange = { newFolderName = it },
-                        placeholder = { Text("文件夹名") },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(8.dp)
-                    )
-                }
-            },
-            confirmButton = {
-                Button(
-                    onClick = {
-                        val trimmed = newFolderName.trim()
-                        if (trimmed.isNotBlank()) {
-                            isCreatingFolder = true
-                            val target = File(currentPath, trimmed).absolutePath
-                            scope.launch {
-                                val ok = IdeApiClient.createDirectory(target)
-                                isCreatingFolder = false
-                                if (ok) {
-                                    showNewFolderDialog = false
-                                    loadDir(target)
-                                }
-                            }
+        DsConfirmDialog(
+            title = stringResource(R.string.workspace_folder_browser_dialog_new_folder),
+            message = stringResource(R.string.workspace_folder_browser_dialog_create_folder_inside, currentPath.toString()),
+            confirmLabel = stringResource(R.string.workspace_folder_browser_dialog_create),
+            dismissLabel = stringResource(R.string.accounts_ui_cancel),
+            confirmEnabled = newFolderName.isNotBlank() && !isCreatingFolder,
+            onConfirm = {
+                val trimmed = newFolderName.trim()
+                if (trimmed.isNotBlank()) {
+                    isCreatingFolder = true
+                    val target = File(currentPath, trimmed).absolutePath
+                    scope.launch {
+                        val ok = IdeApiClient.createDirectory(target)
+                        isCreatingFolder = false
+                        if (ok) {
+                            showNewFolderDialog = false
+                            loadDir(target)
                         }
-                    },
-                    colors = ButtonDefaults.buttonColors(containerColor = AppColors.primary),
-                    enabled = newFolderName.isNotBlank() && !isCreatingFolder
-                ) {
-                    Text(stringResource(R.string.workspace_folder_browser_dialog_create), fontSize = 13.sp)
+                    }
                 }
             },
-            dismissButton = {
-                TextButton(onClick = { showNewFolderDialog = false }) {
-                    Text(stringResource(R.string.accounts_ui_cancel), fontSize = 13.sp)
-                }
-            }
-        )
+            onDismiss = { showNewFolderDialog = false }
+        ) {
+            DsTextField(
+                value = newFolderName,
+                onValueChange = { newFolderName = it },
+                placeholder = "文件夹名",
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth()
+            )
+        }
     }
 }

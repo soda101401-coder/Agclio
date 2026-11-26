@@ -26,6 +26,17 @@ import ai.antigem.data.memory.MemoryBridgeClient
 import ai.antigem.domain.model.AgentKind
 import ai.antigem.ui.components.bouncyVerticalScroll
 import ai.antigem.ui.components.label
+import ai.antigem.ui.designsystem.DsButton
+import ai.antigem.ui.designsystem.DsButtonKind
+import ai.antigem.ui.designsystem.DsConfirmDialog
+import ai.antigem.ui.designsystem.DsEmptyState
+import ai.antigem.ui.designsystem.DsHintBanner
+import ai.antigem.ui.designsystem.DsLoadingRow
+import ai.antigem.ui.designsystem.DsSearchField
+import ai.antigem.ui.designsystem.DsStatusPill
+import ai.antigem.ui.designsystem.DsStatusTone
+import ai.antigem.ui.designsystem.DsTextField
+import androidx.compose.material.icons.outlined.History
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
@@ -94,21 +105,18 @@ fun AgentHistoryScreen() {
 
         if (!saveHistory) {
             Spacer(Modifier.height(12.dp))
-            Surface(shape = RoundedCornerShape(16.dp), color = MaterialTheme.colorScheme.surfaceContainerLow, modifier = Modifier.fillMaxWidth()) {
-                Text(
-                    stringResource(R.string.agent_history_screen_chat_history_is_off_new_messages_are),
-                    fontSize = 12.5.sp, lineHeight = 17.sp,
-                    modifier = Modifier.padding(14.dp)
-                )
-            }
+            DsHintBanner(
+                text = stringResource(R.string.agent_history_screen_chat_history_is_off_new_messages_are),
+                tone = DsStatusTone.WARNING
+            )
         }
 
         Spacer(Modifier.height(14.dp))
-        OutlinedTextField(
-            value = filter, onValueChange = { filter = it }, singleLine = true,
-            placeholder = { Text(stringResource(R.string.agent_history_screen_filter_by_title_project_or_agent)) },
-            leadingIcon = { Icon(Icons.Outlined.Search, null) },
-            trailingIcon = if (filter.isNotEmpty()) ({ IconButton(onClick = { filter = "" }) { Icon(Icons.Outlined.Close, stringResource(R.string.custom_system_prompt_dialog_clear)) } }) else null,
+        DsSearchField(
+            value = filter,
+            onValueChange = { filter = it },
+            placeholder = stringResource(R.string.agent_history_screen_filter_by_title_project_or_agent),
+            clearDescription = stringResource(R.string.custom_system_prompt_dialog_clear),
             modifier = Modifier.fillMaxWidth()
         )
 
@@ -124,10 +132,18 @@ fun AgentHistoryScreen() {
 
         loadError?.let { err ->
             HistoryErrorText(err)
-            TextButton(onClick = { reload++ }, contentPadding = PaddingValues(horizontal = 0.dp)) { Text(stringResource(R.string.checkpoint_restore_sheet_try_again)) }
+            DsButton(
+                text = stringResource(R.string.checkpoint_restore_sheet_try_again),
+                onClick = { reload++ },
+                kind = DsButtonKind.TEXT,
+                minHeight = 36.dp
+            )
         }
         if (chats.isEmpty() && !loading && loadError == null) {
-            Text(stringResource(R.string.agent_history_screen_no_saved_chats_yet), fontSize = 12.5.sp, color = muted, modifier = Modifier.padding(vertical = 8.dp))
+            DsEmptyState(
+                icon = Icons.Outlined.History,
+                title = stringResource(R.string.agent_history_screen_no_saved_chats_yet)
+            )
         }
         if (chats.isNotEmpty() && shown.isEmpty()) {
             Text(stringResource(R.string.agent_history_screen_no_saved_chat_matches, q.toString()), fontSize = 12.5.sp, color = muted, modifier = Modifier.padding(vertical = 8.dp))
@@ -148,11 +164,14 @@ fun AgentHistoryScreen() {
 
         if (chats.isNotEmpty()) {
             Spacer(Modifier.height(16.dp))
-            OutlinedButton(
+            DsButton(
+                text = if (clearing) stringResource(R.string.claude_settings_screen_removing) else stringResource(R.string.agent_history_screen_remove_all_saved_chats),
                 onClick = { clearError = null; confirmClear = true },
+                kind = DsButtonKind.OUTLINE,
                 enabled = !clearing,
-                colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error)
-            ) { Text(if (clearing) stringResource(R.string.claude_settings_screen_removing) else stringResource(R.string.agent_history_screen_remove_all_saved_chats)) }
+                loading = clearing,
+                contentColor = MaterialTheme.colorScheme.error
+            )
         }
         clearError?.let { HistoryErrorText(it) }
         Spacer(Modifier.height(24.dp))
@@ -164,24 +183,24 @@ fun AgentHistoryScreen() {
 
     if (confirmClear) {
         val n = chats.size
-        AlertDialog(
-            onDismissRequest = { confirmClear = false },
-            title = { Text(if (n == 1) stringResource(R.string.agent_history_screen_remove_1_saved_chat) else stringResource(R.string.agent_history_screen_remove_all_saved_chats_2, n.toString())) },
-            text = { Text(stringResource(R.string.agent_history_screen_they_are_not_saved_again_new_chats)) },
-            confirmButton = {
-                TextButton(onClick = {
-                    confirmClear = false
-                    clearing = true
-                    clearError = null
-                    scope.launch {
-                        MemoryBridgeClient.historyClear()
-                            .onSuccess { AgentMemory.changed() }
-                            .onFailure { clearError = it.message ?: "无法移除已保存的聊天。" }
-                        clearing = false
-                    }
-                }) { Text(stringResource(R.string.browser_screen_remove), color = MaterialTheme.colorScheme.error) }
+        DsConfirmDialog(
+            title = if (n == 1) stringResource(R.string.agent_history_screen_remove_1_saved_chat) else stringResource(R.string.agent_history_screen_remove_all_saved_chats_2, n.toString()),
+            message = stringResource(R.string.agent_history_screen_they_are_not_saved_again_new_chats),
+            confirmLabel = stringResource(R.string.browser_screen_remove),
+            dismissLabel = stringResource(R.string.accounts_ui_cancel),
+            onConfirm = {
+                confirmClear = false
+                clearing = true
+                clearError = null
+                scope.launch {
+                    MemoryBridgeClient.historyClear()
+                        .onSuccess { AgentMemory.changed() }
+                        .onFailure { clearError = it.message ?: "无法移除已保存的聊天。" }
+                    clearing = false
+                }
             },
-            dismissButton = { TextButton(onClick = { confirmClear = false }) { Text(stringResource(R.string.accounts_ui_cancel)) } }
+            onDismiss = { confirmClear = false },
+            destructive = true
         )
     }
 }
@@ -243,10 +262,9 @@ private fun HistoryRow(c: MemoryBridgeClient.HistoryChat, onClick: () -> Unit) {
 
 @Composable
 private fun HistoryEditedChip() {
-    val c = MaterialTheme.colorScheme.tertiary
-    Text(
-        stringResource(R.string.agent_history_screen_edited), fontSize = 10.5.sp, fontWeight = FontWeight.SemiBold, color = c, maxLines = 1,
-        modifier = Modifier.clip(RoundedCornerShape(6.dp)).background(c.copy(alpha = 0.13f)).padding(horizontal = 6.dp, vertical = 2.dp)
+    DsStatusPill(
+        label = stringResource(R.string.agent_history_screen_edited),
+        tone = DsStatusTone.NEUTRAL
     )
 }
 
@@ -283,107 +301,99 @@ private fun HistoryViewer(chat: MemoryBridgeClient.HistoryChat, onClose: () -> U
     val tooLarge = original.length > HISTORY_EDIT_LIMIT
     val failed = loadError
 
-    AlertDialog(
-        onDismissRequest = { if (!busy) onClose() },
-        properties = DialogProperties(usePlatformDefaultWidth = false),
-        modifier = Modifier.fillMaxWidth(0.94f).widthIn(max = 560.dp),
-        title = {
-            Text(
-                info.title.ifBlank { "无标题聊天" }, fontWeight = FontWeight.SemiBold,
-                maxLines = 2, overflow = TextOverflow.Ellipsis
-            )
+    DsConfirmDialog(
+        title = info.title.ifBlank { "无标题聊天" },
+        confirmLabel = if (saving) stringResource(R.string.claude_providers_page_saving) else stringResource(R.string.claude_providers_page_save),
+        dismissLabel = stringResource(R.string.accounts_ui_close),
+        onConfirm = {
+            saving = true
+            error = null
+            scope.launch {
+                MemoryBridgeClient.historySave(chat.chatId, text).onSuccess {
+                    AgentMemory.changed()
+                    onClose()
+                }.onFailure {
+                    error = it.message ?: "无法保存聊天。"
+                    saving = false
+                }
+            }
         },
-        text = {
-            Column(Modifier.verticalScroll(rememberScrollState())) {
-                val meta = listOfNotNull(
-                    historyAgentLabel(info.agent).takeIf { it.isNotBlank() },
-                    info.project.trim().ifBlank { stringResource(R.string.settings_history_no_folder) },
-                    historyDay(info.started)?.let { "开始于 $it" },
-                    historyDay(info.updated)?.let { "更新于 $it" }
-                ).joinToString("  ·  ")
-                Text(meta, fontSize = 12.sp, lineHeight = 16.sp, color = muted)
-                Spacer(Modifier.height(10.dp))
-                when {
-                    loading -> Box(Modifier.fillMaxWidth().padding(vertical = 24.dp), contentAlignment = Alignment.Center) {
-                        CircularProgressIndicator(Modifier.size(28.dp), strokeWidth = 2.5.dp)
-                    }
-                    failed != null -> HistoryErrorText(failed)
-                    tooLarge -> {
-                        Text(stringResource(R.string.agent_history_screen_too_large_to_edit_here), fontSize = 12.sp, lineHeight = 16.sp, color = muted)
-                        Spacer(Modifier.height(6.dp))
-                        Surface(
-                            shape = RoundedCornerShape(12.dp),
-                            color = MaterialTheme.colorScheme.surfaceContainerLow,
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Box(Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState()).padding(10.dp)) {
-                                Text(original, fontFamily = FontFamily.Monospace, fontSize = 12.5.sp, lineHeight = 17.sp)
-                            }
-                        }
-                    }
-                    else -> OutlinedTextField(
-                        value = text, onValueChange = { text = it },
-                        textStyle = LocalTextStyle.current.copy(fontFamily = FontFamily.Monospace, fontSize = 12.5.sp, lineHeight = 17.sp),
-                        minLines = 12, maxLines = 22,
+        onDismiss = { if (!busy) onClose() },
+        confirmEnabled = !busy && !loading && failed == null && !tooLarge && text != original,
+        properties = DialogProperties(usePlatformDefaultWidth = false)
+    ) {
+        Column(Modifier.fillMaxWidth().heightIn(max = 460.dp).verticalScroll(rememberScrollState())) {
+            val meta = listOfNotNull(
+                historyAgentLabel(info.agent).takeIf { it.isNotBlank() },
+                info.project.trim().ifBlank { stringResource(R.string.settings_history_no_folder) },
+                historyDay(info.started)?.let { "开始于 $it" },
+                historyDay(info.updated)?.let { "更新于 $it" }
+            ).joinToString("  ·  ")
+            Text(meta, fontSize = 12.sp, lineHeight = 16.sp, color = muted)
+            Spacer(Modifier.height(10.dp))
+            when {
+                loading -> DsLoadingRow(label = "正在加载聊天…")
+                failed != null -> HistoryErrorText(failed)
+                tooLarge -> {
+                    Text(stringResource(R.string.agent_history_screen_too_large_to_edit_here), fontSize = 12.sp, lineHeight = 16.sp, color = muted)
+                    Spacer(Modifier.height(6.dp))
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = MaterialTheme.colorScheme.surfaceContainerLow,
                         modifier = Modifier.fillMaxWidth()
-                    )
-                }
-                error?.let {
-                    Spacer(Modifier.height(10.dp))
-                    Text(it, fontSize = 12.5.sp, lineHeight = 17.sp, color = MaterialTheme.colorScheme.error)
-                }
-            }
-        },
-        confirmButton = {
-            Button(
-                enabled = !busy && !loading && failed == null && !tooLarge && text != original,
-                onClick = {
-                    saving = true
-                    error = null
-                    scope.launch {
-                        MemoryBridgeClient.historySave(chat.chatId, text).onSuccess {
-                            AgentMemory.changed()
-                            onClose()
-                        }.onFailure {
-                            error = it.message ?: "无法保存聊天。"
-                            saving = false
+                    ) {
+                        Box(Modifier.heightIn(max = 360.dp).verticalScroll(rememberScrollState()).padding(10.dp)) {
+                            Text(original, fontFamily = FontFamily.Monospace, fontSize = 12.5.sp, lineHeight = 17.sp)
                         }
                     }
                 }
-            ) { Text(if (saving) stringResource(R.string.claude_providers_page_saving) else stringResource(R.string.claude_providers_page_save)) }
-        },
-        dismissButton = {
-            Row {
-                TextButton(onClick = { confirmRemove = true }, enabled = !busy) {
-                    Text(if (removing) stringResource(R.string.claude_settings_screen_removing) else stringResource(R.string.browser_screen_remove), color = MaterialTheme.colorScheme.error)
-                }
-                TextButton(onClick = onClose, enabled = !busy) { Text(stringResource(R.string.accounts_ui_close)) }
+                else -> DsTextField(
+                    value = text,
+                    onValueChange = { text = it },
+                    singleLine = false,
+                    minLines = 10,
+                    maxLines = 18,
+                    modifier = Modifier.fillMaxWidth()
+                )
             }
+            error?.let {
+                Spacer(Modifier.height(10.dp))
+                DsHintBanner(text = it, tone = DsStatusTone.DANGER)
+            }
+            Spacer(Modifier.height(8.dp))
+            DsButton(
+                text = if (removing) stringResource(R.string.claude_settings_screen_removing) else stringResource(R.string.browser_screen_remove),
+                onClick = { confirmRemove = true },
+                kind = DsButtonKind.TEXT,
+                enabled = !busy,
+                contentColor = MaterialTheme.colorScheme.error,
+                minHeight = 36.dp
+            )
         }
-    )
+    }
 
     if (confirmRemove) {
-        AlertDialog(
-            onDismissRequest = { confirmRemove = false },
-            title = { Text(stringResource(R.string.agent_history_screen_remove_this_saved_chat)) },
-            text = { Text(stringResource(R.string.agent_history_screen_the_agents_can_no_longer_look_it)) },
-            confirmButton = {
-                TextButton(onClick = {
-                    confirmRemove = false
-                    removing = true
-                    error = null
-                    scope.launch {
-                        MemoryBridgeClient.deleteHistory(chat.chatId).onSuccess {
-                            AgentMemory.changed()
-                            onClose()
-                        }.onFailure {
-                            error = it.message ?: "无法移除聊天。"
-                            removing = false
-                        }
+        DsConfirmDialog(
+            title = stringResource(R.string.agent_history_screen_remove_this_saved_chat),
+            message = stringResource(R.string.agent_history_screen_the_agents_can_no_longer_look_it),
+            confirmLabel = stringResource(R.string.browser_screen_remove),
+            dismissLabel = stringResource(R.string.accounts_ui_cancel),
+            onConfirm = {
+                confirmRemove = false
+                removing = true
+                error = null
+                scope.launch {
+                    MemoryBridgeClient.deleteHistory(chat.chatId).onSuccess {
+                        AgentMemory.changed()
+                        onClose()
+                    }.onFailure {
+                        error = it.message ?: "无法移除聊天。"
+                        removing = false
                     }
-                }) { Text(stringResource(R.string.browser_screen_remove), color = MaterialTheme.colorScheme.error) }
+                }
             },
-            dismissButton = { TextButton(onClick = { confirmRemove = false }) { Text(stringResource(R.string.accounts_ui_cancel)) } }
+            onDismiss = { confirmRemove = false },
+            destructive = true
         )
     }
 }

@@ -50,22 +50,22 @@ import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.Link
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Search
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
+import ai.antigem.ui.designsystem.DsButton
+import ai.antigem.ui.designsystem.DsButtonKind
+import ai.antigem.ui.designsystem.DsCheckbox
+import ai.antigem.ui.designsystem.DsHairlineDivider
+import ai.antigem.ui.designsystem.DsIconButton
+import ai.antigem.ui.designsystem.DsPasswordField
+import ai.antigem.ui.designsystem.DsRadioButton
+import ai.antigem.ui.designsystem.DsSearchField
+import ai.antigem.ui.designsystem.DsTextField
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -238,7 +238,7 @@ fun OpenCodeSettingsScreen(
                     )
                 }
                 if (loading) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
-                else IconButton(onClick = { scope.launch { reload() } }) { Icon(Icons.Outlined.Refresh, stringResource(R.string.agent_sheet_ui_refresh)) }
+                else DsIconButton(icon = Icons.Outlined.Refresh, label = stringResource(R.string.agent_sheet_ui_refresh), onClick = { scope.launch { reload() } })
             }
             status?.binary?.let {
                 Spacer(Modifier.height(6.dp))
@@ -254,23 +254,22 @@ fun OpenCodeSettingsScreen(
             }
             if (state == OpenCodeState.NOT_INSTALLED || state == OpenCodeState.READY) {
                 Spacer(Modifier.height(10.dp))
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    if (state == OpenCodeState.NOT_INSTALLED) {
-                        Button(
-                            onClick = { backend.startCliJob("install") },
-                            enabled = !jobRunning,
-                            shape = RoundedCornerShape(12.dp),
-                            colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary, contentColor = MaterialTheme.colorScheme.onPrimary)
-                        ) { Text(if (jobRunning) stringResource(R.string.claude_settings_screen_installing) else stringResource(R.string.open_code_settings_screen_install_opencode)) }
-                    } else {
-                        OutlinedButton(onClick = { backend.startCliJob("update") }, enabled = !jobRunning, shape = RoundedCornerShape(12.dp)) {
-                            Text(if (jobRunning) stringResource(R.string.bridge_ui_checking) else stringResource(R.string.bridge_ui_check_for_updates))
-                        }
-                    }
-                    if (jobRunning) {
-                        Spacer(Modifier.width(10.dp))
-                        CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp, color = AppColors.primary)
-                    }
+                if (state == OpenCodeState.NOT_INSTALLED) {
+                    DsButton(
+                        text = if (jobRunning) stringResource(R.string.claude_settings_screen_installing) else stringResource(R.string.open_code_settings_screen_install_opencode),
+                        onClick = { backend.startCliJob("install") },
+                        kind = DsButtonKind.PRIMARY,
+                        enabled = !jobRunning,
+                        loading = jobRunning
+                    )
+                } else {
+                    DsButton(
+                        text = if (jobRunning) stringResource(R.string.bridge_ui_checking) else stringResource(R.string.bridge_ui_check_for_updates),
+                        onClick = { backend.startCliJob("update") },
+                        kind = DsButtonKind.OUTLINE,
+                        enabled = !jobRunning,
+                        loading = jobRunning
+                    )
                 }
                 job?.let { j ->
                     Spacer(Modifier.height(8.dp))
@@ -304,7 +303,12 @@ fun OpenCodeSettingsScreen(
             }
             if (state == OpenCodeState.READY) {
                 Spacer(Modifier.height(10.dp))
-                OutlinedButton(
+                DsButton(
+                    text = if (status?.running == true) stringResource(R.string.open_code_settings_screen_restart_opencode) else stringResource(R.string.open_code_settings_screen_start_opencode),
+                    kind = DsButtonKind.OUTLINE,
+                    enabled = !restarting,
+                    loading = restarting,
+                    leadingIcon = Icons.Outlined.Refresh,
                     onClick = {
                         restarting = true
                         backend.restartServer { err ->
@@ -312,14 +316,8 @@ fun OpenCodeSettingsScreen(
                             if (err == null) toast("OpenCode 已重启") else toast("无法重启：$err", ok = false)
                             scope.launch { reload() }
                         }
-                    },
-                    enabled = !restarting,
-                    shape = RoundedCornerShape(12.dp)
-                ) {
-                    if (restarting) CircularProgressIndicator(Modifier.size(14.dp), strokeWidth = 2.dp) else Icon(Icons.Outlined.Refresh, null, Modifier.size(16.dp))
-                    Spacer(Modifier.width(6.dp))
-                    Text(if (status?.running == true) stringResource(R.string.open_code_settings_screen_restart_opencode) else stringResource(R.string.open_code_settings_screen_start_opencode))
-                }
+                    }
+                )
                 Text(
                     stringResource(R.string.open_code_settings_screen_running_replies_stop_when_opencode_restarts),
                     fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.5f), modifier = Modifier.padding(top = 4.dp)
@@ -336,7 +334,7 @@ fun OpenCodeSettingsScreen(
                     Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).clickable { backend.setPermissionMode(m) }.padding(vertical = 4.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    RadioButton(selected = mode == m, onClick = { backend.setPermissionMode(m) })
+                    DsRadioButton(selected = mode == m, onClick = { backend.setPermissionMode(m) })
                     Column {
                         Text(openCodeModeLabel(m), fontWeight = FontWeight.SemiBold, fontSize = 13.5.sp)
                         Text(openCodeModeDescription(m), fontSize = 11.5.sp, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f))
@@ -398,7 +396,7 @@ fun OpenCodeSettingsScreen(
                 fontSize = 12.sp, lineHeight = 16.sp, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f)
             )
             customs.forEach { p ->
-                HorizontalDivider(Modifier.padding(vertical = 8.dp), color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f))
+                DsHairlineDivider(Modifier.padding(vertical = 8.dp))
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Icon(Icons.Outlined.Cloud, null, tint = AppColors.primary, modifier = Modifier.size(18.dp))
                     Spacer(Modifier.width(8.dp))
@@ -412,21 +410,29 @@ fun OpenCodeSettingsScreen(
                         )
                         Text(p.base_url, fontSize = 10.5.sp, fontFamily = FontFamily.Monospace, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.45f), maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
-                    IconButton(onClick = { editing = p }) { Icon(Icons.Outlined.Edit, stringResource(R.string.chat_screen_edit)) }
-                    IconButton(onClick = {
-                        scope.launch {
-                            backend.client.deleteCustomProvider(p.id)
-                                .onSuccess { toast("${p.name} 已移除"); backend.refreshModels() }
-                                .onFailure { toast("无法移除：${it.message}", ok = false) }
-                            reload()
+                    DsIconButton(icon = Icons.Outlined.Edit, label = stringResource(R.string.chat_screen_edit), onClick = { editing = p })
+                    DsIconButton(
+                        icon = Icons.Outlined.Delete,
+                        label = stringResource(R.string.browser_screen_remove),
+                        tint = MaterialTheme.colorScheme.error,
+                        onClick = {
+                            scope.launch {
+                                backend.client.deleteCustomProvider(p.id)
+                                    .onSuccess { toast("${p.name} 已移除"); backend.refreshModels() }
+                                    .onFailure { toast("无法移除：${it.message}", ok = false) }
+                                reload()
+                            }
                         }
-                    }) { Icon(Icons.Outlined.Delete, stringResource(R.string.browser_screen_remove), tint = MaterialTheme.colorScheme.error) }
+                    )
                 }
             }
             Spacer(Modifier.height(8.dp))
-            OutlinedButton(onClick = { editing = OpenCodeCustomProvider() }, shape = RoundedCornerShape(12.dp)) {
-                Icon(Icons.Outlined.Add, null, Modifier.size(16.dp)); Spacer(Modifier.width(6.dp)); Text(stringResource(R.string.open_code_settings_screen_add_manually))
-            }
+            DsButton(
+                text = stringResource(R.string.open_code_settings_screen_add_manually),
+                onClick = { editing = OpenCodeCustomProvider() },
+                kind = DsButtonKind.OUTLINE,
+                leadingIcon = Icons.Outlined.Add
+            )
         }
         if (page == OpenCodeSettingsPage.MCP) OpenCodeMcpPage(backend, onOpenRea, onOpenReaGroups)
         Spacer(Modifier.height(24.dp))
@@ -555,24 +561,25 @@ private fun CustomProviderDialog(backend: OpenCodeChatBackend, initial: OpenCode
             Column(Modifier.fillMaxSize()) {
                 // title and Save stay put while the list scrolls
                 Row(Modifier.fillMaxWidth().padding(start = 4.dp, end = 12.dp, top = 6.dp, bottom = 2.dp), verticalAlignment = Alignment.CenterVertically) {
-                    IconButton(onClick = onDismiss) { Icon(Icons.Outlined.Close, "关闭") }
+                    DsIconButton(icon = Icons.Outlined.Close, label = "关闭", onClick = onDismiss)
                     Text(
                         if (isNew) "添加自定义服务商" else "编辑 ${initial.name}",
                         fontWeight = FontWeight.Bold, fontSize = 17.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f)
                     )
-                    Button(
+                    DsButton(
+                        text = if (saving) "正在保存…" else "保存",
                         onClick = { save() },
+                        kind = DsButtonKind.PRIMARY,
                         enabled = !saving && name.isNotBlank() && baseUrl.isNotBlank() && models.isNotEmpty(),
-                        colors = ButtonDefaults.buttonColors(containerColor = AppColors.primary)
-                    ) { Text(if (saving) "正在保存…" else "保存") }
+                        loading = saving
+                    )
                 }
                 error?.let { Text(it, color = MaterialTheme.colorScheme.error, fontSize = 12.sp, modifier = Modifier.padding(horizontal = 18.dp, vertical = 2.dp)) }
 
                 LazyColumn(Modifier.weight(1f).fillMaxWidth(), contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 24.dp)) {
                     item(key = "fields") {
-                        Column {
-                            OutlinedTextField(name, { name = it }, label = { Text("名称") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                            Spacer(Modifier.height(8.dp))
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            DsTextField(value = name, onValueChange = { name = it }, label = "名称", modifier = Modifier.fillMaxWidth())
                             ai.antigem.ui.designsystem.DsSlidingSelector(
                                 options = remember {
                                     listOf(
@@ -592,18 +599,21 @@ private fun CustomProviderDialog(backend: OpenCodeChatBackend, initial: OpenCode
                                     fontWeight = FontWeight.SemiBold
                                 )
                             )
-                            Spacer(Modifier.height(4.dp))
-                            OutlinedTextField(
-                                baseUrl, { baseUrl = it }, label = { Text(stringResource(R.string.claude_providers_page_base_url)) }, singleLine = true, modifier = Modifier.fillMaxWidth(),
-                                placeholder = { Text(if (kind == "anthropic") "https://api.example.com/v1" else "http://localhost:11434/v1") },
-                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri)
+                            DsTextField(
+                                value = baseUrl,
+                                onValueChange = { baseUrl = it },
+                                label = stringResource(R.string.claude_providers_page_base_url),
+                                placeholder = if (kind == "anthropic") "https://api.example.com/v1" else "http://localhost:11434/v1",
+                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
+                                modifier = Modifier.fillMaxWidth()
                             )
-                            Spacer(Modifier.height(8.dp))
-                            OutlinedTextField(
-                                apiKey, { apiKey = it }, singleLine = true, modifier = Modifier.fillMaxWidth(),
-                                label = { Text(if (!isNew && initial.has_api_key) "API 密钥（留空保留${initial.api_key_hint ?: "已保存的密钥"}）" else "API 密钥（本地服务可留空）") },
-                                visualTransformation = PasswordVisualTransformation(),
-                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password)
+                            DsPasswordField(
+                                value = apiKey,
+                                onValueChange = { apiKey = it },
+                                label = if (!isNew && initial.has_api_key) "API 密钥（留空保留${initial.api_key_hint ?: "已保存的密钥"}）" else "API 密钥（本地服务可留空）",
+                                showDescription = "显示",
+                                hideDescription = "隐藏",
+                                modifier = Modifier.fillMaxWidth()
                             )
                         }
                     }
@@ -611,37 +621,46 @@ private fun CustomProviderDialog(backend: OpenCodeChatBackend, initial: OpenCode
                         Column(Modifier.padding(top = 14.dp)) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Text("模型", fontWeight = FontWeight.SemiBold, fontSize = 15.sp, modifier = Modifier.weight(1f))
-                                if (fetching) CircularProgressIndicator(Modifier.size(16.dp).padding(end = 2.dp), strokeWidth = 2.dp, color = AppColors.primary)
-                                TextButton(onClick = { fetch() }, enabled = baseUrl.isNotBlank() && !fetching) {
-                                    Icon(Icons.Outlined.Refresh, null, Modifier.size(16.dp))
-                                    Spacer(Modifier.width(4.dp))
-                                    Text(if (fetching) "正在获取…" else "从端点获取")
-                                }
+                                DsButton(
+                                    text = if (fetching) "正在获取…" else "从端点获取",
+                                    onClick = { fetch() },
+                                    kind = DsButtonKind.TEXT,
+                                    enabled = baseUrl.isNotBlank() && !fetching,
+                                    loading = fetching,
+                                    leadingIcon = Icons.Outlined.Refresh
+                                )
                             }
                             Text(
                                 "勾选要添加的模型，可调整图片、推理和工具支持。获取模型时会尝试识别这些能力。",
                                 fontSize = 11.sp, lineHeight = 14.sp, color = dim
                             )
                             Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 6.dp)) {
-                                OutlinedTextField(
-                                    newModel, { newModel = it }, singleLine = true, modifier = Modifier.weight(1f),
-                                    placeholder = { Text("模型 ID，例如 llama3.1", fontSize = 13.sp) }
+                                DsTextField(
+                                    value = newModel,
+                                    onValueChange = { newModel = it },
+                                    placeholder = "模型 ID，例如 llama3.1",
+                                    modifier = Modifier.weight(1f)
                                 )
-                                IconButton(onClick = {
-                                    val id = newModel.trim()
-                                    if (id.isNotBlank() && !models.containsKey(id)) models[id] = OpenCodeCustomModel(id)
-                                    newModel = ""
-                                }) { Icon(Icons.Outlined.Add, "添加模型") }
+                                DsIconButton(
+                                    icon = Icons.Outlined.Add,
+                                    label = "添加模型",
+                                    onClick = {
+                                        val id = newModel.trim()
+                                        if (id.isNotBlank() && !models.containsKey(id)) models[id] = OpenCodeCustomModel(id)
+                                        newModel = ""
+                                    }
+                                )
                             }
                         }
                     }
                     if (rows.isNotEmpty()) item(key = "model-tools") {
                         Column(Modifier.padding(top = 8.dp)) {
                             if (rows.size > 8) {
-                                OutlinedTextField(
-                                    value = query, onValueChange = { query = it }, singleLine = true, shape = RoundedCornerShape(12.dp),
-                                    leadingIcon = { Icon(Icons.Outlined.Search, null, Modifier.size(18.dp)) },
-                                    placeholder = { Text("搜索 ${rows.size} 个模型", fontSize = 13.sp) },
+                                DsSearchField(
+                                    value = query,
+                                    onValueChange = { query = it },
+                                    placeholder = "搜索 ${rows.size} 个模型",
+                                    clearDescription = "清除",
                                     modifier = Modifier.fillMaxWidth()
                                 )
                             }
@@ -662,12 +681,15 @@ private fun CustomProviderDialog(backend: OpenCodeChatBackend, initial: OpenCode
                                     "已添加 ${models.size} 个" + if (shown.size != rows.size) " · 显示 ${shown.size} 个" else "",
                                     fontSize = 11.5.sp, color = dim, modifier = Modifier.weight(1f)
                                 )
-                                TextButton(onClick = {
-                                    if (allShownAdded) shown.forEach { models.remove(it.id) }
-                                    else shown.forEach { if (!models.containsKey(it.id)) models[it.id] = it }
-                                }, enabled = shown.isNotEmpty()) {
-                                    Text(if (allShownAdded) "取消勾选当前结果" else "勾选当前结果", fontSize = 12.sp)
-                                }
+                                DsButton(
+                                    text = if (allShownAdded) "取消勾选当前结果" else "勾选当前结果",
+                                    kind = DsButtonKind.TEXT,
+                                    enabled = shown.isNotEmpty(),
+                                    onClick = {
+                                        if (allShownAdded) shown.forEach { models.remove(it.id) }
+                                        else shown.forEach { if (!models.containsKey(it.id)) models[it.id] = it }
+                                    }
+                                )
                             }
                         }
                     }
@@ -695,7 +717,7 @@ private fun ProviderModelRow(model: OpenCodeCustomModel, added: OpenCodeCustomMo
     val cur = added ?: model
     Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).clickable(onClick = onToggle)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Checkbox(checked = added != null, onCheckedChange = { onToggle() })
+            DsCheckbox(checked = added != null, onCheckedChange = { onToggle() })
             Column(Modifier.weight(1f)) {
                 val title = model.name?.takeIf { it.isNotBlank() && it != model.id }
                 Text(title ?: model.id, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)

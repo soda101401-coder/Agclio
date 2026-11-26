@@ -5,7 +5,14 @@ import ai.antigem.data.preferences.AuthPreferences
 import ai.antigem.theme.AppColors
 import ai.antigem.theme.QuotaGreen
 import ai.antigem.ui.components.bouncyVerticalScroll
-import ai.antigem.ui.designsystem.DsPrimaryPillButton
+import ai.antigem.ui.designsystem.DsButton
+import ai.antigem.ui.designsystem.DsButtonKind
+import ai.antigem.ui.designsystem.DsHairlineDivider
+import ai.antigem.ui.designsystem.DsHintBanner
+import ai.antigem.ui.designsystem.DsPasswordField
+import ai.antigem.ui.designsystem.DsSlider
+import ai.antigem.ui.designsystem.DsStatusTone
+import ai.antigem.ui.designsystem.DsTextField
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -14,23 +21,12 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Save
-import androidx.compose.material.icons.filled.Terminal
 import androidx.compose.material.icons.outlined.Terminal
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -185,7 +181,7 @@ internal fun TerminalSettingsScreen(
 
                 if (useSshTerminal && !remoteMode) {
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        OutlinedTextField(
+                        DsTextField(
                             value = hostState,
                             onValueChange = {
                                 hostState = it
@@ -193,12 +189,11 @@ internal fun TerminalSettingsScreen(
                                 sshTestStatus = null
                                 sshSaveFeedback = null
                             },
-                            label = { Text(stringResource(R.string.settings_dialog_ssh_host)) },
+                            label = stringResource(R.string.settings_dialog_ssh_host),
                             modifier = Modifier.weight(2f),
-                            singleLine = true,
-                            shape = RoundedCornerShape(8.dp)
+                            singleLine = true
                         )
-                        OutlinedTextField(
+                        DsTextField(
                             value = portState,
                             onValueChange = {
                                 portState = it
@@ -206,17 +201,16 @@ internal fun TerminalSettingsScreen(
                                 sshTestStatus = null
                                 sshSaveFeedback = null
                             },
-                            label = { Text(stringResource(R.string.cloud_preview_port)) },
+                            label = stringResource(R.string.cloud_preview_port),
                             modifier = Modifier.weight(1f),
-                            singleLine = true,
-                            shape = RoundedCornerShape(8.dp)
+                            singleLine = true
                         )
                     }
 
                     Spacer(modifier = Modifier.height(8.dp))
 
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        OutlinedTextField(
+                        DsTextField(
                             value = userState,
                             onValueChange = {
                                 userState = it
@@ -224,12 +218,11 @@ internal fun TerminalSettingsScreen(
                                 sshTestStatus = null
                                 sshSaveFeedback = null
                             },
-                            label = { Text(stringResource(R.string.servers_settings_screen_user)) },
+                            label = stringResource(R.string.servers_settings_screen_user),
                             modifier = Modifier.weight(1f),
-                            singleLine = true,
-                            shape = RoundedCornerShape(8.dp)
+                            singleLine = true
                         )
-                        OutlinedTextField(
+                        DsPasswordField(
                             value = passState,
                             onValueChange = {
                                 passState = it
@@ -237,26 +230,27 @@ internal fun TerminalSettingsScreen(
                                 sshTestStatus = null
                                 sshSaveFeedback = null
                             },
-                            label = { Text(stringResource(R.string.settings_dialog_password)) },
-                            modifier = Modifier.weight(1f),
-                            singleLine = true,
-                            shape = RoundedCornerShape(8.dp)
+                            label = stringResource(R.string.settings_dialog_password),
+                            showDescription = stringResource(R.string.settings_dialog_password),
+                            hideDescription = stringResource(R.string.settings_dialog_password),
+                            modifier = Modifier.weight(1f)
                         )
                     }
 
                     if (sshTestStatus != null) {
                         Spacer(modifier = Modifier.height(6.dp))
-                        Text(
+                        DsHintBanner(
                             text = sshTestStatus ?: "",
-                            fontSize = 11.5.sp,
-                            fontWeight = FontWeight.Medium,
-                            color = if (sshTestStatus?.startsWith("✓") == true) QuotaGreen else Color.Red
+                            tone = if (sshTestStatus?.startsWith("✓") == true) DsStatusTone.SUCCESS
+                            else if (sshTestStatus?.startsWith("✗") == true) DsStatusTone.DANGER
+                            else DsStatusTone.NEUTRAL
                         )
                     }
 
                     Spacer(modifier = Modifier.height(10.dp))
 
-                    OutlinedButton(
+                    DsButton(
+                        text = stringResource(R.string.settings_dialog_test_ssh_connection),
                         onClick = {
                             isTestingSsh = true
                             sshTestStatus = "正在测试到 $hostState 的 SSH 连接…"
@@ -273,36 +267,20 @@ internal fun TerminalSettingsScreen(
                             }
                         },
                         modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(8.dp),
-                        enabled = !isTestingSsh
-                    ) {
-                        if (isTestingSsh) {
-                            CircularProgressIndicator(modifier = Modifier.size(14.dp), strokeWidth = 2.dp)
-                            Spacer(modifier = Modifier.width(8.dp))
-                        }
-                        Text(stringResource(R.string.settings_dialog_test_ssh_connection), fontSize = 12.sp)
-                    }
+                        kind = DsButtonKind.OUTLINE,
+                        enabled = !isTestingSsh,
+                        loading = isTestingSsh
+                    )
 
                     if (sshSaveFeedback != null) {
                         Spacer(modifier = Modifier.height(8.dp))
-                        Surface(
-                            modifier = Modifier.fillMaxWidth(),
-                            shape = RoundedCornerShape(8.dp),
-                            color = QuotaGreen.copy(alpha = 0.12f)
-                        ) {
-                            Text(
-                                text = sshSaveFeedback ?: "",
-                                fontSize = 12.sp,
-                                color = QuotaGreen,
-                                fontWeight = FontWeight.SemiBold,
-                                modifier = Modifier.padding(10.dp)
-                            )
-                        }
+                        DsHintBanner(text = sshSaveFeedback ?: "", tone = DsStatusTone.SUCCESS)
                     }
 
                     Spacer(modifier = Modifier.height(10.dp))
 
-                    Button(
+                    DsButton(
+                        text = stringResource(R.string.settings_dialog_save_ssh_settings),
                         onClick = {
                             val p = portState.toIntOrNull() ?: sshPort
                             val h = hostState.trim()
@@ -315,13 +293,9 @@ internal fun TerminalSettingsScreen(
                             sshSaveFeedback = "✓ SSH settings saved successfully!"
                         },
                         modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(8.dp),
-                        colors = ButtonDefaults.buttonColors(containerColor = AppColors.primary)
-                    ) {
-                        Icon(imageVector = Icons.Default.Save, contentDescription = null, modifier = Modifier.size(16.dp))
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text(stringResource(R.string.settings_dialog_save_ssh_settings), fontWeight = FontWeight.Bold, fontSize = 12.sp)
-                    }
+                        kind = DsButtonKind.PRIMARY,
+                        leadingIcon = Icons.Default.Save
+                    )
                 }
             }
         }
@@ -353,7 +327,7 @@ internal fun TerminalSettingsScreen(
                     Text(stringResource(R.string.settings_dialog_font_size), Modifier.weight(1f))
                     Text("${fontSizeState} sp", color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
-                Slider(
+                DsSlider(
                     value = fontSizeState.toFloat().coerceIn(10f, 24f),
                     onValueChange = {
                         isDraggingFontSlider = true
@@ -365,7 +339,7 @@ internal fun TerminalSettingsScreen(
                     },
                     valueRange = 10f..24f
                 )
-                HorizontalDivider()
+                DsHairlineDivider()
                 Spacer(Modifier.height(12.dp))
                 Text(stringResource(R.string.settings_dialog_cursor_style))
                 SettingsSegments(

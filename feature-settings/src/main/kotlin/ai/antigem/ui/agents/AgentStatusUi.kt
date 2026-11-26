@@ -27,14 +27,16 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.outlined.RestartAlt
-import androidx.compose.material.icons.outlined.RocketLaunch
 import androidx.compose.material.icons.outlined.Terminal
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import ai.antigem.ui.designsystem.DsActionItem
+import ai.antigem.ui.designsystem.DsAnchoredPopup
+import ai.antigem.ui.designsystem.DsButton
+import ai.antigem.ui.designsystem.DsButtonKind
+import ai.antigem.ui.designsystem.DsHairlineDivider
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -488,14 +490,10 @@ fun AgentStatusMenu(
     onOpenServerLogs: () -> Unit,
     onRestartServer: (() -> Unit)? = null
 ) {
-    DropdownMenu(
+    DsAnchoredPopup(
         expanded = expanded,
         onDismissRequest = onDismiss,
-        shape = RoundedCornerShape(16.dp),
-        containerColor = MaterialTheme.colorScheme.surface,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.18f)),
-        shadowElevation = 8.dp,
-        modifier = Modifier.width(300.dp)
+        maxMenuWidth = 300.dp
     ) {
         Text(
             "智能体",
@@ -508,40 +506,25 @@ fun AgentStatusMenu(
         Column(Modifier.padding(horizontal = 14.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
             entries.forEach { AgentStatusRow(it) { onDismiss() } }
         }
-        HorizontalDivider(
-            Modifier.padding(top = 12.dp),
-            color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f)
-        )
-        Row(
-            Modifier
-                .fillMaxWidth()
-                .clickable {
-                    onDismiss()
-                    onOpenServerLogs()
-                }
-                .padding(horizontal = 16.dp, vertical = 11.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Icon(Icons.Outlined.Terminal, null, tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f), modifier = Modifier.size(17.dp))
-            Spacer(Modifier.width(10.dp))
-            Text(stringResource(R.string.agent_status_ui_server_logs), fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurface, modifier = Modifier.weight(1f))
-            Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.4f), modifier = Modifier.size(18.dp))
-        }
-        if (onRestartServer != null) {
-            Row(
-                Modifier
-                    .fillMaxWidth()
-                    .clickable {
-                        onDismiss()
-                        onRestartServer()
-                    }
-                    .padding(horizontal = 16.dp, vertical = 11.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Icon(Icons.Outlined.RestartAlt, null, tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f), modifier = Modifier.size(17.dp))
-                Spacer(Modifier.width(10.dp))
-                Text(stringResource(R.string.agent_status_ui_restart_server), fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurface, modifier = Modifier.weight(1f))
+        DsHairlineDivider(Modifier.padding(top = 12.dp))
+        DsActionItem(
+            text = { Text(stringResource(R.string.agent_status_ui_server_logs)) },
+            leadingIcon = { Icon(Icons.Outlined.Terminal, null, modifier = Modifier.size(18.dp)) },
+            trailingIcon = { Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(18.dp)) },
+            onClick = {
+                onDismiss()
+                onOpenServerLogs()
             }
+        )
+        if (onRestartServer != null) {
+            DsActionItem(
+                text = { Text(stringResource(R.string.agent_status_ui_restart_server)) },
+                leadingIcon = { Icon(Icons.Outlined.RestartAlt, null, modifier = Modifier.size(18.dp)) },
+                onClick = {
+                    onDismiss()
+                    onRestartServer()
+                }
+            )
         }
     }
 }
@@ -577,13 +560,15 @@ fun AgentSetupPrompt(
             }
         }
         entry.action?.let { action ->
-            androidx.compose.material3.Button(onClick = action.onClick) { Text(action.label) }
+            DsButton(text = action.label, onClick = action.onClick, kind = DsButtonKind.PRIMARY)
         }
         entry.secondaryAction?.let { action ->
-            androidx.compose.material3.TextButton(onClick = action.onClick) { Text(action.label) }
+            DsButton(text = action.label, onClick = action.onClick, kind = DsButtonKind.TEXT)
         }
-        androidx.compose.material3.TextButton(onClick = onServerLogs) {
-            Text(stringResource(R.string.agent_status_ui_server_logs))
-        }
+        DsButton(
+            text = stringResource(R.string.agent_status_ui_server_logs),
+            onClick = onServerLogs,
+            kind = DsButtonKind.TEXT
+        )
     }
 }

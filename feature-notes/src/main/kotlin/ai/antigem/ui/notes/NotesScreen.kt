@@ -49,8 +49,15 @@ import ai.antigem.data.notes.NotesRepository
 import ai.antigem.data.notes.TodoItem
 import ai.antigem.theme.AntiGemDesign
 import ai.antigem.theme.isAppInDarkTheme
+import ai.antigem.ui.designsystem.DsActionItem
+import ai.antigem.ui.designsystem.DsAnchoredPopup
+import ai.antigem.ui.designsystem.DsCheckbox
 import ai.antigem.ui.designsystem.DsCircleIconButton
+import ai.antigem.ui.designsystem.DsEmptyState
 import ai.antigem.ui.designsystem.DsHairlineDivider
+import ai.antigem.ui.designsystem.DsIcon
+import ai.antigem.ui.designsystem.DsIconButton
+import ai.antigem.ui.designsystem.DsIconKind
 import ai.antigem.ui.designsystem.DsPresetChip
 import ai.antigem.ui.designsystem.DsSectionHeader
 import ai.antigem.ui.designsystem.dsGroupedCanvasColor
@@ -298,17 +305,17 @@ private fun NotesList(
                 ) {
                     Icon(Icons.Outlined.Add, contentDescription = stringResource(R.string.notes_screen_new))
                 }
-                DropdownMenu(
+                DsAnchoredPopup(
                     expanded = showNewMenu,
                     onDismissRequest = { showNewMenu = false },
-                    shape = RoundedCornerShape(AntiGemDesign.radii.md)
+                    maxMenuWidth = 220.dp
                 ) {
-                    DropdownMenuItem(
+                    DsActionItem(
                         text = { Text(stringResource(R.string.notes_screen_note)) },
                         leadingIcon = { Icon(Icons.Outlined.EditNote, null) },
                         onClick = { showNewMenu = false; onNew(NoteKind.NOTE) }
                     )
-                    DropdownMenuItem(
+                    DsActionItem(
                         text = { Text(stringResource(R.string.notes_screen_to_do_list)) },
                         leadingIcon = { Icon(Icons.Outlined.Checklist, null) },
                         onClick = { showNewMenu = false; onNew(NoteKind.TODO) }
@@ -326,27 +333,11 @@ private fun SectionHeader(label: String) {
 
 @Composable
 private fun EmptyState(message: String) {
-    Column(
-        Modifier.fillMaxSize().padding(32.dp),
-        verticalArrangement = Arrangement.Center,
-        horizontalAlignment = Alignment.CenterHorizontally
-    ) {
-        Box(
-            Modifier
-                .size(80.dp)
-                .clip(RoundedCornerShape(AntiGemDesign.radii.popover))
-                .background(dsSoftSelectedFill()),
-            contentAlignment = Alignment.Center
-        ) {
-            Icon(Icons.Outlined.EditNote, null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(38.dp))
-        }
-        Spacer(Modifier.height(14.dp))
-        Text(message, style = AntiGemDesign.typography.rowTitle, color = MaterialTheme.colorScheme.onSurface)
-        Spacer(Modifier.height(4.dp))
-        Text(
-            stringResource(R.string.notes_screen_tap_to_add_one_or_ask_an),
-            style = AntiGemDesign.typography.rowSubtitle,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
+    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+        DsEmptyState(
+            icon = Icons.Outlined.EditNote,
+            title = message,
+            subtitle = stringResource(R.string.notes_screen_tap_to_add_one_or_ask_an)
         )
     }
 }
@@ -459,31 +450,31 @@ private fun NoteEditor(note: Note, onBack: () -> Unit, onDelete: () -> Unit) {
                         contentDescription = stringResource(R.string.text_selection_more),
                         onClick = { showMenu = true }
                     )
-                    DropdownMenu(
+                    DsAnchoredPopup(
                         expanded = showMenu,
                         onDismissRequest = { showMenu = false },
-                        shape = RoundedCornerShape(AntiGemDesign.radii.md)
+                        maxMenuWidth = 240.dp
                     ) {
                         if (note.kind == NoteKind.TODO) {
-                            DropdownMenuItem(
+                            DsActionItem(
                                 text = { Text(stringResource(R.string.notes_screen_check_all)) },
                                 leadingIcon = { Icon(Icons.Outlined.DoneAll, null) },
                                 onClick = { showMenu = false; NotesRepository.update(id) { n -> n.copy(items = n.items.map { it.copy(done = true) }) } }
                             )
-                            DropdownMenuItem(
+                            DsActionItem(
                                 text = { Text(stringResource(R.string.notes_screen_uncheck_all)) },
                                 leadingIcon = { Icon(Icons.Outlined.CheckBoxOutlineBlank, null) },
                                 onClick = { showMenu = false; NotesRepository.update(id) { n -> n.copy(items = n.items.map { it.copy(done = false) }) } }
                             )
-                            DropdownMenuItem(
+                            DsActionItem(
                                 text = { Text(stringResource(R.string.notes_screen_clear_completed)) },
                                 leadingIcon = { Icon(Icons.Outlined.ClearAll, null) },
                                 enabled = note.doneCount > 0,
                                 onClick = { showMenu = false; NotesRepository.update(id) { n -> n.copy(items = n.items.filterNot { it.done }) } }
                             )
-                            HorizontalDivider()
+                            DsHairlineDivider()
                         }
-                        DropdownMenuItem(
+                        DsActionItem(
                             text = { Text(if (note.kind == NoteKind.TODO) stringResource(R.string.notes_screen_turn_into_note) else stringResource(R.string.notes_screen_turn_into_to_do_list)) },
                             leadingIcon = { Icon(if (note.kind == NoteKind.TODO) Icons.Outlined.EditNote else Icons.Outlined.Checklist, null) },
                             onClick = {
@@ -503,9 +494,10 @@ private fun NoteEditor(note: Note, onBack: () -> Unit, onDelete: () -> Unit) {
                                 }
                             }
                         )
-                        DropdownMenuItem(
-                            text = { Text(stringResource(R.string.browser_screen_delete), color = MaterialTheme.colorScheme.error) },
-                            leadingIcon = { Icon(Icons.Outlined.Delete, null, tint = MaterialTheme.colorScheme.error) },
+                        DsActionItem(
+                            text = { Text(stringResource(R.string.browser_screen_delete)) },
+                            leadingIcon = { DsIcon(DsIconKind.Delete, tint = MaterialTheme.colorScheme.error) },
+                            destructive = true,
                             onClick = { showMenu = false; onDelete() }
                         )
                     }
@@ -599,12 +591,11 @@ private fun TodoRow(
         }
     }
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        Checkbox(
+        DsCheckbox(
             checked = item.done,
             onCheckedChange = { checked ->
                 NotesRepository.update(noteId) { n -> n.copy(items = n.items.map { if (it.id == item.id) it.copy(done = checked) else it }) }
-            },
-            colors = CheckboxDefaults.colors(checkedColor = AppColors.primary)
+            }
         )
         SyncedField(
             key = item.id,

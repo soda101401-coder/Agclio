@@ -1,7 +1,14 @@
 package ai.antigem.ui.components
 
+import ai.antigem.theme.AntiGemDesign
 import ai.antigem.theme.AppColors
 import ai.antigem.core.resources.R
+import ai.antigem.ui.designsystem.DsButton
+import ai.antigem.ui.designsystem.DsButtonKind
+import ai.antigem.ui.designsystem.DsIconButton
+import ai.antigem.ui.designsystem.DsIconKind
+import ai.antigem.ui.designsystem.dsGroupedCanvasColor
+import ai.antigem.ui.designsystem.dsGroupedCardColor
 import androidx.compose.ui.res.stringResource
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -33,9 +40,9 @@ fun SpeechToTextModeDialog(
 ) {
     Dialog(onDismissRequest = onDismiss) {
         Surface(
-            shape = RoundedCornerShape(20.dp),
-            color = MaterialTheme.colorScheme.surface,
-            tonalElevation = 6.dp,
+            shape = RoundedCornerShape(AntiGemDesign.radii.sheet),
+            color = dsGroupedCardColor(),
+            tonalElevation = AntiGemDesign.elevation.flat,
             modifier = Modifier.fillMaxWidth(0.92f)
         ) {
             Column(
@@ -49,7 +56,7 @@ fun SpeechToTextModeDialog(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Column {
+                    Column(modifier = Modifier.weight(1f)) {
                         Text(
                             text = stringResource(R.string.speech_to_text_mode_dialog_speech_to_text),
                             fontSize = 17.sp,
@@ -64,17 +71,11 @@ fun SpeechToTextModeDialog(
                         )
                     }
 
-                    IconButton(
-                        onClick = onDismiss,
-                        modifier = Modifier.size(28.dp)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Outlined.Close,
-                            contentDescription = stringResource(R.string.accounts_ui_close),
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f),
-                            modifier = Modifier.size(16.dp)
-                        )
-                    }
+                    DsIconButton(
+                        icon = DsIconKind.Close.vector,
+                        label = stringResource(R.string.accounts_ui_close),
+                        onClick = onDismiss
+                    )
                 }
 
                 Spacer(modifier = Modifier.height(18.dp))
@@ -102,16 +103,12 @@ fun SpeechToTextModeDialog(
                 Spacer(modifier = Modifier.height(14.dp))
 
                 // Cancel Button
-                TextButton(
+                DsButton(
+                    text = stringResource(R.string.accounts_ui_cancel),
                     onClick = onDismiss,
+                    kind = DsButtonKind.TEXT,
                     modifier = Modifier.align(Alignment.End)
-                ) {
-                    Text(
-                        text = stringResource(R.string.accounts_ui_cancel),
-                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
-                        fontSize = 13.sp
-                    )
-                }
+                )
             }
         }
     }
@@ -126,12 +123,12 @@ private fun SpeechModeOptionCard(
     onClick: () -> Unit
 ) {
     Surface(
-        shape = RoundedCornerShape(14.dp),
-        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)),
+        shape = RoundedCornerShape(AntiGemDesign.radii.md),
+        color = dsGroupedCanvasColor(),
+        border = BorderStroke(AntiGemDesign.borders.hairline, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)),
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(14.dp))
+            .clip(RoundedCornerShape(AntiGemDesign.radii.md))
             .clickable(onClick = onClick)
     ) {
         Row(

@@ -1,43 +1,53 @@
 package ai.antigem.ui.settings
 
 import ai.antigem.core.resources.R
-import androidx.compose.ui.res.stringResource
+import ai.antigem.data.adb.AdbConnectManager
+import ai.antigem.data.androiddev.AndroidDevManager
+import ai.antigem.data.androiddev.AndroidDevManager.Component
+import ai.antigem.data.androiddev.AndroidDevManager.Framework
+import ai.antigem.theme.AntiGemDesign
+import ai.antigem.theme.QuotaGreen
+import ai.antigem.ui.components.bouncyVerticalScroll
+import ai.antigem.ui.designsystem.DsButton
+import ai.antigem.ui.designsystem.DsButtonKind
+import ai.antigem.ui.designsystem.DsCheckbox
+import ai.antigem.ui.designsystem.DsConfirmDialog
+import ai.antigem.ui.designsystem.DsDisclosureHeader
+import ai.antigem.ui.designsystem.DsExpandableContent
+import ai.antigem.ui.designsystem.DsGroupedCard
+import ai.antigem.ui.designsystem.DsHintBanner
+import ai.antigem.ui.designsystem.DsIconButton
+import ai.antigem.ui.designsystem.DsLoadingRow
+import ai.antigem.ui.designsystem.DsProgress
+import ai.antigem.ui.designsystem.DsStatusTone
+import ai.antigem.ui.designsystem.DsTextField
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import ai.antigem.data.adb.AdbConnectManager
-import ai.antigem.data.androiddev.AndroidDevManager
-import ai.antigem.data.androiddev.AndroidDevManager.Component
-import ai.antigem.data.androiddev.AndroidDevManager.Framework
-import ai.antigem.theme.QuotaGreen
-import ai.antigem.ui.components.bouncyVerticalScroll
 import kotlinx.coroutines.delay
 
 /**
  * Settings → Android Development: installs what is needed to build Android apps on the phone (Kotlin / Java /
- * Compose, Flutter, React Native) in the proot-distro Ubuntu container, part by part or per framework, builds a
- * hello world to check it, and installs the skill that teaches agents to use it. Agent-neutral: every agent uses
- * the same `adev` command in the terminal.
+ * Compose, Flutter, React Native) in the proot-distro Ubuntu container or Ubuntu chroot, builds a hello world
+ * to verify, and installs the skill. Detailed `adev` commands & terminal instructions are curated in the Guide dialog.
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -54,7 +64,6 @@ fun AndroidDevScreen(
         AdbConnectManager.refresh(quiet = true)
         AndroidDevManager.refresh()
         AndroidDevManager.checkForUpdate()
-        // The terminal (or an agent) changes things while the user is away; keep the page live
         while (true) {
             delay(2000)
             if (!AndroidDevManager.state.value.busy) AndroidDevManager.refresh()
@@ -64,7 +73,6 @@ fun AndroidDevScreen(
     val adb by AdbConnectManager.state.collectAsState()
     val busy = state.busy
 
-    // Installs and first builds take minutes: keep the screen on while one runs (the manager also holds a wake lock)
     val view = LocalView.current
     DisposableEffect(busy) {
         view.keepScreenOn = busy
@@ -73,24 +81,26 @@ fun AndroidDevScreen(
 
     var confirm by remember { mutableStateOf<String?>(null) }
     var showInstallSteps by remember(state.anyReady) { mutableStateOf(!state.anyReady) }
+    var showGuide by remember { mutableStateOf(false) }
 
     Column(
         Modifier.fillMaxSize().bouncyVerticalScroll(rememberScrollState()).padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        IntroCard(state, cardBg, cardBorder)
+        IntroCard(state, cardBg)
 
         state.message?.let { msg ->
-            Surface(shape = RoundedCornerShape(12.dp), color = (if (state.isError) MaterialTheme.colorScheme.error else QuotaGreen).copy(alpha = 0.1f)) {
-                Row(Modifier.fillMaxWidth().padding(start = 14.dp, top = 4.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text(msg, fontSize = 12.5.sp, color = if (state.isError) MaterialTheme.colorScheme.error else QuotaGreen, modifier = Modifier.weight(1f))
-                    IconButton(onClick = AndroidDevManager::clearMessage) { Icon(Icons.Default.Close, stringResource(R.string.browser_screen_dismiss), Modifier.size(18.dp)) }
-                }
-            }
+            DsHintBanner(
+                text = msg,
+                icon = if (state.isError) Icons.Outlined.ErrorOutline else Icons.Outlined.CheckCircle,
+                tone = if (state.isError) DsStatusTone.DANGER else DsStatusTone.SUCCESS,
+                actionLabel = stringResource(R.string.browser_screen_dismiss),
+                onAction = AndroidDevManager::clearMessage
+            )
         }
 
         if (!state.ready) {
-            Hint(stringResource(R.string.bridge_ui_checking))
+            DsLoadingRow(stringResource(R.string.bridge_ui_checking))
             return@Column
         }
         if (!state.bootstrapInstalled) {
@@ -101,69 +111,83 @@ fun AndroidDevScreen(
         }
 
         if (state.anyReady) {
-            OutlinedButton(
-                onClick = { showInstallSteps = !showInstallSteps },
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(12.dp)
-            ) {
-                Icon(
-                    if (showInstallSteps) Icons.Outlined.ExpandLess else Icons.Outlined.ExpandMore,
-                    contentDescription = null,
-                    modifier = Modifier.size(18.dp)
-                )
-                Spacer(Modifier.width(6.dp))
-                Text(if (showInstallSteps) "收起安装步骤与组件管理" else "展开安装步骤、组件更新与使用说明")
-            }
-        }
-
-        if (!state.anyReady || showInstallSteps || busy || state.filesUpdate != null) {
-            // Step 1: setup files, downloaded on demand (nothing of this ships in the app)
-            StepCard(
-                1, stringResource(R.string.android_dev_screen_setup_files),
-                when {
-                    state.filesUpdate != null -> stringResource(R.string.claude_settings_screen_update)
-                    state.filesVersion != null -> "v${state.filesVersion}"
-                    else -> null
-                },
-                cardBg, cardBorder,
-                badgeColor = if (state.filesUpdate != null) Amber else QuotaGreen
-            ) {
-                Hint(stringResource(R.string.android_dev_screen_the_setup_script_android_setup_sh_and))
-                DevSourceRow(state.source, enabled = !busy)
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    when {
-                        state.filesVersion == null -> Button(enabled = !busy, onClick = AndroidDevManager::downloadSetupFiles) {
-                            Icon(Icons.Outlined.Download, null, Modifier.size(18.dp)); Spacer(Modifier.width(8.dp)); Text(stringResource(R.string.android_dev_screen_get_setup_files))
-                        }
-                        state.filesUpdate != null -> Button(enabled = !busy, onClick = AndroidDevManager::downloadSetupFiles) {
-                            Icon(Icons.Outlined.Download, null, Modifier.size(18.dp)); Spacer(Modifier.width(8.dp)); Text(stringResource(R.string.android_dev_screen_update_to_v, state.filesUpdate.toString()))
-                        }
-                        else -> OutlinedButton(enabled = !busy, onClick = AndroidDevManager::downloadSetupFiles) { Text(stringResource(R.string.android_dev_screen_download_again)) }
-                    }
-                    if (state.filesVersion != null && state.filesUpdate == null) {
-                        TextButton(enabled = !busy, onClick = AndroidDevManager::checkForUpdate) { Text(stringResource(R.string.android_dev_screen_check_for_update)) }
-                    }
+            DsGroupedCard(containerColor = cardBg) {
+                Column(Modifier.padding(horizontal = 8.dp, vertical = 4.dp)) {
+                    DsDisclosureHeader(
+                        title = "工具链安装与组件更新",
+                        summary = "${Framework.entries.count { state.ready(it) }}/${Framework.entries.size} 就绪",
+                        expanded = showInstallSteps,
+                        onToggle = { showInstallSteps = !showInstallSteps }
+                    )
                 }
-                TaskOutput(state, "files")
             }
-
-            // Step 2: what to build → the parts it needs
-            InstallStep(state, cardBg, cardBorder)
         }
 
-        // Step 3: a hello world per framework proves the setup works
-        StepCard(3, stringResource(R.string.android_dev_screen_build_a_test_app), if (state.testApks.isNotEmpty()) stringResource(R.string.android_dev_screen_built, state.testApks.size.toString()) else null, cardBg, cardBorder) {
+        DsExpandableContent(expanded = !state.anyReady || showInstallSteps || busy || state.filesUpdate != null) {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                // Step 1: setup files
+                StepCard(
+                    1, stringResource(R.string.android_dev_screen_setup_files),
+                    when {
+                        state.filesUpdate != null -> stringResource(R.string.claude_settings_screen_update)
+                        state.filesVersion != null -> "v${state.filesVersion}"
+                        else -> null
+                    },
+                    cardBg, cardBorder,
+                    badgeColor = if (state.filesUpdate != null) Amber else QuotaGreen
+                ) {
+                    Hint(stringResource(R.string.android_dev_screen_the_setup_script_android_setup_sh_and))
+                    DevSourceRow(state.source, enabled = !busy)
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        when {
+                            state.filesVersion == null -> DsButton(
+                                text = stringResource(R.string.android_dev_screen_get_setup_files),
+                                enabled = !busy,
+                                leadingIcon = Icons.Outlined.Download,
+                                onClick = AndroidDevManager::downloadSetupFiles
+                            )
+                            state.filesUpdate != null -> DsButton(
+                                text = stringResource(R.string.android_dev_screen_update_to_v, state.filesUpdate.toString()),
+                                enabled = !busy,
+                                leadingIcon = Icons.Outlined.Download,
+                                onClick = AndroidDevManager::downloadSetupFiles
+                            )
+                            else -> DsButton(
+                                text = stringResource(R.string.android_dev_screen_download_again),
+                                enabled = !busy,
+                                kind = DsButtonKind.OUTLINE,
+                                onClick = AndroidDevManager::downloadSetupFiles
+                            )
+                        }
+                        if (state.filesVersion != null && state.filesUpdate == null) {
+                            DsButton(
+                                text = stringResource(R.string.android_dev_screen_check_for_update),
+                                enabled = !busy,
+                                kind = DsButtonKind.TEXT,
+                                onClick = AndroidDevManager::checkForUpdate
+                            )
+                        }
+                    }
+                    TaskOutput(state, "files")
+                }
+
+                // Step 2: frameworks & components
+                InstallStep(state, cardBg, cardBorder)
+            }
+        }
+
+        // Step 3: test build
+        StepCard(
+            3,
+            stringResource(R.string.android_dev_screen_build_a_test_app),
+            if (state.testApks.isNotEmpty()) stringResource(R.string.android_dev_screen_built, state.testApks.size.toString()) else null,
+            cardBg,
+            cardBorder
+        ) {
             Hint(stringResource(R.string.android_dev_screen_creates_a_hello_world_app_in_and, AndroidDevManager.PROJECTS_DIR.toString()))
             Framework.entries.forEach { f -> TestBuildRow(f, state, busy) }
             if (state.task?.startsWith("test-") == true || state.logTask?.startsWith("test-") == true) {
                 TaskOutput(state, state.task ?: state.logTask!!)
-            }
-        }
-
-        if (!state.anyReady || showInstallSteps) {
-            // Step 4: agents use it from the terminal, the same way whatever the agent
-            StepCard(4, stringResource(R.string.android_dev_screen_use_it), null, cardBg, cardBorder) {
-                UseGuide(state)
             }
         }
 
@@ -172,19 +196,31 @@ fun AndroidDevScreen(
         DevInfoCard("装到这台手机上", cardBg, cardBorder, pill = if (adb.connectedDevice != null) "adb 已连接" to QuotaGreen else "可选" to MaterialTheme.colorScheme.primary) {
             Hint(stringResource(R.string.android_dev_screen_the_install_buttons_above_open_android_s))
             val device = adb.connectedDevice
-            if (device != null) Mono("adb 已连接：${device.serial}") else OutlinedButton(onClick = onOpenAdbConnect) { Text(stringResource(R.string.android_dev_screen_set_up_adb_connect)) }
+            if (device != null) Mono("adb 已连接：${device.serial}")
+            else DsButton(
+                text = stringResource(R.string.android_dev_screen_set_up_adb_connect),
+                kind = DsButtonKind.OUTLINE,
+                onClick = onOpenAdbConnect
+            )
         }
 
-        // Check
         DevInfoCard("检查工具", cardBg, cardBorder) {
-            Hint("列出 Ubuntu 中每个工具的版本：Java、SDK 平台、aapt2、adb、Node.js、Flutter、CMake。")
-            OutlinedButton(enabled = !busy && Component.CONTAINER in state.installed && state.filesReady, onClick = AndroidDevManager::runDoctor) {
-                Icon(Icons.Outlined.HealthAndSafety, null, Modifier.size(18.dp)); Spacer(Modifier.width(8.dp)); Text(stringResource(R.string.android_dev_screen_check))
-            }
+            Hint("列出 Ubuntu 中各工具版本：Java、SDK 平台、aapt2、adb、Node.js、Flutter、CMake。")
+            DsButton(
+                text = stringResource(R.string.android_dev_screen_check),
+                enabled = !busy && Component.CONTAINER in state.installed && state.filesReady,
+                kind = DsButtonKind.OUTLINE,
+                leadingIcon = Icons.Outlined.HealthAndSafety,
+                onClick = AndroidDevManager::runDoctor
+            )
             TaskOutput(state, "doctor")
         }
 
-        TerminalCard(state, cardBg, cardBorder)
+        FeatureGuideRow(
+            title = "Android 开发使用指南",
+            subtitle = "adev 命令用法、项目路径约束、终端手动安装与示例",
+            onClick = { showGuide = true }
+        )
 
         RemoveCard(state, busy, cardBg, cardBorder) { confirm = it }
     }
@@ -200,21 +236,83 @@ fun AndroidDevScreen(
                 { AndroidDevManager.uninstall() }
             )
         }
-        AlertDialog(
-            onDismissRequest = { confirm = null },
-            title = { Text(title) },
-            text = { Text(text) },
-            confirmButton = {
-                TextButton(onClick = { action(); confirm = null }) { Text(stringResource(R.string.browser_screen_delete), color = MaterialTheme.colorScheme.error) }
-            },
-            dismissButton = { TextButton(onClick = { confirm = null }) { Text(stringResource(R.string.accounts_ui_cancel)) } }
+        DsConfirmDialog(
+            title = title,
+            message = text,
+            confirmLabel = stringResource(R.string.browser_screen_delete),
+            dismissLabel = stringResource(R.string.accounts_ui_cancel),
+            destructive = true,
+            onConfirm = { action(); confirm = null },
+            onDismiss = { confirm = null }
         )
+    }
+
+    if (showGuide) {
+        AndroidDevFeatureGuideDialog(state = state, onDismiss = { showGuide = false })
     }
 }
 
 @Composable
-private fun IntroCard(state: AndroidDevManager.State, cardBg: Color, cardBorder: BorderStroke) {
-    SettingsGroupCard(color = cardBg) {
+private fun AndroidDevFeatureGuideDialog(state: AndroidDevManager.State, onDismiss: () -> Unit) {
+    val repo = runCatching { ai.antigem.ui.browser.PluginRepositories.parse(state.source) }.getOrNull()
+    val raw = "https://raw.githubusercontent.com/${repo?.slug ?: "Santoshkurmi/antigem_plugins"}/${repo?.ref?.ifBlank { "main" } ?: "main"}/android-dev/skills/android-dev/scripts"
+    val s = "\$PREFIX/share/antigem-android/android-setup.sh"
+    val c = "sudo env ANTIGEM_RUNTIME=chroot bash /opt/antigem/share/antigem-android/android-setup.sh"
+    val steps = if (state.chroot) listOf(
+        "1. 查看全部步骤（文件位于 /opt/antigem/share/antigem-android）" to "$c help",
+        "2. 安装 Kotlin / Java / Compose 工具链" to "$c kotlin",
+        "3. 安装 Flutter 与 React Native 依赖" to "$c flutter flutter-release node ndk",
+        "4. 检查环境并构建测试应用" to "$c doctor && $c test compose"
+    ) else listOf(
+        "1. 下载安装脚本" to
+            "mkdir -p \$PREFIX/share/antigem-android && cd \$PREFIX/share/antigem-android && for f in files.json android-setup.sh adev adev-new; do curl -fsSLO $raw/\$f; done",
+        "2. 查看全部步骤" to "bash $s help",
+        "3. 安装 Kotlin / Java / Compose 工具链" to "bash $s kotlin",
+        "4. 安装 Flutter 与 React Native 依赖" to "bash $s flutter flutter-release node ndk",
+        "5. 检查环境并构建测试应用" to "bash $s doctor && bash $s test compose"
+    )
+
+    FeatureGuideDialog(title = "Android 开发使用指南", onDismiss = onDismiss) {
+        DsGroupedCard {
+            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text("使用 adev 构建与创建项目", fontSize = 15.sp, fontWeight = FontWeight.Bold)
+                Hint(stringResource(R.string.android_dev_screen_any_agent_that_can_run_terminal_commands))
+                if (Component.LAUNCHER !in state.installed) Hint(stringResource(R.string.android_dev_screen_install_kotlin_java_above_first))
+                DevCopyLine("adev-new compose ~/${AndroidDevManager.PROJECTS_DIR}/my-app", mono = true)
+                DevCopyLine("cd ~/${AndroidDevManager.PROJECTS_DIR}/my-app && adev ./gradlew assembleDebug", mono = true)
+                Hint("adev 会在当前目录自动配置 Java、Android SDK、Gradle、Flutter 和 Node.js 路径。adev-new 支持 compose、flutter 和 rn 模板。")
+                DsHintBanner(
+                    text = "路径约束：项目请放在 Termux / Ubuntu 主目录（例如 ~/${AndroidDevManager.PROJECTS_DIR}），不要放在共享存储（/sdcard），否则文件权限与符号链接会导致 Gradle / Flutter 构建失败。",
+                    icon = Icons.Outlined.Info,
+                    tone = DsStatusTone.WARNING
+                )
+            }
+        }
+        DsGroupedCard {
+            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text(stringResource(R.string.android_dev_screen_set_up_in_the_terminal), fontSize = 15.sp, fontWeight = FontWeight.Bold)
+                steps.forEach { (label, command) ->
+                    Hint(label)
+                    DevCopyLine(command, mono = true)
+                }
+                Hint(stringResource(R.string.android_dev_screen_each_step_can_be_run_again_to))
+            }
+        }
+        DsGroupedCard {
+            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(stringResource(R.string.android_dev_screen_try_in_chat), fontSize = 15.sp, fontWeight = FontWeight.Bold)
+                listOf(
+                    "在 ~/AndroidProjects/notes 里创建一个叫 Notes 的 Jetpack Compose 应用，构建 debug APK。",
+                    "在 ~/AndroidProjects/counter 里做一个 Flutter 计数器应用，构建 debug APK 并安装到这台手机上。"
+                ).forEach { DevCopyLine(it) }
+            }
+        }
+    }
+}
+
+@Composable
+private fun IntroCard(state: AndroidDevManager.State, cardBg: Color) {
+    DsGroupedCard(containerColor = cardBg) {
         Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Icon(Icons.Outlined.Android, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(22.dp))
@@ -226,9 +324,17 @@ private fun IntroCard(state: AndroidDevManager.State, cardBg: Color, cardBorder:
                     else -> Pill(stringResource(R.string.android_dev_screen_not_set_up), MaterialTheme.colorScheme.primary)
                 }
             }
-            Hint("让智能体（和你）直接在这里创建、构建和安装 Android 应用：Kotlin 或 Java + Jetpack Compose、Flutter、React Native。Gradle、Android SDK 和 Flutter 运行在 " +
-                if (state.chroot) "这台手机的 Ubuntu chroot 中，和 REA 一样。" else "终端内的 Ubuntu 容器（proot-distro）中，与 REA 使用同一个容器。")
-            Hint("只安装你需要的：先装 Kotlin / Java（其他的都基于它），再装 Flutter 或 React Native。")
+            Hint(
+                "本机 Android 工具链（Kotlin / Compose、Flutter、React Native），运行在" +
+                    if (state.chroot) "Ubuntu chroot 中。" else "终端 Ubuntu 容器（与 REA 共用）中。"
+            )
+            val facts = listOfNotNull(
+                state.containerName?.let { if (state.chroot) "Ubuntu chroot：$it" else "容器：$it" },
+                state.platforms.takeIf { it.isNotEmpty() }?.let { "SDK：${it.joinToString()}" },
+                state.flutterVersion?.let { "Flutter $it" },
+                state.nodeVersion?.let { "Node.js $it" }
+            )
+            if (facts.isNotEmpty()) Mono(facts.joinToString(" · "))
         }
     }
 }
@@ -240,25 +346,28 @@ private fun DevSourceRow(source: String, enabled: Boolean) {
     var error by remember { mutableStateOf<String?>(null) }
     if (!editing) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(stringResource(R.string.android_dev_screen_from, source.toString()), fontSize = 12.sp, fontFamily = FontFamily.Monospace, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f), modifier = Modifier.weight(1f))
-            TextButton(enabled = enabled, onClick = { editing = true }) { Text(stringResource(R.string.android_dev_screen_change), fontSize = 12.sp) }
+            Text(stringResource(R.string.android_dev_screen_from, source.toString()), fontSize = 12.sp, fontFamily = FontFamily.Monospace, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f))
+            DsButton(text = stringResource(R.string.android_dev_screen_change), enabled = enabled, kind = DsButtonKind.TEXT, minHeight = 34.dp, onClick = { editing = true })
         }
         return
     }
-    OutlinedTextField(
-        value = text, onValueChange = { text = it; error = null }, singleLine = true,
-        label = { Text(stringResource(R.string.android_dev_screen_owner_repo_branch)) }, isError = error != null,
-        supportingText = { Text(error ?: stringResource(R.string.android_dev_screen_a_fork_of_the_antigem_plugins_repository)) },
+    DsTextField(
+        value = text,
+        onValueChange = { text = it; error = null },
+        singleLine = true,
+        label = stringResource(R.string.android_dev_screen_owner_repo_branch),
+        isError = error != null,
+        supportingText = error ?: stringResource(R.string.android_dev_screen_a_fork_of_the_antigem_plugins_repository),
         modifier = Modifier.fillMaxWidth()
     )
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        Button(onClick = {
+        DsButton(text = stringResource(R.string.claude_providers_page_save), onClick = {
             runCatching { AndroidDevManager.setSource(text) }
                 .onSuccess { editing = false; AndroidDevManager.checkForUpdate() }
                 .onFailure { error = it.message }
-        }) { Text(stringResource(R.string.claude_providers_page_save)) }
-        TextButton(onClick = { text = AndroidDevManager.DEFAULT_SOURCE }) { Text(stringResource(R.string.android_dev_screen_default)) }
-        TextButton(onClick = { editing = false; text = source }) { Text(stringResource(R.string.accounts_ui_cancel)) }
+        })
+        DsButton(text = stringResource(R.string.android_dev_screen_default), kind = DsButtonKind.TEXT, onClick = { text = AndroidDevManager.DEFAULT_SOURCE })
+        DsButton(text = stringResource(R.string.accounts_ui_cancel), kind = DsButtonKind.TEXT, onClick = { editing = false; text = source })
     }
 }
 
@@ -266,7 +375,6 @@ private fun DevSourceRow(source: String, enabled: Boolean) {
 @Composable
 private fun InstallStep(state: AndroidDevManager.State, cardBg: Color, cardBorder: BorderStroke) {
     val busy = state.busy
-    // What the user wants to build; starts with Kotlin / Java (everything needs it)
     val frameworks = remember { mutableStateListOf(Framework.KOTLIN) }
     val extras = remember { mutableStateListOf<Component>() }
     val wanted = (frameworks.flatMap { AndroidDevManager.componentsFor(it) } + extras).distinct()
@@ -280,13 +388,6 @@ private fun InstallStep(state: AndroidDevManager.State, cardBg: Color, cardBorde
         badgeColor = if (readyCount > 0) QuotaGreen else Amber
     ) {
         Hint(stringResource(R.string.android_dev_screen_pick_what_you_want_to_build_everything))
-        val facts = listOfNotNull(
-            state.containerName?.let { if (state.chroot) "Ubuntu chroot：$it" else "容器：$it" },
-            state.platforms.takeIf { it.isNotEmpty() }?.let { "SDK 平台：${it.joinToString()}" },
-            state.flutterVersion?.let { "Flutter $it" },
-            state.nodeVersion?.let { "Node.js $it" }
-        )
-        if (facts.isNotEmpty()) Mono(facts.joinToString("\n"))
 
         Text(stringResource(R.string.android_dev_screen_what_will_you_build), fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
         Framework.entries.forEach { f ->
@@ -302,26 +403,36 @@ private fun InstallStep(state: AndroidDevManager.State, cardBg: Color, cardBorde
         if (isInstallTask(state.task) || isInstallTask(state.logTask)) BatchProgress(state)
         if (!busy) {
             if (plan.isNotEmpty()) Hint(stringResource(R.string.android_dev_screen_installs_part, plan.size.toString(), (if (plan.size == 1) "" else "s").toString(), (plan.joinToString(", ") { it.label }).toString()))
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Button(enabled = plan.isNotEmpty(), onClick = { AndroidDevManager.installAll(plan) }) {
-                    Icon(Icons.Outlined.Download, null, Modifier.size(18.dp)); Spacer(Modifier.width(8.dp))
-                    Text(if (plan.isEmpty()) stringResource(R.string.android_dev_screen_nothing_to_install) else stringResource(R.string.android_dev_screen_install_selected, plan.size.toString()))
-                }
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                DsButton(
+                    text = if (plan.isEmpty()) stringResource(R.string.android_dev_screen_nothing_to_install) else stringResource(R.string.android_dev_screen_install_selected, plan.size.toString()),
+                    enabled = plan.isNotEmpty(),
+                    leadingIcon = Icons.Outlined.Download,
+                    onClick = { AndroidDevManager.installAll(plan) }
+                )
             }
             if (!state.filesReady) Hint(stringResource(R.string.android_dev_screen_the_setup_files_are_downloaded_first))
         } else if (isInstallTask(state.task)) {
             Hint(stringResource(R.string.android_dev_screen_keep_antigem_open_the_screen_stays_on))
-            OutlinedButton(onClick = AndroidDevManager::stop, colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error)) {
-                Icon(Icons.Outlined.StopCircle, null, Modifier.size(18.dp)); Spacer(Modifier.width(8.dp)); Text(stringResource(R.string.chat_input_bar_stop))
-            }
+            DsButton(
+                text = stringResource(R.string.chat_input_bar_stop),
+                kind = DsButtonKind.DANGER,
+                leadingIcon = Icons.Outlined.StopCircle,
+                onClick = AndroidDevManager::stop
+            )
         }
 
         var showParts by remember { mutableStateOf(false) }
-        TextButton(onClick = { showParts = !showParts }, contentPadding = PaddingValues(0.dp)) {
-            Text(if (showParts) stringResource(R.string.android_dev_screen_hide_the_parts) else stringResource(R.string.android_dev_screen_all_parts_install_repair_or_update_one), fontSize = 12.5.sp)
-        }
-        if (showParts) {
-            Component.entries.forEach { c -> PartRow(c, state, checked = false, busy = busy, onCheck = null) }
+        DsDisclosureHeader(
+            title = if (showParts) stringResource(R.string.android_dev_screen_hide_the_parts) else stringResource(R.string.android_dev_screen_all_parts_install_repair_or_update_one),
+            expanded = showParts,
+            onToggle = { showParts = !showParts },
+            compact = true
+        )
+        DsExpandableContent(expanded = showParts) {
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Component.entries.forEach { c -> PartRow(c, state, checked = false, busy = busy, onCheck = null) }
+            }
         }
     }
 }
@@ -330,34 +441,33 @@ private fun InstallStep(state: AndroidDevManager.State, cardBg: Color, cardBorde
 private fun FrameworkRow(f: Framework, state: AndroidDevManager.State, checked: Boolean, busy: Boolean, onCheck: (Boolean) -> Unit) {
     val ready = state.ready(f)
     val missing = AndroidDevManager.componentsFor(f).filter { it !in state.installed }
-    Surface(shape = RoundedCornerShape(10.dp), color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.03f)) {
+    Surface(shape = RoundedCornerShape(AntiGemDesign.radii.sm), color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.03f)) {
         Row(Modifier.fillMaxWidth().clickable(enabled = !busy && !ready) { onCheck(!checked) }.padding(horizontal = 6.dp, vertical = 6.dp), verticalAlignment = Alignment.Top) {
             if (ready) Icon(Icons.Outlined.CheckCircle, stringResource(R.string.android_dev_screen_ready), tint = QuotaGreen, modifier = Modifier.padding(12.dp).size(22.dp))
-            else Checkbox(checked = checked, enabled = !busy, onCheckedChange = onCheck)
+            else DsCheckbox(checked = checked, enabled = !busy, onCheckedChange = onCheck)
             Column(Modifier.weight(1f).padding(top = 10.dp, end = 8.dp, bottom = 4.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(f.label, fontSize = 13.5.sp, fontWeight = FontWeight.Medium)
                 Text(
                     if (ready) stringResource(R.string.android_dev_screen_ready) else stringResource(R.string.android_dev_screen_needs, f.size.toString(), (missing.joinToString(", ") { it.label }).toString()),
-                    fontSize = 11.5.sp, color = if (ready) QuotaGreen else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.55f)
+                    fontSize = 11.5.sp, color = if (ready) QuotaGreen else MaterialTheme.colorScheme.onSurfaceVariant
                 )
-                Text(f.description, fontSize = 11.5.sp, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.65f))
+                Text(f.description, fontSize = 11.5.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
     }
 }
 
-/** One part: a checkbox when [onCheck] is set (extras), else install / reinstall only. */
 @Composable
 private fun PartRow(c: Component, state: AndroidDevManager.State, checked: Boolean, busy: Boolean, onCheck: ((Boolean) -> Unit)?) {
     val installed = c in state.installed
     val running = state.installing == c
     var expanded by remember { mutableStateOf(false) }
-    Surface(shape = RoundedCornerShape(10.dp), color = MaterialTheme.colorScheme.onSurface.copy(alpha = if (running) 0.08f else 0.03f)) {
+    Surface(shape = RoundedCornerShape(AntiGemDesign.radii.sm), color = MaterialTheme.colorScheme.onSurface.copy(alpha = if (running) 0.08f else 0.03f)) {
         Column(Modifier.fillMaxWidth().clickable { expanded = !expanded }.padding(horizontal = 6.dp, vertical = 4.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 when {
                     installed -> Icon(Icons.Outlined.CheckCircle, stringResource(R.string.claude_settings_screen_installed), tint = QuotaGreen, modifier = Modifier.padding(12.dp).size(22.dp))
-                    onCheck != null -> Checkbox(checked = checked, enabled = !busy, onCheckedChange = onCheck)
+                    onCheck != null -> DsCheckbox(checked = checked, enabled = !busy, onCheckedChange = onCheck)
                     else -> Icon(Icons.Outlined.RadioButtonUnchecked, stringResource(R.string.android_dev_screen_not_installed), tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.35f), modifier = Modifier.padding(12.dp).size(22.dp))
                 }
                 Column(Modifier.weight(1f)) {
@@ -369,20 +479,23 @@ private fun PartRow(c: Component, state: AndroidDevManager.State, checked: Boole
                             else -> ""
                         },
                         fontSize = 11.5.sp,
-                        color = if (running) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.55f)
+                        color = if (running) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
                 if (running) {
                     CircularProgressIndicator(Modifier.padding(end = 12.dp).size(18.dp), strokeWidth = 2.dp)
                 } else if (!(state.chroot && c == Component.CONTAINER)) {
-                    // the Ubuntu chroot is the phone's runtime: nothing to install or reinstall here
-                    TextButton(enabled = !busy, onClick = { AndroidDevManager.install(c) }) {
-                        Text(if (installed) (if (c == Component.FLUTTER) stringResource(R.string.claude_settings_screen_update) else stringResource(R.string.android_dev_screen_reinstall)) else stringResource(R.string.claude_settings_screen_install), fontSize = 12.5.sp)
-                    }
+                    DsButton(
+                        text = if (installed) (if (c == Component.FLUTTER) stringResource(R.string.claude_settings_screen_update) else stringResource(R.string.android_dev_screen_reinstall)) else stringResource(R.string.claude_settings_screen_install),
+                        enabled = !busy,
+                        kind = DsButtonKind.TEXT,
+                        minHeight = 34.dp,
+                        onClick = { AndroidDevManager.install(c) }
+                    )
                 }
             }
             if (expanded || running) {
-                Text(c.description, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.65f), modifier = Modifier.padding(start = 12.dp, end = 12.dp, bottom = 8.dp))
+                Text(c.description, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(start = 12.dp, end = 12.dp, bottom = 8.dp))
                 val missing = c.needs.filter { it !in state.installed }
                 if (missing.isNotEmpty() && !installed) {
                     Text(stringResource(R.string.android_dev_screen_also_installs, (missing.joinToString(", ") { it.label }).toString()), fontSize = 11.5.sp, color = Amber, modifier = Modifier.padding(start = 12.dp, bottom = 8.dp))
@@ -397,7 +510,7 @@ private fun TestBuildRow(f: Framework, state: AndroidDevManager.State, busy: Boo
     val running = state.task == "test-${f.key}"
     val apk = state.testApks[f.key]
     val ready = state.ready(f)
-    Surface(shape = RoundedCornerShape(10.dp), color = MaterialTheme.colorScheme.onSurface.copy(alpha = if (running) 0.08f else 0.03f)) {
+    Surface(shape = RoundedCornerShape(AntiGemDesign.radii.sm), color = MaterialTheme.colorScheme.onSurface.copy(alpha = if (running) 0.08f else 0.03f)) {
         Row(Modifier.fillMaxWidth().padding(start = 12.dp, end = 4.dp, top = 6.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 Text(f.label, fontSize = 13.sp, fontWeight = FontWeight.Medium)
@@ -408,14 +521,27 @@ private fun TestBuildRow(f: Framework, state: AndroidDevManager.State, busy: Boo
                         !ready -> stringResource(R.string.android_dev_screen_install_it_first)
                         else -> "~/${AndroidDevManager.PROJECTS_DIR}/hello-${f.key}"
                     },
-                    fontSize = 11.5.sp, color = if (apk != null && !running) QuotaGreen else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.55f)
+                    fontSize = 11.5.sp, color = if (apk != null && !running) QuotaGreen else MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
             if (running) {
                 CircularProgressIndicator(Modifier.padding(end = 12.dp).size(18.dp), strokeWidth = 2.dp)
             } else {
-                if (apk != null) TextButton(onClick = { AndroidDevManager.installApk(apk) }) { Text(stringResource(R.string.claude_settings_screen_install), fontSize = 12.5.sp) }
-                TextButton(enabled = !busy && ready, onClick = { AndroidDevManager.testBuild(f) }) { Text(if (apk != null) stringResource(R.string.android_dev_screen_rebuild) else stringResource(R.string.android_dev_screen_build), fontSize = 12.5.sp) }
+                if (apk != null) {
+                    DsButton(
+                        text = stringResource(R.string.claude_settings_screen_install),
+                        kind = DsButtonKind.TEXT,
+                        minHeight = 34.dp,
+                        onClick = { AndroidDevManager.installApk(apk) }
+                    )
+                }
+                DsButton(
+                    text = if (apk != null) stringResource(R.string.android_dev_screen_rebuild) else stringResource(R.string.android_dev_screen_build),
+                    enabled = !busy && ready,
+                    kind = DsButtonKind.TEXT,
+                    minHeight = 34.dp,
+                    onClick = { AndroidDevManager.testBuild(f) }
+                )
             }
         }
     }
@@ -427,43 +553,24 @@ private fun isInstallTask(key: String?): Boolean = key == "batch" || Component.e
 private fun BatchProgress(state: AndroidDevManager.State) {
     if (isInstallTask(state.task)) {
         val n = state.batch.size
+        val statusText = state.progress ?: state.log.lastOrNull { !it.startsWith("$") } ?: stringResource(R.string.claude_login_dialog_starting)
         if (n > 1) {
-            LinearProgressIndicator(
-                progress = { (state.batchIndex.toFloat() / n).coerceIn(0f, 1f) },
-                modifier = Modifier.fillMaxWidth().clip(CircleShape)
-            )
+            DsProgress(progress = (state.batchIndex.toFloat() / n).coerceIn(0f, 1f), label = statusText)
+        } else {
+            DsLoadingRow(statusText)
         }
-        LinearProgressIndicator(Modifier.fillMaxWidth().clip(CircleShape))
-        Hint(state.progress ?: state.log.lastOrNull { !it.startsWith("$") } ?: stringResource(R.string.claude_login_dialog_starting))
     }
     if (isInstallTask(state.logTask) && state.log.isNotEmpty()) LogBox(state.log)
 }
 
-/** Progress and the log of [task], shown while it runs and after it finishes. */
 @Composable
 private fun TaskOutput(state: AndroidDevManager.State, task: String) {
     if (state.task == task) {
-        LinearProgressIndicator(Modifier.fillMaxWidth().clip(CircleShape))
-        Hint(state.progress ?: state.log.lastOrNull { !it.startsWith("$") } ?: stringResource(R.string.claude_login_dialog_starting))
-        OutlinedButton(onClick = AndroidDevManager::stop) { Text(stringResource(R.string.chat_input_bar_stop)) }
+        val statusText = state.progress ?: state.log.lastOrNull { !it.startsWith("$") } ?: stringResource(R.string.claude_login_dialog_starting)
+        DsLoadingRow(statusText)
+        DsButton(text = stringResource(R.string.chat_input_bar_stop), kind = DsButtonKind.OUTLINE, onClick = AndroidDevManager::stop)
     }
     if (state.logTask == task && state.log.isNotEmpty()) LogBox(state.log)
-}
-
-/** How agents (any agent) and the user build: the adev commands in the terminal. */
-@Composable
-private fun UseGuide(state: AndroidDevManager.State) {
-    Hint(stringResource(R.string.android_dev_screen_any_agent_that_can_run_terminal_commands))
-    if (Component.LAUNCHER !in state.installed) Hint(stringResource(R.string.android_dev_screen_install_kotlin_java_above_first))
-    DevCopyLine("adev-new compose ~/${AndroidDevManager.PROJECTS_DIR}/my-app", mono = true)
-    DevCopyLine("cd ~/${AndroidDevManager.PROJECTS_DIR}/my-app && adev ./gradlew assembleDebug", mono = true)
-    Hint("adev 会在当前文件夹中用 PATH 上的 Java、SDK、Gradle、Flutter 和 Node.js 执行命令（在 Ubuntu 容器或 chroot 中）。adev-new 还能创建 Flutter（flutter）和 React Native（rn）项目。项目请放在 Termux 主目录，不要放在共享存储。")
-    Text(stringResource(R.string.android_dev_screen_try_in_chat), fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-    listOf(
-        "在 ~/AndroidProjects/notes 里创建一个叫 Notes 的 Jetpack Compose 应用，带一个列表和一个添加按钮，构建好并把 APK 给我。",
-        "在 ~/AndroidProjects/counter 里做一个 Flutter 计数器应用，构建 debug APK 并安装到这台手机上。",
-        "在 ~/AndroidProjects/hello-rn 里创建一个显示今天日期的 React Native 应用，并构建它。"
-    ).forEach { DevCopyLine(it) }
 }
 
 @Composable
@@ -474,11 +581,17 @@ private fun SkillCard(state: AndroidDevManager.State, busy: Boolean, cardBg: Col
     ) {
         Hint(stringResource(R.string.android_dev_screen_a_skills_only_plugin_from_the_antigem))
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Button(enabled = !busy, onClick = AndroidDevManager::installSkillPlugin) {
-                Icon(Icons.Outlined.Extension, null, Modifier.size(18.dp)); Spacer(Modifier.width(8.dp))
-                Text(if (state.pluginInstalled) stringResource(R.string.android_dev_screen_update_skill) else stringResource(R.string.android_dev_screen_install_skill))
-            }
-            TextButton(onClick = onOpenPlugins) { Text(stringResource(R.string.android_dev_screen_plugins)) }
+            DsButton(
+                text = if (state.pluginInstalled) stringResource(R.string.android_dev_screen_update_skill) else stringResource(R.string.android_dev_screen_install_skill),
+                enabled = !busy,
+                leadingIcon = Icons.Outlined.Extension,
+                onClick = AndroidDevManager::installSkillPlugin
+            )
+            DsButton(
+                text = stringResource(R.string.android_dev_screen_plugins),
+                kind = DsButtonKind.TEXT,
+                onClick = onOpenPlugins
+            )
         }
         TaskOutput(state, "plugin")
         if (state.pluginInstalled) {
@@ -487,72 +600,51 @@ private fun SkillCard(state: AndroidDevManager.State, busy: Boolean, cardBg: Col
     }
 }
 
-@Composable
-private fun TerminalCard(state: AndroidDevManager.State, cardBg: Color, cardBorder: BorderStroke) {
-    var open by remember { mutableStateOf(false) }
-    val repo = runCatching { ai.antigem.ui.browser.PluginRepositories.parse(state.source) }.getOrNull()
-    val raw = "https://raw.githubusercontent.com/${repo?.slug ?: "Santoshkurmi/antigem_plugins"}/${repo?.ref?.ifBlank { "main" } ?: "main"}/android-dev/skills/android-dev/scripts"
-    val s = "\$PREFIX/share/antigem-android/android-setup.sh"
-    // In the Ubuntu chroot the script runs inside it, as root (AntiGem copies the files to /opt/antigem/share/antigem-android)
-    val c = "sudo env ANTIGEM_RUNTIME=chroot bash /opt/antigem/share/antigem-android/android-setup.sh"
-    val steps = if (state.chroot) listOf(
-        "1. 安装文件在 /opt/antigem/share/antigem-android（上方「获取安装文件」会把它们复制到那里）。查看全部步骤" to "$c help",
-        "2. Kotlin / Java / Compose（基础 java sdk launcher）" to "$c kotlin",
-        "3. Flutter（含 release 构建）和 / 或 React Native（Node.js 和 NDK）" to "$c flutter flutter-release node ndk",
-        "4. 检查，并构建一个测试应用（在 ~/AndroidProjects）" to "$c doctor && $c test compose"
-    ) else listOf(
-        "1. 下载安装文件" to
-            "mkdir -p \$PREFIX/share/antigem-android && cd \$PREFIX/share/antigem-android && for f in files.json android-setup.sh adev adev-new; do curl -fsSLO $raw/\$f; done",
-        "2. 查看全部步骤" to "bash $s help",
-        "3. Kotlin / Java / Compose（容器基础 java sdk launcher）" to "bash $s kotlin",
-        "4. Flutter（含 release 构建）和 / 或 React Native（Node.js 和 NDK）" to "bash $s flutter flutter-release node ndk",
-        "5. 检查，并构建一个测试应用" to "bash $s doctor && bash $s test compose"
-    )
-    SettingsGroupCard(color = cardBg) {
-        Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(stringResource(R.string.android_dev_screen_set_up_in_the_terminal), fontSize = 14.5.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
-                TextButton(onClick = { open = !open }) { Text(if (open) stringResource(R.string.claude_settings_screen_hide) else stringResource(R.string.claude_settings_screen_show), fontSize = 12.5.sp) }
-            }
-            if (!open) {
-                Hint(stringResource(R.string.android_dev_screen_prefer_the_terminal_these_are_the_same))
-                return@Column
-            }
-            steps.forEach { (label, command) ->
-                Hint(label)
-                DevCopyLine(command, mono = true)
-            }
-            Hint(stringResource(R.string.android_dev_screen_each_step_can_be_run_again_to))
-        }
-    }
-}
-
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun RemoveCard(state: AndroidDevManager.State, busy: Boolean, cardBg: Color, cardBorder: BorderStroke, onConfirm: (String) -> Unit) {
+private fun RemoveCard(state: AndroidDevManager.State, busy: Boolean, cardBg: Color, @Suppress("UNUSED_PARAMETER") cardBorder: BorderStroke, onConfirm: (String) -> Unit) {
     if (state.installed.none { it == Component.SDK || it == Component.FLUTTER || it == Component.LAUNCHER }) return
     var open by remember { mutableStateOf(false) }
-    SettingsGroupCard(color = cardBg) {
-        Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(stringResource(R.string.android_dev_screen_free_space_remove), fontSize = 14.5.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
-                TextButton(onClick = { open = !open }) { Text(if (open) stringResource(R.string.claude_settings_screen_hide) else stringResource(R.string.claude_settings_screen_show), fontSize = 12.5.sp) }
+    DsGroupedCard(containerColor = cardBg) {
+        Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            DsDisclosureHeader(
+                title = stringResource(R.string.android_dev_screen_free_space_remove),
+                expanded = open,
+                onToggle = { open = !open }
+            )
+            DsExpandableContent(expanded = open) {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.padding(horizontal = 4.dp)) {
+                    Hint(
+                        if (state.chroot) "你的项目永远不会被删除。Ubuntu chroot 本身在它自己的页面删除（智能体运行位置 → Ubuntu chroot）。"
+                        else "你的项目永远不会被删除。Ubuntu 容器本身在 REA 页面移除（删除容器），因为两者共用它。"
+                    )
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        DsButton(
+                            text = stringResource(R.string.android_dev_screen_clean_gradle_cache),
+                            enabled = !busy && state.filesReady,
+                            kind = DsButtonKind.OUTLINE,
+                            onClick = { onConfirm("clean-cache") }
+                        )
+                        if (Component.FLUTTER in state.installed) {
+                            DsButton(
+                                text = stringResource(R.string.android_dev_screen_remove_flutter),
+                                enabled = !busy && state.filesReady,
+                                kind = DsButtonKind.OUTLINE,
+                                onClick = { onConfirm("uninstall-flutter") }
+                            )
+                        }
+                        DsButton(
+                            text = stringResource(R.string.android_dev_screen_remove_all_components),
+                            enabled = !busy && state.filesReady,
+                            kind = DsButtonKind.DANGER,
+                            onClick = { onConfirm("uninstall") }
+                        )
+                    }
+                    TaskOutput(state, "clean-cache")
+                    TaskOutput(state, "uninstall-flutter")
+                    TaskOutput(state, "uninstall")
+                }
             }
-            if (!open) return@Column
-            Hint(if (state.chroot) "你的项目永远不会被删除。Ubuntu chroot 本身在它自己的页面删除（智能体运行在哪里 → Ubuntu chroot）。"
-                else "你的项目永远不会被删除。Ubuntu 容器本身在 REA 页面移除（删除容器），因为两者共用它。")
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                OutlinedButton(enabled = !busy && state.filesReady, onClick = { onConfirm("clean-cache") }) { Text(stringResource(R.string.android_dev_screen_clean_gradle_cache)) }
-                if (Component.FLUTTER in state.installed) OutlinedButton(enabled = !busy && state.filesReady, onClick = { onConfirm("uninstall-flutter") }) { Text(stringResource(R.string.android_dev_screen_remove_flutter)) }
-                OutlinedButton(
-                    enabled = !busy && state.filesReady,
-                    onClick = { onConfirm("uninstall") },
-                    colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error)
-                ) { Text(stringResource(R.string.android_dev_screen_remove_all_components)) }
-            }
-            TaskOutput(state, "clean-cache")
-            TaskOutput(state, "uninstall-flutter")
-            TaskOutput(state, "uninstall")
         }
     }
 }
@@ -561,11 +653,11 @@ private fun RemoveCard(state: AndroidDevManager.State, busy: Boolean, cardBg: Co
 private fun DevInfoCard(
     title: String,
     cardBg: Color,
-    cardBorder: BorderStroke,
+    @Suppress("UNUSED_PARAMETER") cardBorder: BorderStroke,
     pill: Pair<String, Color>? = null,
     content: @Composable ColumnScope.() -> Unit
 ) {
-    SettingsGroupCard(color = cardBg) {
+    DsGroupedCard(containerColor = cardBg) {
         Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(title, fontSize = 14.5.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
@@ -581,8 +673,12 @@ private fun DevCopyLine(text: String, mono: Boolean = false) {
     val clipboard = LocalClipboardManager.current
     Row(verticalAlignment = Alignment.CenterVertically) {
         Box(Modifier.weight(1f)) {
-            if (mono) Mono(text) else Text(text, fontSize = 12.5.sp, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.8f))
+            if (mono) Mono(text) else Text(text, fontSize = 12.5.sp, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.85f))
         }
-        IconButton(onClick = { clipboard.setText(AnnotatedString(text)) }) { Icon(Icons.Outlined.ContentCopy, stringResource(R.string.copy_text), Modifier.size(18.dp)) }
+        DsIconButton(
+            icon = Icons.Outlined.ContentCopy,
+            label = stringResource(R.string.copy_text),
+            onClick = { clipboard.setText(AnnotatedString(text)) }
+        )
     }
 }

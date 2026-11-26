@@ -33,6 +33,7 @@ import ai.antigem.theme.AppMotion
 import ai.antigem.ui.designsystem.DsChoiceRow
 import ai.antigem.ui.designsystem.DsFloatingPopover
 import ai.antigem.ui.designsystem.DsHairlineDivider
+import ai.antigem.ui.designsystem.dsGroupedCardColor
 import androidx.compose.material3.MaterialTheme
 
 /**
@@ -95,7 +96,7 @@ fun AttachmentSelectorBottomSheet(
             DsFloatingPopover(
                 modifier = Modifier.width(176.dp),
                 contentPadding = PaddingValues(6.dp),
-                containerColor = MaterialTheme.colorScheme.surface,
+                containerColor = dsGroupedCardColor(),
                 cornerRadius = AntiGemDesign.radii.composer
             ) {
             DsChoiceRow(

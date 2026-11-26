@@ -3,12 +3,21 @@ package ai.antigem.ui.settings.chroot
 import ai.antigem.data.local.LocalEnvironmentManager
 import ai.antigem.data.local.chroot.ChrootBind
 import ai.antigem.data.local.chroot.ChrootManager
+import ai.antigem.theme.AntiGemDesign
 import ai.antigem.theme.AppColors
+import ai.antigem.ui.designsystem.DsButton
+import ai.antigem.ui.designsystem.DsButtonKind
+import ai.antigem.ui.designsystem.DsCheckbox
+import ai.antigem.ui.designsystem.DsHintBanner
+import ai.antigem.ui.designsystem.DsPresetChip
+import ai.antigem.ui.designsystem.DsStatusTone
+import ai.antigem.ui.designsystem.DsTextField
 import android.net.Uri
 import android.provider.DocumentsContract
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -18,23 +27,14 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.FolderOpen
-import androidx.compose.material3.AssistChip
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.Checkbox
-import androidx.compose.material3.CheckboxDefaults
-import androidx.compose.material3.Icon
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material.icons.outlined.WarningAmber
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -81,9 +81,7 @@ internal fun ChrootFoldersEditor(user: String, binds: List<ChrootBind>, onChange
     }
 
     Text("共享文件夹", fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold, color = AppColors.onBackground)
-    ChrootNote("手机的文件夹（你的文件夹，或 Android 自带的如 /system）会显示在 Ubuntu 中，其中的磁盘也会一并挂载。" +
-        "在 Ubuntu 里它们是真实的文件夹：在那里删除的内容也会从手机上删除（可选择只读来避免）。删除 Ubuntu " +
-        "安装不会影响它们。")
+    ChrootNote("手机文件夹在 Ubuntu 中是真实挂载目录：修改或删除会影响原文件（建议勾选只读避免误删）。删除 Ubuntu 实例不会影响原文件夹。")
     Spacer(Modifier.height(4.dp))
     if (binds.isEmpty()) Text("暂无", fontSize = 12.sp, color = AppColors.textSecondary)
     binds.forEach { b ->
@@ -95,55 +93,79 @@ internal fun ChrootFoldersEditor(user: String, binds: List<ChrootBind>, onChange
                 }
                 Text("← ${b.source}", fontSize = 11.sp, fontFamily = FontFamily.Monospace, color = AppColors.textSecondary)
             }
-            TextButton(onClick = { onChange(binds - b) }) { Text("移除", color = AppColors.danger, fontSize = 12.sp) }
+            DsButton(
+                text = "移除",
+                kind = DsButtonKind.TEXT,
+                contentColor = AppColors.danger,
+                minHeight = 34.dp,
+                onClick = { onChange(binds - b) }
+            )
         }
     }
 
     if (!adding) {
-        OutlinedButton(
-            onClick = { adding = true; source = ""; target = ""; targetEdited = false; readOnly = false; pickError = null },
-            shape = RoundedCornerShape(10.dp), modifier = Modifier.padding(top = 6.dp)
-        ) {
-            Icon(Icons.Outlined.Add, null, Modifier.size(16.dp))
-            Spacer(Modifier.width(4.dp))
-            Text("添加文件夹")
-        }
+        DsButton(
+            text = "添加文件夹",
+            kind = DsButtonKind.OUTLINE,
+            leadingIcon = Icons.Outlined.Add,
+            minHeight = 38.dp,
+            modifier = Modifier.padding(top = 6.dp),
+            onClick = { adding = true; source = ""; target = ""; targetEdited = false; readOnly = false; pickError = null }
+        )
         return
     }
 
     val home = LocalEnvironmentManager.getHomeDir(context).absolutePath
-    Surface(shape = RoundedCornerShape(12.dp), color = AppColors.surface, border = BorderStroke(1.dp, AppColors.border.copy(alpha = 0.5f)),
-        modifier = Modifier.fillMaxWidth().padding(top = 8.dp)) {
-        Column(Modifier.padding(12.dp)) {
+    Surface(
+        shape = RoundedCornerShape(AntiGemDesign.radii.md),
+        color = AppColors.surface,
+        border = BorderStroke(1.dp, AppColors.border.copy(alpha = 0.5f)),
+        modifier = Modifier.fillMaxWidth().padding(top = 8.dp)
+    ) {
+        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text("1. 手机上的文件夹", fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold, color = AppColors.onBackground)
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                AssistChip(onClick = { choose(home, "/home/$user/antigem_home") }, label = { Text("AntiGem 主目录") })
-                AssistChip(onClick = { choose("/storage/emulated/0/Download") }, label = { Text("下载") })
-                AssistChip(onClick = { choose("/storage/emulated/0/Documents") }, label = { Text("文档") })
-                AssistChip(onClick = { choose("/storage/emulated/0/DCIM") }, label = { Text("DCIM") })
-                AssistChip(onClick = { choose("/storage/emulated/0/Pictures") }, label = { Text("图片") })
-                AssistChip(onClick = { picker.launch(null) }, label = { Text("浏览…") },
-                    leadingIcon = { Icon(Icons.Outlined.FolderOpen, null, Modifier.size(16.dp)) })
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                DsPresetChip("Agclio 主目录", source == home) { choose(home, "/home/$user/antigem_home") }
+                DsPresetChip("下载", source == "/storage/emulated/0/Download") { choose("/storage/emulated/0/Download") }
+                DsPresetChip("文档", source == "/storage/emulated/0/Documents") { choose("/storage/emulated/0/Documents") }
+                DsPresetChip("DCIM", source == "/storage/emulated/0/DCIM") { choose("/storage/emulated/0/DCIM") }
+                DsPresetChip("图片", source == "/storage/emulated/0/Pictures") { choose("/storage/emulated/0/Pictures") }
+                DsButton(
+                    text = "浏览…",
+                    kind = DsButtonKind.OUTLINE,
+                    leadingIcon = Icons.Outlined.FolderOpen,
+                    minHeight = 36.dp,
+                    onClick = { picker.launch(null) }
+                )
             }
-            // Android's own folders, at the same place inside Ubuntu (the system ones read-only)
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text("Android：", fontSize = 11.5.sp, color = AppColors.textSecondary, modifier = Modifier.padding(end = 6.dp))
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     listOf("/system" to true, "/vendor" to true, "/apex" to true, "/product" to true, "/data/local/tmp" to false).forEach { (p, ro) ->
-                        AssistChip(onClick = { choose(p, readOnlyDefault = ro) }, label = { Text(p, fontFamily = FontFamily.Monospace, fontSize = 12.sp) })
+                        DsPresetChip(p, source == p) { choose(p, readOnlyDefault = ro) }
                     }
                 }
             }
-            OutlinedTextField(source, { choose(it) }, label = { Text("手机文件夹（任意路径）") }, singleLine = true,
-                modifier = Modifier.fillMaxWidth())
-            pickError?.let { ChrootNote(it, AppColors.warning) }
-            Spacer(Modifier.height(8.dp))
+            DsTextField(
+                value = source,
+                onValueChange = { choose(it) },
+                label = "手机文件夹（任意路径）",
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth()
+            )
+            pickError?.let { DsHintBanner(text = it, icon = Icons.Outlined.WarningAmber, tone = DsStatusTone.WARNING) }
             Text("2. 它在 Ubuntu 中的位置", fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold, color = AppColors.onBackground)
-            OutlinedTextField(target, { target = it.trim(); targetEdited = true }, label = { Text("Ubuntu 中的路径") }, singleLine = true,
-                placeholder = { Text("/home/$user/photos 或 /mnt/photos") }, modifier = Modifier.fillMaxWidth())
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Checkbox(readOnly, { readOnly = it }, colors = CheckboxDefaults.colors(checkedColor = AppColors.primary))
-                Text("只读（Ubuntu 可读取，但永远无法修改或删除；其中挂载的磁盘保留各自的设置）", fontSize = 12.sp, color = AppColors.onBackground)
+            DsTextField(
+                value = target,
+                onValueChange = { target = it.trim(); targetEdited = true },
+                label = "Ubuntu 中的路径",
+                placeholder = "/home/$user/photos 或 /mnt/photos",
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth()
+            )
+            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().clickable { readOnly = !readOnly }) {
+                DsCheckbox(checked = readOnly, onCheckedChange = { readOnly = it })
+                Text("只读（Ubuntu 可读取，但无法修改或删除）", fontSize = 12.sp, color = AppColors.onBackground)
             }
             val src = source.trim().trimEnd('/')
             val dst = target.trim().trimEnd('/')
@@ -155,23 +177,25 @@ internal fun ChrootFoldersEditor(user: String, binds: List<ChrootBind>, onChange
                     ?: if (binds.any { it.target.trimEnd('/') == dst }) "$dst 已被共享。" else null
             }
             if (problem != null) ChrootNote(problem, AppColors.warning)
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 6.dp)) {
-                Button(
-                    onClick = { onChange(binds + ChrootBind(src, dst, readOnly)); adding = false },
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                DsButton(
+                    text = "添加",
                     enabled = problem == null,
-                    colors = ButtonDefaults.buttonColors(containerColor = AppColors.primary), shape = RoundedCornerShape(10.dp)
-                ) { Text("添加") }
-                TextButton(onClick = { adding = false }) { Text("取消") }
+                    onClick = { onChange(binds + ChrootBind(src, dst, readOnly)); adding = false }
+                )
+                DsButton(
+                    text = "取消",
+                    kind = DsButtonKind.TEXT,
+                    onClick = { adding = false }
+                )
             }
         }
     }
 }
 
-/** Top folders of Android's own (not Ubuntu's): shared at the same place inside Ubuntu. */
 private val ANDROID_TOPS = setOf("system", "vendor", "apex", "product", "odm", "system_ext", "data", "linkerconfig", "metadata",
     "oem", "efs", "persist", "cache", "acct", "config", "debug_ramdisk", "odm_dlkm", "vendor_dlkm", "system_dlkm")
 
-/** Android's own folders at the same place, everything else at ~/<folder name>; unique among the shared folders. */
 private fun suggestTarget(path: String, user: String, binds: List<ChrootBind>): String {
     val clean = path.trimEnd('/')
     val top = clean.removePrefix("/").substringBefore('/')
@@ -184,7 +208,6 @@ private fun suggestTarget(path: String, user: String, binds: List<ChrootBind>): 
     return candidate
 }
 
-/** The file path of a folder picked with the system picker: the phone's storage and SD cards (null: another provider). */
 private fun treeUriToPath(uri: Uri): String? {
     val id = runCatching { DocumentsContract.getTreeDocumentId(uri) }.getOrNull() ?: return null
     return when (uri.authority) {

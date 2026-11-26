@@ -36,16 +36,14 @@ import androidx.compose.material.icons.outlined.Hub
 import androidx.compose.material.icons.outlined.Psychology
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Tune
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
+import ai.antigem.ui.designsystem.DsButton
+import ai.antigem.ui.designsystem.DsButtonKind
+import ai.antigem.ui.designsystem.DsIconButton
+import ai.antigem.ui.designsystem.DsMetricBar
+import ai.antigem.ui.designsystem.DsStatusTone
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -195,7 +193,7 @@ fun CodexSettingsScreen(
                     )
                 }
                 if (loading) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
-                else IconButton(onClick = { scope.launch { reload() } }) { Icon(Icons.Outlined.Refresh, stringResource(R.string.agent_sheet_ui_refresh)) }
+                else DsIconButton(icon = Icons.Outlined.Refresh, label = stringResource(R.string.agent_sheet_ui_refresh), onClick = { scope.launch { reload() } })
             }
             val l = login
             when {
@@ -212,13 +210,17 @@ fun CodexSettingsScreen(
                         Text(stringResource(R.string.codex_settings_screen_finish_signing_in_in_your_browser_codex), fontSize = 12.5.sp, lineHeight = 17.sp)
                     }
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Button(
+                        DsButton(
+                            text = stringResource(R.string.codex_settings_screen_open_sign_in_page),
                             onClick = { open(l.url) },
-                            shape = RoundedCornerShape(12.dp),
-                            colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary, contentColor = MaterialTheme.colorScheme.onPrimary)
-                        ) { Text(stringResource(R.string.codex_settings_screen_open_sign_in_page)) }
+                            kind = DsButtonKind.PRIMARY
+                        )
                         Spacer(Modifier.width(8.dp))
-                        TextButton(onClick = { backend.cancelLogin() }) { Text(stringResource(R.string.accounts_ui_cancel)) }
+                        DsButton(
+                            text = stringResource(R.string.accounts_ui_cancel),
+                            onClick = { backend.cancelLogin() },
+                            kind = DsButtonKind.TEXT
+                        )
                     }
                     Text(l.url, fontSize = 10.5.sp, fontFamily = FontFamily.Monospace, maxLines = 2, overflow = TextOverflow.Ellipsis,
                         color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.5f))
@@ -231,13 +233,17 @@ fun CodexSettingsScreen(
                     )
                     Spacer(Modifier.height(10.dp))
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Button(
+                        DsButton(
+                            text = stringResource(R.string.codex_settings_screen_sign_in_with_chatgpt),
                             onClick = { backend.startLogin(deviceCode = remote) },
-                            shape = RoundedCornerShape(12.dp),
-                            colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary, contentColor = MaterialTheme.colorScheme.onPrimary)
-                        ) { Text(stringResource(R.string.codex_settings_screen_sign_in_with_chatgpt)) }
+                            kind = DsButtonKind.PRIMARY
+                        )
                         Spacer(Modifier.width(8.dp))
-                        if (!remote) TextButton(onClick = { backend.startLogin(deviceCode = true) }) { Text(stringResource(R.string.codex_settings_screen_use_a_code)) }
+                        if (!remote) DsButton(
+                            text = stringResource(R.string.codex_settings_screen_use_a_code),
+                            onClick = { backend.startLogin(deviceCode = true) },
+                            kind = DsButtonKind.TEXT
+                        )
                     }
                     Text(
                         if (remote) stringResource(R.string.codex_settings_screen_the_server_is_remote_you_get_a)
@@ -248,7 +254,11 @@ fun CodexSettingsScreen(
                 }
                 account != null -> {
                     Spacer(Modifier.height(8.dp))
-                    OutlinedButton(onClick = { backend.logout() }, shape = RoundedCornerShape(12.dp)) { Text(stringResource(R.string.accounts_ui_sign_out)) }
+                    DsButton(
+                        text = stringResource(R.string.accounts_ui_sign_out),
+                        onClick = { backend.logout() },
+                        kind = DsButtonKind.OUTLINE
+                    )
                 }
             }
         }
@@ -265,7 +275,7 @@ fun CodexSettingsScreen(
                                 fontSize = 11.5.sp, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f))
                         }
                     }
-                    IconButton(onClick = { scope.launch { backend.refreshRateLimits() } }) { Icon(Icons.Outlined.Refresh, stringResource(R.string.agent_sheet_ui_refresh)) }
+                    DsIconButton(icon = Icons.Outlined.Refresh, label = stringResource(R.string.agent_sheet_ui_refresh), onClick = { scope.launch { backend.refreshRateLimits() } })
                 }
                 Spacer(Modifier.height(8.dp))
                 val lim = limits
@@ -323,20 +333,25 @@ fun CodexSettingsScreen(
                 )
             }
             Spacer(Modifier.height(10.dp))
-            Row(verticalAlignment = Alignment.CenterVertically) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (state == CodexState.NOT_INSTALLED) {
-                    Button(
+                    DsButton(
+                        text = if (jobRunning) stringResource(R.string.claude_settings_screen_installing) else stringResource(R.string.codex_settings_screen_install_codex),
                         onClick = { backend.startCliJob("install") },
+                        kind = DsButtonKind.PRIMARY,
                         enabled = !jobRunning,
-                        shape = RoundedCornerShape(12.dp),
-                        colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary, contentColor = MaterialTheme.colorScheme.onPrimary)
-                    ) { Text(if (jobRunning) stringResource(R.string.claude_settings_screen_installing) else stringResource(R.string.codex_settings_screen_install_codex)) }
+                        loading = jobRunning
+                    )
                 } else {
-                    OutlinedButton(onClick = { backend.startCliJob("update") }, enabled = !jobRunning, shape = RoundedCornerShape(12.dp)) {
-                        Text(if (jobRunning) stringResource(R.string.bridge_ui_checking) else stringResource(R.string.bridge_ui_check_for_updates))
-                    }
-                    Spacer(Modifier.width(8.dp))
-                    OutlinedButton(
+                    DsButton(
+                        text = if (jobRunning) stringResource(R.string.bridge_ui_checking) else stringResource(R.string.bridge_ui_check_for_updates),
+                        onClick = { backend.startCliJob("update") },
+                        kind = DsButtonKind.OUTLINE,
+                        enabled = !jobRunning,
+                        loading = jobRunning
+                    )
+                    DsButton(
+                        text = if (restarting) stringResource(R.string.agents_setup_ui_restarting) else stringResource(R.string.codex_settings_screen_restart),
                         onClick = {
                             restarting = true
                             backend.restartServer { err ->
@@ -347,13 +362,10 @@ fun CodexSettingsScreen(
                                 )
                             }
                         },
+                        kind = DsButtonKind.OUTLINE,
                         enabled = !restarting && !jobRunning,
-                        shape = RoundedCornerShape(12.dp)
-                    ) { Text(if (restarting) stringResource(R.string.agents_setup_ui_restarting) else stringResource(R.string.codex_settings_screen_restart)) }
-                }
-                if (jobRunning || restarting) {
-                    Spacer(Modifier.width(10.dp))
-                    CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp, color = AppColors.primary)
+                        loading = restarting
+                    )
                 }
             }
             job?.let { j ->
@@ -404,16 +416,16 @@ private fun LimitRow(w: CodexLimitWindow) {
             if (h >= 48) "还有 ${h / 24} 天重置" else if (h >= 1) "还有 $h 小时重置" else "还有 ${left / 60_000} 分钟重置"
         }
     }
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        Text(window, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
-        Text(stringResource(R.string.codex_settings_screen_used, (w.usedPercent.toInt()).toString()), fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f))
+    val tone = when {
+        used >= 0.9f -> DsStatusTone.DANGER
+        used >= 0.7f -> DsStatusTone.WARNING
+        else -> DsStatusTone.SUCCESS
     }
-    Spacer(Modifier.height(4.dp))
-    LinearProgressIndicator(
-        progress = { used },
-        modifier = Modifier.fillMaxWidth().height(6.dp).clip(RoundedCornerShape(3.dp)),
-        color = ai.antigem.ui.models.quotaIndicatorColor(1f - used),
-        trackColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f)
+    DsMetricBar(
+        label = window,
+        value = stringResource(R.string.codex_settings_screen_used, (w.usedPercent.toInt()).toString()),
+        fraction = used.takeIf { it.isFinite() },
+        tone = tone
     )
     resets?.let { Text(it, fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.55f), modifier = Modifier.padding(top = 3.dp)) }
 }

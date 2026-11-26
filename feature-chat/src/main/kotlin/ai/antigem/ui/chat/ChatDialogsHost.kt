@@ -133,6 +133,12 @@ import ai.antigem.domain.model.Conversation
 import ai.antigem.domain.model.ArtifactSnapshot
 import ai.antigem.data.daemon.ProjectItem
 import ai.antigem.ui.cloud.cloudProjectsSection
+import ai.antigem.ui.designsystem.DsButton
+import ai.antigem.ui.designsystem.DsButtonKind
+import ai.antigem.ui.designsystem.DsConfirmDialog
+import ai.antigem.ui.designsystem.DsHintBanner
+import ai.antigem.ui.designsystem.DsStatusTone
+import ai.antigem.ui.designsystem.DsTextField
 
 
 /**
@@ -154,158 +160,105 @@ internal fun PendingAgyLoginDialogsHost(
             var pastedCallback by remember(targetUrl) { mutableStateOf("") }
             var callbackStatus by remember(targetUrl) { mutableStateOf<String?>(null) }
             var callbackBusy by remember(targetUrl) { mutableStateOf(false) }
-            AlertDialog(
-                onDismissRequest = { agyBackend.clearPendingLoginUrl() },
-                title = {
+            val openLoginBrowser: () -> Unit = {
+                try {
+                    val intent = Intent(Intent.ACTION_VIEW, Uri.parse(targetUrl)).apply {
+                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    }
+                    context.startActivity(intent)
+                } catch (e: Exception) {
+                    android.util.Log.e("ChatScreen", "Failed to open browser: ${e.message}")
+                }
+                // a remote sign-in stays open for the paste step
+                if (!remoteSignIn) agyBackend.clearPendingLoginUrl()
+            }
+            if (!remoteSignIn) {
+                DsConfirmDialog(
+                    title = stringResource(R.string.chat_screen_sign_in_with_browser),
+                    confirmLabel = stringResource(R.string.chat_screen_open_browser),
+                    dismissLabel = stringResource(R.string.accounts_ui_cancel),
+                    onConfirm = openLoginBrowser,
+                    onDismiss = { agyBackend.clearPendingLoginUrl() },
+                    message = stringResource(R.string.chat_screen_antigravity_requires_google_authentication_to_access_g)
+                ) {
                     Text(
-                        text = stringResource(R.string.chat_screen_sign_in_with_browser),
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 17.sp
+                        text = stringResource(R.string.chat_screen_do_you_want_to_open_your_browser),
+                        style = MaterialTheme.typography.bodyMedium,
+                        fontWeight = FontWeight.Medium,
+                        color = MaterialTheme.colorScheme.onSurface
                     )
-                },
-                text = {
-                    Column {
-                        Text(
-                            text = stringResource(R.string.chat_screen_antigravity_requires_google_authentication_to_access_g),
-                            fontSize = 13.5.sp,
-                            color = MaterialTheme.colorScheme.onSurface
-                        )
-                        Spacer(modifier = Modifier.height(10.dp))
-                        if (!remoteSignIn) {
-                            Text(
-                                text = stringResource(R.string.chat_screen_do_you_want_to_open_your_browser),
-                                fontSize = 13.5.sp,
-                                fontWeight = FontWeight.Medium,
-                                color = MaterialTheme.colorScheme.onSurface
-                            )
-                        } else {
-                            Text(
-                                text = stringResource(R.string.main_ui_1_open_the_browser_and_sign_in),
-                                fontSize = 13.sp,
-                                lineHeight = 18.sp,
-                                color = MaterialTheme.colorScheme.onSurface
-                            )
-                            Spacer(modifier = Modifier.height(10.dp))
-                            OutlinedTextField(
-                                value = pastedCallback,
-                                onValueChange = { pastedCallback = it; callbackStatus = null },
-                                label = { Text(stringResource(R.string.chat_screen_address_starting_with_http_localhost)) },
-                                singleLine = true,
-                                modifier = Modifier.fillMaxWidth()
-                            )
-                            callbackStatus?.let {
-                                Spacer(modifier = Modifier.height(6.dp))
-                                Text(
-                                    text = it,
-                                    fontSize = 12.sp,
-                                    color = if (it.startsWith("✓")) ai.antigem.theme.AppColors.success else Color.Red
-                                )
-                            }
-                        }
-                    }
-                },
-                confirmButton = {
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        if (remoteSignIn) {
-                            Button(
-                                onClick = {
-                                    callbackBusy = true
-                                    callbackStatus = context.getString(R.string.main_ui_sending_to_the_server)
-                                    onForwardLoginCallback(pastedCallback) { result ->
-                                        callbackBusy = false
-                                        result.fold(
-                                            {
-                                                callbackStatus = context.getString(R.string.main_ui_sent_finishing_sign_in)
-                                                agyBackend.clearPendingLoginUrl()
-                                            },
-                                            { callbackStatus = "✗ ${it.message}" }
-                                        )
-                                    }
+                }
+            } else {
+                DsConfirmDialog(
+                    title = stringResource(R.string.chat_screen_sign_in_with_browser),
+                    confirmLabel = stringResource(R.string.chat_screen_finish),
+                    dismissLabel = stringResource(R.string.accounts_ui_cancel),
+                    onConfirm = {
+                        callbackBusy = true
+                        callbackStatus = context.getString(R.string.main_ui_sending_to_the_server)
+                        onForwardLoginCallback(pastedCallback) { result ->
+                            callbackBusy = false
+                            result.fold(
+                                {
+                                    callbackStatus = context.getString(R.string.main_ui_sent_finishing_sign_in)
+                                    agyBackend.clearPendingLoginUrl()
                                 },
-                                enabled = pastedCallback.isNotBlank() && !callbackBusy,
-                                colors = ButtonDefaults.buttonColors(containerColor = AppColors.primary)
-                            ) {
-                                Text(stringResource(R.string.chat_screen_finish), fontWeight = FontWeight.SemiBold)
-                            }
+                                { callbackStatus = "✗ ${it.message}" }
+                            )
                         }
-                        Button(
-                            onClick = {
-                                try {
-                                    val intent = Intent(Intent.ACTION_VIEW, Uri.parse(targetUrl)).apply {
-                                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                                    }
-                                    context.startActivity(intent)
-                                } catch (e: Exception) {
-                                    android.util.Log.e("ChatScreen", "Failed to open browser: ${e.message}")
-                                }
-                                // a remote sign-in stays open for the paste step
-                                if (!remoteSignIn) agyBackend.clearPendingLoginUrl()
-                            },
-                            colors = ButtonDefaults.buttonColors(containerColor = AppColors.primary)
-                        ) {
-                            Text(stringResource(R.string.chat_screen_open_browser), fontWeight = FontWeight.SemiBold)
-                        }
-                    }
-                },
-                dismissButton = {
-                    TextButton(onClick = { agyBackend.clearPendingLoginUrl() }) {
-                        Text(stringResource(R.string.accounts_ui_cancel))
+                    },
+                    onDismiss = { agyBackend.clearPendingLoginUrl() },
+                    message = stringResource(R.string.chat_screen_antigravity_requires_google_authentication_to_access_g),
+                    confirmEnabled = pastedCallback.isNotBlank() && !callbackBusy
+                ) {
+                    Text(
+                        text = stringResource(R.string.main_ui_1_open_the_browser_and_sign_in),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    DsButton(
+                        text = stringResource(R.string.chat_screen_open_browser),
+                        onClick = openLoginBrowser,
+                        kind = DsButtonKind.SECONDARY,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    DsTextField(
+                        value = pastedCallback,
+                        onValueChange = { pastedCallback = it; callbackStatus = null },
+                        label = stringResource(R.string.chat_screen_address_starting_with_http_localhost),
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    callbackStatus?.let { status ->
+                        DsHintBanner(
+                            text = status,
+                            tone = if (status.startsWith("✓")) DsStatusTone.SUCCESS else DsStatusTone.DANGER
+                        )
                     }
                 }
-            )
+            }
         }
         agyLoginIssue?.let { issue ->
             val verifyUrl = issue.verificationUrl
-            AlertDialog(
-                onDismissRequest = { agyBackend.clearAgyLoginIssue() },
-                title = {
-                    Text(
-                        text = if (verifyUrl != null) stringResource(R.string.chat_screen_account_verification_required) else "无法登录 Antigravity",
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 17.sp
-                    )
-                },
-                text = {
-                    Text(
-                        text = issue.message,
-                        fontSize = 13.5.sp,
-                        color = MaterialTheme.colorScheme.onSurface
-                    )
-                },
-                confirmButton = {
+            DsConfirmDialog(
+                title = if (verifyUrl != null) stringResource(R.string.chat_screen_account_verification_required) else "无法登录 Antigravity",
+                confirmLabel = if (verifyUrl != null) stringResource(R.string.chat_screen_verify_account) else "确定",
+                dismissLabel = if (verifyUrl != null) stringResource(R.string.accounts_ui_cancel) else stringResource(R.string.accounts_ui_close),
+                onConfirm = {
                     if (verifyUrl != null) {
-                        Button(
-                            onClick = {
-                                try {
-                                    val intent = Intent(Intent.ACTION_VIEW, Uri.parse(verifyUrl)).apply {
-                                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                                    }
-                                    context.startActivity(intent)
-                                } catch (e: Exception) {
-                                    android.util.Log.e("ChatScreen", "Failed to open browser: ${e.message}")
-                                }
-                                agyBackend.clearAgyLoginIssue()
-                            },
-                            colors = ButtonDefaults.buttonColors(containerColor = AppColors.primary)
-                        ) {
-                            Text(stringResource(R.string.chat_screen_verify_account), fontWeight = FontWeight.SemiBold)
-                        }
-                    } else {
-                        Button(
-                            onClick = { agyBackend.clearAgyLoginIssue() },
-                            colors = ButtonDefaults.buttonColors(containerColor = AppColors.primary)
-                        ) {
-                            Text("确定", fontWeight = FontWeight.SemiBold)
+                        try {
+                            val intent = Intent(Intent.ACTION_VIEW, Uri.parse(verifyUrl)).apply {
+                                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                            }
+                            context.startActivity(intent)
+                        } catch (e: Exception) {
+                            android.util.Log.e("ChatScreen", "Failed to open browser: ${e.message}")
                         }
                     }
+                    agyBackend.clearAgyLoginIssue()
                 },
-                dismissButton = if (verifyUrl != null) {
-                    {
-                        TextButton(onClick = { agyBackend.clearAgyLoginIssue() }) {
-                            Text(stringResource(R.string.accounts_ui_cancel))
-                        }
-                    }
-                } else null
+                onDismiss = { agyBackend.clearAgyLoginIssue() },
+                message = issue.message
             )
         }
 }
@@ -389,55 +342,17 @@ internal fun BoxScope.ChatUtilityDialogsHost(
     val isSharedConversationLoading by viewModel.isSharedConversationLoading.collectAsState()
     val incomingMarkdownPreview by viewModel.incomingMarkdownPreview.collectAsState()
     if (showStopConfirmDialog) {
-        AlertDialog(
-            onDismissRequest = { onDismissStopConfirm() },
-            shape = RoundedCornerShape(16.dp),
-            containerColor = MaterialTheme.colorScheme.surface,
-            title = {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(
-                        imageVector = Icons.Default.Cancel,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.error,
-                        modifier = Modifier.size(22.dp)
-                    )
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text(
-                        text = stringResource(R.string.chat_screen_stop_generation),
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 17.5.sp
-                    )
-                }
+        DsConfirmDialog(
+            title = stringResource(R.string.chat_screen_stop_generation),
+            confirmLabel = stringResource(R.string.chat_screen_stop_output),
+            dismissLabel = stringResource(R.string.accounts_ui_cancel),
+            onConfirm = {
+                onDismissStopConfirm()
+                viewModel.stopStreaming()
             },
-            text = {
-                Text(
-                    text = stringResource(R.string.chat_screen_do_you_want_to_stop_the_model),
-                    fontSize = 14.sp,
-                    lineHeight = 20.sp,
-                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.8f)
-                )
-            },
-            confirmButton = {
-                Button(
-                    onClick = {
-                        onDismissStopConfirm()
-                        viewModel.stopStreaming()
-                    },
-                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
-                    shape = RoundedCornerShape(8.dp)
-                ) {
-                    Text(
-                        text = stringResource(R.string.chat_screen_stop_output),
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.onError
-                    )
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { onDismissStopConfirm() }) {
-                    Text(text = stringResource(R.string.accounts_ui_cancel), color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f))
-                }
-            }
+            onDismiss = onDismissStopConfirm,
+            message = stringResource(R.string.chat_screen_do_you_want_to_stop_the_model),
+            destructive = true
         )
     }
 
@@ -445,85 +360,40 @@ internal fun BoxScope.ChatUtilityDialogsHost(
     terminatedToolDialogState?.let { (toolCall, msgId) ->
         var userFeedback by remember(toolCall.id) { mutableStateOf("") }
 
-        AlertDialog(
-            onDismissRequest = { viewModel.dismissTerminatedToolDialog() },
-            shape = RoundedCornerShape(16.dp),
-            containerColor = MaterialTheme.colorScheme.surface,
-            title = {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(
-                        imageVector = Icons.Default.Cancel,
-                        contentDescription = null,
-                        tint = ai.antigem.theme.AppColors.danger,
-                        modifier = Modifier.size(22.dp)
-                    )
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text(
-                        text = stringResource(R.string.chat_screen_command_terminated),
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 17.sp
-                    )
-                }
+        DsConfirmDialog(
+            title = stringResource(R.string.chat_screen_command_terminated),
+            confirmLabel = stringResource(R.string.chat_screen_send_to_ai_proceed),
+            dismissLabel = stringResource(R.string.chat_screen_stop_turn_here),
+            onConfirm = {
+                viewModel.proceedAfterTermination(toolCall, msgId, userFeedback)
             },
-            text = {
-                Column(modifier = Modifier.fillMaxWidth()) {
-                    Text(
-                        text = stringResource(R.string.chat_screen_you_stopped_the_running_command),
-                        fontSize = 13.sp,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    Spacer(modifier = Modifier.height(6.dp))
-                    Surface(
-                        shape = RoundedCornerShape(8.dp),
-                        color = ai.antigem.theme.AppColors.terminalBg,
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Text(
-                            text = "$ ${toolCall.command}",
-                            fontFamily = FontFamily.Monospace,
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            color = AppColors.primary,
-                            modifier = Modifier.padding(10.dp)
-                        )
-                    }
-                    Spacer(modifier = Modifier.height(12.dp))
-                    Text(
-                        text = stringResource(R.string.chat_screen_explain_why_or_give_new_instructions_to),
-                        fontSize = 12.sp,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    Spacer(modifier = Modifier.height(6.dp))
-                    OutlinedTextField(
-                        value = userFeedback,
-                        onValueChange = { userFeedback = it },
-                        placeholder = { Text(stringResource(R.string.chat_screen_e_g_it_was_taking_too_long), fontSize = 12.5.sp) },
-                        textStyle = androidx.compose.ui.text.TextStyle(fontSize = 13.sp),
-                        modifier = Modifier.fillMaxWidth(),
-                        maxLines = 3,
-                        shape = RoundedCornerShape(8.dp)
-                    )
-                }
-            },
-            confirmButton = {
-                Button(
-                    onClick = {
-                        viewModel.proceedAfterTermination(toolCall, msgId, userFeedback)
-                    },
-                    colors = ButtonDefaults.buttonColors(containerColor = AppColors.primary),
-                    shape = RoundedCornerShape(8.dp)
-                ) {
-                    Text(text = stringResource(R.string.chat_screen_send_to_ai_proceed), fontWeight = FontWeight.Bold, fontSize = 12.5.sp)
-                }
-            },
-            dismissButton = {
-                TextButton(
-                    onClick = { viewModel.dismissTerminatedToolDialog() }
-                ) {
-                    Text(text = stringResource(R.string.chat_screen_stop_turn_here), color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f), fontSize = 12.5.sp)
-                }
+            onDismiss = { viewModel.dismissTerminatedToolDialog() },
+            message = stringResource(R.string.chat_screen_you_stopped_the_running_command)
+        ) {
+            Surface(
+                shape = RoundedCornerShape(AntiGemDesign.radii.sm),
+                color = ai.antigem.theme.AppColors.terminalBg,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Text(
+                    text = "$ ${toolCall.command}",
+                    fontFamily = FontFamily.Monospace,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = AppColors.primary,
+                    modifier = Modifier.padding(10.dp)
+                )
             }
-        )
+            DsTextField(
+                value = userFeedback,
+                onValueChange = { userFeedback = it },
+                label = stringResource(R.string.chat_screen_explain_why_or_give_new_instructions_to),
+                placeholder = stringResource(R.string.chat_screen_e_g_it_was_taking_too_long),
+                singleLine = false,
+                maxLines = 3,
+                modifier = Modifier.fillMaxWidth()
+            )
+        }
     }
 
 

@@ -58,9 +58,16 @@ import ai.antigem.data.daemon.IdeDaemonManager
 import ai.antigem.data.files.*
 import ai.antigem.theme.AntiGemDesign
 import ai.antigem.ui.components.MarkdownDocViewerModal
+import ai.antigem.ui.designsystem.DsButton
+import ai.antigem.ui.designsystem.DsButtonKind
+import ai.antigem.ui.designsystem.DsCheckbox
+import ai.antigem.ui.designsystem.DsConfirmDialog
 import ai.antigem.ui.designsystem.DsHairlineDivider
+import ai.antigem.ui.designsystem.DsLoadingRow
 import ai.antigem.ui.designsystem.DsPresetChip
 import ai.antigem.ui.designsystem.DsPrimaryPillButton
+import ai.antigem.ui.designsystem.DsSearchField
+import ai.antigem.ui.designsystem.DsTextField
 import ai.antigem.ui.designsystem.dsGroupedCanvasColor
 import ai.antigem.ui.designsystem.dsGroupedCardColor
 import ai.antigem.ui.designsystem.dsHighContrastFill
@@ -708,17 +715,17 @@ fun FileExplorer(
                                 DsAnchoredPopup(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
                                     DsActionItem(text = { Text(stringResource(R.string.file_explorer_new_folder)) }, leadingIcon = { Icon(Icons.Outlined.CreateNewFolder, null) }, onClick = { menuOpen = false; newIsDir = true })
                                     DsActionItem(text = { Text(stringResource(R.string.file_explorer_new_file)) }, leadingIcon = { Icon(Icons.Outlined.NoteAdd, null) }, onClick = { menuOpen = false; newIsDir = false })
-                                    HorizontalDivider()
+                                    DsHairlineDivider()
                                     DsActionItem(text = { Text(stringResource(R.string.claude_providers_page_select_all)) }, leadingIcon = { Icon(Icons.Outlined.SelectAll, null) }, onClick = { menuOpen = false; visible.forEach { selected[it.path] = it } })
                                     DsActionItem(
                                         text = { Text(stringResource(R.string.file_explorer_show_hidden_files)) },
                                         leadingIcon = { Icon(if (settings.showHidden) Icons.Outlined.Visibility else Icons.Outlined.VisibilityOff, null) },
-                                        trailingIcon = { Checkbox(checked = settings.showHidden, onCheckedChange = null) },
+                                        trailingIcon = { DsCheckbox(checked = settings.showHidden, onCheckedChange = null) },
                                         onClick = { ExplorerPrefs.update { it.copy(showHidden = !it.showHidden) } }
                                     )
                                     DsActionItem(text = { Text(stringResource(R.string.file_explorer_sort_view)) }, leadingIcon = { Icon(Icons.Outlined.Sort, null) }, onClick = { menuOpen = false; viewOptionsOpen = true })
                                     DsActionItem(text = { Text(stringResource(R.string.agent_sheet_ui_refresh)) }, leadingIcon = { Icon(Icons.Outlined.Refresh, null) }, onClick = { menuOpen = false; reload(silent = false) })
-                                    HorizontalDivider()
+                                    DsHairlineDivider()
                                     if (onOpenFolderInIde != null && side == ExplorerSide.BRIDGE) {
                                         DsActionItem(text = { Text(stringResource(R.string.file_explorer_open_this_folder_in_ide)) }, leadingIcon = { Icon(Icons.Outlined.Code, null) }, onClick = { menuOpen = false; onOpenFolderInIde(path) })
                                     }
@@ -767,7 +774,7 @@ fun FileExplorer(
                         if (p != null) LinearProgressIndicator(progress = { p }, modifier = Modifier.fillMaxWidth().height(2.dp))
                         else LinearProgressIndicator(Modifier.fillMaxWidth().height(2.dp))
                     } else {
-                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
+                        DsHairlineDivider()
                     }
                 }
             }
@@ -856,21 +863,29 @@ fun FileExplorer(
                     Icons.Outlined.PhoneAndroid, "允许访问这台手机的文件",
                     "AntiGem 需要「所有文件访问权限」才能显示和复制这台手机的存储内容。"
                 ) {
-                    Button(onClick = { ai.antigem.data.local.TermuxStorageSetupManager.requestStoragePermission(context) }) { Text(stringResource(R.string.app_permissions_dialog_allow)) }
+                    DsButton(
+                        text = stringResource(R.string.app_permissions_dialog_allow),
+                        onClick = { ai.antigem.data.local.TermuxStorageSetupManager.requestStoragePermission(context) }
+                    )
                 }
-                !loaded && loadError == null -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
+                !loaded && loadError == null -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    DsLoadingRow(label = stringResource(R.string.explorer_dialogs_reading))
+                }
                 !loaded -> EmptyState(Icons.Outlined.CloudOff, "文件不可用", loadError ?: "") {
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        Button(onClick = { scope.launch { loadError = null; load(path, null) } }) { Text(stringResource(R.string.chat_screen_retry)) }
-                        OutlinedButton(onClick = { scope.launch { loadError = null; load("~", null) } }) { Text(stringResource(R.string.file_explorer_go_home)) }
+                        DsButton(
+                            text = stringResource(R.string.chat_screen_retry),
+                            onClick = { scope.launch { loadError = null; load(path, null) } }
+                        )
+                        DsButton(
+                            text = stringResource(R.string.file_explorer_go_home),
+                            onClick = { scope.launch { loadError = null; load("~", null) } },
+                            kind = DsButtonKind.OUTLINE
+                        )
                     }
                 }
                 searching && deep && deepLoading && deepResults == null -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        CircularProgressIndicator()
-                        Spacer(Modifier.height(12.dp))
-                        Text(stringResource(R.string.file_explorer_searching_all_subfolders_of, folderName.toString()), color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
+                    DsLoadingRow(label = stringResource(R.string.file_explorer_searching_all_subfolders_of, folderName.toString()))
                 }
                 searching && visible.isEmpty() && query.isNotBlank() -> EmptyState(
                     Icons.Outlined.SearchOff, "没有匹配项",
@@ -1219,17 +1234,14 @@ fun FileExplorer(
     }
 
     confirmOverwrite?.let { name ->
-        AlertDialog(
-            onDismissRequest = { confirmOverwrite = null },
-            shape = RoundedCornerShape(AntiGemDesign.radii.popover),
-            containerColor = dsGroupedCardColor(),
-            icon = { Icon(Icons.Outlined.WarningAmber, null, tint = MaterialTheme.colorScheme.error) },
-            title = { Text(stringResource(R.string.file_explorer_replace, name.toString()), fontWeight = FontWeight.SemiBold) },
-            text = { Text(stringResource(R.string.file_explorer_a_file_with_this_name_already_exists, folderName.toString())) },
-            confirmButton = {
-                TextButton(onClick = { confirmOverwrite = null; onSave?.invoke(path, name) }) { Text(stringResource(R.string.file_explorer_replace_2), color = MaterialTheme.colorScheme.error) }
-            },
-            dismissButton = { TextButton(onClick = { confirmOverwrite = null }) { Text(stringResource(R.string.accounts_ui_cancel)) } }
+        DsConfirmDialog(
+            title = stringResource(R.string.file_explorer_replace, name.toString()),
+            message = stringResource(R.string.file_explorer_a_file_with_this_name_already_exists, folderName.toString()),
+            confirmLabel = stringResource(R.string.file_explorer_replace_2),
+            dismissLabel = stringResource(R.string.accounts_ui_cancel),
+            destructive = true,
+            onConfirm = { confirmOverwrite = null; onSave?.invoke(path, name) },
+            onDismiss = { confirmOverwrite = null }
         )
     }
 
@@ -1335,7 +1347,12 @@ private fun PickSelectionBar(
         IconButton(onClick = onClear) { Icon(Icons.Outlined.Close, contentDescription = stringResource(R.string.file_explorer_clear_selection)) }
         Text(stringResource(R.string.file_explorer_selected, count.toString()), fontSize = 19.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
         IconButton(onClick = onSelectAll) { Icon(if (allSelected) Icons.Outlined.Deselect else Icons.Outlined.SelectAll, contentDescription = stringResource(R.string.file_explorer_select_all_files)) }
-        Button(onClick = onPick, enabled = count > 0, modifier = Modifier.padding(end = 8.dp)) { Text("$label ($count)") }
+        DsButton(
+            text = "$label ($count)",
+            onClick = onPick,
+            enabled = count > 0,
+            modifier = Modifier.padding(end = 8.dp)
+        )
     }
 }
 
@@ -1381,21 +1398,12 @@ private fun SearchBar(
     Column {
         Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = stringResource(R.string.file_explorer_close_search)) }
-            TextField(
+            DsSearchField(
                 value = query,
                 onValueChange = onQuery,
-                placeholder = { Text(stringResource(R.string.file_explorer_search_in, folderName.toString()), maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                singleLine = true,
-                shape = RoundedCornerShape(AntiGemDesign.radii.md),
-                colors = TextFieldDefaults.colors(
-                    focusedContainerColor = dsSoftSelectedFill(),
-                    unfocusedContainerColor = dsSoftSelectedFill(),
-                    focusedIndicatorColor = androidx.compose.ui.graphics.Color.Transparent,
-                    unfocusedIndicatorColor = androidx.compose.ui.graphics.Color.Transparent
-                ),
-                trailingIcon = if (query.isNotEmpty()) ({ IconButton(onClick = { onQuery("") }) { Icon(Icons.Outlined.Close, stringResource(R.string.custom_system_prompt_dialog_clear)) } }) else null,
-                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                keyboardActions = KeyboardActions(onSearch = { onSubmit() }),
+                placeholder = stringResource(R.string.file_explorer_search_in, folderName.toString()),
+                clearDescription = stringResource(R.string.custom_system_prompt_dialog_clear),
+                onSearch = onSubmit,
                 modifier = Modifier.weight(1f).padding(end = 8.dp).focusRequester(focus)
             )
         }
@@ -1428,7 +1436,11 @@ private fun ClipboardBar(count: Int, firstName: String, move: Boolean, enabled: 
                     fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis
                 )
             }
-            TextButton(onClick = onCancel) { Text(stringResource(R.string.accounts_ui_cancel)) }
+            DsButton(
+                text = stringResource(R.string.accounts_ui_cancel),
+                onClick = onCancel,
+                kind = DsButtonKind.TEXT
+            )
             DsPrimaryPillButton(
                 text = stringResource(R.string.paste_text),
                 leadingIcon = Icons.Outlined.ContentPaste,
@@ -1472,27 +1484,24 @@ private fun SaveBar(name: String, folderName: String, onName: (String) -> Unit, 
                 Text(stringResource(R.string.file_explorer_save_in, folderName.toString()), fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Spacer(Modifier.height(6.dp))
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    OutlinedTextField(
+                    DsTextField(
                         value = name,
                         onValueChange = onName,
                         singleLine = true,
-                        placeholder = { Text(stringResource(R.string.file_explorer_file_name)) },
+                        placeholder = stringResource(R.string.file_explorer_file_name),
                         leadingIcon = { Icon(Icons.Outlined.Description, null) },
-                        shape = RoundedCornerShape(AntiGemDesign.radii.md),
                         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
                         keyboardActions = KeyboardActions(onDone = { if (enabled) onSave() }),
                         modifier = Modifier.weight(1f)
                     )
                     Spacer(Modifier.width(10.dp))
-                    Button(
+                    DsButton(
+                        text = stringResource(R.string.claude_providers_page_save),
                         onClick = onSave,
                         enabled = enabled,
-                        shape = RoundedCornerShape(AntiGemDesign.radii.pill),
-                        colors = ButtonDefaults.buttonColors(containerColor = dsHighContrastFill(), contentColor = dsOnHighContrastFill()),
-                        modifier = Modifier.height(50.dp)
-                    ) {
-                        Icon(Icons.Outlined.Save, null, Modifier.size(18.dp)); Spacer(Modifier.width(6.dp)); Text(stringResource(R.string.claude_providers_page_save), fontWeight = FontWeight.SemiBold)
-                    }
+                        leadingIcon = Icons.Outlined.Save,
+                        minHeight = 50.dp
+                    )
                 }
             }
         }

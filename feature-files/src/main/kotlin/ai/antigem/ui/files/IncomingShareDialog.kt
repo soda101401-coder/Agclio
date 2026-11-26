@@ -26,6 +26,13 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import coil.compose.SubcomposeAsyncImage
 import ai.antigem.data.files.*
+import ai.antigem.theme.AntiGemDesign
+import ai.antigem.ui.designsystem.DsButton
+import ai.antigem.ui.designsystem.DsButtonKind
+import ai.antigem.ui.designsystem.DsConfirmDialog
+import ai.antigem.ui.designsystem.DsLoadingRow
+import ai.antigem.ui.designsystem.DsProgress
+import ai.antigem.ui.designsystem.dsGroupedCardColor
 import kotlinx.coroutines.launch
 
 private const val MAX_EDITOR_TEXT = 20L * 1024 * 1024
@@ -108,97 +115,99 @@ fun IncomingShareDialog(
         ShareStep.ConfirmBinary -> {
             val item = single ?: return
             val tooBig = item.size > MAX_EDITOR_BINARY
-            AlertDialog(
-                onDismissRequest = { step = ShareStep.Choose },
-                icon = { Icon(Icons.Outlined.WarningAmber, null, tint = MaterialTheme.colorScheme.error) },
-                title = { Text(if (tooBig) stringResource(R.string.incoming_share_dialog_too_large_for_the_editor) else stringResource(R.string.incoming_share_dialog_this_may_not_work), fontWeight = FontWeight.SemiBold) },
-                text = {
-                    Text(
-                        if (tooBig) stringResource(R.string.incoming_share_dialog_is_not_a_text_file_and_is, item.name.toString(), (FileKinds.formatSize(item.size)).toString())
-                        else stringResource(R.string.incoming_share_dialog_is_not_text_the_code_editor_may, item.name.toString(), (item.kind.label.lowercase()).toString()),
-                        fontSize = 14.sp
-                    )
-                },
-                confirmButton = {
-                    if (tooBig) Button(onClick = { step = ShareStep.PickFolder }) { Text(stringResource(R.string.incoming_share_dialog_save_to_folder)) }
-                    else TextButton(onClick = { onOpenInEditor(item); onDismiss() }) { Text(stringResource(R.string.explorer_dialogs_open_anyway), color = MaterialTheme.colorScheme.error) }
-                },
-                dismissButton = {
-                    Row {
-                        TextButton(onClick = { step = ShareStep.Choose }) { Text(stringResource(R.string.agent_approval_panel_back)) }
-                        if (!tooBig) Button(onClick = { step = ShareStep.PickFolder }) { Text(stringResource(R.string.incoming_share_dialog_save_instead)) }
+            DsConfirmDialog(
+                title = if (tooBig) stringResource(R.string.incoming_share_dialog_too_large_for_the_editor) else stringResource(R.string.incoming_share_dialog_this_may_not_work),
+                message = if (tooBig) stringResource(R.string.incoming_share_dialog_is_not_a_text_file_and_is, item.name.toString(), (FileKinds.formatSize(item.size)).toString())
+                else stringResource(R.string.incoming_share_dialog_is_not_text_the_code_editor_may, item.name.toString(), (item.kind.label.lowercase()).toString()),
+                confirmLabel = if (tooBig) stringResource(R.string.incoming_share_dialog_save_to_folder) else stringResource(R.string.incoming_share_dialog_save_instead),
+                dismissLabel = stringResource(R.string.agent_approval_panel_back),
+                onConfirm = { step = ShareStep.PickFolder },
+                onDismiss = { step = ShareStep.Choose },
+                content = if (!tooBig) {
+                    {
+                        DsButton(
+                            text = stringResource(R.string.explorer_dialogs_open_anyway),
+                            onClick = { onOpenInEditor(item); onDismiss() },
+                            kind = DsButtonKind.TEXT,
+                            contentColor = MaterialTheme.colorScheme.error,
+                            modifier = Modifier.fillMaxWidth()
+                        )
                     }
-                }
+                } else null
             )
         }
 
-        is ShareStep.Saving -> AlertDialog(
-            onDismissRequest = {},
-            icon = { Icon(Icons.Outlined.Download, null, tint = MaterialTheme.colorScheme.primary) },
-            title = { Text(if (s.total > 1) stringResource(R.string.incoming_share_dialog_saving_of, (s.index + 1).toString(), s.total.toString()) else stringResource(R.string.incoming_share_dialog_saving), fontWeight = FontWeight.SemiBold) },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text(s.name, maxLines = 1, overflow = TextOverflow.MiddleEllipsis)
+        is ShareStep.Saving -> Dialog(onDismissRequest = {}, properties = DialogProperties(dismissOnClickOutside = false, dismissOnBackPress = false)) {
+            Surface(
+                shape = RoundedCornerShape(AntiGemDesign.radii.sheet),
+                color = dsGroupedCardColor(),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(Modifier.padding(22.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Text(
+                        if (s.total > 1) stringResource(R.string.incoming_share_dialog_saving_of, (s.index + 1).toString(), s.total.toString()) else stringResource(R.string.incoming_share_dialog_saving),
+                        style = MaterialTheme.typography.titleLarge,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
                     val p = s.progress
-                    if (p != null) LinearProgressIndicator(progress = { p }, modifier = Modifier.fillMaxWidth()) else LinearProgressIndicator(Modifier.fillMaxWidth())
+                    if (p != null) {
+                        DsProgress(progress = p, label = s.name)
+                    } else {
+                        DsLoadingRow(label = s.name)
+                    }
                 }
-            },
-            confirmButton = {}
-        )
+            }
+        }
 
         is ShareStep.Saved -> {
             val savedOne = s.paths.singleOrNull()
             val textual = savedOne != null && FileKinds.of(savedOne.substringAfterLast('/')).isTextual
-            AlertDialog(
-                onDismissRequest = onDismiss,
-                icon = {
-                    Icon(
-                        if (s.failed.isEmpty()) Icons.Outlined.CheckCircle else Icons.Outlined.ErrorOutline, null,
-                        tint = if (s.failed.isEmpty()) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error
-                    )
+            val primaryLabel = when {
+                textual && savedOne != null -> stringResource(R.string.file_link_handler_open_in_ide)
+                s.paths.isNotEmpty() -> stringResource(R.string.incoming_share_dialog_show_in_files)
+                else -> stringResource(R.string.checkpoint_restore_sheet_try_again)
+            }
+            DsConfirmDialog(
+                title = when {
+                    s.paths.isEmpty() -> stringResource(R.string.incoming_share_dialog_nothing_was_saved)
+                    s.failed.isEmpty() -> if (s.paths.size == 1) stringResource(R.string.incoming_share_dialog_saved) else stringResource(R.string.incoming_share_dialog_saved_files, s.paths.size.toString())
+                    else -> stringResource(R.string.incoming_share_dialog_saved_failed, s.paths.size.toString(), s.failed.size.toString())
                 },
-                title = {
-                    Text(
-                        when {
-                            s.paths.isEmpty() -> stringResource(R.string.incoming_share_dialog_nothing_was_saved)
-                            s.failed.isEmpty() -> if (s.paths.size == 1) stringResource(R.string.incoming_share_dialog_saved) else stringResource(R.string.incoming_share_dialog_saved_files, s.paths.size.toString())
-                            else -> stringResource(R.string.incoming_share_dialog_saved_failed, s.paths.size.toString(), s.failed.size.toString())
-                        },
-                        fontWeight = FontWeight.SemiBold
-                    )
-                },
-                text = {
-                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        if (savedOne != null) Text(savedOne, fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        else if (s.paths.isNotEmpty()) Text(stringResource(R.string.incoming_share_dialog_in, s.folder.toString()), fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        s.failed.take(4).forEach { Text(it, fontSize = 12.5.sp, color = MaterialTheme.colorScheme.error) }
-                    }
-                },
-                confirmButton = {
-                    if (textual && savedOne != null) {
-                        Button(onClick = {
+                confirmLabel = primaryLabel,
+                dismissLabel = stringResource(R.string.browser_screen_done),
+                onConfirm = {
+                    when {
+                        textual && savedOne != null -> {
                             onOpenSavedInIde(savedOne, savedOne.substringAfterLast('/'), single?.size ?: 0)
                             onDismiss()
-                        }) { Text(stringResource(R.string.file_link_handler_open_in_ide)) }
-                    } else if (s.paths.isNotEmpty()) {
-                        Button(onClick = { onShowInFiles(s.folder); onDismiss() }) { Text(stringResource(R.string.incoming_share_dialog_show_in_files)) }
-                    } else {
-                        Button(onClick = { step = ShareStep.Choose }) { Text(stringResource(R.string.checkpoint_restore_sheet_try_again)) }
+                        }
+                        s.paths.isNotEmpty() -> {
+                            onShowInFiles(s.folder)
+                            onDismiss()
+                        }
+                        else -> step = ShareStep.Choose
                     }
                 },
-                dismissButton = {
-                    Row {
-                        if (textual) TextButton(onClick = { onShowInFiles(s.folder); onDismiss() }) { Text(stringResource(R.string.incoming_share_dialog_show_in_files)) }
-                        TextButton(onClick = onDismiss) { Text(stringResource(R.string.browser_screen_done)) }
-                    }
+                onDismiss = onDismiss
+            ) {
+                if (savedOne != null) Text(savedOne, fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                else if (s.paths.isNotEmpty()) Text(stringResource(R.string.incoming_share_dialog_in, s.folder.toString()), fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                s.failed.take(4).forEach { Text(it, fontSize = 12.5.sp, color = MaterialTheme.colorScheme.error) }
+                if (textual) {
+                    DsButton(
+                        text = stringResource(R.string.incoming_share_dialog_show_in_files),
+                        onClick = { onShowInFiles(s.folder); onDismiss() },
+                        kind = DsButtonKind.OUTLINE,
+                        modifier = Modifier.fillMaxWidth()
+                    )
                 }
-            )
+            }
         }
 
         ShareStep.Choose -> Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
             Surface(
-                shape = RoundedCornerShape(28.dp),
-                color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                shape = RoundedCornerShape(AntiGemDesign.radii.sheet),
+                color = dsGroupedCardColor(),
                 modifier = Modifier.fillMaxWidth(0.92f).widthIn(max = 520.dp)
             ) {
                 Column(Modifier.padding(20.dp)) {
@@ -241,7 +250,12 @@ fun IncomingShareDialog(
                         recommended = single == null || !single.kind.isTextual
                     ) { step = ShareStep.PickFolder }
                     Spacer(Modifier.height(4.dp))
-                    TextButton(onClick = onDismiss, modifier = Modifier.align(Alignment.End)) { Text(stringResource(R.string.accounts_ui_cancel)) }
+                    DsButton(
+                        text = stringResource(R.string.accounts_ui_cancel),
+                        onClick = onDismiss,
+                        kind = DsButtonKind.TEXT,
+                        modifier = Modifier.align(Alignment.End)
+                    )
                 }
             }
         }

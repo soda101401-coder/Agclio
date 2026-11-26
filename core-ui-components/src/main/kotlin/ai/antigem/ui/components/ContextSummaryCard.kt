@@ -1,7 +1,23 @@
 package ai.antigem.ui.components
 
+import ai.antigem.theme.AntiGemDesign
 import ai.antigem.theme.AppColors
 import ai.antigem.core.resources.R
+import ai.antigem.ui.designsystem.DsActionItem
+import ai.antigem.ui.designsystem.DsActionPair
+import ai.antigem.ui.designsystem.DsAnchoredPopup
+import ai.antigem.ui.designsystem.DsButton
+import ai.antigem.ui.designsystem.DsButtonKind
+import ai.antigem.ui.designsystem.DsExpandableContent
+import ai.antigem.ui.designsystem.DsGroupedCard
+import ai.antigem.ui.designsystem.DsHairlineDivider
+import ai.antigem.ui.designsystem.DsIconButton
+import ai.antigem.ui.designsystem.DsIconKind
+import ai.antigem.ui.designsystem.DsLoadingRow
+import ai.antigem.ui.designsystem.DsStatusPill
+import ai.antigem.ui.designsystem.DsStatusTone
+import ai.antigem.ui.designsystem.DsTextField
+import ai.antigem.ui.designsystem.dsGroupedCardColor
 import androidx.compose.ui.res.stringResource
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.*
@@ -46,13 +62,10 @@ fun ActiveContextSummaryCard(
     val isDark = MaterialTheme.colorScheme.background.red < 0.5f
     val bgColor = if (isDark) AppColors.thinkingBg else AppColors.thinkingBg
 
-    Card(
+    DsGroupedCard(
         modifier = modifier
             .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 6.dp),
-        shape = RoundedCornerShape(12.dp),
-        border = BorderStroke(1.dp, AppColors.primary.copy(alpha = 0.25f)),
-        colors = CardDefaults.cardColors(containerColor = bgColor)
+            .padding(horizontal = 16.dp, vertical = 6.dp)
     ) {
         Column(modifier = Modifier.fillMaxWidth()) {
             Row(
@@ -88,19 +101,10 @@ fun ActiveContextSummaryCard(
                             color = MaterialTheme.colorScheme.onSurface
                         )
                         Spacer(modifier = Modifier.width(6.dp))
-                        Box(
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(4.dp))
-                                .background(QuotaGreen.copy(alpha = 0.15f))
-                                .padding(horizontal = 5.dp, vertical = 1.dp)
-                        ) {
-                            Text(
-                                text = stringResource(R.string.context_summary_card_active_summary),
-                                fontSize = 10.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = QuotaGreen
-                            )
-                        }
+                        DsStatusPill(
+                            label = stringResource(R.string.context_summary_card_active_summary),
+                            tone = DsStatusTone.SUCCESS
+                        )
                     }
                     Text(
                         text = if (isExpanded) stringResource(R.string.context_summary_card_tap_to_collapse) else stringResource(R.string.context_summary_card_older_turns_compressed_tap_to_view_edit),
@@ -110,30 +114,21 @@ fun ActiveContextSummaryCard(
                 }
 
                 // Edit Button
-                IconButton(
+                DsIconButton(
+                    icon = DsIconKind.Edit.vector,
+                    label = stringResource(R.string.context_summary_card_edit_summary),
                     onClick = { showEditDialog = true },
-                    modifier = Modifier.size(28.dp)
-                ) {
-                    Icon(
-                        imageVector = Icons.Outlined.Edit,
-                        contentDescription = stringResource(R.string.context_summary_card_edit_summary),
-                        tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f),
-                        modifier = Modifier.size(15.dp)
-                    )
-                }
+                    iconSize = 16.dp
+                )
 
                 // Delete Button
-                IconButton(
+                DsIconButton(
+                    icon = DsIconKind.Delete.vector,
+                    label = stringResource(R.string.context_summary_card_delete_summary),
                     onClick = onDeleteSummary,
-                    modifier = Modifier.size(28.dp)
-                ) {
-                    Icon(
-                        imageVector = Icons.Outlined.DeleteOutline,
-                        contentDescription = stringResource(R.string.context_summary_card_delete_summary),
-                        tint = MaterialTheme.colorScheme.error.copy(alpha = 0.7f),
-                        modifier = Modifier.size(16.dp)
-                    )
-                }
+                    tint = MaterialTheme.colorScheme.error.copy(alpha = 0.8f),
+                    iconSize = 16.dp
+                )
 
                 Icon(
                     imageVector = if (isExpanded) Icons.Default.KeyboardArrowUp else Icons.Default.KeyboardArrowDown,
@@ -143,20 +138,13 @@ fun ActiveContextSummaryCard(
                 )
             }
 
-            AnimatedVisibility(
-                visible = isExpanded,
-                enter = expandVertically(),
-                exit = shrinkVertically()
-            ) {
+            DsExpandableContent(expanded = isExpanded) {
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(start = 14.dp, end = 14.dp, bottom = 12.dp)
                 ) {
-                    HorizontalDivider(
-                        thickness = 0.5.dp,
-                        color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.1f)
-                    )
+                    DsHairlineDivider()
                     Spacer(modifier = Modifier.height(8.dp))
                     Text(
                         text = summaryText,
@@ -194,13 +182,10 @@ fun ContextSummarizeAlertBanner(
 ) {
     var showPostponeMenu by remember { mutableStateOf(false) }
 
-    Surface(
+    DsGroupedCard(
         modifier = modifier
             .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 6.dp),
-        shape = RoundedCornerShape(12.dp),
-        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.75f),
-        border = BorderStroke(1.dp, AppColors.primary.copy(alpha = 0.4f))
+            .padding(horizontal = 16.dp, vertical = 6.dp)
     ) {
         Column(modifier = Modifier.padding(12.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -230,44 +215,43 @@ fun ContextSummarizeAlertBanner(
             Spacer(modifier = Modifier.height(8.dp))
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.End,
+                horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Box {
-                    TextButton(
+                    DsButton(
+                        text = stringResource(R.string.context_summary_card_not_now),
                         onClick = { showPostponeMenu = true },
-                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
-                        modifier = Modifier.height(32.dp)
-                    ) {
-                        Text(stringResource(R.string.context_summary_card_not_now), fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
+                        kind = DsButtonKind.TEXT,
+                        minHeight = 36.dp
+                    )
 
-                    DropdownMenu(
+                    DsAnchoredPopup(
                         expanded = showPostponeMenu,
                         onDismissRequest = { showPostponeMenu = false }
                     ) {
-                        DropdownMenuItem(
+                        DsActionItem(
                             text = { Text(stringResource(R.string.context_summary_card_ask_after_5_messages)) },
                             onClick = {
                                 onPostpone(5)
                                 showPostponeMenu = false
                             }
                         )
-                        DropdownMenuItem(
+                        DsActionItem(
                             text = { Text(stringResource(R.string.context_summary_card_ask_after_10_messages)) },
                             onClick = {
                                 onPostpone(10)
                                 showPostponeMenu = false
                             }
                         )
-                        DropdownMenuItem(
+                        DsActionItem(
                             text = { Text(stringResource(R.string.context_summary_card_ask_after_20_messages)) },
                             onClick = {
                                 onPostpone(20)
                                 showPostponeMenu = false
                             }
                         )
-                        DropdownMenuItem(
+                        DsActionItem(
                             text = { Text(stringResource(R.string.context_summary_card_never_for_this_session)) },
                             onClick = {
                                 onPostpone(1000)
@@ -277,23 +261,13 @@ fun ContextSummarizeAlertBanner(
                     }
                 }
 
-                Spacer(modifier = Modifier.width(6.dp))
-
-                Button(
+                DsButton(
+                    text = stringResource(R.string.context_summary_card_summarize),
                     onClick = onSummarizeNow,
-                    colors = ButtonDefaults.buttonColors(containerColor = AppColors.primary),
-                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
-                    shape = RoundedCornerShape(8.dp),
-                    modifier = Modifier.height(32.dp)
-                ) {
-                    Icon(
-                        imageVector = Icons.Outlined.AutoAwesome,
-                        contentDescription = null,
-                        modifier = Modifier.size(14.dp)
-                    )
-                    Spacer(modifier = Modifier.width(4.dp))
-                    Text(stringResource(R.string.context_summary_card_summarize), fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
-                }
+                    kind = DsButtonKind.PRIMARY,
+                    leadingIcon = Icons.Outlined.AutoAwesome,
+                    minHeight = 36.dp
+                )
             }
         }
     }
@@ -308,49 +282,20 @@ fun LiveSummarizingCard(
     pendingQueuedMessage: String? = null,
     modifier: Modifier = Modifier
 ) {
-    Surface(
+    DsGroupedCard(
         modifier = modifier
             .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 6.dp),
-        shape = RoundedCornerShape(12.dp),
-        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.8f),
-        border = BorderStroke(1.dp, AppColors.primary.copy(alpha = 0.5f))
+            .padding(horizontal = 16.dp, vertical = 6.dp)
     ) {
-        Column(modifier = Modifier.padding(12.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Box(
-                    modifier = Modifier
-                        .size(6.dp)
-                        .clip(CircleShape)
-                        .background(AppColors.primary)
-                )
-                Spacer(modifier = Modifier.width(4.dp))
-                Box(
-                    modifier = Modifier
-                        .size(6.dp)
-                        .clip(CircleShape)
-                        .background(AppColors.primary.copy(alpha = 0.8f))
-                )
-                Spacer(modifier = Modifier.width(4.dp))
-                Box(
-                    modifier = Modifier
-                        .size(6.dp)
-                        .clip(CircleShape)
-                        .background(AppColors.primary.copy(alpha = 0.6f))
-                )
-                Spacer(modifier = Modifier.width(8.dp))
-                Text(
-                    text = stringResource(R.string.context_summary_card_summarizing_context_with, modelName.toString()),
-                    fontSize = 12.5.sp,
-                    fontWeight = FontWeight.Medium,
-                    color = MaterialTheme.colorScheme.onSurface
-                )
-            }
+        Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
+            DsLoadingRow(
+                label = stringResource(R.string.context_summary_card_summarizing_context_with, modelName)
+            )
 
             if (!pendingQueuedMessage.isNullOrBlank()) {
-                Spacer(modifier = Modifier.height(6.dp))
+                Spacer(modifier = Modifier.height(4.dp))
                 Text(
-                    text = stringResource(R.string.context_summary_card_queued_will_send_immediately_after_summary, (pendingQueuedMessage.take(80)).toString(), (if (pendingQueuedMessage.length > 80) "..." else "").toString()),
+                    text = stringResource(R.string.context_summary_card_queued_will_send_immediately_after_summary, (pendingQueuedMessage.take(80)), (if (pendingQueuedMessage.length > 80) "..." else "")),
                     fontSize = 11.sp,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -372,8 +317,8 @@ fun EditSummaryDialog(
 
     Dialog(onDismissRequest = onDismiss) {
         Surface(
-            shape = RoundedCornerShape(16.dp),
-            color = MaterialTheme.colorScheme.surface,
+            shape = RoundedCornerShape(AntiGemDesign.radii.sheet),
+            color = dsGroupedCardColor(),
             modifier = Modifier
                 .fillMaxWidth(0.95f)
                 .fillMaxHeight(0.75f)
@@ -409,38 +354,25 @@ fun EditSummaryDialog(
 
                 Spacer(modifier = Modifier.height(12.dp))
 
-                OutlinedTextField(
+                DsTextField(
                     value = editedText,
                     onValueChange = { editedText = it },
+                    singleLine = false,
+                    minLines = 8,
+                    maxLines = 20,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .weight(1f),
-                    shape = RoundedCornerShape(10.dp),
-                    textStyle = MaterialTheme.typography.bodyMedium.copy(fontSize = 13.sp, lineHeight = 18.sp),
-                    colors = OutlinedTextFieldDefaults.colors(
-                        focusedBorderColor = AppColors.primary,
-                        unfocusedBorderColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.2f)
-                    )
+                        .weight(1f)
                 )
 
                 Spacer(modifier = Modifier.height(14.dp))
 
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.End
-                ) {
-                    TextButton(onClick = onDismiss) {
-                        Text(stringResource(R.string.accounts_ui_cancel))
-                    }
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Button(
-                        onClick = { onSave(editedText.trim()) },
-                        colors = ButtonDefaults.buttonColors(containerColor = AppColors.primary),
-                        shape = RoundedCornerShape(8.dp)
-                    ) {
-                        Text(stringResource(R.string.context_summary_card_save_summary))
-                    }
-                }
+                DsActionPair(
+                    secondaryLabel = stringResource(R.string.accounts_ui_cancel),
+                    primaryLabel = stringResource(R.string.context_summary_card_save_summary),
+                    onSecondary = onDismiss,
+                    onPrimary = { onSave(editedText.trim()) }
+                )
             }
         }
     }

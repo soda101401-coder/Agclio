@@ -25,15 +25,12 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.ContentCopy
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -51,6 +48,11 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import ai.antigem.domain.model.AgentKind
+import ai.antigem.ui.designsystem.DsActionPair
+import ai.antigem.ui.designsystem.DsButton
+import ai.antigem.ui.designsystem.DsButtonKind
+import ai.antigem.ui.designsystem.DsIconButton
+import ai.antigem.ui.designsystem.dsGroupedCardColor
 
 /** What the user wants out of a repository AntiGem could not install by itself. */
 enum class RepoSetupKind(val label: String) { ALL("全部"), SKILLS("技能"), PLUGINS("插件 / 市场") }
@@ -156,7 +158,7 @@ fun SetupWithAiDialog(source: String, agent: AgentKind, reason: String?, onDismi
 
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         Surface(
-            shape = RoundedCornerShape(18.dp), color = MaterialTheme.colorScheme.surface,
+            shape = RoundedCornerShape(18.dp), color = dsGroupedCardColor(),
             modifier = Modifier.fillMaxWidth(0.94f).fillMaxHeight(0.9f)
         ) {
             Column(Modifier.padding(16.dp)) {
@@ -211,32 +213,31 @@ fun SetupWithAiDialog(source: String, agent: AgentKind, reason: String?, onDismi
                             )
                         }
                         Surface(
-                            shape = RoundedCornerShape(10.dp), color = MaterialTheme.colorScheme.surface,
+                            shape = RoundedCornerShape(10.dp), color = dsGroupedCardColor(),
                             modifier = Modifier.align(Alignment.TopEnd).padding(6.dp)
                         ) {
-                            androidx.compose.material3.IconButton(onClick = {
-                                copyText(context, prompt)
-                                copied = true
-                            }, modifier = Modifier.size(36.dp)) {
-                                Icon(if (copied) Icons.Outlined.Check else Icons.Outlined.ContentCopy, stringResource(R.string.copy_text), tint = accent, modifier = Modifier.size(18.dp))
-                            }
+                            DsIconButton(
+                                icon = if (copied) Icons.Outlined.Check else Icons.Outlined.ContentCopy,
+                                label = stringResource(R.string.copy_text),
+                                onClick = {
+                                    copyText(context, prompt)
+                                    copied = true
+                                },
+                                tint = accent,
+                                iconSize = 18.dp,
+                                modifier = Modifier.size(36.dp)
+                            )
                         }
                     }
                 }
 
                 Spacer(Modifier.height(10.dp))
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    TextButton(onClick = onDismiss) { Text(stringResource(R.string.accounts_ui_close)) }
-                    Spacer(Modifier.weight(1f))
-                    Button(
-                        onClick = { copyText(context, prompt); copied = true },
-                        colors = ButtonDefaults.buttonColors(containerColor = accent)
-                    ) {
-                        Icon(if (copied) Icons.Outlined.Check else Icons.Outlined.ContentCopy, null, Modifier.size(16.dp), tint = MaterialTheme.colorScheme.onPrimary)
-                        Spacer(Modifier.width(6.dp))
-                        Text(if (copied) stringResource(R.string.code_block_copied) else stringResource(R.string.setup_with_ai_dialog_copy_prompt))
-                    }
-                }
+                DsActionPair(
+                    secondaryLabel = stringResource(R.string.accounts_ui_close),
+                    primaryLabel = if (copied) stringResource(R.string.code_block_copied) else stringResource(R.string.setup_with_ai_dialog_copy_prompt),
+                    onSecondary = onDismiss,
+                    onPrimary = { copyText(context, prompt); copied = true }
+                )
             }
         }
     }
@@ -250,9 +251,12 @@ private fun copyText(context: Context, text: String) {
 /** A small "Set up with AI" link under an error, to open [SetupWithAiDialog] again. */
 @Composable
 fun SetupWithAiLink(accent: Color, onClick: () -> Unit) {
-    TextButton(onClick = onClick, contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 6.dp, vertical = 0.dp)) {
-        Icon(Icons.Outlined.AutoAwesome, null, tint = accent, modifier = Modifier.size(16.dp))
-        Spacer(Modifier.width(6.dp))
-        Text(stringResource(R.string.setup_with_ai_dialog_set_up_with_ai), fontSize = 12.5.sp, color = accent)
-    }
+    DsButton(
+        text = stringResource(R.string.setup_with_ai_dialog_set_up_with_ai),
+        onClick = onClick,
+        kind = DsButtonKind.TEXT,
+        leadingIcon = Icons.Outlined.AutoAwesome,
+        contentColor = accent,
+        minHeight = 36.dp
+    )
 }
