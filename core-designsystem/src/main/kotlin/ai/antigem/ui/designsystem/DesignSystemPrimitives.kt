@@ -395,6 +395,7 @@ fun DsFloatingPopover(
     contentPadding: PaddingValues = PaddingValues(8.dp),
     containerColor: Color? = null,
     cornerRadius: Dp = AntiGemDesign.radii.popover,
+    shadowElevation: Dp? = null,
     content: @Composable ColumnScope.() -> Unit
 ) {
     val isDark = isAppInDarkTheme()
@@ -406,7 +407,7 @@ fun DsFloatingPopover(
             AntiGemDesign.borders.hairline,
             if (isDark) Color.White.copy(alpha = 0.14f) else Color.Black.copy(alpha = 0.08f)
         ),
-        shadowElevation = if (isDark) 4.dp else 6.dp,
+        shadowElevation = shadowElevation ?: if (isDark) 4.dp else 6.dp,
         tonalElevation = 0.dp
     ) {
         Column(

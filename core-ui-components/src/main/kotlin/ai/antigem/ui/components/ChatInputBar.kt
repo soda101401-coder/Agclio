@@ -196,7 +196,7 @@ fun ChatInputBar(
                     ),
                 shape = RoundedCornerShape(composerRadius),
                 color = MaterialTheme.colorScheme.surface,
-                shadowElevation = if (isDark) 0.dp else 4.dp,
+                shadowElevation = if (isDark) 0.dp else 1.dp,
                 tonalElevation = 0.dp,
                 border = if (showActiveGlow) null else BorderStroke(
                     AntiGemDesign.borders.hairline,

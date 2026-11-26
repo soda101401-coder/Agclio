@@ -349,10 +349,10 @@ object BuiltInThemes {
             m["code_bg"] = 0xFF141414
             syntaxKeys.zip(oneDarkSyntax).forEach { (k, v) -> m[k] = v }
         } else {
-            m["background"] = 0xFFFDFDFD
-            m["surface"] = 0xFFFDFDFD
-            m["card"] = 0xFFFDFDFD
-            m["surface_variant"] = 0xFFF2F2F2
+            m["background"] = 0xFFF2F2F2
+            m["surface"] = 0xFFFFFFFF
+            m["card"] = 0xFFFFFFFF
+            m["surface_variant"] = 0xFFEBEBEB
             m["selected_surface"] = 0xFFE8E8E8
             m["on_background"] = 0xFF000000
             m["on_surface_variant"] = 0xFF646464
@@ -386,7 +386,7 @@ object BuiltInThemes {
             m["fill"] = 0xFFF4F4F5
             m["primary_container"] = 0xFFF4F4F5
             m["on_primary_container"] = 0xFF111111
-            m["user_bubble"] = 0xFFF2F2F4
+            m["user_bubble"] = 0xFFE8E8E8
             m["surface_container_low"] = 0xFFFAFAFA
             m["surface_container"] = 0xFFFFFFFF
             m["surface_container_high"] = 0xFFF4F4F5

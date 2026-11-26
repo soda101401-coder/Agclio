@@ -66,7 +66,7 @@ import ai.antigem.ui.designsystem.DsSegmentedSelector
 @Composable
 fun QuotaMeter(window: QuotaWindowUi, modifier: Modifier = Modifier) {
     val pctText = quotaPercentText(window.remaining, window.oneDecimal)
-    val color = quotaIndicatorColor(window.remaining)
+    val color = if (window.remaining > 0.5f) QuotaGreen else quotaIndicatorColor(window.remaining)
     val fill by animateFloatAsState(window.remaining.coerceIn(0f, 1f), label = "quota_meter")
     val time = formatCleanCountdown(window.resetIso, window.countdown)
     val onSurface = MaterialTheme.colorScheme.onSurface

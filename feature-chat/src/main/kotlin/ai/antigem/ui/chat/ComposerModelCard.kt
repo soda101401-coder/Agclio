@@ -164,7 +164,8 @@ internal fun ComposerModelCardPopover(
                     },
                 contentPadding = PaddingValues(0.dp),
                 containerColor = MaterialTheme.colorScheme.surface,
-                cornerRadius = AntiGemDesign.radii.composer
+                cornerRadius = AntiGemDesign.radii.composer,
+                shadowElevation = 2.dp
             ) {
                 Column(
                     Modifier.fillMaxWidth().heightIn(max = 520.dp).verticalScroll(rememberScrollState()).padding(horizontal = 8.dp, vertical = 12.dp)
