@@ -307,7 +307,7 @@ internal fun ChatComposerArea(
     val handleCodexCommand = callbacks.handleCodexCommand
     fun showToast(message: String, type: ChatToastType? = null) = callbacks.showToast(message, type)
                 // Agent prompts docked above the input (both agents): permission requests, then questions
-                val approvalItems = remember(activeControls?.approval, currentConv?.agent, pendingApprovals, claudePending, openCodePending, codexPending, isClaudeChat, isOpenCodeChat, isCodexChat, context) {
+                val approvalItems = remember(activeConversationKey, activeControls?.approval, currentConv?.agent, pendingApprovals, claudePending, openCodePending, codexPending, isClaudeChat, isOpenCodeChat, isCodexChat, context) {
                     if (activeControls != null && currentConv != null) {
                         listOfNotNull(activeControls?.approval?.toApprovalItem(currentConv.agent, viewModel::answerChatApproval))
                     } else if (isCodexChat) {
@@ -326,16 +326,19 @@ internal fun ChatComposerArea(
                     }
                 }
                 // keep the last requests on screen while the panel animates away
-                val lastApprovalItems = remember { arrayOf(emptyList<ai.antigem.ui.agents.ApprovalItem>()) }
+                val reducedMotion = AntiGemDesign.reducedMotion
+                val lastApprovalItems = remember(activeConversationKey) { arrayOf(emptyList<ai.antigem.ui.agents.ApprovalItem>()) }
                 SideEffect { if (approvalItems.isNotEmpty()) lastApprovalItems[0] = approvalItems }
                 AnimatedVisibility(
                     visible = approvalItems.isNotEmpty(),
-                    enter = expandVertically() + fadeIn(),
-                    exit = shrinkVertically() + fadeOut()
+                    enter = AppMotion.Transitions.expand(reducedMotion),
+                    exit = AppMotion.Transitions.collapse(reducedMotion)
                 ) {
+                    val outgoing = approvalItems.isEmpty()
                     ai.antigem.ui.agents.AgentApprovalPanel(
                         items = approvalItems.ifEmpty { lastApprovalItems[0] },
-                        onAllowAll = if (activeControls != null) null else if (isCodexChat) {
+                        interactive = !outgoing,
+                        onAllowAll = if (outgoing || activeControls != null) null else if (isCodexChat) {
                             { codexPending.forEach { codexBackend.approve(it.key) } }
                         } else if (isOpenCodeChat) {
                             { openCodePending.forEach { openCodeBackend.replyPermission(it.id, "once") } }
@@ -344,7 +347,7 @@ internal fun ChatComposerArea(
                         } else {
                             { viewModel.approveAllPendingTools(pendingApprovals) }
                         },
-                        onDenyAll = if (activeControls != null) null else if (isCodexChat) {
+                        onDenyAll = if (outgoing || activeControls != null) null else if (isCodexChat) {
                             { codexPending.forEach { codexBackend.deny(it.key) } }
                         } else if (isOpenCodeChat) {
                             { openCodePending.forEach { openCodeBackend.replyPermission(it.id, "reject") } }
@@ -356,7 +359,7 @@ internal fun ChatComposerArea(
                     )
                 }
 
-                val pendingQuestion = remember(messages, isClaudeChat, isOpenCodeChat, isCodexChat) {
+                val pendingQuestion = remember(activeConversationKey, messages, currentConv?.agent) {
                     ai.antigem.ui.agents.findPendingQuestion(
                         currentConv?.agent ?: ai.antigem.domain.model.AgentKind.AGY,
                         messages
@@ -364,8 +367,8 @@ internal fun ChatComposerArea(
                 }
                 AnimatedVisibility(
                     visible = pendingQuestion != null && approvalItems.isEmpty(),
-                    enter = expandVertically() + fadeIn(),
-                    exit = shrinkVertically() + fadeOut()
+                    enter = AppMotion.Transitions.expand(reducedMotion),
+                    exit = AppMotion.Transitions.collapse(reducedMotion)
                 ) {
                     pendingQuestion?.let { q ->
                         ai.antigem.ui.agents.AgentQuestionPanel(

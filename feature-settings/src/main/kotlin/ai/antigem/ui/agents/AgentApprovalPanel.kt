@@ -105,7 +105,15 @@ class ApprovalItem(
     val denyLabel: String? = null,
     val denyPlaceholder: String? = null,
     val onDeny: (feedback: String?) -> Unit
-)
+) {
+    fun disabled(): ApprovalItem = ApprovalItem(
+        key, agent, icon, title, subtitle, target, preview, markdown, reason,
+        primary.disabled(), secondary.map { it.disabled() }, always.map { it.disabled() },
+        denyLabel, denyPlaceholder, onDeny = {},
+    )
+
+    private fun ApprovalChoice.disabled() = ApprovalChoice(label, description) {}
+}
 
 /**
  * Approval panel docked above the input. Shows one request at a time (the oldest), with allow / always allow /
@@ -116,7 +124,8 @@ fun AgentApprovalPanel(
     items: List<ApprovalItem>,
     modifier: Modifier = Modifier,
     onAllowAll: (() -> Unit)? = null,
-    onDenyAll: (() -> Unit)? = null
+    onDenyAll: (() -> Unit)? = null,
+    interactive: Boolean = true,
 ) {
     val item = items.firstOrNull() ?: return
     val pulseScale = remember { Animatable(1f) }
@@ -153,7 +162,13 @@ fun AgentApprovalPanel(
                 fadeOut(AppMotion.standardTween(AppMotion.Durations.MICRO, reducedMotion))
         }, label = "approval") { current ->
             key(current.key) {
-                ApprovalBody(current, count = items.size, onAllowAll = onAllowAll, onDenyAll = onDenyAll)
+                val canAnswer = interactive && current.key == item.key
+                ApprovalBody(
+                    item = if (canAnswer) item else current.disabled(),
+                    count = items.size,
+                    onAllowAll = onAllowAll.takeIf { canAnswer },
+                    onDenyAll = onDenyAll.takeIf { canAnswer },
+                )
             }
         }
     }
