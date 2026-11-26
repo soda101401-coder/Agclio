@@ -3,7 +3,6 @@
     <string name="native_mini_app_installer">小程序安装器</string>
     <string name="native_mini_app">小程序</string>
     <string name="native_space_manager">AntiGem 存储空间管理</string>
-    <string name="native_unofficial_build">这是非官方构建，已停用使用情况统计。开发者请在 AntiGemApplication.kt 中设置自己的 TelemetryDeck 应用 ID 和 RELEASE_CERT_SHA256。</string>
     <string name="native_could_not_open">无法打开 %1$s</string>
     <string name="native_failed_to_open_url">无法打开网址：%1$s</string>
     <string name="native_file_download_failed">下载失败</string>

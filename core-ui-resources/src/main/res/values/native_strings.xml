@@ -3,7 +3,6 @@
     <string name="native_mini_app_installer">Mini app installer</string>
     <string name="native_mini_app">Mini app</string>
     <string name="native_space_manager">AntiGem Space Manager</string>
-    <string name="native_unofficial_build">Unofficial build: analytics disabled. Developer: set your own TelemetryDeck app ID and RELEASE_CERT_SHA256 in AntiGemApplication.kt.</string>
     <string name="native_could_not_open">Could not open %1$s</string>
     <string name="native_failed_to_open_url">Failed to open URL: %1$s</string>
     <string name="native_file_download_failed">Download failed</string>

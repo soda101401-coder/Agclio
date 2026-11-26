@@ -63,11 +63,6 @@
             android:exported="true"
             android:permission="android.permission.INTERACT_ACROSS_USERS_FULL" />
 
-        <!-- The app starts TelemetryDeck itself. -->
-        <provider
-            android:name="com.telemetrydeck.sdk.TelemetryDeckInitProvider"
-            android:authorities="${applicationId}.TelemetryDeckInitProvider"
-            tools:node="remove" />
         <!-- Crash screen: its own process, so it has fresh memory (works after an out-of-memory crash too) -->
         <activity
             android:name=".crash.CrashActivity"
