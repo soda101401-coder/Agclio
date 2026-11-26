@@ -19,7 +19,6 @@ import androidx.compose.material.icons.outlined.Create
 import androidx.compose.material.icons.outlined.CopyAll
 import ai.antigem.theme.isAppInDarkTheme
 import androidx.compose.foundation.selection.selectable
-import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.material.icons.outlined.Layers
 import androidx.compose.material.icons.outlined.Terminal
 import androidx.compose.ui.graphics.RectangleShape
@@ -607,20 +606,57 @@ fun ChatHistoryDrawer(
                             maxLines = 2,
                             overflow = TextOverflow.Ellipsis
                         )
-                        Row(
-                            Modifier.weight(4f, fill = false).horizontalScroll(rememberScrollState()).selectableGroup(),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            (listOf(null) + visibleAgents).forEach { agent ->
-                                val label = agent?.label() ?: stringResource(R.string.settings_all_agents)
-                                DrawerFilter(label, !showArchived && !teamsOnly && agentFilter == agent, {
-                                    if (showArchived) onToggleShowArchived(false)
-                                    teamsOnly = false
-                                    agentFilter = agent
-                                }) {
-                                    if (agent == null) Icon(Icons.Outlined.Layers, null, Modifier.size(19.dp))
-                                    else AgentBrandLogo(agent, size = 20.dp, tone = BrandLogoTone.BrandColor)
-                                }
+                        val allAgentsLabel = stringResource(R.string.settings_all_agents)
+                        val filterAgents = remember(visibleAgents) { listOf(null) + visibleAgents }
+                        val filterOptions = remember(filterAgents, allAgentsLabel) {
+                            filterAgents.mapIndexed { index, agent ->
+                                val label = agent?.label() ?: allAgentsLabel
+                                ai.antigem.ui.designsystem.DsSegmentOption(
+                                    value = index,
+                                    label = label,
+                                    contentDescription = label
+                                )
+                            }
+                        }
+                        val selectedFilterIndex = if (showArchived || teamsOnly) {
+                            -1
+                        } else {
+                            filterAgents.indexOfFirst { it == agentFilter }
+                        }
+                        ai.antigem.ui.designsystem.DsSlidingSelector(
+                            options = filterOptions,
+                            selected = selectedFilterIndex,
+                            onSelect = { index ->
+                                val agent = filterAgents.getOrNull(index)
+                                if (showArchived) onToggleShowArchived(false)
+                                teamsOnly = false
+                                agentFilter = agent
+                            },
+                            modifier = Modifier
+                                .weight(4f, fill = false)
+                                .horizontalScroll(rememberScrollState()),
+                            style = ai.antigem.ui.designsystem.DsSlidingSelectorStyle.Soft,
+                            equalWidth = false,
+                            indicatorColor = colors.surface,
+                            contentPadding = PaddingValues(2.dp),
+                            itemSpacing = 2.dp,
+                            itemContentPadding = PaddingValues(horizontal = 9.dp, vertical = 8.dp),
+                            minItemHeight = 36.dp
+                        ) { option, _, contentColor ->
+                            val agent = filterAgents.getOrNull(option.value)
+                            if (agent == null) {
+                                Icon(
+                                    Icons.Outlined.Layers,
+                                    contentDescription = null,
+                                    tint = contentColor,
+                                    modifier = Modifier.size(19.dp)
+                                )
+                            } else {
+                                AgentBrandLogo(
+                                    agent = agent,
+                                    size = 20.dp,
+                                    tone = BrandLogoTone.BrandColor
+                                )
                             }
                         }
                         DrawerFilter(
