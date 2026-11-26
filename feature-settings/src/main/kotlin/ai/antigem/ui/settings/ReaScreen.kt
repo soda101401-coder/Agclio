@@ -39,6 +39,14 @@ import ai.antigem.data.adb.AdbConnectManager
 import ai.antigem.data.rea.ReaManager
 import ai.antigem.data.rea.ReaManager.Component
 import ai.antigem.theme.QuotaGreen
+import ai.antigem.theme.AntiGemDesign
+import ai.antigem.ui.designsystem.DsButton
+import ai.antigem.ui.designsystem.DsButtonKind
+import ai.antigem.ui.designsystem.DsConfirmDialog
+import ai.antigem.ui.designsystem.DsGroupedCard
+import ai.antigem.ui.designsystem.DsSettingsGroup
+import ai.antigem.ui.designsystem.DsSettingsRow
+import ai.antigem.ui.designsystem.DsSectionHeader
 import ai.antigem.ui.components.bouncyVerticalScroll
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -82,6 +90,7 @@ fun ReaScreen(
     }
 
     var confirm by remember { mutableStateOf<String?>(null) }
+    var showGuide by remember { mutableStateOf(false) }
     val reaReady = state.usable && state.requiredDone
     var showInstallSteps by remember(reaReady) { mutableStateOf(!reaReady) }
 
@@ -89,7 +98,8 @@ fun ReaScreen(
         Modifier.fillMaxSize().bouncyVerticalScroll(rememberScrollState()).padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        ReaIntroCard(state, cardBg, cardBorder)
+        ReaIntroCard(state, cardBg)
+        FeatureGuideRow(title = "REA 使用指南", subtitle = "Agent 接入、工具暴露模式和终端命令", onClick = { showGuide = true })
 
         state.message?.let { msg ->
             Surface(shape = RoundedCornerShape(12.dp), color = (if (state.isError) MaterialTheme.colorScheme.error else QuotaGreen).copy(alpha = 0.1f)) {
@@ -123,7 +133,7 @@ fun ReaScreen(
                     modifier = Modifier.size(18.dp)
                 )
                 Spacer(Modifier.width(6.dp))
-                Text(if (showInstallSteps) "收起安装步骤与接入指南" else "展开安装步骤、组件更新与接入指南")
+                Text(if (showInstallSteps) "收起组件管理" else "组件管理")
             }
         }
 
@@ -168,7 +178,6 @@ fun ReaScreen(
             if (state.groups.isNotEmpty()) stringResource(R.string.rea_screen_groups, state.groups.size.toString()) else null,
             cardBg, cardBorder
         ) {
-            Hint(stringResource(R.string.rea_screen_rea_has_over_200_tools_tool_groups))
             if (state.groups.isNotEmpty()) {
                 val grouped = state.allToolNames.size - state.ungrouped.size
                 Mono(
@@ -188,39 +197,23 @@ fun ReaScreen(
             ReaTaskOutput(state, "tools")
         }
 
-        if (!reaReady || showInstallSteps) {
-            // Step 4: connecting it to an agent happens in that agent's MCP settings, the same way for every agent
-            StepCard(4, stringResource(R.string.rea_screen_connect_rea_to_your_agent), null, cardBg, cardBorder) {
-                ConnectGuide(state)
-            }
-        }
-
         // Step 5: health check
         StepCard(5, stringResource(R.string.rea_screen_check_it_works), null, cardBg, cardBorder) {
-            Hint("在 Ubuntu 中运行 rea doctor：它会报告 REA 能用哪些引擎（JADX、apktool、objdump、rizin、adb……）。没安装的引擎会显示为缺失，这没关系。")
             OutlinedButton(enabled = !busy && state.usable, onClick = ReaManager::runDoctor) {
                 Icon(Icons.Outlined.HealthAndSafety, null, Modifier.size(18.dp)); Spacer(Modifier.width(8.dp)); Text(stringResource(R.string.rea_screen_run_health_check))
             }
             ReaTaskOutput(state, "doctor")
-            Text(stringResource(R.string.android_dev_screen_try_in_chat), fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-            listOf(
-                "用 REA 找到已安装应用 com.example.app 的 APK，并总结它的 manifest 和权限。",
-                "用 REA 看看 com.example.app 是 Flutter、React Native 还是原生应用，给出依据。",
-                "用 REA 反编译 com.example.app 的 MainActivity，并解释它做什么。"
-            ).forEach { CopyLine(it) }
         }
 
         SkillPluginCard(state, busy, cardBg, cardBorder, onOpenPlugins)
 
         // Optional: adb to this phone, for REA's device tools
         InfoCard("手机访问（可选）", cardBg, cardBorder, pill = if (adb.connectedDevice != null) "已连接" to QuotaGreen else "可选" to MaterialTheme.colorScheme.primary) {
-            Hint(stringResource(R.string.rea_screen_rea_s_phone_tools_installed_apps_pulling))
             val device = adb.connectedDevice
             if (device != null) Mono("adb 已连接：${device.serial}") else OutlinedButton(onClick = onOpenAdbConnect) { Text(stringResource(R.string.android_dev_screen_set_up_adb_connect)) }
         }
 
 
-        ManualSetupCard(state, cardBg, cardBorder)
 
         RemoveCard(state, busy, cardBg, cardBorder) { confirm = it }
     }
@@ -240,38 +233,55 @@ fun ReaScreen(
                 { ReaManager.removeContainer() }
             )
         }
-        AlertDialog(
-            onDismissRequest = { confirm = null },
-            title = { Text(title) },
-            text = { Text(text) },
-            confirmButton = {
-                TextButton(onClick = { action(); confirm = null }) { Text(if (what == "uninstall") stringResource(R.string.browser_screen_remove) else stringResource(R.string.browser_screen_delete), color = MaterialTheme.colorScheme.error) }
-            },
-            dismissButton = { TextButton(onClick = { confirm = null }) { Text(stringResource(R.string.accounts_ui_cancel)) } }
+        DsConfirmDialog(
+            title = title, message = text,
+            confirmLabel = if (what == "uninstall") stringResource(R.string.browser_screen_remove) else stringResource(R.string.browser_screen_delete),
+            dismissLabel = stringResource(R.string.accounts_ui_cancel), destructive = true,
+            onConfirm = { action(); confirm = null }, onDismiss = { confirm = null }
         )
+    }
+    if (showGuide) ReaFeatureGuideDialog(state, onDismiss = { showGuide = false })
+}
+
+@Composable
+private fun ReaIntroCard(state: ReaManager.State, cardBg: Color) {
+    DsSettingsGroup(1, containerColor = cardBg) {
+        DsSettingsRow(stringResource(R.string.rea_screen_reverse_engineering_with_rea),
+            icon = Icons.Outlined.BugReport,
+            subtitle = if (state.chroot) "Ubuntu chroot" else "Ubuntu · proot-distro",
+            trailing = {
+                when {
+                    state.usable && state.requiredDone -> Pill(stringResource(R.string.android_dev_screen_ready), QuotaGreen)
+                    state.installed.isNotEmpty() -> Pill(stringResource(R.string.android_dev_screen_partly_set_up), Amber)
+                    else -> Pill(stringResource(R.string.android_dev_screen_not_set_up), MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            })
     }
 }
 
 @Composable
-private fun ReaIntroCard(state: ReaManager.State, cardBg: Color, cardBorder: BorderStroke) {
+private fun ReaFeatureGuideDialog(state: ReaManager.State, onDismiss: () -> Unit) {
     val context = LocalContext.current
-    SettingsGroupCard(color = cardBg) {
-        Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(Icons.Outlined.BugReport, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(22.dp))
-                Spacer(Modifier.width(10.dp))
-                Text(stringResource(R.string.rea_screen_reverse_engineering_with_rea), fontSize = 15.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
-                when {
-                    state.usable && state.requiredDone -> Pill(stringResource(R.string.android_dev_screen_ready), QuotaGreen)
-                    state.installed.isNotEmpty() -> Pill(stringResource(R.string.android_dev_screen_partly_set_up), Amber)
-                    else -> Pill(stringResource(R.string.android_dev_screen_not_set_up), MaterialTheme.colorScheme.primary)
-                }
+    FeatureGuideDialog(title = "REA 使用指南", onDismiss = onDismiss) {
+        DsSectionHeader("Agent 接入")
+        DsGroupedCard {
+            Column(Modifier.padding(AntiGemDesign.spacing.lg), verticalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.sm)) {
+                ConnectGuide(state)
             }
-            Hint("让智能体拆解 Android 应用（APK、Flutter、React Native）和原生代码：反编译 class、读取 manifest 和资源、检查 .so 库、查看已安装应用。REA 是开源 MCP 服务器；Agclio 把它运行在 " +
-                if (state.chroot) "这台手机的 Ubuntu chroot 中。" else "终端内的 Ubuntu 容器（proot-distro）中。")
-            Hint("只安装你需要的部分。APK 分析的全套大约 1 GB。")
-            TextButton(onClick = { openReaUrl(context, ReaManager.REA_HOMEPAGE) }, contentPadding = PaddingValues(0.dp)) {
-                Text(stringResource(R.string.rea_screen_about_rea_github_com_morluto_rea), fontSize = 12.5.sp)
+        }
+        DsSectionHeader("终端安装与诊断")
+        DsGroupedCard {
+            Column(Modifier.padding(AntiGemDesign.spacing.lg), verticalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.sm)) {
+                ReaManualSetupGuide(state)
+            }
+        }
+        DsSectionHeader("设备访问")
+        DsGroupedCard {
+            Column(Modifier.padding(AntiGemDesign.spacing.lg), verticalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.sm)) {
+                Hint(stringResource(R.string.rea_screen_rea_s_phone_tools_installed_apps_pulling))
+                Hint("REA 可分析 APK、Flutter、React Native 和原生代码。只安装需要的组件。")
+                DsButton(stringResource(R.string.rea_screen_about_rea_github_com_morluto_rea),
+                    { openReaUrl(context, ReaManager.REA_HOMEPAGE) }, kind = DsButtonKind.TEXT)
             }
         }
     }
@@ -508,8 +518,7 @@ private fun SkillPluginCard(
 }
 
 @Composable
-private fun ManualSetupCard(state: ReaManager.State, cardBg: Color, cardBorder: BorderStroke) {
-    var open by remember { mutableStateOf(false) }
+private fun ReaManualSetupGuide(state: ReaManager.State) {
     val repo = runCatching { ai.antigem.ui.browser.PluginRepositories.parse(state.source) }.getOrNull()
     val raw = "https://raw.githubusercontent.com/${repo?.slug ?: "Santoshkurmi/antigem_plugins"}/${repo?.ref?.ifBlank { "main" } ?: "main"}/rea/skills/rea/scripts"
     // In the Ubuntu chroot the scripts run inside it, as root (AntiGem copies the files to /opt/antigem/share/antigem-rea)
@@ -534,23 +543,11 @@ private fun ManualSetupCard(state: ReaManager.State, cardBg: Color, cardBorder: 
             "${ReaManager.LAUNCHER}   REA_MODE=lazy  REA_GROUPS=all",
         "7. 在容器内手动运行 REA 的工具（hbc-decompiler、apktool、rea……）" to "rea-shell"
     )
-    SettingsGroupCard(color = cardBg) {
-        Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(stringResource(R.string.android_dev_screen_set_up_in_the_terminal), fontSize = 14.5.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
-                TextButton(onClick = { open = !open }) { Text(if (open) stringResource(R.string.claude_settings_screen_hide) else stringResource(R.string.claude_settings_screen_show), fontSize = 12.5.sp) }
-            }
-            if (!open) {
-                Hint(stringResource(R.string.rea_screen_prefer_the_terminal_or_setting_up_claude))
-                return@Column
-            }
-            steps.forEach { (label, command) ->
-                Hint(label)
-                CopyLine(command, mono = true)
-            }
-            Hint(stringResource(R.string.rea_screen_each_step_can_be_run_again_to))
-        }
+    steps.forEach { (label, command) ->
+        Hint(label)
+        CopyLine(command, mono = true)
     }
+    Hint(stringResource(R.string.rea_screen_each_step_can_be_run_again_to))
 }
 
 @Composable
