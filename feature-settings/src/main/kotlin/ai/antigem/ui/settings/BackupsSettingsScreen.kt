@@ -20,7 +20,12 @@ import ai.antigem.ui.designsystem.DsPasswordField
 import ai.antigem.ui.designsystem.DsTextField
 import ai.antigem.ui.designsystem.DsSettingsGroup
 import ai.antigem.ui.designsystem.DsSettingsRow
-import ai.antigem.ui.designsystem.DsSectionHeader
+import ai.antigem.ui.designsystem.DsAnchoredChoiceRow
+import ai.antigem.ui.designsystem.DsSegmentOption
+import ai.antigem.ui.designsystem.DsSwitch
+import ai.antigem.ui.designsystem.DsTopBar
+import ai.antigem.ui.designsystem.dsGroupedCanvasColor
+import ai.antigem.ui.designsystem.dsHighContrastFill
 import android.Manifest
 import android.content.ComponentName
 import android.content.Context
@@ -296,18 +301,17 @@ private fun BackupsSubScreen(
 
     var activeScriptExecution by remember { mutableStateOf<ScriptExecutionInfo?>(null) }
     var showServerRunningAlert by remember { mutableStateOf<String?>(null) }
+    var showStopServerDialog by remember { mutableStateOf(false) }
 
     var showBackupChatsPasswordDialog by remember { mutableStateOf(false) }
     // Linux environment backup: asks whether SSH keys and sign-ins go in too (off unless the user ticks it)
     var showEnvBackupDialog by remember { mutableStateOf(false) }
     var envBackupIncludeSecrets by remember { mutableStateOf(false) }
     var backupChatsPassword by remember { mutableStateOf("") }
-    var showBackupPasswordText by remember { mutableStateOf(false) }
 
     var showRestoreChatsDialog by remember { mutableStateOf(false) }
     var restoreFilePath by remember { mutableStateOf("") }
     var restorePassword by remember { mutableStateOf("") }
-    var showRestorePasswordText by remember { mutableStateOf(false) }
 
     var showProjectsBackupRestoreDialog by remember { mutableStateOf(false) }
 
@@ -365,29 +369,34 @@ private fun BackupsSubScreen(
     ) {
         DsSettingsGroup(1, containerColor = cardBg) {
             DsSettingsRow(
-                title = stringResource(if (isAnyServerRunning) R.string.agclio_ui_backup_server_running
-                    else R.string.agclio_ui_backup_server_stopped),
-                leading = {
-                    Box(Modifier.size(8.dp).background(
-                        if (isAnyServerRunning) QuotaGreen else MaterialTheme.colorScheme.onSurfaceVariant,
-                        CircleShape
-                    ))
-                },
+                title = stringResource(R.string.agclio_ui_backup_server),
+                icon = Icons.Default.Terminal,
                 trailing = {
-                    if (isAnyServerRunning) {
-                        DsButton(text = stringResource(R.string.agclio_ui_backup_stop),
-                            onClick = onStopServer, kind = DsButtonKind.SECONDARY)
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.xs)
+                    ) {
+                        Box(Modifier.size(8.dp).background(
+                            if (isAnyServerRunning) QuotaGreen else MaterialTheme.colorScheme.onSurfaceVariant,
+                            CircleShape
+                        ))
+                        Text(
+                            stringResource(if (isAnyServerRunning) R.string.agclio_ui_backup_server_running
+                                else R.string.agclio_ui_backup_server_stopped),
+                            style = AntiGemDesign.typography.rowSubtitle,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
                     }
-                }
+                },
+                showChevron = isAnyServerRunning,
+                onClick = if (isAnyServerRunning) ({ showStopServerDialog = true }) else null
             )
         }
 
-        DsSectionHeader(stringResource(R.string.settings_backup_section))
-        DsSettingsGroup(2, containerColor = cardBg) { index ->
+        DsSettingsGroup(3, containerColor = cardBg) { index ->
             when (index) {
                 0 -> DsSettingsRow(
-                    title = stringResource(R.string.settings_backup_linux_title),
-                    subtitle = stringResource(R.string.agclio_ui_backup_linux_summary),
+                    title = stringResource(R.string.settings_dialog_back_up_environment),
                     icon = Icons.Outlined.Inventory2,
                     showChevron = true,
                     onClick = {
@@ -400,8 +409,7 @@ private fun BackupsSubScreen(
                     }
                 )
                 1 -> DsSettingsRow(
-                    title = stringResource(R.string.settings_backup_chats_title),
-                    subtitle = stringResource(R.string.agclio_ui_backup_agy_summary),
+                    title = stringResource(R.string.agclio_ui_backup_chats_title),
                     icon = Icons.Outlined.Chat,
                     showChevron = true,
                     onClick = {
@@ -412,27 +420,21 @@ private fun BackupsSubScreen(
                         }
                     }
                 )
+                2 -> DsSettingsRow(
+                    title = stringResource(R.string.agclio_ui_backup_restore_chats_title),
+                    icon = Icons.Outlined.SettingsBackupRestore,
+                    showChevron = true,
+                    onClick = {
+                        if (isAnyServerRunning) {
+                            showServerRunningAlert = context.getString(R.string.settings_restore_chats_action)
+                        } else {
+                            showRestoreChatsDialog = true
+                        }
+                    }
+                )
             }
         }
 
-        DsSectionHeader(stringResource(R.string.settings_restore_section))
-        DsSettingsGroup(1, containerColor = cardBg) {
-            DsSettingsRow(
-                title = stringResource(R.string.settings_backup_chats_title),
-                subtitle = stringResource(R.string.agclio_ui_backup_agy_summary),
-                icon = Icons.Outlined.SettingsBackupRestore,
-                showChevron = true,
-                onClick = {
-                    if (isAnyServerRunning) {
-                        showServerRunningAlert = context.getString(R.string.settings_restore_chats_action)
-                    } else {
-                        showRestoreChatsDialog = true
-                    }
-                }
-            )
-        }
-
-        DsSectionHeader(stringResource(R.string.agy_cloud_ui_projects))
         DsSettingsGroup(1, containerColor = cardBg) {
             DsSettingsRow(
                 title = stringResource(R.string.agclio_ui_backup_projects),
@@ -441,6 +443,20 @@ private fun BackupsSubScreen(
                 onClick = { showProjectsBackupRestoreDialog = true }
             )
         }
+    }
+
+    if (showStopServerDialog) {
+        DsConfirmDialog(
+            title = stringResource(R.string.settings_dialog_stop_server),
+            message = stringResource(R.string.agclio_ui_backup_stop_message),
+            confirmLabel = stringResource(R.string.agclio_ui_backup_stop),
+            dismissLabel = stringResource(R.string.accounts_ui_cancel),
+            onConfirm = {
+                showStopServerDialog = false
+                onStopServer()
+            },
+            onDismiss = { showStopServerDialog = false }
+        )
     }
 
     // 1. Server Running Alert Dialog
@@ -462,8 +478,8 @@ private fun BackupsSubScreen(
     // 2. Backup Chats Password Dialog
     if (showBackupChatsPasswordDialog) {
         DsConfirmDialog(
-            title = stringResource(R.string.settings_dialog_back_up_chats),
-            message = stringResource(R.string.settings_dialog_optionally_enter_a_password_to_encrypt_your),
+            title = stringResource(R.string.agclio_ui_backup_chats_title),
+            message = stringResource(R.string.agclio_ui_backup_agy_summary),
             confirmLabel = stringResource(R.string.settings_dialog_start_backup),
             dismissLabel = stringResource(R.string.accounts_ui_cancel),
             onConfirm = {
@@ -498,7 +514,7 @@ private fun BackupsSubScreen(
     if (showEnvBackupDialog) {
         DsConfirmDialog(
             title = stringResource(R.string.settings_dialog_back_up_environment),
-            message = stringResource(R.string.settings_dialog_saves_the_linux_system_and_your_home),
+            message = stringResource(R.string.agclio_ui_backup_linux_summary),
             confirmLabel = stringResource(R.string.settings_dialog_start_backup),
             dismissLabel = stringResource(R.string.accounts_ui_cancel),
             onConfirm = {
@@ -515,23 +531,17 @@ private fun BackupsSubScreen(
             onDismiss = { showEnvBackupDialog = false }
         ) {
             Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(10.dp))
-                    .clickable { envBackupIncludeSecrets = !envBackupIncludeSecrets }
-                    .padding(vertical = 4.dp),
-                verticalAlignment = Alignment.CenterVertically
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.sm)
             ) {
-                DsCheckbox(checked = envBackupIncludeSecrets, onCheckedChange = { envBackupIncludeSecrets = it })
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(stringResource(R.string.settings_dialog_include_ssh_keys_and_sign_ins), fontSize = 13.5.sp, fontWeight = FontWeight.Medium, color = MaterialTheme.colorScheme.onSurface)
-                    Text(
-                        stringResource(R.string.settings_dialog_ssh_keys_agent_and_github_logins_shell),
-                        fontSize = 12.sp,
-                        lineHeight = 16.sp,
-                        color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f)
-                    )
-                }
+                Text(
+                    stringResource(R.string.agclio_ui_backup_include_secrets),
+                    modifier = Modifier.weight(1f),
+                    style = AntiGemDesign.typography.rowTitle,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+                DsSwitch(envBackupIncludeSecrets, { envBackupIncludeSecrets = it })
             }
             if (envBackupIncludeSecrets) {
                 BackupNote(stringResource(R.string.review_ui_backup_secrets_warning))
@@ -542,8 +552,8 @@ private fun BackupsSubScreen(
     // 3. Restore Chats Dialog
     if (showRestoreChatsDialog) {
         DsConfirmDialog(
-            title = stringResource(R.string.settings_dialog_restore_chats),
-            message = stringResource(R.string.settings_dialog_select_your_backup_zip_archive_to_restore),
+            title = stringResource(R.string.agclio_ui_backup_restore_chats_title),
+            message = stringResource(R.string.agclio_ui_backup_restore_summary),
             confirmLabel = stringResource(R.string.settings_dialog_start_restore),
             dismissLabel = stringResource(R.string.accounts_ui_cancel),
             onConfirm = {
@@ -570,7 +580,6 @@ private fun BackupsSubScreen(
                 value = restoreFilePath,
                 onValueChange = { restoreFilePath = it },
                 label = stringResource(R.string.settings_dialog_backup_archive_path),
-                placeholder = "/sdcard/Download/agy_chats_backup_....zip",
                 singleLine = true,
                 trailingIcon = {
                     DsIconButton(
@@ -602,7 +611,7 @@ private fun BackupsSubScreen(
 
     // 5. Projects Backup & Restore Dialog
     if (showProjectsBackupRestoreDialog) {
-        ProjectsBackupRestoreDialog(
+        ProjectsBackupRestorePage(
             onDismiss = { showProjectsBackupRestoreDialog = false },
             onRequestStoragePermission = requestStoragePermission,
             onExecuteScript = { executionInfo ->
@@ -647,7 +656,7 @@ data class ProjectBackupManifestItem(
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun ProjectsBackupRestoreDialog(
+private fun ProjectsBackupRestorePage(
     onDismiss: () -> Unit,
     onRequestStoragePermission: (() -> Unit) -> Unit,
     onExecuteScript: (ScriptExecutionInfo) -> Unit
@@ -863,73 +872,32 @@ private fun ProjectsBackupRestoreDialog(
         properties = DialogProperties(usePlatformDefaultWidth = false)
     ) {
         Surface(
-            shape = RoundedCornerShape(16.dp),
-            color = MaterialTheme.colorScheme.surface,
-            border = BorderStroke(1.dp, MaterialTheme.colorScheme.onSurface.copy(alpha = 0.15f)),
-            modifier = Modifier
-                .fillMaxWidth(0.94f)
-                .fillMaxHeight(0.88f)
+            color = dsGroupedCanvasColor(),
+            modifier = Modifier.fillMaxSize()
         ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(16.dp)
-            ) {
-                // Header Bar
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        Surface(
-                            shape = CircleShape,
-                            color = AppColors.primary.copy(alpha = 0.15f),
-                            modifier = Modifier.size(38.dp)
-                        ) {
-                            Box(contentAlignment = Alignment.Center) {
-                                Icon(
-                                    imageVector = Icons.Outlined.Workspaces,
-                                    contentDescription = null,
-                                    tint = AppColors.primary,
-                                    modifier = Modifier.size(20.dp)
-                                )
-                            }
-                        }
-                        Column {
-                            Text(
-                                text = stringResource(R.string.settings_dialog_projects_backup_restore),
-                                fontSize = 16.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = MaterialTheme.colorScheme.onSurface
-                            )
-                            Text(
-                                text = stringResource(R.string.settings_dialog_backup_ide_agy_workspaces_or_restore_from),
-                                fontSize = 11.5.sp,
-                                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f)
-                            )
-                        }
-                    }
-                    IconButton(onClick = onDismiss) {
-                        Icon(Icons.Default.Close, contentDescription = stringResource(R.string.accounts_ui_close), tint = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
-                }
-
-                Spacer(modifier = Modifier.height(12.dp))
-
-                // Tab Switcher
-                val backupTabs = listOf(
-                    Triple(0, stringResource(R.string.settings_dialog_backup_projects), Icons.Outlined.Archive),
-                    Triple(1, stringResource(R.string.settings_dialog_restore_projects), Icons.Outlined.SettingsBackupRestore)
+            Column(modifier = Modifier.fillMaxSize()) {
+                DsTopBar(
+                    title = stringResource(R.string.agclio_ui_backup_projects),
+                    navigationIcon = Icons.AutoMirrored.Filled.ArrowBack,
+                    navigationDescription = stringResource(R.string.accounts_ui_close),
+                    onNavigateBack = onDismiss
                 )
-                val backupIcons = remember(backupTabs) { backupTabs.associate { it.first to it.third } }
+                Column(
+                    modifier = Modifier.fillMaxSize()
+                        .padding(horizontal = AntiGemDesign.spacing.screenHorizontal, vertical = AntiGemDesign.spacing.md)
+                ) {
+                Text(
+                    text = stringResource(R.string.agclio_ui_backup_projects_summary),
+                    style = AntiGemDesign.typography.rowSubtitle,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(bottom = AntiGemDesign.spacing.md)
+                )
+                val backupTabs = listOf(
+                    DsSegmentOption(0, stringResource(R.string.settings_backup_section)),
+                    DsSegmentOption(1, stringResource(R.string.settings_restore_section))
+                )
                 ai.antigem.ui.designsystem.DsSlidingSelector(
-                    options = backupTabs.map { (id, label, _) ->
-                        ai.antigem.ui.designsystem.DsSegmentOption(value = id, label = label)
-                    },
+                    options = backupTabs,
                     selected = selectedTab,
                     onSelect = { selectedTab = it },
                     equalWidth = true,
@@ -938,25 +906,16 @@ private fun ProjectsBackupRestoreDialog(
                     itemContentPadding = PaddingValues(horizontal = 8.dp, vertical = 9.dp),
                     minItemHeight = 40.dp
                 ) { option, _, contentColor ->
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        backupIcons[option.value]?.let { icon ->
-                            Icon(icon, contentDescription = null, tint = contentColor, modifier = Modifier.size(16.dp))
-                        }
-                        Text(
-                            text = option.label,
-                            fontSize = 13.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            color = contentColor,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
+                    Text(
+                        text = option.label,
+                        style = AntiGemDesign.typography.rowTitle,
+                        color = contentColor,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
                 }
 
-                Spacer(modifier = Modifier.height(14.dp))
+                Spacer(modifier = Modifier.height(AntiGemDesign.spacing.lg))
 
                 if (selectedTab == 0) {
                     // ==========================================
@@ -968,79 +927,16 @@ private fun ProjectsBackupRestoreDialog(
                             .fillMaxWidth(),
                         verticalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
-                        // Backup Mode Selection Card
-                        Surface(
-                            shape = RoundedCornerShape(12.dp),
-                            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f),
-                            border = BorderStroke(0.5.dp, MaterialTheme.colorScheme.onSurface.copy(alpha = 0.1f)),
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                Text(
-                                    text = stringResource(R.string.settings_dialog_backup_format_packaging_mode),
-                                    fontSize = 12.sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = MaterialTheme.colorScheme.onSurface
-                                )
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                ) {
-                                    // Git-Aware (Clean)
-                                    Surface(
-                                        shape = RoundedCornerShape(8.dp),
-                                        color = if (backupMode == "git") AppColors.primary.copy(alpha = 0.15f) else MaterialTheme.colorScheme.surface,
-                                        border = BorderStroke(1.dp, if (backupMode == "git") AppColors.primary else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.12f)),
-                                        modifier = Modifier
-                                            .weight(1f)
-                                            .clickable { backupMode = "git" }
-                                    ) {
-                                        Row(
-                                            modifier = Modifier.padding(8.dp),
-                                            verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.spacedBy(6.dp)
-                                        ) {
-                                            Icon(
-                                                imageVector = if (backupMode == "git") Icons.Filled.RadioButtonChecked else Icons.Filled.RadioButtonUnchecked,
-                                                contentDescription = null,
-                                                tint = if (backupMode == "git") AppColors.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                                                modifier = Modifier.size(16.dp)
-                                            )
-                                            Column {
-                                                Text(stringResource(R.string.settings_dialog_git_aware_clean), fontSize = 12.sp, fontWeight = FontWeight.Bold, color = if (backupMode == "git") AppColors.primary else MaterialTheme.colorScheme.onSurface)
-                                                Text(stringResource(R.string.settings_dialog_excludes_node_modules_build_caches), fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                            }
-                                        }
-                                    }
-
-                                    // Full Raw Archive
-                                    Surface(
-                                        shape = RoundedCornerShape(8.dp),
-                                        color = if (backupMode == "full") AppColors.primary.copy(alpha = 0.15f) else MaterialTheme.colorScheme.surface,
-                                        border = BorderStroke(1.dp, if (backupMode == "full") AppColors.primary else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.12f)),
-                                        modifier = Modifier
-                                            .weight(1f)
-                                            .clickable { backupMode = "full" }
-                                    ) {
-                                        Row(
-                                            modifier = Modifier.padding(8.dp),
-                                            verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.spacedBy(6.dp)
-                                        ) {
-                                            Icon(
-                                                imageVector = if (backupMode == "full") Icons.Filled.RadioButtonChecked else Icons.Filled.RadioButtonUnchecked,
-                                                contentDescription = null,
-                                                tint = if (backupMode == "full") AppColors.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                                                modifier = Modifier.size(16.dp)
-                                            )
-                                            Column {
-                                                Text(stringResource(R.string.settings_dialog_full_raw_archive), fontSize = 12.sp, fontWeight = FontWeight.Bold, color = if (backupMode == "full") AppColors.primary else MaterialTheme.colorScheme.onSurface)
-                                                Text(stringResource(R.string.settings_dialog_all_files_symlinks_permissions_as_is), fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                            }
-                                        }
-                                    }
-                                }
-                            }
+                        DsSettingsGroup(1) {
+                            DsAnchoredChoiceRow(
+                                title = stringResource(R.string.agclio_ui_backup_packaging),
+                                options = listOf(
+                                    DsSegmentOption("git", stringResource(R.string.agclio_ui_backup_clean)),
+                                    DsSegmentOption("full", stringResource(R.string.agclio_ui_backup_full))
+                                ),
+                                selected = backupMode,
+                                onSelect = { backupMode = it }
+                            )
                         }
 
                         // Select All / Deselect Bar + Count
@@ -1095,7 +991,7 @@ private fun ProjectsBackupRestoreDialog(
                                 modifier = Modifier
                                     .weight(1f)
                                     .fillMaxWidth(),
-                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                                verticalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.xxs)
                             ) {
                                 items(flattenedTree, key = { it.first.path }) { (proj, level, parentProj) ->
                                     val isParentSelected = parentProj != null && selectedProjectPaths.contains(parentProj.path)
@@ -1103,11 +999,6 @@ private fun ProjectsBackupRestoreDialog(
                                     val isCoveredByParent = isParentSelected
                                     val isSelected = isDirectlySelected || isCoveredByParent
                                     val projNorm = normalizeProjectPath(proj.path, normHome)
-                                    val childProjectsCount = validProjects.count {
-                                        val otherNorm = normalizeProjectPath(it.path, normHome)
-                                        it.path != proj.path && otherNorm.startsWith("$projNorm/")
-                                    }
-
                                     val toggleNode: () -> Unit = {
                                         if (isCoveredByParent && parentProj != null) {
                                             selectedProjectPaths.remove(parentProj.path)
@@ -1136,108 +1027,19 @@ private fun ProjectsBackupRestoreDialog(
                                         }
                                     }
 
-                                    Row(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .padding(start = (level * 22).dp),
-                                        verticalAlignment = Alignment.CenterVertically
-                                    ) {
-                                        if (level > 0) {
-                                            Text(
-                                                text = "└──",
-                                                fontSize = 13.sp,
-                                                fontWeight = FontWeight.Bold,
-                                                fontFamily = FontFamily.Monospace,
-                                                color = AppColors.primary.copy(alpha = 0.8f),
-                                                modifier = Modifier.padding(end = 6.dp)
-                                            )
-                                        }
-
-                                        Surface(
-                                            shape = RoundedCornerShape(10.dp),
-                                            color = if (isSelected) AppColors.primary.copy(alpha = 0.08f) else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.3f),
-                                            border = BorderStroke(
-                                                1.dp,
-                                                if (isSelected) AppColors.primary.copy(alpha = 0.5f) else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f)
-                                            ),
-                                            modifier = Modifier
-                                                .weight(1f)
-                                                .clickable { toggleNode() }
-                                        ) {
-                                            Row(
-                                                modifier = Modifier.padding(10.dp),
-                                                verticalAlignment = Alignment.CenterVertically,
-                                                horizontalArrangement = Arrangement.spacedBy(10.dp)
-                                            ) {
+                                    DsSettingsGroup(1, modifier = Modifier.padding(start = (level.coerceAtMost(4) * 14).dp)) {
+                                        DsSettingsRow(
+                                            title = proj.name,
+                                            subtitle = proj.path,
+                                            icon = Icons.Outlined.Folder,
+                                            trailing = {
                                                 DsCheckbox(
                                                     checked = isSelected,
-                                                    onCheckedChange = { toggleNode() },
-                                                    modifier = Modifier.size(20.dp)
+                                                    onCheckedChange = { toggleNode() }
                                                 )
-                                                Column(modifier = Modifier.weight(1f)) {
-                                                    Row(
-                                                        verticalAlignment = Alignment.CenterVertically,
-                                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
-                                                    ) {
-                                                        Text(
-                                                            text = proj.name,
-                                                            fontSize = 13.sp,
-                                                            fontWeight = FontWeight.Bold,
-                                                            color = MaterialTheme.colorScheme.onSurface
-                                                        )
-                                                        if (childProjectsCount > 0) {
-                                                            Surface(
-                                                                shape = RoundedCornerShape(4.dp),
-                                                                color = AppColors.primary.copy(alpha = 0.15f)
-                                                            ) {
-                                                                Text(
-                                                                    text = "$childProjectsCount ${if (childProjectsCount == 1) "sub-project" else "sub-projects"}",
-                                                                    fontSize = 9.5.sp,
-                                                                    fontWeight = FontWeight.Bold,
-                                                                    color = AppColors.primary,
-                                                                    modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.dp)
-                                                                )
-                                                            }
-                                                        }
-                                                        if (isCoveredByParent && parentProj != null) {
-                                                            Surface(
-                                                                shape = RoundedCornerShape(4.dp),
-                                                                color = ai.antigem.theme.AppColors.success.copy(alpha = 0.15f)
-                                                            ) {
-                                                                Text(
-                                                                    text = stringResource(R.string.settings_dialog_included_with, parentProj.name.toString()),
-                                                                    fontSize = 9.5.sp,
-                                                                    fontWeight = FontWeight.Medium,
-                                                                    color = ai.antigem.theme.AppColors.success,
-                                                                    modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.dp)
-                                                                )
-                                                            }
-                                                        } else if (parentProj != null) {
-                                                            Surface(
-                                                                shape = RoundedCornerShape(4.dp),
-                                                                color = AppColors.primary.copy(alpha = 0.12f)
-                                                            ) {
-                                                                Text(
-                                                                    text = stringResource(R.string.settings_dialog_inside, parentProj.name.toString()),
-                                                                    fontSize = 9.5.sp,
-                                                                    fontWeight = FontWeight.Medium,
-                                                                    color = AppColors.primary,
-                                                                    modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.dp)
-                                                                )
-                                                            }
-                                                        }
-                                                    }
-                                                    Text(
-                                                        text = proj.path,
-                                                        fontSize = 10.5.sp,
-                                                        fontFamily = FontFamily.Monospace,
-                                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                                        maxLines = 1,
-                                                        overflow = TextOverflow.Ellipsis
-                                                    )
-                                                }
-                                            }
-                                        }
+                                            },
+                                            onClick = toggleNode
+                                        )
                                     }
                                 }
                             }
@@ -1282,12 +1084,6 @@ private fun ProjectsBackupRestoreDialog(
                             .verticalScroll(rememberScrollState()),
                         verticalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
-                        Text(
-                            text = stringResource(R.string.settings_dialog_select_a_projects_backup_archive_zip_to),
-                            fontSize = 12.sp,
-                            color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.75f)
-                        )
-
                         // File Picker Input
                         DsTextField(
                             value = restoreZipPath,
@@ -1296,7 +1092,6 @@ private fun ProjectsBackupRestoreDialog(
                                 inspectArchive(it.trim())
                             },
                             label = stringResource(R.string.settings_dialog_projects_archive_file_path),
-                            placeholder = "/sdcard/Download/Antigem/backups/projects_backup_....zip",
                             singleLine = true,
                             trailingIcon = {
                                 DsIconButton(
@@ -1365,78 +1160,26 @@ private fun ProjectsBackupRestoreDialog(
                             }
                         }
 
-                        // Conflict Strategy Option
-                        Surface(
-                            shape = RoundedCornerShape(10.dp),
-                            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f),
-                            border = BorderStroke(0.5.dp, MaterialTheme.colorScheme.onSurface.copy(alpha = 0.1f)),
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                Text(
-                                    text = stringResource(R.string.settings_dialog_if_target_project_folder_already_exists),
-                                    fontSize = 12.sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = MaterialTheme.colorScheme.onSurface
+                        DsSettingsGroup(2) { index ->
+                            when (index) {
+                                0 -> DsAnchoredChoiceRow(
+                                    title = stringResource(R.string.agclio_ui_backup_conflict),
+                                    options = listOf(
+                                        DsSegmentOption("bak", stringResource(R.string.agclio_ui_backup_keep)),
+                                        DsSegmentOption("overwrite", stringResource(R.string.agclio_ui_backup_overwrite))
+                                    ),
+                                    selected = conflictStrategy,
+                                    onSelect = { conflictStrategy = it }
                                 )
-
-                                // Option A: Move to .bak
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .clip(RoundedCornerShape(6.dp))
-                                        .clickable { conflictStrategy = "bak" }
-                                        .padding(4.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                                ) {
-                                    Icon(
-                                        imageVector = if (conflictStrategy == "bak") Icons.Filled.RadioButtonChecked else Icons.Filled.RadioButtonUnchecked,
-                                        contentDescription = null,
-                                        tint = if (conflictStrategy == "bak") AppColors.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                                        modifier = Modifier.size(16.dp)
-                                    )
-                                    Column {
-                                        Text(stringResource(R.string.settings_dialog_move_existing_to_bak_timestamp_safe_recommended), fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold)
-                                        Text(stringResource(R.string.settings_dialog_preserves_existing_code_in_a_backup_folder), fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                    }
-                                }
-
-                                // Option B: Overwrite
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .clip(RoundedCornerShape(6.dp))
-                                        .clickable { conflictStrategy = "overwrite" }
-                                        .padding(4.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                                ) {
-                                    Icon(
-                                        imageVector = if (conflictStrategy == "overwrite") Icons.Filled.RadioButtonChecked else Icons.Filled.RadioButtonUnchecked,
-                                        contentDescription = null,
-                                        tint = if (conflictStrategy == "overwrite") AppColors.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                                        modifier = Modifier.size(16.dp)
-                                    )
-                                    Column {
-                                        Text(stringResource(R.string.settings_dialog_overwrite_files_in_place), fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold)
-                                        Text(stringResource(R.string.settings_dialog_overwrites_matching_files_directly_inside_target_direc), fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                    }
-                                }
+                                1 -> DsSettingsRow(
+                                    title = stringResource(R.string.settings_dialog_restore_to_custom_parent_directory),
+                                    trailing = { DsSwitch(useCustomRestoreDir, { useCustomRestoreDir = it }) }
+                                )
                             }
                         }
 
-                        // Optional: Custom Root Target Directory
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            DsCheckbox(
-                                checked = useCustomRestoreDir,
-                                onCheckedChange = { useCustomRestoreDir = it },
-                                modifier = Modifier.size(20.dp)
-                            )
-                            Text(stringResource(R.string.settings_dialog_restore_to_custom_parent_directory), fontSize = 12.sp)
+                        if (conflictStrategy == "overwrite") {
+                            BackupNote(stringResource(R.string.settings_dialog_overwrites_matching_files_directly_inside_target_direc))
                         }
 
                         if (useCustomRestoreDir) {
@@ -1481,6 +1224,7 @@ private fun ProjectsBackupRestoreDialog(
                         )
                     }
                 }
+                }
             }
         }
     }
@@ -1497,7 +1241,6 @@ private fun ScriptExecutionDialog(
     var isRunning by remember { mutableStateOf(true) }
     var exitCode by remember { mutableStateOf<Int?>(null) }
     var durationMs by remember { mutableStateOf(0L) }
-    val listState = rememberLazyListState()
     var executionJob by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
 
     val activity = (context as? android.app.Activity) ?: ((context as? android.content.ContextWrapper)?.baseContext as? android.app.Activity)
@@ -1539,147 +1282,22 @@ private fun ScriptExecutionDialog(
         }
     }
 
-    LaunchedEffect(logs.size, if (logs.isNotEmpty()) logs.last() else "") {
-        if (logs.isNotEmpty()) {
-            listState.scrollToItem(logs.size - 1)
+    ExecutionStatusDialog(
+        title = info.title,
+        status = if (isRunning) stringResource(R.string.settings_dialog_executing_in_rootfs_environment)
+            else if (exitCode == 0) stringResource(R.string.settings_dialog_completed_in_s_exit_0, ((durationMs / 1000.0)).toString())
+            else stringResource(R.string.settings_dialog_finished_with_error_exit, exitCode.toString()),
+        isRunning = isRunning,
+        exitCode = exitCode,
+        logs = logs,
+        onDismiss = onDismiss,
+        onStop = {
+            executionJob?.cancel()
+            isRunning = false
+            exitCode = 130
+            logs.add("🛑 Execution cancelled by user.")
         }
-    }
-
-    Dialog(
-        onDismissRequest = {
-            if (!isRunning) onDismiss()
-        },
-        properties = DialogProperties(
-            dismissOnBackPress = !isRunning,
-            dismissOnClickOutside = !isRunning,
-            usePlatformDefaultWidth = false
-        )
-    ) {
-        Surface(
-            shape = RoundedCornerShape(16.dp),
-            color = MaterialTheme.colorScheme.surface,
-            border = BorderStroke(1.dp, MaterialTheme.colorScheme.onSurface.copy(alpha = 0.15f)),
-            modifier = Modifier
-                .fillMaxWidth(0.92f)
-                .fillMaxHeight(0.80f)
-        ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(16.dp)
-            ) {
-                // Header
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        if (isRunning) {
-                            Icon(
-                                imageVector = Icons.Default.Terminal,
-                                contentDescription = null,
-                                tint = AppColors.info,
-                                modifier = Modifier.size(22.dp)
-                            )
-                        } else if (exitCode == 0) {
-                            Icon(Icons.Default.CheckCircle, contentDescription = null, tint = QuotaGreen, modifier = Modifier.size(22.dp))
-                        } else {
-                            Icon(Icons.Default.Error, contentDescription = null, tint = Color.Red, modifier = Modifier.size(22.dp))
-                        }
-
-                        Column {
-                            Text(
-                                text = info.title,
-                                fontWeight = FontWeight.Bold,
-                                fontSize = 15.sp,
-                                color = MaterialTheme.colorScheme.onSurface
-                            )
-                            Text(
-                                text = if (isRunning) stringResource(R.string.settings_dialog_executing_in_rootfs_environment) else if (exitCode == 0) stringResource(R.string.settings_dialog_completed_in_s_exit_0, ((durationMs / 1000.0)).toString()) else stringResource(R.string.settings_dialog_finished_with_error_exit, exitCode.toString()),
-                                fontSize = 11.5.sp,
-                                color = if (isRunning) AppColors.info else if (exitCode == 0) QuotaGreen else Color.Red
-                            )
-                        }
-                    }
-
-                    if (!isRunning) {
-                        IconButton(onClick = onDismiss, modifier = Modifier.size(28.dp)) {
-                            Icon(Icons.Default.Close, contentDescription = stringResource(R.string.accounts_ui_close), modifier = Modifier.size(18.dp))
-                        }
-                    }
-                }
-
-                Spacer(modifier = Modifier.height(12.dp))
-
-                // Terminal output container
-                Surface(
-                    shape = RoundedCornerShape(10.dp),
-                    color = ai.antigem.theme.AppColors.terminalBg,
-                    border = BorderStroke(1.dp, ai.antigem.theme.AppColors.editorBorder),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .weight(1f)
-                ) {
-                    LazyColumn(
-                        state = listState,
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .padding(10.dp)
-                    ) {
-                        items(logs) { line ->
-                            val cleanLine = line.replace(Regex("\u001B\\[[;\\d]*m"), "")
-                            val lineColor = when {
-                                cleanLine.startsWith("❌") || cleanLine.contains("Error", ignoreCase = true) -> ai.antigem.theme.AppColors.danger
-                                cleanLine.startsWith("✅") || cleanLine.startsWith("🎉") || cleanLine.contains("Success", ignoreCase = true) -> ai.antigem.theme.AppColors.success
-                                cleanLine.startsWith("⚠️") || cleanLine.contains("Note:", ignoreCase = true) || cleanLine.contains("Warning:", ignoreCase = true) -> ai.antigem.theme.AppColors.warning
-                                cleanLine.startsWith("=") || cleanLine.startsWith("[") -> ai.antigem.theme.AppColors.info
-                                else -> ai.antigem.theme.AppColors.editorText
-                            }
-                            Text(
-                                text = cleanLine,
-                                fontSize = 11.sp,
-                                fontFamily = FontFamily.Monospace,
-                                color = lineColor,
-                                lineHeight = 15.sp
-                            )
-                        }
-                    }
-                }
-
-                Spacer(modifier = Modifier.height(12.dp))
-
-                // Bottom Action Button
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.End
-                ) {
-                    if (isRunning) {
-                        DsButton(
-                            text = stringResource(R.string.settings_dialog_stop_execution),
-                            onClick = {
-                                executionJob?.cancel()
-                                isRunning = false
-                                exitCode = 130
-                                logs.add("🛑 Execution cancelled by user.")
-                            },
-                            kind = DsButtonKind.DANGER,
-                            leadingIcon = Icons.Default.Stop
-                        )
-                    } else {
-                        DsButton(
-                            text = stringResource(R.string.browser_screen_done),
-                            onClick = onDismiss,
-                            kind = DsButtonKind.PRIMARY
-                        )
-                    }
-                }
-            }
-        }
-    }
+    )
 }
 
 @Composable
@@ -1694,7 +1312,6 @@ internal fun CommandExecutionDialog(
     var isRunning by remember { mutableStateOf(true) }
     var exitCode by remember { mutableStateOf<Int?>(null) }
     var durationMs by remember { mutableStateOf(0L) }
-    val listState = rememberLazyListState()
     var executionJob by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
 
     val activity = (context as? android.app.Activity) ?: ((context as? android.content.ContextWrapper)?.baseContext as? android.app.Activity)
@@ -1735,145 +1352,124 @@ internal fun CommandExecutionDialog(
         }
     }
 
-    LaunchedEffect(logs.size, if (logs.isNotEmpty()) logs.last() else "") {
-        if (logs.isNotEmpty()) {
-            listState.scrollToItem(logs.size - 1)
+    ExecutionStatusDialog(
+        title = title,
+        status = if (isRunning) stringResource(R.string.settings_dialog_executing_in_terminal_environment)
+            else if (exitCode == 0) stringResource(R.string.settings_dialog_completed_successfully_in_s, ((durationMs / 1000.0)).toString())
+            else stringResource(R.string.settings_dialog_finished_with_exit_code, exitCode.toString()),
+        isRunning = isRunning,
+        exitCode = exitCode,
+        logs = logs,
+        onDismiss = onDismiss,
+        onStop = {
+            executionJob?.cancel()
+            isRunning = false
+            exitCode = 130
+            logs.add("🛑 Execution cancelled by user.")
+        }
+    )
+}
+
+@Composable
+private fun ExecutionStatusDialog(
+    title: String,
+    status: String,
+    isRunning: Boolean,
+    exitCode: Int?,
+    logs: List<String>,
+    onDismiss: () -> Unit,
+    onStop: () -> Unit
+) {
+    var logsExpanded by remember { mutableStateOf(false) }
+    val listState = rememberLazyListState()
+    LaunchedEffect(logsExpanded, logs.size, logs.lastOrNull()) {
+        if (logsExpanded && logs.isNotEmpty()) {
+            listState.scrollToItem(logs.lastIndex)
         }
     }
 
     Dialog(
-        onDismissRequest = {
-            if (!isRunning) onDismiss()
-        },
+        onDismissRequest = { if (!isRunning) onDismiss() },
         properties = DialogProperties(
             dismissOnBackPress = !isRunning,
-            dismissOnClickOutside = !isRunning,
-            usePlatformDefaultWidth = false
+            dismissOnClickOutside = !isRunning
         )
     ) {
         Surface(
-            shape = RoundedCornerShape(16.dp),
+            shape = RoundedCornerShape(26.dp),
             color = MaterialTheme.colorScheme.surface,
-            border = BorderStroke(1.dp, MaterialTheme.colorScheme.onSurface.copy(alpha = 0.15f)),
-            modifier = Modifier
-                .fillMaxWidth(0.92f)
-                .fillMaxHeight(0.80f)
+            modifier = Modifier.fillMaxWidth()
         ) {
             Column(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(16.dp)
+                modifier = Modifier.padding(AntiGemDesign.spacing.lg),
+                verticalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.md)
             ) {
-                // Header
-                Row(
+                Text(title, style = MaterialTheme.typography.titleLarge, modifier = Modifier.fillMaxWidth(),
+                    textAlign = TextAlign.Center)
+                Text(
+                    status,
+                    style = AntiGemDesign.typography.rowSubtitle,
+                    color = if (isRunning) MaterialTheme.colorScheme.onSurfaceVariant
+                        else if (exitCode == 0) QuotaGreen else AppColors.danger,
                     modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        if (isRunning) {
-                            Icon(
-                                imageVector = Icons.Default.Terminal,
-                                contentDescription = null,
-                                tint = AppColors.info,
-                                modifier = Modifier.size(22.dp)
-                            )
-                        } else if (exitCode == 0) {
-                            Icon(Icons.Default.CheckCircle, contentDescription = null, tint = QuotaGreen, modifier = Modifier.size(22.dp))
-                        } else {
-                            Icon(Icons.Default.Error, contentDescription = null, tint = Color.Red, modifier = Modifier.size(22.dp))
-                        }
-
-                        Column {
-                            Text(
-                                text = title,
-                                fontWeight = FontWeight.Bold,
-                                fontSize = 15.sp,
-                                color = MaterialTheme.colorScheme.onSurface
-                            )
-                            Text(
-                                text = if (isRunning) stringResource(R.string.settings_dialog_executing_in_terminal_environment) else if (exitCode == 0) stringResource(R.string.settings_dialog_completed_successfully_in_s, ((durationMs / 1000.0)).toString()) else stringResource(R.string.settings_dialog_finished_with_exit_code, exitCode.toString()),
-                                fontSize = 11.5.sp,
-                                color = if (isRunning) AppColors.info else if (exitCode == 0) QuotaGreen else Color.Red
-                            )
-                        }
-                    }
-
-                    if (!isRunning) {
-                        IconButton(onClick = onDismiss, modifier = Modifier.size(28.dp)) {
-                            Icon(Icons.Default.Close, contentDescription = stringResource(R.string.accounts_ui_close), modifier = Modifier.size(18.dp))
-                        }
-                    }
+                    textAlign = TextAlign.Center
+                )
+                if (isRunning) {
+                    LinearProgressIndicator(
+                        modifier = Modifier.fillMaxWidth(),
+                        color = dsHighContrastFill()
+                    )
                 }
-
-                Spacer(modifier = Modifier.height(12.dp))
-
-                // Terminal output container
-                Surface(
-                    shape = RoundedCornerShape(10.dp),
-                    color = ai.antigem.theme.AppColors.terminalBg,
-                    border = BorderStroke(1.dp, ai.antigem.theme.AppColors.editorBorder),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .weight(1f)
-                ) {
-                    LazyColumn(
-                        state = listState,
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .padding(10.dp)
+                DsSettingsRow(
+                    title = stringResource(R.string.agclio_ui_backup_logs),
+                    trailing = {
+                        Icon(
+                            if (logsExpanded) Icons.Default.KeyboardArrowUp else Icons.Default.KeyboardArrowDown,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    },
+                    onClick = { logsExpanded = !logsExpanded }
+                )
+                if (logsExpanded) {
+                    Surface(
+                        shape = RoundedCornerShape(AntiGemDesign.radii.md),
+                        color = AppColors.terminalBg,
+                        modifier = Modifier.fillMaxWidth()
                     ) {
-                        items(logs) { line ->
-                            val cleanLine = line.replace(Regex("\u001B\\[[;?0-9]*[a-zA-Z]"), "")
-                            val lineColor = when {
-                                cleanLine.contains("ERROR", ignoreCase = true) || cleanLine.contains("FAILED", ignoreCase = true) -> ai.antigem.theme.AppColors.danger
-                                cleanLine.contains("SUCCESS", ignoreCase = true) || cleanLine.contains("✓") || cleanLine.contains("Setting up termux-api") -> ai.antigem.theme.AppColors.success
-                                cleanLine.startsWith("⚡") -> ai.antigem.theme.AppColors.accentTeal
-                                else -> ai.antigem.theme.AppColors.editorText
+                        LazyColumn(
+                            state = listState,
+                            modifier = Modifier.fillMaxWidth().heightIn(max = 240.dp)
+                                .padding(AntiGemDesign.spacing.sm)
+                        ) {
+                            items(logs) { line ->
+                                val cleanLine = line.replace(Regex("\u001B\\[[;?0-9]*[a-zA-Z]"), "")
+                                val lineColor = when {
+                                    cleanLine.startsWith("❌") || cleanLine.contains("error", ignoreCase = true) ||
+                                        cleanLine.contains("failed", ignoreCase = true) -> AppColors.danger
+                                    cleanLine.startsWith("✅") || cleanLine.startsWith("🎉") ||
+                                        cleanLine.contains("success", ignoreCase = true) || cleanLine.contains("✓") -> AppColors.success
+                                    cleanLine.startsWith("⚠️") || cleanLine.contains("warning:", ignoreCase = true) -> AppColors.warning
+                                    else -> AppColors.editorText
+                                }
+                                Text(
+                                    text = cleanLine,
+                                    fontSize = 11.sp,
+                                    fontFamily = FontFamily.Monospace,
+                                    color = lineColor,
+                                    lineHeight = 15.sp
+                                )
                             }
-                            Text(
-                                text = cleanLine,
-                                fontSize = 11.sp,
-                                fontFamily = FontFamily.Monospace,
-                                color = lineColor,
-                                lineHeight = 15.sp
-                            )
                         }
                     }
                 }
-
-                Spacer(modifier = Modifier.height(12.dp))
-
-                // Bottom Action Button
-                Row(
+                DsButton(
+                    text = stringResource(if (isRunning) R.string.settings_dialog_stop_execution else R.string.browser_screen_done),
+                    onClick = if (isRunning) onStop else onDismiss,
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.End
-                ) {
-                    if (isRunning) {
-                        DsButton(
-                            text = stringResource(R.string.settings_dialog_stop_execution),
-                            onClick = {
-                                executionJob?.cancel()
-                                isRunning = false
-                                exitCode = 130
-                                logs.add("🛑 Execution cancelled by user.")
-                            },
-                            kind = DsButtonKind.DANGER,
-                            leadingIcon = Icons.Default.Stop
-                        )
-                    } else {
-                        DsButton(
-                            text = stringResource(R.string.browser_screen_done),
-                            onClick = onDismiss,
-                            kind = DsButtonKind.PRIMARY
-                        )
-                    }
-                }
+                    kind = if (isRunning) DsButtonKind.DANGER else DsButtonKind.PRIMARY
+                )
             }
         }
     }
 }
-
