@@ -1,7 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="native_mini_app_installer">Mini app installer</string>
-    <string name="native_mini_app">Mini app</string>
     <string name="native_space_manager">AntiGem Space Manager</string>
     <string name="native_could_not_open">Could not open %1$s</string>
     <string name="native_failed_to_open_url">Failed to open URL: %1$s</string>
@@ -81,14 +79,6 @@
     <string name="notification_youtube_button_close">Close</string>
     <string name="notification_youtube_button_pause">Pause</string>
     <string name="notification_youtube_button_play">Play</string>
-    <string name="notification_mini_apps_channel">Mini apps</string>
-    <string name="notification_mini_apps_silent_channel">Mini apps (silent)</string>
-    <string name="notification_mini_apps_ongoing_channel">Mini apps (running)</string>
-    <string name="notification_mini_apps_ongoing_description">Timers, downloads and other things in progress</string>
-    <string name="notification_mini_app_channel_group">Mini app: %1$s</string>
-    <string name="notification_mini_app_recipient_you">You</string>
-    <string name="notification_mini_apps_background_channel">Mini app background tasks</string>
-    <string name="notification_mini_apps_background_title">Mini app task</string>
 
     <string name="notification_browser_video">Browser Video</string>
 

@@ -8,7 +8,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 /**
- * Registers UI-backed MCP endpoint providers (Browser, MiniApp Developer, Extension Developer,
+ * Registers UI-backed MCP endpoint providers (Browser, Extension Developer,
  * Google Flow) with [LocalMcpRegistry] at app startup.
  */
 object BrowserMcpRegistration {
@@ -30,17 +30,6 @@ object BrowserMcpRegistration {
             override fun canHandleTool(toolName: String): Boolean = toolName.startsWith("browser_")
             override suspend fun callTool(context: Context, toolName: String, args: JSONObject): JSONObject =
                 ai.antigem.ui.browser.mcp.BrowserMcp.call(context, toolName, args)
-        })
-
-        LocalMcpRegistry.register(object : LocalMcpEndpointProvider {
-            override val endpoint = McpEndpoint.MINI_APP_DEVELOPER
-            override fun instructions(context: Context?): String =
-                ai.antigem.ui.miniapps.MiniAppDevMcp.INSTRUCTIONS
-            override suspend fun tools(context: Context): JSONArray =
-                ai.antigem.ui.miniapps.MiniAppDevMcp.tools()
-            override fun canHandleTool(toolName: String): Boolean = toolName.startsWith("miniapp_")
-            override suspend fun callTool(context: Context, toolName: String, args: JSONObject): JSONObject =
-                ai.antigem.ui.miniapps.MiniAppDevMcp.call(context, toolName, args)
         })
 
         LocalMcpRegistry.register(object : LocalMcpEndpointProvider {

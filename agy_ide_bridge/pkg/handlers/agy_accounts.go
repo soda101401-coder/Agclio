@@ -9,7 +9,7 @@ package handlers
 // the bridge (the app only gets emails and dates).
 //
 // A watcher on ~/.gemini (see agy_accounts_watch_*.go) tells the app over the WebSocket when the signed-in account
-// changes from outside (the Agy Accounts mini app, a terminal, a new sign-in), so the app refreshes right away.
+// changes from outside (a terminal, a new sign-in), so the app refreshes right away.
 
 import (
 	"crypto/sha256"
@@ -51,7 +51,7 @@ func (h *Handler) agyAccountsDir() string {
 	return filepath.Join(h.agyGeminiDir(), agyAccountsDirName)
 }
 
-// agySavedAccount is the file format of a saved copy (the same as the Agy Accounts mini app's).
+// agySavedAccount is the file format of a saved copy.
 type agySavedAccount struct {
 	Name    string                 `json:"name"`
 	Email   string                 `json:"email"`

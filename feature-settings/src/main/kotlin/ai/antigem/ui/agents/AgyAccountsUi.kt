@@ -68,7 +68,7 @@ fun AgyAccountsCard(
     // Add account: once agy shows signed out, Google sign-in starts on its own
     var signInWhenSignedOut by remember { mutableStateOf(false) }
 
-    // the list follows the signed-in account (switches from here, the mini app, a terminal or a new sign-in)
+    // the list follows the signed-in account (switches from here, a terminal or a new sign-in)
     LaunchedEffect(auth.isLoggedIn, auth.email) {
         AgyAccounts.refresh()
         if (auth.isLoggedIn && AgyAccounts.saveNextSignIn) {

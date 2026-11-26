@@ -6,9 +6,9 @@ import org.json.JSONObject
 import java.util.concurrent.ConcurrentHashMap
 
 /**
- * Pluggable MCP endpoint provider registered by UI-hosted capabilities (Browser, MiniApp Dev,
+ * Pluggable MCP endpoint provider registered by UI-hosted capabilities (Browser,
  * Extension Dev, Google Flow) so [AndroidLocalBridgeServer] focuses on HTTP/JSON-RPC transport,
- * auth, and dispatch rather than directly coupling to `ui.browser.*` and `ui.miniapps.*`.
+ * auth, and dispatch rather than directly coupling to `ui.browser.*`.
  */
 interface LocalMcpEndpointProvider {
     val endpoint: AndroidLocalBridgeServer.McpEndpoint

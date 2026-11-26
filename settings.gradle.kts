@@ -30,7 +30,7 @@ plugins {
     id("org.gradle.toolchains.foojay-resolver-convention") version "1.0.0"
 }
 
-rootProject.name = "Gemini"
+rootProject.name = "Agclio"
 include(":core-domain")
 include(":protocol-paseo")
 include(":protocol-acp")
@@ -56,7 +56,6 @@ include(":core-terminal-view")
 include(":feature-files")
 include(":feature-run")
 include(":feature-browser")
-include(":feature-miniapps")
 include(":feature-settings")
 include(":feature-chat")
 include(":feature-ide")

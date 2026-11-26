@@ -654,7 +654,7 @@ class AgyChatBackend(
             }
         }
 
-        // The agy account changed (switched in Settings, the Agy Accounts mini app or a terminal): agy already uses the
+        // The agy account changed (switched in Settings, or a terminal): agy already uses the
         // new login, so ask it now instead of waiting for the next check. collectLatest: a burst becomes one check.
         backendScope.launch {
             agyBridgeService.agyAccountEvents.collectLatest {

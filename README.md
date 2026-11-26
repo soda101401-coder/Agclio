@@ -46,7 +46,7 @@
 - **设备自动化与调试**：集成无线调试 ADB 连接、Android 自动化无障碍控制、GitHub CLI 与 Termux:API。
 
 ### 4. 工作区与扩展生态
-- **多工作区视图**：聊天、代码编辑器（IDE / Git 视图）、文件管理、运行面板、内置浏览器（支持 Agent 操控）、笔记与小应用（Mini Apps）。
+- **多工作区视图**：聊天、代码编辑器（IDE / Git 视图）、文件管理、运行面板、内置浏览器（支持 Agent 操控）、笔记。
 - **扩展系统**：支持全局与 Agent 作用域的 MCP 服务器、Skills、Plugins 与自定义 AntiGem 插件。
 - **数据安全**：提供项目检查点（文件级回退预览）、环境与聊天备份恢复、防卸载/防清除数据保护。
 
@@ -77,7 +77,7 @@
 - **核心层**：`:core-domain`、`:core-prefs`、`:core-network`、`:core-runtime`、`:core-device`、`:core-engine`、`:core-bridge-api`、`:core-bridge`
 - **协议与 Agent 层**：`:protocol-acp`、`:protocol-paseo`、`:protocol-agy-proto`、`:core-agent-api`、`:agent-paseo`、`:agent-providers`
 - **UI 基础层**：`:core-ui-resources`、`:core-ui-theme`、`:core-designsystem`、`:core-navigation`、`:core-ui-components`、`:core-terminal-view`
-- **功能模块层**：`:feature-chat`、`:feature-settings`、`:feature-ide`、`:feature-files`、`:feature-run`、`:feature-browser`、`:feature-notes`、`:feature-web`、`:feature-miniapps`
+- **功能模块层**：`:feature-chat`、`:feature-settings`、`:feature-ide`、`:feature-files`、`:feature-run`、`:feature-browser`、`:feature-notes`、`:feature-web`
 - **宿主壳工程**：`:app`
 
 ---

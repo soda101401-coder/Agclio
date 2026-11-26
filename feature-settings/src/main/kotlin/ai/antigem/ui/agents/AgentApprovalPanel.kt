@@ -156,7 +156,7 @@ fun AgentApprovalPanel(
 private fun ApprovalBody(item: ApprovalItem, count: Int, onAllowAll: (() -> Unit)?, onDenyAll: (() -> Unit)?) {
     val accent = AppColors.primary
     var denying by remember { mutableStateOf(false) }
-    val denyLabel = item.denyLabel ?: stringResource(R.string.mini_app_ui_deny)
+    val denyLabel = item.denyLabel ?: stringResource(R.string.agent_approval_panel_deny)
     val denyPlaceholder = item.denyPlaceholder ?: stringResource(R.string.main_ui_tell_the_agent_what_to_do_instead)
     var feedback by remember { mutableStateOf("") }
     var alwaysMenu by remember { mutableStateOf(false) }

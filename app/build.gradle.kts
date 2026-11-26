@@ -192,7 +192,6 @@ dependencies {
   implementation(project(":feature-files"))
   implementation(project(":feature-run"))
   implementation(project(":feature-browser"))
-  implementation(project(":feature-miniapps"))
   implementation(project(":feature-settings"))
   implementation(project(":feature-chat"))
   implementation(project(":feature-ide"))
@@ -599,7 +598,6 @@ androidComponents {
                 into("browser-extensions")
             }
             from(rootProject.layout.projectDirectory.dir("extension_docs")) { into("extension-docs") }
-            from(rootProject.layout.projectDirectory.dir("mini_app_docs")) { into("mini-app-docs") }
         }
         variant.sources.assets?.addGeneratedSourceDirectory(packagedAssets, PackagedAssetsTask::assetDirectory)
 

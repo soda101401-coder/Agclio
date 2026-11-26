@@ -33,7 +33,6 @@ class AndroidLocalBridgeServer private constructor() {
         ANDROID("android_automation_mcp"),
         NOTES("notes_mcp"),
         THEME("theme_mcp"),
-        MINI_APP_DEVELOPER("mini_app_developer_mcp")
     }
 
     companion object {
@@ -43,7 +42,6 @@ class AndroidLocalBridgeServer private constructor() {
         const val ANDROID_AUTOMATION_MCP_NAME = "android_automation_mcp"
         const val NOTES_MCP_NAME = "notes_mcp"
         const val THEME_MCP_NAME = "theme_mcp"
-        const val MINI_APP_DEVELOPER_MCP_NAME = "mini_app_developer_mcp"
         fun isDeveloperMcpName(name: String) = name == DEVELOPER_MCP_NAME || name == LEGACY_DEVELOPER_MCP_NAME
         private const val TAG = "AndroidBridgeServer"
         private const val MAX_HEADER_BYTES = 64 * 1024
@@ -260,7 +258,6 @@ class AndroidLocalBridgeServer private constructor() {
                     path == "/android" -> handleMcpHttp(McpEndpoint.ANDROID, method, body, out)
                     path == "/notes" -> handleMcpHttp(McpEndpoint.NOTES, method, body, out)
                     path == "/theme" -> handleMcpHttp(McpEndpoint.THEME, method, body, out)
-                    path == "/mini_app_developer" -> handleMcpHttp(McpEndpoint.MINI_APP_DEVELOPER, method, body, out)
                     path == "/api/health" -> {
                         val res = JSONObject().apply {
                             put("status", "ok")
@@ -289,7 +286,7 @@ class AndroidLocalBridgeServer private constructor() {
             if (out != null && req != null && !out.used) {
                 runCatching {
                     val path = req.rawPath.substringBefore("?")
-                    if (path == "/browser" || path == "/terminal" || path == "/google_flow" || path == "/extension_developer" || path == "/android" || path == "/notes" || path == "/theme" || path == "/mini_app_developer") {
+                    if (path == "/browser" || path == "/terminal" || path == "/google_flow" || path == "/extension_developer" || path == "/android" || path == "/notes" || path == "/theme") {
                         val id = runCatching { JSONObject(req.body).opt("id") }.getOrNull()
                         sendResponse(out, 200, "application/json", jsonRpcError(id, -32603, "Internal error: ${t.message ?: t.javaClass.simpleName}").toString())
                     } else {
@@ -350,18 +347,6 @@ class AndroidLocalBridgeServer private constructor() {
     }
 
     /** One JSON-RPC request; a failure becomes a JSON-RPC error instead of a dropped connection. */
-    /**
-     * Runs one MCP JSON-RPC request in-process for a mini app (no HTTP, no device ID handed out).
-     * Null when [serverName] is not one of this server's endpoints.
-     */
-    suspend fun callMcpInProcess(context: Context, serverName: String, request: JSONObject): JSONObject? {
-        val endpoint = McpEndpoint.entries.firstOrNull {
-            it.serverName == serverName && it != McpEndpoint.MINI_APP_DEVELOPER && it != McpEndpoint.EXTENSION_DEVELOPER
-        } ?: return null
-        if (appContext == null) start(context)
-        return runMcpRequest(request, endpoint)
-    }
-
     private suspend fun runMcpRequest(req: JSONObject, endpoint: McpEndpoint): JSONObject = try {
         handleMcpJsonRpc(req.toString(), endpoint)
     } catch (e: CancellationException) {

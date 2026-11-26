@@ -515,8 +515,6 @@ private fun McpSubScreen(
                 McpPreset("自定义插件 MCP", "选择一个已安装的插件", Icons.Outlined.Extension, AppColors.primary, null),
                 McpPreset("插件开发者", "构建并测试 Agclio 插件", Icons.Outlined.DeveloperMode, AppColors.accentAlt,
                     localSpec(bridge.DEVELOPER_MCP_NAME, "/extension_developer")),
-                McpPreset("小程序开发者", "构建、测试并签名小程序", androidx.compose.material.icons.Icons.Outlined.Apps, AppColors.info,
-                    localSpec(bridge.MINI_APP_DEVELOPER_MCP_NAME, "/mini_app_developer")),
                 McpPreset("浏览器", "控制应用内浏览器", Icons.Outlined.Language, AppColors.info, localSpec("browser_mcp", "/browser")),
                 McpPreset("终端", "在终端中运行命令", Icons.Outlined.Terminal, QuotaGreen, localSpec("terminal_mcp", "/terminal")),
                 McpPreset("Android", "点击、输入并读取这台手机", Icons.Outlined.PhoneAndroid, ai.antigem.theme.AppColors.accentTeal,

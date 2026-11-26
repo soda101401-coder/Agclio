@@ -140,9 +140,6 @@ class AntiGemApplication : Application(), coil.ImageLoaderFactory {
         ai.antigem.theme.ThemeManager.init(this)
         runStartupStep("UpdateCheckWorker") { UpdateCheckWorker.schedule(this) }
         runStartupStep("PluginUpdateCheckWorker") { PluginUpdateCheckWorker.schedule(this) }
-        // mini app reminders and exact-time tasks: alarms again (Android may have dropped them), off the main thread
-        runStartupStep("MiniAppScheduler") { ai.antigem.data.miniapps.MiniAppScheduler.rearmAsync(this) }
-        Thread { runStartupStep("MiniAppShortcuts") { ai.antigem.ui.miniapps.MiniAppShortcuts.migrate(this) } }.start()
         // Reconnects adb when Wireless debugging turns back on (it gets a new port every time)
         runStartupStep("AdbConnectManager") { AdbConnectManager.init(this) }
         // the rooted Ubuntu chroot runtime: its installs and which one is in use (no root call here)

@@ -13,7 +13,7 @@ import (
 	"golang.org/x/sys/unix"
 )
 
-// agyAccountDebounce: one check for a burst of events (agy and the mini app write, rename and chmod in a row).
+// agyAccountDebounce: one check for a burst of events (agy can write, rename and chmod in a row).
 const agyAccountDebounce = 700 * time.Millisecond
 
 // agyWatcher: the running watcher, if any (one per bridge).

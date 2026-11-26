@@ -91,7 +91,6 @@
     <string name="workspace_checkpoint_selected">"Projects I choose"</string>
     <string name="workspace_checkpoint_selected_summary">"A new chat in a project asks once whether to keep checkpoints for it"</string>
     <string name="workspace_file_another_app">"Open in another app"</string>
-    <string name="workspace_file_check_signature">"Check the developer's signature, then install or update"</string>
     <string name="workspace_file_conflict_copy">"What should happen to the items with the same name being copied?"</string>
     <string name="workspace_file_conflict_move">"What should happen to the items with the same name being moved?"</string>
     <string name="workspace_file_copy_here_complete">"Copied %1$s %2$s%3$s"</string>
@@ -106,7 +105,6 @@
     <string name="workspace_file_here">"here"</string>
     <string name="workspace_file_hidden_help">"Names starting with a dot, like .git or .env"</string>
     <string name="workspace_file_install_app">"Install app"</string>
-    <string name="workspace_file_install_mini_app">"Install mini app"</string>
     <string name="workspace_file_invalid_name">"Not a valid name"</string>
     <string name="workspace_file_invalid_slash">"A name cannot contain \"/\""</string>
     <string name="workspace_file_item_exists">"\"%1$s\" already exists here"</string>
@@ -150,10 +148,4 @@
     <string name="workspace_git_untracked">"UNTRACKED"</string>
     <string name="workspace_ide_open_project_or_file">"Open a project or file"</string>
     <string name="workspace_ide_save_as">"Save \"%1$s\" as"</string>
-    <string name="workspace_mini_app_backup_failed">"Backup failed"</string>
-    <string name="workspace_mini_app_failed">"Failed"</string>
-    <string name="workspace_mini_app_key_imported">"Key imported"</string>
-    <string name="workspace_mini_app_key_not_backed_up">"Not backed up yet: Mini Apps keeps reminding you until it is"</string>
-    <string name="workspace_mini_app_key_saved">"Saved to %1$s. Keep a second copy somewhere safe too."</string>
-    <string name="workspace_mini_app_send_to">"Send to a mini app"</string>
 </resources>

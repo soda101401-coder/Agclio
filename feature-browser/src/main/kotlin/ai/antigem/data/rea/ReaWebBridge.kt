@@ -44,7 +44,7 @@ import kotlin.concurrent.thread
  * REA (in the proot Ubuntu container) only accepts a loopback TCP endpoint (`http://127.0.0.1:PORT`), while the WebView
  * serves DevTools on its abstract socket `webview_devtools_remote_<pid>`. This bridge listens on 127.0.0.1:[port] and
  * forwards to that socket, with these changes:
- * - `/json/list` shows only the browser's tabs (never the chat, mini apps or Google sign-in pages);
+ * - `/json/list` shows only the browser's tabs (never chat or Google sign-in pages);
  * - `/json/version` names a page socket: WebView reports `/devtools/browser` without the id REA requires, and per-page
  *   sockets let the bridge refuse every page that is not a browser tab;
  * - `Page.captureScreenshot` of a tab that is not on screen (or that DevTools does not answer, e.g. the phone is locked)
