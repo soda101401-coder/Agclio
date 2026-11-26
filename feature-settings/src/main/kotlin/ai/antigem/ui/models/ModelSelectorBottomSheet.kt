@@ -48,7 +48,6 @@ fun ModelSelectorBottomSheet(
     val context = LocalContext.current
     remember { ModelGroupPrefs.init(context) }
     val overrides by ModelGroupPrefs.overrides(QuotaAgent.AGY).collectAsState()
-    val pillWindow by ModelGroupPrefs.pillWindow(QuotaAgent.AGY).collectAsState()
     var editing by remember { mutableStateOf(false) }
 
     val groups = remember(quotaSummary) { AgyQuotaGroups.groups(quotaSummary) }
@@ -73,7 +72,6 @@ fun ModelSelectorBottomSheet(
                 listOfNotNull(byGroup[null]?.let { AgySection(null, it) })
         }
     }
-    val hasFiveHourQuota = remember(groups) { groups.any { it.fiveHour != null } }
     ModelChoiceSheet(
         onDismiss = onDismiss,
         refreshing = isRefreshing,
@@ -100,10 +98,7 @@ fun ModelSelectorBottomSheet(
                         title = title,
                         count = shown.size,
                         first = firstGroup,
-                        windows = section.group?.headerWindows.orEmpty(),
-                        footer = if (firstGroup && !editing && hasFiveHourQuota) {
-                            { PillWindowRow(pillWindow, AgyAccent) { ModelGroupPrefs.setPillWindow(QuotaAgent.AGY, it) } }
-                        } else null
+                        windows = section.group?.headerWindows.orEmpty()
                     )
                 }
                 itemsIndexed(shown, key = { _, family -> "model:${family.baseId}" }, contentType = { _, _ -> "model" }) { index, family ->
@@ -155,10 +150,26 @@ fun ModelSelectorBottomSheet(
                                         onPick = { ModelGroupPrefs.setGroup(QuotaAgent.AGY, key, it) }
                                     )
                                 } else {
-                                    GrokTierPillBar(
-                                        options = variants.map { it.model.id to it.tierLabel.ifBlank { it.model.displayName } },
-                                        selected = active?.model?.id,
-                                        onSelect = select
+                                    ai.antigem.ui.designsystem.DsSlidingSelector(
+                                        options = variants.map {
+                                            ai.antigem.ui.designsystem.DsSegmentOption(
+                                                value = it.model.id,
+                                                label = it.tierLabel.ifBlank { it.model.displayName }
+                                            )
+                                        },
+                                        selected = active?.model?.id.orEmpty(),
+                                        onSelect = onSelectModel,
+                                        onSelectionSettled = { onDismiss() },
+                                        style = ai.antigem.ui.designsystem.DsSlidingSelectorStyle.HighContrast,
+                                        equalWidth = true,
+                                        contentPadding = androidx.compose.foundation.layout.PaddingValues(4.dp),
+                                        itemSpacing = 4.dp,
+                                        itemContentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 6.dp, vertical = 8.dp),
+                                        minItemHeight = 36.dp,
+                                        textStyle = androidx.compose.material3.MaterialTheme.typography.labelMedium.copy(
+                                            fontSize = 13.sp,
+                                            fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold
+                                        )
                                     )
                                 }
                             }
@@ -177,49 +188,6 @@ fun ModelSelectorBottomSheet(
 }
 
 private data class AgySection(val group: QuotaGroup?, val families: List<SubGroupedModel>)
-
-@Composable
-private fun GrokTierPillBar(
-    options: List<Pair<String, String>>,
-    selected: String?,
-    onSelect: (String) -> Unit
-) {
-    androidx.compose.material3.Surface(
-        modifier = androidx.compose.ui.Modifier.fillMaxWidth(),
-        shape = androidx.compose.foundation.shape.CircleShape,
-        color = androidx.compose.material3.MaterialTheme.colorScheme.surfaceVariant
-    ) {
-        androidx.compose.foundation.layout.Row(
-            modifier = androidx.compose.ui.Modifier
-                .fillMaxWidth()
-                .padding(4.dp),
-            horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(4.dp)
-        ) {
-            options.forEach { (id, label) ->
-                val isSel = id == selected
-                androidx.compose.material3.Surface(
-                    onClick = { onSelect(id) },
-                    modifier = androidx.compose.ui.Modifier.weight(1f),
-                    shape = androidx.compose.foundation.shape.CircleShape,
-                    color = if (isSel) ai.antigem.ui.designsystem.dsHighContrastFill() else Color.Transparent
-                ) {
-                    androidx.compose.foundation.layout.Box(
-                        modifier = androidx.compose.ui.Modifier.padding(vertical = 8.dp),
-                        contentAlignment = androidx.compose.ui.Alignment.Center
-                    ) {
-                        androidx.compose.material3.Text(
-                            text = label,
-                            fontSize = 13.sp,
-                            fontWeight = if (isSel) androidx.compose.ui.text.font.FontWeight.SemiBold else androidx.compose.ui.text.font.FontWeight.Normal,
-                            color = if (isSel) ai.antigem.ui.designsystem.dsOnHighContrastFill() else androidx.compose.material3.MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1
-                        )
-                    }
-                }
-            }
-        }
-    }
-}
 
 private fun agyGroupColor(g: QuotaGroup): Color = when {
     g.id == "argon" || g.title.contains("argon", ignoreCase = true) -> Color(0xFF9B6BDF)

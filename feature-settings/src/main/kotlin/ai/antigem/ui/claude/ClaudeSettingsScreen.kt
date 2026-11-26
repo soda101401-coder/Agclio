@@ -404,13 +404,11 @@ private fun DefaultsPage(deps: ClaudeSettingsDeps) {
             Spacer(Modifier.height(12.dp))
             SectionTitle(stringResource(R.string.claude_settings_screen_default_effort))
             Spacer(Modifier.height(6.dp))
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                (listOf<String?>(null) + levels).forEach { level ->
-                    ControlChip(effortLabel(level), highlighted = level == effort,
-                        color = if (level == effort) ClaudeAccent else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.75f),
-                        onClick = { deps.config.setValue("effortLevel", level?.let { JsonPrimitive(it) }) })
-                }
-            }
+            ai.antigem.ui.settings.SettingsSegments(
+                options = (listOf<String?>(null) + levels).map { it to effortLabel(it) },
+                selected = effort,
+                onSelect = { level -> deps.config.setValue("effortLevel", level?.let { JsonPrimitive(it) }) }
+            )
         }
         Spacer(Modifier.height(12.dp))
         Row(verticalAlignment = Alignment.CenterVertically) {

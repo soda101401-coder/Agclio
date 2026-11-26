@@ -231,45 +231,45 @@ internal fun ComposerModelCardPopover(
 private fun ControlOptions(icon: ImageVector, title: String, options: List<ComposerTierOption>, track: Boolean) {
     val scroll = options.size > 4
     val colors = MaterialTheme.colorScheme
-    val reducedMotion = AntiGemDesign.reducedMotion
+    val segmentOptions = remember(options) {
+        options.mapIndexed { index, option ->
+            ai.antigem.ui.designsystem.DsSegmentOption(value = index, label = option.label)
+        }
+    }
+    val selectedIndex = options.indexOfFirst { it.selected }
     Column(Modifier.padding(vertical = 14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
             Icon(icon, null, Modifier.size(22.dp), tint = colors.onSurfaceVariant)
             Text(title, style = MaterialTheme.typography.titleMedium)
         }
-        Row(
-            Modifier.fillMaxWidth().clip(CircleShape)
-                .background(if (track) colors.onSurface.copy(alpha = 0.06f) else Color.Transparent)
-                .then(if (scroll) Modifier.horizontalScroll(rememberScrollState()) else Modifier)
-                .selectableGroup().padding(if (track) 3.dp else 0.dp),
-            horizontalArrangement = Arrangement.spacedBy(3.dp)
-        ) {
-            options.forEach { option ->
-                val fill = animateColorAsState(
-                    targetValue = when {
-                        !option.selected -> Color.Transparent
-                        track -> colors.surface
-                        else -> dsSoftSelectedFill()
-                    },
-                    animationSpec = AppMotion.standardTween(AppMotion.Durations.MICRO, reducedMotion),
-                    label = "composer_option_fill"
-                )
-                Box(
-                    (if (scroll) Modifier else Modifier.weight(1f))
-                        .clip(CircleShape)
-                        .drawBehind { drawRect(fill.value) }
-                        .selectable(option.selected, role = Role.RadioButton, onClick = {
-                            if (!option.selected) option.onSelect()
-                        })
-                        .heightIn(min = 48.dp).padding(horizontal = if (scroll) 12.dp else 3.dp, vertical = 6.dp),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Text(option.label, style = MaterialTheme.typography.bodyMedium,
-                        color = if (option.selected) colors.onSurface else colors.onSurfaceVariant,
-                        textAlign = TextAlign.Center)
+        ai.antigem.ui.designsystem.DsSlidingSelector(
+            options = segmentOptions,
+            selected = selectedIndex,
+            onSelect = { index ->
+                options.getOrNull(index)?.let { option ->
+                    if (!option.selected) option.onSelect()
                 }
-            }
-        }
+            },
+            modifier = if (scroll) {
+                Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())
+            } else {
+                Modifier.fillMaxWidth()
+            },
+            style = if (track) {
+                ai.antigem.ui.designsystem.DsSlidingSelectorStyle.Surface
+            } else {
+                ai.antigem.ui.designsystem.DsSlidingSelectorStyle.Soft
+            },
+            equalWidth = !scroll,
+            contentPadding = androidx.compose.foundation.layout.PaddingValues(if (track) 3.dp else 0.dp),
+            itemSpacing = 3.dp,
+            itemContentPadding = androidx.compose.foundation.layout.PaddingValues(
+                horizontal = if (scroll) 12.dp else 6.dp,
+                vertical = 6.dp
+            ),
+            minItemHeight = 44.dp,
+            textStyle = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium)
+        )
     }
 }
 

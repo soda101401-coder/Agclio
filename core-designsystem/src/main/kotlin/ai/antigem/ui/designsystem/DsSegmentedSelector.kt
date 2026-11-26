@@ -83,6 +83,15 @@ data class DsSegmentOption<T>(
     val contentDescription: String? = null
 )
 
+enum class DsSlidingSelectorStyle {
+    /** Standard subtle track with elevated card indicator pill. */
+    Surface,
+    /** High-contrast track with solid monochrome indicator pill. */
+    HighContrast,
+    /** Borderless transparent track with soft neutral selected pill. */
+    Soft
+}
+
 /**
  * Unified native Compose sliding segmented/capsule selector with continuous drag tracking,
  * measured-width interpolation, subtle press/drag morphing, spring snap, and haptic feedback.
@@ -93,22 +102,39 @@ fun <T> DsSlidingSelector(
     selected: T,
     onSelect: (T) -> Unit,
     modifier: Modifier = Modifier,
+    style: DsSlidingSelectorStyle = DsSlidingSelectorStyle.Surface,
     enabled: Boolean = true,
     equalWidth: Boolean = false,
     shape: Shape = CircleShape,
     indicatorCornerRadius: Dp = AntiGemDesign.radii.pill,
-    containerColor: Color = if (isAppInDarkTheme()) {
-        MaterialTheme.colorScheme.surfaceContainerHigh
-    } else {
-        MaterialTheme.colorScheme.onSurface.copy(alpha = AntiGemDesign.alpha.subtleBg)
+    containerColor: Color = when (style) {
+        DsSlidingSelectorStyle.Surface -> if (isAppInDarkTheme()) {
+            MaterialTheme.colorScheme.surfaceContainerHigh
+        } else {
+            MaterialTheme.colorScheme.onSurface.copy(alpha = AntiGemDesign.alpha.subtleBg)
+        }
+        DsSlidingSelectorStyle.HighContrast -> MaterialTheme.colorScheme.surfaceVariant
+        DsSlidingSelectorStyle.Soft -> Color.Transparent
     },
-    indicatorColor: Color = dsGroupedCardColor(),
-    indicatorBorderColor: Color = if (isAppInDarkTheme()) {
-        MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)
-    } else {
-        MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.22f)
+    indicatorColor: Color = when (style) {
+        DsSlidingSelectorStyle.Surface -> dsGroupedCardColor()
+        DsSlidingSelectorStyle.HighContrast -> dsHighContrastFill()
+        DsSlidingSelectorStyle.Soft -> dsSoftSelectedFill()
     },
-    selectedContentColor: Color = MaterialTheme.colorScheme.onSurface,
+    indicatorBorderColor: Color = when (style) {
+        DsSlidingSelectorStyle.Surface -> if (isAppInDarkTheme()) {
+            MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)
+        } else {
+            MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.22f)
+        }
+        DsSlidingSelectorStyle.HighContrast,
+        DsSlidingSelectorStyle.Soft -> Color.Transparent
+    },
+    selectedContentColor: Color = when (style) {
+        DsSlidingSelectorStyle.HighContrast -> dsOnHighContrastFill()
+        DsSlidingSelectorStyle.Surface,
+        DsSlidingSelectorStyle.Soft -> MaterialTheme.colorScheme.onSurface
+    },
     unselectedContentColor: Color = MaterialTheme.colorScheme.onSurfaceVariant,
     border: BorderStroke? = null,
     contentPadding: PaddingValues = PaddingValues(AntiGemDesign.spacing.xs),
