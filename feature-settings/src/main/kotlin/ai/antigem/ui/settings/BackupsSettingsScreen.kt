@@ -1275,26 +1275,39 @@ private fun ProjectsBackupRestoreDialog(
                 Spacer(modifier = Modifier.height(12.dp))
 
                 // Tab Switcher
-                TabRow(
-                    selectedTabIndex = selectedTab,
-                    containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f),
-                    contentColor = AppColors.primary,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(10.dp))
-                ) {
-                    Tab(
-                        selected = selectedTab == 0,
-                        onClick = { selectedTab = 0 },
-                        text = { Text(stringResource(R.string.settings_dialog_backup_projects), fontWeight = if (selectedTab == 0) FontWeight.Bold else FontWeight.Normal) },
-                        icon = { Icon(Icons.Outlined.Archive, contentDescription = null, modifier = Modifier.size(16.dp)) }
-                    )
-                    Tab(
-                        selected = selectedTab == 1,
-                        onClick = { selectedTab = 1 },
-                        text = { Text(stringResource(R.string.settings_dialog_restore_projects), fontWeight = if (selectedTab == 1) FontWeight.Bold else FontWeight.Normal) },
-                        icon = { Icon(Icons.Outlined.SettingsBackupRestore, contentDescription = null, modifier = Modifier.size(16.dp)) }
-                    )
+                val backupTabs = listOf(
+                    Triple(0, stringResource(R.string.settings_dialog_backup_projects), Icons.Outlined.Archive),
+                    Triple(1, stringResource(R.string.settings_dialog_restore_projects), Icons.Outlined.SettingsBackupRestore)
+                )
+                val backupIcons = remember(backupTabs) { backupTabs.associate { it.first to it.third } }
+                ai.antigem.ui.designsystem.DsSlidingSelector(
+                    options = backupTabs.map { (id, label, _) ->
+                        ai.antigem.ui.designsystem.DsSegmentOption(value = id, label = label)
+                    },
+                    selected = selectedTab,
+                    onSelect = { selectedTab = it },
+                    equalWidth = true,
+                    contentPadding = PaddingValues(4.dp),
+                    itemSpacing = 4.dp,
+                    itemContentPadding = PaddingValues(horizontal = 8.dp, vertical = 9.dp),
+                    minItemHeight = 40.dp
+                ) { option, _, contentColor ->
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        backupIcons[option.value]?.let { icon ->
+                            Icon(icon, contentDescription = null, tint = contentColor, modifier = Modifier.size(16.dp))
+                        }
+                        Text(
+                            text = option.label,
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = contentColor,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
                 }
 
                 Spacer(modifier = Modifier.height(14.dp))

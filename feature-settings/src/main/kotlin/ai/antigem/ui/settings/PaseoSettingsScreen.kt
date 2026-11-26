@@ -98,14 +98,21 @@ fun PaseoSettingsScreen(backend: PaseoChatBackend) {
     var page by rememberSaveable { mutableStateOf(PaseoSettingsPage.CONNECTION) }
     val pageScroll = key(page) { rememberScrollState() }
     Column(Modifier.fillMaxSize()) {
-        FlowRow(
-            Modifier.fillMaxWidth().padding(horizontal = 16.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            PaseoSettingsPage.entries.forEach { item ->
-                FilterChip(selected = page == item, onClick = { page = item }, label = { Text(item.label) })
-            }
-        }
+        ai.antigem.ui.designsystem.DsSlidingSelector(
+            options = remember {
+                PaseoSettingsPage.entries.map { item ->
+                    ai.antigem.ui.designsystem.DsSegmentOption(value = item, label = item.label)
+                }
+            },
+            selected = page,
+            onSelect = { page = it },
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+            equalWidth = true,
+            contentPadding = androidx.compose.foundation.layout.PaddingValues(4.dp),
+            itemSpacing = 2.dp,
+            itemContentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 8.dp, vertical = 9.dp),
+            minItemHeight = 38.dp
+        )
         Column(
             Modifier.weight(1f).verticalScroll(pageScroll).padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)

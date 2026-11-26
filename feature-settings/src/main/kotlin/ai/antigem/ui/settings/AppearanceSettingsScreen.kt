@@ -201,17 +201,54 @@ private fun ThemesSubScreen(
             Triple("LIGHT", stringResource(R.string.review_ui_theme_light), Icons.Outlined.LightMode),
             Triple("DARK", stringResource(R.string.review_ui_theme_dark), Icons.Outlined.DarkMode)
         )
+        val themeIcons = remember(themes) { themes.associate { it.first to it.third } }
+        val themeOptions = remember(themes) {
+            themes.map { (mode, label, _) ->
+                ai.antigem.ui.designsystem.DsSegmentOption(value = mode, label = label)
+            }
+        }
+        val normalizedThemeMode = remember(themeMode) {
+            when {
+                themeMode.equals("LIGHT", ignoreCase = true) -> "LIGHT"
+                themeMode.equals("DARK", ignoreCase = true) -> "DARK"
+                else -> "SYSTEM"
+            }
+        }
 
         ai.antigem.ui.designsystem.DsGroupedCard {
-            themes.forEachIndexed { idx, (mode, label, icon) ->
-                if (idx > 0) ai.antigem.ui.designsystem.DsInsetDivider()
-                val isSelected = themeMode.equals(mode, ignoreCase = true)
-                ai.antigem.ui.designsystem.DsChoiceRow(
-                    title = label,
-                    selected = isSelected,
-                    icon = icon,
-                    onClick = { onSetThemeMode(mode) }
-                )
+            Box(modifier = Modifier.fillMaxWidth().padding(12.dp)) {
+                ai.antigem.ui.designsystem.DsSlidingSelector(
+                    options = themeOptions,
+                    selected = normalizedThemeMode,
+                    onSelect = onSetThemeMode,
+                    equalWidth = true,
+                    contentPadding = PaddingValues(4.dp),
+                    itemSpacing = 4.dp,
+                    itemContentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp),
+                    minItemHeight = 42.dp
+                ) { option, _, contentColor ->
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        themeIcons[option.value]?.let { icon ->
+                            Icon(
+                                imageVector = icon,
+                                contentDescription = null,
+                                tint = contentColor,
+                                modifier = Modifier.size(16.dp)
+                            )
+                        }
+                        Text(
+                            text = option.label,
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = contentColor,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
             }
         }
     }
@@ -257,31 +294,38 @@ private fun AppearanceSubScreen(
             subtitle = "选择聊天页的 Agent 与工作区导航布局"
         )
         ai.antigem.ui.designsystem.DsGroupedCard {
-            Row(
+            val navStyleOptions = remember {
+                listOf(
+                    ai.antigem.ui.designsystem.DsSegmentOption(
+                        ai.antigem.data.preferences.ChatNavStyle.FLOATING_DROPDOWN,
+                        "单行悬浮导航"
+                    ),
+                    ai.antigem.ui.designsystem.DsSegmentOption(
+                        ai.antigem.data.preferences.ChatNavStyle.COLLAPSIBLE_CAPSULE_BOTTOM_WORKSPACE,
+                        "折叠胶囊 + 底部工作区"
+                    )
+                )
+            }
+            Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 14.dp, vertical = 12.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    .padding(horizontal = 12.dp, vertical = 10.dp)
             ) {
-                ai.antigem.ui.designsystem.DsPresetChip(
-                    label = "单行悬浮导航",
-                    selected = navStyle == ai.antigem.data.preferences.ChatNavStyle.FLOATING_DROPDOWN,
-                    onClick = {
-                        ai.antigem.data.preferences.ChatNavStylePrefs.setStyle(
-                            navCtx,
-                            ai.antigem.data.preferences.ChatNavStyle.FLOATING_DROPDOWN
-                        )
-                    }
-                )
-                ai.antigem.ui.designsystem.DsPresetChip(
-                    label = "折叠胶囊 + 底部工作区",
-                    selected = navStyle == ai.antigem.data.preferences.ChatNavStyle.COLLAPSIBLE_CAPSULE_BOTTOM_WORKSPACE,
-                    onClick = {
-                        ai.antigem.data.preferences.ChatNavStylePrefs.setStyle(
-                            navCtx,
-                            ai.antigem.data.preferences.ChatNavStyle.COLLAPSIBLE_CAPSULE_BOTTOM_WORKSPACE
-                        )
-                    }
+                ai.antigem.ui.designsystem.DsSlidingSelector(
+                    options = navStyleOptions,
+                    selected = navStyle,
+                    onSelect = { style ->
+                        ai.antigem.data.preferences.ChatNavStylePrefs.setStyle(navCtx, style)
+                    },
+                    equalWidth = true,
+                    contentPadding = PaddingValues(4.dp),
+                    itemSpacing = 4.dp,
+                    itemContentPadding = PaddingValues(horizontal = 8.dp, vertical = 9.dp),
+                    minItemHeight = 40.dp,
+                    textStyle = MaterialTheme.typography.labelMedium.copy(
+                        fontSize = 12.5.sp,
+                        fontWeight = FontWeight.SemiBold
+                    )
                 )
             }
         }
@@ -293,23 +337,32 @@ private fun AppearanceSubScreen(
             subtitle = "控制对话中工具调用、思考过程等过程信息的展示密度"
         )
         ai.antigem.ui.designsystem.DsGroupedCard {
-            Row(
+            val displayModeOptions = remember {
+                listOf(
+                    ai.antigem.ui.designsystem.DsSegmentOption(ai.antigem.domain.model.ChatDisplayMode.CONCISE, "精简"),
+                    ai.antigem.ui.designsystem.DsSegmentOption(ai.antigem.domain.model.ChatDisplayMode.STANDARD, "标准"),
+                    ai.antigem.ui.designsystem.DsSegmentOption(ai.antigem.domain.model.ChatDisplayMode.DETAILED, "详细")
+                )
+            }
+            Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 14.dp, vertical = 12.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    .padding(horizontal = 12.dp, vertical = 10.dp)
             ) {
-                listOf(
-                    ai.antigem.domain.model.ChatDisplayMode.CONCISE to "精简",
-                    ai.antigem.domain.model.ChatDisplayMode.STANDARD to "标准",
-                    ai.antigem.domain.model.ChatDisplayMode.DETAILED to "详细"
-                ).forEach { (mode, label) ->
-                    ai.antigem.ui.designsystem.DsPresetChip(
-                        label = label,
-                        selected = displayPolicy.mode == mode,
-                        onClick = { ai.antigem.data.preferences.ChatDisplayPrefs.setMode(mode) }
+                ai.antigem.ui.designsystem.DsSlidingSelector(
+                    options = displayModeOptions,
+                    selected = displayPolicy.mode,
+                    onSelect = { mode -> ai.antigem.data.preferences.ChatDisplayPrefs.setMode(mode) },
+                    equalWidth = true,
+                    contentPadding = PaddingValues(4.dp),
+                    itemSpacing = 4.dp,
+                    itemContentPadding = PaddingValues(horizontal = 10.dp, vertical = 9.dp),
+                    minItemHeight = 40.dp,
+                    textStyle = MaterialTheme.typography.labelMedium.copy(
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.SemiBold
                     )
-                }
+                )
             }
         }
         ComposerGlowSettingsSection(cardBg = cardBg, cardBorder = cardBorder)
@@ -368,36 +421,30 @@ private fun AppearanceSubScreen(
 
                 Spacer(modifier = Modifier.height(8.dp))
 
-                val presets = listOf(0.85f to "Small", 1.00f to "Normal", 1.15f to "Medium", 1.30f to "Large", 1.50f to "Huge")
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    presets.forEach { (scale, label) ->
-                        val isSelected = kotlin.math.abs(chatFontScale - scale) < 0.04f
-                        Surface(
-                            modifier = Modifier
-                                .weight(1f)
-                                .clip(RoundedCornerShape(8.dp))
-                                .clickable { onSetChatFontScale(scale) },
-                            shape = RoundedCornerShape(8.dp),
-                            color = if (isSelected) AppColors.primary else MaterialTheme.colorScheme.surface,
-                            border = BorderStroke(1.dp, if (isSelected) AppColors.primary else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.15f))
-                        ) {
-                            Box(
-                                modifier = Modifier.padding(vertical = 6.dp),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Text(
-                                    text = label,
-                                    fontSize = 11.sp,
-                                    fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
-                                    color = if (isSelected) Color.White else MaterialTheme.colorScheme.onSurface
-                                )
-                            }
-                        }
-                    }
+                val presets = remember {
+                    listOf(
+                        ai.antigem.ui.designsystem.DsSegmentOption(0.85f, "Small"),
+                        ai.antigem.ui.designsystem.DsSegmentOption(1.00f, "Normal"),
+                        ai.antigem.ui.designsystem.DsSegmentOption(1.15f, "Medium"),
+                        ai.antigem.ui.designsystem.DsSegmentOption(1.30f, "Large"),
+                        ai.antigem.ui.designsystem.DsSegmentOption(1.50f, "Huge")
+                    )
                 }
+                val activePresetScale = presets.firstOrNull { kotlin.math.abs(chatFontScale - it.value) < 0.04f }?.value ?: -1f
+                ai.antigem.ui.designsystem.DsSlidingSelector(
+                    options = presets,
+                    selected = activePresetScale,
+                    onSelect = onSetChatFontScale,
+                    equalWidth = true,
+                    contentPadding = PaddingValues(3.dp),
+                    itemSpacing = 2.dp,
+                    itemContentPadding = PaddingValues(horizontal = 4.dp, vertical = 7.dp),
+                    minItemHeight = 34.dp,
+                    textStyle = MaterialTheme.typography.labelSmall.copy(
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                )
             }
         }
 
@@ -552,49 +599,43 @@ private fun AppearanceSubScreen(
                     color = MaterialTheme.colorScheme.onSurface
                 )
                 Spacer(modifier = Modifier.height(6.dp))
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    val isVert = floatingSwitcherOrientation.equals("VERTICAL", ignoreCase = true)
-                    Surface(
-                        modifier = Modifier
-                            .weight(1f)
-                            .clip(RoundedCornerShape(10.dp))
-                            .clickable { onSetFloatingSwitcherOrientation("VERTICAL") },
-                        shape = RoundedCornerShape(10.dp),
-                        color = if (isVert) AppColors.primary.copy(alpha = 0.12f) else MaterialTheme.colorScheme.surface,
-                        border = BorderStroke(1.dp, if (isVert) AppColors.primary else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.1f))
+                val orientationOptions = listOf(
+                    ai.antigem.ui.designsystem.DsSegmentOption("VERTICAL", stringResource(R.string.settings_dialog_vertical)),
+                    ai.antigem.ui.designsystem.DsSegmentOption("HORIZONTAL", stringResource(R.string.settings_dialog_horizontal))
+                )
+                val normalizedOrientation = if (floatingSwitcherOrientation.equals("VERTICAL", ignoreCase = true)) {
+                    "VERTICAL"
+                } else {
+                    "HORIZONTAL"
+                }
+                ai.antigem.ui.designsystem.DsSlidingSelector(
+                    options = orientationOptions,
+                    selected = normalizedOrientation,
+                    onSelect = onSetFloatingSwitcherOrientation,
+                    equalWidth = true,
+                    contentPadding = PaddingValues(4.dp),
+                    itemSpacing = 4.dp,
+                    itemContentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
+                    minItemHeight = 38.dp
+                ) { option, _, contentColor ->
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
-                        Row(
-                            modifier = Modifier.padding(vertical = 8.dp, horizontal = 10.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.Center
-                        ) {
-                            Icon(Icons.Outlined.ExpandLess, contentDescription = null, tint = if (isVert) AppColors.primary else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f), modifier = Modifier.size(16.dp))
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text(stringResource(R.string.settings_dialog_vertical), fontSize = 12.sp, fontWeight = if (isVert) FontWeight.Bold else FontWeight.Normal, color = if (isVert) AppColors.primary else MaterialTheme.colorScheme.onSurface)
-                        }
-                    }
-
-                    Surface(
-                        modifier = Modifier
-                            .weight(1f)
-                            .clip(RoundedCornerShape(10.dp))
-                            .clickable { onSetFloatingSwitcherOrientation("HORIZONTAL") },
-                        shape = RoundedCornerShape(10.dp),
-                        color = if (!isVert) AppColors.primary.copy(alpha = 0.12f) else MaterialTheme.colorScheme.surface,
-                        border = BorderStroke(1.dp, if (!isVert) AppColors.primary else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.1f))
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(vertical = 8.dp, horizontal = 10.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.Center
-                        ) {
-                            Icon(Icons.Outlined.ChevronRight, contentDescription = null, tint = if (!isVert) AppColors.primary else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f), modifier = Modifier.size(16.dp))
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text(stringResource(R.string.settings_dialog_horizontal), fontSize = 12.sp, fontWeight = if (!isVert) FontWeight.Bold else FontWeight.Normal, color = if (!isVert) AppColors.primary else MaterialTheme.colorScheme.onSurface)
-                        }
+                        Icon(
+                            imageVector = if (option.value == "VERTICAL") Icons.Outlined.ExpandLess else Icons.Outlined.ChevronRight,
+                            contentDescription = null,
+                            tint = contentColor,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Text(
+                            text = option.label,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = contentColor,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
                     }
                 }
 
@@ -614,36 +655,27 @@ private fun AppearanceSubScreen(
                     color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.55f)
                 )
                 Spacer(modifier = Modifier.height(6.dp))
-                val timeouts = listOf(0 to stringResource(R.string.review_ui_never), 3 to "3s", 5 to "5s", 10 to "10s", 15 to "15s")
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    timeouts.forEach { (sec, label) ->
-                        val isSelected = floatingSwitcherAutoCollapseSec == sec
-                        Surface(
-                            modifier = Modifier
-                                .weight(1f)
-                                .clip(RoundedCornerShape(8.dp))
-                                .clickable { onSetFloatingSwitcherAutoCollapseSec(sec) },
-                            shape = RoundedCornerShape(8.dp),
-                            color = if (isSelected) AppColors.primary else MaterialTheme.colorScheme.surface,
-                            border = BorderStroke(1.dp, if (isSelected) AppColors.primary else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.15f))
-                        ) {
-                            Box(
-                                modifier = Modifier.padding(vertical = 6.dp),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Text(
-                                    text = label,
-                                    fontSize = 11.sp,
-                                    fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
-                                    color = if (isSelected) Color.White else MaterialTheme.colorScheme.onSurface
-                                )
-                            }
-                        }
-                    }
-                }
+                val timeouts = listOf(
+                    ai.antigem.ui.designsystem.DsSegmentOption(0, stringResource(R.string.review_ui_never)),
+                    ai.antigem.ui.designsystem.DsSegmentOption(3, "3s"),
+                    ai.antigem.ui.designsystem.DsSegmentOption(5, "5s"),
+                    ai.antigem.ui.designsystem.DsSegmentOption(10, "10s"),
+                    ai.antigem.ui.designsystem.DsSegmentOption(15, "15s")
+                )
+                ai.antigem.ui.designsystem.DsSlidingSelector(
+                    options = timeouts,
+                    selected = floatingSwitcherAutoCollapseSec,
+                    onSelect = onSetFloatingSwitcherAutoCollapseSec,
+                    equalWidth = true,
+                    contentPadding = PaddingValues(3.dp),
+                    itemSpacing = 2.dp,
+                    itemContentPadding = PaddingValues(horizontal = 4.dp, vertical = 7.dp),
+                    minItemHeight = 34.dp,
+                    textStyle = MaterialTheme.typography.labelSmall.copy(
+                        fontSize = 11.5.sp,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                )
 
                 Spacer(modifier = Modifier.height(14.dp))
 

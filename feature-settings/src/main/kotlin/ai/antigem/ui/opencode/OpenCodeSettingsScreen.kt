@@ -349,13 +349,33 @@ fun OpenCodeSettingsScreen(
         }
         SectionTitle(stringResource(R.string.open_code_settings_screen_agent_for_new_chats))
         SettingsContentCard {
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                agents.ifEmpty {
-                    listOf(ai.antigem.data.agent.opencode.OpenCodeAgent("build", "build", ""), ai.antigem.data.agent.opencode.OpenCodeAgent("plan", "plan", ""))
-                }.forEach { a ->
-                    FilterChip(selected = defaultAgent == a.id, onClick = { backend.prefs.setAgent(a.id) }, label = { Text(a.name.replaceFirstChar { it.uppercase() }) })
-                }
+            val agentList = agents.ifEmpty {
+                listOf(
+                    ai.antigem.data.agent.opencode.OpenCodeAgent("build", "build", ""),
+                    ai.antigem.data.agent.opencode.OpenCodeAgent("plan", "plan", "")
+                )
             }
+            val useEqualWidth = agentList.size <= 4
+            ai.antigem.ui.designsystem.DsSlidingSelector(
+                options = agentList.map { a ->
+                    ai.antigem.ui.designsystem.DsSegmentOption(
+                        value = a.id,
+                        label = a.name.replaceFirstChar { it.uppercase() }
+                    )
+                },
+                selected = defaultAgent,
+                onSelect = { backend.prefs.setAgent(it) },
+                modifier = if (useEqualWidth) Modifier.fillMaxWidth() else Modifier.horizontalScroll(rememberScrollState()),
+                equalWidth = useEqualWidth,
+                contentPadding = PaddingValues(4.dp),
+                itemSpacing = 4.dp,
+                itemContentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
+                minItemHeight = 38.dp,
+                textStyle = MaterialTheme.typography.labelMedium.copy(
+                    fontSize = 12.5.sp,
+                    fontWeight = FontWeight.SemiBold
+                )
+            )
             Text(
                 stringResource(R.string.open_code_settings_screen_build_makes_changes_plan_only_reads_and),
                 fontSize = 11.5.sp, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f), modifier = Modifier.padding(top = 6.dp)
@@ -552,10 +572,25 @@ private fun CustomProviderDialog(backend: OpenCodeChatBackend, initial: OpenCode
                         Column {
                             OutlinedTextField(name, { name = it }, label = { Text("名称") }, singleLine = true, modifier = Modifier.fillMaxWidth())
                             Spacer(Modifier.height(8.dp))
-                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                FilterChip(selected = kind == "openai", onClick = { kind = "openai" }, label = { Text("OpenAI 兼容") })
-                                FilterChip(selected = kind == "anthropic", onClick = { kind = "anthropic" }, label = { Text("Anthropic") })
-                            }
+                            ai.antigem.ui.designsystem.DsSlidingSelector(
+                                options = remember {
+                                    listOf(
+                                        ai.antigem.ui.designsystem.DsSegmentOption("openai", "OpenAI 兼容"),
+                                        ai.antigem.ui.designsystem.DsSegmentOption("anthropic", "Anthropic")
+                                    )
+                                },
+                                selected = kind,
+                                onSelect = { kind = it },
+                                equalWidth = true,
+                                contentPadding = PaddingValues(3.dp),
+                                itemSpacing = 4.dp,
+                                itemContentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
+                                minItemHeight = 36.dp,
+                                textStyle = MaterialTheme.typography.labelSmall.copy(
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                            )
                             Spacer(Modifier.height(4.dp))
                             OutlinedTextField(
                                 baseUrl, { baseUrl = it }, label = { Text(stringResource(R.string.claude_providers_page_base_url)) }, singleLine = true, modifier = Modifier.fillMaxWidth(),

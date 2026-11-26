@@ -6,6 +6,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.IntrinsicSize
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -319,10 +320,23 @@ private fun McpServerDialog(initial: McpDraft, onDismiss: () -> Unit, onSave: (M
                     isError = d.name.isNotBlank() && !nameOk, modifier = Modifier.fillMaxWidth()
                 )
                 Spacer(Modifier.height(8.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    FilterChip(selected = d.remote, onClick = { d = d.copy(remote = true) }, label = { Text(stringResource(R.string.codex_mcp_page_remote_http)) })
-                    FilterChip(selected = !d.remote, onClick = { d = d.copy(remote = false) }, label = { Text(stringResource(R.string.codex_mcp_page_local_command)) })
-                }
+                ai.antigem.ui.designsystem.DsSlidingSelector(
+                    options = listOf(
+                        ai.antigem.ui.designsystem.DsSegmentOption(true, stringResource(R.string.codex_mcp_page_remote_http)),
+                        ai.antigem.ui.designsystem.DsSegmentOption(false, stringResource(R.string.codex_mcp_page_local_command))
+                    ),
+                    selected = d.remote,
+                    onSelect = { d = d.copy(remote = it) },
+                    equalWidth = true,
+                    contentPadding = PaddingValues(3.dp),
+                    itemSpacing = 4.dp,
+                    itemContentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
+                    minItemHeight = 36.dp,
+                    textStyle = MaterialTheme.typography.labelSmall.copy(
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                )
                 Spacer(Modifier.height(4.dp))
                 if (d.remote) {
                     OutlinedTextField(d.url, { d = d.copy(url = it) }, label = { Text("URL") }, singleLine = true, modifier = Modifier.fillMaxWidth(),

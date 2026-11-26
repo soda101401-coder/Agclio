@@ -956,26 +956,34 @@ private fun CommandsSubScreen(
                             color = MaterialTheme.colorScheme.onSurface
                         )
                         Spacer(modifier = Modifier.height(6.dp))
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            val isTermOff = activeAutoExec.contains("OFF", ignoreCase = true)
-                            val isTermEager = activeAutoExec.contains("EAGER", ignoreCase = true)
-
-                            FilterChip(
-                                selected = isTermOff,
-                                onClick = { onSetGlobalCustomTerminalPolicy("CASCADE_COMMANDS_AUTO_EXECUTION_OFF") },
-                                label = { Text(stringResource(R.string.settings_dialog_ask_every_time), fontSize = 11.sp) },
-                                modifier = Modifier.weight(1f)
-                            )
-                            FilterChip(
-                                selected = isTermEager,
-                                onClick = { onSetGlobalCustomTerminalPolicy("CASCADE_COMMANDS_AUTO_EXECUTION_EAGER") },
-                                label = { Text(stringResource(R.string.settings_dialog_auto_run_eager), fontSize = 11.sp) },
-                                modifier = Modifier.weight(1f)
-                            )
+                        val selectedTerminalPolicy = when {
+                            activeAutoExec.contains("EAGER", ignoreCase = true) -> "CASCADE_COMMANDS_AUTO_EXECUTION_EAGER"
+                            activeAutoExec.contains("OFF", ignoreCase = true) -> "CASCADE_COMMANDS_AUTO_EXECUTION_OFF"
+                            else -> ""
                         }
+                        ai.antigem.ui.designsystem.DsSlidingSelector(
+                            options = listOf(
+                                ai.antigem.ui.designsystem.DsSegmentOption(
+                                    "CASCADE_COMMANDS_AUTO_EXECUTION_OFF",
+                                    stringResource(R.string.settings_dialog_ask_every_time)
+                                ),
+                                ai.antigem.ui.designsystem.DsSegmentOption(
+                                    "CASCADE_COMMANDS_AUTO_EXECUTION_EAGER",
+                                    stringResource(R.string.settings_dialog_auto_run_eager)
+                                )
+                            ),
+                            selected = selectedTerminalPolicy,
+                            onSelect = onSetGlobalCustomTerminalPolicy,
+                            equalWidth = true,
+                            contentPadding = PaddingValues(3.dp),
+                            itemSpacing = 4.dp,
+                            itemContentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
+                            minItemHeight = 36.dp,
+                            textStyle = MaterialTheme.typography.labelSmall.copy(
+                                fontSize = 11.5.sp,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                        )
 
                         Spacer(modifier = Modifier.height(8.dp))
 
@@ -987,33 +995,39 @@ private fun CommandsSubScreen(
                             color = MaterialTheme.colorScheme.onSurface
                         )
                         Spacer(modifier = Modifier.height(6.dp))
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
-                        ) {
-                            val isFileAsk = activeFileAccess.contains("ASK", ignoreCase = true)
-                            val isFileAllow = activeFileAccess.contains("ALLOW", ignoreCase = true)
-                            val isFileDeny = activeFileAccess.contains("DENY", ignoreCase = true)
-
-                            FilterChip(
-                                selected = isFileAsk,
-                                onClick = { onSetGlobalCustomFileAccessPolicy("AGENT_SETTING_POLICY_ASK") },
-                                label = { Text(stringResource(R.string.settings_dialog_ask), fontSize = 11.sp) },
-                                modifier = Modifier.weight(1f)
-                            )
-                            FilterChip(
-                                selected = isFileAllow,
-                                onClick = { onSetGlobalCustomFileAccessPolicy("AGENT_SETTING_POLICY_ALLOW") },
-                                label = { Text(stringResource(R.string.settings_dialog_allow), fontSize = 11.sp) },
-                                modifier = Modifier.weight(1f)
-                            )
-                            FilterChip(
-                                selected = isFileDeny,
-                                onClick = { onSetGlobalCustomFileAccessPolicy("AGENT_SETTING_POLICY_DENY") },
-                                label = { Text(stringResource(R.string.settings_dialog_deny), fontSize = 11.sp) },
-                                modifier = Modifier.weight(1f)
-                            )
+                        val selectedFilePolicy = when {
+                            activeFileAccess.contains("ALLOW", ignoreCase = true) -> "AGENT_SETTING_POLICY_ALLOW"
+                            activeFileAccess.contains("DENY", ignoreCase = true) -> "AGENT_SETTING_POLICY_DENY"
+                            activeFileAccess.contains("ASK", ignoreCase = true) -> "AGENT_SETTING_POLICY_ASK"
+                            else -> ""
                         }
+                        ai.antigem.ui.designsystem.DsSlidingSelector(
+                            options = listOf(
+                                ai.antigem.ui.designsystem.DsSegmentOption(
+                                    "AGENT_SETTING_POLICY_ASK",
+                                    stringResource(R.string.settings_dialog_ask)
+                                ),
+                                ai.antigem.ui.designsystem.DsSegmentOption(
+                                    "AGENT_SETTING_POLICY_ALLOW",
+                                    stringResource(R.string.settings_dialog_allow)
+                                ),
+                                ai.antigem.ui.designsystem.DsSegmentOption(
+                                    "AGENT_SETTING_POLICY_DENY",
+                                    stringResource(R.string.settings_dialog_deny)
+                                )
+                            ),
+                            selected = selectedFilePolicy,
+                            onSelect = onSetGlobalCustomFileAccessPolicy,
+                            equalWidth = true,
+                            contentPadding = PaddingValues(3.dp),
+                            itemSpacing = 4.dp,
+                            itemContentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
+                            minItemHeight = 36.dp,
+                            textStyle = MaterialTheme.typography.labelSmall.copy(
+                                fontSize = 11.5.sp,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                        )
                     }
                 }
             }

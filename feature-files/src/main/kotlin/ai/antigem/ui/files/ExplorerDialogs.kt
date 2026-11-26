@@ -764,14 +764,52 @@ internal fun ViewOptionsSheet(settings: ExplorerSettings, onChange: ((ExplorerSe
                     })
                 }
             }
-            SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth().padding(top = 4.dp)) {
-                SegmentedButton(selected = !settings.descending, onClick = { onChange { it.copy(descending = false) } }, shape = SegmentedButtonDefaults.itemShape(0, 2)) { Text(stringResource(R.string.explorer_dialogs_ascending)) }
-                SegmentedButton(selected = settings.descending, onClick = { onChange { it.copy(descending = true) } }, shape = SegmentedButtonDefaults.itemShape(1, 2)) { Text(stringResource(R.string.explorer_dialogs_descending)) }
-            }
+            ai.antigem.ui.designsystem.DsSlidingSelector(
+                options = listOf(
+                    ai.antigem.ui.designsystem.DsSegmentOption(false, stringResource(R.string.explorer_dialogs_ascending)),
+                    ai.antigem.ui.designsystem.DsSegmentOption(true, stringResource(R.string.explorer_dialogs_descending))
+                ),
+                selected = settings.descending,
+                onSelect = { desc -> onChange { it.copy(descending = desc) } },
+                modifier = Modifier.padding(top = 4.dp),
+                equalWidth = true,
+                contentPadding = PaddingValues(4.dp),
+                itemSpacing = 4.dp,
+                itemContentPadding = PaddingValues(horizontal = 8.dp, vertical = 9.dp),
+                minItemHeight = 38.dp
+            )
             Text(stringResource(R.string.explorer_dialogs_layout), fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 8.dp))
-            SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
-                SegmentedButton(selected = !settings.grid, onClick = { onChange { it.copy(grid = false) } }, shape = SegmentedButtonDefaults.itemShape(0, 2), icon = { Icon(Icons.Outlined.ViewList, null, Modifier.size(18.dp)) }) { Text(stringResource(R.string.explorer_dialogs_list)) }
-                SegmentedButton(selected = settings.grid, onClick = { onChange { it.copy(grid = true) } }, shape = SegmentedButtonDefaults.itemShape(1, 2), icon = { Icon(Icons.Outlined.GridView, null, Modifier.size(18.dp)) }) { Text(stringResource(R.string.explorer_dialogs_grid)) }
+            ai.antigem.ui.designsystem.DsSlidingSelector(
+                options = listOf(
+                    ai.antigem.ui.designsystem.DsSegmentOption(false, stringResource(R.string.explorer_dialogs_list)),
+                    ai.antigem.ui.designsystem.DsSegmentOption(true, stringResource(R.string.explorer_dialogs_grid))
+                ),
+                selected = settings.grid,
+                onSelect = { grid -> onChange { it.copy(grid = grid) } },
+                equalWidth = true,
+                contentPadding = PaddingValues(4.dp),
+                itemSpacing = 4.dp,
+                itemContentPadding = PaddingValues(horizontal = 8.dp, vertical = 9.dp),
+                minItemHeight = 38.dp
+            ) { option, _, contentColor ->
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Icon(
+                        imageVector = if (option.value) Icons.Outlined.GridView else Icons.Outlined.ViewList,
+                        contentDescription = null,
+                        tint = contentColor,
+                        modifier = Modifier.size(17.dp)
+                    )
+                    Text(
+                        text = option.label,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = contentColor,
+                        maxLines = 1
+                    )
+                }
             }
             SwitchRow(stringResource(R.string.workspace_file_folders_first), settings.foldersFirst) { v -> onChange { it.copy(foldersFirst = v) } }
             SwitchRow(stringResource(R.string.workspace_file_show_hidden), settings.showHidden, stringResource(R.string.workspace_file_hidden_help)) { v -> onChange { it.copy(showHidden = v) } }

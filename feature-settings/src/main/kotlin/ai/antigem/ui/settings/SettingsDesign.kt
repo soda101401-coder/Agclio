@@ -6,6 +6,7 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxSize
@@ -43,6 +44,7 @@ import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -225,29 +227,35 @@ internal fun <T> SettingsSegments(
     selected: T?,
     onSelect: (T) -> Unit
 ) {
-    val colors = MaterialTheme.colorScheme
-    Row(
-        Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).selectableGroup(),
-        horizontalArrangement = Arrangement.spacedBy(4.dp)
-    ) {
-        options.forEach { (value, label) ->
-            val checked = value == selected
-            Box(
-                Modifier.clip(CircleShape)
-                    .background(if (checked) colors.onSurface.copy(alpha = 0.08f) else Color.Transparent)
-                    .selectable(selected = checked, role = Role.RadioButton, onClick = { onSelect(value) })
-                    .heightIn(min = 48.dp)
-                    .padding(horizontal = 14.dp, vertical = 8.dp),
-                contentAlignment = Alignment.Center
-            ) {
-                Text(
-                    label,
-                    style = MaterialTheme.typography.labelLarge,
-                    color = if (checked) colors.onSurface else colors.onSurfaceVariant
-                )
-            }
+    val segmentOptions = remember(options) {
+        options.mapIndexed { index, (_, label) ->
+            ai.antigem.ui.designsystem.DsSegmentOption(value = index, label = label)
         }
     }
+    val selectedIndex = remember(options, selected) {
+        options.indexOfFirst { it.first == selected }
+    }
+    val useEqualWidth = options.size <= 6
+    val selectorModifier = if (useEqualWidth) {
+        Modifier.fillMaxWidth()
+    } else {
+        Modifier.horizontalScroll(rememberScrollState())
+    }
+    ai.antigem.ui.designsystem.DsSlidingSelector(
+        options = segmentOptions,
+        selected = selectedIndex,
+        onSelect = { idx -> options.getOrNull(idx)?.let { onSelect(it.first) } },
+        modifier = selectorModifier,
+        equalWidth = useEqualWidth,
+        contentPadding = PaddingValues(4.dp),
+        itemSpacing = 2.dp,
+        itemContentPadding = PaddingValues(horizontal = if (useEqualWidth) 8.dp else 12.dp, vertical = 8.dp),
+        minItemHeight = 38.dp,
+        textStyle = MaterialTheme.typography.labelMedium.copy(
+            fontSize = if (options.size >= 5) 12.sp else 13.sp,
+            fontWeight = FontWeight.SemiBold
+        )
+    )
 }
 
 @Composable

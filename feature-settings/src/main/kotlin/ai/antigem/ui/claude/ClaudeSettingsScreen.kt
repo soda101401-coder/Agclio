@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -944,11 +945,27 @@ private fun PluginsPage(deps: ClaudeSettingsDeps) {
     }
 
     Column(Modifier.fillMaxSize()) {
-        TabRow(selectedTabIndex = tab, containerColor = Color.Transparent) {
-            listOf("已安装", "发现", "市场").forEachIndexed { i, t ->
-                Tab(selected = tab == i, onClick = { tab = i }, text = { Text(t, fontSize = 13.sp) })
-            }
-        }
+        ai.antigem.ui.designsystem.DsSlidingSelector(
+            options = remember {
+                listOf(
+                    ai.antigem.ui.designsystem.DsSegmentOption(0, "已安装"),
+                    ai.antigem.ui.designsystem.DsSegmentOption(1, "发现"),
+                    ai.antigem.ui.designsystem.DsSegmentOption(2, "市场")
+                )
+            },
+            selected = tab,
+            onSelect = { tab = it },
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+            equalWidth = true,
+            contentPadding = PaddingValues(4.dp),
+            itemSpacing = 2.dp,
+            itemContentPadding = PaddingValues(horizontal = 8.dp, vertical = 9.dp),
+            minItemHeight = 38.dp,
+            textStyle = MaterialTheme.typography.labelMedium.copy(
+                fontSize = 13.sp,
+                fontWeight = FontWeight.SemiBold
+            )
+        )
         val d = data
         if (d == null) {
             Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {

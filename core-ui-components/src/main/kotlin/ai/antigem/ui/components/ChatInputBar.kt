@@ -500,25 +500,33 @@ fun ChatInputBar(
                                     modifier = Modifier.weight(1f, fill = false)
                                 )
 
-                                // 5h or 7d share left (compact so full model name gets priority width)
+                                // 5h or 7d share left as a compact circular ring (horizontal, single-line)
                                 val left = quota?.pillRemaining
-                                val pctText = quota?.pillText
-                                if (left != null && pctText != null) {
-                                    Spacer(modifier = Modifier.width(3.dp))
-                                    val badgeColor = ai.antigem.ui.models.quotaLeftColor(left)
-                                    Box(
-                                        modifier = Modifier
-                                            .clip(RoundedCornerShape(4.dp))
-                                            .background(badgeColor.copy(alpha = 0.14f))
-                                            .padding(horizontal = 3.dp, vertical = 1.dp)
+                                if (left != null) {
+                                    Spacer(modifier = Modifier.width(5.dp))
+                                    val ringColor = ai.antigem.ui.models.quotaIndicatorColor(left)
+                                    val trackColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.14f)
+                                    androidx.compose.foundation.Canvas(
+                                        modifier = Modifier.size(14.dp)
                                     ) {
-                                        Text(
-                                            text = if (quota?.pillIsWeekly == true) "7d $pctText" else pctText,
-                                            fontSize = 9.sp,
-                                            fontWeight = FontWeight.SemiBold,
-                                            color = badgeColor,
-                                            maxLines = 1,
-                                            softWrap = false
+                                        val strokePx = 2.dp.toPx()
+                                        val stroke = androidx.compose.ui.graphics.drawscope.Stroke(
+                                            width = strokePx,
+                                            cap = androidx.compose.ui.graphics.StrokeCap.Round
+                                        )
+                                        drawArc(
+                                            color = trackColor,
+                                            startAngle = 0f,
+                                            sweepAngle = 360f,
+                                            useCenter = false,
+                                            style = stroke
+                                        )
+                                        drawArc(
+                                            color = ringColor,
+                                            startAngle = -90f,
+                                            sweepAngle = 360f * left.coerceIn(0f, 1f),
+                                            useCenter = false,
+                                            style = stroke
                                         )
                                     }
                                 }

@@ -18,6 +18,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.Check
+import androidx.compose.material.icons.outlined.KeyboardArrowDown
+import androidx.compose.material.icons.outlined.KeyboardArrowUp
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -33,6 +35,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
@@ -111,13 +114,13 @@ internal fun ModelChoiceSheet(
 internal fun modelMatches(query: String, vararg fields: String): Boolean =
     query.isEmpty() || fields.any { it.contains(query, ignoreCase = true) }
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun ModelChoiceGroupLabel(
     title: String,
     count: Int,
     first: Boolean,
-    windows: List<QuotaWindowUi> = emptyList()
+    windows: List<QuotaWindowUi> = emptyList(),
+    footer: (@Composable () -> Unit)? = null
 ) {
     Column(
         Modifier.fillMaxWidth().padding(top = if (first) 0.dp else SettingsDesign.GroupSpacing, bottom = 12.dp),
@@ -128,9 +131,22 @@ internal fun ModelChoiceGroupLabel(
             Text(title, Modifier.weight(1f), color = color, fontSize = 14.sp)
             Text(stringResource(R.string.main_ui_models, count), color = color, fontSize = 13.sp)
         }
-        if (windows.isNotEmpty()) {
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                windows.forEach { QuotaMeter(it) }
+        if (windows.isNotEmpty() || footer != null) {
+            Surface(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(16.dp),
+                color = MaterialTheme.colorScheme.surface
+            ) {
+                Column(
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    windows.forEach { QuotaMeter(it) }
+                    if (windows.isNotEmpty() && footer != null) {
+                        ai.antigem.ui.designsystem.DsHairlineDivider()
+                    }
+                    footer?.invoke()
+                }
             }
         }
     }
@@ -146,11 +162,13 @@ internal fun ModelChoiceRow(
     onSelect: () -> Unit,
     enabled: Boolean = true,
     warning: Boolean = false,
+    expandable: Boolean = false,
+    expanded: Boolean = false,
     leading: (@Composable () -> Unit)? = null,
     extra: (@Composable () -> Unit)? = null
 ) {
     val colors = MaterialTheme.colorScheme
-    val background = if (selected) colors.onSurface.copy(alpha = 0.11f).compositeOver(colors.surface) else colors.surface
+    val background = colors.surface
     Column(
         Modifier.fillMaxWidth()
             .padding(bottom = if (index == count - 1) 0.dp else SettingsDesign.ItemSpacing)
@@ -160,21 +178,29 @@ internal fun ModelChoiceRow(
         Row(
             Modifier.fillMaxWidth()
                 .selectable(selected, enabled = enabled, role = Role.RadioButton, onClick = onSelect)
-                .heightIn(min = if (description.isBlank()) 56.dp else 68.dp)
+                .heightIn(min = if (description.isBlank()) 56.dp else 64.dp)
                 .padding(horizontal = SettingsDesign.PageGutter, vertical = 10.dp),
             horizontalArrangement = Arrangement.spacedBy(12.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             if (leading != null) leading()
             else ModelBrandLogo(modelId = title, displayName = title, size = 24.dp, tone = BrandLogoTone.BrandColor)
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                Text(title, color = colors.onSurface, fontSize = 16.sp, lineHeight = 21.sp)
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(title, color = colors.onSurface, fontSize = 15.5.sp, fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal, lineHeight = 20.sp)
                 if (description.isNotBlank()) Text(
                     description, color = if (warning) ai.antigem.theme.QuotaAmber else colors.onSurfaceVariant,
-                    fontSize = 13.sp, lineHeight = 18.sp
+                    fontSize = 12.5.sp, lineHeight = 17.sp
                 )
             }
-            if (selected) Icon(Icons.Outlined.Check, null, Modifier.size(24.dp), tint = colors.onSurface)
+            when {
+                selected -> Icon(Icons.Outlined.Check, null, Modifier.size(20.dp), tint = colors.onSurface)
+                expandable -> Icon(
+                    if (expanded) Icons.Outlined.KeyboardArrowUp else Icons.Outlined.KeyboardArrowDown,
+                    null,
+                    Modifier.size(20.dp),
+                    tint = colors.onSurfaceVariant
+                )
+            }
         }
         if (extra != null) Box(Modifier.padding(start = 16.dp, end = 16.dp, bottom = 12.dp)) { extra() }
     }

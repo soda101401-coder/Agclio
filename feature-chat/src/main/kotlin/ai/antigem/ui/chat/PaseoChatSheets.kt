@@ -117,11 +117,20 @@ fun PaseoModelSelectorSheet(
                     }
                 }
             }
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                PaseoPickerSection.entries.forEach { item ->
-                    FilterChip(selected = section == item, onClick = { section = item }, label = { Text(item.label) })
-                }
-            }
+            ai.antigem.ui.designsystem.DsSlidingSelector(
+                options = remember {
+                    PaseoPickerSection.entries.map { item ->
+                        ai.antigem.ui.designsystem.DsSegmentOption(value = item, label = item.label)
+                    }
+                },
+                selected = section,
+                onSelect = { section = it },
+                equalWidth = true,
+                contentPadding = androidx.compose.foundation.layout.PaddingValues(4.dp),
+                itemSpacing = 2.dp,
+                itemContentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 8.dp, vertical = 8.dp),
+                minItemHeight = 38.dp
+            )
             Column(
                 Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()).padding(bottom = 12.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp)

@@ -130,42 +130,40 @@ fun SkillsAndPluginsSubScreen(
             }
 
             // Top Navigation Tabs
-            TabRow(
-                selectedTabIndex = selectedTab,
-                containerColor = Color.Transparent,
-                contentColor = MaterialTheme.colorScheme.primary,
-                divider = { HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)) }
-            ) {
-                Tab(
-                    selected = selectedTab == 0,
-                    onClick = { selectedTab = 0 },
-                    text = {
-                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            Icon(Icons.Outlined.Psychology, contentDescription = null, modifier = Modifier.size(16.dp))
-                            Text(stringResource(R.string.skills_and_plugins_sub_screen_skills, skills.size.toString()), fontSize = 13.sp, fontWeight = if (selectedTab == 0) FontWeight.Bold else FontWeight.Normal)
-                        }
+            val navTabs = listOf(
+                Triple(0, stringResource(R.string.skills_and_plugins_sub_screen_skills, skills.size.toString()), Icons.Outlined.Psychology),
+                Triple(1, stringResource(R.string.skills_and_plugins_sub_screen_plugins, installedPlugins.size.toString()), Icons.Outlined.Extension),
+                Triple(2, stringResource(R.string.skills_and_plugins_sub_screen_store), Icons.Outlined.Storefront)
+            )
+            val navIcons = remember(navTabs) { navTabs.associate { it.first to it.third } }
+            ai.antigem.ui.designsystem.DsSlidingSelector(
+                options = navTabs.map { (id, label, _) ->
+                    ai.antigem.ui.designsystem.DsSegmentOption(value = id, label = label)
+                },
+                selected = selectedTab,
+                onSelect = { selectedTab = it },
+                equalWidth = true,
+                contentPadding = PaddingValues(4.dp),
+                itemSpacing = 2.dp,
+                itemContentPadding = PaddingValues(horizontal = 6.dp, vertical = 9.dp),
+                minItemHeight = 40.dp
+            ) { option, _, contentColor ->
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(5.dp)
+                ) {
+                    navIcons[option.value]?.let { icon ->
+                        Icon(icon, contentDescription = null, tint = contentColor, modifier = Modifier.size(15.dp))
                     }
-                )
-                Tab(
-                    selected = selectedTab == 1,
-                    onClick = { selectedTab = 1 },
-                    text = {
-                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            Icon(Icons.Outlined.Extension, contentDescription = null, modifier = Modifier.size(16.dp))
-                            Text(stringResource(R.string.skills_and_plugins_sub_screen_plugins, installedPlugins.size.toString()), fontSize = 13.sp, fontWeight = if (selectedTab == 1) FontWeight.Bold else FontWeight.Normal)
-                        }
-                    }
-                )
-                Tab(
-                    selected = selectedTab == 2,
-                    onClick = { selectedTab = 2 },
-                    text = {
-                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            Icon(Icons.Outlined.Storefront, contentDescription = null, modifier = Modifier.size(16.dp))
-                            Text(stringResource(R.string.skills_and_plugins_sub_screen_store), fontSize = 13.sp, fontWeight = if (selectedTab == 2) FontWeight.Bold else FontWeight.Normal)
-                        }
-                    }
-                )
+                    Text(
+                        text = option.label,
+                        fontSize = 12.5.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = contentColor,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
             }
 
             // Tab Content
@@ -258,34 +256,27 @@ private fun SkillsTabView(
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                FilterChip(
-                    selected = filterScope == "GLOBAL",
-                    onClick = { onSetScope("GLOBAL") },
-                    label = { Text(stringResource(R.string.skills_and_plugins_sub_screen_global_default), fontSize = 11.5.sp) },
-                    leadingIcon = if (filterScope == "GLOBAL") {
-                        { Icon(Icons.Default.Check, contentDescription = null, modifier = Modifier.size(14.dp)) }
-                    } else null,
-                    shape = RoundedCornerShape(8.dp)
+            ai.antigem.ui.designsystem.DsSlidingSelector(
+                options = listOf(
+                    ai.antigem.ui.designsystem.DsSegmentOption("GLOBAL", stringResource(R.string.skills_and_plugins_sub_screen_global_default)),
+                    ai.antigem.ui.designsystem.DsSegmentOption("WORKSPACE", stringResource(R.string.skills_and_plugins_sub_screen_project_workspace)),
+                    ai.antigem.ui.designsystem.DsSegmentOption("ALL", stringResource(R.string.skills_and_plugins_sub_screen_all))
+                ),
+                selected = filterScope,
+                onSelect = onSetScope,
+                modifier = Modifier.weight(1f),
+                equalWidth = true,
+                contentPadding = PaddingValues(3.dp),
+                itemSpacing = 2.dp,
+                itemContentPadding = PaddingValues(horizontal = 6.dp, vertical = 7.dp),
+                minItemHeight = 34.dp,
+                textStyle = MaterialTheme.typography.labelSmall.copy(
+                    fontSize = 11.5.sp,
+                    fontWeight = FontWeight.SemiBold
                 )
-                FilterChip(
-                    selected = filterScope == "WORKSPACE",
-                    onClick = { onSetScope("WORKSPACE") },
-                    label = { Text(stringResource(R.string.skills_and_plugins_sub_screen_project_workspace), fontSize = 11.5.sp) },
-                    leadingIcon = if (filterScope == "WORKSPACE") {
-                        { Icon(Icons.Default.Check, contentDescription = null, modifier = Modifier.size(14.dp)) }
-                    } else null,
-                    shape = RoundedCornerShape(8.dp)
-                )
-                FilterChip(
-                    selected = filterScope == "ALL",
-                    onClick = { onSetScope("ALL") },
-                    label = { Text(stringResource(R.string.skills_and_plugins_sub_screen_all), fontSize = 11.5.sp) },
-                    shape = RoundedCornerShape(8.dp)
-                )
-            }
+            )
 
             IconButton(onClick = onRefresh, modifier = Modifier.size(32.dp)) {
                 if (isLoading) {

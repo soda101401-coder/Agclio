@@ -61,41 +61,59 @@ import ai.antigem.theme.QuotaGreen
 import ai.antigem.theme.QuotaRed
 import ai.antigem.ui.designsystem.DsSegmentedSelector
 
-/** "5h ▬▬▬▭ 85% · 2h 4m": a limit's share left as a small meter. */
+/** "5h  ▬▬▬▬▬▭  86%  4小时16分": clean flat quota bar row inside a consolidated card. */
 @Composable
 fun QuotaMeter(window: QuotaWindowUi, modifier: Modifier = Modifier) {
     val pctText = quotaPercentText(window.remaining, window.oneDecimal)
-    val color = quotaLeftColor(window.remaining)
+    val color = quotaIndicatorColor(window.remaining)
     val fill by animateFloatAsState(window.remaining.coerceIn(0f, 1f), label = "quota_meter")
     val time = formatCleanCountdown(window.resetIso, window.countdown)
-    val muted = MaterialTheme.colorScheme.onSurface
-    Surface(
-        modifier = modifier,
-        shape = RoundedCornerShape(8.dp),
-        color = muted.copy(alpha = 0.04f),
-        border = BorderStroke(0.75.dp, muted.copy(alpha = 0.08f))
+    val onSurface = MaterialTheme.colorScheme.onSurface
+    val muted = MaterialTheme.colorScheme.onSurfaceVariant
+    Row(
+        modifier = modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp)
     ) {
-        Row(
-            Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-            verticalAlignment = Alignment.CenterVertically
+        Text(
+            text = window.label,
+            fontSize = 13.sp,
+            fontWeight = FontWeight.Medium,
+            color = muted,
+            modifier = Modifier.width(26.dp),
+            softWrap = false
+        )
+        Box(
+            Modifier
+                .weight(1f)
+                .height(5.dp)
+                .clip(RoundedCornerShape(3.dp))
+                .background(onSurface.copy(alpha = 0.10f))
         ) {
-            Text(window.label, fontSize = 11.sp, fontWeight = FontWeight.Bold, color = muted.copy(alpha = 0.8f), softWrap = false)
-            Spacer(Modifier.width(5.dp))
-            Box(Modifier.width(24.dp).height(4.dp).clip(RoundedCornerShape(2.dp)).background(muted.copy(alpha = 0.12f))) {
-                Box(Modifier.fillMaxWidth(fill).fillMaxHeight().clip(RoundedCornerShape(2.dp)).background(color))
-            }
-            Spacer(Modifier.width(5.dp))
+            Box(
+                Modifier
+                    .fillMaxWidth(fill)
+                    .fillMaxHeight()
+                    .clip(RoundedCornerShape(3.dp))
+                    .background(color)
+            )
+        }
+        Text(
+            text = pctText,
+            fontSize = 13.sp,
+            fontFamily = FontFamily.Monospace,
+            fontWeight = FontWeight.SemiBold,
+            color = if (window.remaining <= 0.5f) color else onSurface,
+            softWrap = false
+        )
+        if (time.isNotBlank()) {
             Text(
-                pctText,
-                fontSize = 11.sp,
-                fontFamily = FontFamily.Monospace,
-                fontWeight = FontWeight.SemiBold,
-                color = color,
+                text = time,
+                fontSize = 12.sp,
+                color = muted,
+                maxLines = 1,
                 softWrap = false
             )
-            if (time.isNotBlank()) {
-                Text(" · $time", fontSize = 11.sp, color = muted.copy(alpha = 0.55f), maxLines = 1, softWrap = false)
-            }
         }
     }
 }
@@ -145,40 +163,53 @@ fun QuotaGroupHeader(
     }
 }
 
-/** "Shown in chat [5h | 7d]": which limit the model pill in the chat shows. */
+/** "聊天中显示 [5h] [7d]": compact monochrome toggle inside the quota card. */
 @Composable
 fun PillWindowRow(selected: QuotaPillWindow, accent: Color, modifier: Modifier = Modifier, onSelect: (QuotaPillWindow) -> Unit) {
-    Row(modifier.fillMaxWidth().padding(top = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-        Column(Modifier.weight(1f)) {
-            Text(stringResource(R.string.quota_group_ui_shown_in_chat), fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface)
-            Text(
-                stringResource(R.string.quota_group_ui_share_left_next_to_the_model_name),
-                fontSize = 11.sp,
-                lineHeight = 14.sp,
-                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.55f)
-            )
-        }
-        Spacer(Modifier.width(12.dp))
-        DsSegmentedSelector(
-            options = listOf(QuotaPillWindow.FIVE_HOUR to "5h", QuotaPillWindow.WEEKLY to "7d"),
-            selected = selected,
-            accent = accent,
-            onSelect = onSelect,
-            modifier = Modifier.width(108.dp)
+    val onSurface = MaterialTheme.colorScheme.onSurface
+    val muted = MaterialTheme.colorScheme.onSurfaceVariant
+    Row(
+        modifier = modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(
+            text = stringResource(R.string.quota_group_ui_shown_in_chat),
+            fontSize = 13.sp,
+            fontWeight = FontWeight.Medium,
+            color = muted,
+            modifier = Modifier.weight(1f)
         )
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+            listOf(QuotaPillWindow.FIVE_HOUR to "5h", QuotaPillWindow.WEEKLY to "7d").forEach { (win, label) ->
+                val isSelected = selected == win
+                Surface(
+                    onClick = { onSelect(win) },
+                    shape = CircleShape,
+                    color = if (isSelected) ai.antigem.ui.designsystem.dsSoftSelectedFill() else Color.Transparent
+                ) {
+                    Text(
+                        text = label,
+                        fontSize = 12.5.sp,
+                        fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
+                        color = if (isSelected) onSurface else muted,
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp)
+                    )
+                }
+            }
+        }
     }
 }
 
 /** Header button that turns group editing on and off. */
 @Composable
 fun EditGroupsAction(editing: Boolean, accent: Color, onToggle: () -> Unit) {
-    val bg by animateColorAsState(if (editing) accent.copy(alpha = 0.16f) else Color.Transparent, label = "edit_groups_bg")
+    val bg by animateColorAsState(if (editing) ai.antigem.ui.designsystem.dsSoftSelectedFill() else Color.Transparent, label = "edit_groups_bg")
     IconButton(onClick = onToggle, modifier = Modifier.size(38.dp)) {
         Box(Modifier.size(32.dp).clip(CircleShape).background(bg), contentAlignment = Alignment.Center) {
             Icon(
                 if (editing) Icons.Filled.Check else Icons.Outlined.Edit,
                 contentDescription = if (editing) stringResource(R.string.quota_group_ui_done_editing_groups) else stringResource(R.string.quota_group_ui_edit_quota_groups),
-                tint = accent,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.size(18.dp)
             )
         }
@@ -190,12 +221,12 @@ fun EditGroupsAction(editing: Boolean, accent: Color, onToggle: () -> Unit) {
 fun EditGroupsBanner(accent: Color, modifier: Modifier = Modifier, onDone: () -> Unit) {
     Surface(
         modifier = modifier.fillMaxWidth().padding(top = 10.dp),
-        shape = RoundedCornerShape(12.dp),
-        color = accent.copy(alpha = 0.08f),
-        border = BorderStroke(1.dp, accent.copy(alpha = 0.3f))
+        shape = RoundedCornerShape(14.dp),
+        color = ai.antigem.ui.designsystem.dsSoftSelectedFill(),
+        border = BorderStroke(0.75.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
     ) {
         Row(Modifier.padding(start = 12.dp, end = 4.dp, top = 8.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-            Icon(Icons.Outlined.Tune, null, tint = accent, modifier = Modifier.size(18.dp))
+            Icon(Icons.Outlined.Tune, null, tint = MaterialTheme.colorScheme.onSurface, modifier = Modifier.size(18.dp))
             Spacer(Modifier.width(10.dp))
             Column(Modifier.weight(1f)) {
                 Text(stringResource(R.string.quota_group_ui_edit_quota_groups), fontSize = 13.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface)
@@ -203,10 +234,10 @@ fun EditGroupsBanner(accent: Color, modifier: Modifier = Modifier, onDone: () ->
                     stringResource(R.string.quota_group_ui_pick_which_limit_each_model_counts_against),
                     fontSize = 11.5.sp,
                     lineHeight = 15.sp,
-                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f)
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
-            TextButton(onClick = onDone) { Text(stringResource(R.string.browser_screen_done), color = accent, fontWeight = FontWeight.SemiBold) }
+            TextButton(onClick = onDone) { Text(stringResource(R.string.browser_screen_done), color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.SemiBold) }
         }
     }
 }

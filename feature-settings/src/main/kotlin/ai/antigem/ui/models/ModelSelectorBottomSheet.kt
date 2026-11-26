@@ -2,6 +2,8 @@ package ai.antigem.ui.models
 
 import ai.antigem.core.resources.R
 import androidx.compose.ui.res.stringResource
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.runtime.Composable
@@ -13,6 +15,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import ai.antigem.domain.model.AgyQuotaGroups
 import ai.antigem.domain.model.AiModel
 import ai.antigem.domain.model.ModelFamily
@@ -23,7 +26,6 @@ import ai.antigem.domain.model.QuotaGroup
 import ai.antigem.domain.model.QuotaSummaryResponse
 import ai.antigem.ui.components.ModelBrandLogo
 import ai.antigem.ui.components.BrandLogoTone
-import ai.antigem.ui.settings.SettingsSegments
 import ai.antigem.ui.components.AgyAccent
 import ai.antigem.ui.components.ClaudeAccent
 
@@ -58,6 +60,10 @@ fun ModelSelectorBottomSheet(
             ?.tierLabel
             ?.ifBlank { null }
     }
+    val activeFamilyId = remember(families, selectedModelId) {
+        families.firstOrNull { family -> family.variants.any { it.model.id == selectedModelId } }?.baseId
+    }
+    var expandedFamilyId by remember(activeFamilyId) { mutableStateOf(activeFamilyId) }
     val sections = remember(groups, families, overrides) {
         if (groups.isEmpty()) {
             listOf(AgySection(null, families))
@@ -67,6 +73,7 @@ fun ModelSelectorBottomSheet(
                 listOfNotNull(byGroup[null]?.let { AgySection(null, it) })
         }
     }
+    val hasFiveHourQuota = remember(groups) { groups.any { it.fiveHour != null } }
     ModelChoiceSheet(
         onDismiss = onDismiss,
         refreshing = isRefreshing,
@@ -76,11 +83,6 @@ fun ModelSelectorBottomSheet(
         }
     ) { query, noMatches ->
         if (editing) item("edit") { EditGroupsBanner(AgyAccent) { editing = false } }
-        else if (groups.any { it.fiveHour != null }) {
-            item("pill-window") {
-                PillWindowRow(pillWindow, AgyAccent) { ModelGroupPrefs.setPillWindow(QuotaAgent.AGY, it) }
-            }
-        }
 
         var first = true
         sections.forEach { section ->
@@ -94,20 +96,44 @@ fun ModelSelectorBottomSheet(
                 first = false
                 val accent = section.group?.let(::agyGroupColor) ?: AgyAccent
                 item("group:${section.group?.id.orEmpty()}") {
-                    ModelChoiceGroupLabel(title, shown.size, firstGroup, section.group?.headerWindows.orEmpty())
+                    ModelChoiceGroupLabel(
+                        title = title,
+                        count = shown.size,
+                        first = firstGroup,
+                        windows = section.group?.headerWindows.orEmpty(),
+                        footer = if (firstGroup && !editing && hasFiveHourQuota) {
+                            { PillWindowRow(pillWindow, AgyAccent) { ModelGroupPrefs.setPillWindow(QuotaAgent.AGY, it) } }
+                        } else null
+                    )
                 }
                 itemsIndexed(shown, key = { _, family -> "model:${family.baseId}" }, contentType = { _, _ -> "model" }) { index, family ->
                     val variants = remember(family) { family.variants.sortedBy { tierRank(it.tierLabel) } }
                     val active = variants.firstOrNull { it.model.id == selectedModelId }
+                    val isExpanded = !editing && variants.size > 1 && (expandedFamilyId == family.baseId || active != null)
                     val key = AgyQuotaGroups.modelKey(family.variants.first().model)
                     val select: (String) -> Unit = { id ->
                         onSelectModel(id)
                         onDismiss()
                     }
                     ModelChoiceRow(
-                        family.baseName, family.description, index, shown.size, active != null,
-                        onSelect = { select((active ?: defaultVariant(variants)).model.id) },
+                        title = family.baseName,
+                        description = family.description,
+                        index = index,
+                        count = shown.size,
+                        selected = active != null,
+                        onSelect = {
+                            if (!editing && variants.size > 1 && active == null && expandedFamilyId != family.baseId) {
+                                expandedFamilyId = family.baseId
+                            } else {
+                                val target = active ?: variants.firstOrNull {
+                                    preferredTierLabel != null && it.tierLabel.equals(preferredTierLabel, ignoreCase = true)
+                                } ?: defaultVariant(variants)
+                                select(target.model.id)
+                            }
+                        },
                         enabled = !editing,
+                        expandable = !editing && variants.size > 1,
+                        expanded = isExpanded,
                         leading = {
                             ModelBrandLogo(
                                 modelId = (active ?: defaultVariant(variants)).model.id,
@@ -117,7 +143,7 @@ fun ModelSelectorBottomSheet(
                                 tone = BrandLogoTone.BrandColor
                             )
                         },
-                        extra = if (editing || variants.size > 1) {
+                        extra = if (editing || isExpanded) {
                             {
                                 if (editing) {
                                     GroupMoveButton(
@@ -129,7 +155,7 @@ fun ModelSelectorBottomSheet(
                                         onPick = { ModelGroupPrefs.setGroup(QuotaAgent.AGY, key, it) }
                                     )
                                 } else {
-                                    SettingsSegments(
+                                    GrokTierPillBar(
                                         options = variants.map { it.model.id to it.tierLabel.ifBlank { it.model.displayName } },
                                         selected = active?.model?.id,
                                         onSelect = select
@@ -151,6 +177,49 @@ fun ModelSelectorBottomSheet(
 }
 
 private data class AgySection(val group: QuotaGroup?, val families: List<SubGroupedModel>)
+
+@Composable
+private fun GrokTierPillBar(
+    options: List<Pair<String, String>>,
+    selected: String?,
+    onSelect: (String) -> Unit
+) {
+    androidx.compose.material3.Surface(
+        modifier = androidx.compose.ui.Modifier.fillMaxWidth(),
+        shape = androidx.compose.foundation.shape.CircleShape,
+        color = androidx.compose.material3.MaterialTheme.colorScheme.surfaceVariant
+    ) {
+        androidx.compose.foundation.layout.Row(
+            modifier = androidx.compose.ui.Modifier
+                .fillMaxWidth()
+                .padding(4.dp),
+            horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(4.dp)
+        ) {
+            options.forEach { (id, label) ->
+                val isSel = id == selected
+                androidx.compose.material3.Surface(
+                    onClick = { onSelect(id) },
+                    modifier = androidx.compose.ui.Modifier.weight(1f),
+                    shape = androidx.compose.foundation.shape.CircleShape,
+                    color = if (isSel) ai.antigem.ui.designsystem.dsHighContrastFill() else Color.Transparent
+                ) {
+                    androidx.compose.foundation.layout.Box(
+                        modifier = androidx.compose.ui.Modifier.padding(vertical = 8.dp),
+                        contentAlignment = androidx.compose.ui.Alignment.Center
+                    ) {
+                        androidx.compose.material3.Text(
+                            text = label,
+                            fontSize = 13.sp,
+                            fontWeight = if (isSel) androidx.compose.ui.text.font.FontWeight.SemiBold else androidx.compose.ui.text.font.FontWeight.Normal,
+                            color = if (isSel) ai.antigem.ui.designsystem.dsOnHighContrastFill() else androidx.compose.material3.MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
 
 private fun agyGroupColor(g: QuotaGroup): Color = when {
     g.id == "argon" || g.title.contains("argon", ignoreCase = true) -> Color(0xFF9B6BDF)

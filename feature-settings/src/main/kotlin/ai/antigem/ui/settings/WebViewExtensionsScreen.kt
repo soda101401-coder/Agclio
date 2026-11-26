@@ -18,7 +18,9 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import ai.antigem.ui.browser.BrowserExtension
 import ai.antigem.ui.browser.BrowserExtensionManager
 import ai.antigem.ui.browser.PluginRepositories
@@ -80,10 +82,23 @@ fun WebViewExtensionsScreen(onChanged: () -> Unit) {
     // Repository listings also drive the "update available" line on installed plugins
     LaunchedEffect(Unit) { PluginRepositories.refreshAll() }
     Column(Modifier.fillMaxSize().bouncyVerticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        TabRow(selectedTabIndex = tab) {
-            Tab(selected = tab == 0, onClick = { tab = 0 }, text = { Text(stringResource(R.string.claude_settings_screen_installed)) })
-            Tab(selected = tab == 1, onClick = { tab = 1 }, text = { Text(stringResource(R.string.git_hub_screen_repositories)) })
-        }
+        ai.antigem.ui.designsystem.DsSlidingSelector(
+            options = listOf(
+                ai.antigem.ui.designsystem.DsSegmentOption(0, stringResource(R.string.claude_settings_screen_installed)),
+                ai.antigem.ui.designsystem.DsSegmentOption(1, stringResource(R.string.git_hub_screen_repositories))
+            ),
+            selected = tab,
+            onSelect = { tab = it },
+            equalWidth = true,
+            contentPadding = PaddingValues(4.dp),
+            itemSpacing = 4.dp,
+            itemContentPadding = PaddingValues(horizontal = 10.dp, vertical = 9.dp),
+            minItemHeight = 38.dp,
+            textStyle = MaterialTheme.typography.labelMedium.copy(
+                fontSize = 13.sp,
+                fontWeight = FontWeight.SemiBold
+            )
+        )
         error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
         notice?.let { Text(it, color = MaterialTheme.colorScheme.primary) }
         if (tab == 1) {
