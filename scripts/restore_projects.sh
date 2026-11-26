@@ -11,7 +11,7 @@ if [ -z "${BASH_VERSION:-}" ]; then
 fi
 
 # ==============================================================================
-# antiGem IDE & AGY Projects Restorer
+# Agclio IDE & AGY Projects Restorer
 # ==============================================================================
 set -euo pipefail
 
@@ -26,7 +26,7 @@ CONFLICT_STRATEGY="${2:-bak}" # "bak" (move existing to .bak.<timestamp>) or "ov
 CUSTOM_RESTORE_DIR="${3:-}"
 
 echo "================================================"
-echo "       antiGem Projects Archive Restorer        "
+echo "       Agclio Projects Archive Restorer        "
 echo "================================================"
 echo "Input Archive     : ${INPUT_ZIP:-<none>}"
 echo "Conflict Strategy : $CONFLICT_STRATEGY (bak / overwrite)"
@@ -37,13 +37,13 @@ fi
 echo "================================================"
 
 if [ -z "$INPUT_ZIP" ]; then
-    echo "❌ Error: No backup archive specified."
+    echo "Error: No backup archive specified."
     echo "Usage: restore_projects <path-to-zip> [bak|overwrite] [custom_restore_dir]"
     exit 1
 fi
 
 if [ ! -f "$INPUT_ZIP" ]; then
-    echo "❌ Error: Backup archive not found at '$INPUT_ZIP'!"
+    echo "Error: Backup archive not found at '$INPUT_ZIP'!"
     exit 1
 fi
 
@@ -54,11 +54,11 @@ mkdir -p "$STAGE_DIR"
 # 1. Pre-validation: Test archive integrity
 echo "[1/4] Verifying archive integrity..."
 if ! unzip -t -q "$INPUT_ZIP" >/dev/null 2>&1; then
-    echo "❌ Error: Invalid or corrupted zip archive!"
+    echo "Error: Invalid or corrupted zip archive!"
     rm -rf "$STAGE_DIR"
     exit 1
 fi
-echo "      ✅ Archive integrity verified."
+echo "      Archive integrity verified."
 
 # 2. Extract manifest
 echo "[2/4] Reading project manifest..."
@@ -66,7 +66,7 @@ unzip -q "$INPUT_ZIP" "antigem_project_manifest.json" -d "$STAGE_DIR" 2>/dev/nul
 MANIFEST_FILE="$STAGE_DIR/antigem_project_manifest.json"
 
 if [ ! -f "$MANIFEST_FILE" ]; then
-    echo "⚠️ Warning: 'antigem_project_manifest.json' not found in archive. Attempting direct folder extraction..."
+    echo "Warning: 'antigem_project_manifest.json' not found in archive. Attempting direct folder extraction..."
     # Fallback for standard zip archive without manifest
     TARGET_DIR="${CUSTOM_RESTORE_DIR:-${HOME_DIR}/restored_project_${TIMESTAMP}}"
     if [ -d "$TARGET_DIR" ] && [ "$CONFLICT_STRATEGY" = "bak" ]; then
@@ -75,7 +75,7 @@ if [ ! -f "$MANIFEST_FILE" ]; then
     mkdir -p "$TARGET_DIR"
     unzip -o -q "$INPUT_ZIP" -d "$TARGET_DIR"
     echo "RESTORED_PROJECT:${TARGET_DIR}:$(basename "$TARGET_DIR")"
-    echo "🎉 Direct Extraction Complete to $TARGET_DIR"
+    echo "Direct Extraction Complete to $TARGET_DIR"
     rm -rf "$STAGE_DIR"
     exit 0
 fi
@@ -104,12 +104,12 @@ try:
     with open(manifest_path, 'r', encoding='utf-8') as f:
         data = json.load(f)
 except Exception as e:
-    print(f"❌ Failed to parse manifest: {e}")
+    print(f"Failed to parse manifest: {e}")
     sys.exit(1)
 
 projects = data.get("projects", [])
 if not projects:
-    print("❌ No projects listed in manifest!")
+    print("No projects listed in manifest!")
     sys.exit(1)
 
 # Sort projects so parents are restored before children
@@ -145,7 +145,7 @@ for idx, proj in enumerate(sorted_projects, 1):
 
     source_path = os.path.join(stage_dir, subpath)
     if not os.path.exists(source_path):
-        print(f"⚠️ Source directory for {name} missing in archive: {source_path}")
+        print(f"Warning: Source directory for {name} missing in archive: {source_path}")
         continue
 
     print(f"  • Restoring [{idx}/{len(sorted_projects)}] '{name}' -> '{dest_path}'")
@@ -178,7 +178,7 @@ for idx, proj in enumerate(sorted_projects, 1):
         shutil.copytree(source_path, dest_path, symlinks=True, dirs_exist_ok=True)
 
     restored_roots.append(dest_path)
-    print(f"    ✅ Successfully restored '{name}'")
+    print(f"    Successfully restored '{name}'")
     print(f"RESTORED_PROJECT:{dest_path}:{name}")
 
 PYEOF
@@ -187,5 +187,5 @@ PYEOF
 rm -rf "$STAGE_DIR"
 
 echo ""
-echo "🎉 All projects restored successfully!"
+echo "All projects restored successfully!"
 echo "STATUS_SUCCESS"

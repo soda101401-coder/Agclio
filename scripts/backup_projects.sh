@@ -11,7 +11,7 @@ if [ -z "${BASH_VERSION:-}" ]; then
 fi
 
 # ==============================================================================
-# antiGem IDE & AGY Projects Backup Packager
+# Agclio IDE & AGY Projects Backup Packager
 # ==============================================================================
 set -euo pipefail
 
@@ -31,7 +31,7 @@ BACKUP_MODE="${2:-git}" # "git" (exclude ignored/node_modules) or "full" (raw ex
 shift 2 || true
 
 echo "================================================"
-echo "       antiGem Projects Backup Packager         "
+echo "       Agclio Projects Backup Packager         "
 echo "================================================"
 echo "Output Archive : $OUTPUT_ZIP"
 echo "Backup Mode    : $BACKUP_MODE (git-aware / full)"
@@ -90,13 +90,13 @@ for p in raw_paths:
     abs_p = os.path.abspath(p)
     # Exclude root directory and $HOME itself
     if abs_p in ("/", home_dir, os.path.dirname(home_dir)):
-        print(f"⚠️ Skipping root/home path '{abs_p}' (Project backups must be specific project folders).")
+        print(f"Warning: Skipping root/home path '{abs_p}' (Project backups must be specific project folders).")
         continue
     if os.path.isdir(abs_p):
         valid_paths.add(abs_p)
 
 if not valid_paths:
-    print("❌ Error: No valid project directories selected for backup.")
+    print("Error: No valid project directories selected for backup.")
     sys.exit(1)
 
 # Sort paths by length so ancestors come first
@@ -209,7 +209,7 @@ manifest = {
 with open(manifest_file, "w", encoding="utf-8") as f:
     json.dump(manifest, f, indent=2)
 
-print(f"\n✅ Successfully prepared {len(manifest_entries)} projects for packaging.")
+print(f"\nSuccessfully prepared {len(manifest_entries)} projects for packaging.")
 PYEOF
 
 echo ""
@@ -260,7 +260,7 @@ rm -rf "$STAGE_DIR"
 
 ARCHIVE_SIZE=$(du -h "$OUTPUT_ZIP" 2>/dev/null | cut -f1 || echo "unknown")
 echo ""
-echo "🎉 Projects Backup Complete!"
-echo "      ✅ Archive Size : $ARCHIVE_SIZE"
-echo "      ✅ Saved to     : $OUTPUT_ZIP"
+echo "Projects Backup Complete!"
+echo "      Archive Size : $ARCHIVE_SIZE"
+echo "      Saved to     : $OUTPUT_ZIP"
 echo "STATUS_SUCCESS"

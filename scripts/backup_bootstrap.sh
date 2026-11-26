@@ -17,7 +17,7 @@ fi
 #   --include-secrets  also back up SSH keys, sign-ins (agent and GitHub logins) and shell history
 #
 # The zip is written as <output>.partial, tested entry by entry (unzip -t), and only then renamed to <output>:
-# a file named *.zip in the backups folder is always a complete, readable backup. Restore it in AntiGem's
+# a file named *.zip in the backups folder is always a complete, readable backup. Restore it in Agclio's
 # installer ("From a ZIP file"); a backup made in the com.termux app is rewritten for ai.antigem there.
 # Works in both apps: paths come from $PREFIX/$HOME, else from where this script is installed.
 # ==============================================================================
@@ -182,8 +182,8 @@ rm -f "$ZIP_LOG"
 
 SIZE="$(du -h "$OUTPUT_ZIP" 2>/dev/null | cut -f1)"
 echo "[4/4] Done! Backup checked and saved (${SIZE:-?}):"
-echo "      ✅ $OUTPUT_ZIP"
+echo "      $OUTPUT_ZIP"
 if [ "$INCLUDE_SECRETS" = 1 ]; then
-    echo -e "      \033[1;31m⚠ This backup contains your SSH keys and sign-ins. Never share it with anyone:\033[0m"
+    echo -e "      \033[1;31mWarning: This backup contains your SSH keys and sign-ins. Never share it with anyone:\033[0m"
     echo -e "      \033[1;31m  whoever has it can sign in to your accounts and servers.\033[0m"
 fi

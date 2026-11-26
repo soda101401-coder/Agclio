@@ -37,7 +37,7 @@ fi
 echo "================================================"
 
 if [ ! -d "$GEMINI_DIR" ]; then
-    echo "❌ Error: ~/.gemini directory does not exist at $GEMINI_DIR!"
+    echo "Error: ~/.gemini directory does not exist at $GEMINI_DIR!"
     exit 1
 fi
 
@@ -108,11 +108,11 @@ END {
 }
 '
 
-echo "[3/3] Exporting backup archive to Antigem backups storage..."
+echo "[3/3] Exporting backup archive to the backups directory..."
 mkdir -p "$(dirname "$OUTPUT_ZIP")"
 cp "$TEMP_ZIP" "$OUTPUT_ZIP"
 rm -f "$TEMP_ZIP"
 
 echo ""
-echo "🎉 Chat & Auth Backup Complete!"
-echo "      ✅ Saved to: $OUTPUT_ZIP"
+echo "Chat & Auth Backup Complete!"
+echo "      Saved to: $OUTPUT_ZIP"

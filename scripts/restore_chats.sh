@@ -31,13 +31,13 @@ echo "Backup dir : $GEMINI_BAK"
 echo "================================================"
 
 if [ -z "$INPUT_ZIP" ]; then
-    echo "❌ Error: No backup archive specified."
+    echo "Error: No backup archive specified."
     echo "Usage: restore_chats <path-to-zip> [password]"
     exit 1
 fi
 
 if [ ! -f "$INPUT_ZIP" ]; then
-    echo "❌ Error: Backup archive not found at '$INPUT_ZIP'!"
+    echo "Error: Backup archive not found at '$INPUT_ZIP'!"
     exit 1
 fi
 
@@ -51,13 +51,13 @@ TEST_CMD+=("$INPUT_ZIP")
 
 if ! "${TEST_CMD[@]}" >/dev/null 2>&1; then
     if [ -z "$PASSWORD" ]; then
-        echo "❌ Error: This backup archive is encrypted with a password. Please provide the decryption password."
+        echo "Error: This backup archive is encrypted with a password. Please provide the decryption password."
     else
-        echo "❌ Error: Incorrect password! Failed to decrypt backup archive."
+        echo "Error: Incorrect password! Failed to decrypt backup archive."
     fi
     exit 1
 fi
-echo "      ✅ Archive and password verified successfully."
+echo "      Archive and password verified successfully."
 
 # 2. Backup existing .gemini directory to .gemini.bak
 if [ -d "$GEMINI_DIR" ]; then
@@ -65,7 +65,7 @@ if [ -d "$GEMINI_DIR" ]; then
     echo "      Renaming current .gemini -> .gemini.bak (safety backup)..."
     rm -rf "$GEMINI_BAK"
     mv "$GEMINI_DIR" "$GEMINI_BAK"
-    echo "      ✅ Existing config safely backed up to $GEMINI_BAK"
+    echo "      Existing config safely backed up to $GEMINI_BAK"
 else
     echo "[2/5] No existing .gemini directory found (clean restore)."
 fi
@@ -81,7 +81,7 @@ fi
 UNZIP_CMD+=("$INPUT_ZIP" -d "$HOME_DIR")
 
 if ! "${UNZIP_CMD[@]}"; then
-    echo "❌ Failed to extract archive!"
+    echo "Failed to extract archive!"
     if [ -d "$GEMINI_BAK" ] && [ ! -d "$GEMINI_DIR" ]; then
         echo "      Rolling back: Restoring previous .gemini from .gemini.bak..."
         mv "$GEMINI_BAK" "$GEMINI_DIR"
@@ -122,7 +122,7 @@ elif [ -d "$GEMINI_DIR/antigravity/conversations" ]; then
 fi
 
 echo "================================================"
-echo "🎉 Successfully restored $CONV_COUNT conversations into ~/.gemini!"
+echo "Successfully restored $CONV_COUNT conversations into ~/.gemini!"
 if [ -d "$GEMINI_BAK" ]; then
     echo "ℹ️  Previous state preserved at: ~/.gemini.bak"
 fi

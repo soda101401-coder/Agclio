@@ -11,7 +11,7 @@ if [ -z "${BASH_VERSION:-}" ]; then
 fi
 
 # ==============================================================================
-# antiGem Git Repository Cloner
+# Agclio Git Repository Cloner
 # Usage: git_clone <public https url> [folder name]
 # Clones into $HOME/<folder name>; the name defaults to the repository's name.
 # ==============================================================================
@@ -29,17 +29,17 @@ REPO_URL="$(trim "${1:-}")"
 FOLDER_NAME="$(trim "${2:-}")"
 
 echo "================================================"
-echo "        antiGem Git Repository Cloner           "
+echo "        Agclio Git Repository Cloner           "
 echo "================================================"
 
 if [ -z "$REPO_URL" ]; then
-    echo "❌ Error: No repository URL given."
+    echo "Error: No repository URL given."
     exit 1
 fi
 case "$REPO_URL" in
     https://*) ;;
     *)
-        echo "❌ Error: Only public https:// URLs are supported (got: $REPO_URL)"
+        echo "Error: Only public https:// URLs are supported (got: $REPO_URL)"
         exit 1
         ;;
 esac
@@ -49,7 +49,7 @@ if [ -z "$FOLDER_NAME" ]; then
     FOLDER_NAME="${FOLDER_NAME%.git}"
 fi
 if [ -z "$FOLDER_NAME" ] || [ "$FOLDER_NAME" = "." ] || [ "$FOLDER_NAME" = ".." ] || ! [[ "$FOLDER_NAME" =~ ^[A-Za-z0-9._-]+$ ]]; then
-    echo "❌ Error: Invalid project name '$FOLDER_NAME' (use letters, numbers, '.', '_' or '-')."
+    echo "Error: Invalid project name '$FOLDER_NAME' (use letters, numbers, '.', '_' or '-')."
     exit 1
 fi
 
@@ -59,21 +59,21 @@ echo "Target     : $TARGET_DIR"
 echo "================================================"
 
 if ! command -v git >/dev/null 2>&1; then
-    echo "❌ Error: git is not installed in this environment."
+    echo "Error: git is not installed in this environment."
     exit 1
 fi
 
 if [ -e "$TARGET_DIR" ]; then
     if [ ! -d "$TARGET_DIR" ]; then
-        echo "❌ Error: '$TARGET_DIR' already exists and is not a folder."
+        echo "Error: '$TARGET_DIR' already exists and is not a folder."
         exit 1
     fi
     if [ -n "$(ls -A "$TARGET_DIR" 2>/dev/null)" ]; then
-        echo "❌ Error: Folder '$TARGET_DIR' already exists and is not empty. Choose another project name."
+        echo "Error: Folder '$TARGET_DIR' already exists and is not empty. Choose another project name."
         exit 1
     fi
-    echo "⚠️ Folder '$TARGET_DIR' exists but is empty, removing it before cloning."
-    rmdir "$TARGET_DIR" || { echo "❌ Error: Could not remove empty folder '$TARGET_DIR'."; exit 1; }
+    echo "Warning: Folder '$TARGET_DIR' exists but is empty, removing it before cloning."
+    rmdir "$TARGET_DIR" || { echo "Error: Could not remove empty folder '$TARGET_DIR'."; exit 1; }
 fi
 
 # public repos only: fail instead of waiting for a username/password prompt
@@ -85,9 +85,9 @@ git clone --progress "$REPO_URL" "$TARGET_DIR" 2>&1 | tr '\r' '\n'
 STATUS=$?
 
 if [ $STATUS -ne 0 ]; then
-    echo "❌ Error: git clone failed (exit $STATUS)."
+    echo "Error: git clone failed (exit $STATUS)."
     exit $STATUS
 fi
 
-echo "✅ Cloned into $TARGET_DIR"
+echo "Cloned into $TARGET_DIR"
 echo "ANTIGEM_CLONED_PATH=$TARGET_DIR"
