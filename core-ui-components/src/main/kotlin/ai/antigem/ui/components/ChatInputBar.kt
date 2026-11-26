@@ -10,10 +10,8 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.ui.draw.rotate
-import ai.antigem.ui.designsystem.dsGroupedCardColor
 import ai.antigem.ui.designsystem.dsHighContrastFill
 import ai.antigem.ui.designsystem.dsOnHighContrastFill
-import ai.antigem.ui.designsystem.dsSoftSelectedFill
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -188,7 +186,7 @@ fun ChatInputBar(
                         isDark = isDark
                     ),
                 shape = RoundedCornerShape(composerRadius),
-                color = dsGroupedCardColor(),
+                color = MaterialTheme.colorScheme.surface,
                 shadowElevation = if (isDark) 0.dp else 4.dp,
                 tonalElevation = 0.dp,
                 border = if (showActiveGlow) null else BorderStroke(
@@ -469,7 +467,7 @@ fun ChatInputBar(
                                 onOpenModelSelector()
                             },
                             shape = RoundedCornerShape(AntiGemDesign.radii.pill),
-                            color = dsSoftSelectedFill(),
+                            color = MaterialTheme.colorScheme.surfaceVariant,
                             border = BorderStroke(
                                 AntiGemDesign.borders.hairline,
                                 MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)
@@ -574,7 +572,7 @@ fun ChatInputBar(
                     val actionBtnSize = AntiGemDesign.sizes.composerActionButton
                     val highContrastBg = dsHighContrastFill()
                     val highContrastFg = dsOnHighContrastFill()
-                    val softNeutralBg = dsSoftSelectedFill()
+                    val softNeutralBg = MaterialTheme.colorScheme.surfaceVariant
                     val plusRotation by animateFloatAsState(
                         targetValue = if (isAttachmentMenuOpen) 45f else 0f,
                         animationSpec = AppMotion.Springs.snappy(AntiGemDesign.reducedMotion),

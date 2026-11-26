@@ -138,7 +138,7 @@ import ai.antigem.ui.cloud.cloudProjectsSection
 import ai.antigem.ui.designsystem.DsCircleIconButton
 import ai.antigem.ui.designsystem.DsSegmentOption
 import ai.antigem.ui.designsystem.DsSlidingSelector
-import ai.antigem.ui.designsystem.dsGroupedCardColor
+import ai.antigem.ui.designsystem.DsSlidingSelectorStyle
 
 
 /**
@@ -412,9 +412,8 @@ internal fun ChatTopBar(
                                         equalWidth = false,
                                         shape = CircleShape,
                                         indicatorCornerRadius = AntiGemDesign.radii.pill,
+                                        style = DsSlidingSelectorStyle.HighContrast,
                                         containerColor = Color.Transparent,
-                                        indicatorColor = dsGroupedCardColor(),
-                                        selectedContentColor = MaterialTheme.colorScheme.onSurface,
                                         unselectedContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
                                         contentPadding = PaddingValues(horizontal = 4.dp, vertical = 4.dp),
                                         itemSpacing = 2.dp,

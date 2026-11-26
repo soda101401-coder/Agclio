@@ -2,7 +2,6 @@ package ai.antigem.ui.chat
 
 import ai.antigem.core.resources.R
 import androidx.compose.ui.res.stringResource
-import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
 import androidx.compose.runtime.LaunchedEffect
@@ -13,6 +12,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -46,8 +47,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -60,23 +62,23 @@ import ai.antigem.ui.components.BrandLogoTone
 import ai.antigem.ui.components.ModelBrandLogo
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.selection.selectable
-import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.outlined.Lightbulb
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
-import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.window.DialogWindowProvider
 import ai.antigem.theme.AntiGemDesign
 import ai.antigem.theme.AppMotion
 import ai.antigem.theme.QuotaAmber
 import ai.antigem.theme.QuotaGreen
 import ai.antigem.theme.QuotaRed
+import ai.antigem.ui.designsystem.DsFloatingPopover
 import ai.antigem.ui.designsystem.DsHairlineDivider
+import ai.antigem.ui.designsystem.DsSegmentOption
+import ai.antigem.ui.designsystem.DsSlidingSelector
+import ai.antigem.ui.designsystem.DsSlidingSelectorStyle
 import ai.antigem.ui.designsystem.dsSoftSelectedFill
 import ai.antigem.ui.models.formatCleanCountdown
 import kotlin.math.roundToInt
@@ -152,20 +154,18 @@ internal fun ComposerModelCardPopover(
             }
             onDispose { }
         }
-        Surface(
-            Modifier.widthIn(max = 356.dp).fillMaxWidth().padding(horizontal = 8.dp)
+        DsFloatingPopover(
+            modifier = Modifier.widthIn(max = 480.dp).fillMaxWidth().padding(horizontal = 12.dp)
                 .graphicsLayer {
                     val progress = visibility.value
                     alpha = progress
                     translationY = if (reducedMotion) 0f else 8.dp.toPx() * (1f - progress)
                 },
-            shape = RoundedCornerShape(AntiGemDesign.radii.popover),
-            color = MaterialTheme.colorScheme.surface,
-            tonalElevation = 0.dp,
-            shadowElevation = 4.dp
+            contentPadding = PaddingValues(0.dp),
+            containerColor = MaterialTheme.colorScheme.surface
         ) {
             Column(
-                Modifier.fillMaxWidth().heightIn(max = 520.dp).verticalScroll(rememberScrollState()).padding(16.dp)
+                Modifier.fillMaxWidth().heightIn(max = 520.dp).verticalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 12.dp)
             ) {
                 if (showingPermissions) {
                     SubChoicePopoverPage(
@@ -181,7 +181,7 @@ internal fun ComposerModelCardPopover(
                     Row(
                         Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).clickable {
                             if (exit == null) exit = PopoverExit.OPEN_PICKER
-                        }.heightIn(min = 64.dp).padding(vertical = 8.dp),
+                        }.heightIn(min = 48.dp).padding(vertical = 6.dp),
                         horizontalArrangement = Arrangement.spacedBy(12.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
@@ -189,11 +189,11 @@ internal fun ComposerModelCardPopover(
                             modelId = currentModel.id, displayName = currentModel.displayName, family = currentModel.family,
                             size = 28.dp, tone = BrandLogoTone.BrandColor
                         )
-                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                            Text(currentModel.displayName, style = MaterialTheme.typography.titleLarge,
-                                fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                            Text(stringResource(R.string.chat_controls_current_model), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        }
+                        Text(
+                            currentModel.displayName, modifier = Modifier.weight(1f),
+                            style = MaterialTheme.typography.titleLarge,
+                            fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis
+                        )
                         Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
 
@@ -229,20 +229,58 @@ internal fun ComposerModelCardPopover(
 
 @Composable
 private fun ControlOptions(icon: ImageVector, title: String, options: List<ComposerTierOption>, track: Boolean) {
-    val scroll = options.size > 4
     val colors = MaterialTheme.colorScheme
-    val segmentOptions = remember(options) {
-        options.mapIndexed { index, option ->
-            ai.antigem.ui.designsystem.DsSegmentOption(value = index, label = option.label)
+    BoxWithConstraints(Modifier.fillMaxWidth().padding(vertical = if (track) 8.dp else 10.dp)) {
+        val compact = track && maxWidth >= 260.dp && LocalDensity.current.fontScale <= 1.3f
+        val label: @Composable () -> Unit = {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Icon(icon, null, Modifier.size(20.dp), tint = colors.onSurfaceVariant)
+                Text(title, style = MaterialTheme.typography.titleMedium)
+            }
+        }
+        if (compact) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Box(Modifier.weight(1f)) { label() }
+                ControlSelector(options, track, Modifier.width(144.dp))
+            }
+        } else {
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                label()
+                ControlSelector(options, track, Modifier.fillMaxWidth())
+            }
         }
     }
+}
+
+@Composable
+private fun ControlSelector(options: List<ComposerTierOption>, track: Boolean, modifier: Modifier) {
+    if (options.isEmpty()) return
+    val segmentOptions = remember(options) {
+        options.mapIndexed { index, option -> DsSegmentOption(value = index, label = option.label) }
+    }
     val selectedIndex = options.indexOfFirst { it.selected }
-    Column(Modifier.padding(vertical = 14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
-            Icon(icon, null, Modifier.size(22.dp), tint = colors.onSurfaceVariant)
-            Text(title, style = MaterialTheme.typography.titleMedium)
+    val textStyle = MaterialTheme.typography.bodyMedium.copy(fontSize = 13.sp, fontWeight = FontWeight.Medium)
+    val textMeasurer = rememberTextMeasurer()
+    val density = LocalDensity.current
+    BoxWithConstraints(modifier) {
+        val inset = if (track) 3.dp else 0.dp
+        val spacing = 2.dp
+        val textWidths = options.map { option ->
+            with(density) {
+                textMeasurer.measure(
+                    text = AnnotatedString(option.label), style = textStyle, maxLines = 1, softWrap = false
+                ).size.width.toDp()
+            }
         }
-        ai.antigem.ui.designsystem.DsSlidingSelector(
+        val available = (maxWidth - inset * 2 - spacing * (options.size - 1)).coerceAtLeast(0.dp)
+        val totalText = textWidths.fold(0.dp) { sum, width -> sum + width }
+        // Prefer a single fully visible row; keep full labels and allow scrolling only if needed.
+        val scroll = totalText + 10.dp * options.size > available
+        val padding = if (scroll) 6.dp else
+            ((available - totalText) / (2f * options.size) - 1.dp).coerceIn(4.dp, 12.dp)
+        val equalWidth = !scroll && track &&
+            (textWidths.maxOrNull() ?: 0.dp) + padding * 2 <= available / options.size.toFloat()
+        DsSlidingSelector(
             options = segmentOptions,
             selected = selectedIndex,
             onSelect = { index ->
@@ -250,25 +288,15 @@ private fun ControlOptions(icon: ImageVector, title: String, options: List<Compo
                     if (!option.selected) option.onSelect()
                 }
             },
-            modifier = if (scroll) {
-                Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())
-            } else {
-                Modifier.fillMaxWidth()
-            },
-            style = if (track) {
-                ai.antigem.ui.designsystem.DsSlidingSelectorStyle.Surface
-            } else {
-                ai.antigem.ui.designsystem.DsSlidingSelectorStyle.Soft
-            },
-            equalWidth = !scroll,
-            contentPadding = androidx.compose.foundation.layout.PaddingValues(if (track) 3.dp else 0.dp),
-            itemSpacing = 3.dp,
-            itemContentPadding = androidx.compose.foundation.layout.PaddingValues(
-                horizontal = if (scroll) 12.dp else 6.dp,
-                vertical = 6.dp
-            ),
-            minItemHeight = 44.dp,
-            textStyle = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium)
+            modifier = if (scroll) Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()) else Modifier.fillMaxWidth(),
+            style = DsSlidingSelectorStyle.HighContrast,
+            containerColor = if (track) MaterialTheme.colorScheme.surfaceVariant else Color.Transparent,
+            equalWidth = equalWidth,
+            contentPadding = PaddingValues(inset),
+            itemSpacing = spacing,
+            itemContentPadding = PaddingValues(horizontal = padding, vertical = 6.dp),
+            minItemHeight = 36.dp,
+            textStyle = textStyle
         )
     }
 }

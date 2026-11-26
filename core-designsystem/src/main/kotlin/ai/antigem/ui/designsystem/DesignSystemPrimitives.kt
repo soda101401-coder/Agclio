@@ -66,15 +66,15 @@ fun dsGroupedCardColor(): Color =
     if (isAppInDarkTheme()) Color(0xFF242424)
     else Color(0xFFFDFDFD)
 
-/** 高对比度主操作填充色（Grok 校准：浅色 #000000，深色 #EFEFEF）。 */
+/** 高对比度主操作填充色（浅色 #000000，深色 #FDFDFD）。 */
 @Composable
 fun dsHighContrastFill(): Color =
-    if (isAppInDarkTheme()) Color(0xFFEFEFEF) else Color(0xFF000000)
+    if (isAppInDarkTheme()) Color(0xFFFDFDFD) else Color(0xFF000000)
 
-/** 高对比度主操作文字/图标色（Grok 校准：浅色 #FDFDFD，深色 #181818）。 */
+/** 高对比度主操作文字/图标色（浅色 #FDFDFD，深色 #111111）。 */
 @Composable
 fun dsOnHighContrastFill(): Color =
-    if (isAppInDarkTheme()) Color(0xFF181818) else Color(0xFFFDFDFD)
+    if (isAppInDarkTheme()) Color(0xFF111111) else Color(0xFFFDFDFD)
 
 /** 柔和选中高亮底色（Grok 校准：浅色 #E8E8E8，深色 #2E2E2E）。 */
 @Composable
@@ -400,11 +400,7 @@ fun DsFloatingPopover(
     Surface(
         modifier = modifier,
         shape = RoundedCornerShape(AntiGemDesign.radii.popover),
-        color = containerColor ?: if (isDark) {
-            Color(0xFF1B1B1E).copy(alpha = 0.86f)
-        } else {
-            Color.White.copy(alpha = 0.88f)
-        },
+        color = containerColor ?: MaterialTheme.colorScheme.surface.copy(alpha = if (isDark) 0.86f else 0.88f),
         border = BorderStroke(
             AntiGemDesign.borders.hairline,
             if (isDark) Color.White.copy(alpha = 0.14f) else Color.Black.copy(alpha = 0.08f)

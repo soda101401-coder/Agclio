@@ -330,16 +330,16 @@ object BuiltInThemes {
     private fun pureNeutral(dark: Boolean): AppTheme {
         val m = mutableMapOf<String, Long>()
         if (dark) {
-            m["background"] = 0xFF181818
-            m["surface"] = 0xFF181818
+            m["background"] = 0xFF111111
+            m["surface"] = 0xFF1F1F1F
             m["card"] = 0xFF242424
-            m["surface_variant"] = 0xFF242424
+            m["surface_variant"] = 0xFF292929
             m["selected_surface"] = 0xFF2E2E2E
             m["on_background"] = 0xFFFDFDFD
             m["on_surface_variant"] = 0xFF9E9E9E
             m["text_tertiary"] = 0xFF9E9E9E
-            m["primary"] = 0xFFEFEFEF
-            m["on_primary"] = 0xFF181818
+            m["primary"] = 0xFFFDFDFD
+            m["on_primary"] = 0xFF111111
             m["secondary"] = 0xFF9E9E9E
             m["tertiary"] = 0xFF71717A
             m["success"] = 0xFF4ADE80
@@ -370,16 +370,16 @@ object BuiltInThemes {
         }
         ThemeTokens.derive(m, m.keys.toSet(), dark)
         if (dark) {
-            m["border"] = 0xFF2E2E32
-            m["outline_variant"] = 0xFF2E2E32
-            m["fill"] = 0xFF242427
-            m["primary_container"] = 0xFF27272A
-            m["on_primary_container"] = 0xFFF4F4F5
-            m["user_bubble"] = 0xFF242427
-            m["surface_container_low"] = 0xFF141416
-            m["surface_container"] = 0xFF19191B
-            m["surface_container_high"] = 0xFF242427
-            m["surface_container_highest"] = 0xFF2E2E32
+            m["border"] = 0xFF303030
+            m["outline_variant"] = 0xFF303030
+            m["fill"] = 0xFF292929
+            m["primary_container"] = 0xFF292929
+            m["on_primary_container"] = 0xFFFDFDFD
+            m["user_bubble"] = 0xFF242424
+            m["surface_container_low"] = 0xFF181818
+            m["surface_container"] = 0xFF1F1F1F
+            m["surface_container_high"] = 0xFF292929
+            m["surface_container_highest"] = 0xFF303030
         } else {
             m["border"] = 0xFFE4E4E7
             m["outline_variant"] = 0xFFE4E4E7

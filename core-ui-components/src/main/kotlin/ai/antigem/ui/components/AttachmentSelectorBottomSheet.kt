@@ -37,7 +37,7 @@ import ai.antigem.theme.AppMotion
 import ai.antigem.ui.designsystem.DsChoiceRow
 import ai.antigem.ui.designsystem.DsFloatingPopover
 import ai.antigem.ui.designsystem.DsHairlineDivider
-import ai.antigem.ui.designsystem.dsGroupedCanvasColor
+import androidx.compose.material3.MaterialTheme
 
 /**
  * Grok-inspired narrow anchored floating quick-action popover above the composer's [+] button.
@@ -109,7 +109,7 @@ fun AttachmentSelectorBottomSheet(
                 translationY = if (reducedMotion) 0f else 8.dp.toPx() * (1f - progress)
             },
             contentPadding = PaddingValues(6.dp),
-            containerColor = dsGroupedCanvasColor().copy(alpha = 1f)
+            containerColor = MaterialTheme.colorScheme.surface
         ) {
             DsChoiceRow(
                 title = "摄像头",
