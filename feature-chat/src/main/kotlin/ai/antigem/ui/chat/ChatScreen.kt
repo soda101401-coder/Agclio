@@ -1657,7 +1657,18 @@ fun ChatScreen(
                     state = composerUiState,
                     callbacks = composerCallbacks,
                     composerWidthPx = composerWidthPx,
-                    onComposerWidthChanged = { composerWidthPx = it }
+                    onComposerWidthChanged = { composerWidthPx = it },
+                    workspacePicker = { close ->
+                        ChatWorkspacePicker(
+                            viewModel, currentConv, conversations, isAgyChat, isPaseoChat, cloudEnabled,
+                            cloudProjects, usedProjects, close,
+                            onOpenWorkspaceFolderBrowser = { showWorkspaceFolderBrowserDialog = true },
+                            onOpenGitClone = { showGitCloneDialog = true },
+                            onOpenCloudCreate = { showCloudCreate = true },
+                            onOpenCloudProjects = { showCloudProjects = true },
+                            inline = true
+                        )
+                    }
                 )
             }
         }

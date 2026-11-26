@@ -3,16 +3,23 @@ package ai.antigem.ui.components
 import ai.antigem.core.resources.R
 import ai.antigem.data.daemon.ProjectItem
 import ai.antigem.theme.AntiGemDesign
-import ai.antigem.ui.designsystem.DsPrimaryPillButton
-import ai.antigem.ui.designsystem.dsGroupedCanvasColor
-import ai.antigem.ui.designsystem.dsGroupedCardColor
-import ai.antigem.ui.designsystem.dsGroupedRowShape
+import ai.antigem.theme.AppMotion
+import ai.antigem.theme.pressScaleFeedback
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.foundation.background
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.material.icons.outlined.KeyboardArrowDown
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.text.style.TextAlign
 import ai.antigem.ui.designsystem.dsSoftSelectedFill
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -61,14 +68,6 @@ fun ProjectPickerDialog(
     cloudSelected: Boolean = false,
     onDismiss: () -> Unit
 ) {
-    val colors = MaterialTheme.colorScheme
-    val cardColor = dsGroupedCardColor()
-    val initialIndex = remember {
-        if (!cloudSelected && !activeProject?.path.isNullOrBlank()) {
-            (projects.indexOfFirst { it.path == activeProject?.path } + 1).coerceAtLeast(0)
-        } else 0
-    }
-    val listState = rememberLazyListState(initialFirstVisibleItemIndex = initialIndex)
     Dialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false)
@@ -76,150 +75,124 @@ fun ProjectPickerDialog(
         BoxWithConstraints {
             val panelWidth = (maxWidth - 32.dp).coerceIn(0.dp, 400.dp)
             Surface(
-                shape = RoundedCornerShape(28.dp),
-                color = dsGroupedCanvasColor(),
+                shape = RoundedCornerShape(AntiGemDesign.radii.composer),
+                color = MaterialTheme.colorScheme.surface,
                 modifier = Modifier.width(panelWidth).heightIn(max = maxHeight * 0.88f)
             ) {
-                Column(Modifier.padding(16.dp)) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(
-                            text = "工作区",
-                            style = MaterialTheme.typography.titleLarge,
-                            fontWeight = FontWeight.Bold,
-                            modifier = Modifier.weight(1f).padding(start = 4.dp)
-                        )
-                        if (onRefresh != null) {
-                            IconButton(onClick = onRefresh) {
-                                Icon(Icons.Default.Refresh, stringResource(R.string.agent_sheet_ui_refresh), tint = colors.onSurfaceVariant)
-                            }
-                        }
-                        IconButton(onClick = onDismiss) {
-                            Icon(Icons.Outlined.Close, stringResource(R.string.accounts_ui_close), tint = colors.onSurfaceVariant)
-                        }
-                    }
+                ProjectPickerContent(
+                    projects = projects, activeProject = activeProject, onSelectProject = onSelectProject,
+                    onBrowseFolder = onBrowseFolder, onCloneRepo = onCloneRepo, onCreateCloud = onCreateCloud,
+                    onManageWorkspaces = onManageWorkspaces, onRefresh = onRefresh, cloudSection = cloudSection,
+                    cloudSelected = cloudSelected, onDismiss = onDismiss
+                )
+            }
+        }
+    }
+}
 
-                    Spacer(Modifier.height(10.dp))
-                    LazyColumn(
-                        state = listState,
-                        modifier = Modifier.weight(1f, fill = false).fillMaxWidth().selectableGroup(),
-                        verticalArrangement = Arrangement.spacedBy(2.dp)
-                    ) {
-                        item(key = "local_header") {
-                            Text(
-                                text = "本地",
-                                style = MaterialTheme.typography.labelMedium,
-                                color = colors.onSurfaceVariant,
-                                modifier = Modifier.padding(horizontal = 4.dp, vertical = 6.dp)
-                            )
-                        }
-                        val count = projects.size + 1
-                        item(key = "local_none") {
-                            WorkspacePickerRow(
-                                title = stringResource(R.string.project_picker_bottom_sheet_general_no_workspace),
-                                description = null,
-                                icon = Icons.Outlined.Public,
-                                selected = !cloudSelected && activeProject?.path.isNullOrBlank(),
-                                index = 0,
-                                count = count
-                            ) {
-                                onSelectProject(null)
-                                onDismiss()
-                            }
-                        }
-                        itemsIndexed(projects, key = { _, project -> project.path }) { index, project ->
-                            WorkspacePickerRow(
-                                title = project.name.ifBlank { File(project.path).name.ifBlank { project.path } },
-                                description = null,
-                                icon = Icons.Outlined.Folder,
-                                selected = !cloudSelected && activeProject?.path == project.path,
-                                index = index + 1,
-                                count = count
-                            ) {
-                                onSelectProject(project)
-                                onDismiss()
-                            }
-                        }
-                        if (cloudSection != null) {
-                            item(key = "cloud_spacer") { Spacer(Modifier.height(14.dp)) }
-                            cloudSection.invoke(this)
-                        }
-                    }
-
-                    Spacer(Modifier.height(16.dp))
-                    val actions = buildList<Triple<ImageVector, String, () -> Unit>> {
-                        add(
-                            Triple(
-                                Icons.Outlined.FolderOpen,
-                                "打开文件夹",
-                                {
-                                    onDismiss()
-                                    onBrowseFolder()
-                                }
-                            )
-                        )
-                        if (onCloneRepo != null) {
-                            add(
-                                Triple(
-                                    Icons.Outlined.CloudDownload,
-                                    stringResource(R.string.project_picker_bottom_sheet_use_git_repository),
-                                    {
-                                        onDismiss()
-                                        onCloneRepo()
-                                    }
-                                )
-                            )
-                        }
-                        if (onCreateCloud != null) {
-                            add(
-                                Triple(
-                                    Icons.Outlined.CloudUpload,
-                                    stringResource(R.string.agy_cloud_ui_new_cloud_project),
-                                    {
-                                        onDismiss()
-                                        onCreateCloud()
-                                    }
-                                )
-                            )
-                        }
-                        if (onManageWorkspaces != null) {
-                            add(
-                                Triple(
-                                    Icons.Outlined.Settings,
-                                    "管理工作区",
-                                    {
-                                        onDismiss()
-                                        onManageWorkspaces()
-                                    }
-                                )
-                            )
-                        }
-                    }
-                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        actions.forEachIndexed { index, (icon, label, action) ->
-                            Surface(
-                                modifier = Modifier.fillMaxWidth(),
-                                shape = dsGroupedRowShape(index, actions.size, AntiGemDesign.radii.cardGroup),
-                                color = cardColor
-                            ) {
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .clickable(onClick = action)
-                                        .heightIn(min = 50.dp)
-                                        .padding(horizontal = 16.dp, vertical = 12.dp),
-                                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                                    verticalAlignment = Alignment.CenterVertically
+@Composable
+fun ProjectPickerContent(
+    projects: List<ProjectItem>,
+    activeProject: ProjectItem?,
+    onSelectProject: (ProjectItem?) -> Unit,
+    onBrowseFolder: () -> Unit,
+    onCloneRepo: (() -> Unit)? = null,
+    onCreateCloud: (() -> Unit)? = null,
+    onManageWorkspaces: (() -> Unit)? = null,
+    onRefresh: (() -> Unit)? = null,
+    /** Extra items at the bottom of the list (the Antigravity cloud projects). */
+    cloudSection: (androidx.compose.foundation.lazy.LazyListScope.() -> Unit)? = null,
+    /** A cloud project is picked: no local choice shows as selected. */
+    cloudSelected: Boolean = false,
+    onDismiss: () -> Unit,
+    inline: Boolean = false
+) {
+    val colors = MaterialTheme.colorScheme
+    val actions = buildList<Triple<ImageVector, String, () -> Unit>> {
+        add(Triple(Icons.Outlined.FolderOpen, "打开文件夹", onBrowseFolder))
+        onCloneRepo?.let { add(Triple(Icons.Outlined.CloudDownload, stringResource(R.string.project_picker_bottom_sheet_use_git_repository), it)) }
+        onCreateCloud?.let { add(Triple(Icons.Outlined.CloudUpload, stringResource(R.string.agy_cloud_ui_new_cloud_project), it)) }
+        onManageWorkspaces?.let { add(Triple(Icons.Outlined.Settings, "管理工作区", it)) }
+    }
+    Column(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 6.dp)) {
+        Row(Modifier.fillMaxWidth().padding(start = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                text = "工作区", style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.SemiBold, color = colors.onSurface,
+                modifier = Modifier.weight(1f)
+            )
+            if (onRefresh != null) {
+                IconButton(onClick = onRefresh) {
+                    Icon(Icons.Default.Refresh, stringResource(R.string.agent_sheet_ui_refresh), tint = colors.onSurfaceVariant)
+                }
+            }
+            IconButton(onClick = onDismiss) {
+                Icon(if (inline) Icons.Outlined.KeyboardArrowDown else Icons.Outlined.Close,
+                    stringResource(R.string.accounts_ui_close), tint = colors.onSurfaceVariant)
+            }
+        }
+        LazyColumn(
+            modifier = Modifier.weight(1f, fill = false).fillMaxWidth().selectableGroup(),
+            contentPadding = PaddingValues(bottom = 4.dp)
+        ) {
+            if (cloudSection != null) {
+                item(key = "local_header") {
+                    Text("本地", style = MaterialTheme.typography.labelMedium, color = colors.onSurfaceVariant,
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp))
+                }
+            }
+            val count = projects.size + 1
+            item(key = "local_none") {
+                WorkspacePickerRow(
+                    title = stringResource(R.string.project_picker_bottom_sheet_general_no_workspace),
+                    description = null, icon = Icons.Outlined.Public,
+                    selected = !cloudSelected && activeProject?.path.isNullOrBlank(), index = 0, count = count
+                ) {
+                    onSelectProject(null)
+                    onDismiss()
+                }
+            }
+            itemsIndexed(projects, key = { _, project -> project.path }) { index, project ->
+                WorkspacePickerRow(
+                    title = project.name.ifBlank { File(project.path).name.ifBlank { project.path } },
+                    description = null, icon = Icons.Outlined.Folder,
+                    selected = !cloudSelected && activeProject?.path == project.path,
+                    index = index + 1, count = count
+                ) {
+                    onSelectProject(project)
+                    onDismiss()
+                }
+            }
+            if (cloudSection != null) {
+                item(key = "cloud_spacer") { Spacer(Modifier.height(8.dp)) }
+                cloudSection.invoke(this)
+            }
+            item(key = "workspace_actions") {
+                ai.antigem.ui.designsystem.DsHairlineDivider(Modifier.padding(vertical = 8.dp))
+                Column(Modifier.padding(horizontal = 4.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    actions.chunked(2).forEach { pair ->
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            pair.forEach { (icon, label, action) ->
+                                val interaction = remember { MutableInteractionSource() }
+                                Column(
+                                    modifier = Modifier.weight(1f)
+                                        .pressScaleFeedback(interaction, pressedScale = 0.98f)
+                                        .clip(RoundedCornerShape(16.dp))
+                                        .background(colors.surfaceVariant)
+                                        .clickable(interactionSource = interaction, indication = null, role = Role.Button) {
+                                            onDismiss()
+                                            action()
+                                        }
+                                        .heightIn(min = 60.dp).padding(horizontal = 6.dp, vertical = 9.dp),
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                    verticalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterVertically)
                                 ) {
-                                    Icon(icon, null, Modifier.size(20.dp), tint = colors.onSurfaceVariant)
-                                    Text(
-                                        text = label,
-                                        style = MaterialTheme.typography.bodyLarge,
-                                        color = colors.onSurface,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
+                                    Icon(icon, null, Modifier.size(20.dp), tint = colors.onSurface)
+                                    Text(label, style = MaterialTheme.typography.labelMedium,
+                                        color = colors.onSurface, textAlign = TextAlign.Center)
                                 }
                             }
+                            if (pair.size == 1 && actions.size > 1) Spacer(Modifier.weight(1f))
                         }
                     }
                 }
@@ -234,43 +207,41 @@ fun WorkspacePickerRow(
     description: String?,
     icon: ImageVector,
     selected: Boolean,
-    index: Int,
-    count: Int,
+    @Suppress("UNUSED_PARAMETER") index: Int,
+    @Suppress("UNUSED_PARAMETER") count: Int,
     onClick: () -> Unit
 ) {
     val colors = MaterialTheme.colorScheme
-    Surface(
-        modifier = Modifier.fillMaxWidth(),
-        shape = dsGroupedRowShape(index, count, AntiGemDesign.radii.cardGroup),
-        color = if (selected) dsSoftSelectedFill() else dsGroupedCardColor()
+    val interaction = remember { MutableInteractionSource() }
+    val haptic = LocalHapticFeedback.current
+    val fill by animateColorAsState(
+        if (selected) dsSoftSelectedFill() else Color.Transparent,
+        animationSpec = AppMotion.standardTween(AppMotion.Durations.FAST, AntiGemDesign.reducedMotion),
+        label = "workspace_selection_fill"
+    )
+    Row(
+        Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 1.dp)
+            .pressScaleFeedback(interaction, pressedScale = 0.98f)
+            .clip(RoundedCornerShape(16.dp)).background(fill)
+            .selectable(selected, role = Role.RadioButton, interactionSource = interaction, indication = null, onClick = {
+                if (!selected) haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                onClick()
+            })
+            .heightIn(min = if (description.isNullOrBlank()) 48.dp else 60.dp)
+            .padding(horizontal = 12.dp, vertical = 8.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        verticalAlignment = Alignment.CenterVertically
     ) {
-        Row(
-            Modifier.selectable(selected, role = Role.RadioButton, onClick = onClick)
-                .heightIn(min = if (description.isNullOrBlank()) 52.dp else 64.dp)
-                .padding(horizontal = 16.dp, vertical = 12.dp),
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Icon(icon, null, Modifier.size(22.dp), tint = colors.onSurfaceVariant)
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                Text(
-                    title,
-                    style = MaterialTheme.typography.bodyLarge,
-                    color = colors.onSurface,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-                if (!description.isNullOrBlank()) {
-                    Text(
-                        description,
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = colors.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
+        Icon(icon, null, Modifier.size(20.dp), tint = colors.onSurfaceVariant)
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+            Text(title, style = MaterialTheme.typography.bodyLarge, color = colors.onSurface,
+                fontWeight = if (selected) FontWeight.Medium else FontWeight.Normal,
+                maxLines = 1, overflow = TextOverflow.Ellipsis)
+            if (!description.isNullOrBlank()) {
+                Text(description, style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
-            if (selected) Icon(Icons.Outlined.Check, null, Modifier.size(20.dp), tint = colors.onSurface)
         }
+        if (selected) Icon(Icons.Outlined.Check, null, Modifier.size(20.dp), tint = colors.onSurface)
     }
 }

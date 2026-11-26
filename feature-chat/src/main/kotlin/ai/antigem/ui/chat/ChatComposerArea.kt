@@ -233,12 +233,18 @@ internal fun ChatComposerArea(
     state: ChatComposerUiState,
     callbacks: ChatComposerCallbacks,
     composerWidthPx: Int,
-    onComposerWidthChanged: (Int) -> Unit
+    onComposerWidthChanged: (Int) -> Unit,
+    workspacePicker: @Composable (onDismiss: () -> Unit) -> Unit
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val focusManager = LocalFocusManager.current
     val keyboardController = LocalSoftwareKeyboardController.current
+    var workspaceExpanded by remember { mutableStateOf(false) }
+    LaunchedEffect(state.activeConversationKey, state.isModelPopoverOpen, state.isAttachmentMenuOpen, state.isReadOnlyChat) {
+        workspaceExpanded = false
+    }
+    BackHandler(enabled = workspaceExpanded) { workspaceExpanded = false }
     val claudeBackend = viewModel.claudeBackend
     val openCodeBackend = viewModel.openCodeBackend
     val codexBackend = viewModel.codexBackend
@@ -490,42 +496,67 @@ internal fun ChatComposerArea(
                                 else -> "选择工作区"
                             }
                         }
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(start = 16.dp, end = 16.dp, top = 2.dp, bottom = 2.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.End
+                        val density = LocalDensity.current
+                        val reducedMotion = AntiGemDesign.reducedMotion
+                        val panelHeight = (androidx.compose.ui.platform.LocalConfiguration.current.screenHeightDp.dp * 0.55f)
+                            .coerceAtMost(420.dp)
+                        BoxWithConstraints(
+                            Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 3.dp),
+                            contentAlignment = Alignment.BottomEnd
                         ) {
-                            Row(
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(999.dp))
-                                    .clickable { callbacks.onOpenProjectPicker() }
-                                    .padding(horizontal = 8.dp, vertical = 4.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Outlined.Folder,
-                                    contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    modifier = Modifier.size(14.dp)
-                                )
-                                Spacer(Modifier.width(5.dp))
-                                Text(
-                                    text = bottomWorkspaceName,
-                                    fontSize = 13.sp,
-                                    fontWeight = FontWeight.Medium,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                                Spacer(Modifier.width(2.dp))
-                                Icon(
-                                    imageVector = Icons.Rounded.KeyboardArrowDown,
-                                    contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    modifier = Modifier.size(15.dp)
-                                )
+                            val panelWidth = if (composerWidthPx > 0) with(density) { composerWidthPx.toDp() }.coerceAtMost(maxWidth)
+                                else maxWidth
+                            Box(Modifier.width(panelWidth), contentAlignment = Alignment.BottomEnd) {
+                                Surface(
+                                    shape = RoundedCornerShape(AntiGemDesign.radii.composer),
+                                    color = MaterialTheme.colorScheme.surface,
+                                    shadowElevation = if (workspaceExpanded) 2.dp else 0.dp
+                                ) {
+                                    AnimatedContent(
+                                        targetState = workspaceExpanded,
+                                        contentAlignment = Alignment.BottomEnd,
+                                        transitionSpec = {
+                                            val transition = if (reducedMotion) {
+                                                EnterTransition.None togetherWith ExitTransition.None
+                                            } else {
+                                                (fadeIn(AppMotion.standardTween(AppMotion.Durations.FAST)) +
+                                                    scaleIn(initialScale = 0.96f, animationSpec = AppMotion.Springs.snappy())) togetherWith
+                                                    fadeOut(AppMotion.standardTween(AppMotion.Durations.MICRO))
+                                            }
+                                            transition using SizeTransform(clip = true) { _, _ ->
+                                                if (reducedMotion) androidx.compose.animation.core.snap()
+                                                else AppMotion.Springs.snappy()
+                                            }
+                                        },
+                                        label = "workspace_capsule_expand"
+                                    ) { expanded ->
+                                        if (expanded) {
+                                            Box(Modifier.width(panelWidth).heightIn(max = panelHeight)) {
+                                                workspacePicker { workspaceExpanded = false }
+                                            }
+                                        } else {
+                                            Row(
+                                                modifier = Modifier.clip(RoundedCornerShape(999.dp))
+                                                    .clickable {
+                                                        focusManager.clearFocus(force = true)
+                                                        keyboardController?.hide()
+                                                        workspaceExpanded = true
+                                                    }
+                                                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                                                horizontalArrangement = Arrangement.spacedBy(5.dp),
+                                                verticalAlignment = Alignment.CenterVertically
+                                            ) {
+                                                Icon(Icons.Outlined.Folder, null, Modifier.size(14.dp),
+                                                    tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                                                Text(bottomWorkspaceName, fontSize = 13.sp, fontWeight = FontWeight.Medium,
+                                                    color = MaterialTheme.colorScheme.onSurface, maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = panelWidth * 0.65f))
+                                                Icon(Icons.Outlined.KeyboardArrowUp, null, Modifier.size(15.dp),
+                                                    tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                                            }
+                                        }
+                                    }
+                                }
                             }
                         }
                     }

@@ -732,64 +732,9 @@ internal fun BoxScope.ChatUtilityDialogsHost(
     }
 
     if (showProjectPickerDialog) {
-        val currentConvPath = currentConv?.workspaceUri?.removePrefix("file://")?.trimEnd('/') ?: ""
-        val activeProj = if (currentConvPath.isNotBlank()) {
-            usedProjects.find { it.path == currentConvPath } ?: ProjectItem(File(currentConvPath).name, currentConvPath)
-        } else null
-
-        val cloudSelectedId by ai.antigem.data.agent.agy.AgyCloud.selectedProjectId.collectAsState()
-        val cloudError by ai.antigem.data.agent.agy.AgyCloud.error.collectAsState()
-        val chatCloudId = if (!isPaseoChat && isAgyChat) currentConv?.cloudProjectId ?: cloudSelectedId else null
-        val cloudAvailable = !isPaseoChat && isAgyChat && cloudEnabled
-        val cloudPickerSection: (androidx.compose.foundation.lazy.LazyListScope.() -> Unit)? = if (!cloudAvailable) null else fun androidx.compose.foundation.lazy.LazyListScope.() {
-            cloudProjectsSection(
-                projects = cloudProjects,
-                selectedId = chatCloudId,
-                error = cloudError,
-                onSelect = { id ->
-                    viewModel.agyBackend.setNewChatCloudProject(id)
-                    onDismissProjectPicker()
-                }
-            )
-        }
-        ProjectPickerDialog(
-            projects = usedProjects,
-            activeProject = if (chatCloudId != null) null else activeProj,
-            onSelectProject = { proj ->
-                if (!isPaseoChat && isAgyChat) viewModel.agyBackend.setNewChatCloudProject(null)
-                IdeDaemonManager.setActiveProject(proj)
-                viewModel.onProjectChanged(proj?.path ?: "")
-                onDismissProjectPicker()
-            },
-            // Antigravity chats can also run in Google's cloud (Remote Agents) with a cloud project's repos
-            cloudSection = cloudPickerSection,
-            cloudSelected = chatCloudId != null,
-            onBrowseFolder = {
-                onDismissProjectPicker()
-                onOpenWorkspaceFolderBrowser()
-            },
-            onCloneRepo = {
-                onDismissProjectPicker()
-                onOpenGitClone()
-            },
-            onCreateCloud = if (cloudAvailable) {
-                {
-                    onDismissProjectPicker()
-                    onOpenCloudCreate()
-                }
-            } else null,
-            onManageWorkspaces = if (cloudAvailable) {
-                {
-                    onDismissProjectPicker()
-                    onOpenCloudProjects()
-                }
-            } else null,
-            onRefresh = {
-                scope.launch {
-                    IdeDaemonManager.loadProjects(conversations)
-                }
-            },
-            onDismiss = { onDismissProjectPicker() }
+        ChatWorkspacePicker(
+            viewModel, currentConv, conversations, isAgyChat, isPaseoChat, cloudEnabled, cloudProjects, usedProjects,
+            onDismissProjectPicker, onOpenWorkspaceFolderBrowser, onOpenGitClone, onOpenCloudCreate, onOpenCloudProjects
         )
     }
 
@@ -921,5 +866,73 @@ internal fun BoxScope.ChatUtilityDialogsHost(
         )
     }
 
+
+}
+
+
+/** One workspace selection path shared by the inline composer and other entry points. */
+@Composable
+internal fun ChatWorkspacePicker(
+    viewModel: ChatViewModel,
+    currentConv: Conversation?,
+    conversations: List<Conversation>,
+    isAgyChat: Boolean,
+    isPaseoChat: Boolean,
+    cloudEnabled: Boolean,
+    cloudProjects: List<ai.antigem.data.agent.agy.AgyCloud.CloudProject>,
+    usedProjects: List<ProjectItem>,
+    onDismissProjectPicker: () -> Unit,
+    onOpenWorkspaceFolderBrowser: () -> Unit,
+    onOpenGitClone: () -> Unit,
+    onOpenCloudCreate: () -> Unit,
+    onOpenCloudProjects: () -> Unit,
+    inline: Boolean = false
+) {
+    val scope = rememberCoroutineScope()
+    val currentConvPath = currentConv?.workspaceUri?.removePrefix("file://")?.trimEnd('/') ?: ""
+    val activeProj = if (currentConvPath.isNotBlank()) {
+        usedProjects.find { it.path == currentConvPath } ?: ProjectItem(File(currentConvPath).name, currentConvPath)
+    } else null
+
+    val cloudSelectedId by ai.antigem.data.agent.agy.AgyCloud.selectedProjectId.collectAsState()
+    val cloudError by ai.antigem.data.agent.agy.AgyCloud.error.collectAsState()
+    val chatCloudId = if (!isPaseoChat && isAgyChat) currentConv?.cloudProjectId ?: cloudSelectedId else null
+    val cloudAvailable = !isPaseoChat && isAgyChat && cloudEnabled
+    val cloudPickerSection: (androidx.compose.foundation.lazy.LazyListScope.() -> Unit)? = if (!cloudAvailable) null else fun androidx.compose.foundation.lazy.LazyListScope.() {
+        cloudProjectsSection(
+            projects = cloudProjects,
+            selectedId = chatCloudId,
+            error = cloudError,
+            onSelect = { id ->
+                viewModel.agyBackend.setNewChatCloudProject(id)
+                onDismissProjectPicker()
+            }
+        )
+    }
+    val onSelect: (ProjectItem?) -> Unit = { proj ->
+        if (!isPaseoChat && isAgyChat) viewModel.agyBackend.setNewChatCloudProject(null)
+        IdeDaemonManager.setActiveProject(proj)
+        viewModel.onProjectChanged(proj?.path ?: "")
+    }
+    val createCloud = onOpenCloudCreate.takeIf { cloudAvailable }
+    val manageCloud = onOpenCloudProjects.takeIf { cloudAvailable }
+    val refresh: () -> Unit = { scope.launch { IdeDaemonManager.loadProjects(conversations) }; Unit }
+    if (inline) {
+        ai.antigem.ui.components.ProjectPickerContent(
+            projects = usedProjects, activeProject = if (chatCloudId != null) null else activeProj,
+            onSelectProject = onSelect, onBrowseFolder = onOpenWorkspaceFolderBrowser,
+            onCloneRepo = onOpenGitClone, onCreateCloud = createCloud, onManageWorkspaces = manageCloud,
+            onRefresh = refresh, cloudSection = cloudPickerSection, cloudSelected = chatCloudId != null,
+            onDismiss = onDismissProjectPicker, inline = true
+        )
+    } else {
+        ProjectPickerDialog(
+            projects = usedProjects, activeProject = if (chatCloudId != null) null else activeProj,
+            onSelectProject = onSelect, onBrowseFolder = onOpenWorkspaceFolderBrowser,
+            onCloneRepo = onOpenGitClone, onCreateCloud = createCloud, onManageWorkspaces = manageCloud,
+            onRefresh = refresh, cloudSection = cloudPickerSection, cloudSelected = chatCloudId != null,
+            onDismiss = onDismissProjectPicker
+        )
+    }
 
 }
