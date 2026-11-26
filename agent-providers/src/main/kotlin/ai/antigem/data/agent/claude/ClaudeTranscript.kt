@@ -1,5 +1,8 @@
 package ai.antigem.data.agent.claude
 
+import ai.antigem.domain.model.AgentKind
+import ai.antigem.domain.model.AgentRunPhase
+import ai.antigem.domain.model.AgentRunSnapshot
 import ai.antigem.domain.model.ChatAttachment
 import ai.antigem.domain.model.ChatMessage
 import ai.antigem.domain.model.ChoiceOption
@@ -139,6 +142,7 @@ class ClaudeTranscript {
     private var afterCompactBoundary = false
     private var lastEventUuid: String? = null
     private var lastResultCost = 0.0
+    private var terminalPhase = AgentRunPhase.IDLE
 
     fun reset(convId: String) {
         conversationId = convId
@@ -155,6 +159,7 @@ class ClaudeTranscript {
         afterCompactBoundary = false
         lastEventUuid = null
         lastResultCost = 0.0
+        terminalPhase = AgentRunPhase.IDLE
         sessionModel = null
         permissionMode = null
         cacheInfo = null
@@ -164,6 +169,37 @@ class ClaudeTranscript {
     }
 
     val isTurnActive: Boolean get() = activeTurn?.isStreaming == true
+
+    fun runSnapshot(compacting: Boolean): AgentRunSnapshot {
+        val turn = activeTurn
+        val tool = tools.values.lastOrNull { it.turn === turn && it.status == "RUNNING" }
+        val phase = when {
+            pending.values.any { it.toolName != "AskUserQuestion" } -> AgentRunPhase.WAITING_APPROVAL
+            hasPending() -> AgentRunPhase.WAITING_INPUT
+            compacting -> AgentRunPhase.COMPACTING
+            !isTurnActive -> terminalPhase
+            tool != null -> when {
+                tool.name.startsWith("mcp__") -> AgentRunPhase.CALLING_MCP
+                else -> when (tool.name) {
+                    "Read" -> AgentRunPhase.READING
+                    "Grep", "Glob", "WebSearch", "WebFetch" -> AgentRunPhase.SEARCHING
+                    "Write", "Edit", "MultiEdit" -> AgentRunPhase.EDITING
+                    "Bash" -> AgentRunPhase.RUNNING_COMMAND
+                    "Task", "Agent" -> AgentRunPhase.DELEGATING
+                    else -> AgentRunPhase.GENERATING
+                }
+            }
+            (turn?.parts?.lastOrNull() as? Part.Thinking)?.streaming == true -> AgentRunPhase.THINKING
+            turn?.parts.isNullOrEmpty() -> AgentRunPhase.WAITING_MODEL
+            else -> AgentRunPhase.GENERATING
+        }
+        return AgentRunSnapshot(
+            conversationId = conversationId,
+            agent = AgentKind.CLAUDE,
+            phase = phase,
+            targetObject = tool?.name.takeIf { phase.isActive && !phase.needsAttention },
+        )
+    }
 
     fun pendingFor(toolUseId: String): PendingPermission? = pending[toolUseId]
 
@@ -206,6 +242,7 @@ class ClaudeTranscript {
 
     fun addError(title: String, message: String) {
         val turn = activeTurn ?: beginAssistantTurn()
+        terminalPhase = AgentRunPhase.FAILED
         turn.parts.add(Part.Error(title, message))
         turn.isStreaming = false
         touch(turn)
@@ -213,6 +250,7 @@ class ClaudeTranscript {
 
     /** The turn is over without a `result` (process exited, interrupted while disconnected…). */
     fun endTurn() {
+        if (isTurnActive) terminalPhase = AgentRunPhase.INTERRUPTED
         activeTurn?.let {
             it.isStreaming = false
             touch(it)
@@ -467,6 +505,11 @@ class ClaudeTranscript {
             turn.isStreaming = false
             r.usage?.toTokenUsage(r.duration_ms, turnCost)?.let { turn.resultUsage = it }
             val interrupted = r.terminal_reason?.startsWith("aborted") == true
+            terminalPhase = when {
+                interrupted -> AgentRunPhase.INTERRUPTED
+                r.is_error -> AgentRunPhase.FAILED
+                else -> AgentRunPhase.COMPLETED
+            }
             if (r.is_error && !interrupted) {
                 val msg = r.errors.joinToString("\n").ifBlank { r.result.orEmpty() }.ifBlank { r.subtype }
                 val custom = isCustomProvider()
@@ -576,6 +619,7 @@ class ClaudeTranscript {
     }
 
     private fun beginAssistantTurn(): AssistantTurn {
+        terminalPhase = AgentRunPhase.IDLE
         val lastUser = turns.lastOrNull { it is UserTurn } as? UserTurn
         val base = "claude_asst_${lastUser?.uuid ?: "start"}"
         var id = base

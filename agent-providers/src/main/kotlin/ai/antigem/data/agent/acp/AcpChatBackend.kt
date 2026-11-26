@@ -397,7 +397,8 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
             canSteer = false,
             turnPhase = when (result.str("stopReason")) {
                 "cancelled" -> AgentRunPhase.CANCELED
-                "end_turn", "max_tokens", "max_turn_requests", "refusal" -> AgentRunPhase.COMPLETED
+                "end_turn" -> AgentRunPhase.COMPLETED
+                "max_tokens", "max_turn_requests", "refusal" -> AgentRunPhase.INTERRUPTED
                 else -> AgentRunPhase.IDLE
             },
         ) }

@@ -7,6 +7,8 @@ import ai.antigem.data.agent.ChatSessionStore
 import ai.antigem.data.remote.SlashCommandItem
 import ai.antigem.data.remote.dto.AskQuestionResponseItemDto
 import ai.antigem.domain.model.AgentKind
+import ai.antigem.domain.model.AgentRunPhase
+import ai.antigem.domain.model.AgentRunSnapshot
 import ai.antigem.domain.model.AiModel
 import ai.antigem.domain.model.ChatAttachment
 import ai.antigem.domain.model.ChatMessage
@@ -71,6 +73,9 @@ class ClaudeChatBackend(
 
     private val _isStreaming = MutableStateFlow(false)
     override val isStreaming: StateFlow<Boolean> = _isStreaming.asStateFlow()
+
+    private val _runState = MutableStateFlow(AgentRunSnapshot.IDLE)
+    override val runState: StateFlow<AgentRunSnapshot> = _runState.asStateFlow()
 
     private val _isTurnActive = MutableStateFlow(false)
     /** A turn is in progress (including while waiting for an approval). */
@@ -312,6 +317,7 @@ class ClaudeChatBackend(
         val updated = conv.copy(title = title, updatedAt = System.currentTimeMillis(), modelId = _selectedModelId.value)
         store.currentConversation.value = updated
         upsertLocal(updated)
+        _runState.value = AgentRunSnapshot(conversationId = conv.id, agent = AgentKind.CLAUDE, phase = AgentRunPhase.WAITING_MODEL)
         _isTurnActive.value = true
         _isStreaming.value = true
         _needsLogin.value = false
@@ -464,6 +470,7 @@ class ClaudeChatBackend(
     override fun detach() {
         _isStreaming.value = false
         _isTurnActive.value = false
+        _runState.value = AgentRunSnapshot.IDLE
         _isLoadingConversation.value = false
         _pendingPermissions.value = emptyList()
         backendScope.launch(worker) { detachLocked() }
@@ -1281,6 +1288,7 @@ class ClaudeChatBackend(
         _isLoadingConversation.value = loading
         _isStreaming.value = false
         _isTurnActive.value = false
+        _runState.value = AgentRunSnapshot.IDLE
         _pendingPermissions.value = emptyList()
         _needsLogin.value = false
     }
@@ -1664,6 +1672,7 @@ class ClaudeChatBackend(
         val msgs = transcript.toChatMessages()
         _messages.value = msgs
         val active = transcript.isTurnActive
+        _runState.value = transcript.runSnapshot(_isCompacting.value)
         _isTurnActive.value = active
         if (_conversations.value.any { it.id == id && it.isRunning != active }) {
             _conversations.value = _conversations.value.map { if (it.id == id) it.copy(isRunning = active) else it }
