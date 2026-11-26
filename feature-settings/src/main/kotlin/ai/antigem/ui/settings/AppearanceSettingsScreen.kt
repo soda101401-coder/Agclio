@@ -326,7 +326,7 @@ private fun AppearanceSubScreen(
         DsSectionHeader(stringResource(R.string.agclio_ui_general))
         DsSettingsGroup(4, containerColor = cardBg) { index ->
             when (index) {
-                0 -> AppearanceDetailRow(stringResource(R.string.agclio_ui_top_navigation), if (navStyle == ai.antigem.data.preferences.ChatNavStyle.FLOATING_DROPDOWN) stringResource(R.string.agclio_ui_nav_single) else stringResource(R.string.agclio_ui_nav_capsule), opened == "nav", { toggle("nav") }) {
+                0 -> AppearanceInlineControl(stringResource(R.string.agclio_ui_top_navigation)) {
                     val navStyleOptions = listOf(
                             ai.antigem.ui.designsystem.DsSegmentOption(
                                 ai.antigem.data.preferences.ChatNavStyle.FLOATING_DROPDOWN,
@@ -355,11 +355,7 @@ private fun AppearanceSubScreen(
                         )
                     )
                 }
-                1 -> AppearanceDetailRow(stringResource(R.string.agclio_ui_message_display), when (displayPolicy.mode) {
-                    ai.antigem.domain.model.ChatDisplayMode.CONCISE -> stringResource(R.string.agclio_ui_display_concise)
-                    ai.antigem.domain.model.ChatDisplayMode.STANDARD -> stringResource(R.string.agclio_ui_display_standard)
-                    ai.antigem.domain.model.ChatDisplayMode.DETAILED -> stringResource(R.string.agclio_ui_display_detailed)
-                }, opened == "messages", { toggle("messages") }) {
+                1 -> AppearanceInlineControl(stringResource(R.string.agclio_ui_message_display)) {
                     val displayModeOptions = listOf(
                             ai.antigem.ui.designsystem.DsSegmentOption(ai.antigem.domain.model.ChatDisplayMode.CONCISE, stringResource(R.string.agclio_ui_display_concise)),
                             ai.antigem.ui.designsystem.DsSegmentOption(ai.antigem.domain.model.ChatDisplayMode.STANDARD, stringResource(R.string.agclio_ui_display_standard)),
@@ -381,11 +377,7 @@ private fun AppearanceSubScreen(
                         )
                     )
                 }
-                2 -> AppearanceDetailRow(stringResource(R.string.agclio_ui_chat_font), "${(chatFontScale * 100).toInt()}%", opened == "font", { toggle("font") }) {
-                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                        Text(stringResource(R.string.settings_dialog_live_preview), modifier = Modifier.weight(1f), style = AntiGemDesign.typography.rowSubtitle)
-                        if (chatFontScale != 1.0f) DsButton(stringResource(R.string.agclio_ui_reset), { onSetChatFontScale(1.0f) }, kind = DsButtonKind.TEXT)
-                    }
+                2 -> AppearanceInlineControl(stringResource(R.string.agclio_ui_chat_font), "${(chatFontScale * 100).toInt()}%") {
                     Column {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
@@ -430,16 +422,28 @@ private fun AppearanceSubScreen(
                             )
                         )
                     }
-                    Column(Modifier.fillMaxWidth().padding(vertical = AntiGemDesign.spacing.sm),
-                        verticalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.md)) {
-                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                            Surface(shape = RoundedCornerShape(AntiGemDesign.radii.lg), color = dsSoftSelectedFill()) {
-                                Text(stringResource(R.string.settings_dialog_how_does_antigem_connect_to_agy_hub),
-                                    modifier = Modifier.padding(AntiGemDesign.spacing.md), fontSize = (13 * chatFontScale).sp)
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        DsButton(
+                            text = stringResource(R.string.settings_dialog_live_preview),
+                            onClick = { toggle("fontPreview") },
+                            kind = DsButtonKind.TEXT,
+                            modifier = Modifier.weight(1f)
+                        )
+                        if (chatFontScale != 1.0f) DsButton(stringResource(R.string.agclio_ui_reset),
+                            { onSetChatFontScale(1.0f) }, kind = DsButtonKind.TEXT)
+                    }
+                    DsExpandableContent(opened == "fontPreview") {
+                        Column(Modifier.fillMaxWidth().padding(vertical = AntiGemDesign.spacing.sm),
+                            verticalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.md)) {
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                                Surface(shape = RoundedCornerShape(AntiGemDesign.radii.lg), color = dsSoftSelectedFill()) {
+                                    Text(stringResource(R.string.settings_dialog_how_does_antigem_connect_to_agy_hub),
+                                        modifier = Modifier.padding(AntiGemDesign.spacing.md), fontSize = (13 * chatFontScale).sp)
+                                }
                             }
+                            Text(stringResource(R.string.settings_dialog_antigem_connects_via_grpc_web_to_stream),
+                                fontSize = (13 * chatFontScale).sp, lineHeight = (19 * chatFontScale).sp)
                         }
-                        Text(stringResource(R.string.settings_dialog_antigem_connects_via_grpc_web_to_stream),
-                            fontSize = (13 * chatFontScale).sp, lineHeight = (19 * chatFontScale).sp)
                     }
                 }
                 3 -> DsAnchoredChoiceRow(stringResource(R.string.agclio_ui_fold_tool_steps), (listOf(0) + (2..10)).map {
@@ -465,7 +469,7 @@ private fun AppearanceSubScreen(
         DsSectionHeader(stringResource(R.string.agclio_ui_floating_navigation))
         DsSettingsGroup(4, containerColor = cardBg) { index ->
             when (index) {
-                0 -> AppearanceDetailRow(stringResource(R.string.settings_dialog_layout_orientation), if (floatingSwitcherOrientation.equals("VERTICAL", true)) stringResource(R.string.settings_dialog_vertical) else stringResource(R.string.settings_dialog_horizontal), opened == "direction", { toggle("direction") }) {
+                0 -> AppearanceInlineControl(stringResource(R.string.settings_dialog_layout_orientation)) {
                     val orientationOptions = listOf(
                         ai.antigem.ui.designsystem.DsSegmentOption("VERTICAL", stringResource(R.string.settings_dialog_vertical)),
                         ai.antigem.ui.designsystem.DsSegmentOption("HORIZONTAL", stringResource(R.string.settings_dialog_horizontal))
@@ -508,7 +512,7 @@ private fun AppearanceSubScreen(
                     }
 
                 }
-                1 -> AppearanceDetailRow(stringResource(R.string.agclio_ui_auto_collapse), if (floatingSwitcherAutoCollapseSec == 0) stringResource(R.string.review_ui_never) else stringResource(R.string.agclio_ui_seconds, floatingSwitcherAutoCollapseSec), opened == "timeout", { toggle("timeout") }) {
+                1 -> AppearanceInlineControl(stringResource(R.string.agclio_ui_auto_collapse)) {
                     val timeouts = listOf(
                         ai.antigem.ui.designsystem.DsSegmentOption(0, stringResource(R.string.review_ui_never)),
                         ai.antigem.ui.designsystem.DsSegmentOption(3, "3s"),
@@ -556,6 +560,26 @@ private fun AppearanceSubScreen(
                 ), terminalLauncherStyle, ::setTerminalStyle)
             }
         }
+    }
+}
+
+/** Direct manipulation stays visible; only configuration detail opens on demand. */
+@Composable
+private fun AppearanceInlineControl(
+    title: String,
+    value: String? = null,
+    content: @Composable ColumnScope.() -> Unit
+) {
+    Column(
+        Modifier.fillMaxWidth().padding(horizontal = AntiGemDesign.spacing.lg, vertical = AntiGemDesign.spacing.md),
+        verticalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.sm)
+    ) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Text(title, style = AntiGemDesign.typography.rowTitle, modifier = Modifier.weight(1f))
+            if (value != null) Text(value, style = AntiGemDesign.typography.rowSubtitle,
+                color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        content()
     }
 }
 
