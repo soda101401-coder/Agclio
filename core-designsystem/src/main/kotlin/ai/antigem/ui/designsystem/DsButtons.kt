@@ -1,0 +1,128 @@
+package ai.antigem.ui.designsystem
+
+import ai.antigem.theme.AntiGemDesign
+import ai.antigem.theme.pressScaleFeedback
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.*
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+
+enum class DsButtonKind { PRIMARY, SECONDARY, OUTLINE, TEXT, DANGER }
+
+/** Shared action presentation. Loading suppresses repeat submissions but never owns the request. */
+@Composable
+fun DsButton(
+    text: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    kind: DsButtonKind = DsButtonKind.PRIMARY,
+    enabled: Boolean = true,
+    loading: Boolean = false,
+    leadingIcon: ImageVector? = null,
+    containerColor: Color? = null,
+    contentColor: Color? = null,
+    minHeight: Dp = AntiGemDesign.sizes.touchTarget
+) {
+    val scheme = MaterialTheme.colorScheme
+    val base = containerColor ?: when (kind) {
+        DsButtonKind.PRIMARY -> dsHighContrastFill()
+        DsButtonKind.SECONDARY -> dsSoftSelectedFill()
+        DsButtonKind.DANGER -> scheme.error
+        DsButtonKind.OUTLINE, DsButtonKind.TEXT -> Color.Transparent
+    }
+    val foreground = contentColor ?: when (kind) {
+        DsButtonKind.PRIMARY -> dsOnHighContrastFill()
+        DsButtonKind.DANGER -> scheme.onError
+        else -> scheme.onSurface
+    }
+    val interaction = remember { MutableInteractionSource() }
+    val tint = if (enabled) foreground else foreground.copy(alpha = AntiGemDesign.alpha.disabled)
+    val padding = AntiGemDesign.spacing.lg + AntiGemDesign.spacing.xxs
+    Surface(
+        onClick = onClick, enabled = enabled && !loading, interactionSource = interaction,
+        modifier = modifier.heightIn(min = minHeight).pressScaleFeedback(interaction),
+        shape = CircleShape,
+        color = if (enabled) base else base.copy(alpha = base.alpha * AntiGemDesign.alpha.disabled),
+        contentColor = tint,
+        border = if (kind == DsButtonKind.OUTLINE) BorderStroke(
+            AntiGemDesign.borders.thin,
+            scheme.outline.copy(alpha = if (enabled) 1f else AntiGemDesign.alpha.disabled)
+        ) else null
+    ) {
+        Row(
+            Modifier.padding(horizontal = padding, vertical = AntiGemDesign.spacing.sm),
+            horizontalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.xs, Alignment.CenterHorizontally),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            if (loading && !AntiGemDesign.reducedMotion) {
+                CircularProgressIndicator(Modifier.size(AntiGemDesign.iconSizes.sm), color = tint,
+                    strokeWidth = AntiGemDesign.borders.strong)
+            } else if (!loading && leadingIcon != null) {
+                Icon(leadingIcon, null, Modifier.size(AntiGemDesign.iconSizes.sm), tint)
+            }
+            Text(text, style = MaterialTheme.typography.labelLarge.copy(fontSize = 14.sp, fontWeight = FontWeight.SemiBold),
+                color = tint, textAlign = TextAlign.Center)
+        }
+    }
+}
+
+/** Confirmation and approval actions share the same width and accessibility fallback. */
+@Composable
+fun DsActionPair(
+    secondaryLabel: String,
+    primaryLabel: String,
+    onSecondary: () -> Unit,
+    onPrimary: () -> Unit,
+    modifier: Modifier = Modifier,
+    primaryEnabled: Boolean = true,
+    secondaryEnabled: Boolean = true,
+    destructive: Boolean = false,
+    primaryLoading: Boolean = false
+) {
+    val gap = AntiGemDesign.spacing.sm
+    val horizontalPadding = (AntiGemDesign.spacing.lg + AntiGemDesign.spacing.xxs) * 2
+    val progressAllowance = if (primaryLoading) AntiGemDesign.iconSizes.sm + AntiGemDesign.spacing.xs else 0.dp
+    val style = MaterialTheme.typography.labelLarge.copy(fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+    val density = LocalDensity.current
+    val measurer = rememberTextMeasurer()
+    val needed = maxOf(
+        measurer.measure(secondaryLabel, style = style, maxLines = 1, softWrap = false).size.width,
+        measurer.measure(primaryLabel, style = style, maxLines = 1, softWrap = false).size.width +
+            with(density) { progressAllowance.roundToPx() }
+    )
+    BoxWithConstraints(modifier.fillMaxWidth()) {
+        val horizontal = with(density) { ((maxWidth - gap) / 2 - horizontalPadding).roundToPx() } >= needed
+        val cancel: @Composable (Modifier) -> Unit = { m ->
+            DsButton(secondaryLabel, onSecondary, m, DsButtonKind.SECONDARY, enabled = secondaryEnabled)
+        }
+        val confirm: @Composable (Modifier) -> Unit = { m ->
+            DsButton(primaryLabel, onPrimary, m, if (destructive) DsButtonKind.DANGER else DsButtonKind.PRIMARY,
+                enabled = primaryEnabled, loading = primaryLoading)
+        }
+        if (horizontal) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(gap)) {
+                cancel(Modifier.weight(1f))
+                confirm(Modifier.weight(1f))
+            }
+        } else {
+            Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(gap)) {
+                cancel(Modifier.fillMaxWidth())
+                confirm(Modifier.fillMaxWidth())
+            }
+        }
+    }
+}

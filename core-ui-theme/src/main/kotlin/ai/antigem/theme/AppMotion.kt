@@ -24,6 +24,8 @@ import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.interaction.InteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
@@ -53,6 +55,7 @@ object AppMotion {
         const val NORMAL = 220
         const val EMPHASIZED = 300
         const val SLOW = 380
+        const val SKELETON_CYCLE = 1100
 
         fun resolve(durationMs: Int, reducedMotion: Boolean): Int =
             if (reducedMotion) INSTANT else durationMs
@@ -119,6 +122,14 @@ object AppMotion {
             if (reducedMotion) ExitTransition.None
             else shrinkVertically(animationSpec = standardTween(Durations.FAST)) +
                 fadeOut(standardTween(Durations.MICRO))
+
+        fun selectionBarEnter(reducedMotion: Boolean = false): EnterTransition =
+            if (reducedMotion) EnterTransition.None
+            else slideInVertically(standardTween(Durations.NORMAL)) { it / 2 } + fadeIn(standardTween(Durations.FAST))
+
+        fun selectionBarExit(reducedMotion: Boolean = false): ExitTransition =
+            if (reducedMotion) ExitTransition.None
+            else slideOutVertically(standardTween(Durations.FAST)) { it / 2 } + fadeOut(standardTween(Durations.MICRO))
 
         fun modalEnter(reducedMotion: Boolean = false): EnterTransition =
             if (reducedMotion) EnterTransition.None

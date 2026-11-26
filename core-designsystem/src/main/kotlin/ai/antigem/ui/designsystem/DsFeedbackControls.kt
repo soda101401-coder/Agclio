@@ -1,0 +1,177 @@
+package ai.antigem.ui.designsystem
+
+import ai.antigem.theme.AntiGemDesign
+import ai.antigem.theme.AppMotion
+import ai.antigem.ui.components.ChatToast
+import ai.antigem.ui.components.ChatToastType
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.*
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
+import androidx.compose.material.icons.outlined.CheckCircle
+import androidx.compose.material.icons.outlined.ErrorOutline
+import androidx.compose.material.icons.outlined.Info
+import androidx.compose.material3.*
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
+
+/** Existing toast events keep their identity, lifetime and host; this is their shared presentation. */
+@Composable
+fun DsToastNotice(toast: ChatToast, modifier: Modifier = Modifier) {
+    val tone = when (toast.type) {
+        ChatToastType.SUCCESS -> DsStatusTone.SUCCESS
+        ChatToastType.ERROR -> DsStatusTone.DANGER
+        ChatToastType.INFO -> DsStatusTone.NEUTRAL
+    }
+    val icon = when (toast.type) {
+        ChatToastType.SUCCESS -> Icons.Outlined.CheckCircle
+        ChatToastType.ERROR -> Icons.Outlined.ErrorOutline
+        ChatToastType.INFO -> Icons.Outlined.Info
+    }
+    DsHintBanner(text = toast.message, icon = icon, modifier = modifier, tone = tone)
+}
+
+/** Determinate progress only when the business layer knows the actual fraction. */
+@Composable
+fun DsProgress(
+    progress: Float,
+    modifier: Modifier = Modifier,
+    label: String? = null,
+    tone: DsStatusTone = DsStatusTone.NEUTRAL
+) {
+    Column(modifier, verticalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.sm)) {
+        if (label != null) Text(label, style = AntiGemDesign.typography.rowSubtitle)
+        LinearProgressIndicator(
+            progress = { progress.coerceIn(0f, 1f) },
+            modifier = Modifier.fillMaxWidth(),
+            color = if (tone == DsStatusTone.NEUTRAL) dsHighContrastFill() else dsStatusContentColor(tone),
+            trackColor = dsSoftSelectedFill()
+        )
+    }
+}
+
+/** Localized label is required; no fake percent or endless shimmer for an unknown duration. */
+@Composable
+fun DsLoadingRow(label: String, modifier: Modifier = Modifier) {
+    Row(
+        modifier = modifier.heightIn(min = AntiGemDesign.sizes.touchTarget),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.sm)
+    ) {
+        if (!AntiGemDesign.reducedMotion) {
+            CircularProgressIndicator(
+                modifier = Modifier.size(AntiGemDesign.iconSizes.sm),
+                strokeWidth = AntiGemDesign.borders.strong,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+        Text(label, style = AntiGemDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+}
+
+/** One brush per loading region. Consumers share it across placeholders; reduced motion is static. */
+@Composable
+fun dsSkeletonBrush(): Brush {
+    val color = MaterialTheme.colorScheme.surfaceVariant
+    if (AntiGemDesign.reducedMotion) return SolidColor(color.copy(alpha = 0.65f))
+    val transition = rememberInfiniteTransition(label = "ds_skeleton")
+    val offset by transition.animateFloat(
+        initialValue = 0f,
+        targetValue = 1200f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(AppMotion.Durations.SKELETON_CYCLE, easing = LinearEasing),
+            repeatMode = RepeatMode.Restart
+        ),
+        label = "ds_skeleton_offset"
+    )
+    return Brush.linearGradient(
+        colors = listOf(color.copy(alpha = 0.65f), color.copy(alpha = 0.25f), color.copy(alpha = 0.65f)),
+        start = Offset(offset - 400f, offset - 400f),
+        end = Offset(offset, offset)
+    )
+}
+
+@Composable
+fun DsSkeletonLine(brush: Brush, height: Dp, modifier: Modifier = Modifier) {
+    Box(modifier.height(height).clip(RoundedCornerShape(AntiGemDesign.radii.xs)).background(brush))
+}
+
+/** Native nested-scroll refresh; host supplies real refreshing state and owns the request. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun DsPullToRefresh(
+    refreshing: Boolean,
+    onRefresh: () -> Unit,
+    modifier: Modifier = Modifier,
+    content: @Composable BoxScope.() -> Unit
+) {
+    PullToRefreshBox(isRefreshing = refreshing, onRefresh = onRefresh, modifier = modifier, content = content)
+}
+
+/** Single expansion motion used by records, settings sections and other collapsible content. */
+@Composable
+fun DsExpandableContent(
+    expanded: Boolean,
+    modifier: Modifier = Modifier,
+    content: @Composable () -> Unit
+) {
+    val reduced = AntiGemDesign.reducedMotion
+    AnimatedVisibility(
+        visible = expanded,
+        modifier = modifier,
+        enter = AppMotion.Transitions.expand(reduced),
+        exit = AppMotion.Transitions.collapse(reduced)
+    ) { content() }
+}
+
+@Composable
+fun DsDisclosureHeader(
+    title: String,
+    expanded: Boolean,
+    onToggle: () -> Unit,
+    modifier: Modifier = Modifier,
+    summary: String? = null,
+    leading: (@Composable () -> Unit)? = null,
+    compact: Boolean = false
+) {
+    val colors = MaterialTheme.colorScheme
+    val rotation by animateFloatAsState(
+        targetValue = if (expanded) 90f else 0f,
+        animationSpec = AppMotion.standardTween(AppMotion.Durations.FAST, AntiGemDesign.reducedMotion),
+        label = "ds_disclosure"
+    )
+    Row(
+        modifier = modifier.fillMaxWidth().clip(RoundedCornerShape(AntiGemDesign.radii.sm))
+            .clickable(onClick = onToggle)
+            .heightIn(min = AntiGemDesign.sizes.touchTarget)
+            .padding(horizontal = AntiGemDesign.spacing.sm),
+        horizontalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.sm),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        leading?.invoke()
+        Text(title, modifier = Modifier.weight(1f),
+            style = if (compact) AntiGemDesign.typography.rowSubtitle else AntiGemDesign.typography.rowTitle,
+            color = if (compact) colors.onSurfaceVariant else colors.onSurface,
+            maxLines = 1, overflow = TextOverflow.Ellipsis)
+        if (!summary.isNullOrBlank()) {
+            Text(summary, style = AntiGemDesign.typography.rowSubtitle, color = colors.onSurfaceVariant,
+                maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+        Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, contentDescription = null,
+            tint = colors.onSurfaceVariant, modifier = Modifier.size(AntiGemDesign.iconSizes.md).rotate(rotation))
+    }
+}

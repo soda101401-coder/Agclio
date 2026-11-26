@@ -1,6 +1,11 @@
 package ai.antigem.ui.designsystem
 
 import ai.antigem.theme.pressScaleFeedback
+import ai.antigem.theme.AppMotion
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.material3.IconButton
 import androidx.compose.runtime.remember
@@ -131,6 +136,34 @@ fun DsGroupedCard(
         shadowElevation = if (isDark) 0.dp else 0.5.dp
     ) {
         Column(modifier = Modifier.fillMaxWidth(), content = content)
+    }
+}
+
+/**
+ * Settings navigation/control group: large outer corners, small inner corners,
+ * and a narrow canvas-colored gap between rows. Use DsGroupedCard for uninterrupted
+ * forms, previews and other free-form content.
+ */
+@Composable
+fun DsSettingsGroup(
+    count: Int,
+    modifier: Modifier = Modifier,
+    containerColor: Color = dsGroupedCardColor(),
+    item: @Composable (Int) -> Unit
+) {
+    val outer = AntiGemDesign.radii.cardGroup
+    val inner = AntiGemDesign.spacing.xs
+    Column(
+        modifier = modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.xxs)
+    ) {
+        repeat(count) { index ->
+            Box(
+                Modifier.fillMaxWidth()
+                    .clip(dsGroupedRowShape(index, count, outside = outer, inside = inner))
+                    .background(containerColor)
+            ) { item(index) }
+        }
     }
 }
 
@@ -307,32 +340,11 @@ fun DsPrimaryPillButton(
     containerColor: Color = dsHighContrastFill(),
     contentColor: Color = dsOnHighContrastFill()
 ) {
-    val bg = if (enabled) containerColor else containerColor.copy(alpha = 0.35f)
-    val fg = if (enabled) contentColor else contentColor.copy(alpha = 0.65f)
-    Surface(
-        onClick = onClick,
-        enabled = enabled,
-        shape = RoundedCornerShape(AntiGemDesign.radii.pill),
-        color = bg,
-        modifier = modifier.defaultMinSize(minHeight = AntiGemDesign.sizes.primaryPillHeight)
-    ) {
-        Row(
-            modifier = Modifier.padding(horizontal = 18.dp, vertical = 9.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp)
-        ) {
-            if (leadingIcon != null) {
-                Icon(leadingIcon, contentDescription = null, tint = fg, modifier = Modifier.size(17.dp))
-            }
-            Text(
-                text = text,
-                fontSize = 14.sp,
-                fontWeight = FontWeight.SemiBold,
-                color = fg,
-                maxLines = 1
-            )
-        }
-    }
+    DsButton(
+        text = text, onClick = onClick, modifier = modifier, enabled = enabled,
+        leadingIcon = leadingIcon, containerColor = containerColor, contentColor = contentColor,
+        minHeight = AntiGemDesign.sizes.primaryPillHeight
+    )
 }
 
 /** 统一二级页与设置页顶栏（左侧关闭/返回 + 21sp 粗标题 + 右侧主操作插槽）。 */
@@ -345,39 +357,73 @@ fun DsTopBar(
     modifier: Modifier = Modifier,
     actions: @Composable RowScope.() -> Unit = {}
 ) {
+    DsTopBarLayout(title, navigationIcon, navigationDescription, onNavigateBack, modifier, false, actions)
+}
+
+/** Scroll-aware variant; caller supplies scroll state from its existing list. */
+@Composable
+fun DsTopBar(
+    title: String,
+    navigationIcon: ImageVector,
+    navigationDescription: String?,
+    onNavigateBack: () -> Unit,
+    scrolled: Boolean,
+    modifier: Modifier = Modifier,
+    actions: @Composable RowScope.() -> Unit = {}
+) {
+    DsTopBarLayout(title, navigationIcon, navigationDescription, onNavigateBack, modifier, scrolled, actions)
+}
+
+@Composable
+private fun DsTopBarLayout(
+    title: String,
+    navigationIcon: ImageVector,
+    navigationDescription: String?,
+    onNavigateBack: () -> Unit,
+    modifier: Modifier,
+    scrolled: Boolean,
+    actions: @Composable RowScope.() -> Unit
+) {
+    val reduced = AntiGemDesign.reducedMotion
+    val background = animateColorAsState(
+        targetValue = if (scrolled) dsGroupedCardColor() else dsGroupedCanvasColor(),
+        animationSpec = AppMotion.standardTween(AppMotion.Durations.FAST, reduced),
+        label = "top_bar_surface"
+    ).value
     Row(
         modifier = modifier
+            .background(background)
             .fillMaxWidth()
-            .defaultMinSize(minHeight = 56.dp)
-            .padding(horizontal = 12.dp, vertical = 6.dp),
+            .defaultMinSize(minHeight = AntiGemDesign.sizes.listRow)
+            .padding(horizontal = AntiGemDesign.spacing.md, vertical = AntiGemDesign.spacing.xxs),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Box(
-            modifier = Modifier
-                .size(44.dp)
-                .clip(CircleShape)
-                .clickable(onClick = onNavigateBack),
-            contentAlignment = Alignment.Center
+        IconButton(
+            onClick = onNavigateBack,
+            modifier = Modifier.size(AntiGemDesign.sizes.touchTarget)
         ) {
-            Icon(
-                imageVector = navigationIcon,
-                contentDescription = navigationDescription,
+            Icon(navigationIcon, contentDescription = navigationDescription,
                 tint = MaterialTheme.colorScheme.onSurface,
-                modifier = Modifier.size(22.dp)
+                modifier = Modifier.size(AntiGemDesign.iconSizes.lg))
+        }
+        Spacer(Modifier.width(AntiGemDesign.spacing.xs))
+        AnimatedContent(
+            targetState = title,
+            modifier = Modifier.weight(1f).semantics { heading() },
+            transitionSpec = { AppMotion.Transitions.pageSwitch(reduced) },
+            label = "top_bar_title"
+        ) { currentTitle ->
+            Text(
+                text = currentTitle,
+                style = AntiGemDesign.typography.pageTitle,
+                color = MaterialTheme.colorScheme.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
             )
         }
-        Spacer(Modifier.width(6.dp))
-        Text(
-            text = title,
-            style = AntiGemDesign.typography.pageTitle,
-            color = MaterialTheme.colorScheme.onSurface,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.weight(1f)
-        )
         Row(
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            horizontalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.xs),
             content = actions
         )
     }
@@ -759,15 +805,20 @@ fun DsEmptyState(
 fun DsHintBanner(
     text: String,
     icon: ImageVector? = null,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    tone: DsStatusTone = DsStatusTone.NEUTRAL,
+    actionLabel: String? = null,
+    onAction: (() -> Unit)? = null
 ) {
+    val toneColor = dsStatusContentColor(tone)
     Surface(
         modifier = modifier.fillMaxWidth(),
         shape = RoundedCornerShape(AntiGemDesign.radii.md),
         color = dsSoftSelectedFill(),
         border = BorderStroke(
             AntiGemDesign.borders.hairline,
-            MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f)
+            if (tone == DsStatusTone.NEUTRAL) MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f)
+            else toneColor.copy(alpha = 0.30f)
         )
     ) {
         Row(
@@ -779,7 +830,7 @@ fun DsHintBanner(
                 Icon(
                     imageVector = icon,
                     contentDescription = null,
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    tint = toneColor,
                     modifier = Modifier.size(18.dp)
                 )
             }
@@ -790,6 +841,9 @@ fun DsHintBanner(
                 color = MaterialTheme.colorScheme.onSurface,
                 modifier = Modifier.weight(1f)
             )
+            if (actionLabel != null && onAction != null) {
+                androidx.compose.material3.TextButton(onClick = onAction) { Text(actionLabel) }
+            }
         }
     }
 }
