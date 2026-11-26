@@ -3,11 +3,8 @@ package ai.antigem.ui.claude
 import ai.antigem.theme.AppColors
 import ai.antigem.core.resources.R
 import ai.antigem.ui.agents.AgentMark
-import ai.antigem.ui.settings.SettingsSegments
-import ai.antigem.ui.settings.SettingsSwitch
 import androidx.compose.foundation.lazy.itemsIndexed
 import ai.antigem.ui.models.modelMatches
-import ai.antigem.ui.models.PillWindowRow
 import ai.antigem.ui.models.GroupMoveButton
 import ai.antigem.ui.models.EditGroupsBanner
 import ai.antigem.ui.models.EditGroupsAction
@@ -21,7 +18,6 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.background
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -42,15 +38,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.outlined.AccountTree
-import androidx.compose.material.icons.outlined.Bolt
-import androidx.compose.material.icons.outlined.DataUsage
-import androidx.compose.material.icons.outlined.Lightbulb
-import androidx.compose.material.icons.outlined.Refresh
-import androidx.compose.material.icons.outlined.Speed
-import androidx.compose.material.icons.outlined.Timer
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -65,7 +53,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -79,15 +66,11 @@ import ai.antigem.data.agent.claude.ClaudeAccountManager
 import ai.antigem.data.agent.claude.ClaudeChatBackend
 import ai.antigem.data.agent.claude.contextLabel
 import ai.antigem.data.agent.claude.thinkingLabel
-import ai.antigem.data.agent.claude.ClaudePreferences
 import ai.antigem.data.agent.claude.ClaudeQuotaGroups
-import ai.antigem.theme.QuotaAmber
-import ai.antigem.theme.QuotaGreen
 import ai.antigem.theme.QuotaRed
 import ai.antigem.domain.model.AgentKind
 import ai.antigem.domain.model.ModelGroupPrefs
 import ai.antigem.domain.model.QuotaAgent
-import ai.antigem.ui.agents.SheetSectionLabel
 import kotlinx.coroutines.delay
 
 private fun compactTokens(n: Long): String = when {
@@ -96,168 +79,7 @@ private fun compactTokens(n: Long): String = when {
     else -> n.toString()
 }
 
-/**
- * Claude chat controls shown above the input: permission mode, effort, thinking, and the live indicators
- * (prompt-cache timer, context window, plan usage).
- */
-@Composable
-fun ClaudeControlsStrip(
-    backend: ClaudeChatBackend,
-    prefs: ClaudePreferences,
-    modifier: Modifier = Modifier,
-    /** Subagents this chat started (and theirs), newest first: the agents chip, shown once there is one. */
-    subagents: List<ai.antigem.domain.model.Conversation> = emptyList(),
-    /** Opens a subagent's chat (Back returns here). */
-    onOpenSubagent: (String) -> Unit = {}
-) {
-    val mode by backend.permissionMode.collectAsState()
-    val effort by backend.effort.collectAsState()
-    val thinking by backend.thinkingEnabled.collectAsState()
-    val cache by backend.cacheInfo.collectAsState()
-    val context by backend.contextUsage.collectAsState()
-    val limits by backend.rateLimits.collectAsState()
-    val modelInfos by backend.modelInfos.collectAsState()
-    val selectedModel by backend.selectedModelId.collectAsState()
-    val appliedEffort by backend.appliedEffort.collectAsState()
-    val androidContext = androidx.compose.ui.platform.LocalContext.current
-    // a control the CLI refused is reverted; say why
-    LaunchedEffect(Unit) {
-        backend.controlMessages.collect { android.widget.Toast.makeText(androidContext, it, android.widget.Toast.LENGTH_LONG).show() }
-    }
-
-    // a custom provider's model has none of Claude's model options
-    val custom = ClaudeChatBackend.providerOf(selectedModel).isNotEmpty()
-    val info = if (custom) null else modelInfos.find { it.value == selectedModel } ?: modelInfos.firstOrNull()
-    var modeMenu by remember { mutableStateOf(false) }
-    var effortMenu by remember { mutableStateOf(false) }
-    var showContext by remember { mutableStateOf(false) }
-    var showCache by remember { mutableStateOf(false) }
-
-    // re-evaluate the cache timer every 30 s
-    var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
-    LaunchedEffect(Unit) {
-        while (true) {
-            delay(30_000)
-            now = System.currentTimeMillis()
-        }
-    }
-
-    Row(
-        modifier = modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(start = 12.dp, end = 12.dp, top = 4.dp),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        // permission mode
-        ControlChip(
-            text = permissionModeLabel(mode),
-            icon = permissionModeIcon(mode),
-            color = permissionModeColor(mode),
-            highlighted = mode != "default",
-            onClick = { modeMenu = true }
-        )
-
-        // effort
-        val levels = info?.supportedEffortLevels.orEmpty()
-        if (levels.isNotEmpty()) {
-            ControlChip(
-                // "Default" shows the level the process really runs when the CLI reported it
-                text = stringResource(R.string.claude_chat_controls_effort_chip, effortLabel(effort)) + if (effort == null && appliedEffort != null) " (${effortLabel(appliedEffort)})" else "",
-                icon = Icons.Outlined.Speed,
-                color = if (effort != null) AppColors.primary else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.75f),
-                highlighted = effort != null,
-                onClick = { effortMenu = true }
-            )
-        }
-
-        // this chat's subagents: how many are working now; tap for the list
-        if (subagents.isNotEmpty()) SubagentsChip(subagents, onOpenSubagent)
-
-        // thinking
-        ControlChip(
-            text = if (thinking) stringResource(R.string.claude_chat_controls_thinking) else stringResource(R.string.claude_chat_controls_no_thinking),
-            icon = Icons.Outlined.Lightbulb,
-            color = if (thinking) AppColors.primary else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f),
-            highlighted = thinking,
-            onClick = { backend.setThinking(!thinking) }
-        )
-
-        // prompt cache
-        cache?.let { c ->
-            val left = c.anchorMs + c.ttlMs - now
-            val warm = !c.compacted && c.ttlMs > 0 && left > 0
-            ControlChip(
-                text = if (warm) stringResource(R.string.claude_chat_controls_cache_m, (((left + 59_999) / 60_000)).toString()) else stringResource(R.string.claude_chat_controls_cache_cold),
-                icon = Icons.Outlined.Timer,
-                color = if (warm) QuotaGreen else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.55f),
-                onClick = { showCache = true }
-            )
-        }
-
-
-        // context window
-        context?.let { ctx ->
-            val pct = ctx.percentage
-            ControlChip(
-                text = stringResource(R.string.claude_chat_controls_context, (pct.toInt()).toString()),
-                icon = Icons.Outlined.DataUsage,
-                color = usageColor(pct / 100.0),
-                onClick = { showContext = true }
-            )
-        }
-
-        // plan usage (live), only for Claude's own models
-        limits["five_hour"]?.takeIf { !custom }?.let { w ->
-            ControlChip(text = stringResource(R.string.claude_chat_controls_5h, ((w.utilization * 100).toInt()).toString()), icon = Icons.Outlined.Bolt, color = usageColor(w.utilization))
-        }
-    }
-
-    if (modeMenu) {
-        val autoSupported = !custom && info?.supportsAutoMode != false
-        ClaudePermissionModeSheet(
-            current = mode,
-            modes = ClaudeChatBackend.PERMISSION_MODES.filter { (value, _) -> value != "auto" || autoSupported },
-            note = if (autoSupported) {
-                "Auto 只在有风险的操作时询问。想少弹几次又不想丢掉检查，可以在 设置 → Claude Code → 权限 里打开沙盒命令。"
-            } else {
-                "这个模型没有 Auto 模式；用它发起的会话会以手动模式开始。"
-            },
-            onSelect = { backend.setPermissionMode(it) },
-            onDismiss = { modeMenu = false }
-        )
-    }
-    if (effortMenu) {
-        ClaudeEffortSheet(
-            levels = info?.supportedEffortLevels.orEmpty(),
-            current = effort,
-            onSelect = { backend.setEffort(it) },
-            onDismiss = { effortMenu = false }
-        )
-    }
-
-    if (showContext) ClaudeContextDialog(backend) { showContext = false }
-
-    if (showCache) {
-        val c = cache
-        val left = c?.let { it.anchorMs + it.ttlMs - now } ?: 0
-        val cacheMessage = when {
-            c == null -> stringResource(R.string.claude_chat_controls_no_cache_information_yet)
-            c.compacted -> stringResource(R.string.claude_chat_controls_the_conversation_was_compacted_so_your_next)
-            left > 0 -> "缓存是热的，还剩约 ${(left + 59_999) / 60_000} 分钟（${if (c.ttlMs >= 3_600_000) "1 小时" else "5 分钟"}缓存）。" +
-                "过期前发送的消息会复用它，花费更少。"
-            else -> stringResource(R.string.claude_chat_controls_the_prompt_cache_has_likely_expired_so, (compactTokens(c.recacheTokens)).toString())
-        }
-        DsConfirmDialog(
-            title = stringResource(R.string.claude_chat_controls_prompt_cache),
-            message = cacheMessage,
-            confirmLabel = "知道了",
-            dismissLabel = stringResource(R.string.accounts_ui_close),
-            onConfirm = { showCache = false },
-            onDismiss = { showCache = false }
-        )
-    }
-}
-
-/** Model picker for Claude chats: CLI models, effort per model, thinking, fast mode, plan usage. */
+/** Model picker for Claude chats: CLI models, provider models and plan quota groups. */
 @Composable
 fun ClaudeModelSheet(
     backend: ClaudeChatBackend,
@@ -268,9 +90,6 @@ fun ClaudeModelSheet(
     val fallback by backend.availableModels.collectAsState()
     val selected by backend.selectedModelId.collectAsState()
     val active by backend.activeModel.collectAsState()
-    val effort by backend.effort.collectAsState()
-    val thinking by backend.thinkingEnabled.collectAsState()
-    val fast by backend.fastModeState.collectAsState()
     val refreshingModels by backend.isRefreshingModels.collectAsState()
     val refreshingUsage by account.isRefreshingUsage.collectAsState()
     val modelsError by backend.modelsError.collectAsState()
@@ -399,51 +218,6 @@ fun ClaudeModelSheet(
         }
 
         if (first && query.isNotEmpty()) item("no-matches") { ModelChoiceMessage(noMatches) }
-        if (query.isEmpty()) item("reasoning") {
-            Column(Modifier.padding(top = 24.dp)) {
-                val info = models.find { it.value == selected }
-                val levels = info?.supportedEffortLevels.orEmpty()
-                if (levels.isNotEmpty()) {
-                    SheetSectionLabel(
-                        stringResource(R.string.claude_mode_sheets_effort),
-                        trailing = stringResource(R.string.claude_chat_controls_effort_trailing)
-                    )
-                    val xhighLabel = stringResource(R.string.claude_ui_kit_effort_xhigh)
-                    val xhighShort = stringResource(R.string.claude_ui_kit_effort_xhigh_short)
-                    SettingsSegments(
-                        options = (listOf<String?>(null) + levels).map { it to effortLabel(it).replace(xhighLabel, xhighShort) },
-                        selected = effort,
-                        onSelect = { backend.setEffort(it) }
-                    )
-                }
-
-                SheetSectionLabel(stringResource(R.string.claude_chat_controls_reasoning))
-                Surface(shape = RoundedCornerShape(22.dp), color = MaterialTheme.colorScheme.surface, modifier = Modifier.fillMaxWidth()) {
-                    Column(Modifier.padding(horizontal = 14.dp, vertical = 6.dp)) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Icon(Icons.Outlined.Lightbulb, null, tint = if (thinking) AppColors.primary else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.5f), modifier = Modifier.size(18.dp))
-                            Spacer(Modifier.width(10.dp))
-                            Column(Modifier.weight(1f).padding(vertical = 6.dp)) {
-                                Text(stringResource(R.string.claude_chat_controls_thinking), fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
-                                Text(stringResource(R.string.claude_chat_controls_reason_before_answering_shown_as_a_summary), fontSize = 11.5.sp, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.55f))
-                            }
-                            SettingsSwitch(checked = thinking, onCheckedChange = { backend.setThinking(it) })
-                        }
-                        if (info?.supportsFastMode == true) {
-                            HorizontalDivider(color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.06f))
-                            Row(Modifier.padding(vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-                                Icon(Icons.Outlined.Bolt, null, tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.5f), modifier = Modifier.size(18.dp))
-                                Spacer(Modifier.width(10.dp))
-                                Column(Modifier.weight(1f)) {
-                                    Text(stringResource(R.string.claude_chat_controls_fast_mode, (fast.replaceFirstChar { it.uppercase() }).toString()), fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
-                                    Text(stringResource(R.string.claude_chat_controls_send_fast_in_the_chat_to_toggle), fontSize = 11.5.sp, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.55f))
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        }
     }
 }
 
@@ -630,7 +404,7 @@ fun ReadOnlySubagentNote(agentType: String?, modifier: Modifier = Modifier) {
  * Tapping lists them all; picking one opens its (read-only) chat.
  */
 @Composable
-private fun SubagentsChip(subagents: List<ai.antigem.domain.model.Conversation>, onOpen: (String) -> Unit) {
+fun ClaudeSubagentsControl(subagents: List<ai.antigem.domain.model.Conversation>, onOpen: (String) -> Unit) {
     val running = subagents.count { it.isRunning }
     val green = ai.antigem.theme.AppColors.success
     val color = if (running > 0) green else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.75f)

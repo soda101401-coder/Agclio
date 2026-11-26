@@ -25,8 +25,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.foundation.text.input.TextFieldState
-import androidx.compose.foundation.text.input.clearText
-import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.InsertDriveFile
 import androidx.compose.material.icons.filled.ArrowUpward
@@ -34,9 +32,7 @@ import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.ImageNotSupported
-import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.Close
-import androidx.compose.material.icons.rounded.HeadsetMic
 import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -53,7 +49,6 @@ import android.net.Uri
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
@@ -65,7 +60,6 @@ import ai.antigem.domain.model.AiModel
 import ai.antigem.domain.model.ChatAttachment
 import ai.antigem.domain.model.ModelFamily
 import ai.antigem.domain.model.ModelQuota
-import ai.antigem.domain.model.ThinkingPreference
 import ai.antigem.theme.*
 import java.io.File
 
@@ -80,11 +74,9 @@ val LocalChatComposerWidth = compositionLocalOf<Dp?> { null }
 fun ChatInputBar(
     selectedModel: AiModel,
     quota: ModelQuota?,
-    thinkingPreference: ThinkingPreference,
     /** The typed text; the keyboard edits it directly, so typing never waits on the screen redrawing. */
     textFieldState: TextFieldState,
     onOpenModelSelector: () -> Unit,
-    onOpenThinkingSelector: () -> Unit,
     isStreaming: Boolean,
     isBackgroundActive: Boolean = false,
     onSendMessage: (String) -> Unit,
@@ -113,7 +105,7 @@ fun ChatInputBar(
     contextState: ai.antigem.domain.model.ContextWindowState? = null,
     onOpenContextDetails: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
-    composerControls: (@Composable (modelPicker: @Composable () -> Unit) -> Unit)? = null,
+    showStopWhileSending: Boolean = false,
     onComposerWidthChanged: ((Int) -> Unit)? = null,
     composerActions: (@Composable () -> Unit)? = null
 ) {
@@ -548,7 +540,6 @@ fun ChatInputBar(
                             }
                         }
                     }
-                    if (showModelSelector) composerControls?.invoke(modelPicker)
 
                     // a text-only model gets no image: OpenCode tells it the file could not be read. Sending stays allowed.
                     if (selectedModel.supportsImages == false && attachments.any { isImageAttachment(it) }) {
@@ -557,7 +548,7 @@ fun ChatInputBar(
                                 .fillMaxWidth()
                                 .padding(horizontal = 6.dp)
                                 .clip(RoundedCornerShape(8.dp))
-                                .clickable(onClick = onOpenModelSelector)
+                                .clickable(enabled = showModelSelector, onClick = onOpenModelSelector)
                                 .padding(horizontal = 4.dp, vertical = 4.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
@@ -618,14 +609,14 @@ fun ChatInputBar(
                         }
 
                         composerActions?.invoke()
-                        if (showModelSelector && composerControls == null) {
+                        if (showModelSelector) {
                             Box(
                                 modifier = Modifier.weight(1f).padding(horizontal = 8.dp),
                                 contentAlignment = Alignment.CenterStart
                             ) { modelPicker() }
                         } else Spacer(Modifier.weight(1f))
 
-                        val showStop = isStreaming && (!canSend || composerControls != null)
+                        val showStop = isStreaming && (!canSend || showStopWhileSending)
                         if (showStop) {
                             Surface(
                                 onClick = onStopStreaming,

@@ -51,7 +51,7 @@ private val ModelCorner = 22.dp
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-internal fun ModelChoiceSheet(
+fun ModelChoiceSheet(
     onDismiss: () -> Unit,
     refreshing: Boolean,
     onRefresh: () -> Unit,
@@ -152,11 +152,11 @@ internal fun ModelChoiceSheet(
     }
 }
 
-internal fun modelMatches(query: String, vararg fields: String): Boolean =
+fun modelMatches(query: String, vararg fields: String): Boolean =
     query.isEmpty() || fields.any { it.contains(query, ignoreCase = true) }
 
 @Composable
-internal fun ModelChoiceGroupLabel(
+fun ModelChoiceGroupLabel(
     title: String,
     count: Int,
     first: Boolean,
@@ -188,7 +188,7 @@ internal fun ModelChoiceGroupLabel(
 }
 
 @Composable
-internal fun ModelChoiceRow(
+fun ModelChoiceRow(
     title: String,
     description: String,
     index: Int,
@@ -281,7 +281,7 @@ internal fun ModelChoiceAction(label: String, icon: ImageVector = Icons.Outlined
 }
 
 @Composable
-internal fun ModelChoiceMessage(message: String, error: Boolean = false) {
+fun ModelChoiceMessage(message: String, error: Boolean = false) {
     val colors = MaterialTheme.colorScheme
     Text(
         message, color = if (error) colors.error else colors.onSurfaceVariant,

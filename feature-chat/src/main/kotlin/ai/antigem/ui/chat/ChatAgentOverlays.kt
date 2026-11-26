@@ -10,8 +10,6 @@ import ai.antigem.data.agent.paseo.PaseoChatBackend
 import ai.antigem.data.agent.paseo.PaseoChatUsage
 import ai.antigem.data.agent.paseo.PaseoWorkspace
 import ai.antigem.domain.model.QuotaSummaryResponse
-import ai.antigem.domain.model.ThinkingPreference
-import ai.antigem.domain.model.AgentKind
 import ai.antigem.domain.model.AiModel
 import ai.antigem.domain.model.ChatMessage
 import ai.antigem.domain.model.Conversation
@@ -20,7 +18,6 @@ import ai.antigem.ui.components.AppToastHelper
 import ai.antigem.ui.components.ChatToastType
 import ai.antigem.ui.designsystem.DsConfirmDialog
 import ai.antigem.ui.models.ModelSelectorBottomSheet
-import ai.antigem.ui.models.ThinkingSelectorBottomSheet
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
@@ -175,10 +172,10 @@ internal fun ChatCloudDialogsHost(
 }
 
 /**
- * Agent-aware model, thinking, and Paseo approval selector sheets.
+ * Agent-aware model lists. Session controls are handled by the shared composer popover.
  */
 @Composable
-internal fun ChatModelAndThinkingSheetsHost(
+internal fun ChatModelSheetsHost(
     currentConv: Conversation?,
     isClaudeChat: Boolean,
     isCodexChat: Boolean,
@@ -194,19 +191,13 @@ internal fun ChatModelAndThinkingSheetsHost(
     quotas: List<ModelQuota>,
     quotaSummary: QuotaSummaryResponse?,
     isRefreshingModels: Boolean,
-    thinkingPref: ThinkingPreference,
     showModelSelector: Boolean,
-    showThinkingSelector: Boolean,
-    showPaseoApprovalSelector: Boolean,
     onRefreshQuotas: () -> Unit,
     onSelectModel: (String) -> Unit,
-    onSelectThinking: (ThinkingPreference) -> Unit,
     onOpenCodexSettings: () -> Unit,
     onOpenOpenCodeProviders: () -> Unit,
     onOpenPaseoSettings: () -> Unit,
-    onDismissModelSelector: () -> Unit,
-    onDismissThinkingSelector: () -> Unit,
-    onDismissPaseoSheets: () -> Unit
+    onDismissModelSelector: () -> Unit
 ) {
     if (isClaudeChat) ai.antigem.ui.claude.ClaudeProviderSwitchDialog(claudeBackend)
 
@@ -224,7 +215,7 @@ internal fun ChatModelAndThinkingSheetsHost(
             onOpenSettings = onOpenOpenCodeProviders,
             onDismiss = onDismissModelSelector
         )
-    } else if (isPaseoChat && (showModelSelector || showThinkingSelector || showPaseoApprovalSelector)) {
+    } else if (isPaseoChat && showModelSelector) {
         val paseoProviders by paseoBackend.providers.collectAsState()
         val paseoProfiles by paseoBackend.profiles.collectAsState()
         val paseoConfig by paseoBackend.connectionConfig.collectAsState()
@@ -233,25 +224,18 @@ internal fun ChatModelAndThinkingSheetsHost(
             providers = paseoProviders,
             profiles = paseoProfiles,
             selection = paseoSelection,
-            activeProviderId = currentConv?.paseoProvider,
-            activeModelId = selectedModelId.takeIf(String::isNotBlank),
+            activeProviderId = currentConv?.paseoProvider ?: paseoSelection.provider,
+            activeModelId = selectedModelId.takeIf(String::isNotBlank) ?: paseoSelection.model,
             draft = currentConv?.id?.startsWith("paseo-draft:") == true,
-            initialSection = when {
-                showPaseoApprovalSelector -> PaseoPickerSection.APPROVAL
-                showThinkingSelector -> PaseoPickerSection.THINKING
-                else -> PaseoPickerSection.MODEL
-            },
             onSelectProviderModel = { providerId, modelId ->
                 paseoBackend.selectPaseoProvider(providerId, modelId)
             },
-            onSelectMode = { modeId -> paseoBackend.selectPaseoMode(modeId) },
-            onSelectThinking = { thinkingId -> paseoBackend.selectPaseoThinking(thinkingId) },
             onSelectProfile = { profile ->
                 paseoBackend.setDefaultPaseoSelection(profile.provider, profile.model, profile.id)
             },
             onRefreshProviders = { paseoBackend.refreshProviders() },
             onOpenSettings = onOpenPaseoSettings,
-            onDismiss = onDismissPaseoSheets
+            onDismiss = onDismissModelSelector
         )
     } else if (showModelSelector && !isPaseoChat) {
         ModelSelectorBottomSheet(
@@ -266,13 +250,6 @@ internal fun ChatModelAndThinkingSheetsHost(
         )
     }
 
-    if (showThinkingSelector && !isPaseoChat) {
-        ThinkingSelectorBottomSheet(
-            currentPreference = thinkingPref,
-            onPreferenceSelected = onSelectThinking,
-            onDismiss = onDismissThinkingSelector
-        )
-    }
 }
 
 /**

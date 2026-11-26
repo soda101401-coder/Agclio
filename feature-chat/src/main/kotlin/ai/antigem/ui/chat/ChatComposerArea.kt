@@ -5,146 +5,57 @@
 
 package ai.antigem.ui.chat
 
-import ai.antigem.data.agent.paseo.PaseoConnectionMode
 import ai.antigem.core.resources.R
-import ai.antigem.data.agent.AgentControl
 import androidx.compose.ui.res.stringResource
-import ai.antigem.ui.components.ChatToast
 import ai.antigem.ui.components.ChatToastType
 import ai.antigem.ui.components.AppToastHelper
-import android.content.Intent
-import android.content.pm.PackageManager
-import android.net.Uri
-import android.provider.Settings
-import android.util.Log
-import android.view.WindowManager
-import androidx.core.content.ContextCompat
-import androidx.core.content.FileProvider
 import androidx.compose.animation.*
-import androidx.compose.animation.core.FastOutLinearInEasing
-import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyListState
-import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.interaction.DragInteraction
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.text.input.clearText
-import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.activity.compose.BackHandler
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.automirrored.outlined.OpenInNew
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material.icons.outlined.*
-import androidx.compose.material.icons.rounded.KeyboardArrowDown
-import androidx.compose.material.icons.rounded.LightMode
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
-import ai.antigem.data.preferences.AuthPreferences
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawWithContent
-import androidx.compose.ui.draw.shadow
-import androidx.compose.ui.zIndex
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.text.input.TextFieldValue
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.LifecycleEventObserver
-import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.compose.runtime.collectAsState
-import ai.antigem.data.daemon.FileNode
-import ai.antigem.data.daemon.IdeApiClient
-import ai.antigem.data.daemon.ProjectItem
-import ai.antigem.data.daemon.IdeDaemonManager
 import ai.antigem.domain.model.AiModel
 import ai.antigem.domain.model.ChatMessage
 import ai.antigem.domain.model.AgentKind
 import ai.antigem.domain.model.AgentRunPhase
 import ai.antigem.domain.model.AgentRunSnapshot
 import ai.antigem.domain.model.MessageRole
-import ai.antigem.domain.model.ToolType
 import ai.antigem.theme.*
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
-import ai.antigem.ui.components.ActiveContextSummaryCard
-import ai.antigem.ui.components.AttachmentSelectorBottomSheet
 import ai.antigem.ui.components.ChatInputBar
-import ai.antigem.ui.components.ChatTelemetryDialog
-import ai.antigem.ui.components.LiveSummarizingCard
-import ai.antigem.ui.components.MessageBubble
-import ai.antigem.ui.components.RawPayloadDialog
-import ai.antigem.ui.components.TerminalInspectorDialog
-import ai.antigem.ui.components.LocalTerminalDialog
-import ai.antigem.ui.components.LocalTerminalContent
-import ai.antigem.ui.settings.LocalToolsInstallDialog
-import ai.antigem.data.local.LocalEnvironmentManager
-import ai.antigem.ui.drawer.ChatHistoryDrawer
-import ai.antigem.ui.models.ModelSelectorBottomSheet
-import ai.antigem.ui.models.ThinkingSelectorBottomSheet
-import ai.antigem.ui.settings.SettingsDialog
-import ai.antigem.ui.components.MarkdownBlock
-import ai.antigem.ui.components.MarkdownBlockView
-import ai.antigem.ui.components.parseMarkdownBlocks
-import ai.antigem.ui.components.UserMessageBubble
-import ai.antigem.ui.components.AssistantMessageFooter
-import ai.antigem.ui.components.ThinkingAccordion
-import ai.antigem.ui.components.ConnectionStatusBadge
 import ai.antigem.ui.components.FileLinkHandler
-import ai.antigem.ui.components.LocalFileLinkHandler
-import ai.antigem.ui.components.FileDetailsDialog
-import ai.antigem.ui.components.MarkdownDocViewerModal
-import ai.antigem.ui.components.SharedChatViewerModal
-import ai.antigem.ui.components.SharedChatLoadingDialog
-import ai.antigem.ui.components.ProjectPickerDialog
-import ai.antigem.ui.components.ToolCallExpansionCache
-import ai.antigem.ui.components.CodeBlockExpansionCache
-import android.app.Activity
-import ai.antigem.ui.drawer.ArtifactsDrawerContent
-import androidx.compose.material.icons.outlined.Layers
-import androidx.compose.ui.unit.LayoutDirection
-import androidx.compose.ui.platform.LocalLayoutDirection
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import java.io.File
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.firstOrNull
-import kotlinx.coroutines.launch
 import androidx.compose.ui.focus.FocusRequester
 import ai.antigem.domain.model.Conversation
 import ai.antigem.domain.model.ModelQuota
-import ai.antigem.domain.model.ThinkingPreference
 import ai.antigem.data.agent.paseo.PaseoChatUsage
 import ai.antigem.data.agent.paseo.PaseoPermission
 import ai.antigem.data.agent.paseo.PaseoProvider
 import ai.antigem.data.agent.paseo.PaseoSelectionState
-import ai.antigem.ui.cloud.cloudProjectsSection
 
 
 @Stable
@@ -173,7 +84,6 @@ internal data class ChatComposerUiState(
     val selectedModelId: String,
     val currentModel: AiModel,
     val currentQuota: ModelQuota?,
-    val thinkingPref: ThinkingPreference,
     val systemConnectionState: ai.antigem.data.remote.SystemConnectionState,
     val isAgyChat: Boolean,
     val isClaudeChat: Boolean,
@@ -207,8 +117,6 @@ internal class ChatComposerCallbacks(
     val onOpenCloudRunCommand: () -> Unit,
     val onOpenModelSelector: () -> Unit,
     val onSetModelPopoverOpen: (Boolean) -> Unit = {},
-    val onOpenThinkingSelector: () -> Unit,
-    val onOpenPaseoApprovalSelector: () -> Unit,
     val onOpenAttachmentSelector: () -> Unit,
     val onOpenStopConfirm: () -> Unit,
     val onOpenPaseoUsage: () -> Unit,
@@ -288,7 +196,6 @@ internal fun ChatComposerArea(
     val selectedModelId = state.selectedModelId
     val currentModel = state.currentModel
     val currentQuota = state.currentQuota
-    val thinkingPref = state.thinkingPref
     val systemConnectionState = state.systemConnectionState
     val isAgyChat = state.isAgyChat
     val isClaudeChat = state.isClaudeChat
@@ -301,6 +208,26 @@ internal fun ChatComposerArea(
     val isAtBottom = state.isAtBottom
     val serverRestarting = state.serverRestarting
     val agyNotInstalled = state.agyNotInstalled
+    val modelControlsReady = !serverRestarting && when {
+        hasBackendControls -> activeControls?.connection == ai.antigem.data.agent.AgentConnection.READY &&
+            activeControls.models.isNotEmpty()
+        isPaseoChat -> paseoConnected
+        isClaudeChat -> claudeChatState == ai.antigem.data.agent.claude.ClaudeStatus.READY
+        isCodexChat -> codexState != ai.antigem.data.agent.codex.CodexState.OFFLINE &&
+            codexState != ai.antigem.data.agent.codex.CodexState.NOT_INSTALLED &&
+            codexState != ai.antigem.data.agent.codex.CodexState.DISABLED &&
+            codexState != ai.antigem.data.agent.codex.CodexState.OUTDATED &&
+            codexState != ai.antigem.data.agent.codex.CodexState.SIGNED_OUT
+        isOpenCodeChat -> !openCodeState.isBlocking
+        else -> !agyNotInstalled && systemConnectionState.canSend
+    }
+    // Signed-out Claude can still choose an already configured custom provider.
+    val claudeCanPickProvider = isClaudeChat && !serverRestarting &&
+        claudeChatState == ai.antigem.data.agent.claude.ClaudeStatus.SIGNED_OUT
+    val showModelEntry = modelControlsReady || claudeCanPickProvider
+    LaunchedEffect(modelControlsReady, state.activeConversationKey) {
+        if (!modelControlsReady) callbacks.onSetModelPopoverOpen(false)
+    }
 
     val openClaudeSetup = callbacks.openClaudeSetup
     val handleClaudeCommand = callbacks.handleClaudeCommand
@@ -385,7 +312,7 @@ internal fun ChatComposerArea(
                     }
                 }
 
-                // Claude Code chat: status notice (the empty chat shows the full prompt instead) and chat controls
+                // Claude startup/status and live subagent navigation; model options live in the shared popover.
                 if (isClaudeChat) {
                     androidx.compose.animation.AnimatedVisibility(
                         visible = claudeStartup != null,
@@ -403,12 +330,18 @@ internal fun ChatComposerArea(
                             onRetry = { viewModel.claudeAccount.refreshStatus() }
                         )
                     }
-                    if (!isReadOnlyChat) ai.antigem.ui.claude.ClaudeControlsStrip(
-                        claudeBackend, viewModel.claudePrefs,
-                        subagents = chatSubagents,
-                        // like a conversation:// link: Back returns to this chat
-                        onOpenSubagent = { id -> fileLinkHandler.onOpenConversation(id) }
-                    )
+                    LaunchedEffect(claudeBackend) {
+                        claudeBackend.controlMessages.collect { message ->
+                            showToast(message, ChatToastType.INFO)
+                        }
+                    }
+                    if (chatSubagents.isNotEmpty()) {
+                        Box(Modifier.padding(horizontal = 12.dp, vertical = 4.dp)) {
+                            ai.antigem.ui.claude.ClaudeSubagentsControl(
+                                chatSubagents, onOpen = { id -> fileLinkHandler.onOpenConversation(id) }
+                            )
+                        }
+                    }
                 }
                 // Only surface ACP connection/install strip above composer when disconnected or connecting;
                 // reasoning tiers & execution permissions live in the clean Level-1 ComposerModelCardPopover.
@@ -603,21 +536,8 @@ internal fun ChatComposerArea(
                     else stringResource(R.string.chat_screen_server_is_offline_start_the_server_to),
                     selectedModel = currentModel,
                     quota = if (state.showModelQuota) currentQuota else null,
-                    showModelSelector = if (hasBackendControls) {
-                        activeControls?.connection == ai.antigem.data.agent.AgentConnection.READY && activeControls.models.isNotEmpty()
-                    } else true,
-                    composerControls = if (isPaseoChat) {
-                        { modelPicker ->
-                            PaseoComposerControls(
-                                modelPicker = modelPicker,
-                                provider = paseoProviders.firstOrNull { it.id == (currentConv?.paseoProvider ?: paseoSelection.provider) },
-                                modelId = selectedModelId,
-                                selection = paseoSelection,
-                                onThinking = { callbacks.onOpenThinkingSelector() },
-                                onApproval = { callbacks.onOpenPaseoApprovalSelector() }
-                            )
-                        }
-                    } else null,
+                    showModelSelector = showModelEntry,
+                    showStopWhileSending = isPaseoChat,
                     composerActions = if (isPaseoChat) {
                         {
                             PaseoComposerActions(
@@ -637,21 +557,15 @@ internal fun ChatComposerArea(
                             )
                         }
                     } else null,
-                    thinkingPreference = thinkingPref,
                     textFieldState = inputState,
                     onOpenModelSelector = {
                         focusManager.clearFocus(force = true)
                         keyboardController?.hide()
-                        if (!isPaseoChat && !isClaudeChat) {
+                        if (modelControlsReady) {
                             callbacks.onSetModelPopoverOpen(true)
-                        } else {
+                        } else if (claudeCanPickProvider) {
                             callbacks.onOpenModelSelector()
                         }
-                    },
-                    onOpenThinkingSelector = {
-                        focusManager.clearFocus(force = true)
-                        keyboardController?.hide()
-                        callbacks.onOpenThinkingSelector()
                     },
                     isStreaming = isActivelyRunning,
                     isBackgroundActive = isBackgroundActive,
@@ -722,13 +636,15 @@ internal fun ChatComposerArea(
                 )
 
                 // Compact floating model, quota, reasoning-tier & execution-permission popover card
-                if (state.isModelPopoverOpen && !isReadOnlyChat && !isPaseoChat && !isClaudeChat && composerWidthPx > 0) {
+                if (state.isModelPopoverOpen && !isReadOnlyChat && modelControlsReady && composerWidthPx > 0) {
                     val quotaWindows: List<ai.antigem.domain.model.QuotaWindowUi>
                     var quotaSections: List<Pair<String, List<ai.antigem.domain.model.QuotaWindowUi>>> = emptyList()
                     val workModes: List<ComposerTierOption>
                     val tierOptions: List<ComposerTierOption>
                     val permissionOptions: List<ComposerPermissionOption>
                     var permissionTitle: String? = null
+                    var additionalOptions: List<ComposerOptionGroup> = emptyList()
+                    var details: List<ComposerDetail> = emptyList()
 
                     when {
                         hasBackendControls && activeControls == null -> {
@@ -794,6 +710,102 @@ internal fun ChatComposerArea(
                                 )
                             }.orEmpty()
                             LaunchedEffect(controls.conversationId) { viewModel.refreshChatControlQuota() }
+                        }
+                        isClaudeChat -> {
+                            val models by claudeBackend.modelInfos.collectAsState()
+                            val selected by claudeBackend.selectedModelId.collectAsState()
+                            val effort by claudeBackend.effort.collectAsState()
+                            val appliedEffort by claudeBackend.appliedEffort.collectAsState()
+                            val thinking by claudeBackend.thinkingEnabled.collectAsState()
+                            val mode by claudeBackend.permissionMode.collectAsState()
+                            val limits by claudeBackend.rateLimits.collectAsState()
+                            val usage by viewModel.claudeAccount.usage.collectAsState()
+                            val providers by claudeBackend.providers.collectAsState()
+                            val cache by claudeBackend.cacheInfo.collectAsState()
+                            val fast by claudeBackend.fastModeState.collectAsState()
+                            val providerId = ai.antigem.data.agent.claude.ClaudeChatBackend.providerOf(selected)
+                            val custom = providerId.isNotEmpty()
+                            val info = models.firstOrNull { it.value == selected }.takeUnless { custom }
+                            val levels = info?.supportedEffortLevels.orEmpty()
+                            val customThinking = providers.firstOrNull { it.id == providerId }
+                                ?.limitsOf(ai.antigem.data.agent.claude.ClaudeChatBackend.rawModel(selected))?.thinkingBudget ?: 0
+                            val groups = remember(usage, limits) {
+                                ai.antigem.data.agent.claude.ClaudeQuotaGroups.groups(usage, limits)
+                            }
+                            remember(context) { ai.antigem.domain.model.ModelGroupPrefs.init(context) }
+                            val overrides by ai.antigem.domain.model.ModelGroupPrefs
+                                .overrides(ai.antigem.domain.model.QuotaAgent.CLAUDE).collectAsState()
+                            quotaWindows = if (!custom) {
+                                ai.antigem.data.agent.claude.ClaudeQuotaGroups.groupOf(
+                                    selected, currentModel.displayName, groups, overrides
+                                )?.headerWindows.orEmpty()
+                            } else emptyList()
+                            workModes = emptyList()
+                            tierOptions = if (levels.isNotEmpty()) (listOf<String?>(null) + levels).map { level ->
+                                val label = ai.antigem.ui.claude.effortLabel(context, level) +
+                                    if (level == null && appliedEffort != null) " (${ai.antigem.ui.claude.effortLabel(context, appliedEffort)})" else ""
+                                ComposerTierOption(level ?: "default", label, level == effort) {
+                                    claudeBackend.setEffort(level)
+                                }
+                            } else emptyList()
+                            permissionOptions = ai.antigem.data.agent.claude.ClaudeChatBackend.PERMISSION_MODES
+                                .filter { (value, _) -> value != "auto" || (!custom && info?.supportsAutoMode == true) }
+                                .map { (value, _) ->
+                                    ComposerPermissionOption(value, ai.antigem.ui.claude.permissionModeLabel(context, value), value == mode) {
+                                        claudeBackend.setPermissionMode(value)
+                                    }
+                                }
+                            if (!custom || customThinking > 0) {
+                                additionalOptions = listOf(ComposerOptionGroup(
+                                    title = stringResource(R.string.claude_chat_controls_thinking),
+                                    options = listOf(
+                                        ComposerTierOption("on", stringResource(R.string.agclio_composer_on), thinking) { claudeBackend.setThinking(true) },
+                                        ComposerTierOption("off", stringResource(R.string.agclio_ui_off), !thinking) { claudeBackend.setThinking(false) }
+                                    )
+                                ))
+                            }
+                            var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
+                            LaunchedEffect(cache) {
+                                if (cache != null) while (true) { now = System.currentTimeMillis(); delay(30_000) }
+                            }
+                            details = buildList {
+                                if (info?.supportsFastMode == true) {
+                                    add(ComposerDetail(stringResource(R.string.claude_chat_controls_fast_mode, fast.replaceFirstChar { it.uppercase() }),
+                                        stringResource(R.string.claude_chat_controls_send_fast_in_the_chat_to_toggle)))
+                                }
+                                cache?.let { value ->
+                                    val left = value.anchorMs + value.ttlMs - now
+                                    val label = if (!value.compacted && left > 0 && value.ttlMs > 0)
+                                        stringResource(R.string.claude_chat_controls_cache_m, ((left + 59_999) / 60_000).toString())
+                                    else stringResource(R.string.claude_chat_controls_cache_cold)
+                                    add(ComposerDetail(stringResource(R.string.claude_chat_controls_prompt_cache), label))
+                                }
+                            }
+                            LaunchedEffect(custom) {
+                                if (!custom) viewModel.claudeAccount.refreshUsage(force = false)
+                            }
+                        }
+                        isPaseoChat -> {
+                            val provider = paseoProviders.firstOrNull { it.id == (currentConv?.paseoProvider ?: paseoSelection.provider) }
+                            val modelId = selectedModelId.ifBlank { paseoSelection.model.orEmpty() }
+                            val model = provider?.models?.firstOrNull { it.id == modelId }
+                            val thinkingId = paseoSelection.thinkingOptionId.takeIf {
+                                paseoSelection.provider == provider?.id && paseoSelection.model == modelId
+                            } ?: model?.defaultThinkingOptionId
+                            val modeId = paseoSelection.modeId.takeIf { paseoSelection.provider == provider?.id }
+                                ?: provider?.defaultModeId
+                            quotaWindows = emptyList()
+                            workModes = emptyList()
+                            tierOptions = model?.thinkingOptions.orEmpty().map { option ->
+                                ComposerTierOption(option.id, option.label, option.id == thinkingId) {
+                                    viewModel.paseoBackend.selectPaseoThinking(option.id)
+                                }
+                            }
+                            permissionOptions = provider?.modes.orEmpty().map { option ->
+                                ComposerPermissionOption(option.id, option.label, option.id == modeId) {
+                                    viewModel.paseoBackend.selectPaseoMode(option.id)
+                                }
+                            }
                         }
                         isCodexChat -> {
                             val codexModels by codexBackend.availableModels.collectAsState()
@@ -965,14 +977,16 @@ internal fun ChatComposerArea(
                     ComposerModelCardPopover(
                         currentModel = currentModel,
                         composerWidth = with(LocalDensity.current) { composerWidthPx.toDp() },
-                        quotaWindows = quotaWindows,
-                        quotaSections = quotaSections,
-                        quotaLoading = hasBackendControls && chatControlQuota?.loading == true,
-                        quotaError = chatControlQuota?.error.takeIf { hasBackendControls },
+                        quotaWindows = quotaWindows.takeIf { state.showModelQuota }.orEmpty(),
+                        quotaSections = quotaSections.takeIf { state.showModelQuota }.orEmpty(),
+                        quotaLoading = state.showModelQuota && hasBackendControls && chatControlQuota?.loading == true,
+                        quotaError = chatControlQuota?.error.takeIf { state.showModelQuota && hasBackendControls },
                         workModes = workModes,
                         tierOptions = tierOptions,
                         permissionOptions = permissionOptions,
                         permissionTitle = permissionTitle,
+                        additionalOptions = additionalOptions,
+                        details = details,
                         onOpenFullPicker = { callbacks.onOpenModelSelector() },
                         onDismiss = { callbacks.onSetModelPopoverOpen(false) },
                     )

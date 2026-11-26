@@ -85,6 +85,9 @@ internal data class ComposerPermissionOption(
     val onSelect: () -> Unit,
 )
 
+internal data class ComposerOptionGroup(val title: String, val options: List<ComposerTierOption>)
+internal data class ComposerDetail(val title: String, val value: String)
+
 private enum class PopoverExit { DISMISS, OPEN_PICKER }
 
 @Composable
@@ -99,6 +102,8 @@ internal fun ComposerModelCardPopover(
     tierOptions: List<ComposerTierOption>,
     permissionOptions: List<ComposerPermissionOption>,
     permissionTitle: String? = null,
+    additionalOptions: List<ComposerOptionGroup> = emptyList(),
+    details: List<ComposerDetail> = emptyList(),
     onOpenFullPicker: () -> Unit,
     onDismiss: () -> Unit,
 ) {
@@ -215,6 +220,10 @@ internal fun ComposerModelCardPopover(
                         DsHairlineDivider()
                         ControlOptions(Icons.Outlined.Psychology, "推理档位", tierOptions, track = false)
                     }
+                    additionalOptions.filter { it.options.isNotEmpty() }.forEach { group ->
+                        DsHairlineDivider()
+                        ControlOptions(Icons.Outlined.Psychology, group.title, group.options, track = true)
+                    }
                     if (permissionOptions.isNotEmpty()) {
                         DsHairlineDivider()
                         ControlOptions(
@@ -227,6 +236,20 @@ internal fun ComposerModelCardPopover(
                             track = false,
                             compactPermissionLabels = true
                         )
+                    }
+                    if (details.isNotEmpty()) {
+                        DsHairlineDivider()
+                        details.forEach { detail ->
+                            Row(
+                                Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 8.dp),
+                                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(detail.title, modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
+                                Text(detail.value, modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                        }
                     }
                 }
             }

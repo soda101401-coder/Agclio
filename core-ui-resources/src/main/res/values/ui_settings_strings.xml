@@ -1032,4 +1032,5 @@
     <string name="agclio_agent_skill_installed">Plugin</string>
     <string name="agclio_agent_skill_workspace">Workspace</string>
     <string name="agclio_agent_skill_global">Global</string>
+    <string name="agclio_composer_on">On</string>
 </resources>

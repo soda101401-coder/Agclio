@@ -1032,4 +1032,5 @@
     <string name="agclio_agent_skill_installed">插件</string>
     <string name="agclio_agent_skill_workspace">工作区</string>
     <string name="agclio_agent_skill_global">全局</string>
+    <string name="agclio_composer_on">开启</string>
 </resources>

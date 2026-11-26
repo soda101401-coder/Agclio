@@ -68,6 +68,8 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -369,10 +371,22 @@ internal fun ChatTopBar(
                             DsSegmentOption(value = agent, label = label)
                         }
                     }
-                    Box(
+                    val capsuleTextStyle = MaterialTheme.typography.labelMedium.copy(
+                        fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold
+                    )
+                    val capsuleMeasurer = rememberTextMeasurer()
+                    val capsuleDensity = LocalDensity.current
+                    BoxWithConstraints(
                         modifier = Modifier.fillMaxWidth(),
                         contentAlignment = Alignment.Center
                     ) {
+                        val labelWidth = agentOptions.sumOf { option ->
+                            capsuleMeasurer.measure(AnnotatedString(option.label), style = capsuleTextStyle,
+                                maxLines = 1, softWrap = false).size.width
+                        }
+                        val inlineWidth = with(capsuleDensity) { labelWidth.toDp() } +
+                            22.dp * agentOptions.size + 2.dp * (agentOptions.size - 1).coerceAtLeast(0) + 10.dp
+                        val fitsInline = inlineWidth <= maxWidth
                         Surface(
                             shape = CircleShape,
                             color = circleBtnBg,
@@ -380,7 +394,7 @@ internal fun ChatTopBar(
                             shadowElevation = 0.dp
                         ) {
                             AnimatedContent(
-                                targetState = capsuleExpanded && orderedAgents.size > 1 && !isPaseoChat,
+                                targetState = capsuleExpanded && fitsInline && orderedAgents.size > 1 && !isPaseoChat,
                                 transitionSpec = {
                                     val contentTransition = if (reducedMotion) {
                                         EnterTransition.None togetherWith ExitTransition.None
@@ -426,7 +440,8 @@ internal fun ChatTopBar(
                                             .clip(CircleShape)
                                             .clickable {
                                                 if (!isPaseoChat && orderedAgents.size > 1) {
-                                                    capsuleExpanded = true
+                                                    if (fitsInline) capsuleExpanded = true
+                                                    else showAgentDropdown = true
                                                 } else if (showStatusDot) {
                                                     statusMenuOpen = true
                                                 }
