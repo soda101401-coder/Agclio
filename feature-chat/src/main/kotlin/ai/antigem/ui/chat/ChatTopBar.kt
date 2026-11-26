@@ -182,7 +182,6 @@ internal fun ChatTopBar(
     onMinimizeWindow: () -> Unit,
     onNavigateToIde: () -> Unit,
     onNavigateToTerminal: () -> Unit,
-    onNavigateToBrowser: () -> Unit,
     onNavigateToNotes: (() -> Unit)?,
     onNavigateToFiles: (() -> Unit)?,
     onOpenProjectPicker: () -> Unit,

@@ -42,39 +42,6 @@ object CustomSlashCommands {
             """.trimIndent()
         ),
         CustomSlashCommand(
-            name = "mini_app",
-            description = "使用小程序开发者 MCP 构建一个小程序（AntiGem 内置应用）",
-            expansion = """
-                The user wants a mini app: a small app that runs inside AntiGem (HTML/CSS/JS with AntiGem's native SDK for storage, files, network, notifications and more), with its own icon and Recents card. What it should do: ${'$'}ARGUMENTS
-                If that is empty or unclear, first ask what the app should do, then continue.
-
-                1. Check that you have the Mini App Developer MCP: its tools start with miniapp_ (server mini_app_developer_mcp). If you don't have them, stop and tell the user to open this agent's MCP settings, add the "Mini App Developer" preset, then reload tools or start a new chat and send this command again.
-                2. Read the guide first with miniapp_guide: README, getting-started, manifest, permissions, and the API pages for what the app uses (api-reference lists everything). Use only documented APIs; ask for the fewest permissions.
-                3. Create it with miniapp_create, write the files with miniapp_write_files (a real square icon.png too), and run miniapp_validate until it has no errors.
-                4. Run it with miniapp_open. Check it with miniapp_screenshot, miniapp_console and miniapp_eval (click through the main flows, check stored data); fix and repeat. If a permission prompt is on screen, ask the user to answer it.
-                5. If the user wants to share or install it: miniapp_key_status (create a key with miniapp_key_create if needed; if it isn't backed up, call miniapp_key_backup and ask the user to save it on the phone; never ask for the password), then miniapp_sign, and tell them where the .agapp is and that they can share it from App info.
-                6. Finish with what the app does, its permissions, what you tested, and where it is (Mini Apps, the Apps icon in the chat drawer).
-            """.trimIndent()
-        ),
-        CustomSlashCommand(
-            name = "browser_mcp",
-            description = "使用浏览器自动化 MCP 在 AntiGem 内置浏览器中执行任务",
-            expansion = """
-                Use AntiGem's built-in browser to do this: ${'$'}ARGUMENTS
-                If that is empty or unclear, first ask the user what to do and on which website, then continue.
-
-                1. Check that you have the Browser Automation MCP: its tools start with browser_ (server browser_mcp), such as browser_open_url, browser_find, browser_read_page and browser_computer. It might not be added for this agent yet. If you don't have these tools, stop and tell the user how to add it:
-                   - Antigravity: open AntiGem → Settings → MCP Servers & Tools, tap the "Browser Automation" preset under Quick Presets, and save.
-                   - Claude Code: open AntiGem → Settings → Claude Code → MCP servers, and tap the "Browser Automation" preset.
-                   - Then reload the tools or start a new chat, and send this command again.
-                   Don't try to do the task another way while the tools are missing.
-                2. Open the page with browser_open_url, then look before you act: browser_find for a specific element or browser_read_page for the page's structure (both give refs like ref_12), browser_computer action=screenshot to see it, browser_get_page_text to read it.
-                3. Act on refs: browser_computer (left_click, type, key, hover, scroll_to; coordinates from the latest screenshot also work) and browser_form_input to fill fields, pick options and tick boxes. Put predictable steps into one browser_batch call (e.g. click a field, type, press Enter, screenshot). Check each result: actions report page changes and new tabs; read the page again or take a screenshot when unsure. Use browser_get_console_logs and browser_read_network when something fails.
-                4. Ask the user before anything outward-facing or hard to undo: submitting forms, sending messages, posting, buying, or signing in with their account. If a page needs them to log in or solve a captcha, ask them to do it in the browser and tell you when they're done.
-                5. Finish with what you did and what you found.
-            """.trimIndent()
-        ),
-        CustomSlashCommand(
             name = "automation",
             description = "使用安卓自动化 MCP 控制此手机（读取屏幕、点击、输入、打开应用）",
             expansion = """

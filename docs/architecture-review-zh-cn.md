@@ -28,7 +28,7 @@
 3. **P2：减少快照同步的派生状态和重复加载。** `PaseoChatBackend.syncAgents` 在一把锁下拉工作区、Host、Provider、Profile、Agent 分页和 timeline。列表与 `_runningAgentIds` 同时描述运行状态，但事件路径可能先于快照更新。先测重连请求次数、慢响应和活跃会话状态，再根据协议事件语义合并可派生数据。单独收敛项目选择、协议适配与 Compose 的职责，优先经过现有入口验证；仅按文件行数拆分 `SettingsDialog` 或 `ChatScreen` 的收益有限。
 4. **P2：收敛构建写入和已验证运行环境描述。** 三个脚本已归一。后续可把脚本与 Android Bridge 资产生成纳入同一 build 目录策略，参考现有 `bundleBrowserExtensions` 和 variant 资产生成方式。迁移时需处理旧 checkout 的生成文件。在线 runtime 清单和 APK 内置离线快照用途不同，可以从发布清单在构建时固化一份离线快照，避免手工维护版本、URL、大小、摘要。ARM64 正式渠道已收敛，仍需明确是否持续维护缺少对应在线运行环境的 x86_64。
 5. **P2：按依赖用途核查更新与 SDK 迁移。** Gradle 已从版本目录、Wrapper 和 Go 模块固定关键工具链。直接依赖中仍有单独固定的终端模拟器、Commons Compress、XZ、JSoup、Coil 和 SSH 库，分别涉及终端行为、归档、内容渲染和远程模式。先按实际制品和使用路径核对版本与安全公告，优先处理归档和远程连接边界，无证据的批量升级容易引入安装和会话回归。主应用的 `minSdk=37` 与 `targetSdk=28` 是不同约束，Termux:AM 又有独立 SDK 声明。提高 targetSdk 会改变 Android 平台行为，应单独验证后台执行、存储、通知和 companion IPC。
-6. **P3：保留仍有实际调用或分发契约的外围能力。** 备份恢复、SSH/Server、浏览器、mini apps、编辑器、签名及 Termux:API 需要各自的验证范围。历史子模块和原型生成工具的保留成本可按实际构建依赖、文档入口和维护者使用情况分别判断。此前已移除 Jarvis、旧 Paseo 团队 UI 和退役兼容路径，本次未重复改动这些已完成的清理。
+6. **P3：保留仍有实际调用或分发契约的外围能力。** 备份恢复、SSH/Server、浏览器、编辑器、签名及 Termux:API 需要各自的验证范围。历史子模块和原型生成工具的保留成本可按实际构建依赖、文档入口和维护者使用情况分别判断。此前已移除 Jarvis、旧 Paseo 团队 UI 和退役兼容路径，本次未重复改动这些已完成的清理。
 
 ## 验证范围
 

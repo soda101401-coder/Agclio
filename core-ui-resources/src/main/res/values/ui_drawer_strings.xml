@@ -39,7 +39,6 @@
     <string name="chat_history_drawer_show_less">"Show less"</string>
     <string name="chat_history_drawer_show_more">"Show %1$s more"</string>
     <string name="chat_history_drawer_settings">"Settings"</string>
-    <string name="chat_history_drawer_mini_apps">"Mini Apps"</string>
     <string name="chat_history_drawer_signing_in">"Signing In..."</string>
     <string name="chat_history_drawer_subagent">"Subagent"</string>
     <string name="chat_history_drawer_cloud_chat">"Cloud chat"</string>

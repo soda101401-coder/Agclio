@@ -426,9 +426,6 @@
     <string name="rea_screen_add_a_stdio_local_command_mcp_server">"使用此命令和这些环境变量添加 stdio（本地命令） MCP 服务器。REA_MODE 是懒惰的（按需）或直接的；REA_GROUPS 是所有或组 ID，例如 core、android。"</string>
     <string name="rea_screen_a_skills_only_plugin_from_the_antigem">"来自 AntiGem 插件仓库的仅限技能的插件。它教智能体如何很好地使用 REA （安装的应用程序、拆分 APK、Flutter、React Native、本机代码），检查 REA 是否正常工作并告诉你要修复什么，以及如果你更喜欢此页面，则如何从终端安装 REA。"</string>
     <string name="rea_screen_to_give_an_agent_the_skill_type">"要赋予智能体技能，请在其聊天中输入 /plu: 并选择 REA，或使用自定义插件 MCP 预设 → REA 在该智能体的 MCP 设置中添加插件。"</string>
-    <string name="rea_screen_let_agents_analyze_websites_open_in_antigem">"让智能体分析使用 REA 在 AntiGem 的浏览器中打开的网站：页面结构、脚本及其调用的 API、库和框架、网络和控制台错误、可访问性、存储和屏幕截图。REA 仅观察；智能体打开页面，用浏览器点击 MCP。"</string>
-    <string name="rea_screen_rea_servers_you_already_added_only_show">"你已添加的 REA 服务器仅在选择后才显示网站组​​：打开智能体的 MCP 设置中的 REA 预设，输入服务器名称，勾选网站并保存。新的 REA 服务器包含它。"</string>
-    <string name="rea_screen_while_this_is_on_any_app_on">"启用此功能后，此手机上的任何应用程序都可以连接到端口 %1$s 并读取或控制 AntiGem 浏览器中打开的页面，包括你登录的网站。仅在智能体分析站点时打开它，并在完成后关闭它。当 AntiGem 关闭时它也会关闭。"</string>
     <string name="rea_screen_prefer_the_terminal_or_setting_up_claude">"喜欢终端，还是设置 Claude Code、OpenCode 或 Codex？这些步骤与命令相同。"</string>
     <string name="rea_screen_each_step_can_be_run_again_to">"每个步骤都可以再次运行以修复或更新它。REA 技能插件也为智能体提供了这些步骤，因此你也可以要求智能体为你安装 REA。"</string>
     <string name="rea_screen_remove_rea_keeps_the_ubuntu_container_and">"删除 REA 保留 Ubuntu 容器（以及其中的 Java 和 Node.js）以供其他用途。删除容器会释放所有空间。"</string>

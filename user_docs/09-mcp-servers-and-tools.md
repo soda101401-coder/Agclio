@@ -17,13 +17,12 @@ AntiGem manages MCP configurations through the global `mcp_config.json` file and
 
 ## ⚡ 2. Quick Presets & Built-In Integrations
 
-In the **Quick Presets & Templates** section, AntiGem provides nine pre-configured, one-tap server templates, plus **REA**:
+In the **Quick Presets & Templates** section, AntiGem provides pre-configured, one-tap server templates, plus **REA**:
 
 | Preset Name | Subtitle / Function | Transport & Connection |
 | :--- | :--- | :--- |
 | **Custom Plugin MCP** | *Pick an installed plugin* | Opens a picker allowing you to select and expose the MCP tools bundled with an installed plugin |
 | **Plugin Developer** | *Build & test AntiGem plugins* | Local bridge `/extension_developer` for creating and testing custom AntiGem plugins |
-| **Browser** | *Control the in-app browser* | Local bridge `/browser` (`browser_mcp`) for navigating web pages, clicking elements, filling inputs, and evaluating JavaScript |
 | **Terminal** | *Run commands in the terminal* | Local bridge `/terminal` (`terminal_mcp`) for running shell commands and inspecting build processes |
 | **Android** | *Tap, type & read this phone* | Local bridge `/android` (`android_automation_mcp`) for device automation, screen reading, and UI interaction |
 | **Notes & To-dos** | *Read & edit your notes* | Local bridge `/notes` (`notes_mcp`) for searching, reading, creating, and modifying local user notes |

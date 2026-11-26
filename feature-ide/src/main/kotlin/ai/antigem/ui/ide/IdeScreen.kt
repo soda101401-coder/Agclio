@@ -93,7 +93,6 @@ import androidx.compose.ui.draw.clip
 import ai.antigem.data.ide.RunConfigManager
 import ai.antigem.data.ide.RunConfiguration
 import ai.antigem.data.local.LocalTerminalManager
-import ai.antigem.ui.browser.BrowserSessionManager
 
 private val EmptyConversationsFlow: StateFlow<List<Conversation>> = MutableStateFlow(emptyList())
 
@@ -106,7 +105,6 @@ fun IdeScreen(
     onNavigateToChat: () -> Unit,
     onExecuteRunCommand: (command: String) -> Unit = {},
     onNavigateToTerminal: () -> Unit = {},
-    onNavigateToBrowser: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current

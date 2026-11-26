@@ -39,7 +39,6 @@
     <string name="chat_history_drawer_show_less">"收起"</string>
     <string name="chat_history_drawer_show_more">"显示 %1$s 更多"</string>
     <string name="chat_history_drawer_settings">"设置"</string>
-    <string name="chat_history_drawer_mini_apps">"小程序"</string>
     <string name="chat_history_drawer_signing_in">"正在登录…"</string>
     <string name="chat_history_drawer_subagent">"子智能体"</string>
     <string name="chat_history_drawer_cloud_chat">"云聊天"</string>

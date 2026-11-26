@@ -192,7 +192,6 @@ dependencies {
   implementation(project(":feature-files"))
   implementation(project(":feature-run"))
   implementation(project(":feature-browser"))
-  implementation(project(":feature-miniapps"))
   implementation(project(":feature-settings"))
   implementation(project(":feature-chat"))
   implementation(project(":feature-ide"))
@@ -231,7 +230,6 @@ dependencies {
   implementation(libs.androidx.webkit)
   implementation(libs.kotlinx.serialization.json)
   implementation(libs.androidx.datastore.preferences)
-  implementation("com.telemetrydeck:kotlin-sdk:6.0.1")
 
   // Image Loading (Coil for Markdown Images and IDE Asset Viewer)
   implementation("io.coil-kt:coil-compose:2.7.0")
@@ -595,12 +593,7 @@ androidComponents {
                 rename { it.removeSuffix(".sh") }
                 into("bin")
             }
-            from(rootProject.layout.projectDirectory.dir("extensions")) {
-                exclude("**/test/**", "**/node_modules/**", "**/.storage/**", "**/.antigem-state/**")
-                into("browser-extensions")
-            }
             from(rootProject.layout.projectDirectory.dir("extension_docs")) { into("extension-docs") }
-            from(rootProject.layout.projectDirectory.dir("mini_app_docs")) { into("mini-app-docs") }
         }
         variant.sources.assets?.addGeneratedSourceDirectory(packagedAssets, PackagedAssetsTask::assetDirectory)
 

@@ -602,8 +602,6 @@ private fun McpPage(deps: ClaudeSettingsDeps, onOpenRea: () -> Unit, onOpenReaGr
         ClaudeMcpAddRequest(name = name, transport = "http", url = "http://127.0.0.1:${bridge.DEFAULT_PORT}$path", headers = deviceHeaders)
     val presets = listOf(
         ClaudeMcpPreset("插件开发", "构建并测试 Agclio 插件", Icons.Outlined.DeveloperMode, AppColors.accentAlt, local(bridge.DEVELOPER_MCP_NAME, "/extension_developer")),
-        ClaudeMcpPreset("小应用开发", "构建、测试并签名小应用", Icons.Outlined.Apps, AppColors.info, local(bridge.MINI_APP_DEVELOPER_MCP_NAME, "/mini_app_developer")),
-        ClaudeMcpPreset("浏览器", "控制应用内浏览器", Icons.Outlined.Language, AppColors.info, local("browser_mcp", "/browser")),
         ClaudeMcpPreset("终端", "在终端里执行命令", Icons.Outlined.Terminal, QuotaGreen, local("terminal_mcp", "/terminal")),
         ClaudeMcpPreset("Android", "点按、输入并读取这台手机", Icons.Outlined.PhoneAndroid, ai.antigem.theme.AppColors.accentTeal, local(bridge.ANDROID_AUTOMATION_MCP_NAME, "/android")),
         ClaudeMcpPreset("笔记与待办", "读取并编辑你的笔记", Icons.Outlined.EditNote, ai.antigem.theme.AppColors.warning, local(bridge.NOTES_MCP_NAME, "/notes")),

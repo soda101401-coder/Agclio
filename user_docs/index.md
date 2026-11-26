@@ -93,16 +93,8 @@ The built-in terminal, the virtual key rows, sessions and tabs, pinch zoom, and 
 - ⚙️ 5. Terminal Settings Reference (`Settings → Terminal & Shell`)
 - 🛠️ Troubleshooting Terminal Issues
 
-### [06 — Built-in Browser & Web Preview](06-browser-and-web-preview.md)
-The in-app browser, the address bar and controls, tabs and shortcuts, the menu and DevTools, AI control of pages, and error screens.
-
-- 🌐 1. Accessing the Browser
-- 🧭 2. Browser Navigation, Address Bar & Interactive Controls
-- 📑 3. Tabs Panel & Speed Dial Shortcuts
-- ⚙️ 4. Browser Menu, DevTools & Desktop Mode
-- 🤖 5. AI Browser Automation (`Controlled by AI`)
-- ⚠️ 6. Browser Error Cards & Diagnostics
-- 🛠️ Troubleshooting Browser Issues
+### [06 — Web Preview](06-browser-and-web-preview.md)
+Opening local and remote project previews through Android.
 
 ### [07 — Files & Notes](07-files-and-notes.md)
 Browsing and organizing files on your phone, and keeping notes and to-do lists.
@@ -233,20 +225,4 @@ Install Kotlin / Java (Jetpack Compose), Flutter and React Native tooling in the
 - 🎓 4. The Android Development skill (recommended)
 - 📱 5. Installing on this phone
 - 🗑️ 6. Freeing space and removing
-- 🛠️ Troubleshooting
-
-### [18 — Mini Apps](18-mini-apps.md)
-Small apps that run inside AntiGem like real Android apps: building them with an agent, running them, App info and permissions, installing and sharing `.agapp` packages, Developer mode, and backing up your developer key.
-
-- 🚀 Quick start
-- 🧭 1. The Mini Apps screen
-- 🤖 2. Asking an agent to build an app
-- 📱 3. Running apps
-- ℹ️ 4. App info
-- 🔐 5. Permission prompts
-- 📦 6. Installing and updating apps
-- 📤 7. Sharing apps
-- 🛠️ 8. Developer mode
-- 🔑 9. Your developer key and its backup
-- 🗑️ 10. Removing apps
 - 🛠️ Troubleshooting

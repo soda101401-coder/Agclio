@@ -56,8 +56,6 @@ object FileOpener {
             setDataAndType(uri, mime)
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
             clipData = ClipData.newRawUri(name, uri)
-            // a mini app package: straight to AntiGem's own installer, the way a file manager hands an .apk to Android's
-            if (mime == "application/vnd.antigem.agapp" && !forceChooser) setClassName(context, "ai.antigem.ui.miniapps.MiniAppInstallActivity")
         }
         return try {
             val start = if (forceChooser) Intent.createChooser(intent, context.getString(R.string.native_open_file_with, name)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK) else intent

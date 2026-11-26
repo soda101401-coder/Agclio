@@ -42,7 +42,6 @@ dependencies {
     implementation(project(":feature-run"))
     implementation(project(":feature-settings"))
     implementation(project(":feature-browser"))
-    implementation(project(":feature-miniapps"))
     implementation(project(":protocol-agy-proto"))
 
     val composeBom = platform(libs.androidx.compose.bom)

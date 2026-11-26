@@ -102,7 +102,6 @@ core-terminal-view/build/
 feature-files/build/
 feature-run/build/
 feature-browser/build/
-feature-miniapps/build/
 feature-voice/build/
 feature-settings/build/
 feature-chat/build/

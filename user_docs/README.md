@@ -35,7 +35,7 @@ Explore the guides below to learn how each part of AntiGem works:
 | **03** | [AI Agents & Models](03-agents-and-models.md) | Understanding Antigravity, Claude Code, and OpenCode; live model lists & quotas; thinking effort pills & controls strip; custom API providers; accounts; and safety approvals. |
 | **04** | [Projects & Code Editor (IDE)](04-projects-and-ide.md) | Managing coding projects, writing code, viewing images, running apps, using Git, reviewing diffs, and viewing daemon logs. |
 | **05** | [Terminal & Linux Shell](05-terminal-and-shell.md) | Using the built-in terminal, managing multiple tabs (tmux), virtual touch keys, running commands, and connecting over SSH. |
-| **06** | [Built-in Browser & Web Preview](06-browser-and-web-preview.md) | Testing web projects locally, managing browser tabs, using Eruda developer tools, and AI web automation. |
+| **06** | [Web Preview](06-browser-and-web-preview.md) | Opening project development servers in the system browser. |
 | **07** | [Files & Notes](07-files-and-notes.md) | Browsing and organizing files on your phone, opening files shared from other apps, and keeping persistent notes and to-do lists. |
 | **08** | [GitHub Integration](08-github-integration.md) | Signing in to GitHub (web device code or token), downloading (cloning) repositories, and publishing new projects. |
 | **09** | [Tools & MCP Servers](09-mcp-servers-and-tools.md) | Connecting extra capabilities (browser, terminal, device automation) safely using Model Context Protocol (MCP) presets and custom servers. |
@@ -46,7 +46,6 @@ Explore the guides below to learn how each part of AntiGem works:
 | **15** | [FAQ & Glossary](15-faq-and-glossary.md) | Answers to common questions and plain-English definitions of technical terms used throughout the app. |
 | **16** | [Reverse Engineering with REA](16-reverse-engineering-rea.md) | Letting agents analyze APKs, installed apps, Flutter, React Native and native code with REA: modular install in an Ubuntu container, tool groups, MCP setup and the REA skill. |
 | **17** | [Building Android Apps on the Phone](17-android-development.md) | Building Kotlin / Compose, Flutter and React Native apps on the phone: per-framework install in the Ubuntu container, test builds, the `adev` commands and the Android Development skill. |
-| **18** | [Mini Apps](18-mini-apps.md) | Small apps that run inside AntiGem like real Android apps: building them with an agent and the Mini App Developer MCP, permissions and App info, installing and sharing signed `.agapp` packages, Developer mode, and backing up your developer key. |
 
 ---
 

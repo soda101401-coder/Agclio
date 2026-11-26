@@ -586,7 +586,7 @@ These pages use the tools of AntiGem's built-in environment, so they show a noti
 Also:
 
 - `termux-*` commands do not exist inside Ubuntu.
-- Mini-apps and the EGM design reviews keep their folders in AntiGem's built-in home. Share **AntiGem home** into the
+- EGM design reviews keep their folders in AntiGem's built-in home. Share **AntiGem home** into the
   chroot ([section 7](#7-shared-folders-phone-storage-and-usb-devices)) if agents should work on them.
 
 ---

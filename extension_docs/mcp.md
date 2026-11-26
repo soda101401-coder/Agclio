@@ -45,7 +45,6 @@ curl -H 'Content-Type: application/json' -H 'X-Device-Id: YOUR_APP_DEVICE_ID' \
   --data '{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"hello","arguments":{"name":"Ada"}}}'
 ```
 
-The legacy native `/google_flow` MCP alias is Flow-only. New clients should use the selected extension endpoint.
 
 ## Development/admin HTTP endpoints
 

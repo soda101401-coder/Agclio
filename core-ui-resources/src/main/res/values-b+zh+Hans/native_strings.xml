@@ -1,9 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="native_mini_app_installer">小程序安装器</string>
-    <string name="native_mini_app">小程序</string>
     <string name="native_space_manager">AntiGem 存储空间管理</string>
-    <string name="native_unofficial_build">这是非官方构建，已停用使用情况统计。开发者请在 AntiGemApplication.kt 中设置自己的 TelemetryDeck 应用 ID 和 RELEASE_CERT_SHA256。</string>
     <string name="native_could_not_open">无法打开 %1$s</string>
     <string name="native_failed_to_open_url">无法打开网址：%1$s</string>
     <string name="native_file_download_failed">下载失败</string>
@@ -82,14 +79,6 @@
     <string name="notification_youtube_button_close">关闭</string>
     <string name="notification_youtube_button_pause">暂停</string>
     <string name="notification_youtube_button_play">播放</string>
-    <string name="notification_mini_apps_channel">小程序</string>
-    <string name="notification_mini_apps_silent_channel">小程序（静音）</string>
-    <string name="notification_mini_apps_ongoing_channel">小程序（运行中）</string>
-    <string name="notification_mini_apps_ongoing_description">正在进行的计时、下载等任务</string>
-    <string name="notification_mini_app_channel_group">小程序：%1$s</string>
-    <string name="notification_mini_app_recipient_you">你</string>
-    <string name="notification_mini_apps_background_channel">小程序后台任务</string>
-    <string name="notification_mini_apps_background_title">小程序任务</string>
 
     <string name="notification_browser_video">浏览器视频</string>
 

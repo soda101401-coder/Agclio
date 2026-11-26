@@ -249,11 +249,9 @@ private fun openOptionsFor(entry: ExplorerEntry, ideAvailable: Boolean, contentI
         k == FileKind.IMAGE || k == FileKind.VIDEO -> null
         else -> OpenOption(OpenChoice.IDE, Icons.Outlined.Code, stringResource(R.string.workspace_file_editor), stringResource(R.string.workspace_file_non_text_warning), recommended = false, warn = true)
     }
-    // a mini app package goes to AntiGem's own installer (FileOpener), like an .apk to Android's
-    val agapp = entry.name.endsWith(".agapp", ignoreCase = true)
     val external = OpenOption(
         OpenChoice.EXTERNAL,
-        if (agapp) Icons.Outlined.InstallMobile else when (k) {
+        when (k) {
             FileKind.VIDEO -> Icons.Outlined.PlayCircle
             FileKind.AUDIO -> Icons.Outlined.MusicNote
             FileKind.IMAGE -> Icons.Outlined.PhotoLibrary
@@ -261,7 +259,7 @@ private fun openOptionsFor(entry: ExplorerEntry, ideAvailable: Boolean, contentI
             FileKind.APK -> Icons.Outlined.InstallMobile
             else -> Icons.AutoMirrored.Outlined.OpenInNew
         },
-        if (agapp) stringResource(R.string.workspace_file_install_mini_app) else when (k) {
+        when (k) {
             FileKind.VIDEO -> stringResource(R.string.workspace_file_video_player)
             FileKind.AUDIO -> stringResource(R.string.workspace_file_music_player)
             FileKind.IMAGE -> stringResource(R.string.workspace_file_gallery)
@@ -270,7 +268,7 @@ private fun openOptionsFor(entry: ExplorerEntry, ideAvailable: Boolean, contentI
             FileKind.DOCUMENT -> stringResource(R.string.workspace_file_document_app)
             else -> stringResource(R.string.workspace_file_another_app)
         },
-        if (agapp) stringResource(R.string.workspace_file_check_signature) else stringResource(R.string.workspace_file_pick_app),
+        stringResource(R.string.workspace_file_pick_app),
         recommended = !textual
     )
     val preview = when {
