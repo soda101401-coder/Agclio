@@ -50,7 +50,7 @@ private fun ChatComponentsPreview() {
                 )
                 TurnStatusPill(TurnStatusPhase.Working("Running a tool"))
                 TurnStatusPill(TurnStatusPhase.Attention("Waiting for approval"))
-                TurnStatusPill(TurnStatusPhase.Failed("Turn failed"))
+                TurnStatusPill(TurnStatusPhase.Done("已完成"))
                 AgentWorkingSpinner(color = AppColors.primary)
                 AssistantMessageFooter(message = reply, canRetry = false)
                 ChatInputBar(
