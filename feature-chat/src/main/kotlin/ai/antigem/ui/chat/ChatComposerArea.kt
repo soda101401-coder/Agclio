@@ -510,7 +510,9 @@ internal fun ChatComposerArea(
                                 Surface(
                                     shape = RoundedCornerShape(AntiGemDesign.radii.composer),
                                     color = MaterialTheme.colorScheme.surface,
-                                    shadowElevation = if (workspaceExpanded) 2.dp else 0.dp
+                                    // The inline surface already separates from the canvas by color.
+                                    // Avoid switching elevation halfway through its size transition.
+                                    shadowElevation = 0.dp
                                 ) {
                                     AnimatedContent(
                                         targetState = workspaceExpanded,

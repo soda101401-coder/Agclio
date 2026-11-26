@@ -72,11 +72,17 @@ fun ProjectPickerDialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false)
     ) {
-        BoxWithConstraints {
+        ai.antigem.ui.designsystem.ApplyPlainPopoverWindow(matchParentWidth = true)
+        BoxWithConstraints(
+            Modifier.fillMaxWidth().padding(vertical = 8.dp),
+            contentAlignment = Alignment.Center
+        ) {
             val panelWidth = (maxWidth - 32.dp).coerceIn(0.dp, 400.dp)
             Surface(
                 shape = RoundedCornerShape(AntiGemDesign.radii.composer),
                 color = MaterialTheme.colorScheme.surface,
+                shadowElevation = 2.dp,
+                tonalElevation = 0.dp,
                 modifier = Modifier.width(panelWidth).heightIn(max = maxHeight * 0.88f)
             ) {
                 ProjectPickerContent(

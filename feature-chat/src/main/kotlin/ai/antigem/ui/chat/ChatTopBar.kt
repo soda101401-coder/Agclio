@@ -766,11 +766,9 @@ private fun TopBarWorkspaceDropdownPopover(
             decorFitsSystemWindows = true
         )
     ) {
-        ai.antigem.ui.designsystem.ApplyPopoverWindowBlur(
-            blurRadiusPx = 40,
+        ai.antigem.ui.designsystem.ApplyPlainPopoverWindow(
             gravity = android.view.Gravity.TOP or android.view.Gravity.CENTER_HORIZONTAL,
-            xOffsetDp = 0.dp,
-            yOffsetDp = 64.dp
+            yOffsetDp = 56.dp
         )
         AnimatedVisibility(
             visible = visible,
@@ -778,8 +776,10 @@ private fun TopBarWorkspaceDropdownPopover(
             exit = AppMotion.Transitions.popoverExit(reducedMotion)
         ) {
             ai.antigem.ui.designsystem.DsFloatingPopover(
-                modifier = Modifier.width(232.dp),
-                contentPadding = PaddingValues(8.dp)
+                modifier = Modifier.padding(8.dp).width(232.dp),
+                contentPadding = PaddingValues(8.dp),
+                containerColor = MaterialTheme.colorScheme.surface,
+                shadowElevation = 2.dp
             ) {
                     workspaces.forEach { (path, name) ->
                         val isSelected = path == selectedPath

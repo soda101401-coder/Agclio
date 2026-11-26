@@ -613,6 +613,42 @@ fun DsHairlineDivider(modifier: Modifier = Modifier) {
 }
 
 /**
+ * Plain floating Dialog window. Compose owns the surface, shadow and motion;
+ * the platform window must not introduce a second background, shadow, or animation.
+ */
+@Composable
+fun ApplyPlainPopoverWindow(
+    gravity: Int = android.view.Gravity.CENTER,
+    yOffsetDp: Dp = 0.dp,
+    matchParentWidth: Boolean = false
+) {
+    val view = androidx.compose.ui.platform.LocalView.current
+    val window = (view.parent as? androidx.compose.ui.window.DialogWindowProvider)?.window
+    val yPx = with(androidx.compose.ui.platform.LocalDensity.current) { yOffsetDp.roundToPx() }
+    androidx.compose.runtime.DisposableEffect(window, gravity, yPx, matchParentWidth) {
+        window?.apply {
+            clearFlags(android.view.WindowManager.LayoutParams.FLAG_DIM_BEHIND or
+                android.view.WindowManager.LayoutParams.FLAG_BLUR_BEHIND)
+            setDimAmount(0f)
+            setWindowAnimations(0)
+            if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S) {
+                setBackgroundBlurRadius(0)
+            }
+            setBackgroundDrawable(android.graphics.drawable.ColorDrawable(android.graphics.Color.TRANSPARENT))
+            decorView.elevation = 0f
+            setGravity(gravity)
+            attributes = attributes.apply { x = 0; y = yPx }
+            setLayout(
+                if (matchParentWidth) android.view.WindowManager.LayoutParams.MATCH_PARENT
+                else android.view.WindowManager.LayoutParams.WRAP_CONTENT,
+                android.view.WindowManager.LayoutParams.WRAP_CONTENT
+            )
+        }
+        onDispose { }
+    }
+}
+
+/**
  * Applies Android 12+ (API 31-37+) native **card-local** frosted glass blur (`setBackgroundBlurRadius`)
  * to a compact `WRAP_CONTENT` Dialog popover without blurring or dimming the rest of the screen.
  */

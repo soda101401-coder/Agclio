@@ -58,11 +58,8 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.outlined.Lightbulb
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalView
-import androidx.compose.ui.window.DialogWindowProvider
 import ai.antigem.theme.AntiGemDesign
 import ai.antigem.theme.AppMotion
 import ai.antigem.theme.QuotaAmber
@@ -131,34 +128,25 @@ internal fun ComposerModelCardPopover(
         },
         properties = DialogProperties(usePlatformDefaultWidth = false)
     ) {
-        val window = (LocalView.current.parent as? DialogWindowProvider)?.window
-        val offset = with(LocalDensity.current) { 82.dp.roundToPx() }
-        DisposableEffect(window, offset) {
-            window?.apply {
-                setDimAmount(0f)
-                setWindowAnimations(0)
-                setBackgroundDrawable(android.graphics.drawable.ColorDrawable(android.graphics.Color.TRANSPARENT))
-                setLayout(
-                    android.view.WindowManager.LayoutParams.MATCH_PARENT,
-                    android.view.WindowManager.LayoutParams.WRAP_CONTENT
-                )
-                setGravity(android.view.Gravity.BOTTOM or android.view.Gravity.CENTER_HORIZONTAL)
-                attributes = attributes.apply { y = offset }
-            }
-            onDispose { }
-        }
+        ai.antigem.ui.designsystem.ApplyPlainPopoverWindow(
+            gravity = android.view.Gravity.BOTTOM or android.view.Gravity.CENTER_HORIZONTAL,
+            yOffsetDp = 74.dp,
+            matchParentWidth = true
+        )
         // The measured composer surface is the source of truth for the card width.
         Box(
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier.fillMaxWidth()
+                .graphicsLayer {
+                    val progress = visibility.value
+                    alpha = progress
+                    translationY = if (reducedMotion) 0f else 8.dp.toPx() * (1f - progress)
+                }
+                // Keep the Compose shadow inside the same animated layer as the card.
+                .padding(vertical = 8.dp),
             contentAlignment = Alignment.Center
         ) {
             DsFloatingPopover(
-                modifier = Modifier.width(composerWidth)
-                    .graphicsLayer {
-                        val progress = visibility.value
-                        alpha = progress
-                        translationY = if (reducedMotion) 0f else 8.dp.toPx() * (1f - progress)
-                    },
+                modifier = Modifier.width(composerWidth),
                 contentPadding = PaddingValues(0.dp),
                 containerColor = MaterialTheme.colorScheme.surface,
                 cornerRadius = AntiGemDesign.radii.composer,
