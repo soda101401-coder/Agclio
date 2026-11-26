@@ -314,12 +314,12 @@ fun PaseoSettingsScreen(backend: PaseoChatBackend) {
 
                 PaseoSection("启动策略", "控制 Agclio 是否自动拉起本机 Paseo Daemon") {
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        DsPresetChip("发现 / 按需连接", saved.startupPolicy == PaseoStartupPolicy.DISCOVERY_ONLY) {
+                        DsPresetChip("发现 / 按需连接", saved.startupPolicy == PaseoStartupPolicy.DISCOVERY_ONLY, onClick = {
                             backend.setStartupPolicy(PaseoStartupPolicy.DISCOVERY_ONLY)
-                        }
-                        DsPresetChip("随 Agclio 启动", saved.startupPolicy == PaseoStartupPolicy.MANAGED) {
+                        })
+                        DsPresetChip("随 Agclio 启动", saved.startupPolicy == PaseoStartupPolicy.MANAGED, onClick = {
                             backend.setStartupPolicy(PaseoStartupPolicy.MANAGED)
-                        }
+                        })
                     }
                     if (saved.startupPolicy == PaseoStartupPolicy.MANAGED) {
                         DsHintBanner(

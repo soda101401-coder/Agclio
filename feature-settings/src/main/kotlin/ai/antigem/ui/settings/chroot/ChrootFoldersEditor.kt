@@ -125,11 +125,11 @@ internal fun ChrootFoldersEditor(user: String, binds: List<ChrootBind>, onChange
         Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text("1. 手机上的文件夹", fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold, color = AppColors.onBackground)
             FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                DsPresetChip("Agclio 主目录", source == home) { choose(home, "/home/$user/antigem_home") }
-                DsPresetChip("下载", source == "/storage/emulated/0/Download") { choose("/storage/emulated/0/Download") }
-                DsPresetChip("文档", source == "/storage/emulated/0/Documents") { choose("/storage/emulated/0/Documents") }
-                DsPresetChip("DCIM", source == "/storage/emulated/0/DCIM") { choose("/storage/emulated/0/DCIM") }
-                DsPresetChip("图片", source == "/storage/emulated/0/Pictures") { choose("/storage/emulated/0/Pictures") }
+                DsPresetChip("Agclio 主目录", source == home, onClick = { choose(home, "/home/$user/antigem_home") })
+                DsPresetChip("下载", source == "/storage/emulated/0/Download", onClick = { choose("/storage/emulated/0/Download") })
+                DsPresetChip("文档", source == "/storage/emulated/0/Documents", onClick = { choose("/storage/emulated/0/Documents") })
+                DsPresetChip("DCIM", source == "/storage/emulated/0/DCIM", onClick = { choose("/storage/emulated/0/DCIM") })
+                DsPresetChip("图片", source == "/storage/emulated/0/Pictures", onClick = { choose("/storage/emulated/0/Pictures") })
                 DsButton(
                     text = "浏览…",
                     kind = DsButtonKind.OUTLINE,
@@ -142,7 +142,7 @@ internal fun ChrootFoldersEditor(user: String, binds: List<ChrootBind>, onChange
                 Text("Android：", fontSize = 11.5.sp, color = AppColors.textSecondary, modifier = Modifier.padding(end = 6.dp))
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     listOf("/system" to true, "/vendor" to true, "/apex" to true, "/product" to true, "/data/local/tmp" to false).forEach { (p, ro) ->
-                        DsPresetChip(p, source == p) { choose(p, readOnlyDefault = ro) }
+                        DsPresetChip(p, source == p, onClick = { choose(p, readOnlyDefault = ro) })
                     }
                 }
             }

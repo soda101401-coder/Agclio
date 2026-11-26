@@ -64,12 +64,13 @@ import androidx.compose.ui.window.DialogWindowProvider
 import androidx.core.view.WindowCompat
 
 object SettingsDesign {
-    val PageGutter = AntiGemDesign.spacing.lg
-    val GroupSpacing = AntiGemDesign.spacing.xxl
-    val ItemSpacing = AntiGemDesign.spacing.xxs
-    val LargeCorner = AntiGemDesign.radii.cardGroup
-    val SmallCorner = AntiGemDesign.spacing.xs
+    val PageGutter: Dp @Composable get() = AntiGemDesign.spacing.lg
+    val GroupSpacing: Dp @Composable get() = AntiGemDesign.spacing.xxl
+    val ItemSpacing: Dp @Composable get() = AntiGemDesign.spacing.xxs
+    val LargeCorner: Dp @Composable get() = AntiGemDesign.radii.cardGroup
+    val SmallCorner: Dp @Composable get() = AntiGemDesign.spacing.xs
 
+    @Composable
     fun groupShape(
         index: Int,
         count: Int,
