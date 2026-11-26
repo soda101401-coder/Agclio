@@ -138,7 +138,7 @@ A comprehensive configuration screen for managing local and remote agent daemons
 
 ## 6. MCP Servers (`MCP`)
 *Subtitle: "Model Context Protocol tools & integrations"*
-- **Presets**: One-tap toggles for Browser Automation, Terminal Tools, Android Bridge, and Cascade Catalog.
+- **Presets**: One-tap toggles for Terminal Tools, Android Bridge, and Cascade Catalog.
 - **Add Custom Server**: Set up custom stdio, SSE, or WebSocket MCP servers.
 - **Server Health**: Displays ping latency, connection state, and discovered tool counts.
 

@@ -93,16 +93,8 @@ The built-in terminal, the virtual key rows, sessions and tabs, pinch zoom, and 
 - ⚙️ 5. Terminal Settings Reference (`Settings → Terminal & Shell`)
 - 🛠️ Troubleshooting Terminal Issues
 
-### [06 — Built-in Browser & Web Preview](06-browser-and-web-preview.md)
-The in-app browser, the address bar and controls, tabs and shortcuts, the menu and DevTools, AI control of pages, and error screens.
-
-- 🌐 1. Accessing the Browser
-- 🧭 2. Browser Navigation, Address Bar & Interactive Controls
-- 📑 3. Tabs Panel & Speed Dial Shortcuts
-- ⚙️ 4. Browser Menu, DevTools & Desktop Mode
-- 🤖 5. AI Browser Automation (`Controlled by AI`)
-- ⚠️ 6. Browser Error Cards & Diagnostics
-- 🛠️ Troubleshooting Browser Issues
+### [06 — Web Preview](06-browser-and-web-preview.md)
+Opening local and remote project previews through Android.
 
 ### [07 — Files & Notes](07-files-and-notes.md)
 Browsing and organizing files on your phone, and keeping notes and to-do lists.
