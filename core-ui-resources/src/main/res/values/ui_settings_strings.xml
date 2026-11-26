@@ -651,7 +651,7 @@
     <string name="settings_dialog_scrollback_buffer">"Scrollback Buffer"</string>
     <string name="settings_dialog_launch_terminal_now">"Launch Terminal Now"</string>
     <string name="settings_dialog_delete_all_factory_reset_2">"Delete All &amp; Factory Reset?"</string>
-    <string name="settings_dialog_warning_this_will_perform_an_android_os">"Warning: This will perform an Android OS-level data wipe. All installed packages, rootfs, dotfiles, app settings, and history will be completely cleared.\n\nThe app will close and start completely fresh on next launch. Are you sure you want to proceed?"</string>
+    <string name="settings_dialog_warning_this_will_perform_an_android_os">"All app data, including the built-in environment, installed packages, home directory, chats and settings, will be permanently erased. Separately installed Ubuntu chroot environments are retained.\n\nThe app will close and start fresh next time."</string>
     <string name="settings_dialog_yes_continue">"Yes, Continue"</string>
     <string name="settings_dialog_confirm_full_app_wipe">"Confirm Full App Wipe"</string>
     <string name="settings_dialog_to_confirm_and_permanently_wipe_all_app">"To confirm and permanently wipe all app data and local rootfs, type the confirmation phrase exactly as shown below:"</string>
@@ -957,4 +957,6 @@
     <string name="agclio_ui_runtime_installed">Installed</string>
     <string name="agclio_ui_runtime_not_installed">Not installed</string>
     <string name="agclio_ui_factory_reset">Factory reset</string>
+    <string name="agclio_ui_other_settings">Other settings</string>
+    <string name="agclio_ui_runtime_guide">Runtime guide</string>
 </resources>

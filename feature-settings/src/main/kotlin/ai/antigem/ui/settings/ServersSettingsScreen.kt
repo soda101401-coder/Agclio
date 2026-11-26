@@ -2,6 +2,7 @@ package ai.antigem.ui.settings
 
 import ai.antigem.core.resources.R
 import ai.antigem.data.local.LocalServerManager
+import ai.antigem.data.local.LocalEnvironmentManager
 import ai.antigem.data.local.LocalServerStatus
 import ai.antigem.data.preferences.AuthPreferences
 import ai.antigem.data.remote.RemoteServerManager
@@ -187,6 +188,10 @@ internal fun ServersSubScreen(
     var tunnel by remember { mutableStateOf(AuthPreferences.currentRemoteMode && AuthPreferences.currentRemoteTunnel) }
     var phoneChroot by remember { mutableStateOf(authPrefs.isChrootModeSync()) }
     var showFactoryReset by remember { mutableStateOf(false) }
+    val installerState by LocalEnvironmentManager.installerState.collectAsState()
+    val canFactoryReset = !remote && !phoneChroot && remember(context, installerState) {
+        LocalEnvironmentManager.isTermuxInstalled(context)
+    }
     var showGuide by remember { mutableStateOf(false) }
     var hubText by remember { mutableStateOf(currentHubUrl.ifBlank { AuthPreferences.DEFAULT_HUB_URL }) }
     var bridgeText by remember { mutableStateOf(currentBridgeUrl.ifBlank { AuthPreferences.DEFAULT_BRIDGE_HTTP_URL }) }
@@ -628,7 +633,7 @@ internal fun ServersSubScreen(
                     if (!AuthPreferences.currentRemoteMode) showRestartDialog = true
                 })
             } else {
-                ai.antigem.ui.settings.chroot.TermuxRuntimeCard(cardBg, cardBorder, onInstall = onInstallTermux, onFactoryReset = { showFactoryReset = true },
+                ai.antigem.ui.settings.chroot.TermuxRuntimeCard(cardBg, cardBorder, onInstall = onInstallTermux,
                     onInstalled = {
                         phoneChroot = false
                         hubText = AuthPreferences.currentHubUrl
@@ -1194,11 +1199,15 @@ internal fun ServersSubScreen(
             }
         )
 
-        FeatureGuideRow(
-            title = "运行环境与远程服务器指南",
-            subtitle = "四种运行模式差异、反向代理校验头、SSH 隧道与端口转发说明",
-            onClick = { showGuide = true }
-        )
+        DsSectionHeader(stringResource(R.string.agclio_ui_other_settings))
+        DsSettingsGroup(if (canFactoryReset) 2 else 1, containerColor = cardBg) { index ->
+            when (index) {
+                0 -> DsSettingsRow(stringResource(R.string.agclio_ui_runtime_guide),
+                    showChevron = true, onClick = { showGuide = true })
+                1 -> DsSettingsRow(stringResource(R.string.agclio_ui_factory_reset),
+                    destructive = true, showChevron = true, onClick = { showFactoryReset = true })
+            }
+        }
     }
 
     if (showGuide) {

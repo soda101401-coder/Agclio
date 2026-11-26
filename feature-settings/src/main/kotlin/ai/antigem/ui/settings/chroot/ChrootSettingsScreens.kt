@@ -166,7 +166,6 @@ fun TermuxRuntimeCard(
     cardBg: Color,
     cardBorder: BorderStroke,
     onInstall: () -> Unit,
-    onFactoryReset: () -> Unit,
     onInstalled: () -> Unit = {}
 ) {
     val context = LocalContext.current
@@ -183,16 +182,6 @@ fun TermuxRuntimeCard(
     ) {
         if (!installed) {
             DsButton(text = "安装 Agclio 的环境", onClick = onInstall)
-        } else {
-            DsButton(
-                text = stringResource(R.string.agclio_ui_factory_reset),
-                kind = DsButtonKind.TEXT,
-                contentColor = androidx.compose.material3.MaterialTheme.colorScheme.error,
-                modifier = Modifier.fillMaxWidth(),
-                leadingIcon = Icons.Outlined.Delete,
-                onClick = onFactoryReset
-            )
-            ChrootNote("清除 Agclio 全部内容（内置环境、主目录、聊天记录和设置）。位于 ${ChrootManager.BASE_DIR} 的 Ubuntu chroot 会保留。")
         }
     }
 }
