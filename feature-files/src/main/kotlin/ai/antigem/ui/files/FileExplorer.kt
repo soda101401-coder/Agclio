@@ -1,5 +1,8 @@
 package ai.antigem.ui.files
 
+import ai.antigem.ui.designsystem.DsAnchoredPopup
+import ai.antigem.ui.designsystem.DsActionItem
+
 import ai.antigem.core.resources.R
 import androidx.compose.ui.res.stringResource
 import android.content.ClipData
@@ -635,15 +638,15 @@ fun FileExplorer(
                             onMenu = { selMenuOpen = it },
                             menu = {
                                 val sel = selected.values.toList()
-                                DropdownMenuItem(text = { Text(stringResource(R.string.share_text)) }, leadingIcon = { Icon(Icons.Outlined.Share, null) }, onClick = { selMenuOpen = false; shareEntries(sel) })
-                                DropdownMenuItem(text = { Text(stringResource(R.string.explorer_dialogs_compress_to_zip)) }, leadingIcon = { Icon(Icons.Outlined.FolderZip, null) }, onClick = { selMenuOpen = false; compressTargets = sel })
-                                DropdownMenuItem(text = { Text(stringResource(R.string.explorer_dialogs_copy_to)) }, leadingIcon = { Icon(Icons.Outlined.FileCopy, null) }, onClick = { selMenuOpen = false; destRequest = DestRequest(DestOp.COPY, sel, side) })
-                                DropdownMenuItem(text = { Text(stringResource(R.string.explorer_dialogs_move_to)) }, leadingIcon = { Icon(Icons.AutoMirrored.Outlined.DriveFileMove, null) }, onClick = { selMenuOpen = false; destRequest = DestRequest(DestOp.MOVE, sel, side) })
+                                DsActionItem(text = { Text(stringResource(R.string.share_text)) }, leadingIcon = { Icon(Icons.Outlined.Share, null) }, onClick = { selMenuOpen = false; shareEntries(sel) })
+                                DsActionItem(text = { Text(stringResource(R.string.explorer_dialogs_compress_to_zip)) }, leadingIcon = { Icon(Icons.Outlined.FolderZip, null) }, onClick = { selMenuOpen = false; compressTargets = sel })
+                                DsActionItem(text = { Text(stringResource(R.string.explorer_dialogs_copy_to)) }, leadingIcon = { Icon(Icons.Outlined.FileCopy, null) }, onClick = { selMenuOpen = false; destRequest = DestRequest(DestOp.COPY, sel, side) })
+                                DsActionItem(text = { Text(stringResource(R.string.explorer_dialogs_move_to)) }, leadingIcon = { Icon(Icons.AutoMirrored.Outlined.DriveFileMove, null) }, onClick = { selMenuOpen = false; destRequest = DestRequest(DestOp.MOVE, sel, side) })
                                 if (sel.size == 1) {
-                                    DropdownMenuItem(text = { Text(stringResource(R.string.agy_cloud_ui_rename)) }, leadingIcon = { Icon(Icons.Outlined.DriveFileRenameOutline, null) }, onClick = { selMenuOpen = false; renameTarget = sel.first() })
-                                    DropdownMenuItem(text = { Text(stringResource(R.string.explorer_dialogs_details)) }, leadingIcon = { Icon(Icons.Outlined.Info, null) }, onClick = { selMenuOpen = false; detailsFor = sel.first() })
+                                    DsActionItem(text = { Text(stringResource(R.string.agy_cloud_ui_rename)) }, leadingIcon = { Icon(Icons.Outlined.DriveFileRenameOutline, null) }, onClick = { selMenuOpen = false; renameTarget = sel.first() })
+                                    DsActionItem(text = { Text(stringResource(R.string.explorer_dialogs_details)) }, leadingIcon = { Icon(Icons.Outlined.Info, null) }, onClick = { selMenuOpen = false; detailsFor = sel.first() })
                                 }
-                                DropdownMenuItem(text = { Text(stringResource(R.string.file_explorer_copy_paths)) }, leadingIcon = { Icon(Icons.Outlined.Link, null) }, onClick = {
+                                DsActionItem(text = { Text(stringResource(R.string.file_explorer_copy_paths)) }, leadingIcon = { Icon(Icons.Outlined.Link, null) }, onClick = {
                                     selMenuOpen = false; copyText(context, sel.joinToString("\n") { it.path }); snack(context.getString(R.string.workspace_file_paths_copied))
                                 })
                             }
@@ -702,25 +705,25 @@ fun FileExplorer(
                             }
                             Box {
                                 IconButton(onClick = { menuOpen = true }) { Icon(Icons.Outlined.MoreVert, contentDescription = stringResource(R.string.text_selection_more)) }
-                                DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }, shape = RoundedCornerShape(14.dp)) {
-                                    DropdownMenuItem(text = { Text(stringResource(R.string.file_explorer_new_folder)) }, leadingIcon = { Icon(Icons.Outlined.CreateNewFolder, null) }, onClick = { menuOpen = false; newIsDir = true })
-                                    DropdownMenuItem(text = { Text(stringResource(R.string.file_explorer_new_file)) }, leadingIcon = { Icon(Icons.Outlined.NoteAdd, null) }, onClick = { menuOpen = false; newIsDir = false })
+                                DsAnchoredPopup(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+                                    DsActionItem(text = { Text(stringResource(R.string.file_explorer_new_folder)) }, leadingIcon = { Icon(Icons.Outlined.CreateNewFolder, null) }, onClick = { menuOpen = false; newIsDir = true })
+                                    DsActionItem(text = { Text(stringResource(R.string.file_explorer_new_file)) }, leadingIcon = { Icon(Icons.Outlined.NoteAdd, null) }, onClick = { menuOpen = false; newIsDir = false })
                                     HorizontalDivider()
-                                    DropdownMenuItem(text = { Text(stringResource(R.string.claude_providers_page_select_all)) }, leadingIcon = { Icon(Icons.Outlined.SelectAll, null) }, onClick = { menuOpen = false; visible.forEach { selected[it.path] = it } })
-                                    DropdownMenuItem(
+                                    DsActionItem(text = { Text(stringResource(R.string.claude_providers_page_select_all)) }, leadingIcon = { Icon(Icons.Outlined.SelectAll, null) }, onClick = { menuOpen = false; visible.forEach { selected[it.path] = it } })
+                                    DsActionItem(
                                         text = { Text(stringResource(R.string.file_explorer_show_hidden_files)) },
                                         leadingIcon = { Icon(if (settings.showHidden) Icons.Outlined.Visibility else Icons.Outlined.VisibilityOff, null) },
                                         trailingIcon = { Checkbox(checked = settings.showHidden, onCheckedChange = null) },
                                         onClick = { ExplorerPrefs.update { it.copy(showHidden = !it.showHidden) } }
                                     )
-                                    DropdownMenuItem(text = { Text(stringResource(R.string.file_explorer_sort_view)) }, leadingIcon = { Icon(Icons.Outlined.Sort, null) }, onClick = { menuOpen = false; viewOptionsOpen = true })
-                                    DropdownMenuItem(text = { Text(stringResource(R.string.agent_sheet_ui_refresh)) }, leadingIcon = { Icon(Icons.Outlined.Refresh, null) }, onClick = { menuOpen = false; reload(silent = false) })
+                                    DsActionItem(text = { Text(stringResource(R.string.file_explorer_sort_view)) }, leadingIcon = { Icon(Icons.Outlined.Sort, null) }, onClick = { menuOpen = false; viewOptionsOpen = true })
+                                    DsActionItem(text = { Text(stringResource(R.string.agent_sheet_ui_refresh)) }, leadingIcon = { Icon(Icons.Outlined.Refresh, null) }, onClick = { menuOpen = false; reload(silent = false) })
                                     HorizontalDivider()
                                     if (onOpenFolderInIde != null && side == ExplorerSide.BRIDGE) {
-                                        DropdownMenuItem(text = { Text(stringResource(R.string.file_explorer_open_this_folder_in_ide)) }, leadingIcon = { Icon(Icons.Outlined.Code, null) }, onClick = { menuOpen = false; onOpenFolderInIde(path) })
+                                        DsActionItem(text = { Text(stringResource(R.string.file_explorer_open_this_folder_in_ide)) }, leadingIcon = { Icon(Icons.Outlined.Code, null) }, onClick = { menuOpen = false; onOpenFolderInIde(path) })
                                     }
-                                    DropdownMenuItem(text = { Text(stringResource(R.string.file_explorer_copy_folder_path)) }, leadingIcon = { Icon(Icons.Outlined.Link, null) }, onClick = { menuOpen = false; copyText(context, path); snack(context.getString(R.string.workspace_file_path_copied)) })
-                                    DropdownMenuItem(text = { Text(stringResource(R.string.file_explorer_folder_details)) }, leadingIcon = { Icon(Icons.Outlined.Info, null) }, onClick = {
+                                    DsActionItem(text = { Text(stringResource(R.string.file_explorer_copy_folder_path)) }, leadingIcon = { Icon(Icons.Outlined.Link, null) }, onClick = { menuOpen = false; copyText(context, path); snack(context.getString(R.string.workspace_file_path_copied)) })
+                                    DsActionItem(text = { Text(stringResource(R.string.file_explorer_folder_details)) }, leadingIcon = { Icon(Icons.Outlined.Info, null) }, onClick = {
                                         menuOpen = false
                                         detailsFor = ExplorerEntry(name = path.trimEnd('/').substringAfterLast('/').ifBlank { "/" }, path = path, isDir = true, childCount = entries.size)
                                     })
@@ -1358,7 +1361,7 @@ private fun SelectionBar(
         IconButton(onClick = onDelete) { Icon(Icons.Outlined.Delete, contentDescription = stringResource(R.string.browser_screen_delete), tint = MaterialTheme.colorScheme.error) }
         Box {
             IconButton(onClick = { onMenu(true) }) { Icon(Icons.Outlined.MoreVert, contentDescription = stringResource(R.string.text_selection_more)) }
-            DropdownMenu(expanded = menuOpen, onDismissRequest = { onMenu(false) }, shape = RoundedCornerShape(14.dp), content = menu)
+            DsAnchoredPopup(expanded = menuOpen, onDismissRequest = { onMenu(false) }, content = menu)
         }
     }
 }
@@ -1608,10 +1611,10 @@ private fun FolderTabs(
             IconButton(onClick = { if (showSides) addMenu = true else onAdd(ExplorerSide.BRIDGE) }) {
                 Icon(Icons.Outlined.Add, contentDescription = stringResource(R.string.browser_screen_new_tab_2))
             }
-            DropdownMenu(expanded = addMenu, onDismissRequest = { addMenu = false }, shape = RoundedCornerShape(14.dp)) {
-                DropdownMenuItem(text = { Text(stringResource(R.string.file_explorer_new_tab_on, bridgeName.toString())) }, leadingIcon = { Icon(Icons.Outlined.Computer, null) },
+            DsAnchoredPopup(expanded = addMenu, onDismissRequest = { addMenu = false }) {
+                DsActionItem(text = { Text(stringResource(R.string.file_explorer_new_tab_on, bridgeName.toString())) }, leadingIcon = { Icon(Icons.Outlined.Computer, null) },
                     onClick = { addMenu = false; onAdd(ExplorerSide.BRIDGE) })
-                DropdownMenuItem(text = { Text(stringResource(R.string.file_explorer_new_tab_on_this_phone)) }, leadingIcon = { Icon(Icons.Outlined.PhoneAndroid, null) },
+                DsActionItem(text = { Text(stringResource(R.string.file_explorer_new_tab_on_this_phone)) }, leadingIcon = { Icon(Icons.Outlined.PhoneAndroid, null) },
                     onClick = { addMenu = false; onAdd(ExplorerSide.PHONE) })
             }
         }

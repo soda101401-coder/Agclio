@@ -35,6 +35,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
+import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 
@@ -117,17 +118,18 @@ object AppMotion {
             if (reducedMotion) ExitTransition.None
             else fadeOut(tween(Durations.MICRO)) + scaleOut(targetScale = 0.97f, animationSpec = tween(Durations.MICRO))
 
-        fun popoverEnter(reducedMotion: Boolean = false): EnterTransition =
+        fun popoverEnter(reducedMotion: Boolean = false, origin: TransformOrigin = TransformOrigin.Center): EnterTransition =
             if (reducedMotion) EnterTransition.None
             else fadeIn(tween(Durations.FAST, easing = Easings.EmphasizedDecelerate)) +
                 scaleIn(
-                    initialScale = 0.92f,
+                    initialScale = 0.82f,
+                    transformOrigin = origin,
                     animationSpec = spring(dampingRatio = 0.82f, stiffness = Spring.StiffnessMedium)
                 )
 
-        fun popoverExit(reducedMotion: Boolean = false): ExitTransition =
+        fun popoverExit(reducedMotion: Boolean = false, origin: TransformOrigin = TransformOrigin.Center): ExitTransition =
             if (reducedMotion) ExitTransition.None
-            else fadeOut(tween(Durations.MICRO)) + scaleOut(targetScale = 0.94f, animationSpec = tween(Durations.MICRO))
+            else fadeOut(tween(Durations.MICRO)) + scaleOut(targetScale = 0.82f, transformOrigin = origin, animationSpec = tween(Durations.FAST, easing = Easings.EmphasizedAccelerate))
     }
 }
 

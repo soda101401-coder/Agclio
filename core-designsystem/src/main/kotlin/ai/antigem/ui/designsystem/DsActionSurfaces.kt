@@ -1,0 +1,223 @@
+package ai.antigem.ui.designsystem
+
+import ai.antigem.theme.AntiGemDesign
+import ai.antigem.theme.AppMotion
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.MutableTransitionState
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntRect
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Popup
+import androidx.compose.ui.window.PopupPositionProvider
+import androidx.compose.ui.window.PopupProperties
+import androidx.compose.foundation.BorderStroke
+import kotlinx.coroutines.launch
+
+/** Shared action row for anchored cards and mobile action sheets. */
+@Composable
+fun DsActionItem(
+    text: @Composable () -> Unit,
+    onClick: () -> Unit,
+    leadingIcon: (@Composable () -> Unit)? = null,
+    trailingIcon: (@Composable () -> Unit)? = null,
+    enabled: Boolean = true,
+    destructive: Boolean = false,
+    selected: Boolean? = null
+) {
+    val baseColor = if (destructive) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface
+    val contentColor = if (enabled) baseColor else baseColor.copy(alpha = AntiGemDesign.alpha.disabled)
+    val action = if (selected == null) Modifier.clickable(enabled = enabled, role = Role.Button, onClick = onClick)
+        else Modifier.selectable(selected = selected, enabled = enabled, role = Role.RadioButton, onClick = onClick)
+    CompositionLocalProvider(LocalContentColor provides contentColor) {
+        ProvideTextStyle(MaterialTheme.typography.bodyLarge) {
+            Row(
+                modifier = Modifier.fillMaxWidth().then(action)
+                    .heightIn(min = AntiGemDesign.sizes.listRow)
+                    .padding(horizontal = AntiGemDesign.spacing.lg, vertical = AntiGemDesign.spacing.sm),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                if (leadingIcon != null) {
+                    Box(Modifier.size(AntiGemDesign.iconSizes.lg), contentAlignment = Alignment.Center) { leadingIcon() }
+                    Spacer(Modifier.width(AntiGemDesign.spacing.lg))
+                }
+                Box(Modifier.weight(1f)) { text() }
+                if (trailingIcon != null || selected == true) {
+                    Spacer(Modifier.width(AntiGemDesign.spacing.md))
+                    if (trailingIcon != null) trailingIcon()
+                    else Icon(Icons.Default.Check, contentDescription = null, tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(AntiGemDesign.iconSizes.md))
+                }
+            }
+        }
+    }
+}
+
+/**
+ * Anchor-relative floating card. Place directly inside the same Box as its trigger.
+ * No screen-wide scrim; outside tap and Back dismiss. Keep the popup mounted for its exit.
+ * Content may be a short action/choice list or a compact custom control.
+ */
+@Composable
+fun DsAnchoredPopup(
+    expanded: Boolean,
+    onDismissRequest: () -> Unit,
+    content: @Composable ColumnScope.() -> Unit
+) {
+    val transition = remember { MutableTransitionState(false) }
+    transition.targetState = expanded
+    val reduced = AntiGemDesign.reducedMotion
+    val density = LocalDensity.current
+    val padding = AntiGemDesign.spacing.sm
+    val edge = with(density) { padding.roundToPx() }
+    var origin by remember { mutableStateOf(TransformOrigin.Center) }
+    val provider = remember(edge) {
+        object : PopupPositionProvider {
+            override fun calculatePosition(anchorBounds: IntRect, windowSize: IntSize,
+                layoutDirection: LayoutDirection, popupContentSize: IntSize): IntOffset {
+                val width = popupContentSize.width
+                val height = popupContentSize.height
+                val x = (if (layoutDirection == LayoutDirection.Ltr) anchorBounds.right - width + edge
+                    else anchorBounds.left - edge).coerceIn(0, (windowSize.width - width).coerceAtLeast(0))
+                val below = anchorBounds.top - edge
+                val above = anchorBounds.bottom - height + edge
+                val y = (if (below + height <= windowSize.height) below else above)
+                    .coerceIn(0, (windowSize.height - height).coerceAtLeast(0))
+                // Anchor pivot is expressed in the animated card's local bounds (outer shadow inset excluded).
+                val cardWidth = (width - 2 * edge).coerceAtLeast(1)
+                val cardHeight = (height - 2 * edge).coerceAtLeast(1)
+                origin = TransformOrigin(
+                    ((anchorBounds.center.x - x - edge).toFloat() / cardWidth).coerceIn(0f, 1f),
+                    ((anchorBounds.center.y - y - edge).toFloat() / cardHeight).coerceIn(0f, 1f)
+                )
+                return IntOffset(x, y)
+            }
+        }
+    }
+    if (expanded || transition.currentState || !transition.isIdle) {
+        Popup(popupPositionProvider = provider,
+            onDismissRequest = { if (expanded) onDismissRequest() },
+            properties = PopupProperties(focusable = true)) {
+            Box(Modifier.padding(padding)) {
+                AnimatedVisibility(visibleState = transition,
+                    enter = AppMotion.Transitions.popoverEnter(reduced, origin),
+                    exit = AppMotion.Transitions.popoverExit(reduced, origin)) {
+                    Surface(
+                        shape = RoundedCornerShape(AntiGemDesign.radii.popover),
+                        color = dsGroupedCardColor(),
+                        border = BorderStroke(AntiGemDesign.borders.hairline,
+                            MaterialTheme.colorScheme.outlineVariant.copy(alpha = AntiGemDesign.alpha.hairlineBorder)),
+                        shadowElevation = AntiGemDesign.elevation.floating
+                    ) {
+                        val screenHeight = LocalConfiguration.current.screenHeightDp.dp
+                        val screenWidth = LocalConfiguration.current.screenWidthDp.dp
+                        val maxHeight = (screenHeight - padding * 2).coerceAtLeast(56.dp).coerceAtMost(440.dp)
+                        val maxWidth = (screenWidth - padding * 2).coerceAtLeast(56.dp).coerceAtMost(320.dp)
+                        Column(
+                            Modifier.widthIn(min = minOf(200.dp, maxWidth), max = maxWidth)
+                                .heightIn(max = maxHeight).verticalScroll(rememberScrollState())
+                                .padding(vertical = AntiGemDesign.spacing.xs),
+                            content = content
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** Xiaomi-style inline single-choice setting. The row stays highlighted while its card is open. */
+@Composable
+fun <T> DsAnchoredChoiceRow(
+    title: String,
+    options: List<DsSegmentOption<T>>,
+    selected: T,
+    onSelect: (T) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    var expanded by remember { mutableStateOf(false) }
+    Box(modifier.fillMaxWidth()) {
+        Row(
+            Modifier.fillMaxWidth().clip(RoundedCornerShape(AntiGemDesign.radii.md))
+                .background(if (expanded) dsSoftSelectedFill() else Color.Transparent)
+                .clickable(enabled = options.isNotEmpty(), role = Role.Button) { expanded = true }
+                .heightIn(min = AntiGemDesign.sizes.settingsRowMinHeight)
+                .padding(horizontal = AntiGemDesign.spacing.lg, vertical = AntiGemDesign.spacing.sm),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(title, modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
+            Text(options.firstOrNull { it.value == selected }?.label.orEmpty(),
+                color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
+            Icon(Icons.Default.KeyboardArrowDown, contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        DsAnchoredPopup(expanded, onDismissRequest = { expanded = false }) {
+            Column(Modifier.selectableGroup()) {
+                options.forEach { option ->
+                    DsActionItem(text = { Text(option.label) }, selected = option.value == selected,
+                        enabled = option.enabled, onClick = { expanded = false; onSelect(option.value) })
+                }
+            }
+        }
+    }
+}
+
+typealias DsActionLauncher = (() -> Unit) -> () -> Unit
+
+/** Grok-style modal action list. Existing sheet provides scrim, handle, drag and Back support. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun DsActionSheet(
+    onDismiss: () -> Unit,
+    content: @Composable ColumnScope.(DsActionLauncher) -> Unit
+) {
+    val state = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val scope = rememberCoroutineScope()
+    var closing by remember { mutableStateOf(false) }
+    val launchAction: DsActionLauncher = { action ->
+        {
+            if (!closing) {
+                closing = true
+                scope.launch {
+                    try {
+                        state.hide()
+                        if (!state.isVisible) {
+                            onDismiss()
+                            action()
+                        }
+                    } finally {
+                        closing = false
+                    }
+                }
+            }
+        }
+    }
+    DsBottomSheet(onDismiss = onDismiss, skipPartiallyExpanded = true, sheetState = state) {
+        Column(
+            Modifier.fillMaxWidth().weight(1f, fill = false).verticalScroll(rememberScrollState())
+                .padding(bottom = AntiGemDesign.spacing.xl)
+        ) { content(launchAction) }
+    }
+}

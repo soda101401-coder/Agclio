@@ -50,6 +50,16 @@ private fun InteractionPreview() {
                     ),
                     cardBg = AppColors.card
                 )
+                var cardChoice by rememberSaveable { mutableStateOf("system") }
+                DsGroupedCard {
+                    DsAnchoredChoiceRow("Display mode", listOf(DsSegmentOption("system", "System"), DsSegmentOption("light", "Light"), DsSegmentOption("dark", "Dark")), cardChoice, { cardChoice = it })
+                }
+                var showActions by rememberSaveable { mutableStateOf(false) }
+                TextButton(onClick = { showActions = true }) { Text("Conversation actions") }
+                if (showActions) DsActionSheet(onDismiss = { showActions = false }) { dismissThen ->
+                    DsActionItem(text = { Text("Rename") }, onClick = dismissThen {})
+                    DsActionItem(text = { Text("Delete") }, destructive = true, onClick = dismissThen {})
+                }
                 DsStatusPill("Connected", AppColors.success)
                 var showSheet by rememberSaveable { mutableStateOf(false) }
                 TextButton(onClick = { showSheet = true }) { Text("Choose appearance") }

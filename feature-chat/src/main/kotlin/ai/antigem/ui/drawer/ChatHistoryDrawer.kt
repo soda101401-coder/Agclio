@@ -92,6 +92,8 @@ import ai.antigem.domain.model.Conversation
 import androidx.compose.material.icons.outlined.Code
 import androidx.compose.material.icons.outlined.Description
 import ai.antigem.theme.AntiGemDesign
+import ai.antigem.ui.designsystem.DsActionItem
+import ai.antigem.ui.designsystem.DsActionSheet
 import ai.antigem.ui.designsystem.DsHairlineDivider
 import ai.antigem.ui.designsystem.DsSectionHeader
 import ai.antigem.ui.designsystem.dsGroupedCanvasColor
@@ -1409,93 +1411,71 @@ private fun ChatHistoryItemRow(
                 )
             }
 
-            DropdownMenu(
-                expanded = menuExpanded,
-                onDismissRequest = { menuExpanded = false },
-                shape = RoundedCornerShape(12.dp),
-                containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)),
-                modifier = Modifier.widthIn(min = 210.dp)
-            ) {
+            if (menuExpanded) DsActionSheet(onDismiss = { menuExpanded = false }) { dismissThen ->
                 if (onTogglePin != null) {
-                    DropdownMenuItem(
-                        text = { Text(if (isPinned) stringResource(R.string.upgrade_201_chat_unpin) else stringResource(R.string.upgrade_201_chat_pin_to_top), fontSize = 13.5.sp) },
+                    DsActionItem(
+                        text = { Text(if (isPinned) stringResource(R.string.upgrade_201_chat_unpin) else stringResource(R.string.upgrade_201_chat_pin_to_top)) },
                         leadingIcon = {
                             Icon(
                                 imageVector = Icons.Outlined.PushPin,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.size(18.dp)
+                                contentDescription = null
                             )
                         },
-                        onClick = {
-                            menuExpanded = false
+                        onClick = dismissThen {
                             onTogglePin()
                             AppToastHelper.showToast(context.getString(if (isPinned) R.string.upgrade_201_chat_chat_unpinned else R.string.upgrade_201_chat_chat_pinned), ChatToastType.SUCCESS)
                         }
                     )
                 }
-                DropdownMenuItem(
-                    text = { Text(stringResource(R.string.chat_history_drawer_copy_conversation_id), fontSize = 13.5.sp) },
+                DsActionItem(
+                    text = { Text(stringResource(R.string.chat_history_drawer_copy_conversation_id)) },
                     leadingIcon = {
                         Icon(
                             imageVector = Icons.Outlined.ContentCopy,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.size(18.dp)
-                        )
+                            contentDescription = null
+                            )
                     },
-                    onClick = {
-                        menuExpanded = false
+                    onClick = dismissThen {
                         clipboardManager.setText(AnnotatedString(conv.id))
                         AppToastHelper.showToast(context.getString(R.string.main_ui_conversation_id_copied), ChatToastType.SUCCESS)
                     }
                 )
-                DropdownMenuItem(
-                    text = { Text(stringResource(R.string.chat_history_drawer_fork_conversation), fontSize = 13.5.sp) },
+                DsActionItem(
+                    text = { Text(stringResource(R.string.chat_history_drawer_fork_conversation)) },
                     leadingIcon = {
                         Icon(
                             imageVector = Icons.AutoMirrored.Filled.CallSplit,
-                            contentDescription = null,
-                            tint = AppColors.primary,
-                            modifier = Modifier.size(18.dp)
-                        )
+                            contentDescription = null
+                            )
                     },
-                    onClick = {
-                        menuExpanded = false
+                    onClick = dismissThen {
                         onForkConversation(conv.id)
                     }
                 )
                 if (claudeActions != null) {  // every agent: AGY renames go to the daemon annotations
-                    DropdownMenuItem(
-                        text = { Text(stringResource(R.string.agy_cloud_ui_rename), fontSize = 13.5.sp) },
+                    DsActionItem(
+                        text = { Text(stringResource(R.string.agy_cloud_ui_rename)) },
                         leadingIcon = {
                             Icon(
                                 imageVector = Icons.Outlined.Edit,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.size(18.dp)
+                                contentDescription = null
                             )
                         },
-                        onClick = {
-                            menuExpanded = false
+                        onClick = dismissThen {
                             showRename = true
                         }
                     )
                 }
                 if (isClaudeConv && claudeActions != null) {
-                    DropdownMenuItem(
-                        text = { Text(stringResource(R.string.chat_history_drawer_restart_chat), fontSize = 13.5.sp) },
+                    DsActionItem(
+                        text = { Text(stringResource(R.string.chat_history_drawer_restart_chat)) },
                         leadingIcon = {
                             Icon(
                                 imageVector = Icons.Outlined.Refresh,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.size(18.dp)
+                                contentDescription = null
                             )
                         },
-                        onClick = {
-                            menuExpanded = false
+                        onClick = dismissThen {
                             claudeActions.restart(conv.id) { msg ->
                                 scope.launch { android.widget.Toast.makeText(context, msg, android.widget.Toast.LENGTH_LONG).show() }
                             }
@@ -1506,18 +1486,15 @@ private fun ChatHistoryItemRow(
                     color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.25f),
                     modifier = Modifier.padding(vertical = 4.dp)
                 )
-                DropdownMenuItem(
-                    text = { Text(stringResource(R.string.chat_history_drawer_export_markdown_md), fontSize = 13.5.sp) },
+                DsActionItem(
+                    text = { Text(stringResource(R.string.chat_history_drawer_export_markdown_md)) },
                     leadingIcon = {
                         Icon(
                             imageVector = Icons.Outlined.Description,
-                            contentDescription = null,
-                            tint = AppColors.info,
-                            modifier = Modifier.size(18.dp)
-                        )
+                            contentDescription = null
+                            )
                     },
-                    onClick = {
-                        menuExpanded = false
+                    onClick = dismissThen {
                         ai.antigem.ui.components.AppToastHelper.showToast(context.getString(R.string.main_ui_exporting_markdown), ai.antigem.ui.components.ChatToastType.INFO)
                         scope.launch(Dispatchers.IO) {
                             ConversationExportHelper.exportConversation(
@@ -1531,18 +1508,15 @@ private fun ChatHistoryItemRow(
                         }
                     }
                 )
-                DropdownMenuItem(
-                    text = { Text(stringResource(R.string.chat_history_drawer_export_standalone_html), fontSize = 13.5.sp) },
+                DsActionItem(
+                    text = { Text(stringResource(R.string.chat_history_drawer_export_standalone_html)) },
                     leadingIcon = {
                         Icon(
                             imageVector = Icons.Outlined.Code,
-                            contentDescription = null,
-                            tint = ai.antigem.theme.AppColors.success,
-                            modifier = Modifier.size(18.dp)
-                        )
+                            contentDescription = null
+                            )
                     },
-                    onClick = {
-                        menuExpanded = false
+                    onClick = dismissThen {
                         ai.antigem.ui.components.AppToastHelper.showToast(context.getString(R.string.main_ui_exporting_html), ai.antigem.ui.components.ChatToastType.INFO)
                         scope.launch(Dispatchers.IO) {
                             ConversationExportHelper.exportConversation(
@@ -1556,18 +1530,15 @@ private fun ChatHistoryItemRow(
                         }
                     }
                 )
-                DropdownMenuItem(
-                    text = { Text(stringResource(R.string.share_text), fontSize = 13.5.sp) },
+                DsActionItem(
+                    text = { Text(stringResource(R.string.share_text)) },
                     leadingIcon = {
                         Icon(
                             imageVector = Icons.Outlined.Share,
-                            contentDescription = null,
-                            tint = AppColors.primary,
-                            modifier = Modifier.size(18.dp)
-                        )
+                            contentDescription = null
+                            )
                     },
-                    onClick = {
-                        menuExpanded = false
+                    onClick = dismissThen {
                         ai.antigem.ui.components.AppToastHelper.showToast(context.getString(R.string.main_ui_preparing_antigem_share), ai.antigem.ui.components.ChatToastType.INFO)
                         scope.launch(Dispatchers.IO) {
                             ConversationShareHelper.shareConversation(
@@ -1585,41 +1556,34 @@ private fun ChatHistoryItemRow(
                     modifier = Modifier.padding(vertical = 4.dp)
                 )
                 if (claudeActions != null) {
-                    DropdownMenuItem(
-                        text = { Text(if (conv.archived) stringResource(R.string.chat_history_drawer_unarchive) else stringResource(R.string.chat_history_drawer_archive), fontSize = 13.5.sp) },
+                    DsActionItem(
+                        text = { Text(if (conv.archived) stringResource(R.string.chat_history_drawer_unarchive) else stringResource(R.string.chat_history_drawer_archive)) },
                         leadingIcon = {
                             Icon(
                                 imageVector = if (conv.archived) Icons.Outlined.Unarchive else Icons.Outlined.Archive,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.size(18.dp)
+                                contentDescription = null
                             )
                         },
-                        onClick = {
-                            menuExpanded = false
+                        onClick = dismissThen {
                             claudeActions.archive(conv.id, !conv.archived)
                             AppToastHelper.showToast(if (conv.archived) context.getString(R.string.main_ui_chat_unarchived) else context.getString(R.string.main_ui_chat_archived), ChatToastType.SUCCESS)
                         }
                     )
                 }
-                DropdownMenuItem(
+                DsActionItem(
+                    destructive = true,
                     text = {
                         Text(
-                            stringResource(R.string.chat_history_drawer_delete_conversation_2),
-                            fontSize = 13.5.sp,
-                            color = MaterialTheme.colorScheme.error
+                            stringResource(R.string.chat_history_drawer_delete_conversation_2)
                         )
                     },
                     leadingIcon = {
                         Icon(
                             imageVector = Icons.Default.Delete,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.error,
-                            modifier = Modifier.size(18.dp)
-                        )
+                            contentDescription = null
+                            )
                     },
-                    onClick = {
-                        menuExpanded = false
+                    onClick = dismissThen {
                         onRequestDelete(conv)
                     }
                 )
