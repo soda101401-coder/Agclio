@@ -40,6 +40,9 @@ import ai.antigem.ui.designsystem.DsButton
 import ai.antigem.ui.designsystem.DsButtonKind
 import ai.antigem.ui.designsystem.DsHairlineDivider
 import ai.antigem.ui.designsystem.DsHintBanner
+import ai.antigem.ui.designsystem.DsSectionHeader
+import ai.antigem.ui.designsystem.DsSettingsGroup
+import ai.antigem.ui.designsystem.DsSettingsRow
 import ai.antigem.ui.designsystem.DsStatusPill
 import ai.antigem.ui.designsystem.DsStatusTone
 import kotlinx.coroutines.Dispatchers
@@ -112,14 +115,13 @@ internal fun AboutSubScreen(
                 ai.antigem.ui.components.AppIconImage(
                     contentDescription = null,
                     modifier = Modifier
-                        .size(64.dp)
-                        .clip(RoundedCornerShape(16.dp))
+                        .size(48.dp)
+                        .clip(RoundedCornerShape(12.dp))
                 )
                 Spacer(modifier = Modifier.height(12.dp))
                 Text(
                     text = stringResource(R.string.app_name),
-                    fontSize = 20.sp,
-                    fontWeight = FontWeight.Bold,
+                    style = AntiGemDesign.typography.pageTitle,
                     color = MaterialTheme.colorScheme.onSurface
                 )
                 Text(
@@ -147,141 +149,28 @@ internal fun AboutSubScreen(
             }
         }
 
-        // 2. Package & Environment Details
-        SettingsGroupCard(color = cardBg) {
-            Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text(
-                    text = stringResource(R.string.settings_dialog_build_package_information),
-                    fontSize = 14.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    color = MaterialTheme.colorScheme.onSurface
-                )
-
-                val bridgeVersion by ai.antigem.data.remote.BridgeInfo.version.collectAsState()
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(
-                        text = stringResource(R.string.settings_dialog_ide_bridge_connected),
-                        fontSize = 12.5.sp,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    val bv = bridgeVersion
-                    val bridgeMatches = bv != null && ai.antigem.data.remote.BridgeInfo.compareBridgeToApp(bv) == 0
-                    Text(
-                        text = when {
-                            bv == null -> stringResource(R.string.settings_dialog_not_connected)
-                            bridgeMatches -> "v$bv"
-                            else -> stringResource(R.string.settings_dialog_v_app_is_v, bv.toString(), ai.antigem.data.preferences.AppBuildConfig.versionName.toString())
-                        },
-                        fontSize = 12.5.sp,
-                        fontWeight = FontWeight.Medium,
-                        fontFamily = FontFamily.Monospace,
-                        color = if (bv == null || bridgeMatches) MaterialTheme.colorScheme.onSurface else ai.antigem.theme.AppColors.warning
-                    )
-                }
-
-                DsHairlineDivider()
-
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(
-                        text = stringResource(R.string.settings_dialog_application_id),
-                        fontSize = 12.5.sp,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    Text(
-                        text = ai.antigem.data.preferences.AppBuildConfig.applicationId,
-                        fontSize = 12.5.sp,
-                        fontWeight = FontWeight.Medium,
-                        fontFamily = FontFamily.Monospace,
-                        color = MaterialTheme.colorScheme.onSurface
-                    )
-                }
-
-                DsHairlineDivider()
-
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(
-                        text = stringResource(R.string.settings_dialog_build_type),
-                        fontSize = 12.5.sp,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    Text(
-                        text = (if (ai.antigem.data.preferences.AppBuildConfig.isDebug) "DEBUG" else "RELEASE"),
-                        fontSize = 12.5.sp,
-                        fontWeight = FontWeight.Medium,
-                        fontFamily = FontFamily.Monospace,
-                        color = MaterialTheme.colorScheme.onSurface
-                    )
-                }
-
-                DsHairlineDivider()
-
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(
-                        text = stringResource(R.string.settings_dialog_native_architecture),
-                        fontSize = 12.5.sp,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    Text(
-                        text = Build.SUPPORTED_ABIS.firstOrNull() ?: "arm64-v8a",
-                        fontSize = 12.5.sp,
-                        fontWeight = FontWeight.Medium,
-                        fontFamily = FontFamily.Monospace,
-                        color = MaterialTheme.colorScheme.onSurface
-                    )
-                }
+        DsSectionHeader(stringResource(R.string.settings_dialog_build_package_information))
+        val bridgeVersion by ai.antigem.data.remote.BridgeInfo.version.collectAsState()
+        val bv = bridgeVersion
+        val bridgeMatches = bv != null && ai.antigem.data.remote.BridgeInfo.compareBridgeToApp(bv) == 0
+        DsSettingsGroup(4, containerColor = cardBg) { index ->
+            when (index) {
+                0 -> DsSettingsRow(stringResource(R.string.settings_dialog_ide_bridge_connected),
+                    trailingText = when {
+                        bv == null -> stringResource(R.string.settings_dialog_not_connected)
+                        bridgeMatches -> "v$bv"
+                        else -> stringResource(R.string.settings_dialog_v_app_is_v, bv.toString(), ai.antigem.data.preferences.AppBuildConfig.versionName.toString())
+                    })
+                1 -> DsSettingsRow(stringResource(R.string.settings_dialog_application_id), trailingText = ai.antigem.data.preferences.AppBuildConfig.applicationId)
+                2 -> DsSettingsRow(stringResource(R.string.settings_dialog_build_type), trailingText = if (ai.antigem.data.preferences.AppBuildConfig.isDebug) "DEBUG" else "RELEASE")
+                3 -> DsSettingsRow(stringResource(R.string.settings_dialog_native_architecture), trailingText = Build.SUPPORTED_ABIS.firstOrNull() ?: "arm64-v8a")
             }
         }
 
         // 3. Updates Card
+        DsSectionHeader(stringResource(R.string.settings_dialog_software_updates))
         SettingsGroupCard(color = cardBg) {
             Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Outlined.SystemUpdateAlt,
-                            contentDescription = null,
-                            tint = AppColors.primary,
-                            modifier = Modifier.size(20.dp)
-                        )
-                        Text(
-                            text = stringResource(R.string.settings_dialog_software_updates),
-                            fontSize = 14.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            color = MaterialTheme.colorScheme.onSurface
-                        )
-                    }
-                }
-
-                Text(
-                    text = stringResource(R.string.settings_dialog_checks_github_releases_for_new_versions_and),
-                    fontSize = 12.sp,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    lineHeight = 16.sp
-                )
-
                 SettingsNumberMenu(
                     title = "后台检查更新",
                     selected = updateIntervalHours,

@@ -821,11 +821,11 @@ fun DsHintBanner(
             else toneColor.copy(alpha = 0.30f)
         )
     ) {
-        Row(
-            modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
+        Column(Modifier.padding(horizontal = AntiGemDesign.spacing.md, vertical = AntiGemDesign.spacing.sm)) {
+            Row(
+                verticalAlignment = Alignment.Top,
+                horizontalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.sm)
+            ) {
             if (icon != null) {
                 Icon(
                     imageVector = icon,
@@ -841,8 +841,9 @@ fun DsHintBanner(
                 color = MaterialTheme.colorScheme.onSurface,
                 modifier = Modifier.weight(1f)
             )
+            }
             if (actionLabel != null && onAction != null) {
-                androidx.compose.material3.TextButton(onClick = onAction) { Text(actionLabel) }
+                DsButton(actionLabel, onAction, modifier = Modifier.align(Alignment.End), kind = DsButtonKind.TEXT)
             }
         }
     }

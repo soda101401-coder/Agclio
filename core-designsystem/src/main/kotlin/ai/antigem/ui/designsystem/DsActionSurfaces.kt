@@ -53,16 +53,16 @@ fun DsActionItem(
     val action = if (selected == null) Modifier.clickable(enabled = enabled, role = Role.Button, onClick = onClick)
         else Modifier.selectable(selected = selected, enabled = enabled, role = Role.RadioButton, onClick = onClick)
     CompositionLocalProvider(LocalContentColor provides contentColor) {
-        ProvideTextStyle(MaterialTheme.typography.bodyLarge) {
+        ProvideTextStyle(MaterialTheme.typography.bodyMedium) {
             Row(
                 modifier = Modifier.fillMaxWidth().then(action)
-                    .heightIn(min = AntiGemDesign.sizes.listRow)
-                    .padding(horizontal = AntiGemDesign.spacing.lg, vertical = AntiGemDesign.spacing.sm),
+                    .heightIn(min = AntiGemDesign.sizes.touchTarget)
+                    .padding(horizontal = AntiGemDesign.spacing.md, vertical = AntiGemDesign.spacing.xs),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 if (leadingIcon != null) {
                     Box(Modifier.size(AntiGemDesign.iconSizes.lg), contentAlignment = Alignment.Center) { leadingIcon() }
-                    Spacer(Modifier.width(AntiGemDesign.spacing.lg))
+                    Spacer(Modifier.width(AntiGemDesign.spacing.md))
                 }
                 Box(Modifier.weight(1f)) { text() }
                 if (trailingIcon != null || selected == true) {
@@ -87,6 +87,7 @@ fun DsAnchoredPopup(
     onDismissRequest: () -> Unit,
     maxMenuWidth: Dp = 320.dp,
     onClosed: (() -> Unit)? = null,
+    maxMenuHeight: Dp = 560.dp,
     content: @Composable ColumnScope.() -> Unit
 ) {
     val transition = remember { MutableTransitionState(false) }
@@ -145,7 +146,7 @@ fun DsAnchoredPopup(
                     ) {
                         val screenHeight = LocalConfiguration.current.screenHeightDp.dp
                         val screenWidth = LocalConfiguration.current.screenWidthDp.dp
-                        val maxHeight = (screenHeight - padding * 2).coerceAtLeast(56.dp).coerceAtMost(440.dp)
+                        val maxHeight = (screenHeight - padding * 2).coerceAtLeast(56.dp).coerceAtMost(maxMenuHeight)
                         val maxWidth = (screenWidth - padding * 2).coerceAtLeast(56.dp).coerceAtMost(maxMenuWidth.coerceAtLeast(56.dp))
                         Column(
                             Modifier.widthIn(min = minOf(200.dp, maxWidth), max = maxWidth)

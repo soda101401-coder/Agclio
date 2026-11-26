@@ -109,7 +109,6 @@ fun AndroidAutomationScreen(cardBg: Color, cardBorder: BorderStroke, onOpenAdbCo
             cardBorder,
             badgeColor = if (running) QuotaGreen else Amber
         ) {
-            Hint(stringResource(R.string.android_automation_screen_reads_the_screen_taps_swipes_types_and))
             CheckRow("Agclio Android 自动化", running)
             if (!running) {
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -192,7 +191,7 @@ fun AndroidAutomationScreen(cardBg: Color, cardBorder: BorderStroke, onOpenAdbCo
                 shizukuError?.let { DsHintBanner(text = it, icon = Icons.Outlined.ErrorOutline, tone = DsStatusTone.DANGER) }
                 adbError?.let { DsHintBanner(text = it, icon = Icons.Outlined.ErrorOutline, tone = DsStatusTone.DANGER) }
                 DsHintBanner(
-                    text = "Android 13+ 若开关灰显（受限设置），请点「应用信息」→ 右上角 ⋮ → 允许受限设置，或通过 ADB / Shizuku 开启。",
+                    text = "Android 13+：若开关不可用，请在应用信息中允许受限设置。",
                     icon = Icons.Outlined.Info,
                     tone = DsStatusTone.WARNING,
                     actionLabel = stringResource(R.string.android_automation_screen_open_app_info),
@@ -218,7 +217,7 @@ fun AndroidAutomationScreen(cardBg: Color, cardBorder: BorderStroke, onOpenAdbCo
         val screenshots = AndroidAutomation.canTakeScreenshots()
         StepCard(2, stringResource(R.string.android_automation_screen_screenshots), if (screenshots && running) stringResource(R.string.app_permissions_dialog_allowed) else null, cardBg, cardBorder) {
             Hint(
-                if (screenshots) stringResource(R.string.android_automation_screen_included_with_the_accessibility_service_apps_that)
+                if (screenshots) "随无障碍服务启用，受保护页面无法截图。"
                 else stringResource(R.string.android_automation_screen_android_10_and_older_can_t_take)
             )
         }
@@ -232,8 +231,7 @@ fun AndroidAutomationScreen(cardBg: Color, cardBorder: BorderStroke, onOpenAdbCo
             cardBorder,
             badgeColor = if (adbDevice != null) QuotaGreen else AppColors.textSecondary
         ) {
-            Hint(stringResource(R.string.android_automation_screen_adds_what_accessibility_can_t_do_pressing))
-            CheckRow("ADB 已连接", adbDevice != null)
+            CheckRow("ADB", adbDevice != null)
             adbDevice?.let { Mono(it.serial) }
             if (adbDevice == null) {
                 DsButton(
