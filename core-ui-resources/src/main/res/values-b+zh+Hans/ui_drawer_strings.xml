@@ -75,4 +75,5 @@
     <string name="chat_history_drawer_files">文件</string>
     <string name="chat_history_drawer_history_title">对话</string>
     <string name="chat_history_drawer_no_team_chats">暂无团队对话。</string>
+    <string name="chat_history_drawer_no_workspace">无工作区</string>
 </resources>

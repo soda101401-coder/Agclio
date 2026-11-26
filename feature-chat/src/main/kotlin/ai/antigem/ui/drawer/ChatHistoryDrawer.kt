@@ -23,7 +23,6 @@ import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.res.stringResource
 import android.util.Log
 import kotlinx.coroutines.Dispatchers
@@ -59,7 +58,7 @@ import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.outlined.ChatBubbleOutline
 import androidx.compose.material.icons.outlined.Cloud
-import androidx.compose.material.icons.outlined.Public
+import androidx.compose.material.icons.outlined.FolderOff
 import ai.antigem.ui.components.AppToastHelper
 import ai.antigem.ui.components.ChatToastType
 import android.widget.Toast
@@ -70,6 +69,10 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalClipboardManager
@@ -102,11 +105,11 @@ import ai.antigem.ui.components.ConversationShareHelper
 import ai.antigem.ui.components.DrawerEngineWarmingUpView
 import ai.antigem.ui.components.SidebarChatListSkeleton
 import kotlinx.coroutines.launch
-import java.text.SimpleDateFormat
 import java.util.*
 
 /** Group key of the pinned chats when grouping by workspace (can't clash with a folder name). */
 private const val PINNED_GROUP = "\u0000pinned"
+private const val NO_WORKSPACE_GROUP = "\u0000no_workspace"
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -277,7 +280,7 @@ fun ChatHistoryDrawer(
                 val clean = conv.workspaceUri.removePrefix("file://").trimEnd('/')
                 java.io.File(clean).name.ifBlank { "Workspace" }
             } else {
-                "General"
+                NO_WORKSPACE_GROUP
             }
         }
     }
@@ -537,10 +540,12 @@ fun ChatHistoryDrawer(
     }
 
     val colors = MaterialTheme.colorScheme
+    val canvas = dsGroupedCanvasColor()
+    val card = dsGroupedCardColor()
     ModalDrawerSheet(
         modifier = modifier.fillMaxWidth(),
         drawerShape = RectangleShape,
-        drawerContainerColor = colors.background,
+        drawerContainerColor = canvas,
         drawerContentColor = colors.onBackground,
         drawerTonalElevation = 0.dp
     ) {
@@ -559,41 +564,61 @@ fun ChatHistoryDrawer(
                 filtered.isEmpty() -> "empty"
                 else -> "content"
             }
-            LazyColumn(state = listState, modifier = Modifier.weight(1f).fillMaxWidth()) {
+            LazyColumn(
+                state = listState,
+                contentPadding = PaddingValues(bottom = 24.dp),
+                modifier = Modifier.weight(1f).fillMaxWidth().drawWithContent {
+                    drawContent()
+                    if (listState.canScrollForward) {
+                        val fade = 28.dp.toPx().coerceAtMost(size.height)
+                        drawRect(
+                            brush = Brush.verticalGradient(
+                                colors = listOf(canvas.copy(alpha = 0f), canvas),
+                                startY = size.height - fade,
+                                endY = size.height
+                            ),
+                            topLeft = Offset(0f, size.height - fade),
+                            size = Size(size.width, fade)
+                        )
+                    }
+                }
+            ) {
                 item("history-intro") {
                     Column {
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text(stringResource(R.string.app_name), Modifier.weight(1f), style = MaterialTheme.typography.titleLarge,
-                                fontWeight = FontWeight.Bold)
                             HistoryCircleButton(Icons.Outlined.Person, stringResource(R.string.accounts_ui_accounts),
-                                colors.surface, colors.onSurface, onAccounts)
-                            Spacer(Modifier.width(4.dp))
+                                card, colors.onSurface, onAccounts)
+                            Spacer(Modifier.width(8.dp))
+                            Text(stringResource(R.string.app_name), Modifier.weight(1f),
+                                style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
                             HistoryCircleButton(Icons.Default.KeyboardDoubleArrowRight,
                                 stringResource(R.string.chat_history_drawer_back_to_conversation),
-                                colors.surface, colors.onSurface, onClose)
+                                card, colors.onSurface, onClose)
                         }
 
-                        Surface(
-                            modifier = Modifier.fillMaxWidth().padding(top = 10.dp),
-                            shape = RoundedCornerShape(16.dp),
-                            color = colors.surface
+                        Column(
+                            Modifier.fillMaxWidth().padding(top = 24.dp, bottom = 16.dp),
+                            verticalArrangement = Arrangement.spacedBy(2.dp)
                         ) {
-                            Row(Modifier.padding(2.dp), verticalAlignment = Alignment.CenterVertically) {
-                                DrawerShortcut(Icons.Outlined.FolderOpen, stringResource(R.string.agy_cloud_ui_projects), onProjects)
-                                DrawerShortcut(Icons.Outlined.AccountTree, stringResource(R.string.chat_history_drawer_team), {
+                            val shortcutCount = if (onFiles != null) 4 else 3
+                            DrawerShortcut(Icons.Outlined.FolderOpen, stringResource(R.string.agy_cloud_ui_projects),
+                                0, shortcutCount, onClick = onProjects)
+                            DrawerShortcut(Icons.Outlined.AccountTree, stringResource(R.string.chat_history_drawer_team),
+                                1, shortcutCount, selected = teamsOnly, onClick = {
                                     agentFilter = null
                                     teamsOnly = !teamsOnly
                                     if (showArchived) onToggleShowArchived(false)
                                 })
-                                DrawerShortcut(Icons.Outlined.Terminal, stringResource(R.string.settings_section_terminal_title), onTerminal)
-                                onFiles?.let { DrawerShortcut(Icons.Outlined.CopyAll, stringResource(R.string.chat_history_drawer_files), it) }
-                            }
+                            DrawerShortcut(Icons.Outlined.Terminal, stringResource(R.string.settings_section_terminal_title),
+                                2, shortcutCount, onClick = onTerminal)
+                            onFiles?.let { DrawerShortcut(Icons.Outlined.CopyAll, stringResource(R.string.chat_history_drawer_files),
+                                3, shortcutCount, onClick = it) }
                         }
                     }
                 }
                 stickyHeader(key = "history-filters") {
                     Column(
-                        Modifier.fillMaxWidth().background(colors.background).padding(top = 6.dp, bottom = 8.dp),
+                        Modifier.fillMaxWidth().background(canvas).padding(top = 6.dp, bottom = 8.dp),
                         verticalArrangement = Arrangement.spacedBy(3.dp)
                     ) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -602,7 +627,7 @@ fun ChatHistoryDrawer(
                                     else if (teamsOnly) R.string.chat_history_drawer_team else R.string.chat_history_drawer_history_title),
                                 style = MaterialTheme.typography.titleSmall,
                                 fontWeight = FontWeight.SemiBold,
-                                color = colors.onSurface,
+                                color = colors.onSurfaceVariant,
                                 modifier = Modifier.weight(1f),
                                 maxLines = 2,
                                 overflow = TextOverflow.Ellipsis
@@ -644,7 +669,7 @@ fun ChatHistoryDrawer(
                             },
                             modifier = Modifier.fillMaxWidth(),
                             style = ai.antigem.ui.designsystem.DsSlidingSelectorStyle.HighContrast,
-                            containerColor = colors.surface,
+                            containerColor = card,
                             equalWidth = true,
                             contentPadding = PaddingValues(3.dp),
                             itemSpacing = 2.dp,
@@ -735,32 +760,9 @@ fun ChatHistoryDrawer(
                     if (!groupByWorkspace) {
                         val visibleTree =
                             buildVisibleChatTree(topLevelChats, subagentsByParent, expandedParentIds)
-                        // Keep pinned ordering and parent/subagent hierarchy; label contiguous date sections.
-                        val dateHeaders = mutableMapOf<String, String>()
-                        val dateFormat = android.text.format.DateFormat.getMediumDateFormat(context)
-                        val pinnedLabel = context.getString(R.string.upgrade_201_chat_pinned)
-                        var lastGroup: String? = null
-                        val now = System.currentTimeMillis()
-                        val yesterday = Calendar.getInstance().apply { add(Calendar.DAY_OF_YEAR, -1) }
-                        val yesterdayLabel = dateFormat.format(yesterday.time)
-                        visibleTree.forEach { item ->
-                            if (item.depth == 0) {
-                                val conv = item.conv
-                                val day = if (conv.updatedAt > 0L) dateFormat.format(Date(conv.updatedAt)) else ""
-                                val group = if (conv.id in pinnedIds) PINNED_GROUP else day
-                                if (group != lastGroup && group.isNotEmpty()) {
-                                    dateHeaders[conv.id] = when {
-                                        group == PINNED_GROUP -> pinnedLabel
-                                        android.text.format.DateUtils.isToday(conv.updatedAt) || day == yesterdayLabel ->
-                                            android.text.format.DateUtils.getRelativeTimeSpanString(
-                                                conv.updatedAt, now, android.text.format.DateUtils.DAY_IN_MILLIS
-                                            ).toString()
-                                        else -> day
-                                    }
-                                }
-                                lastGroup = group
-                            }
-                        }
+                        val firstPinnedId = visibleTree.firstOrNull {
+                            it.depth == 0 && it.conv.id in pinnedIds
+                        }?.conv?.id
                         items(visibleTree, key = { it.conv.id }) { item ->
                             val conv = item.conv
                             val isSelected = conv.id == currentConversationId
@@ -769,9 +771,9 @@ fun ChatHistoryDrawer(
                             val isScheduledOrBackground =
                                 systemConnectionState.isHubOnline && !isActivelyRunning && (conv.notFullyIdle || conv.hasActivity || activeInst != null)
 
-                            dateHeaders[conv.id]?.let { label ->
+                            if (conv.id == firstPinnedId) {
                                 Text(
-                                    label, modifier = Modifier.padding(start = 10.dp, top = 9.dp, bottom = 3.dp),
+                                    stringResource(R.string.upgrade_201_chat_pinned), modifier = Modifier.padding(start = 10.dp, top = 9.dp, bottom = 3.dp),
                                     style = MaterialTheme.typography.labelMedium,
                                     color = colors.onSurfaceVariant
                                 )
@@ -779,7 +781,6 @@ fun ChatHistoryDrawer(
                             ChatHistoryItemRow(
                                 conv = conv,
                                 showAgentLogo = agentFilter == null,
-                                showFullDate = item.depth > 0 || conv.id in pinnedIds,
                                 isSelected = isSelected,
                                 activeInst = activeInst,
                                 isActivelyRunning = isActivelyRunning,
@@ -842,43 +843,40 @@ fun ChatHistoryDrawer(
                                     Icon(
                                         imageVector = when (groupName) {
                                             PINNED_GROUP -> Icons.Outlined.PushPin
-                                            "General" -> Icons.Outlined.Public
+                                            NO_WORKSPACE_GROUP -> Icons.Outlined.FolderOff
                                             else -> Icons.Default.Folder
                                         },
                                         contentDescription = null,
-                                        tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f),
+                                        tint = colors.onSurfaceVariant,
                                         modifier = Modifier.size(15.dp)
                                     )
                                     Spacer(modifier = Modifier.width(7.dp))
                                     Text(
-                                        text = if (groupName == PINNED_GROUP) stringResource(R.string.upgrade_201_chat_pinned) else groupName,
+                                        text = when (groupName) {
+                                            PINNED_GROUP -> stringResource(R.string.upgrade_201_chat_pinned)
+                                            NO_WORKSPACE_GROUP -> stringResource(R.string.chat_history_drawer_no_workspace)
+                                            else -> groupName
+                                        },
                                         fontSize = 13.sp,
                                         fontWeight = FontWeight.SemiBold,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.75f),
+                                        color = colors.onSurfaceVariant,
                                         letterSpacing = 0.2.sp,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis,
                                         modifier = Modifier.weight(1f, fill = false)
                                     )
                                     Spacer(modifier = Modifier.width(6.dp))
-                                    Surface(
-                                        shape = RoundedCornerShape(10.dp),
-                                        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f)
-                                    ) {
-                                        Text(
-                                            text = "${chats.size}",
-                                            fontSize = 10.5.sp,
-                                            fontWeight = FontWeight.Medium,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
-                                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp)
-                                        )
-                                    }
+                                    Text(
+                                        text = "${chats.size}",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = colors.onSurfaceVariant
+                                    )
                                     if (chats.size > 5) {
                                         Spacer(modifier = Modifier.weight(1f))
                                         Icon(
                                             imageVector = if (isExpanded) Icons.Default.KeyboardArrowUp else Icons.Default.KeyboardArrowDown,
                                             contentDescription = null,
-                                            tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f),
+                                            tint = colors.onSurfaceVariant,
                                             modifier = Modifier.size(16.dp)
                                         )
                                     }
@@ -970,8 +968,8 @@ fun ChatHistoryDrawer(
                 }
             }
             Row(
-                Modifier.fillMaxWidth().imePadding().padding(top = 4.dp, bottom = 2.dp),
-                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                Modifier.fillMaxWidth().imePadding().padding(top = 6.dp, bottom = 2.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 HistorySearch(
@@ -989,9 +987,9 @@ fun ChatHistoryDrawer(
                     }
                 )
                 HistoryCircleButton(Icons.Outlined.Settings, stringResource(R.string.chat_history_drawer_settings),
-                    colors.surface, colors.onSurface, onOpenSettings)
+                    card, colors.onSurface, onOpenSettings)
                 HistoryCircleButton(Icons.Outlined.Create, stringResource(R.string.main_ui_new_chat_title),
-                    dsHighContrastFill(), dsOnHighContrastFill(), onNewChat)
+                    card, colors.onSurface, onNewChat)
             }
             advancedQuery?.let { query ->
                 SearchChatsDialog(
@@ -1015,10 +1013,8 @@ private fun HistoryCircleButton(
     tint: Color,
     onClick: () -> Unit
 ) {
-    IconButton(onClick = onClick, modifier = Modifier.size(46.dp)) {
-        Box(Modifier.size(36.dp).background(background, CircleShape), contentAlignment = Alignment.Center) {
-            Icon(icon, label, Modifier.size(19.dp), tint = tint)
-        }
+    IconButton(onClick = onClick, modifier = Modifier.size(48.dp).background(background, CircleShape)) {
+        Icon(icon, label, Modifier.size(23.dp), tint = tint)
     }
 }
 
@@ -1042,12 +1038,12 @@ private fun HistorySearch(
         keyboardActions = KeyboardActions(onSearch = { onSearch() }),
         decorationBox = { input ->
             Row(
-                Modifier.fillMaxWidth().heightIn(min = 44.dp).clip(CircleShape)
-                    .background(colors.surface).padding(start = 12.dp, end = if (query.isBlank()) 12.dp else 2.dp),
+                Modifier.fillMaxWidth().heightIn(min = 48.dp).clip(CircleShape)
+                    .background(dsGroupedCardColor()).padding(start = 12.dp, end = if (query.isBlank()) 12.dp else 2.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Icon(Icons.Default.Search, null, Modifier.size(18.dp), tint = colors.onSurfaceVariant)
+                Icon(Icons.Default.Search, null, Modifier.size(22.dp), tint = colors.onSurfaceVariant)
                 Box(Modifier.weight(1f).padding(vertical = 8.dp)) {
                     if (query.isEmpty()) Text(hint, style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant)
                     input()
@@ -1078,21 +1074,45 @@ private fun DrawerFilter(label: String, selected: Boolean, onClick: () -> Unit, 
 }
 
 @Composable
-private fun RowScope.DrawerShortcut(
+private fun DrawerShortcut(
     icon: androidx.compose.ui.graphics.vector.ImageVector,
     label: String,
+    index: Int,
+    count: Int,
+    selected: Boolean = false,
     onClick: () -> Unit
 ) {
-    Column(
-        Modifier.weight(1f).clip(RoundedCornerShape(12.dp))
+    Row(
+        Modifier.fillMaxWidth()
+            .clip(ai.antigem.ui.designsystem.dsGroupedRowShape(index, count, 22.dp, 3.dp))
+            .background(if (selected) dsSoftSelectedFill() else dsGroupedCardColor())
             .clickable(role = Role.Button, onClick = onClick)
-            .heightIn(min = 58.dp).padding(horizontal = 2.dp, vertical = 6.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.Center
+            .heightIn(min = 56.dp).padding(horizontal = 18.dp, vertical = 12.dp),
+        horizontalArrangement = Arrangement.spacedBy(14.dp),
+        verticalAlignment = Alignment.CenterVertically
     ) {
-        Icon(icon, null, modifier = Modifier.size(20.dp))
-        Spacer(Modifier.height(3.dp))
-        Text(label, style = MaterialTheme.typography.bodySmall, textAlign = TextAlign.Center)
+        Icon(icon, null, modifier = Modifier.size(22.dp), tint = MaterialTheme.colorScheme.onSurface)
+        Text(label, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold)
+    }
+}
+
+@Composable
+private fun historyDate(timestamp: Long): String {
+    val context = LocalContext.current
+    val date = Date(timestamp)
+    val yesterday = Calendar.getInstance().apply { add(Calendar.DAY_OF_YEAR, -1) }
+    val day = Calendar.getInstance().apply { timeInMillis = timestamp }
+    return when {
+        android.text.format.DateUtils.isToday(timestamp) ->
+            android.text.format.DateFormat.getTimeFormat(context).format(date)
+        day.get(Calendar.YEAR) == yesterday.get(Calendar.YEAR) &&
+            day.get(Calendar.DAY_OF_YEAR) == yesterday.get(Calendar.DAY_OF_YEAR) ->
+            android.text.format.DateUtils.getRelativeTimeSpanString(
+                timestamp, System.currentTimeMillis(), android.text.format.DateUtils.DAY_IN_MILLIS
+            ).toString()
+        else -> android.text.format.DateUtils.formatDateTime(
+            context, timestamp, android.text.format.DateUtils.FORMAT_SHOW_DATE
+        )
     }
 }
 
@@ -1166,7 +1186,6 @@ private fun ChatHistoryItemRow(
     depth: Int = 0,
     displayName: String = conv.title,
     showAgentLogo: Boolean = true,
-    showFullDate: Boolean = true,
     subagents: List<Conversation> = emptyList(),
     isSubagentsExpanded: Boolean = false,
     onToggleSubagents: (() -> Unit)? = null,
@@ -1205,8 +1224,8 @@ private fun ChatHistoryItemRow(
                 Log.d("CHAT_OPEN_DEBUG", "📂 [Drawer Row] User clicked: id=${conv.id}, title='${conv.title}'")
                 onSelectConversation(conv.id)
             }
-            .heightIn(min = 48.dp)
-            .padding(horizontal = 10.dp, vertical = 4.dp),
+            .heightIn(min = 64.dp)
+            .padding(horizontal = 8.dp, vertical = 9.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         if (isSubagent) {
@@ -1231,32 +1250,27 @@ private fun ChatHistoryItemRow(
 
         Row(
             modifier = Modifier.weight(1f),
-            horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Text(
-                text = displayName,
+            Column(
                 modifier = Modifier.weight(1f).padding(end = 6.dp),
-                style = if (isSubagent) MaterialTheme.typography.bodySmall else MaterialTheme.typography.bodyMedium,
-                fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis
-            )
-            if (conv.updatedAt > 0L) {
-                val context = LocalContext.current
-                val date = Date(conv.updatedAt)
-                val time = if (!showFullDate || android.text.format.DateUtils.isToday(conv.updatedAt)) {
-                    android.text.format.DateFormat.getTimeFormat(context).format(date)
-                } else {
-                    android.text.format.DateFormat.getMediumDateFormat(context).format(date)
-                }
+                verticalArrangement = Arrangement.spacedBy(3.dp)
+            ) {
                 Text(
-                    time,
-                    modifier = Modifier.padding(end = 4.dp),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1
+                    text = displayName,
+                    style = if (isSubagent) MaterialTheme.typography.bodyMedium else MaterialTheme.typography.bodyLarge,
+                    fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
                 )
+                if (conv.updatedAt > 0L) {
+                    Text(
+                        historyDate(conv.updatedAt),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1
+                    )
+                }
             }
 
             Row(
