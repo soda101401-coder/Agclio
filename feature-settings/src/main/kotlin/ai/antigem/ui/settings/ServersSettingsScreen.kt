@@ -7,6 +7,10 @@ import ai.antigem.data.preferences.AuthPreferences
 import ai.antigem.data.remote.RemoteServerManager
 import ai.antigem.data.ssh.SshSessionFactory
 import ai.antigem.theme.AppColors
+import ai.antigem.theme.AntiGemDesign
+import ai.antigem.ui.designsystem.DsSettingsGroup
+import ai.antigem.ui.designsystem.DsSettingsRow
+import ai.antigem.ui.designsystem.DsSectionHeader
 import ai.antigem.theme.QuotaGreen
 import ai.antigem.ui.components.bouncyVerticalScroll
 import ai.antigem.ui.designsystem.DsBottomSheet
@@ -576,10 +580,10 @@ internal fun ServersSubScreen(
     ) {
         SettingsSectionTitle(stringResource(R.string.settings_terminal_runtime))
         val runtimeModes = listOf(
-            Triple("phone", stringResource(R.string.app_name), "在手机的内置环境运行，无需 root。"),
-            Triple("chroot", "Ubuntu chroot", "在手机的 Ubuntu 环境运行，需 root。"),
-            Triple("server", "服务器", "通过域名或开放端口访问服务器。"),
-            Triple("tunnel", "SSH 隧道", "通过 SSH 访问服务器，无需开放服务端口。")
+            Triple("phone", stringResource(R.string.app_name), stringResource(R.string.agclio_ui_runtime_builtin)),
+            Triple("chroot", "Ubuntu chroot", stringResource(R.string.agclio_ui_runtime_chroot)),
+            Triple("server", stringResource(R.string.agclio_ui_runtime_server), stringResource(R.string.agclio_ui_runtime_server_detail)),
+            Triple("tunnel", stringResource(R.string.agclio_ui_runtime_tunnel), stringResource(R.string.agclio_ui_runtime_tunnel_detail))
         )
         val runtime = when {
             !remote && phoneChroot -> "chroot"
@@ -602,25 +606,16 @@ internal fun ServersSubScreen(
                 else -> Unit
             }
         }
-        DsGroupedCard(containerColor = cardBg) {
-            Column(Modifier.padding(SettingsDesign.PageGutter), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    val n = remember(profileTick) { authPrefs.listProfiles(true).size + authPrefs.listProfiles(false).size }
-                    DsButton(
-                        text = stringResource(R.string.servers_settings_screen_saved_profiles_2, n.toString()),
-                        kind = DsButtonKind.OUTLINE,
-                        modifier = Modifier.weight(1f),
-                        minHeight = 38.dp,
-                        onClick = { profileTick++; showProfileMenu = true }
-                    )
-                    DsButton(
-                        text = stringResource(R.string.servers_settings_screen_save_as_profile),
-                        kind = DsButtonKind.OUTLINE,
-                        minHeight = 38.dp,
-                        onClick = { profileName = loadedProfile?.takeIf { it.first == remote }?.second.orEmpty(); showSaveProfile = true }
-                    )
-                }
-                Text(stringResource(R.string.servers_settings_screen_picking_a_profile_switches_to_its_mode), fontSize = 11.sp, color = subtle)
+        DsSectionHeader(stringResource(R.string.agclio_ui_runtime_profiles))
+        val profileCount = remember(profileTick) { authPrefs.listProfiles(true).size + authPrefs.listProfiles(false).size }
+        DsSettingsGroup(2, containerColor = cardBg) { index ->
+            when (index) {
+                0 -> DsSettingsRow(stringResource(R.string.agclio_ui_saved_profiles),
+                    trailingText = profileCount.toString(), showChevron = true,
+                    onClick = { profileTick++; showProfileMenu = true })
+                1 -> DsSettingsRow(stringResource(R.string.servers_settings_screen_save_as_profile),
+                    showChevron = true,
+                    onClick = { profileName = loadedProfile?.takeIf { it.first == remote }?.second.orEmpty(); showSaveProfile = true })
             }
         }
 
@@ -647,15 +642,10 @@ internal fun ServersSubScreen(
         // ----- The two addresses -----
         DsGroupedCard(containerColor = cardBg) {
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text(stringResource(R.string.servers_settings_screen_server_addresses), fontSize = 14.5.sp, fontWeight = FontWeight.Bold)
-                Text(
-                    when {
-                        remote && tunnel -> "SSH 隧道模式下请填写 127.0.0.1 及服务端监听端口（默认 ${ai.antigem.data.preferences.AppBuildConfig.bridgePort} / ${ai.antigem.data.preferences.AppBuildConfig.hubPort}）。"
-                        remote -> stringResource(R.string.servers_settings_screen_two_addresses_e_g_https_bridge_example)
-                        else -> stringResource(R.string.servers_settings_screen_where_this_phone_s_bridge_and_hub)
-                    },
-                    fontSize = 11.5.sp, color = subtle
-                )
+                Text(stringResource(R.string.servers_settings_screen_server_addresses), style = AntiGemDesign.typography.rowTitle)
+                if (remote && tunnel) {
+                    Text("SSH 隧道：填写 127.0.0.1 与服务端监听端口。", style = AntiGemDesign.typography.rowSubtitle, color = subtle)
+                }
 
                 DsTextField(
                     value = bridgeText,
@@ -726,7 +716,7 @@ internal fun ServersSubScreen(
                         enabled = !isTestingHub,
                         loading = isTestingHub,
                         modifier = Modifier.weight(1f),
-                        minHeight = 38.dp,
+                        minHeight = AntiGemDesign.sizes.touchTarget,
                         onClick = {
                             val url = AuthPreferences.normalizeServerUrl(hubText, ai.antigem.data.preferences.AppBuildConfig.hubPort)
                             if (url == null) { hubTestStatus = "✗ 地址无效"; return@DsButton }
@@ -745,7 +735,7 @@ internal fun ServersSubScreen(
                         enabled = !isTestingBridge,
                         loading = isTestingBridge,
                         modifier = Modifier.weight(1f),
-                        minHeight = 38.dp,
+                        minHeight = AntiGemDesign.sizes.touchTarget,
                         onClick = {
                             val url = AuthPreferences.normalizeServerUrl(bridgeText, ai.antigem.data.preferences.AppBuildConfig.bridgePort)
                             if (url == null) { bridgeTestStatus = "✗ 地址无效"; return@DsButton }
@@ -794,7 +784,7 @@ internal fun ServersSubScreen(
                             kind = DsButtonKind.OUTLINE,
                             leadingIcon = Icons.Outlined.Shuffle,
                             modifier = Modifier.weight(1f),
-                            minHeight = 38.dp,
+                            minHeight = AntiGemDesign.sizes.touchTarget,
                             onClick = { edgeValue = AuthPreferences.generateEdgeHeaderValue(); saveFeedback = null }
                         )
                         DsButton(
@@ -803,7 +793,7 @@ internal fun ServersSubScreen(
                             enabled = edgeValue.isNotBlank(),
                             leadingIcon = Icons.Outlined.ContentCopy,
                             modifier = Modifier.weight(1f),
-                            minHeight = 38.dp,
+                            minHeight = AntiGemDesign.sizes.touchTarget,
                             onClick = {
                                 val nginxVar = "http_" + edgeName.trim().lowercase().replace('-', '_')
                                 val snippet = "map \$$nginxVar \$antigem_key_ok { default 0; \"${edgeValue.trim()}\" 1; }\n\n" +
@@ -883,14 +873,14 @@ internal fun ServersSubScreen(
                             text = stringResource(R.string.servers_settings_screen_choose_key_file),
                             kind = DsButtonKind.OUTLINE,
                             modifier = Modifier.weight(1f),
-                            minHeight = 38.dp,
+                            minHeight = AntiGemDesign.sizes.touchTarget,
                             onClick = { keyPicker.launch(arrayOf("*/*")) }
                         )
                         DsButton(
                             text = stringResource(R.string.servers_settings_screen_paste_key),
                             kind = DsButtonKind.OUTLINE,
                             modifier = Modifier.weight(1f),
-                            minHeight = 38.dp,
+                            minHeight = AntiGemDesign.sizes.touchTarget,
                             onClick = {
                                 val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? android.content.ClipboardManager
                                 val text = cm?.primaryClip?.getItemAt(0)?.text?.toString().orEmpty()
@@ -919,7 +909,7 @@ internal fun ServersSubScreen(
                             enabled = !isTestingSsh,
                             loading = isTestingSsh,
                             modifier = Modifier.weight(1f),
-                            minHeight = 38.dp,
+                            minHeight = AntiGemDesign.sizes.touchTarget,
                             onClick = {
                                 val host = sshHost.trim()
                                 if (host.isBlank() || sshUser.isBlank()) { sshTestStatus = "✗ 请先填写主机和用户名"; return@DsButton }
@@ -945,7 +935,7 @@ internal fun ServersSubScreen(
                             text = stringResource(R.string.servers_settings_screen_forget_host_key),
                             kind = DsButtonKind.OUTLINE,
                             modifier = Modifier.weight(1f),
-                            minHeight = 38.dp,
+                            minHeight = AntiGemDesign.sizes.touchTarget,
                             onClick = {
                                 SshSessionFactory.forgetHostKey(sshHost.trim(), sshPort.toIntOrNull() ?: 22)
                                 Toast.makeText(context, context.getString(R.string.settings_host_key_forgotten), Toast.LENGTH_LONG).show()
@@ -1018,7 +1008,7 @@ internal fun ServersSubScreen(
                         kind = DsButtonKind.OUTLINE,
                         leadingIcon = Icons.Outlined.RestartAlt,
                         modifier = Modifier.fillMaxWidth(),
-                        minHeight = 38.dp,
+                        minHeight = AntiGemDesign.sizes.touchTarget,
                         onClick = {
                             chrootBridgeBin = ""; chrootAgyBin = ""; chrootClaudeBin = ""; chrootOpenCodeBin = ""; chrootCodexBin = ""
                             saveFeedback = "智能体路径已重置为默认值（点击保存以应用）。"
@@ -1048,7 +1038,7 @@ internal fun ServersSubScreen(
                         kind = DsButtonKind.OUTLINE,
                         leadingIcon = Icons.Outlined.RestartAlt,
                         modifier = Modifier.fillMaxWidth(),
-                        minHeight = 38.dp,
+                        minHeight = AntiGemDesign.sizes.touchTarget,
                         onClick = {
                             hubText = AuthPreferences.defaultLocalHubUrl(phoneChroot)
                             bridgeText = AuthPreferences.defaultLocalBridgeUrl(phoneChroot)
@@ -1102,7 +1092,7 @@ internal fun ServersSubScreen(
                         kind = DsButtonKind.OUTLINE,
                         leadingIcon = Icons.Outlined.Shuffle,
                         modifier = Modifier.weight(1f),
-                        minHeight = 38.dp,
+                        minHeight = AntiGemDesign.sizes.touchTarget,
                         onClick = { securityToken = AuthPreferences.generateRandomToken(); saveFeedback = null }
                     )
                     DsButton(
@@ -1110,7 +1100,7 @@ internal fun ServersSubScreen(
                         kind = DsButtonKind.OUTLINE,
                         leadingIcon = Icons.Outlined.ContentCopy,
                         modifier = Modifier.weight(1f),
-                        minHeight = 38.dp,
+                        minHeight = AntiGemDesign.sizes.touchTarget,
                         onClick = {
                             val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? android.content.ClipboardManager
                             clipboard?.setPrimaryClip(android.content.ClipData.newPlainText("Framed Security Header", framedHeader))
@@ -1371,7 +1361,7 @@ private fun StatusLine(online: Boolean, label: String, address: String) {
     Row(verticalAlignment = Alignment.CenterVertically) {
         Surface(Modifier.size(8.dp), shape = CircleShape, color = if (online) QuotaGreen else AppColors.danger) {}
         Spacer(Modifier.width(6.dp))
-        Text("$label: $address", fontSize = 11.sp, fontFamily = FontFamily.Monospace, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text("$label: " + if (online) "已连接" else if (address == "地址无效") address else "未连接", style = AntiGemDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
 
@@ -1409,11 +1399,11 @@ private fun RemoteServerCard(cardBg: Color, subtle: Color, onShowLog: () -> Unit
                 tunnels.forEach { Text("• $it", fontSize = 10.5.sp, fontFamily = FontFamily.Monospace, color = subtle) }
             }
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                DsButton(text = stringResource(R.string.servers_settings_screen_start), kind = DsButtonKind.OUTLINE, modifier = Modifier.weight(1f), minHeight = 38.dp, onClick = { LocalServerManager.startServer(context, forceRestart = false) })
-                DsButton(text = stringResource(R.string.codex_settings_screen_restart), kind = DsButtonKind.OUTLINE, modifier = Modifier.weight(1f), minHeight = 38.dp, onClick = { LocalServerManager.restartServer(context) })
-                DsButton(text = stringResource(R.string.chat_input_bar_stop), kind = DsButtonKind.OUTLINE, modifier = Modifier.weight(1f), minHeight = 38.dp, onClick = { LocalServerManager.stopServer() })
+                DsButton(text = stringResource(R.string.servers_settings_screen_start), kind = DsButtonKind.OUTLINE, modifier = Modifier.weight(1f), minHeight = AntiGemDesign.sizes.touchTarget, onClick = { LocalServerManager.startServer(context, forceRestart = false) })
+                DsButton(text = stringResource(R.string.codex_settings_screen_restart), kind = DsButtonKind.OUTLINE, modifier = Modifier.weight(1f), minHeight = AntiGemDesign.sizes.touchTarget, onClick = { LocalServerManager.restartServer(context) })
+                DsButton(text = stringResource(R.string.chat_input_bar_stop), kind = DsButtonKind.OUTLINE, modifier = Modifier.weight(1f), minHeight = AntiGemDesign.sizes.touchTarget, onClick = { LocalServerManager.stopServer() })
             }
-            DsButton(text = stringResource(R.string.servers_settings_screen_server_log), kind = DsButtonKind.SECONDARY, modifier = Modifier.fillMaxWidth(), minHeight = 38.dp, onClick = onShowLog)
+            DsButton(text = stringResource(R.string.servers_settings_screen_server_log), kind = DsButtonKind.SECONDARY, modifier = Modifier.fillMaxWidth(), minHeight = AntiGemDesign.sizes.touchTarget, onClick = onShowLog)
         }
     }
 }

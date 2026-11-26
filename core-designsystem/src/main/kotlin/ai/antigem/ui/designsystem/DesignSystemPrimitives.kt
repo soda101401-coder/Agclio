@@ -443,7 +443,7 @@ fun DsFloatingPopover(
     Surface(
         modifier = modifier,
         shape = RoundedCornerShape(cornerRadius),
-        color = containerColor ?: MaterialTheme.colorScheme.surface.copy(alpha = if (isDark) 0.86f else 0.88f),
+        color = containerColor ?: MaterialTheme.colorScheme.surface,
         border = BorderStroke(
             1.dp,
             MaterialTheme.colorScheme.outlineVariant
@@ -483,12 +483,13 @@ fun DsChoiceRow(
             .clip(RoundedCornerShape(14.dp))
             .background(bg)
             .clickable(enabled = enabled, onClick = onClick)
-            .padding(horizontal = 12.dp, vertical = 11.dp),
+            .defaultMinSize(minHeight = AntiGemDesign.sizes.touchTarget)
+            .padding(horizontal = AntiGemDesign.spacing.md, vertical = AntiGemDesign.spacing.xs),
         verticalAlignment = Alignment.CenterVertically
     ) {
         if (leading != null) {
-            Box(modifier = Modifier.size(22.dp), contentAlignment = Alignment.Center) { leading() }
-            Spacer(Modifier.width(12.dp))
+            Box(modifier = Modifier.size(20.dp), contentAlignment = Alignment.Center) { leading() }
+            Spacer(Modifier.width(AntiGemDesign.spacing.md))
         } else if (icon != null) {
             Icon(
                 imageVector = icon,
@@ -496,7 +497,7 @@ fun DsChoiceRow(
                 tint = if (selected) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.size(20.dp)
             )
-            Spacer(Modifier.width(12.dp))
+            Spacer(Modifier.width(AntiGemDesign.spacing.md))
         }
         Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {

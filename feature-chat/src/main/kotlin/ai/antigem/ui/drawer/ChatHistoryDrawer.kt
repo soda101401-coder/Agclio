@@ -1299,7 +1299,8 @@ private fun ChatHistoryItemRow(
                         leadingIcon = {
                             Icon(
                                 imageVector = Icons.Outlined.PushPin,
-                                contentDescription = null
+                                contentDescription = null,
+                                modifier = Modifier.size(20.dp)
                             )
                         },
                         onClick = dismissThen {
@@ -1313,7 +1314,8 @@ private fun ChatHistoryItemRow(
                     leadingIcon = {
                         Icon(
                             imageVector = Icons.Outlined.ContentCopy,
-                            contentDescription = null
+                            contentDescription = null,
+                                modifier = Modifier.size(20.dp)
                             )
                     },
                     onClick = dismissThen {
@@ -1326,7 +1328,8 @@ private fun ChatHistoryItemRow(
                     leadingIcon = {
                         Icon(
                             imageVector = Icons.AutoMirrored.Filled.CallSplit,
-                            contentDescription = null
+                            contentDescription = null,
+                                modifier = Modifier.size(20.dp)
                             )
                     },
                     onClick = dismissThen {
@@ -1339,7 +1342,8 @@ private fun ChatHistoryItemRow(
                         leadingIcon = {
                             Icon(
                                 imageVector = Icons.Outlined.Edit,
-                                contentDescription = null
+                                contentDescription = null,
+                                modifier = Modifier.size(20.dp)
                             )
                         },
                         onClick = dismissThen {
@@ -1353,7 +1357,8 @@ private fun ChatHistoryItemRow(
                         leadingIcon = {
                             Icon(
                                 imageVector = Icons.Outlined.Refresh,
-                                contentDescription = null
+                                contentDescription = null,
+                                modifier = Modifier.size(20.dp)
                             )
                         },
                         onClick = dismissThen {
@@ -1363,16 +1368,14 @@ private fun ChatHistoryItemRow(
                         }
                     )
                 }
-                HorizontalDivider(
-                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.25f),
-                    modifier = Modifier.padding(vertical = 4.dp)
-                )
+                ai.antigem.ui.designsystem.DsHairlineDivider(modifier = Modifier.padding(vertical = 2.dp))
                 DsActionItem(
                     text = { Text(stringResource(R.string.chat_history_drawer_export_markdown_md)) },
                     leadingIcon = {
                         Icon(
                             imageVector = Icons.Outlined.Description,
-                            contentDescription = null
+                            contentDescription = null,
+                                modifier = Modifier.size(20.dp)
                             )
                     },
                     onClick = dismissThen {
@@ -1394,7 +1397,8 @@ private fun ChatHistoryItemRow(
                     leadingIcon = {
                         Icon(
                             imageVector = Icons.Outlined.Code,
-                            contentDescription = null
+                            contentDescription = null,
+                                modifier = Modifier.size(20.dp)
                             )
                     },
                     onClick = dismissThen {
@@ -1416,7 +1420,8 @@ private fun ChatHistoryItemRow(
                     leadingIcon = {
                         Icon(
                             imageVector = Icons.Outlined.Share,
-                            contentDescription = null
+                            contentDescription = null,
+                                modifier = Modifier.size(20.dp)
                             )
                     },
                     onClick = dismissThen {
@@ -1432,17 +1437,15 @@ private fun ChatHistoryItemRow(
                         }
                     }
                 )
-                HorizontalDivider(
-                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.25f),
-                    modifier = Modifier.padding(vertical = 4.dp)
-                )
+                ai.antigem.ui.designsystem.DsHairlineDivider(modifier = Modifier.padding(vertical = 2.dp))
                 if (claudeActions != null) {
                     DsActionItem(
                         text = { Text(if (conv.archived) stringResource(R.string.chat_history_drawer_unarchive) else stringResource(R.string.chat_history_drawer_archive)) },
                         leadingIcon = {
                             Icon(
                                 imageVector = if (conv.archived) Icons.Outlined.Unarchive else Icons.Outlined.Archive,
-                                contentDescription = null
+                                contentDescription = null,
+                                modifier = Modifier.size(20.dp)
                             )
                         },
                         onClick = dismissThen {
@@ -1461,7 +1464,8 @@ private fun ChatHistoryItemRow(
                     leadingIcon = {
                         Icon(
                             imageVector = Icons.Outlined.Delete,
-                            contentDescription = null
+                            contentDescription = null,
+                                modifier = Modifier.size(20.dp)
                             )
                     },
                     onClick = dismissThen {

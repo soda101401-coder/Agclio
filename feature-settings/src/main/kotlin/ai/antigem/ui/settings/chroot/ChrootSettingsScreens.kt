@@ -13,6 +13,8 @@ import ai.antigem.data.local.chroot.ChrootPackageBundle
 import ai.antigem.data.local.chroot.ChrootScripts
 import ai.antigem.data.preferences.AuthPreferences
 import ai.antigem.theme.AppColors
+import ai.antigem.core.resources.R
+import androidx.compose.ui.res.stringResource
 import ai.antigem.ui.designsystem.DsButton
 import ai.antigem.ui.designsystem.DsButtonKind
 import ai.antigem.ui.designsystem.DsCheckbox
@@ -175,16 +177,18 @@ fun TermuxRuntimeCard(
     }
     ChrootSection(
         "Agclio",
-        if (installed) "Agclio 内置 Linux 环境，无需 root，软件包使用 pkg install 安装"
-        else "未安装：Agclio 内置 Linux 环境（无需 root）",
+        if (installed) stringResource(R.string.agclio_ui_runtime_installed)
+        else stringResource(R.string.agclio_ui_runtime_not_installed),
         Icons.Outlined.Terminal, AppColors.accentIndigo, cardBg, cardBorder
     ) {
         if (!installed) {
             DsButton(text = "安装 Agclio 的环境", onClick = onInstall)
         } else {
             DsButton(
-                text = "删除所有应用数据（恢复出厂设置）…",
-                kind = DsButtonKind.DANGER,
+                text = stringResource(R.string.agclio_ui_factory_reset),
+                kind = DsButtonKind.TEXT,
+                contentColor = androidx.compose.material3.MaterialTheme.colorScheme.error,
+                modifier = Modifier.fillMaxWidth(),
                 leadingIcon = Icons.Outlined.Delete,
                 onClick = onFactoryReset
             )

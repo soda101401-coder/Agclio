@@ -487,15 +487,15 @@
     <string name="servers_settings_screen_server_addresses">"服务器地址"</string>
     <string name="servers_settings_screen_two_addresses_e_g_https_bridge_example">"两个地址，例如 https://bridge.example.com 和 https://hub.example.com 位于 nginx/Apache 后面，或者 http://203.0.113.5:1234 和 http://203.0.113.5:1235 直接连接到端口。"</string>
     <string name="servers_settings_screen_where_this_phone_s_bridge_and_hub">"本手机上 Bridge 和 Hub 的监听地址。"</string>
-    <string name="servers_settings_screen_ide_bridge_address">"IDE 桥地址"</string>
-    <string name="servers_settings_screen_agy_hub_address">"AGY 集线器地址"</string>
+    <string name="servers_settings_screen_ide_bridge_address">IDE Bridge 地址</string>
+    <string name="servers_settings_screen_agy_hub_address">AGY Hub 地址</string>
     <string name="servers_settings_screen_test_hub_and_test_bridge_work_once">"保存设置并建立 SSH 连接后，可测试 Hub 和 Bridge。隧道使用这条 SSH 连接。"</string>
     <string name="servers_settings_screen_ports_on_the_server">"服务器上的端口"</string>
     <string name="servers_settings_screen_bridge_listens_on">"桥接听"</string>
     <string name="servers_settings_screen_hub_listens_on">"集线器监听"</string>
     <string name="servers_settings_screen_bridge_bind_address">"Bridge 绑定地址"</string>
-    <string name="servers_settings_screen_test_hub">"测试中心"</string>
-    <string name="servers_settings_screen_test_bridge">"测试桥"</string>
+    <string name="servers_settings_screen_test_hub">测试 Hub</string>
+    <string name="servers_settings_screen_test_bridge">测试 Bridge</string>
     <string name="servers_settings_screen_proxy_access_header_second_layer">"代理访问标头（第二层）"</string>
     <string name="servers_settings_screen_header_name">"标头名称"</string>
     <string name="servers_settings_screen_header_value_secret">"请求头值（机密）"</string>
@@ -946,4 +946,15 @@
     <string name="agclio_ui_glow_orange">橙色</string>
     <string name="agclio_ui_glow_cyan">青色</string>
     <string name="agclio_ui_glow_multi">彩色</string>
+    <string name="agclio_ui_runtime_profiles">配置文件</string>
+    <string name="agclio_ui_saved_profiles">已保存配置</string>
+    <string name="agclio_ui_runtime_builtin">内置环境 · 无需 Root</string>
+    <string name="agclio_ui_runtime_chroot">本机 Ubuntu · 需要 Root</string>
+    <string name="agclio_ui_runtime_server">服务器</string>
+    <string name="agclio_ui_runtime_server_detail">直接连接</string>
+    <string name="agclio_ui_runtime_tunnel">SSH 隧道</string>
+    <string name="agclio_ui_runtime_tunnel_detail">加密端口转发</string>
+    <string name="agclio_ui_runtime_installed">已安装</string>
+    <string name="agclio_ui_runtime_not_installed">未安装</string>
+    <string name="agclio_ui_factory_reset">恢复出厂设置</string>
 </resources>

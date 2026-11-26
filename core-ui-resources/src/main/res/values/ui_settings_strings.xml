@@ -946,4 +946,15 @@
     <string name="agclio_ui_glow_orange">Orange</string>
     <string name="agclio_ui_glow_cyan">Cyan</string>
     <string name="agclio_ui_glow_multi">Multi</string>
+    <string name="agclio_ui_runtime_profiles">Profiles</string>
+    <string name="agclio_ui_saved_profiles">Saved profiles</string>
+    <string name="agclio_ui_runtime_builtin">Built-in environment · no root</string>
+    <string name="agclio_ui_runtime_chroot">Local Ubuntu · root required</string>
+    <string name="agclio_ui_runtime_server">Server</string>
+    <string name="agclio_ui_runtime_server_detail">Direct connection</string>
+    <string name="agclio_ui_runtime_tunnel">SSH tunnel</string>
+    <string name="agclio_ui_runtime_tunnel_detail">Encrypted port forwarding</string>
+    <string name="agclio_ui_runtime_installed">Installed</string>
+    <string name="agclio_ui_runtime_not_installed">Not installed</string>
+    <string name="agclio_ui_factory_reset">Factory reset</string>
 </resources>

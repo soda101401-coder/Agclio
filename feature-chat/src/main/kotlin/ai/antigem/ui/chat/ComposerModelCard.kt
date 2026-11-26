@@ -149,9 +149,7 @@ internal fun ComposerModelCardPopover(
             DsFloatingPopover(
                 modifier = Modifier.width(composerWidth),
                 contentPadding = PaddingValues(0.dp),
-                containerColor = MaterialTheme.colorScheme.surface,
-                cornerRadius = AntiGemDesign.radii.composer,
-                shadowElevation = if (ai.antigem.theme.isAppInDarkTheme()) 0.dp else 4.dp
+                cornerRadius = AntiGemDesign.radii.composer
             ) {
                 Column(
                     Modifier.fillMaxWidth().heightIn(max = 520.dp).verticalScroll(rememberScrollState()).padding(horizontal = 8.dp, vertical = 12.dp)

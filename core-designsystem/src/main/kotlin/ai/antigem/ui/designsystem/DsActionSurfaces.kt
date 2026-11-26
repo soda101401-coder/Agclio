@@ -31,6 +31,8 @@ import androidx.compose.ui.unit.IntRect
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.window.Popup
 import androidx.compose.ui.window.PopupPositionProvider
 import androidx.compose.ui.window.PopupProperties
@@ -53,7 +55,7 @@ fun DsActionItem(
     val action = if (selected == null) Modifier.clickable(enabled = enabled, role = Role.Button, onClick = onClick)
         else Modifier.selectable(selected = selected, enabled = enabled, role = Role.RadioButton, onClick = onClick)
     CompositionLocalProvider(LocalContentColor provides contentColor) {
-        ProvideTextStyle(MaterialTheme.typography.bodyMedium) {
+        ProvideTextStyle(MaterialTheme.typography.bodyMedium.copy(fontSize = 15.sp, fontWeight = FontWeight.Medium)) {
             Row(
                 modifier = Modifier.fillMaxWidth().then(action)
                     .heightIn(min = AntiGemDesign.sizes.touchTarget)
@@ -61,7 +63,7 @@ fun DsActionItem(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 if (leadingIcon != null) {
-                    Box(Modifier.size(AntiGemDesign.iconSizes.lg), contentAlignment = Alignment.Center) { leadingIcon() }
+                    Box(Modifier.size(20.dp), contentAlignment = Alignment.Center) { leadingIcon() }
                     Spacer(Modifier.width(AntiGemDesign.spacing.md))
                 }
                 Box(Modifier.weight(1f)) { text() }
@@ -136,20 +138,17 @@ fun DsAnchoredPopup(
                 AnimatedVisibility(visibleState = transition,
                     enter = AppMotion.Transitions.popoverEnter(reduced, origin),
                     exit = AppMotion.Transitions.popoverExit(reduced, origin)) {
-                    Surface(
-                        shape = RoundedCornerShape(AntiGemDesign.radii.popover),
-                        color = dsGroupedCardColor(),
-                        border = BorderStroke(AntiGemDesign.borders.hairline,
-                            MaterialTheme.colorScheme.outlineVariant.copy(alpha = AntiGemDesign.alpha.hairlineBorder)),
-                        shadowElevation = AntiGemDesign.elevation.floating
+                    val screenHeight = LocalConfiguration.current.screenHeightDp.dp
+                    val screenWidth = LocalConfiguration.current.screenWidthDp.dp
+                    val maxHeight = (screenHeight - padding * 2).coerceAtLeast(56.dp).coerceAtMost(560.dp)
+                    val maxWidth = (screenWidth - padding * 2).coerceAtLeast(56.dp).coerceAtMost(maxMenuWidth.coerceAtLeast(56.dp))
+                    DsFloatingPopover(
+                        modifier = Modifier.widthIn(min = minOf(200.dp, maxWidth), max = maxWidth),
+                        contentPadding = PaddingValues(0.dp)
                     ) {
-                        val screenHeight = LocalConfiguration.current.screenHeightDp.dp
-                        val screenWidth = LocalConfiguration.current.screenWidthDp.dp
-                        val maxHeight = (screenHeight - padding * 2).coerceAtLeast(56.dp).coerceAtMost(560.dp)
-                        val maxWidth = (screenWidth - padding * 2).coerceAtLeast(56.dp).coerceAtMost(maxMenuWidth.coerceAtLeast(56.dp))
                         Column(
-                            Modifier.widthIn(min = minOf(200.dp, maxWidth), max = maxWidth)
-                                .heightIn(max = maxHeight).verticalScroll(rememberScrollState())
+                            Modifier.heightIn(max = maxHeight)
+                                .verticalScroll(rememberScrollState())
                                 .padding(vertical = AntiGemDesign.spacing.xs),
                             content = content
                         )
