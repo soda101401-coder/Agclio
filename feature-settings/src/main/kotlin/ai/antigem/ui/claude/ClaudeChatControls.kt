@@ -1,5 +1,6 @@
 package ai.antigem.ui.claude
 
+import ai.antigem.theme.AppColors
 import ai.antigem.core.resources.R
 import ai.antigem.ui.agents.AgentMark
 import ai.antigem.ui.settings.SettingsSegments
@@ -71,7 +72,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -88,16 +88,7 @@ import ai.antigem.domain.model.AgentKind
 import ai.antigem.domain.model.ModelGroupPrefs
 import ai.antigem.domain.model.QuotaAgent
 import ai.antigem.ui.agents.SheetSectionLabel
-import ai.antigem.ui.components.ClaudeAccent
 import kotlinx.coroutines.delay
-
-/** Accent of the model sheet's n-th plan group: Claude's own for "All models", then one hue per model limit. */
-private fun claudeGroupColor(index: Int): Color = when (index) {
-    0 -> ClaudeAccent
-    1 -> Color(0xFF8E6CEF)
-    2 -> Color(0xFF14B8A6)
-    else -> Color(0xFFE0A100)
-}
 
 private fun compactTokens(n: Long): String = when {
     n >= 1_000_000 -> String.format(java.util.Locale.US, "%.1fM", n / 1_000_000.0)
@@ -172,7 +163,7 @@ fun ClaudeControlsStrip(
                 // "Default" shows the level the process really runs when the CLI reported it
                 text = stringResource(R.string.claude_chat_controls_effort_chip, effortLabel(effort)) + if (effort == null && appliedEffort != null) " (${effortLabel(appliedEffort)})" else "",
                 icon = Icons.Outlined.Speed,
-                color = if (effort != null) ClaudeAccent else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.75f),
+                color = if (effort != null) AppColors.primary else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.75f),
                 highlighted = effort != null,
                 onClick = { effortMenu = true }
             )
@@ -185,7 +176,7 @@ fun ClaudeControlsStrip(
         ControlChip(
             text = if (thinking) stringResource(R.string.claude_chat_controls_thinking) else stringResource(R.string.claude_chat_controls_no_thinking),
             icon = Icons.Outlined.Lightbulb,
-            color = if (thinking) ClaudeAccent else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f),
+            color = if (thinking) AppColors.primary else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f),
             highlighted = thinking,
             onClick = { backend.setThinking(!thinking) }
         )
@@ -327,13 +318,13 @@ fun ClaudeModelSheet(
             account.refreshUsage(force = true, recheckSignIn = true)
         },
         actions = {
-            if (planGroups.size > 1) EditGroupsAction(editingGroups, ClaudeAccent) { editingGroups = !editingGroups }
+            if (planGroups.size > 1) EditGroupsAction(editingGroups, AppColors.primary) { editingGroups = !editingGroups }
         }
     ) { query, noMatches ->
         if (active != null) item("active") {
             ModelChoiceMessage(stringResource(R.string.claude_chat_controls_this_chat_is_running, active.toString()))
         }
-        if (editingGroups) item("edit") { EditGroupsBanner(ClaudeAccent) { editingGroups = false } }
+        if (editingGroups) item("edit") { EditGroupsBanner(AppColors.primary) { editingGroups = false } }
 
         if (signedOut) item("signed-out") {
             ModelChoiceMessage(stringResource(R.string.claude_chat_controls_sign_in_to_claude_code_settings_claude))
@@ -370,7 +361,7 @@ fun ClaudeModelSheet(
                                     automatic = ClaudeQuotaGroups.autoGroup(value, name, planGroups),
                                     isMoved = planGroups.any { it.id == groupOverrides[value] },
                                     groups = planGroups,
-                                    accent = claudeGroupColor(i),
+                                    accent = MaterialTheme.colorScheme.primary,
                                     onPick = { ModelGroupPrefs.setGroup(QuotaAgent.CLAUDE, value, it) }
                                 )
                             }
@@ -431,7 +422,7 @@ fun ClaudeModelSheet(
                 Surface(shape = RoundedCornerShape(22.dp), color = MaterialTheme.colorScheme.surface, modifier = Modifier.fillMaxWidth()) {
                     Column(Modifier.padding(horizontal = 14.dp, vertical = 6.dp)) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            Icon(Icons.Outlined.Lightbulb, null, tint = if (thinking) ClaudeAccent else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.5f), modifier = Modifier.size(18.dp))
+                            Icon(Icons.Outlined.Lightbulb, null, tint = if (thinking) AppColors.primary else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.5f), modifier = Modifier.size(18.dp))
                             Spacer(Modifier.width(10.dp))
                             Column(Modifier.weight(1f).padding(vertical = 6.dp)) {
                                 Text(stringResource(R.string.claude_chat_controls_thinking), fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
@@ -532,7 +523,7 @@ fun ClaudeUsageDialog(account: ClaudeAccountManager, backend: ClaudeChatBackend,
                 Text(
                     listOfNotNull("Claude Code", plan?.let { stringResource(R.string.claude_chat_controls_plan_suffix, it) }).joinToString(" · "),
                     fontSize = 12.sp,
-                    color = ClaudeAccent
+                    color = AppColors.primary
                 )
             }
         },
@@ -552,7 +543,7 @@ fun ClaudeUsageDialog(account: ClaudeAccountManager, backend: ClaudeChatBackend,
                         ClaudeQuotaGroups.scopedLimits(rl).forEach { UsageBar(stringResource(R.string.claude_chat_controls_this_week_scoped, it.name), it.used, formatReset(it.resetsAt)) }
                     }
                     loading -> Row(verticalAlignment = Alignment.CenterVertically) {
-                        androidx.compose.material3.CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp, color = ClaudeAccent)
+                        androidx.compose.material3.CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp, color = AppColors.primary)
                         Spacer(Modifier.width(10.dp))
                         Text(stringResource(R.string.claude_chat_controls_loading_plan_usage), fontSize = 13.sp)
                     }
@@ -614,7 +605,7 @@ fun ClaudeProviderSwitchDialog(backend: ClaudeChatBackend) {
             Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Button(
                     onClick = { backend.startNewChatWithPendingModel() },
-                    colors = ButtonDefaults.buttonColors(containerColor = ClaudeAccent)
+                    colors = ButtonDefaults.buttonColors(containerColor = AppColors.primary)
                 ) { Text(stringResource(R.string.claude_chat_controls_start_a_new_chat_with_it)) }
                 TextButton(onClick = { backend.cancelProviderSwitch() }) { Text(stringResource(R.string.accounts_ui_cancel)) }
                 TextButton(onClick = { backend.confirmProviderSwitch() }, enabled = wait == 0) {
@@ -639,7 +630,7 @@ fun ReadOnlySubagentNote(agentType: String?, modifier: Modifier = Modifier) {
         color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)
     ) {
         Row(Modifier.padding(horizontal = 14.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-            Icon(Icons.Outlined.AccountTree, null, tint = ClaudeAccent, modifier = Modifier.size(16.dp))
+            Icon(Icons.Outlined.AccountTree, null, tint = AppColors.primary, modifier = Modifier.size(16.dp))
             Spacer(Modifier.width(8.dp))
             Text(
                 text = (agentType?.takeIf { it.isNotBlank() }?.let { "$it 子智能体" } ?: "子智能体") +
@@ -672,7 +663,7 @@ private fun SubagentsChip(subagents: List<ai.antigem.domain.model.Conversation>,
             Row(Modifier.padding(horizontal = 9.dp, vertical = 5.dp), verticalAlignment = Alignment.CenterVertically) {
                 Box(
                     Modifier.size(7.dp).clip(androidx.compose.foundation.shape.CircleShape)
-                        .background(if (running > 0) green else Color.White)
+                        .background(if (running > 0) green else MaterialTheme.colorScheme.onSurfaceVariant)
                         .border(0.5.dp, MaterialTheme.colorScheme.onSurface.copy(alpha = 0.3f), androidx.compose.foundation.shape.CircleShape)
                 )
                 Spacer(Modifier.width(5.dp))
@@ -724,7 +715,7 @@ private fun SubagentsMenuHeader(total: Int, running: Int) {
     val green = ai.antigem.theme.AppColors.success
     val muted = MaterialTheme.colorScheme.onSurface
     Row(Modifier.fillMaxWidth().padding(start = 14.dp, end = 12.dp, top = 6.dp, bottom = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-        Icon(Icons.AutoMirrored.Filled.CallSplit, null, tint = ClaudeAccent, modifier = Modifier.size(16.dp))
+        Icon(Icons.AutoMirrored.Filled.CallSplit, null, tint = AppColors.primary, modifier = Modifier.size(16.dp))
         Spacer(Modifier.width(8.dp))
         Text(stringResource(R.string.claude_chat_controls_subagents), fontSize = 14.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface)
         Spacer(Modifier.width(6.dp))
@@ -778,12 +769,12 @@ private fun SubagentTreeRow(row: SubagentTreeItem, onClick: () -> Unit) {
         Box {
             Box(
                 Modifier.size(28.dp).clip(RoundedCornerShape(8.dp))
-                    .background(if (nested) MaterialTheme.colorScheme.onSurface.copy(alpha = 0.07f) else ClaudeAccent.copy(alpha = 0.13f)),
+                    .background(if (nested) MaterialTheme.colorScheme.onSurface.copy(alpha = 0.07f) else AppColors.primary.copy(alpha = 0.13f)),
                 contentAlignment = Alignment.Center
             ) {
                 Icon(
                     if (nested) Icons.AutoMirrored.Filled.CallSplit else Icons.Outlined.SmartToy, null,
-                    tint = if (nested) MaterialTheme.colorScheme.onSurfaceVariant else ClaudeAccent,
+                    tint = if (nested) MaterialTheme.colorScheme.onSurfaceVariant else AppColors.primary,
                     modifier = Modifier.size(16.dp)
                 )
             }
@@ -802,10 +793,10 @@ private fun SubagentTreeRow(row: SubagentTreeItem, onClick: () -> Unit) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 a.subagentTypeName?.takeIf { it.isNotBlank() }?.let { type ->
                     Text(
-                        type, fontSize = 10.5.sp, color = ClaudeAccent, maxLines = 1,
+                        type, fontSize = 10.5.sp, color = AppColors.primary, maxLines = 1,
                         overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
                         modifier = Modifier.widthIn(max = 120.dp).clip(RoundedCornerShape(6.dp))
-                            .background(ClaudeAccent.copy(alpha = 0.12f)).padding(horizontal = 6.dp, vertical = 1.dp)
+                            .background(AppColors.primary.copy(alpha = 0.12f)).padding(horizontal = 6.dp, vertical = 1.dp)
                     )
                     Spacer(Modifier.width(6.dp))
                 }

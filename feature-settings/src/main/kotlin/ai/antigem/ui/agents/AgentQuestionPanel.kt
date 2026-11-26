@@ -1,5 +1,6 @@
 package ai.antigem.ui.agents
 
+import ai.antigem.theme.AppColors
 import ai.antigem.core.resources.R
 import androidx.compose.ui.res.stringResource
 import androidx.compose.animation.AnimatedContent
@@ -65,7 +66,6 @@ import ai.antigem.domain.model.ToolType
 import ai.antigem.domain.model.ChatMessage
 import ai.antigem.theme.AntiGemDesign
 import ai.antigem.theme.isAppInDarkTheme
-import ai.antigem.ui.components.accent
 import ai.antigem.ui.components.formatSelectionsSummary
 import ai.antigem.ui.components.label
 import ai.antigem.ui.designsystem.DsCircleIconButton
@@ -102,7 +102,7 @@ fun AgentQuestionPanel(
     val questionnaire = question.toolCall.questionnaire ?: return
     val questions = questionnaire.questions
     if (questions.isEmpty()) return
-    val accent = question.agent.accent()
+    val accent = AppColors.primary
 
     // state survives recomposition but resets for the next question set
     val selected = remember(question.toolCall.id) { mutableStateMapOf<String, Set<String>>() }

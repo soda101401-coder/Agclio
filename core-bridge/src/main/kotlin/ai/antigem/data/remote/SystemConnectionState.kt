@@ -1,6 +1,5 @@
 package ai.antigem.data.remote
 
-import androidx.compose.ui.graphics.Color
 import ai.antigem.data.preferences.AuthPreferences
 
 /**
@@ -9,32 +8,28 @@ import ai.antigem.data.preferences.AuthPreferences
  */
 enum class SystemStatus(
     val label: String,
-    val colorHex: Long,
     val canSend: Boolean
 ) {
     /** Bridge (:1234) is offline or unreachable */
-    OFFLINE("Offline", 0xFF9CA3AF, false),
+    OFFLINE("Offline", false),
 
     /** Bridge (:1234) is connected, Antigravity Hub (:1235) is starting/idle */
-    STARTING("Starting...", 0xFFF59E0B, false),
+    STARTING("Starting...", false),
 
     /** Hub (:1235) is running, but CSRF token is not yet acquired */
-    ACQUIRING_CSRF("Acquiring Token...", 0xFF06B6D4, false),
+    ACQUIRING_CSRF("Acquiring Token...", false),
 
     /** Hub (:1235) + CSRF token ready, actively verifying authentication */
-    CHECKING_AUTH("Checking Auth...", 0xFF3B82F6, true),
+    CHECKING_AUTH("Checking Auth...", true),
 
     /** Hub (:1235) + CSRF token ready, but user is not logged in / auth failed */
-    UNAUTHENTICATED("Sign In Required", 0xFFA855F7, true),
+    UNAUTHENTICATED("Sign In Required", true),
 
     /** Everything connected, token ready, user authenticated - fully operational */
-    READY("Ready", 0xFF22C55E, true),
+    READY("Ready", true),
 
     /** Fatal bridge or hub error */
-    ERROR("Error", 0xFFEF4444, false);
-
-    val dotColor: Color
-        get() = Color(colorHex)
+    ERROR("Error", false);
 }
 
 /**
@@ -109,8 +104,6 @@ sealed class SystemConnectionState {
     val canSend: Boolean
         get() = status.canSend
 
-    val dotColor: Color
-        get() = status.dotColor
 
     val label: String
         get() = status.label

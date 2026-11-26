@@ -1,5 +1,7 @@
 package ai.antigem.ui.agents
 
+import ai.antigem.theme.AppColors
+import ai.antigem.theme.AntiGemDesign
 import ai.antigem.core.resources.R
 import androidx.compose.ui.res.stringResource
 import androidx.compose.animation.core.RepeatMode
@@ -14,11 +16,9 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -58,10 +58,9 @@ import ai.antigem.data.remote.AgyHubClient
 import ai.antigem.data.remote.SystemConnectionState
 import ai.antigem.data.remote.SystemStatus
 import ai.antigem.domain.model.AgentKind
-import ai.antigem.ui.components.accent
 import ai.antigem.ui.components.label
 
-/** One agent's health: drives the split status dot, its popup, the accounts dialog and the new-chat picker. */
+/** One agent's health: drives the split status dot, its popup, the accounts dialog and the empty chat. */
 data class AgentStatusEntry(
     val agent: AgentKind,
     val label: String,
@@ -71,10 +70,47 @@ data class AgentStatusEntry(
     /** Transitional (starting, checking, signing in): the dot pulses. */
     val pending: Boolean = false,
     val isReady: Boolean = false,
-    val isSignedOut: Boolean = false
+    val isSignedOut: Boolean = false,
+    val secondaryAction: AgentStatusAction? = null
 )
 
 class AgentStatusAction(val label: String, val onClick: () -> Unit)
+
+@Composable
+private fun statusColor(status: SystemStatus): Color = when (status) {
+    SystemStatus.OFFLINE -> MaterialTheme.colorScheme.onSurfaceVariant
+    SystemStatus.STARTING, SystemStatus.ACQUIRING_CSRF, SystemStatus.CHECKING_AUTH -> AppColors.info
+    SystemStatus.UNAUTHENTICATED -> AppColors.warning
+    SystemStatus.READY -> AppColors.success
+    SystemStatus.ERROR -> AppColors.danger
+}
+
+@Composable
+internal fun agentStatusColor(status: ClaudeStatus): Color = when (status) {
+    ClaudeStatus.BRIDGE_OFFLINE -> MaterialTheme.colorScheme.onSurfaceVariant
+    ClaudeStatus.CHECKING, ClaudeStatus.SIGNING_IN -> AppColors.info
+    ClaudeStatus.BRIDGE_OUTDATED, ClaudeStatus.NOT_INSTALLED, ClaudeStatus.SIGNED_OUT -> AppColors.warning
+    ClaudeStatus.READY -> AppColors.success
+    ClaudeStatus.ERROR -> AppColors.danger
+}
+
+@Composable
+internal fun agentStatusColor(status: OpenCodeState): Color = when (status) {
+    OpenCodeState.OFFLINE -> MaterialTheme.colorScheme.onSurfaceVariant
+    OpenCodeState.CHECKING -> AppColors.info
+    OpenCodeState.DISABLED, OpenCodeState.OUTDATED, OpenCodeState.NOT_INSTALLED -> AppColors.warning
+    OpenCodeState.READY -> AppColors.success
+    OpenCodeState.ERROR -> AppColors.danger
+}
+
+@Composable
+internal fun agentStatusColor(status: CodexState): Color = when (status) {
+    CodexState.OFFLINE -> MaterialTheme.colorScheme.onSurfaceVariant
+    CodexState.CHECKING -> AppColors.info
+    CodexState.DISABLED, CodexState.OUTDATED, CodexState.NOT_INSTALLED, CodexState.SIGNED_OUT -> AppColors.warning
+    CodexState.READY -> AppColors.success
+    CodexState.ERROR -> AppColors.danger
+}
 
 @Composable
 fun agyStatusEntry(
@@ -91,13 +127,14 @@ fun agyStatusEntry(
     onInstall: () -> Unit = {}
 ): AgentStatusEntry {
     val status = state.status
-    fun entry(label: String, color: Color = status.dotColor, detail: String? = null, action: AgentStatusAction? = null, pending: Boolean = false) =
-        AgentStatusEntry(AgentKind.AGY, label, color, detail, action, pending, isReady = status == SystemStatus.READY && !isAuthBusy)
+    val defaultColor = statusColor(status)
+    fun entry(label: String, color: Color = defaultColor, detail: String? = null, action: AgentStatusAction? = null, pending: Boolean = false) =
+        AgentStatusEntry(AgentKind.AGY, label, color, detail, action, pending, isReady = status == SystemStatus.READY && !pending && !notInstalled)
     return when {
-        serverRestarting -> entry(stringResource(R.string.main_ui_restarting), SystemStatus.STARTING.dotColor, stringResource(R.string.main_ui_the_local_server_is_restarting), pending = true)
-        isAuthBusy -> entry(stringResource(R.string.claude_settings_screen_signing_in), SystemStatus.ACQUIRING_CSRF.dotColor, stringResource(R.string.main_ui_finish_signing_in_with_google_in_your), AgentStatusAction(stringResource(R.string.android_dev_screen_check), onCheckAuth), pending = true)
-        status == SystemStatus.OFFLINE && inStartupGrace -> entry(stringResource(R.string.main_ui_starting), SystemStatus.STARTING.dotColor, stringResource(R.string.main_ui_starting_the_local_server), pending = true)
-        notInstalled -> entry(stringResource(R.string.upgrade_201_agy_not_installed), detail = stringResource(R.string.upgrade_201_agy_install_detail), action = AgentStatusAction(stringResource(R.string.claude_settings_screen_install), onInstall))
+        serverRestarting -> entry(stringResource(R.string.main_ui_restarting), AppColors.info, stringResource(R.string.main_ui_the_local_server_is_restarting), pending = true)
+        isAuthBusy -> entry(stringResource(R.string.claude_settings_screen_signing_in), AppColors.info, stringResource(R.string.main_ui_finish_signing_in_with_google_in_your), AgentStatusAction(stringResource(R.string.android_dev_screen_check), onCheckAuth), pending = true)
+        status == SystemStatus.OFFLINE && inStartupGrace -> entry(stringResource(R.string.main_ui_starting), AppColors.info, stringResource(R.string.main_ui_starting_the_local_server), pending = true)
+        notInstalled -> entry(stringResource(R.string.upgrade_201_agy_not_installed), color = AppColors.warning, detail = stringResource(R.string.upgrade_201_agy_install_detail), action = AgentStatusAction(stringResource(R.string.claude_settings_screen_install), onInstall))
         status == SystemStatus.OFFLINE && state is SystemConnectionState.Connected -> entry(
             stringResource(R.string.settings_offline),
             detail = stringResource(R.string.main_ui_the_antigravity_hub_is_stopped),
@@ -146,7 +183,7 @@ fun claudeStatusEntry(
     onRetry: () -> Unit
 ): AgentStatusEntry {
     if (serverRestarting) {
-        return AgentStatusEntry(AgentKind.CLAUDE, stringResource(R.string.main_ui_restarting), ClaudeStatus.CHECKING.dotColor, stringResource(R.string.main_ui_the_local_server_is_restarting), pending = true)
+        return AgentStatusEntry(AgentKind.CLAUDE, stringResource(R.string.main_ui_restarting), AppColors.info, stringResource(R.string.main_ui_the_local_server_is_restarting), pending = true)
     }
     val auth = status?.auth
     val label = stringResource(when (state) {
@@ -159,17 +196,22 @@ fun claudeStatusEntry(
             ClaudeStatus.READY -> R.string.main_ui_ready
             ClaudeStatus.ERROR -> R.string.markdown_content_error
         })
+    val color = agentStatusColor(state)
+    val retryAction = AgentStatusAction(stringResource(R.string.chat_screen_retry), onRetry)
     fun entry(detail: String? = null, action: AgentStatusAction? = null) = AgentStatusEntry(
-        AgentKind.CLAUDE, label, state.dotColor, detail, action,
+        AgentKind.CLAUDE, label, color, detail, action,
         pending = state == ClaudeStatus.CHECKING || state == ClaudeStatus.SIGNING_IN,
         isReady = state == ClaudeStatus.READY,
-        isSignedOut = state == ClaudeStatus.SIGNED_OUT
+        isSignedOut = state == ClaudeStatus.SIGNED_OUT,
+        secondaryAction = retryAction.takeIf {
+            state == ClaudeStatus.NOT_INSTALLED || state == ClaudeStatus.BRIDGE_OUTDATED || state == ClaudeStatus.BRIDGE_OFFLINE
+        }
     )
     return when (state) {
         ClaudeStatus.CHECKING -> entry(stringResource(R.string.main_ui_looking_for_the_claude_code_cli_and))
         ClaudeStatus.BRIDGE_OFFLINE -> entry(error ?: stringResource(R.string.main_ui_the_local_server_is_not_running), AgentStatusAction(stringResource(R.string.servers_settings_screen_start), onRestartServer))
         ClaudeStatus.BRIDGE_OUTDATED -> entry(error, AgentStatusAction(stringResource(R.string.codex_settings_screen_restart), onRestartServer))
-        ClaudeStatus.NOT_INSTALLED -> entry(stringResource(R.string.main_ui_the_claude_cli_is_not_installed_on), AgentStatusAction("设置", onSetup))
+        ClaudeStatus.NOT_INSTALLED -> entry(stringResource(R.string.main_ui_the_claude_cli_is_not_installed_on), AgentStatusAction(stringResource(R.string.claude_settings_screen_install), onSetup))
         ClaudeStatus.SIGNED_OUT -> entry(stringResource(R.string.main_ui_sign_in_with_your_claude_subscription_or), AgentStatusAction(stringResource(R.string.claude_settings_screen_sign_in), onSignIn))
         ClaudeStatus.SIGNING_IN -> entry(stringResource(R.string.main_ui_finish_signing_in_in_your_browser), AgentStatusAction(stringResource(R.string.artifact_download_open), onSignIn))
         ClaudeStatus.READY -> entry(
@@ -189,14 +231,9 @@ fun openCodeStatusEntry(
     onRestartServer: () -> Unit,
     onRetry: () -> Unit
 ): AgentStatusEntry {
-    val color = when (state) {
-        OpenCodeState.READY -> SystemStatus.READY.dotColor
-        OpenCodeState.CHECKING -> SystemStatus.STARTING.dotColor
-        OpenCodeState.OFFLINE, OpenCodeState.DISABLED, OpenCodeState.OUTDATED -> SystemStatus.OFFLINE.dotColor
-        else -> ClaudeStatus.ERROR.dotColor
-    }
+    val color = agentStatusColor(state)
     if (serverRestarting) {
-        return AgentStatusEntry(AgentKind.OPENCODE, stringResource(R.string.main_ui_restarting), SystemStatus.STARTING.dotColor, stringResource(R.string.main_ui_the_local_server_is_restarting), pending = true)
+        return AgentStatusEntry(AgentKind.OPENCODE, stringResource(R.string.main_ui_restarting), AppColors.info, stringResource(R.string.main_ui_the_local_server_is_restarting), pending = true)
     }
     val label = stringResource(when (state) {
             OpenCodeState.CHECKING -> R.string.bridge_ui_checking
@@ -234,15 +271,9 @@ fun codexStatusEntry(
     onRestartServer: () -> Unit,
     onRetry: () -> Unit
 ): AgentStatusEntry {
-    val color = when (state) {
-        CodexState.READY -> SystemStatus.READY.dotColor
-        CodexState.CHECKING -> SystemStatus.STARTING.dotColor
-        CodexState.SIGNED_OUT -> ClaudeStatus.SIGNED_OUT.dotColor
-        CodexState.OFFLINE, CodexState.DISABLED, CodexState.OUTDATED -> SystemStatus.OFFLINE.dotColor
-        else -> ClaudeStatus.ERROR.dotColor
-    }
+    val color = agentStatusColor(state)
     if (serverRestarting) {
-        return AgentStatusEntry(AgentKind.CODEX, stringResource(R.string.main_ui_restarting), SystemStatus.STARTING.dotColor, stringResource(R.string.main_ui_the_local_server_is_restarting), pending = true)
+        return AgentStatusEntry(AgentKind.CODEX, stringResource(R.string.main_ui_restarting), AppColors.info, stringResource(R.string.main_ui_the_local_server_is_restarting), pending = true)
     }
     val label = stringResource(when (state) {
             CodexState.CHECKING -> R.string.bridge_ui_checking
@@ -302,11 +333,11 @@ fun AgentStatusDot(top: Color, bottom: Color?, modifier: Modifier = Modifier, si
  */
 @Composable
 fun AgentStatusDot(colors: List<Color>, modifier: Modifier = Modifier, size: Dp = 11.dp, pulsing: Boolean = false) {
-    val alpha = if (pulsing) {
+    val alpha = if (pulsing && !ai.antigem.theme.LocalReducedMotion.current) {
         val transition = rememberInfiniteTransition(label = "agent_dot")
         transition.animateFloat(1f, 0.4f, infiniteRepeatable(tween(850), RepeatMode.Reverse), label = "agent_dot_alpha").value
     } else 1f
-    val slices = colors.ifEmpty { listOf(SystemStatus.OFFLINE.dotColor) }
+    val slices = colors.ifEmpty { listOf(MaterialTheme.colorScheme.onSurfaceVariant) }
     Canvas(modifier.size(size).graphicsLayer { this.alpha = alpha }) {
         when {
             slices.distinct().size == 1 -> drawCircle(slices.first())
@@ -515,48 +546,44 @@ fun AgentStatusMenu(
     }
 }
 
-/** Centered prompt for an agent that is not ready (empty chat screen). */
+/** Shared engine status and actions for an empty conversation. */
 @Composable
 fun AgentSetupPrompt(
-    agent: AgentKind,
-    title: String,
-    message: String,
-    modifier: Modifier = Modifier,
-    statusColor: Color? = null,
-    actionLabel: String? = null,
-    onAction: () -> Unit = {},
-    secondaryLabel: String? = null,
-    onSecondary: () -> Unit = {}
+    entry: AgentStatusEntry,
+    onServerLogs: () -> Unit,
+    modifier: Modifier = Modifier
 ) {
-    val accent = agent.accent()
     Column(
-        modifier.fillMaxWidth().padding(horizontal = 24.dp),
-        horizontalAlignment = Alignment.CenterHorizontally
+        modifier.fillMaxWidth(),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.sm)
     ) {
-        AgentMark(agent, size = 60.dp, statusColor = statusColor)
-        Spacer(Modifier.height(16.dp))
-        Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface)
-        Spacer(Modifier.height(8.dp))
-        Text(
-            message,
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.75f),
-            textAlign = androidx.compose.ui.text.style.TextAlign.Center,
-            lineHeight = 20.sp
-        )
-        if (actionLabel != null) {
-            Spacer(Modifier.height(20.dp))
-            androidx.compose.material3.Button(
-                onClick = onAction,
-                shape = RoundedCornerShape(12.dp),
-                colors = androidx.compose.material3.ButtonDefaults.buttonColors(containerColor = accent, contentColor = Color.White),
-                contentPadding = PaddingValues(horizontal = 24.dp, vertical = 10.dp)
-            ) { Text(actionLabel, fontSize = 14.sp, fontWeight = FontWeight.Medium) }
+        AgentMark(entry.agent, size = 48.dp)
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            AgentStatusDot(listOf(entry.color), pulsing = entry.pending, size = 8.dp)
+            Text(entry.label, style = MaterialTheme.typography.titleMedium, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
         }
-        if (secondaryLabel != null) {
-            androidx.compose.material3.TextButton(onClick = onSecondary) {
-                Text(secondaryLabel, fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.65f))
+        entry.detail?.takeIf { it.isNotBlank() }?.let {
+            androidx.compose.foundation.text.selection.SelectionContainer {
+                Text(
+                    it,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    textAlign = androidx.compose.ui.text.style.TextAlign.Center
+                )
             }
+        }
+        entry.action?.let { action ->
+            androidx.compose.material3.Button(onClick = action.onClick) { Text(action.label) }
+        }
+        entry.secondaryAction?.let { action ->
+            androidx.compose.material3.TextButton(onClick = action.onClick) { Text(action.label) }
+        }
+        androidx.compose.material3.TextButton(onClick = onServerLogs) {
+            Text(stringResource(R.string.agent_status_ui_server_logs))
         }
     }
 }

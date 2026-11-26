@@ -6,11 +6,11 @@
 package ai.antigem.ui.settings
 
 import androidx.annotation.StringRes
+import ai.antigem.theme.AppColors
 import ai.antigem.core.resources.R
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.platform.LocalResources
 import ai.antigem.ui.components.bouncyVerticalScroll
-import ai.antigem.ui.components.ClaudeAccent
 import ai.antigem.ui.components.composerActiveBorderGlow
 import android.Manifest
 import android.content.ComponentName
@@ -28,8 +28,8 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import ai.antigem.theme.isAppInDarkTheme
-import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -60,9 +60,9 @@ import ai.antigem.domain.model.AiModel
 import ai.antigem.domain.model.ModelQuota
 import ai.antigem.data.preferences.AuthPreferences
 import ai.antigem.data.local.LocalEnvironmentManager
-import ai.antigem.theme.*
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import ai.antigem.theme.*
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import ai.antigem.data.updater.AppUpdateManager

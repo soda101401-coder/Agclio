@@ -310,7 +310,7 @@ private fun PairingSteps() {
         listOf(
             "点「开始配对」。会出现一条通知，并打开无线调试。",
             "点「使用配对码配对设备」。",
-            "下拉通知栏，把 6 位配对码填进 AntiGem 的通知里。",
+            "下拉通知栏，把 6 位配对码填进 Agclio 的通知里。",
         ).forEachIndexed { i, text -> Hint("${i + 1}. $text") }
         Text(
             stringResource(R.string.adb_connect_screen_stay_in_settings_while_you_do_this),

@@ -240,18 +240,18 @@ fun PaseoSettingsScreen(backend: PaseoChatBackend) {
                 }
             }
 
-            if (page == PaseoSettingsPage.CONNECTION) PaseoSection("启动策略", "默认按需发现；开启后会在 AntiGem 启动终端环境时自动复用或拉起 Paseo Daemon") {
+            if (page == PaseoSettingsPage.CONNECTION) PaseoSection("启动策略", "默认按需发现；开启后会在 Agclio 启动终端环境时自动复用或拉起 Paseo Daemon") {
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     PaseoToggleButton("发现 / 按需连接", saved.startupPolicy == PaseoStartupPolicy.DISCOVERY_ONLY) {
                         backend.setStartupPolicy(PaseoStartupPolicy.DISCOVERY_ONLY)
                     }
-                    PaseoToggleButton("随 AntiGem 启动", saved.startupPolicy == PaseoStartupPolicy.MANAGED) {
+                    PaseoToggleButton("随 Agclio 启动", saved.startupPolicy == PaseoStartupPolicy.MANAGED) {
                         backend.setStartupPolicy(PaseoStartupPolicy.MANAGED)
                     }
                 }
                 Text(
                     if (saved.startupPolicy == PaseoStartupPolicy.MANAGED) {
-                        "已开启：AntiGem 启动时会优先复用已有匹配 Daemon，仅在无运行实例且未被手动停止时启动。"
+                        "已开启：Agclio 启动时会优先复用已有匹配 Daemon，仅在无运行实例且未被手动停止时启动。"
                     } else {
                         "当前仅在需要时自动发现并连接，不接管或启动本机 Daemon。"
                     },

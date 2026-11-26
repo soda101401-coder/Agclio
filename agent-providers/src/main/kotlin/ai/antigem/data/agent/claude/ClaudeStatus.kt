@@ -1,40 +1,33 @@
 package ai.antigem.data.agent.claude
 
-import androidx.compose.ui.graphics.Color
 
-/**
- * Claude Code health as the UI shows it (status dot, accounts, empty chat). Colors follow AGY's [SystemStatus]
- * palette so both agents read the same way: grey offline, blue checking, purple signed out, green ready, red error.
- */
+/** Claude Code health and message availability. */
 enum class ClaudeStatus(
-    val label: String,
-    val colorHex: Long
+    val label: String
 ) {
     /** First status check still running. */
-    CHECKING("检查中…", 0xFF3B82F6),
+    CHECKING("检查中…"),
 
     /** The bridge did not answer. */
-    BRIDGE_OFFLINE("离线", 0xFF9CA3AF),
+    BRIDGE_OFFLINE("离线"),
 
     /** The running bridge cannot serve Claude (an older binary, or started with Claude turned off): restart it. */
-    BRIDGE_OUTDATED("需要重启", 0xFFF97316),
+    BRIDGE_OUTDATED("需要重启"),
 
     /** No `claude` binary on the device. */
-    NOT_INSTALLED("找不到 Claude Code", 0xFFF97316),
+    NOT_INSTALLED("找不到 Claude Code"),
 
     /** Installed but not signed in. */
-    SIGNED_OUT("未登录", 0xFFA855F7),
+    SIGNED_OUT("未登录"),
 
     /** OAuth sign-in in progress. */
-    SIGNING_IN("登录中…", 0xFF06B6D4),
+    SIGNING_IN("登录中…"),
 
-    READY("就绪", 0xFF22C55E),
+    READY("就绪"),
 
     /** The bridge answered but the check failed (e.g. `claude auth status` crashed). */
-    ERROR("出错", 0xFFEF4444);
+    ERROR("出错");
 
-    val dotColor: Color
-        get() = Color(colorHex)
 
     /** Messages can go out; the CLI itself reports anything the status check could not see. */
     val canSend: Boolean

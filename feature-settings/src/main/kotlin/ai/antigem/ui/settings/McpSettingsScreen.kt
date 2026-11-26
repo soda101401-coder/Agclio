@@ -5,18 +5,18 @@
 
 package ai.antigem.ui.settings
 
-import androidx.annotation.StringRes
-import ai.antigem.core.resources.R
-import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.platform.LocalResources
-import ai.antigem.ui.components.bouncyVerticalScroll
-import ai.antigem.ui.components.ClaudeAccent
 import android.Manifest
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
+import androidx.annotation.StringRes
+import ai.antigem.theme.AppColors
+import ai.antigem.core.resources.R
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.platform.LocalResources
+import ai.antigem.ui.components.bouncyVerticalScroll
 import android.os.Build
 import android.os.Environment
 import android.provider.Settings
@@ -27,8 +27,8 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import ai.antigem.theme.isAppInDarkTheme
-import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -59,8 +59,8 @@ import ai.antigem.domain.model.AiModel
 import ai.antigem.domain.model.ModelQuota
 import ai.antigem.data.preferences.AuthPreferences
 import ai.antigem.data.local.LocalEnvironmentManager
-import ai.antigem.theme.*
 import kotlinx.coroutines.Dispatchers
+import ai.antigem.theme.*
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -513,7 +513,7 @@ private fun McpSubScreen(
             val presets = listOf(
                 // No spec: opens the picker for an installed plugin's own MCP
                 McpPreset("自定义插件 MCP", "选择一个已安装的插件", Icons.Outlined.Extension, AppColors.primary, null),
-                McpPreset("插件开发者", "构建并测试 AntiGem 插件", Icons.Outlined.DeveloperMode, GeminiPurple,
+                McpPreset("插件开发者", "构建并测试 Agclio 插件", Icons.Outlined.DeveloperMode, AppColors.accentAlt,
                     localSpec(bridge.DEVELOPER_MCP_NAME, "/extension_developer")),
                 McpPreset("小程序开发者", "构建、测试并签名小程序", androidx.compose.material.icons.Icons.Outlined.Apps, AppColors.info,
                     localSpec(bridge.MINI_APP_DEVELOPER_MCP_NAME, "/mini_app_developer")),

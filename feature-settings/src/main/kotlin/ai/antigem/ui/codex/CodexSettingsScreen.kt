@@ -1,5 +1,7 @@
 package ai.antigem.ui.codex
 
+import ai.antigem.ui.agents.agentStatusColor
+import ai.antigem.theme.AppColors
 import ai.antigem.ui.settings.SettingsRowItem
 import ai.antigem.ui.settings.SettingsRowList
 
@@ -67,7 +69,6 @@ import ai.antigem.data.agent.codex.CodexLimitWindow
 import ai.antigem.data.agent.codex.CodexPreferences
 import ai.antigem.data.agent.codex.CodexState
 import ai.antigem.domain.model.AgentKind
-import ai.antigem.ui.components.CodexAccent
 import kotlinx.coroutines.launch
 
 /** The pages of Settings → Codex (each opens from the Codex row list). */
@@ -96,15 +97,14 @@ fun CodexSettingsGroup(backend: CodexChatBackend, cardBg: Color, onOpen: (CodexS
     }
     @Composable
     fun row(page: CodexSettingsPage, icon: androidx.compose.ui.graphics.vector.ImageVector, value: String? = null, valueColor: Color? = null) =
-        SettingsRowItem(icon, CodexAccent, stringResource(page.titleRes), value, valueColor) { onOpen(page) }
-    val ready = state == CodexState.READY
+        SettingsRowItem(icon, AppColors.primary, stringResource(page.titleRes), value, valueColor) { onOpen(page) }
     SettingsRowList(
         cardBg = cardBg,
         groups = listOf(
             listOf(
                 row(CodexSettingsPage.ACCOUNT, Icons.Outlined.AccountCircle,
                     if (account != null) account?.plan?.replaceFirstChar { it.uppercase() }?.let { "$it 套餐" } ?: "已登录" else state.label,
-                    if (ready) CodexAccent else MaterialTheme.colorScheme.error),
+                    agentStatusColor(state)),
                 row(CodexSettingsPage.USAGE, Icons.Outlined.DataUsage, limits?.primary?.let { "已用 ${it.usedPercent.toInt()}%" })
             ),
             listOf(
@@ -116,7 +116,7 @@ fun CodexSettingsGroup(backend: CodexChatBackend, cardBg: Color, onOpen: (CodexS
             listOf(
                 row(CodexSettingsPage.SERVER, Icons.Outlined.Dns,
                     if (state == CodexState.NOT_INSTALLED) state.label else status?.version ?: state.label,
-                    if (state == CodexState.NOT_INSTALLED || state == CodexState.ERROR || state == CodexState.OFFLINE) MaterialTheme.colorScheme.error else CodexAccent)
+                    agentStatusColor(state))
             )
         )
     )
@@ -143,7 +143,7 @@ fun CodexSettingsScreen(
             Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            ai.antigem.ui.settings.AgentSkillsPanel(ai.antigem.domain.model.AgentKind.CODEX, CodexAccent)
+            ai.antigem.ui.settings.AgentSkillsPanel(ai.antigem.domain.model.AgentKind.CODEX, AppColors.primary)
         }
         return
     }
@@ -191,7 +191,7 @@ fun CodexSettingsScreen(
                             else -> state.label
                         },
                         fontSize = 12.sp,
-                        color = if (state == CodexState.READY) CodexAccent else MaterialTheme.colorScheme.error
+                        color = agentStatusColor(state)
                     )
                 }
                 if (loading) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
@@ -205,7 +205,7 @@ fun CodexSettingsScreen(
                     if (loginCode != null) {
                         Text(stringResource(R.string.codex_settings_screen_open_the_link_sign_in_with_your), fontSize = 12.5.sp, lineHeight = 17.sp)
                         SelectionContainer {
-                            Text(loginCode, fontSize = 26.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace, color = CodexAccent,
+                            Text(loginCode, fontSize = 26.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace, color = AppColors.primary,
                                 modifier = Modifier.padding(vertical = 8.dp))
                         }
                     } else {
@@ -215,7 +215,7 @@ fun CodexSettingsScreen(
                         Button(
                             onClick = { open(l.url) },
                             shape = RoundedCornerShape(12.dp),
-                            colors = ButtonDefaults.buttonColors(containerColor = CodexAccent, contentColor = Color.White)
+                            colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary, contentColor = MaterialTheme.colorScheme.onPrimary)
                         ) { Text(stringResource(R.string.codex_settings_screen_open_sign_in_page)) }
                         Spacer(Modifier.width(8.dp))
                         TextButton(onClick = { backend.cancelLogin() }) { Text(stringResource(R.string.accounts_ui_cancel)) }
@@ -234,7 +234,7 @@ fun CodexSettingsScreen(
                         Button(
                             onClick = { backend.startLogin(deviceCode = remote) },
                             shape = RoundedCornerShape(12.dp),
-                            colors = ButtonDefaults.buttonColors(containerColor = CodexAccent, contentColor = Color.White)
+                            colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary, contentColor = MaterialTheme.colorScheme.onPrimary)
                         ) { Text(stringResource(R.string.codex_settings_screen_sign_in_with_chatgpt)) }
                         Spacer(Modifier.width(8.dp))
                         if (!remote) TextButton(onClick = { backend.startLogin(deviceCode = true) }) { Text(stringResource(R.string.codex_settings_screen_use_a_code)) }
@@ -329,7 +329,7 @@ fun CodexSettingsScreen(
                         onClick = { backend.startCliJob("install") },
                         enabled = !jobRunning,
                         shape = RoundedCornerShape(12.dp),
-                        colors = ButtonDefaults.buttonColors(containerColor = CodexAccent, contentColor = Color.White)
+                        colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary, contentColor = MaterialTheme.colorScheme.onPrimary)
                     ) { Text(if (jobRunning) stringResource(R.string.claude_settings_screen_installing) else stringResource(R.string.codex_settings_screen_install_codex)) }
                 } else {
                     OutlinedButton(onClick = { backend.startCliJob("update") }, enabled = !jobRunning, shape = RoundedCornerShape(12.dp)) {
@@ -353,7 +353,7 @@ fun CodexSettingsScreen(
                 }
                 if (jobRunning || restarting) {
                     Spacer(Modifier.width(10.dp))
-                    CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp, color = CodexAccent)
+                    CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp, color = AppColors.primary)
                 }
             }
             job?.let { j ->
@@ -412,7 +412,7 @@ private fun LimitRow(w: CodexLimitWindow) {
     LinearProgressIndicator(
         progress = { used },
         modifier = Modifier.fillMaxWidth().height(6.dp).clip(RoundedCornerShape(3.dp)),
-        color = if (used >= 0.9f) MaterialTheme.colorScheme.error else CodexAccent,
+        color = ai.antigem.ui.models.quotaIndicatorColor(1f - used),
         trackColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f)
     )
     resets?.let { Text(it, fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.55f), modifier = Modifier.padding(top = 3.dp)) }

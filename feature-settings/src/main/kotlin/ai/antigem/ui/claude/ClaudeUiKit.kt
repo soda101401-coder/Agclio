@@ -1,5 +1,6 @@
 package ai.antigem.ui.claude
 
+import ai.antigem.theme.AppColors
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -37,12 +38,10 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import ai.antigem.core.resources.R
 import ai.antigem.theme.AntiGemDesign
-import ai.antigem.theme.ClaudeDarkSurface
 import ai.antigem.theme.QuotaAmber
 import ai.antigem.theme.QuotaGreen
 import ai.antigem.theme.QuotaRed
 import ai.antigem.theme.isAppInDarkTheme
-import ai.antigem.ui.components.ClaudeAccent
 import ai.antigem.ui.designsystem.DsGroupedCard
 import ai.antigem.ui.designsystem.dsGroupedCardColor
 import ai.antigem.ui.designsystem.dsSoftSelectedFill
@@ -57,8 +56,8 @@ fun ClaudeNavCard(
     title: String,
     subtitle: String,
     badge: String? = null,
-    badgeColor: Color = ClaudeAccent,
-    tint: Color = ClaudeAccent,
+    badgeColor: Color = AppColors.primary,
+    tint: Color = AppColors.primary,
     onClick: () -> Unit
 ) {
     DsGroupedCard {

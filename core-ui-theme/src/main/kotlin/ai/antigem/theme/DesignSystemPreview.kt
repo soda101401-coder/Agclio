@@ -36,7 +36,7 @@ fun DesignSystemShowcase() {
                 .padding(spacing.lg),
             verticalArrangement = Arrangement.spacedBy(spacing.md)
         ) {
-            Text("AntiGem CN 设计系统", style = MaterialTheme.typography.titleLarge)
+            Text("Agclio 设计系统", style = MaterialTheme.typography.titleLarge)
             Text("语义色板 · 排版层级 · 圆角与边框令牌", style = MaterialTheme.typography.bodySmall, color = AppColors.textSecondary)
 
             Row(horizontalArrangement = Arrangement.spacedBy(spacing.sm)) {

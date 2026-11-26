@@ -1,5 +1,6 @@
 package ai.antigem.ui.opencode
 
+import ai.antigem.theme.AppColors
 import ai.antigem.core.resources.R
 import androidx.compose.ui.res.stringResource
 import android.content.ClipData
@@ -77,7 +78,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
@@ -94,7 +94,6 @@ import ai.antigem.data.preferences.AuthPreferences
 import ai.antigem.ui.claude.ClaudeCard
 import ai.antigem.ui.components.AppToastHelper
 import ai.antigem.ui.components.ChatToastType
-import ai.antigem.ui.components.OpenCodeAccent
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -159,7 +158,7 @@ fun OpenCodeProvidersPage(backend: OpenCodeChatBackend) {
                     fontSize = 11.5.sp, lineHeight = 15.sp, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f)
                 )
             }
-            if (loading) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp, color = OpenCodeAccent)
+            if (loading) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp, color = AppColors.primary)
             else IconButton(onClick = { scope.launch { reload() } }) { Icon(Icons.Outlined.Refresh, stringResource(R.string.agent_sheet_ui_refresh)) }
         }
         error?.let { Text(it, fontSize = 11.5.sp, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(top = 4.dp)) }
@@ -192,7 +191,7 @@ fun OpenCodeProvidersPage(backend: OpenCodeChatBackend) {
                 val active = cred?.active ?: (integ.connections.size == 1)
                 Row(Modifier.fillMaxWidth().padding(vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
                     Icon(if (active) Icons.Outlined.CheckCircle else Icons.AutoMirrored.Outlined.Login, null,
-                        tint = if (active) OpenCodeAccent else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.4f), modifier = Modifier.size(16.dp))
+                        tint = if (active) AppColors.primary else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.4f), modifier = Modifier.size(16.dp))
                     Spacer(Modifier.width(8.dp))
                     Column(Modifier.weight(1f)) {
                         Text(conn.label, fontSize = 12.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -241,7 +240,7 @@ fun OpenCodeProvidersPage(backend: OpenCodeChatBackend) {
                     row.forEach { (id, title, hint) ->
                         val integ = byId.getValue(id)
                         ai.antigem.ui.settings.McpPresetTile(
-                            name = title, subtitle = hint, icon = Icons.AutoMirrored.Outlined.Login, accent = OpenCodeAccent,
+                            name = title, subtitle = hint, icon = Icons.AutoMirrored.Outlined.Login, accent = AppColors.primary,
                             added = integ.connected, addedLabel = "已连接 · 点按可再加一个",
                             modifier = Modifier.weight(1f).fillMaxHeight()
                         ) { signingIn = integ }
@@ -255,7 +254,7 @@ fun OpenCodeProvidersPage(backend: OpenCodeChatBackend) {
             onClick = { showAll = true },
             enabled = integrations.isNotEmpty(),
             shape = RoundedCornerShape(12.dp),
-            colors = ButtonDefaults.buttonColors(containerColor = OpenCodeAccent, contentColor = Color.White),
+            colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary, contentColor = MaterialTheme.colorScheme.onPrimary),
             modifier = Modifier.fillMaxWidth()
         ) {
             Icon(Icons.Outlined.Search, null, Modifier.size(16.dp)); Spacer(Modifier.width(6.dp))
@@ -291,7 +290,7 @@ private fun ModelsCard(backend: OpenCodeChatBackend) {
     if (all.isEmpty()) return
     val groups = all.groupBy { backend.providerOf(it.id) }.toList().sortedBy { (_, ms) -> ms.first().baseName.lowercase() }
     val expanded = remember { mutableStateMapOf<String, Boolean>() }
-    val switchColors = SwitchDefaults.colors(checkedTrackColor = OpenCodeAccent)
+    val switchColors = SwitchDefaults.colors(checkedTrackColor = AppColors.primary)
     val dim = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.55f)
 
     ClaudeCard {
@@ -398,7 +397,7 @@ private fun AllProvidersSheet(list: List<OpenCodeAuth.Integration>, onDismiss: (
                                 fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.5f)
                             )
                         }
-                        if (integ.connected) Text(stringResource(R.string.open_code_providers_page_connected), fontSize = 11.sp, color = OpenCodeAccent)
+                        if (integ.connected) Text(stringResource(R.string.open_code_providers_page_connected), fontSize = 11.sp, color = AppColors.success)
                     }
                 }
             }
@@ -471,7 +470,7 @@ private fun ProviderSignInSheet(backend: OpenCodeChatBackend, integ: OpenCodeAut
                 Spacer(Modifier.width(12.dp))
                 Column(Modifier.weight(1f)) {
                     Text(integ.name, fontSize = 17.sp, fontWeight = FontWeight.Bold)
-                    Text(if (integ.connected) stringResource(R.string.open_code_providers_page_add_another_account) else stringResource(R.string.open_code_providers_page_connect_your_account), fontSize = 12.sp, color = OpenCodeAccent)
+                    Text(if (integ.connected) stringResource(R.string.open_code_providers_page_add_another_account) else stringResource(R.string.open_code_providers_page_connect_your_account), fontSize = 12.sp, color = AppColors.primary)
                 }
             }
             Spacer(Modifier.height(14.dp))
@@ -490,8 +489,8 @@ private fun ProviderSignInSheet(backend: OpenCodeChatBackend, integ: OpenCodeAut
                             modifier = Modifier.fillMaxWidth()
                         ) {
                             Row(Modifier.padding(horizontal = 14.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-                                Box(Modifier.size(36.dp).clip(RoundedCornerShape(10.dp)).background(OpenCodeAccent.copy(alpha = 0.13f)), contentAlignment = Alignment.Center) {
-                                    Icon(methodIcon(opt), null, tint = OpenCodeAccent, modifier = Modifier.size(19.dp))
+                                Box(Modifier.size(36.dp).clip(RoundedCornerShape(10.dp)).background(AppColors.primary.copy(alpha = 0.13f)), contentAlignment = Alignment.Center) {
+                                    Icon(methodIcon(opt), null, tint = AppColors.primary, modifier = Modifier.size(19.dp))
                                 }
                                 Spacer(Modifier.width(12.dp))
                                 Column(Modifier.weight(1f)) {
@@ -513,8 +512,8 @@ private fun ProviderSignInSheet(backend: OpenCodeChatBackend, integ: OpenCodeAut
                         Text(stringResource(R.string.open_code_providers_page_enter_this_code_on_the_sign_in), fontSize = 12.5.sp, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f))
                         Spacer(Modifier.height(6.dp))
                         Surface(
-                            shape = RoundedCornerShape(14.dp), color = OpenCodeAccent.copy(alpha = 0.1f),
-                            border = BorderStroke(1.dp, OpenCodeAccent.copy(alpha = 0.4f)), modifier = Modifier.fillMaxWidth()
+                            shape = RoundedCornerShape(14.dp), color = AppColors.primary.copy(alpha = 0.1f),
+                            border = BorderStroke(1.dp, AppColors.primary.copy(alpha = 0.4f)), modifier = Modifier.fillMaxWidth()
                         ) {
                             Row(Modifier.padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                                 Text(code, fontSize = 26.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace, letterSpacing = 2.sp,
@@ -522,7 +521,7 @@ private fun ProviderSignInSheet(backend: OpenCodeChatBackend, integ: OpenCodeAut
                                 IconButton(onClick = {
                                     (context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager).setPrimaryClip(ClipData.newPlainText("Code", code))
                                     toast("代码已复制")
-                                }) { Icon(Icons.Outlined.ContentCopy, stringResource(R.string.code_block_copy_code), tint = OpenCodeAccent) }
+                                }) { Icon(Icons.Outlined.ContentCopy, stringResource(R.string.code_block_copy_code), tint = AppColors.primary) }
                             }
                         }
                         Spacer(Modifier.height(10.dp))
@@ -537,7 +536,7 @@ private fun ProviderSignInSheet(backend: OpenCodeChatBackend, integ: OpenCodeAut
                                 .onFailure { toast("没有可打开该页面的浏览器", ok = false) }
                         },
                         shape = RoundedCornerShape(12.dp),
-                        colors = ButtonDefaults.buttonColors(containerColor = OpenCodeAccent, contentColor = Color.White),
+                        colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary, contentColor = MaterialTheme.colorScheme.onPrimary),
                         modifier = Modifier.fillMaxWidth().height(48.dp)
                     ) {
                         Icon(Icons.AutoMirrored.Outlined.OpenInNew, null, Modifier.size(17.dp)); Spacer(Modifier.width(6.dp))
@@ -545,7 +544,7 @@ private fun ProviderSignInSheet(backend: OpenCodeChatBackend, integ: OpenCodeAut
                     }
                     Spacer(Modifier.height(10.dp))
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        CircularProgressIndicator(Modifier.size(14.dp), strokeWidth = 2.dp, color = OpenCodeAccent)
+                        CircularProgressIndicator(Modifier.size(14.dp), strokeWidth = 2.dp, color = AppColors.primary)
                         Spacer(Modifier.width(8.dp))
                         val left = a.expiresAt?.let { ((it - now) / 1000).coerceAtLeast(0) }
                         Text(
@@ -602,7 +601,7 @@ private fun ProviderSignInSheet(backend: OpenCodeChatBackend, integ: OpenCodeAut
                 // ---- the chosen method: its form, then the action
                 else -> {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(methodIcon(m), null, tint = OpenCodeAccent, modifier = Modifier.size(18.dp))
+                        Icon(methodIcon(m), null, tint = AppColors.primary, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(8.dp))
                         Text(OpenCodeAuth.methodTitle(m), fontWeight = FontWeight.SemiBold, fontSize = 14.sp, modifier = Modifier.weight(1f))
                         if (methods.size > 1) TextButton(onClick = { method = null; failed = null }) { Text(stringResource(R.string.open_code_providers_page_other_ways)) }
@@ -653,10 +652,10 @@ private fun ProviderSignInSheet(backend: OpenCodeChatBackend, integ: OpenCodeAut
                         },
                         enabled = !busy && missing == null && (!m.isKey || key.isNotBlank()),
                         shape = RoundedCornerShape(12.dp),
-                        colors = ButtonDefaults.buttonColors(containerColor = OpenCodeAccent, contentColor = Color.White),
+                        colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary, contentColor = MaterialTheme.colorScheme.onPrimary),
                         modifier = Modifier.fillMaxWidth().height(48.dp)
                     ) {
-                        if (busy) CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp, color = Color.White)
+                        if (busy) CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp, color = MaterialTheme.colorScheme.onPrimary)
                         else Text(when { m.isKey -> stringResource(R.string.agy_cloud_ui_connect); m.isExternal -> stringResource(R.string.open_code_providers_page_use_the_server_s_login); else -> stringResource(R.string.open_code_providers_page_start_sign_in) })
                     }
                     if (missing != null) Text(stringResource(R.string.open_code_providers_page_fill_in, missing.toString()), fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.5f), modifier = Modifier.padding(top = 4.dp))

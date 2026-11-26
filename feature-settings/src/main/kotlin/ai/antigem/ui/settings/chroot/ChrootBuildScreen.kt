@@ -103,7 +103,7 @@ fun ChrootBuildScreen(onClose: () -> Unit) {
             IconButton(onClick = { if (!busy) onClose() }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "返回", tint = AppColors.onBackground) }
             Column(Modifier.weight(1f)) {
                 Text("Ubuntu chroot（root）", fontSize = 18.sp, fontWeight = FontWeight.Bold, color = AppColors.onBackground)
-                Text("需要 AntiGem 的 chroot 版本", fontSize = 11.5.sp, color = AppColors.textSecondary)
+                Text("需要 Agclio 的 chroot 版本", fontSize = 11.5.sp, color = AppColors.textSecondary)
             }
         }
         HorizontalDivider(color = AppColors.border.copy(alpha = 0.5f))
@@ -112,9 +112,9 @@ fun ChrootBuildScreen(onClose: () -> Unit) {
             Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(16.dp),
             verticalArrangement = chrootColumnSpacing
         ) {
-            ChrootSection("chroot 版本", "当前是 AntiGem 的普通版本", Icons.Outlined.Storage, AppColors.success) {
+            ChrootSection("chroot 版本", "当前是 Agclio 的普通版本", Icons.Outlined.Storage, AppColors.success) {
                 Text(
-                    "在已 root 的手机上，智能体可以通过 chroot 在真正的 Ubuntu（apt、glibc、sudo）中运行。它使用 AntiGem " +
+                    "在已 root 的手机上，智能体可以通过 chroot 在真正的 Ubuntu（apt、glibc、sudo）中运行。它使用 Agclio " +
                         "桥接的 Linux 版本，该版本只有 chroot 版才包含（大约多 4 MB），因此其他手机不会下载它。",
                     fontSize = 12.5.sp, lineHeight = 17.sp, color = AppColors.onBackground
                 )
@@ -144,8 +144,8 @@ fun ChrootBuildScreen(onClose: () -> Unit) {
                     )
                 }
                 is ChrootBuildStep.Downloaded -> ChrootNote(
-                    if (s.opened) "已下载。请在 Android 安装器中确认更新：AntiGem 将以 chroot 版本重启。"
-                    else "已下载。请允许 AntiGem 安装应用（Android 已打开该设置），然后返回并点击安装。",
+                    if (s.opened) "已下载。请在 Android 安装器中确认更新：Agclio 将以 chroot 版本重启。"
+                    else "已下载。请允许 Agclio 安装应用（Android 已打开该设置），然后返回并点击安装。",
                     if (s.opened) AppColors.success else AppColors.warning
                 )
                 is ChrootBuildStep.Failed -> ChrootNote(s.message, AppColors.danger)

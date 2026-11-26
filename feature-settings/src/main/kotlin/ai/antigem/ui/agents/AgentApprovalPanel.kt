@@ -1,5 +1,6 @@
 package ai.antigem.ui.agents
 
+import ai.antigem.theme.AppColors
 import ai.antigem.core.resources.R
 import androidx.compose.ui.res.stringResource
 import androidx.compose.animation.AnimatedContent
@@ -69,7 +70,6 @@ import ai.antigem.domain.model.AgentKind
 import ai.antigem.theme.AntiGemDesign
 import ai.antigem.theme.isAppInDarkTheme
 import ai.antigem.ui.components.MarkdownContent
-import ai.antigem.ui.components.accent
 import ai.antigem.ui.components.label
 import ai.antigem.ui.designsystem.DsPrimaryPillButton
 import ai.antigem.ui.designsystem.dsGroupedCardColor
@@ -154,7 +154,7 @@ fun AgentApprovalPanel(
 
 @Composable
 private fun ApprovalBody(item: ApprovalItem, count: Int, onAllowAll: (() -> Unit)?, onDenyAll: (() -> Unit)?) {
-    val accent = item.agent.accent()
+    val accent = AppColors.primary
     var denying by remember { mutableStateOf(false) }
     val denyLabel = item.denyLabel ?: stringResource(R.string.mini_app_ui_deny)
     val denyPlaceholder = item.denyPlaceholder ?: stringResource(R.string.main_ui_tell_the_agent_what_to_do_instead)

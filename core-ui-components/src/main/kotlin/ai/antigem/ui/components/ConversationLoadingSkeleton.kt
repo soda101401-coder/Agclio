@@ -1,21 +1,19 @@
 package ai.antigem.ui.components
 
-import ai.antigem.theme.AppColors
 
+import androidx.compose.material.icons.filled.PlayArrow
+import ai.antigem.theme.AppColors
 import ai.antigem.core.resources.R
 import androidx.compose.ui.res.stringResource
-import androidx.compose.animation.core.*
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.animation.core.*
 import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.Login
 import androidx.compose.material.icons.filled.CloudOff
-import androidx.compose.material.icons.filled.Person
-import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material.icons.outlined.PowerSettingsNew
 import androidx.compose.material.icons.outlined.SmartToy
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
@@ -30,18 +28,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-
-@Composable
-fun EngineWarmingUpView(
-    modifier: Modifier = Modifier
-) {
-    ai.antigem.ui.designsystem.DsEmptyState(
-        icon = Icons.Outlined.SmartToy,
-        title = stringResource(R.string.conversation_loading_skeleton_waking_up_antigravity),
-        subtitle = stringResource(R.string.conversation_loading_skeleton_the_background_ai_engine_is_starting_up),
-        modifier = modifier.fillMaxSize()
-    )
-}
 
 @Composable
 fun DrawerEngineWarmingUpView(
@@ -279,30 +265,6 @@ fun SidebarChatListSkeleton(
 }
 
 /**
- * Friendly, cute sign-in prompt card displayed on the New Chat screen when the user is not authenticated.
- */
-@Composable
-fun NewChatSignInPromptCard(
-    onSignInClick: () -> Unit,
-    modifier: Modifier = Modifier
-) {
-    Column(
-        modifier = modifier
-            .fillMaxWidth(),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.Center
-    ) {
-        ai.antigem.ui.designsystem.DsEmptyState(
-            icon = Icons.Default.Person,
-            title = stringResource(R.string.conversation_loading_skeleton_sign_in_to_antigravity),
-            subtitle = stringResource(R.string.conversation_loading_skeleton_please_sign_in_to_send_messages_manage),
-            actionLabel = stringResource(R.string.conversation_loading_skeleton_sign_in),
-            onAction = onSignInClick
-        )
-    }
-}
-
-/**
  * Monochrome offline notification banner displayed when device has no network connection.
  */
 @Composable
@@ -315,34 +277,3 @@ fun NewChatOfflinePromptCard(
         modifier = modifier.padding(horizontal = 24.dp)
     )
 }
-
-/**
- * Monochrome status view displayed on New Chat while checking or verifying sign-in status.
- */
-@Composable
-fun NewChatCheckingAuthPromptCard(
-    modifier: Modifier = Modifier
-) {
-    ai.antigem.ui.designsystem.DsEmptyState(
-        icon = Icons.Outlined.SmartToy,
-        title = stringResource(R.string.conversation_loading_skeleton_checking_account_status),
-        subtitle = stringResource(R.string.conversation_loading_skeleton_verifying_your_sign_in_with_antigravity_you),
-        modifier = modifier
-    )
-}
-
-/**
- * Monochrome status view displayed when the server is stopped / offline.
- */
-@Composable
-fun ServerStoppedPromptCard(
-    modifier: Modifier = Modifier
-) {
-    ai.antigem.ui.designsystem.DsEmptyState(
-        icon = Icons.Outlined.PowerSettingsNew,
-        title = stringResource(R.string.conversation_loading_skeleton_antigravity_is_stopped),
-        subtitle = stringResource(R.string.conversation_loading_skeleton_the_local_ai_engine_is_currently_stopped),
-        modifier = modifier
-    )
-}
-

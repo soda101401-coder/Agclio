@@ -7,18 +7,6 @@ import androidx.compose.ui.graphics.Color
 // always picked by the current mode (`if (isDark) …Dark else …Light`): both names of a pair give the theme's color.
 // New code should use AppColors or MaterialTheme.colorScheme directly.
 
-/** Main accent (the theme's primary). */
-val ClaudeCream: Color get() = AppColors.background
-val ClaudeWarmSurface: Color get() = AppColors.background
-val ClaudeUserBubbleLight: Color get() = AppColors.userBubble
-val ClaudeThinkingLight: Color get() = AppColors.thinkingBg
-
-val ClaudeDarkBg: Color get() = AppColors.background
-/** Cards and panels. */
-val ClaudeDarkSurface: Color get() = AppColors.card
-val ClaudeUserBubbleDark: Color get() = AppColors.userBubble
-val ClaudeThinkingDark: Color get() = AppColors.thinkingBg
-
 /** Background of code blocks in chats. */
 val CodeBlockBgDark: Color get() = AppColors.codeBg
 val TextPrimaryLight: Color get() = AppColors.onBackground
@@ -30,5 +18,3 @@ val TextSecondaryDark: Color get() = AppColors.textSecondary
 val QuotaGreen: Color get() = AppColors.success
 val QuotaAmber: Color get() = AppColors.warning
 val QuotaRed: Color get() = AppColors.danger
-
-val GeminiPurple: Color get() = AppColors.accentAlt

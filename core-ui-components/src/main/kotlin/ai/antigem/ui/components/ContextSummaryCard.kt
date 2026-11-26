@@ -27,8 +27,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
-import ai.antigem.theme.ClaudeThinkingDark
-import ai.antigem.theme.ClaudeThinkingLight
 import ai.antigem.theme.QuotaGreen
 
 /**
@@ -46,7 +44,7 @@ fun ActiveContextSummaryCard(
     var showEditDialog by remember { mutableStateOf(false) }
 
     val isDark = MaterialTheme.colorScheme.background.red < 0.5f
-    val bgColor = if (isDark) ClaudeThinkingDark else ClaudeThinkingLight
+    val bgColor = if (isDark) AppColors.thinkingBg else AppColors.thinkingBg
 
     Card(
         modifier = modifier

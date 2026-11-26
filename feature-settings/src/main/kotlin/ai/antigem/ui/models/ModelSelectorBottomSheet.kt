@@ -1,5 +1,6 @@
 package ai.antigem.ui.models
 
+import ai.antigem.theme.AppColors
 import ai.antigem.core.resources.R
 import androidx.compose.ui.res.stringResource
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -12,7 +13,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -26,8 +26,6 @@ import ai.antigem.domain.model.QuotaGroup
 import ai.antigem.domain.model.QuotaSummaryResponse
 import ai.antigem.ui.components.ModelBrandLogo
 import ai.antigem.ui.components.BrandLogoTone
-import ai.antigem.ui.components.AgyAccent
-import ai.antigem.ui.components.ClaudeAccent
 
 /**
  * Antigravity's model picker, laid out like Claude Code's and OpenCode's: one section per quota group with its
@@ -77,10 +75,10 @@ fun ModelSelectorBottomSheet(
         refreshing = isRefreshing,
         onRefresh = onRefresh,
         actions = {
-            if (groups.size > 1) EditGroupsAction(editing, AgyAccent) { editing = !editing }
+            if (groups.size > 1) EditGroupsAction(editing, AppColors.primary) { editing = !editing }
         }
     ) { query, noMatches ->
-        if (editing) item("edit") { EditGroupsBanner(AgyAccent) { editing = false } }
+        if (editing) item("edit") { EditGroupsBanner(AppColors.primary) { editing = false } }
 
         var first = true
         sections.forEach { section ->
@@ -92,7 +90,7 @@ fun ModelSelectorBottomSheet(
             if (shown.isNotEmpty()) {
                 val firstGroup = first
                 first = false
-                val accent = section.group?.let(::agyGroupColor) ?: AgyAccent
+                val accent = AppColors.primary
                 item("group:${section.group?.id.orEmpty()}") {
                     ModelChoiceGroupLabel(
                         title = title,
@@ -188,13 +186,6 @@ fun ModelSelectorBottomSheet(
 }
 
 private data class AgySection(val group: QuotaGroup?, val families: List<SubGroupedModel>)
-
-private fun agyGroupColor(g: QuotaGroup): Color = when {
-    g.id == "argon" || g.title.contains("argon", ignoreCase = true) -> Color(0xFF9B6BDF)
-    g.id == "claude_gpt" || g.title.contains("claude", ignoreCase = true) || g.title.contains("gpt", ignoreCase = true) -> ClaudeAccent
-    g.id == "gemini" || g.title.contains("gemini", ignoreCase = true) -> AgyAccent
-    else -> Color(0xFF14B8A6)
-}
 
 fun tierRank(label: String): Int = when (label.lowercase()) {
     "low" -> 1

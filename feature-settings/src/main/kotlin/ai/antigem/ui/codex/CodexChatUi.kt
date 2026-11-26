@@ -1,5 +1,6 @@
 package ai.antigem.ui.codex
 
+import ai.antigem.theme.AppColors
 import ai.antigem.core.resources.R
 import ai.antigem.ui.models.modelMatches
 import ai.antigem.ui.models.ModelChoiceSheet
@@ -40,7 +41,6 @@ import ai.antigem.domain.model.AgentKind
 import ai.antigem.domain.model.ChatMessage
 import ai.antigem.ui.agents.ApprovalChoice
 import ai.antigem.ui.agents.ApprovalItem
-import ai.antigem.ui.components.CodexAccent
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
@@ -157,7 +157,7 @@ fun codexModeDescription(mode: String): String = when (mode) {
 fun codexModeColor(mode: String): androidx.compose.ui.graphics.Color = when (mode) {
     CodexPreferences.MODE_FULL -> ai.antigem.theme.AppColors.warning
     CodexPreferences.MODE_READ_ONLY -> ai.antigem.theme.AppColors.accentTeal
-    else -> CodexAccent
+    else -> AppColors.primary
 }
 
 fun codexModeIcon(mode: String): ImageVector = when (mode) {

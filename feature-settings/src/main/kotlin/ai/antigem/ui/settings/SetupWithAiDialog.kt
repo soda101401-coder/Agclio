@@ -51,10 +51,6 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import ai.antigem.domain.model.AgentKind
-import ai.antigem.ui.components.AgyAccent
-import ai.antigem.ui.components.ClaudeAccent
-import ai.antigem.ui.components.CodexAccent
-import ai.antigem.ui.components.OpenCodeAccent
 
 /** What the user wants out of a repository AntiGem could not install by itself. */
 enum class RepoSetupKind(val label: String) { ALL("全部"), SKILLS("技能"), PLUGINS("插件 / 市场") }
@@ -64,13 +60,6 @@ private fun agentName(agent: AgentKind) = when (agent) {
     AgentKind.CODEX -> "Codex"
     AgentKind.AGY -> "Antigravity (agy)"
     AgentKind.OPENCODE -> "OpenCode"
-}
-
-private fun agentAccent(agent: AgentKind) = when (agent) {
-    AgentKind.CLAUDE -> ClaudeAccent
-    AgentKind.CODEX -> CodexAccent
-    AgentKind.AGY -> AgyAccent
-    AgentKind.OPENCODE -> OpenCodeAccent
 }
 
 /** owner/repo, owner/repo@branch or a GitHub link → a link any agent can open. */
@@ -162,7 +151,7 @@ fun SetupWithAiDialog(source: String, agent: AgentKind, reason: String?, onDismi
     var kind by remember { mutableStateOf(RepoSetupKind.ALL) }
     var copied by remember { mutableStateOf(false) }
     val prompt = remember(source, target, kind) { repoSetupPrompt(source, target, kind) }
-    val accent = agentAccent(target)
+    val accent = MaterialTheme.colorScheme.primary
     LaunchedEffect(prompt) { copied = false }
 
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
@@ -178,7 +167,7 @@ fun SetupWithAiDialog(source: String, agent: AgentKind, reason: String?, onDismi
                 }
                 Spacer(Modifier.height(6.dp))
                 Text(
-                    "AntiGem 无法自行添加 ${source.trim()}" + (reason?.takeIf { it.isNotBlank() }?.let { "：$it。" } ?: "。") +
+                    "Agclio 无法自行添加 ${source.trim()}" + (reason?.takeIf { it.isNotBlank() }?.let { "：$it。" } ?: "。") +
                         "AI 智能体可以阅读它的 README 并帮你完成配置。",
                     fontSize = 12.5.sp, lineHeight = 17.sp, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.75f)
                 )
@@ -189,7 +178,7 @@ fun SetupWithAiDialog(source: String, agent: AgentKind, reason: String?, onDismi
                     AgentKind.entries.forEach { a ->
                         FilterChip(
                             selected = target == a, onClick = { target = a }, label = { Text(agentName(a), fontSize = 12.sp) },
-                            colors = FilterChipDefaults.filterChipColors(selectedContainerColor = agentAccent(a).copy(alpha = 0.18f), selectedLabelColor = agentAccent(a))
+                            colors = FilterChipDefaults.filterChipColors(selectedContainerColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.18f), selectedLabelColor = MaterialTheme.colorScheme.primary)
                         )
                     }
                 }
@@ -243,7 +232,7 @@ fun SetupWithAiDialog(source: String, agent: AgentKind, reason: String?, onDismi
                         onClick = { copyText(context, prompt); copied = true },
                         colors = ButtonDefaults.buttonColors(containerColor = accent)
                     ) {
-                        Icon(if (copied) Icons.Outlined.Check else Icons.Outlined.ContentCopy, null, Modifier.size(16.dp), tint = Color.White)
+                        Icon(if (copied) Icons.Outlined.Check else Icons.Outlined.ContentCopy, null, Modifier.size(16.dp), tint = MaterialTheme.colorScheme.onPrimary)
                         Spacer(Modifier.width(6.dp))
                         Text(if (copied) stringResource(R.string.code_block_copied) else stringResource(R.string.setup_with_ai_dialog_copy_prompt))
                     }
@@ -255,7 +244,7 @@ fun SetupWithAiDialog(source: String, agent: AgentKind, reason: String?, onDismi
 
 private fun copyText(context: Context, text: String) {
     (context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager)
-        ?.setPrimaryClip(ClipData.newPlainText("AntiGem setup prompt", text))
+        ?.setPrimaryClip(ClipData.newPlainText("Agclio setup prompt", text))
 }
 
 /** A small "Set up with AI" link under an error, to open [SetupWithAiDialog] again. */

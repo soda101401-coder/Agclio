@@ -620,7 +620,7 @@ internal fun ServersSubScreen(
     ) {
         SettingsSectionTitle(stringResource(R.string.settings_terminal_runtime))
         val runtimeModes = listOf(
-            Triple("phone", "AntiGem", "在手机的内置环境运行，无需 root。"),
+            Triple("phone", stringResource(R.string.app_name), "在手机的内置环境运行，无需 root。"),
             Triple("chroot", "Ubuntu chroot", "在手机的 Ubuntu 环境运行，需 root。"),
             Triple("server", "服务器", "通过域名或开放端口访问服务器。"),
             Triple("tunnel", "SSH 隧道", "通过 SSH 访问服务器，无需开放服务端口。")
@@ -1063,7 +1063,7 @@ internal fun ServersSubScreen(
                         fontSize = 11.sp, color = subtle)
                     Text("• 从应用内安装（设置 → 各智能体 → 安装）会使用智能体官方的 Linux 安装脚本，它们会装到这些默认位置。",
                         fontSize = 11.sp, color = subtle)
-                    Text("• IDE 桥接：AntiGem 每次启动都会把本应用版本的桥接放到 ${ai.antigem.data.local.chroot.ChrootManager.BRIDGE_IN_CHROOT}。填其他路径则改为运行你自己的桥接。",
+                    Text("• IDE 桥接：Agclio 每次启动都会把本应用版本的桥接放到 ${ai.antigem.data.local.chroot.ChrootManager.BRIDGE_IN_CHROOT}。填其他路径则改为运行你自己的桥接。",
                         fontSize = 11.sp, color = subtle)
                     Spacer(Modifier.height(10.dp))
                     OutlinedButton(
@@ -1088,7 +1088,7 @@ internal fun ServersSubScreen(
                         Icon(Icons.Outlined.Terminal, null, tint = AppColors.primary, modifier = Modifier.size(22.dp))
                         Spacer(Modifier.width(10.dp))
                         Column(Modifier.weight(1f)) {
-                            Text("AntiGem 中的智能体路径", fontSize = 14.5.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface)
+                            Text("Agclio 中的智能体路径", fontSize = 14.5.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface)
                             Text("仅供高级使用：留空则使用默认值（灰色显示）", fontSize = 11.5.sp, color = subtle)
                         }
                     }
@@ -1213,7 +1213,7 @@ internal fun ServersSubScreen(
                 val bridge = AuthPreferences.normalizeServerUrl(bridgeText, ai.antigem.data.preferences.AppBuildConfig.bridgePort)
                 val problem = when {
                     !remote && phoneChroot && ai.antigem.data.local.chroot.ChrootManager.activeInstall(context) == null ->
-                        "请先安装 Ubuntu chroot（上方「安装或查找」），或选择 AntiGem。"
+                        "请先安装 Ubuntu chroot（上方「安装或查找」），或选择 Agclio。"
                     bridge == null -> "IDE 桥接地址无效。"
                     hub == null -> "AGY Hub 地址无效。"
                     remote && tunnel && (!AuthPreferences.isLoopbackHost(AuthPreferences.hostOf(bridge)) || !AuthPreferences.isLoopbackHost(AuthPreferences.hostOf(hub))) ->

@@ -1,5 +1,7 @@
 package ai.antigem.ui.opencode
 
+import ai.antigem.ui.agents.agentStatusColor
+import ai.antigem.theme.AppColors
 import ai.antigem.ui.settings.SettingsRowItem
 import ai.antigem.ui.settings.SettingsRowList
 
@@ -98,7 +100,6 @@ import ai.antigem.data.agent.opencode.obj
 import ai.antigem.data.agent.opencode.str
 import ai.antigem.ui.components.AppToastHelper
 import ai.antigem.ui.components.ChatToastType
-import ai.antigem.ui.components.OpenCodeAccent
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
@@ -136,13 +137,13 @@ fun OpenCodeSettingsGroup(backend: OpenCodeChatBackend, cardBg: Color, onOpen: (
     }
     @Composable
     fun row(page: OpenCodeSettingsPage, icon: androidx.compose.ui.graphics.vector.ImageVector, value: String? = null, valueColor: Color? = null) =
-        SettingsRowItem(icon, OpenCodeAccent, stringResource(page.titleRes), value, valueColor) { onOpen(page) }
+        SettingsRowItem(icon, AppColors.primary, stringResource(page.titleRes), value, valueColor) { onOpen(page) }
     SettingsRowList(
         cardBg = cardBg,
         groups = listOf(
             listOf(row(OpenCodeSettingsPage.SERVER, Icons.Outlined.Dns,
                 if (state == OpenCodeState.READY) status?.version ?: state.label else state.label,
-                if (state == OpenCodeState.READY) OpenCodeAccent else MaterialTheme.colorScheme.error)),
+                agentStatusColor(state))),
             listOf(
                 row(OpenCodeSettingsPage.DEFAULTS, Icons.Outlined.Tune, openCodeModeLabel(mode)),
                 row(OpenCodeSettingsPage.PROVIDERS, Icons.Outlined.Cloud,
@@ -167,7 +168,7 @@ fun OpenCodeSettingsScreen(
             Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            ai.antigem.ui.settings.AgentSkillsPanel(ai.antigem.domain.model.AgentKind.OPENCODE, OpenCodeAccent)
+            ai.antigem.ui.settings.AgentSkillsPanel(ai.antigem.domain.model.AgentKind.OPENCODE, AppColors.primary)
         }
         return
     }
@@ -233,7 +234,7 @@ fun OpenCodeSettingsScreen(
                     Text(
                         listOfNotNull(state.label, status?.version, if (status?.running == true) "服务运行中" else null).joinToString(" · "),
                         fontSize = 12.sp,
-                        color = if (state == OpenCodeState.READY) OpenCodeAccent else MaterialTheme.colorScheme.error
+                        color = agentStatusColor(state)
                     )
                 }
                 if (loading) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
@@ -259,7 +260,7 @@ fun OpenCodeSettingsScreen(
                             onClick = { backend.startCliJob("install") },
                             enabled = !jobRunning,
                             shape = RoundedCornerShape(12.dp),
-                            colors = ButtonDefaults.buttonColors(containerColor = OpenCodeAccent, contentColor = Color.White)
+                            colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary, contentColor = MaterialTheme.colorScheme.onPrimary)
                         ) { Text(if (jobRunning) stringResource(R.string.claude_settings_screen_installing) else stringResource(R.string.open_code_settings_screen_install_opencode)) }
                     } else {
                         OutlinedButton(onClick = { backend.startCliJob("update") }, enabled = !jobRunning, shape = RoundedCornerShape(12.dp)) {
@@ -268,7 +269,7 @@ fun OpenCodeSettingsScreen(
                     }
                     if (jobRunning) {
                         Spacer(Modifier.width(10.dp))
-                        CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp, color = OpenCodeAccent)
+                        CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp, color = AppColors.primary)
                     }
                 }
                 job?.let { j ->
@@ -399,7 +400,7 @@ fun OpenCodeSettingsScreen(
             customs.forEach { p ->
                 HorizontalDivider(Modifier.padding(vertical = 8.dp), color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f))
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(Icons.Outlined.Cloud, null, tint = OpenCodeAccent, modifier = Modifier.size(18.dp))
+                    Icon(Icons.Outlined.Cloud, null, tint = AppColors.primary, modifier = Modifier.size(18.dp))
                     Spacer(Modifier.width(8.dp))
                     Column(Modifier.weight(1f)) {
                         Text(p.name, fontWeight = FontWeight.SemiBold, fontSize = 13.5.sp)
@@ -562,7 +563,7 @@ private fun CustomProviderDialog(backend: OpenCodeChatBackend, initial: OpenCode
                     Button(
                         onClick = { save() },
                         enabled = !saving && name.isNotBlank() && baseUrl.isNotBlank() && models.isNotEmpty(),
-                        colors = ButtonDefaults.buttonColors(containerColor = OpenCodeAccent)
+                        colors = ButtonDefaults.buttonColors(containerColor = AppColors.primary)
                     ) { Text(if (saving) "正在保存…" else "保存") }
                 }
                 error?.let { Text(it, color = MaterialTheme.colorScheme.error, fontSize = 12.sp, modifier = Modifier.padding(horizontal = 18.dp, vertical = 2.dp)) }
@@ -610,7 +611,7 @@ private fun CustomProviderDialog(backend: OpenCodeChatBackend, initial: OpenCode
                         Column(Modifier.padding(top = 14.dp)) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Text("模型", fontWeight = FontWeight.SemiBold, fontSize = 15.sp, modifier = Modifier.weight(1f))
-                                if (fetching) CircularProgressIndicator(Modifier.size(16.dp).padding(end = 2.dp), strokeWidth = 2.dp, color = OpenCodeAccent)
+                                if (fetching) CircularProgressIndicator(Modifier.size(16.dp).padding(end = 2.dp), strokeWidth = 2.dp, color = AppColors.primary)
                                 TextButton(onClick = { fetch() }, enabled = baseUrl.isNotBlank() && !fetching) {
                                     Icon(Icons.Outlined.Refresh, null, Modifier.size(16.dp))
                                     Spacer(Modifier.width(4.dp))
@@ -738,8 +739,8 @@ private fun CapabilityChip(label: String, icon: ImageVector, on: Boolean, onTogg
         label = { Text(label, fontSize = 11.5.sp) },
         leadingIcon = { Icon(icon, null, Modifier.size(14.dp)) },
         colors = FilterChipDefaults.filterChipColors(
-            selectedContainerColor = OpenCodeAccent.copy(alpha = 0.16f),
-            selectedLeadingIconColor = OpenCodeAccent
+            selectedContainerColor = AppColors.primary.copy(alpha = 0.16f),
+            selectedLeadingIconColor = AppColors.primary
         )
     )
 }

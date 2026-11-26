@@ -95,7 +95,7 @@ fun GlobalContextScreen() {
                 Spacer(Modifier.height(6.dp))
                 Text(
                     "包含当前运行环境（" + when (GlobalContext.runPlace) {
-                        GlobalContext.RunPlace.ANTIGEM -> "AntiGem 内置环境"
+                        GlobalContext.RunPlace.ANTIGEM -> "Agclio 内置环境"
                         GlobalContext.RunPlace.CHROOT -> "Ubuntu chroot"
                         GlobalContext.RunPlace.SERVER -> "远程服务器"
                     } + "）、权限约束与媒体展示规则。",

@@ -48,7 +48,6 @@ import ai.antigem.data.checkpoint.CheckpointSummary
 import ai.antigem.data.checkpoint.ProjectCheckpoints
 import ai.antigem.domain.model.AgentKind
 import ai.antigem.theme.AppColors
-import ai.antigem.ui.components.accent
 import ai.antigem.ui.components.label
 import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
@@ -216,7 +215,7 @@ fun CheckpointRestoreSheet(
 @Composable
 private fun SheetHeader(cp: CheckpointSummary, fromChat: Boolean) {
     val agent = agentOf(cp.agent)
-    val color = agent?.accent() ?: MaterialTheme.colorScheme.primary
+    val color = MaterialTheme.colorScheme.primary
     Row(verticalAlignment = Alignment.CenterVertically) {
         Box(Modifier.size(42.dp).clip(RoundedCornerShape(13.dp)).background(color.copy(alpha = 0.14f)), contentAlignment = Alignment.Center) {
             Icon(Icons.Outlined.History, null, tint = color, modifier = Modifier.size(22.dp))

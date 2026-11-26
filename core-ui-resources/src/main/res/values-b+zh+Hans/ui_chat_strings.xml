@@ -97,4 +97,5 @@
     <string name="turn_status_completed">已完成</string>
     <string name="turn_status_permission">等待确认</string>
     <string name="turn_status_reply">等待回复</string>
+    <string name="chat_screen_retry_loading">重试加载对话</string>
 </resources>

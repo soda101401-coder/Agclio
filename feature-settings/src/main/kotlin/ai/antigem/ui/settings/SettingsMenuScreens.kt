@@ -5,16 +5,15 @@
 
 package ai.antigem.ui.settings
 
-
+import android.Manifest
+import android.content.ComponentName
+import android.content.Context
 import androidx.annotation.StringRes
+import ai.antigem.theme.AppColors
 import ai.antigem.core.resources.R
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.platform.LocalResources
 import ai.antigem.ui.components.bouncyVerticalScroll
-import ai.antigem.ui.components.ClaudeAccent
-import android.Manifest
-import android.content.ComponentName
-import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
@@ -28,8 +27,8 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import ai.antigem.theme.isAppInDarkTheme
-import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -277,7 +276,7 @@ private fun MainSettingsMenu(
                     when {
                         ai.antigem.data.preferences.AuthPreferences.currentRemoteMode -> "Server"
                         ai.antigem.data.local.chroot.ChrootManager.isActiveNow() -> "Ubuntu chroot"
-                        else -> "AntiGem"
+                        else -> stringResource(R.string.app_name)
                     } + if (serverColor == QuotaGreen) "" else " · $serverValue",
                     serverColor
                 ),

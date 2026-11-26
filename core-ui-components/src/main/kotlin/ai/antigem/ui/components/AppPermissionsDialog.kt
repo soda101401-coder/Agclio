@@ -312,7 +312,7 @@ fun AppPermissionsDialog(
                         )
                         PermissionRow(
                             icon = Icons.Outlined.Mic,
-                            accent = GeminiPurple,
+                            accent = AppColors.accentAlt,
                             title = stringResource(R.string.app_permissions_microphone_title),
                             subtitle = stringResource(R.string.app_permissions_microphone_subtitle),
                             required = false,

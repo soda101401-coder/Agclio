@@ -130,7 +130,7 @@
     <string name="claude_providers_page_disable_experimental_betas">"禁用实验性测试版"</string>
     <string name="claude_providers_page_turn_on_if_the_provider_answers_400">"如果提供商回答有关未知字段或 Beta 标头的 400，则打开。"</string>
     <string name="claude_providers_page_headers_one_per_line">"标题（每行一个）"</string>
-    <string name="claude_providers_page_x_title_antigem_http_referer_https_example">"X-Title: AntiGem\nHTTP-Referer: https://example.com"</string>
+    <string name="claude_providers_page_x_title_antigem_http_referer_https_example">"X-Title: Agclio\nHTTP-Referer: https://example.com"</string>
     <string name="claude_providers_page_environment_name_value_one_per_line">"环境（NAME=值，每行一个）"</string>
     <string name="claude_providers_page_these_win_over_everything_above_so_they">"这些克服了上述所有问题，因此它们可以解决提供商的怪癖。"</string>
     <string name="claude_providers_page_changes_apply_the_next_time_a_chat">"更改将在下次聊天进程启动时应用（切换其模型或重新打开聊天）。"</string>

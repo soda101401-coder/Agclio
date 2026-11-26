@@ -105,7 +105,7 @@ fun ChrootRuntimeCard(
     }
     ChrootSection("Ubuntu chroot", when {
             // the normal build has no Linux bridge: the setup page offers the chroot build
-            !ai.antigem.data.preferences.AppBuildConfig.hasChroot -> "需要一台已 root 的手机，以及 AntiGem 的 chroot 版本（同一个 App，带有 chroot 的桥接，覆盖安装在本版本之上）"
+            !ai.antigem.data.preferences.AppBuildConfig.hasChroot -> "需要一台已 root 的手机，以及 Agclio 的 chroot 版本（同一个 App，带有 chroot 的桥接，覆盖安装在本版本之上）"
             installs.isEmpty() -> "尚未安装：需要一台已 root 的手机（Magisk、KernelSU 或 APatch）"
             else -> "通过 root 运行真正的 Ubuntu（apt、glibc、sudo）。点按任一项即可管理：状态、挂载、文件夹、软件包"
         },
@@ -163,12 +163,12 @@ fun TermuxRuntimeCard(cardBg: Color, cardBorder: BorderStroke, onInstall: () -> 
     LaunchedEffect(installerState) {
         if (installerState is ai.antigem.data.local.LocalInstallerState.Success) onInstalled()
     }
-    ChrootSection("AntiGem", if (installed) "AntiGem 内置的 Linux 环境，使用独立文件：无需 root，软件包用 pkg install 安装"
-        else "未安装：AntiGem 内置的 Linux 环境（无需 root）",
+    ChrootSection("Agclio", if (installed) "Agclio 内置的 Linux 环境，使用独立文件：无需 root，软件包用 pkg install 安装"
+        else "未安装：Agclio 内置的 Linux 环境（无需 root）",
         Icons.Outlined.Terminal, AppColors.accentIndigo, cardBg, cardBorder) {
         if (!installed) {
             Button(onClick = onInstall, colors = ButtonDefaults.buttonColors(containerColor = AppColors.primary), shape = RoundedCornerShape(10.dp)) {
-                Text("安装 AntiGem 的环境")
+                Text("安装 Agclio 的环境")
             }
         } else {
             OutlinedButton(onClick = onFactoryReset, border = BorderStroke(1.dp, AppColors.danger.copy(alpha = 0.5f)), shape = RoundedCornerShape(10.dp)) {
@@ -176,7 +176,7 @@ fun TermuxRuntimeCard(cardBg: Color, cardBorder: BorderStroke, onInstall: () -> 
                 Spacer(Modifier.width(4.dp))
                 Text("删除所有应用数据（恢复出厂设置）…", color = AppColors.danger)
             }
-            ChrootNote("清除 AntiGem 的全部内容：内置环境、主目录、聊天记录和设置。位于" +
+            ChrootNote("清除 Agclio 的全部内容：内置环境、主目录、聊天记录和设置。位于" +
                 "${ChrootManager.BASE_DIR} 的 Ubuntu chroot 会保留（可在其专属页面删除）。")
         }
     }
@@ -328,7 +328,7 @@ fun ChrootManageScreen(
                             onFailure = { Text("无法检查：${it.message}", fontSize = 12.sp, color = AppColors.danger) }
                         )
                     }
-                    if (isActiveRuntime) ChrootNote("它正在使用中：桥接和智能体会停止，手机切回 AntiGem 的内置环境。删除完成后 AntiGem 会重新打开。", AppColors.warning)
+                    if (isActiveRuntime) ChrootNote("它正在使用中：桥接和智能体会停止，手机切回 Agclio 的内置环境。删除完成后 Agclio 会重新打开。", AppColors.warning)
                     Spacer(Modifier.height(10.dp))
                     Text("输入 ${install.name} 以确认：", fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold)
                     OutlinedTextField(deleteText, { deleteText = it }, singleLine = true, modifier = Modifier.fillMaxWidth())
@@ -404,7 +404,7 @@ fun ChrootManageScreen(
             }
             Text(install.path, fontSize = 11.sp, fontFamily = FontFamily.Monospace, color = AppColors.textSecondary)
             if (install.legacy) ChrootNote("由第一版 chroot 安装。通过“智能体运行位置 → 安装另一个 / 查找已有的 → 接管”，可让 " +
-                "AntiGem 完整管理它（设置、AntiGem 的 uid），或在下方删除它。", AppColors.warning)
+                "Agclio 完整管理它（设置、Agclio 的 uid），或在下方删除它。", AppColors.warning)
             message?.let { (text, isError) ->
                 Text(text, fontSize = 12.sp, color = if (isError) AppColors.danger else AppColors.success, modifier = Modifier.padding(top = 4.dp))
             }
@@ -548,8 +548,8 @@ fun ChrootManageScreen(
             if (mounted && s?.holderPid == null) ChrootNote("它的挂载位于 Android 命名空间中（全局模式或由旧启动器遗留）：备份前请先停止它。", AppColors.warning)
             HorizontalDivider(color = AppColors.border.copy(alpha = 0.35f), modifier = Modifier.padding(vertical = 10.dp))
             Text("干净镜像（用于分享）", fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold, color = AppColors.onBackground)
-            ChrootNote("不包含主目录、登录信息与历史记录、AntiGem 的文件、日志以及 apt 列表。选择一个文件夹：" +
-                "会在其中写入 ${ai.antigem.data.local.chroot.ChrootInstaller.prebuiltAsset()} 及其 .sha256，供 \"AntiGem Ubuntu (prebuilt)\"源" +
+            ChrootNote("不包含主目录、登录信息与历史记录、Agclio 的文件、日志以及 apt 列表。选择一个文件夹：" +
+                "会在其中写入 ${ai.antigem.data.local.chroot.ChrootInstaller.prebuiltAsset()} 及其 .sha256，供 \"Agclio Ubuntu (prebuilt)\"源" +
                 "下载的 GitHub 发布 ${ai.antigem.data.local.chroot.ChrootInstaller.PREBUILT_TAG} 直接使用。速度较慢（xz）：" +
                 "需要几分钟。")
             OutlinedButton(onClick = { imageLauncher.launch(null) }, enabled = task?.running != true, shape = RoundedCornerShape(10.dp),
@@ -563,7 +563,7 @@ fun ChrootManageScreen(
         ChrootUserSection(install, cardBg, cardBorder)
 
         // ---------------- exit
-        ChrootSection("AntiGem 退出时", "从菜单或通知中退出（退出对话框可以覆盖一次）。把 App 划掉不会停止任何东西。",
+        ChrootSection("Agclio 退出时", "从菜单或通知中退出（退出对话框可以覆盖一次）。把 App 划掉不会停止任何东西。",
             Icons.Outlined.ExitToApp, AppColors.warning, cardBg, cardBorder) {
             ChrootExitBehavior.entries.forEach { b ->
                 ChrootRadioRow(b.label, b.description, exitBehavior == b) {
@@ -588,7 +588,7 @@ fun ChrootManageScreen(
         }
 
         // ---------------- repair, about
-        ChrootSection("修复", "重新配置网络组、用户（AntiGem 的 uid）、DNS 和桥接", Icons.Outlined.Build, AppColors.accentAlt, cardBg, cardBorder) {
+        ChrootSection("修复", "重新配置网络组、用户（Agclio 的 uid）、DNS 和桥接", Icons.Outlined.Build, AppColors.accentAlt, cardBg, cardBorder) {
             OutlinedButton(onClick = {
                 ChrootManager.runTask(context, "正在修复 ${install.name}") { log ->
                     val st = ChrootManager.start(context, install, withBridge = true, onLine = log)
@@ -712,7 +712,7 @@ private fun ChrootPackagesSection(install: ChrootInstall, cardBg: Color, cardBor
 private fun ChrootUserSection(install: ChrootInstall, cardBg: Color, cardBorder: BorderStroke) {
     val context = LocalContext.current
     var password by remember { mutableStateOf("") }
-    ChrootSection("用户 ${install.user}", "它的 uid 就是 AntiGem 自己的（${android.os.Process.myUid()}），因此它与 App 共享的文件同时属于两者",
+    ChrootSection("用户 ${install.user}", "它的 uid 就是 Agclio 自己的（${android.os.Process.myUid()}），因此它与 App 共享的文件同时属于两者",
         Icons.Outlined.Person, AppColors.accentPink, cardBg, cardBorder) {
         OutlinedTextField(password, { password = it.replace("\n", "") }, label = { Text("新密码") }, singleLine = true,
             visualTransformation = PasswordVisualTransformation(), modifier = Modifier.fillMaxWidth())
@@ -747,8 +747,8 @@ private fun formatAge(sinceEpochSec: Long): String {
 @Composable
 fun TermuxOnlyNotice(title: String, cardBg: Color, cardBorder: BorderStroke, note: String? = null, onOpenEnvironment: () -> Unit) {
     Column(Modifier.fillMaxSize().padding(16.dp)) {
-        ChrootSection("$title 依赖 AntiGem 的内置环境", "此手机当前运行的是 Ubuntu chroot。" +
-            "$title 仍使用 AntiGem 内置环境的工具，因此暂时在此处不可用。", Icons.Outlined.Info, AppColors.warning, cardBg, cardBorder) {
+        ChrootSection("$title 依赖 Agclio 的内置环境", "此手机当前运行的是 Ubuntu chroot。" +
+            "$title 仍使用 Agclio 内置环境的工具，因此暂时在此处不可用。", Icons.Outlined.Info, AppColors.warning, cardBg, cardBorder) {
             if (note != null) ChrootNote(note, AppColors.info)
             OutlinedButton(onClick = onOpenEnvironment, shape = RoundedCornerShape(10.dp)) { Text("智能体运行位置") }
         }

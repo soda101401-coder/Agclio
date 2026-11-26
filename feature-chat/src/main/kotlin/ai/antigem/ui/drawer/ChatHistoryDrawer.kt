@@ -563,7 +563,7 @@ fun ChatHistoryDrawer(
                 item("history-intro") {
                     Column {
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text("AntiGem", Modifier.weight(1f), style = MaterialTheme.typography.titleLarge,
+                            Text(stringResource(R.string.app_name), Modifier.weight(1f), style = MaterialTheme.typography.titleLarge,
                                 fontWeight = FontWeight.Bold)
                             HistoryCircleButton(Icons.Outlined.Person, stringResource(R.string.accounts_ui_accounts),
                                 colors.onSurface.copy(alpha = 0.07f), colors.onSurface, onAccounts)

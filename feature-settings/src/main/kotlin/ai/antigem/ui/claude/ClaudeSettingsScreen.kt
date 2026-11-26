@@ -1,5 +1,6 @@
 package ai.antigem.ui.claude
 
+import ai.antigem.ui.agents.agentStatusColor
 import ai.antigem.ui.settings.SettingsRowItem
 import ai.antigem.ui.settings.SettingsRowList
 
@@ -108,11 +109,9 @@ import ai.antigem.data.agent.claude.ClaudeConfigManager
 import ai.antigem.data.agent.claude.ClaudeMcpAddRequest
 import ai.antigem.data.agent.claude.ClaudePluginAction
 import ai.antigem.data.agent.claude.ClaudePreferences
-import ai.antigem.theme.GeminiPurple
 import ai.antigem.theme.QuotaAmber
 import ai.antigem.theme.QuotaGreen
 import ai.antigem.theme.QuotaRed
-import ai.antigem.ui.components.ClaudeAccent
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
@@ -158,12 +157,12 @@ fun ClaudeSettingsGroup(deps: ClaudeSettingsDeps, cardBg: Color, onOpen: (Claude
         ClaudeStatus.SIGNED_OUT -> "未登录"
         else -> state.label
     }
-    val accountColor = state.dotColor
+    val accountColor = agentStatusColor(state)
     val providers by deps.backend.providers.collectAsState()
     val allowCount = settings?.let { deps.config.rules("allow").size } ?: 0
     @Composable
     fun row(page: ClaudeSettingsPage, icon: androidx.compose.ui.graphics.vector.ImageVector, value: String? = null, valueColor: Color? = null) =
-        SettingsRowItem(icon, ClaudeAccent, stringResource(page.titleRes), value, valueColor) { onOpen(page) }
+        SettingsRowItem(icon, AppColors.primary, stringResource(page.titleRes), value, valueColor) { onOpen(page) }
     SettingsRowList(
         cardBg = cardBg,
         groups = listOf(
@@ -215,7 +214,7 @@ fun ClaudeSettingsScreen(
             ClaudeSettingsPage.PERMISSIONS -> PermissionsPage(deps)
             ClaudeSettingsPage.MCP -> McpPage(deps, onOpenRea, onOpenReaGroups)
             ClaudeSettingsPage.PLUGINS -> Unit
-            ClaudeSettingsPage.SKILLS -> ai.antigem.ui.settings.AgentSkillsPanel(ai.antigem.domain.model.AgentKind.CLAUDE, ClaudeAccent)
+            ClaudeSettingsPage.SKILLS -> ai.antigem.ui.settings.AgentSkillsPanel(ai.antigem.domain.model.AgentKind.CLAUDE, AppColors.primary)
             ClaudeSettingsPage.MEMORY -> MemoryPage(deps)
             ClaudeSettingsPage.ADVANCED -> AdvancedPage(deps)
         }
@@ -260,10 +259,10 @@ private fun AccountPage(deps: ClaudeSettingsDeps) {
         when (state) {
             ClaudeStatus.CHECKING -> Text(stringResource(R.string.bridge_ui_checking), fontSize = 12.5.sp)
             ClaudeStatus.BRIDGE_OFFLINE, ClaudeStatus.BRIDGE_OUTDATED, ClaudeStatus.ERROR -> {
-                Text(state.label, color = state.dotColor, fontWeight = FontWeight.SemiBold, fontSize = 12.5.sp)
+                Text(state.label, color = agentStatusColor(state), fontWeight = FontWeight.SemiBold, fontSize = 12.5.sp)
                 statusError?.let { Hint(it) }
             }
-            ClaudeStatus.NOT_INSTALLED -> Text(stringResource(R.string.claude_settings_screen_claude_code_not_found_on_this_device), fontSize = 12.5.sp, color = state.dotColor)
+            ClaudeStatus.NOT_INSTALLED -> Text(stringResource(R.string.claude_settings_screen_claude_code_not_found_on_this_device), fontSize = 12.5.sp, color = agentStatusColor(state))
             else -> {
                 Text(status?.version ?: stringResource(R.string.claude_settings_screen_installed), fontSize = 13.sp)
                 status?.bin_path?.let { Hint(it) }
@@ -274,7 +273,7 @@ private fun AccountPage(deps: ClaudeSettingsDeps) {
             val running = job?.running == true
             if (state == ClaudeStatus.NOT_INSTALLED) {
                 Button(onClick = { deps.config.startCliJob("install") }, enabled = !running,
-                    colors = ButtonDefaults.buttonColors(containerColor = ClaudeAccent)) { Text(stringResource(R.string.claude_settings_screen_install_claude_code)) }
+                    colors = ButtonDefaults.buttonColors(containerColor = AppColors.primary)) { Text(stringResource(R.string.claude_settings_screen_install_claude_code)) }
             } else if (status?.installed == true) {
                 OutlinedButton(onClick = { deps.config.startCliJob("update") }, enabled = !running) { Text(stringResource(R.string.bridge_ui_check_for_updates)) }
             }
@@ -303,8 +302,8 @@ private fun AccountPage(deps: ClaudeSettingsDeps) {
         val auth = status?.auth
         if (auth?.loggedIn == true) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Box(Modifier.size(36.dp).clip(CircleShape).background(ClaudeAccent.copy(alpha = 0.18f)), contentAlignment = Alignment.Center) {
-                    Text((auth.email?.firstOrNull()?.uppercaseChar() ?: '✻').toString(), color = ClaudeAccent, fontWeight = FontWeight.Bold)
+                Box(Modifier.size(36.dp).clip(CircleShape).background(AppColors.primary.copy(alpha = 0.18f)), contentAlignment = Alignment.Center) {
+                    Text((auth.email?.firstOrNull()?.uppercaseChar() ?: '✻').toString(), color = AppColors.primary, fontWeight = FontWeight.Bold)
                 }
                 Spacer(Modifier.width(10.dp))
                 Column(Modifier.weight(1f)) {
@@ -318,7 +317,7 @@ private fun AccountPage(deps: ClaudeSettingsDeps) {
             Hint(stringResource(R.string.claude_settings_screen_sign_in_with_your_claude_subscription_or))
             Spacer(Modifier.height(8.dp))
             Button(onClick = { showLogin = true }, enabled = !state.isBlocking && state != ClaudeStatus.CHECKING && (!busy || state == ClaudeStatus.SIGNING_IN),
-                colors = ButtonDefaults.buttonColors(containerColor = ClaudeAccent)) {
+                colors = ButtonDefaults.buttonColors(containerColor = AppColors.primary)) {
                 Text(if (state == ClaudeStatus.SIGNING_IN) stringResource(R.string.claude_settings_screen_signing_in) else stringResource(R.string.claude_settings_screen_sign_in))
             }
         }
@@ -340,7 +339,7 @@ private fun AccountPage(deps: ClaudeSettingsDeps) {
                         }
                     )
                 }
-                if (usageRefreshing) CircularProgressIndicator(Modifier.padding(12.dp).size(20.dp), strokeWidth = 2.dp, color = ClaudeAccent)
+                if (usageRefreshing) CircularProgressIndicator(Modifier.padding(12.dp).size(20.dp), strokeWidth = 2.dp, color = AppColors.primary)
                 else IconButton(onClick = { deps.account.refreshUsage(force = true) }) { Icon(Icons.Outlined.Refresh, stringResource(R.string.claude_settings_screen_refresh_usage)) }
             }
             usageError?.let { Text(stringResource(R.string.claude_settings_screen_could_not_update, it.toString()), fontSize = 12.sp, color = QuotaRed) }
@@ -395,7 +394,7 @@ private fun DefaultsPage(deps: ClaudeSettingsDeps) {
             val defaultLabel = stringResource(R.string.claude_ui_kit_effort_default)
             val options = models.map { it.value to it.displayName.ifBlank { it.value } }.ifEmpty { listOf("default" to defaultLabel) }
             options.forEach { (value, label) ->
-                ControlChip(label, highlighted = value == model, color = if (value == model) ClaudeAccent else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.75f),
+                ControlChip(label, highlighted = value == model, color = if (value == model) AppColors.primary else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.75f),
                     onClick = { deps.config.setValue("model", if (value == "default") null else JsonPrimitive(value)) })
             }
         }
@@ -417,7 +416,7 @@ private fun DefaultsPage(deps: ClaudeSettingsDeps) {
                 Hint(stringResource(R.string.claude_settings_screen_reason_before_answering))
             }
             Switch(checked = thinking, onCheckedChange = { deps.config.setValue("alwaysThinkingEnabled", JsonPrimitive(it)) },
-                colors = SwitchDefaults.colors(checkedTrackColor = ClaudeAccent))
+                colors = SwitchDefaults.colors(checkedTrackColor = AppColors.primary))
         }
     }
 
@@ -447,7 +446,7 @@ private fun DefaultsPage(deps: ClaudeSettingsDeps) {
             FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 styles.forEach { st ->
                     ControlChip(st, highlighted = st.equals(style, true),
-                        color = if (st.equals(style, true)) ClaudeAccent else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.75f),
+                        color = if (st.equals(style, true)) AppColors.primary else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.75f),
                         onClick = { deps.config.setValue("outputStyle", if (st == "default") null else JsonPrimitive(st)) })
                 }
             }
@@ -462,7 +461,7 @@ private fun DefaultsPage(deps: ClaudeSettingsDeps) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             OutlinedTextField(lang, { lang = it.trim() }, singleLine = true, modifier = Modifier.weight(1f))
             Spacer(Modifier.width(8.dp))
-            Button(onClick = { deps.prefs.setVoiceLanguage(lang.ifBlank { "en" }) }, colors = ButtonDefaults.buttonColors(containerColor = ClaudeAccent)) { Text(stringResource(R.string.claude_providers_page_save)) }
+            Button(onClick = { deps.prefs.setVoiceLanguage(lang.ifBlank { "en" }) }, colors = ButtonDefaults.buttonColors(containerColor = AppColors.primary)) { Text(stringResource(R.string.claude_providers_page_save)) }
         }
     }
 }
@@ -496,7 +495,7 @@ private fun PermissionsPage(deps: ClaudeSettingsDeps) {
                 checked = sandbox?.enabled == true,
                 enabled = sandbox?.available == true,
                 onCheckedChange = { deps.config.setSandboxEnabled(it) },
-                colors = SwitchDefaults.colors(checkedTrackColor = ClaudeAccent)
+                colors = SwitchDefaults.colors(checkedTrackColor = AppColors.primary)
             )
         }
     }
@@ -515,7 +514,7 @@ private fun PermissionsPage(deps: ClaudeSettingsDeps) {
             Button(onClick = {
                 deps.config.addRule(behavior, newRule)
                 newRule = ""
-            }, enabled = newRule.isNotBlank(), colors = ButtonDefaults.buttonColors(containerColor = ClaudeAccent)) { Text(stringResource(R.string.browser_screen_add)) }
+            }, enabled = newRule.isNotBlank(), colors = ButtonDefaults.buttonColors(containerColor = AppColors.primary)) { Text(stringResource(R.string.browser_screen_add)) }
         }
     }
     listOf("allow" to "免询问直接允许", "ask" to "每次询问", "deny" to "从不允许").forEach { (b, title) ->
@@ -554,7 +553,7 @@ private fun McpPage(deps: ClaudeSettingsDeps, onOpenRea: () -> Unit, onOpenReaGr
             Text(stringResource(R.string.claude_settings_screen_tools_claude_can_call), fontWeight = FontWeight.Bold, fontSize = 14.sp)
             Hint(if (cwd != null) stringResource(R.string.claude_settings_screen_includes_servers_of_the_open_project, cwd.toString()) else stringResource(R.string.claude_settings_screen_open_a_project_to_also_see_its))
         }
-        if (loading) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp, color = ClaudeAccent)
+        if (loading) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp, color = AppColors.primary)
         else IconButton(onClick = { deps.config.loadMcp(cwd) }) { Icon(Icons.Outlined.Refresh, stringResource(R.string.agent_sheet_ui_refresh)) }
     }
 
@@ -568,7 +567,7 @@ private fun McpPage(deps: ClaudeSettingsDeps, onOpenRea: () -> Unit, onOpenReaGr
     fun local(name: String, path: String) =
         ClaudeMcpAddRequest(name = name, transport = "http", url = "http://127.0.0.1:${bridge.DEFAULT_PORT}$path", headers = deviceHeaders)
     val presets = listOf(
-        ClaudeMcpPreset("插件开发", "构建并测试 AntiGem 插件", Icons.Outlined.DeveloperMode, GeminiPurple, local(bridge.DEVELOPER_MCP_NAME, "/extension_developer")),
+        ClaudeMcpPreset("插件开发", "构建并测试 Agclio 插件", Icons.Outlined.DeveloperMode, AppColors.accentAlt, local(bridge.DEVELOPER_MCP_NAME, "/extension_developer")),
         ClaudeMcpPreset("小应用开发", "构建、测试并签名小应用", Icons.Outlined.Apps, AppColors.info, local(bridge.MINI_APP_DEVELOPER_MCP_NAME, "/mini_app_developer")),
         ClaudeMcpPreset("浏览器", "控制应用内浏览器", Icons.Outlined.Language, AppColors.info, local("browser_mcp", "/browser")),
         ClaudeMcpPreset("终端", "在终端里执行命令", Icons.Outlined.Terminal, QuotaGreen, local("terminal_mcp", "/terminal")),
@@ -614,7 +613,7 @@ private fun McpPage(deps: ClaudeSettingsDeps, onOpenRea: () -> Unit, onOpenReaGr
     ) + presets +
         // REA runs in the terminal's proot-distro Ubuntu; its tile picks the tool groups
         ClaudeMcpPreset("REA", "逆向工程 · APK 与原生", Icons.Outlined.BugReport, ai.antigem.theme.AppColors.accentPink, null) +
-        ClaudeMcpPreset("Custom server", "任何 stdio、HTTP 或 SSE 服务", Icons.Outlined.Add, ClaudeAccent, null)
+        ClaudeMcpPreset("Custom server", "任何 stdio、HTTP 或 SSE 服务", Icons.Outlined.Add, AppColors.primary, null)
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         tiles.chunked(2).forEach { row ->
             Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -658,7 +657,7 @@ private fun McpPage(deps: ClaudeSettingsDeps, onOpenRea: () -> Unit, onOpenReaGr
     ops.filterKeys { name -> servers.none { it.name == name } }.forEach { (name, op) ->
         SettingsContentCard {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp, color = ClaudeAccent)
+                CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp, color = AppColors.primary)
                 Spacer(Modifier.width(10.dp))
                 Column(Modifier.weight(1f)) {
                     Text(name, fontWeight = FontWeight.Bold, fontSize = 14.sp)
@@ -671,7 +670,7 @@ private fun McpPage(deps: ClaudeSettingsDeps, onOpenRea: () -> Unit, onOpenReaGr
     when {
         servers.isEmpty() && loading && ops.isEmpty() -> SettingsContentCard {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp, color = ClaudeAccent)
+                CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp, color = AppColors.primary)
                 Spacer(Modifier.width(10.dp))
                 Column {
                     Text(stringResource(R.string.claude_settings_screen_checking_mcp_servers), fontWeight = FontWeight.SemiBold, fontSize = 13.5.sp)
@@ -681,7 +680,7 @@ private fun McpPage(deps: ClaudeSettingsDeps, onOpenRea: () -> Unit, onOpenReaGr
         }
         servers.isEmpty() && ops.isEmpty() -> SettingsContentCard {
             Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
-                Icon(Icons.Outlined.Hub, null, tint = ClaudeAccent.copy(alpha = 0.7f), modifier = Modifier.size(28.dp))
+                Icon(Icons.Outlined.Hub, null, tint = AppColors.primary.copy(alpha = 0.7f), modifier = Modifier.size(28.dp))
                 Spacer(Modifier.height(6.dp))
                 Text(stringResource(R.string.claude_settings_screen_no_mcp_servers_yet), fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
                 Hint(stringResource(R.string.claude_settings_screen_add_one_from_the_presets_above_or))
@@ -692,7 +691,7 @@ private fun McpPage(deps: ClaudeSettingsDeps, onOpenRea: () -> Unit, onOpenReaGr
     servers.forEach { srv ->
         val op = ops[srv.name]
         val (statusColor, statusLabel) = when {
-            op != null -> ClaudeAccent to op
+            op != null -> AppColors.primary to op
             srv.status == "connected" -> QuotaGreen to "已连接"
             srv.status == "pending" -> QuotaAmber to "启动中"
             srv.status == "failed" -> QuotaRed to "失败"
@@ -720,7 +719,7 @@ private fun McpPage(deps: ClaudeSettingsDeps, onOpenRea: () -> Unit, onOpenReaGr
                     }
                 }
                 when {
-                    op != null -> CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp, color = ClaudeAccent)
+                    op != null -> CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp, color = AppColors.primary)
                     srv.scope in setOf("user", "project", "local") -> IconButton(onClick = { toDelete = srv }) {
                         Icon(Icons.Outlined.Delete, stringResource(R.string.browser_screen_remove), tint = QuotaRed.copy(alpha = 0.8f))
                     }
@@ -752,7 +751,7 @@ private fun McpPage(deps: ClaudeSettingsDeps, onOpenRea: () -> Unit, onOpenReaGr
                     Modifier.fillMaxWidth().clip(RoundedCornerShape(6.dp)).clickable { expandedTools = if (open) expandedTools - srv.name else expandedTools + srv.name }.padding(vertical = 4.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text(stringResource(R.string.claude_settings_screen_tools, srv.tools.size.toString()), fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = ClaudeAccent, modifier = Modifier.weight(1f))
+                    Text(stringResource(R.string.claude_settings_screen_tools, srv.tools.size.toString()), fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = AppColors.primary, modifier = Modifier.weight(1f))
                     Text(if (open) stringResource(R.string.claude_settings_screen_hide) else stringResource(R.string.claude_settings_screen_show), fontSize = 11.5.sp, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.55f))
                 }
                 if (open) {
@@ -848,14 +847,14 @@ private fun AddMcpDialog(
                 Text(stringResource(R.string.claude_settings_screen_transport), fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     listOf("stdio", "http", "sse").forEach { t ->
-                        ControlChip(t, highlighted = transport == t, color = if (transport == t) ClaudeAccent else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f), onClick = { transport = t })
+                        ControlChip(t, highlighted = transport == t, color = if (transport == t) AppColors.primary else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f), onClick = { transport = t })
                     }
                 }
                 Text(stringResource(R.string.claude_settings_screen_available_in), fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     listOf("user" to "所有项目", "local" to "本项目（仅我）", "project" to "本项目（.mcp.json）").forEach { (sc, label) ->
                         val enabled = sc == "user" || cwd != null
-                        ControlChip(label, highlighted = scope == sc, color = if (scope == sc) ClaudeAccent else MaterialTheme.colorScheme.onSurface.copy(alpha = if (enabled) 0.7f else 0.3f),
+                        ControlChip(label, highlighted = scope == sc, color = if (scope == sc) AppColors.primary else MaterialTheme.colorScheme.onSurface.copy(alpha = if (enabled) 0.7f else 0.3f),
                             onClick = { if (enabled) scope = sc })
                     }
                 }
@@ -887,7 +886,7 @@ private fun AddMcpDialog(
                     )
                 )
             }, enabled = name.isNotBlank() && (if (transport == "stdio") command.isNotBlank() else url.isNotBlank()),
-                colors = ButtonDefaults.buttonColors(containerColor = ClaudeAccent)) { Text(stringResource(R.string.browser_screen_add)) }
+                colors = ButtonDefaults.buttonColors(containerColor = AppColors.primary)) { Text(stringResource(R.string.browser_screen_add)) }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.accounts_ui_cancel)) } }
     )
@@ -967,7 +966,7 @@ private fun PluginsPage(deps: ClaudeSettingsDeps) {
         val d = data
         if (d == null) {
             Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
-                CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp, color = ClaudeAccent)
+                CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp, color = AppColors.primary)
                 Spacer(Modifier.width(8.dp))
                 Hint(stringResource(R.string.claude_settings_screen_loading_plugins_the_catalog_can_take_a))
             }
@@ -1015,7 +1014,7 @@ private fun PluginsPage(deps: ClaudeSettingsDeps) {
                                 else if (pEnabled != null) Switch(
                                     checked = pEnabled,
                                     onCheckedChange = { deps.config.pluginAction(if (it) "enable" else "disable", ClaudePluginAction(plugin = p.key, scope = p.scope)) },
-                                    colors = SwitchDefaults.colors(checkedTrackColor = ClaudeAccent)
+                                    colors = SwitchDefaults.colors(checkedTrackColor = AppColors.primary)
                                 )
                             }
                             if (p.description.isNotBlank()) Text(p.description, fontSize = 11.5.sp, maxLines = 3, overflow = TextOverflow.Ellipsis,
@@ -1034,7 +1033,7 @@ private fun PluginsPage(deps: ClaudeSettingsDeps) {
                         OutlinedTextField(
                             query, { query = it }, singleLine = true,
                             placeholder = { Text(stringResource(R.string.claude_settings_screen_search_plugins, available.size.toString())) },
-                            trailingIcon = { if (searching) CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp, color = ClaudeAccent) },
+                            trailingIcon = { if (searching) CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp, color = AppColors.primary) },
                             modifier = Modifier.fillMaxWidth()
                         )
                     }
@@ -1052,7 +1051,7 @@ private fun PluginsPage(deps: ClaudeSettingsDeps) {
                                     op != null -> PluginProgress(op)
                                     p.key in installedIds -> Text(stringResource(R.string.claude_settings_screen_installed), fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = QuotaGreen)
                                     else -> Button(onClick = { deps.config.pluginAction("install", ClaudePluginAction(plugin = p.key, scope = "user")) },
-                                        colors = ButtonDefaults.buttonColors(containerColor = ClaudeAccent)) { Text(stringResource(R.string.claude_settings_screen_install), fontSize = 12.sp) }
+                                        colors = ButtonDefaults.buttonColors(containerColor = AppColors.primary)) { Text(stringResource(R.string.claude_settings_screen_install), fontSize = 12.sp) }
                                 }
                             }
                             if (p.description.isNotBlank()) Text(p.description, fontSize = 11.5.sp, maxLines = 3, overflow = TextOverflow.Ellipsis,
@@ -1069,7 +1068,7 @@ private fun PluginsPage(deps: ClaudeSettingsDeps) {
                             SectionTitle(stringResource(R.string.claude_settings_screen_add_a_marketplace))
                             Hint(stringResource(R.string.claude_settings_screen_github_owner_repo_a_git_url_or))
                             lastFailed?.let { failed ->
-                                ai.antigem.ui.settings.SetupWithAiLink(ClaudeAccent) { aiSetup = failed }
+                                ai.antigem.ui.settings.SetupWithAiLink(AppColors.primary) { aiSetup = failed }
                             }
                             Spacer(Modifier.height(6.dp))
                             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -1080,8 +1079,8 @@ private fun PluginsPage(deps: ClaudeSettingsDeps) {
                                     namesBeforeAdd = d.marketplaces.map { it.name }.toSet()
                                     addingMarket = marketSource
                                     deps.config.pluginAction("marketplace-add", ClaudePluginAction(source = marketSource))
-                                }, enabled = marketSource.isNotBlank() && !adding, colors = ButtonDefaults.buttonColors(containerColor = ClaudeAccent)) {
-                                    if (adding) CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp, color = Color.White) else Text(stringResource(R.string.browser_screen_add))
+                                }, enabled = marketSource.isNotBlank() && !adding, colors = ButtonDefaults.buttonColors(containerColor = AppColors.primary)) {
+                                    if (adding) CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp, color = MaterialTheme.colorScheme.onPrimary) else Text(stringResource(R.string.browser_screen_add))
                                 }
                             }
                         }
@@ -1139,7 +1138,7 @@ private fun PluginsPage(deps: ClaudeSettingsDeps) {
                                             pop != null -> PluginProgress(pop)
                                             p.key in installedIds -> Text(stringResource(R.string.claude_settings_screen_installed), fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = QuotaGreen)
                                             else -> Button(onClick = { deps.config.pluginAction("install", ClaudePluginAction(plugin = p.key, scope = "user")) },
-                                                colors = ButtonDefaults.buttonColors(containerColor = ClaudeAccent)) { Text(stringResource(R.string.claude_settings_screen_install), fontSize = 12.sp) }
+                                                colors = ButtonDefaults.buttonColors(containerColor = AppColors.primary)) { Text(stringResource(R.string.claude_settings_screen_install), fontSize = 12.sp) }
                                         }
                                     }
                                     if (p.description.isNotBlank()) Text(p.description, fontSize = 11.5.sp, maxLines = 2, overflow = TextOverflow.Ellipsis,
@@ -1170,7 +1169,7 @@ private fun sameMarketSource(m: ai.antigem.data.agent.claude.ClaudeMarketplace, 
 @Composable
 private fun PluginProgress(action: String) {
     Row(verticalAlignment = Alignment.CenterVertically) {
-        CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp, color = ClaudeAccent)
+        CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp, color = AppColors.primary)
         Spacer(Modifier.width(6.dp))
         Text(
             when (action) {
@@ -1182,7 +1181,7 @@ private fun PluginProgress(action: String) {
                 "marketplace-remove" -> stringResource(R.string.claude_settings_screen_removing)
                 else -> stringResource(R.string.claude_settings_screen_working)
             },
-            fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold, color = ClaudeAccent
+            fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold, color = AppColors.primary
         )
     }
 }
@@ -1210,13 +1209,13 @@ private fun MemoryPage(deps: ClaudeSettingsDeps) {
         Hint(stringResource(R.string.claude_settings_screen_rules_claude_follows_in_every_chat_new))
         Spacer(Modifier.height(8.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            ControlChip(stringResource(R.string.claude_settings_screen_all_projects), highlighted = scope == "user", color = if (scope == "user") ClaudeAccent else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f), onClick = { scope = "user" })
-            ControlChip(projectName, highlighted = scope == "project", color = if (scope == "project") ClaudeAccent else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f), onClick = { scope = "project" })
+            ControlChip(stringResource(R.string.claude_settings_screen_all_projects), highlighted = scope == "user", color = if (scope == "user") AppColors.primary else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f), onClick = { scope = "user" })
+            ControlChip(projectName, highlighted = scope == "project", color = if (scope == "project") AppColors.primary else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f), onClick = { scope = "project" })
         }
         Spacer(Modifier.height(8.dp))
         val m = memory
         if (m == null) {
-            CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp, color = ClaudeAccent)
+            CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp, color = AppColors.primary)
         } else {
             Hint(
                 (if (scope == "user") "所有项目都在用 · " else "只在 $projectName 里用 · ") +
@@ -1234,7 +1233,7 @@ private fun MemoryPage(deps: ClaudeSettingsDeps) {
             Button(
                 onClick = { deps.config.saveMemory(scope, if (scope == "project") cwd else null, text) },
                 enabled = text != m.content,
-                colors = ButtonDefaults.buttonColors(containerColor = ClaudeAccent)
+                colors = ButtonDefaults.buttonColors(containerColor = AppColors.primary)
             ) { Text(stringResource(R.string.claude_providers_page_save)) }
         }
     }
@@ -1250,7 +1249,7 @@ private fun MemoryPage(deps: ClaudeSettingsDeps) {
         }
         val a = auto
         when {
-            a == null -> CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp, color = ClaudeAccent)
+            a == null -> CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp, color = AppColors.primary)
             a.error != null -> Text(a.error.orEmpty(), fontSize = 12.sp, color = QuotaRed)
             a.files.isEmpty() -> Hint(stringResource(R.string.claude_settings_screen_no_notes_yet_ask_claude_to_remember))
             else -> {
@@ -1332,7 +1331,7 @@ private fun AdvancedPage(deps: ClaudeSettingsDeps) {
                 is JsonObject -> deps.config.saveSettings(parsed, "settings.json 已保存")
                 else -> parseError = "settings.json 必须是 JSON 对象"
             }
-        }, colors = ButtonDefaults.buttonColors(containerColor = ClaudeAccent)) { Text(stringResource(R.string.claude_settings_screen_validate_save)) }
+        }, colors = ButtonDefaults.buttonColors(containerColor = AppColors.primary)) { Text(stringResource(R.string.claude_settings_screen_validate_save)) }
     }
 }
 

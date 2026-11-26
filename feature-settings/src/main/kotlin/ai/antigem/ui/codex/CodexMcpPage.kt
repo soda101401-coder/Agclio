@@ -65,12 +65,10 @@ import ai.antigem.data.agent.codex.CodexChatBackend
 import ai.antigem.data.agent.opencode.a
 import ai.antigem.data.agent.opencode.o
 import ai.antigem.data.agent.opencode.str
-import ai.antigem.theme.GeminiPurple
 import ai.antigem.theme.QuotaGreen
 import ai.antigem.ui.claude.ClaudeCard
 import ai.antigem.ui.components.AppToastHelper
 import ai.antigem.ui.components.ChatToastType
-import ai.antigem.ui.components.CodexAccent
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.JsonPrimitive
 
@@ -145,7 +143,7 @@ fun CodexMcpPage(backend: CodexChatBackend, onOpenRea: () -> Unit = {}, onOpenRe
     fun local(name: String, path: String) = McpDraft(name = name, url = "http://127.0.0.1:${bridge.DEFAULT_PORT}$path", headers = lines(deviceHeaders))
     val presets = listOf(
         CodexMcpPreset("自定义插件 MCP", "选一个已安装的插件", Icons.Outlined.Extension, AppColors.primary, null),
-        CodexMcpPreset("插件开发", "构建并测试 AntiGem 插件", Icons.Outlined.DeveloperMode, GeminiPurple, local(bridge.DEVELOPER_MCP_NAME, "/extension_developer")),
+        CodexMcpPreset("插件开发", "构建并测试 Agclio 插件", Icons.Outlined.DeveloperMode, AppColors.accentAlt, local(bridge.DEVELOPER_MCP_NAME, "/extension_developer")),
         CodexMcpPreset("小应用开发", "构建、测试并签名小应用", Icons.Outlined.Apps, AppColors.info, local(bridge.MINI_APP_DEVELOPER_MCP_NAME, "/mini_app_developer")),
         CodexMcpPreset("浏览器", "控制应用内浏览器", Icons.Outlined.Language, AppColors.info, local("browser_mcp", "/browser")),
         CodexMcpPreset("终端", "在终端里执行命令", Icons.Outlined.Terminal, QuotaGreen, local("terminal_mcp", "/terminal")),
@@ -156,7 +154,7 @@ fun CodexMcpPage(backend: CodexChatBackend, onOpenRea: () -> Unit = {}, onOpenRe
             McpDraft(name = "stitch", url = "https://stitch.googleapis.com/mcp", headers = "X-Goog-Api-Key: ")),
         // REA runs in the terminal's proot-distro Ubuntu; its tile picks the tool groups
         CodexMcpPreset("REA", "逆向工程 · APK 与原生", Icons.Outlined.BugReport, ai.antigem.theme.AppColors.accentPink, null),
-        CodexMcpPreset("自定义服务", "任何远程（HTTP）或本地（命令）服务", Icons.Outlined.Add, CodexAccent, McpDraft())
+        CodexMcpPreset("自定义服务", "任何远程（HTTP）或本地（命令）服务", Icons.Outlined.Add, AppColors.primary, McpDraft())
     ).filterNotNull()
     // REA servers: local servers running the rea-mcp launcher (name → env)
     val reaServers = servers.mapNotNull { srv ->
@@ -200,7 +198,7 @@ fun CodexMcpPage(backend: CodexChatBackend, onOpenRea: () -> Unit = {}, onOpenRe
                         fontSize = 11.5.sp, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f)
                     )
                 }
-                if (loading) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp, color = CodexAccent)
+                if (loading) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp, color = AppColors.primary)
                 else IconButton(onClick = { scope.launch { reload() } }) { Icon(Icons.Outlined.Refresh, stringResource(R.string.agent_sheet_ui_refresh)) }
             }
             Spacer(Modifier.height(10.dp))
@@ -244,7 +242,7 @@ fun CodexMcpPage(backend: CodexChatBackend, onOpenRea: () -> Unit = {}, onOpenRe
             servers.forEachIndexed { i, srv ->
                 if (i > 0) HorizontalDivider(Modifier.padding(vertical = 6.dp), color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f))
                 val (label, color) = when (srv.status) {
-                    "connected" -> (if (srv.toolCount > 0) "已连接 · ${srv.toolCount} 个工具" else "已连接") to CodexAccent
+                    "connected" -> (if (srv.toolCount > 0) "已连接 · ${srv.toolCount} 个工具" else "已连接") to AppColors.success
                     "failed" -> "失败" to MaterialTheme.colorScheme.error
                     "disabled" -> "已停用" to MaterialTheme.colorScheme.onSurface.copy(alpha = 0.5f)
                     "authenticationRequired" -> "需要登录" to ai.antigem.theme.AppColors.warning
@@ -254,7 +252,7 @@ fun CodexMcpPage(backend: CodexChatBackend, onOpenRea: () -> Unit = {}, onOpenRe
                 }
                 val c = srv.config
                 Row(Modifier.padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Icon(Icons.Outlined.Hub, null, tint = CodexAccent, modifier = Modifier.size(18.dp))
+                    Icon(Icons.Outlined.Hub, null, tint = AppColors.primary, modifier = Modifier.size(18.dp))
                     Spacer(Modifier.width(8.dp))
                     Column(Modifier.weight(1f)) {
                         Text(srv.name, fontWeight = FontWeight.SemiBold, fontSize = 13.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)

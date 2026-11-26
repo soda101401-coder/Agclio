@@ -1,5 +1,6 @@
 package ai.antigem.ui.settings
 
+import ai.antigem.theme.AppColors
 import ai.antigem.core.resources.R
 import androidx.compose.ui.res.stringResource
 import androidx.compose.animation.*
@@ -38,7 +39,6 @@ import ai.antigem.data.remote.dto.SkillDefinitionDto
 import ai.antigem.theme.*
 import ai.antigem.ui.components.MarkdownContent
 import ai.antigem.domain.model.AgentKind
-import ai.antigem.ui.components.AgyAccent
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -171,7 +171,7 @@ fun SkillsAndPluginsSubScreen(
                 0 -> Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     GitHubActionRow(
                         "从 GitHub 添加技能", "从任意仓库挑选技能；可更新或移除你添加的那些",
-                        "从 GitHub", AgyAccent
+                        "从 GitHub", AppColors.primary
                     ) { showSkillsFromGitHub = true }
                     SkillsTabView(
                         skills = skills,
@@ -185,7 +185,7 @@ fun SkillsAndPluginsSubScreen(
                 1 -> Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     GitHubActionRow(
                         "从 GitHub 安装插件", "Antigravity 或 Claude Code 插件，使用 agy 自带的安装器",
-                        "从 GitHub", AgyAccent
+                        "从 GitHub", AppColors.primary
                     ) { showPluginFromGitHub = true }
                     InstalledPluginsTabView(
                         plugins = installedPlugins,
@@ -214,14 +214,14 @@ fun SkillsAndPluginsSubScreen(
     }
 
     if (showSkillsFromGitHub) {
-        AgentSkillsDialog(AgentKind.AGY, AgyAccent, "Antigravity 技能") {
+        AgentSkillsDialog(AgentKind.AGY, AppColors.primary, "Antigravity 技能") {
             showSkillsFromGitHub = false
             onRefreshSkills()
         }
     }
     if (showPluginFromGitHub) {
         AgyGitHubPluginDialog(
-            accent = AgyAccent,
+            accent = AppColors.primary,
             onInstalled = { onRefreshInstalledPlugins(); onRefreshSkills() },
             onDismiss = { showPluginFromGitHub = false }
         )

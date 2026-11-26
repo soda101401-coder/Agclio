@@ -283,7 +283,7 @@ fun ChrootSetupScreen(
                                     Text(f.os.ifBlank { "Linux" }, fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold, color = AppColors.onBackground, modifier = Modifier.weight(1f))
                                     if (f.running) ChrootTag("运行中", AppColors.success)
                                     else if (f.mounted) ChrootTag("已挂载，无运行进程", AppColors.warning)
-                                    if (!f.hasManifest) { Spacer(Modifier.width(4.dp)); ChrootTag("尚未纳入 AntiGem", AppColors.warning) }
+                                    if (!f.hasManifest) { Spacer(Modifier.width(4.dp)); ChrootTag("尚未纳入 Agclio", AppColors.warning) }
                                 }
                                 Text("${f.path} · ${f.arch}", fontSize = 11.5.sp, fontFamily = FontFamily.Monospace, color = AppColors.textSecondary)
                                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 6.dp)) {
@@ -330,7 +330,7 @@ fun ChrootSetupScreen(
                 // ---------------- source
                 ChrootSection("来源", "Ubuntu rootfs 从哪里来", Icons.Outlined.Cloud) {
                     ChrootRadioRow(
-                        "AntiGem Ubuntu（预构建）",
+                        "Agclio Ubuntu（预构建）",
                         "已预装 sudo、git、curl、Node.js、Python 和 Android 相关修复的 Ubuntu 24.04：起步最快。",
                         selected = source == SourceChoice.PREBUILT,
                         enabled = prebuiltAvailable == true,
@@ -349,7 +349,7 @@ fun ChrootSetupScreen(
                         OutlinedTextField(sha, { sha = it }, label = { Text("sha256（可选）") }, singleLine = true,
                             modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(10.dp))
                     }
-                    ChrootRadioRow("本机上的文件", "AntiGem 备份（保留其用户、家目录、设置和软件包），或任意 rootfs 的 .tar.gz / .tar.xz", source == SourceChoice.FILE) {
+                    ChrootRadioRow("本机上的文件", "Agclio 备份（保留其用户、家目录、设置和软件包），或任意 rootfs 的 .tar.gz / .tar.xz", source == SourceChoice.FILE) {
                         if (fileUri == null) filePicker.launch(arrayOf("*/*")) else source = SourceChoice.FILE
                     }
                     if (source == SourceChoice.FILE) {
@@ -363,9 +363,9 @@ fun ChrootSetupScreen(
 
                 // ---------------- location
                 ChrootSection("位置", "rootfs 需要 Linux 权限，因此存放在 /data（绝不会放在 /sdcard）", Icons.Outlined.Storage) {
-                    ChrootRadioRow("${ChrootManager.BASE_DIR}/<name>", "卸载 AntiGem 或清除其数据后仍会保留，重装后也能重新找到。",
+                    ChrootRadioRow("${ChrootManager.BASE_DIR}/<name>", "卸载 Agclio 或清除其数据后仍会保留，重装后也能重新找到。",
                         location == LocationChoice.DEFAULT, tag = "推荐") { location = LocationChoice.DEFAULT }
-                    ChrootRadioRow("AntiGem 的应用存储", "随应用一起删除（卸载或清除数据）。仅使用私有挂载命名空间。",
+                    ChrootRadioRow("Agclio 的应用存储", "随应用一起删除（卸载或清除数据）。仅使用私有挂载命名空间。",
                         location == LocationChoice.APP) { location = LocationChoice.APP; nsMode = ChrootNsMode.PRIVATE }
                     ChrootRadioRow("/data 上的其他文件夹", null, location == LocationChoice.CUSTOM) { location = LocationChoice.CUSTOM }
                     if (location == LocationChoice.CUSTOM) {
@@ -379,12 +379,12 @@ fun ChrootSetupScreen(
                     val pathError = ChrootManager.validateRootPath(path)
                         ?: if (location != LocationChoice.CUSTOM && !ChrootManager.isInstallName(name)) "名称只能使用字母、数字、. _ 和 -。" else null
                     if (pathError != null) ChrootNote(pathError, AppColors.danger)
-                    if (installs.any { it.path == path }) ChrootNote("该位置已有 AntiGem 安装，请换一个名称。", AppColors.danger)
+                    if (installs.any { it.path == path }) ChrootNote("该位置已有 Agclio 安装，请换一个名称。", AppColors.danger)
                 }
 
                 // ---------------- user
-                ChrootSection("用户", "桥接、智能体和终端所使用的普通用户（它会获得 AntiGem 自己的 uid）", Icons.Outlined.Person) {
-                    if (source == SourceChoice.FILE) ChrootNote("还原 AntiGem 备份时会保留备份中的用户（及其设置）：这些字段仅用于其他 rootfs 文件。", AppColors.info)
+                ChrootSection("用户", "桥接、智能体和终端所使用的普通用户（它会获得 Agclio 自己的 uid）", Icons.Outlined.Person) {
+                    if (source == SourceChoice.FILE) ChrootNote("还原 Agclio 备份时会保留备份中的用户（及其设置）：这些字段仅用于其他 rootfs 文件。", AppColors.info)
                     OutlinedTextField(user, { user = it.trim().lowercase() }, label = { Text("用户名") }, singleLine = true,
                         isError = !ChrootManager.isUserName(user), modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(10.dp))
                     Spacer(Modifier.height(6.dp))
@@ -548,7 +548,7 @@ private fun AdoptPanel(found: ChrootFound, busy: Boolean, error: String?, onAdop
     Surface(shape = RoundedCornerShape(12.dp), color = AppColors.surface, border = BorderStroke(1.dp, AppColors.border.copy(alpha = 0.5f)),
         modifier = Modifier.fillMaxWidth().padding(top = 8.dp)) {
         Column(Modifier.padding(12.dp)) {
-            Text("AntiGem 会把自身的清单和设置写入这个 rootfs，并让该用户获得 AntiGem 的 uid " +
+            Text("Agclio 会把自身的清单和设置写入这个 rootfs，并让该用户获得 Agclio 的 uid " +
                 "（该用户家目录中的文件会随之迁移）。它正在运行的进程会先被停止。",
                 fontSize = 11.5.sp, lineHeight = 15.sp, color = AppColors.textSecondary)
             Spacer(Modifier.height(8.dp))

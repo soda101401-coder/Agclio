@@ -422,7 +422,7 @@ private fun SourcePicker(
             icon = Icons.Outlined.Storage,
             title = "Ubuntu chroot（root）",
             tag = "已 root 的手机 · Magisk / KernelSU / APatch",
-            description = "真正的 Ubuntu，代替 AntiGem 的内置环境：apt、glibc、sudo。会打开它自己的设置页：版本、位置、用户、软件包，或本机已有的安装。",
+            description = "真正的 Ubuntu，代替 Agclio 的内置环境：apt、glibc、sudo。会打开它自己的设置页：版本、位置、用户、软件包，或本机已有的安装。",
             selected = false,
             onClick = onOpenChroot
         )

@@ -42,9 +42,9 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.outlined.OpenInNew
+import androidx.compose.material.icons.rounded.LightMode
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material.icons.outlined.*
-import androidx.compose.material.icons.rounded.LightMode
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import ai.antigem.data.preferences.AuthPreferences
@@ -482,15 +482,14 @@ fun ChatScreen(
         viewModel.claudeAccount.refreshStatus()
     }
     val agyCliInfo by ai.antigem.data.remote.BridgeInfo.agyCli.collectAsState()
-    val agyNotInstalled = ai.antigem.domain.model.AgentKind.AGY in enabledAgents &&
-        ai.antigem.ui.agents.agyNotInstalled(systemConnectionState, agyCliInfo)
+    val agyNotInstalled = ai.antigem.ui.agents.agyNotInstalled(systemConnectionState, agyCliInfo)
     // installs right away; Settings → Antigravity → Account & CLI shows the progress (the hub starts when it is done)
     val installAgy = {
         ai.antigem.data.remote.BridgeInfo.installAgy()
         requestedSettingsSection = ai.antigem.ui.settings.SettingsSection.AGY_CLI
         showSettingsDialog = true
     }
-    val agyEntry = if (ai.antigem.domain.model.AgentKind.AGY in enabledAgents) {
+    val agyEntry = if (isAgyChat || ai.antigem.domain.model.AgentKind.AGY in enabledAgents) {
         ai.antigem.ui.agents.agyStatusEntry(
             state = systemConnectionState,
             authInfo = agyAuthInfo,
@@ -508,7 +507,7 @@ fun ChatScreen(
             onInstall = installAgy
         )
     } else null
-    val claudeEntry = if (ai.antigem.domain.model.AgentKind.CLAUDE in enabledAgents) {
+    val claudeEntry = if (isClaudeChat || ai.antigem.domain.model.AgentKind.CLAUDE in enabledAgents) {
         ai.antigem.ui.agents.claudeStatusEntry(
             state = claudeState,
             status = claudeStatus,
@@ -520,7 +519,7 @@ fun ChatScreen(
             onRetry = recheckClaude
         )
     } else null
-    val openCodeEntry = if (ai.antigem.domain.model.AgentKind.OPENCODE in enabledAgents) {
+    val openCodeEntry = if (isOpenCodeChat || ai.antigem.domain.model.AgentKind.OPENCODE in enabledAgents) {
         ai.antigem.ui.agents.openCodeStatusEntry(
             state = openCodeState,
             status = openCodeStatus,
@@ -535,7 +534,7 @@ fun ChatScreen(
             onRetry = { viewModel.openCodeBackend.retryConnections() }
         )
     } else null
-    val codexEntry = if (ai.antigem.domain.model.AgentKind.CODEX in enabledAgents) {
+    val codexEntry = if (isCodexChat || ai.antigem.domain.model.AgentKind.CODEX in enabledAgents) {
         ai.antigem.ui.agents.codexStatusEntry(
             state = codexState,
             status = codexStatus,
@@ -558,6 +557,7 @@ fun ChatScreen(
         )
     } else null
     val agentEntries = listOfNotNull(agyEntry, claudeEntry, openCodeEntry, codexEntry)
+        .filter { it.agent in enabledAgents }
 
     // Codex's "/" commands that open a screen of the app instead of going to Codex
     val handleCodexCommand: (ai.antigem.data.agent.codex.CodexChatBackend.AppCommand) -> Unit = { cmd ->
@@ -1413,32 +1413,28 @@ fun ChatScreen(
         activeConversationKey = activeConversationKey,
         activeChatProject = activeChatProject,
         agyHubUrl = agyHubUrl,
-        enabledAgents = enabledAgents,
-        newChatAgent = newChatAgent,
-        isFreshNewChat = isFreshNewChat,
         isAgyChat = isAgyChat,
         isClaudeChat = isClaudeChat,
         isOpenCodeChat = isOpenCodeChat,
         isCodexChat = isCodexChat,
-        isPaseoChat = isPaseoChat,
         isReadOnlyChat = isReadOnlyChat,
         isActivelyRunning = isActivelyRunning,
-        isInitialGracePeriod = isInitialGracePeriod,
         isDevModeEnabled = isDevModeEnabled,
         isServerOnline = isServerOnline,
         isNetworkConnected = isNetworkConnected,
-        serverRestarting = serverRestarting,
-        agyNotInstalled = agyNotInstalled,
         systemConnectionState = systemConnectionState,
         conversationError = conversationError,
-        agentEntries = agentEntries,
-        agyEntry = agyEntry,
-        openCodeEntry = openCodeEntry,
-        codexEntry = codexEntry,
-        claudeChatState = claudeChatState,
-        claudeStatusError = claudeStatusError,
-        openCodeState = openCodeState,
-        codexState = codexState,
+        connectingAcp = isAcpChat && backendControls?.conversationId == currentConv?.id &&
+            backendControls?.connection == ai.antigem.data.agent.AgentConnection.CONNECTING,
+        engineStatus = when {
+            isAgyChat -> agyEntry
+            isClaudeChat -> claudeEntry?.takeUnless {
+                claudeChatState != claudeState && !serverRestarting
+            }
+            isOpenCodeChat -> openCodeEntry
+            isCodexChat -> codexEntry
+            else -> null
+        },
         paseoSubmissions = paseoSubmissions,
         effectiveSlashCommands = effectiveSlashCommands,
         slashTrigger = slashTrigger,
@@ -1450,12 +1446,9 @@ fun ChatScreen(
         scrollDirection = scrollDirection
     )
     val timelineCallbacks = ChatTimelineCallbacks(
-        pickAgent = pickAgent,
-        openClaudeSetup = openClaudeSetup,
         handleClaudeCommand = handleClaudeCommand,
         handleCodexCommand = handleCodexCommand,
         onOpenLocalServerOutput = { showLocalServerOutputDialog = true },
-        onOpenClaudeLogin = { showClaudeLogin = true },
         onShowRawPayload = { showRawPayloadDialog = it },
         onPendingMessageAction = { pendingMessageAction = it },
         onRestoreCheckpoint = { restoreSheetFor = it },
@@ -1752,7 +1745,7 @@ fun ChatScreen(
             openCode = viewModel.openCodeBackend,
             codex = viewModel.codexBackend,
             paseo = viewModel.paseoBackend,
-            agyStatus = agyEntry,
+            agyStatus = agyEntry?.takeIf { it.agent in enabledAgents },
             enabledAgents = enabledAgents,
             isApplyingAgents = isApplyingAgents,
             onApplyAgents = { viewModel.applyAgents(it) },
@@ -1811,8 +1804,8 @@ fun ChatScreen(
 
     if (showAccountsDialog) {
         ai.antigem.ui.agents.AccountsDialog(
-            agy = agyEntry,
-            claude = claudeEntry,
+            agy = agyEntry?.takeIf { it.agent in enabledAgents },
+            claude = claudeEntry?.takeIf { it.agent in enabledAgents },
             agyAuth = agyAuthInfo,
             claudeStatus = claudeStatus,
             onAgySignOut = { viewModel.logoutFromAgyHub() },
@@ -1829,7 +1822,7 @@ fun ChatScreen(
                 showSettingsDialog = true
             },
             onDismiss = { showAccountsDialog = false },
-            openCode = openCodeEntry,
+            openCode = openCodeEntry?.takeIf { it.agent in enabledAgents },
             openCodeFacts = listOfNotNull(
                 openCodeStatus?.version?.let { "OpenCode $it" },
                 openCodeConnected.takeIf { it.isNotEmpty() }?.let { if (it.size <= 2) it.joinToString(", ") else stringResource(R.string.main_ui_providers, it.size) },
@@ -1840,7 +1833,7 @@ fun ChatScreen(
                 openOpenCodeSettings = true
                 showSettingsDialog = true
             },
-            codex = codexEntry,
+            codex = codexEntry?.takeIf { it.agent in enabledAgents },
             codexEmail = codexAccount?.email,
             codexFacts = listOfNotNull(
                 codexAccount?.plan?.replaceFirstChar { it.uppercase() }?.let { stringResource(R.string.main_ui_plan, it) },

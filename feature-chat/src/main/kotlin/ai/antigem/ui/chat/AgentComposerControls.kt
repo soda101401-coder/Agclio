@@ -50,10 +50,6 @@ import ai.antigem.ui.agents.ApprovalItem
 import ai.antigem.ui.claude.ClaudePickerSheet
 import ai.antigem.ui.claude.ControlChip
 import ai.antigem.ui.claude.PickerOption
-import ai.antigem.ui.components.AgyAccent
-import ai.antigem.ui.components.ClaudeAccent
-import ai.antigem.ui.components.CodexAccent
-import ai.antigem.ui.components.OpenCodeAccent
 import ai.antigem.ui.models.QuotaMeter
 
 /**
@@ -74,7 +70,7 @@ internal fun AgentControlsStrip(
     onSelect: (String, String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val accent = agentAccentColor(agent)
+    val accent = MaterialTheme.colorScheme.primary
     val uriHandler = LocalUriHandler.current
     var activeOption by remember { mutableStateOf<AgentControl?>(null) }
     var showCommands by remember { mutableStateOf(false) }
@@ -361,13 +357,6 @@ private data class ChoiceOptionStyle(
     val icon: ImageVector,
     val color: Color,
 )
-
-private fun agentAccentColor(agent: AgentKind): Color = when (agent) {
-    AgentKind.AGY -> AgyAccent
-    AgentKind.CLAUDE -> ClaudeAccent
-    AgentKind.OPENCODE -> OpenCodeAccent
-    AgentKind.CODEX -> CodexAccent
-}
 
 private fun isEffortControl(option: AgentControl): Boolean {
     val id = option.id.lowercase()

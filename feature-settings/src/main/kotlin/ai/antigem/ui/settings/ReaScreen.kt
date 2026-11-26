@@ -268,7 +268,7 @@ private fun ReaIntroCard(state: ReaManager.State, cardBg: Color, cardBorder: Bor
                     else -> Pill(stringResource(R.string.android_dev_screen_not_set_up), MaterialTheme.colorScheme.primary)
                 }
             }
-            Hint("让智能体拆解 Android 应用（APK、Flutter、React Native）和原生代码：反编译 class、读取 manifest 和资源、检查 .so 库、查看已安装应用。REA 是开源 MCP 服务器；AntiGem 把它运行在 " +
+            Hint("让智能体拆解 Android 应用（APK、Flutter、React Native）和原生代码：反编译 class、读取 manifest 和资源、检查 .so 库、查看已安装应用。REA 是开源 MCP 服务器；Agclio 把它运行在 " +
                 if (state.chroot) "这台手机的 Ubuntu chroot 中。" else "终端内的 Ubuntu 容器（proot-distro）中。")
             Hint("只安装你需要的部分。APK 分析的全套大约 1 GB。")
             TextButton(onClick = { openReaUrl(context, ReaManager.REA_HOMEPAGE) }, contentPadding = PaddingValues(0.dp)) {

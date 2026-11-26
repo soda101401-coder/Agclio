@@ -1,5 +1,6 @@
 package ai.antigem.ui.claude
 
+import ai.antigem.theme.AppColors
 import ai.antigem.core.resources.R
 import androidx.compose.ui.res.stringResource
 import android.content.Intent
@@ -41,7 +42,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import ai.antigem.data.agent.claude.ClaudeAccountManager
-import ai.antigem.ui.components.ClaudeAccent
 
 /**
  * Claude sign-in: the bridge starts the CLI's OAuth flow. The browser link redirects to the CLI's local callback
@@ -94,7 +94,7 @@ fun ClaudeLoginDialog(account: ClaudeAccountManager, onDismiss: () -> Unit) {
                         onClick = { account.startLogin("claudeai") },
                         enabled = !busy,
                         modifier = Modifier.fillMaxWidth(),
-                        colors = ButtonDefaults.buttonColors(containerColor = ClaudeAccent)
+                        colors = ButtonDefaults.buttonColors(containerColor = AppColors.primary)
                     ) {
                         androidx.compose.material3.Icon(Icons.Outlined.WorkspacePremium, null, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(8.dp))
@@ -112,7 +112,7 @@ fun ClaudeLoginDialog(account: ClaudeAccountManager, onDismiss: () -> Unit) {
                     }
                 } else {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp, color = ClaudeAccent)
+                        CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp, color = AppColors.primary)
                         Spacer(Modifier.width(10.dp))
                         Text(stringResource(R.string.claude_login_dialog_waiting_for_you_to_approve_in_the), fontSize = 13.sp)
                     }
@@ -145,7 +145,7 @@ fun ClaudeLoginDialog(account: ClaudeAccountManager, onDismiss: () -> Unit) {
                             Button(
                                 onClick = { account.submitCode(code.trim()) },
                                 enabled = code.isNotBlank(),
-                                colors = ButtonDefaults.buttonColors(containerColor = ClaudeAccent)
+                                colors = ButtonDefaults.buttonColors(containerColor = AppColors.primary)
                             ) { Text(stringResource(R.string.claude_login_dialog_submit_code), fontSize = 12.sp) }
                         }
                     }

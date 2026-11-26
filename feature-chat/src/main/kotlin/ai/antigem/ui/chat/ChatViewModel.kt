@@ -928,7 +928,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
             return
         }
         if (isPaseoActive) {
-            ai.antigem.ui.components.AppToastHelper.showToast("Paseo 时间线消息不能由 AntiGem 本地回退。", ai.antigem.ui.components.ChatToastType.INFO)
+            ai.antigem.ui.components.AppToastHelper.showToast("Paseo 时间线消息不能由 Agclio 本地回退。", ai.antigem.ui.components.ChatToastType.INFO)
             return
         }
         forgetContextIfFirst(targetMsg.id)

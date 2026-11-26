@@ -47,7 +47,6 @@ import ai.antigem.data.checkpoint.ProjectCheckpoints
 import ai.antigem.theme.AppColors
 import ai.antigem.ui.components.AppToastHelper
 import ai.antigem.ui.components.ChatToastType
-import ai.antigem.ui.components.accent
 import ai.antigem.ui.components.bouncyVerticalScroll
 import ai.antigem.ui.components.label
 import kotlinx.coroutines.launch
@@ -449,7 +448,7 @@ private fun CheckpointHistory(project: CheckpointProjectInfo, onBack: () -> Unit
 @Composable
 private fun HistoryRow(cp: CheckpointSummary, onClick: () -> Unit) {
     val agent = agentOf(cp.agent)
-    val color = if (cp.isPreRestore) AppColors.info else agent?.accent() ?: MaterialTheme.colorScheme.primary
+    val color = if (cp.isPreRestore) AppColors.info else MaterialTheme.colorScheme.primary
     Surface(onClick = onClick, shape = RoundedCornerShape(14.dp), color = MaterialTheme.colorScheme.surfaceContainerLow, modifier = Modifier.fillMaxWidth()) {
         Row(Modifier.padding(horizontal = 12.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.size(34.dp).clip(RoundedCornerShape(10.dp)).background(color.copy(alpha = 0.13f)), contentAlignment = Alignment.Center) {
@@ -490,7 +489,7 @@ fun TrackProjectDialog(state: CheckpointProjectState, onAnswer: (String?) -> Uni
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text(
-                    "每条消息发送前，AntiGem 都会保存一份该项目文件的隐藏副本。这样每条消息都有一个还原" +
+                    "每条消息发送前，Agclio 都会保存一份该项目文件的隐藏副本。这样每条消息都有一个还原" +
                         "点：可以回到它之前的状态，并预览每个发生变化的文件。你的 git 历史、分支和暂存区不受影响。",
                     fontSize = 14.sp, lineHeight = 20.sp
                 )

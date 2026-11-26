@@ -45,15 +45,14 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import ai.antigem.data.remote.SlashCommandItem
 import ai.antigem.theme.QuotaGreen
-import ai.antigem.ui.components.AgyAccent
 
 private data class SlashGroup(@androidx.annotation.StringRes val title: Int, val icon: ImageVector, val color: Color)
 
 private fun groupOf(type: String): SlashGroup = when (type) {
-    "app" -> SlashGroup(R.string.main_ui_opens_in_the_app, Icons.AutoMirrored.Outlined.OpenInNew, AgyAccent)
+    "app" -> SlashGroup(R.string.main_ui_opens_in_the_app, Icons.AutoMirrored.Outlined.OpenInNew, AppColors.primary)
     "command" -> SlashGroup(R.string.main_ui_commands, Icons.Outlined.Terminal, AppColors.primary)
     "custom" -> SlashGroup(R.string.main_ui_custom_commands, Icons.Outlined.AutoAwesome, AppColors.primary)
-    "plugin" -> SlashGroup(R.string.main_ui_custom_antigem_plugins, Icons.Outlined.Extension, AgyAccent)
+    "plugin" -> SlashGroup(R.string.main_ui_custom_antigem_plugins, Icons.Outlined.Extension, AppColors.primary)
     else -> SlashGroup(R.string.main_ui_skills_plugins, Icons.Outlined.Extension, QuotaGreen)
 }
 

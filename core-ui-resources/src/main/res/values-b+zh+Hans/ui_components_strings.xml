@@ -109,15 +109,8 @@
     <string name="conversation_loading_skeleton_waking_up_antigravity">"醒来 Antigravity …"</string>
     <string name="conversation_loading_skeleton_the_background_ai_engine_is_starting_up">"后台 AI 引擎正在启动。你的聊天和工作区很快就会准备就绪。"</string>
     <string name="conversation_loading_skeleton_your_chats_will_appear_as_soon_as">"一旦引擎连接，你的聊天就会出现。"</string>
-    <string name="conversation_loading_skeleton_sign_in_to_antigravity">"登录 Antigravity"</string>
-    <string name="conversation_loading_skeleton_please_sign_in_to_send_messages_manage">"请登录以发送消息、管理聊天记录以及与你的工作区互动。"</string>
-    <string name="conversation_loading_skeleton_sign_in">"登录"</string>
     <string name="conversation_loading_skeleton_you_seem_to_be_offline">"你似乎已离线"</string>
     <string name="conversation_loading_skeleton_no_internet_connection_detected_you_can_still">"未检测到互联网连接。你仍然可以在下面输入提示。"</string>
-    <string name="conversation_loading_skeleton_checking_account_status">"正在检查帐户状态…"</string>
-    <string name="conversation_loading_skeleton_verifying_your_sign_in_with_antigravity_you">"使用 Antigravity 验证你的登录。你可以随时开始在下面输入你的消息！"</string>
-    <string name="conversation_loading_skeleton_antigravity_is_stopped">"Antigravity 已停止"</string>
-    <string name="conversation_loading_skeleton_the_local_ai_engine_is_currently_stopped">"本地 AI 发动机目前已停止。点击顶部标题中的状态点可启动、重新启动或停止服务器并检查实时日志。"</string>
     <string name="custom_system_prompt_dialog_copy_prompt">"复制提示"</string>
     <string name="custom_system_prompt_dialog_active_prompt">"🧠 主动提示"</string>
     <string name="custom_system_prompt_dialog_custom_override">"✍️ 自定义覆盖"</string>

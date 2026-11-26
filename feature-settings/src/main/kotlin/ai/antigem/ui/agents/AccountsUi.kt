@@ -58,7 +58,6 @@ import ai.antigem.data.agent.claude.ClaudeCliStatus
 import ai.antigem.data.remote.AgyHubClient
 import ai.antigem.domain.model.AgentKind
 import ai.antigem.theme.AntiGemDesign
-import ai.antigem.ui.components.accent
 import ai.antigem.ui.components.label
 import ai.antigem.ui.designsystem.DsCircleIconButton
 import ai.antigem.ui.designsystem.DsGroupedCard
@@ -94,7 +93,7 @@ private fun AccountAvatar(
     pictureUrl: String? = null,
     size: Dp = 26.dp
 ) {
-    val accent = agent.accent()
+    val accent = MaterialTheme.colorScheme.primary
     Box(Modifier.size(size)) {
         val ring = Modifier.size(size).clip(CircleShape).border(1.5.dp, accent.copy(alpha = 0.7f), CircleShape)
         when {
@@ -132,7 +131,7 @@ private fun AccountAvatar(
 @Composable
 private fun InitialCircle(initial: Char?, accent: Color, size: Dp) {
     Box(Modifier.fillMaxSize().background(accent), contentAlignment = Alignment.Center) {
-        Text((initial?.uppercaseChar() ?: '•').toString(), fontSize = (size.value * 0.44f).sp, fontWeight = FontWeight.Bold, color = Color.White)
+        Text((initial?.uppercaseChar() ?: '•').toString(), fontSize = (size.value * 0.44f).sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onPrimary)
     }
 }
 
@@ -217,11 +216,11 @@ fun AccountsDialog(
                                 }
                             }
                             entry.pending && entry.action != null -> {
-                                entry.action.let { SectionButton(it.label, primary = AgentKind.AGY.accent()) { it.onClick() } }
+                                entry.action.let { SectionButton(it.label, primary = true) { it.onClick() } }
                                 SectionButton(stringResource(R.string.accounts_ui_cancel)) { onAgyCancelSignIn() }
                             }
                             else -> entry.action?.let {
-                                SectionButton(it.label, primary = AgentKind.AGY.accent()) {
+                                SectionButton(it.label, primary = true) {
                                     it.onClick()
                                     onDismiss()
                                 }
@@ -253,7 +252,7 @@ fun AccountsDialog(
                             SectionButton(stringResource(R.string.accounts_ui_sign_out), Icons.AutoMirrored.Outlined.Logout, danger = true) { onClaudeSignOut() }
                         } else {
                             entry.action?.let {
-                                SectionButton(it.label, primary = AgentKind.CLAUDE.accent()) {
+                                SectionButton(it.label, primary = true) {
                                     it.onClick()
                                     onDismiss()
                                 }
@@ -300,7 +299,7 @@ private fun CodexAccountSection(
             SectionButton(stringResource(R.string.accounts_ui_sign_out), Icons.AutoMirrored.Outlined.Logout, danger = true) { onSignOut() }
         } else {
             entry.action?.let {
-                SectionButton(it.label, primary = AgentKind.CODEX.accent()) {
+                SectionButton(it.label, primary = true) {
                     it.onClick()
                     onDismiss()
                 }
@@ -323,7 +322,7 @@ private fun OpenCodeAccountSection(entry: AgentStatusEntry, facts: List<String>,
         facts = facts
     ) {
         if (!entry.isReady) entry.action?.let {
-            SectionButton(it.label, primary = AgentKind.OPENCODE.accent()) {
+            SectionButton(it.label, primary = true) {
                 it.onClick()
                 onDismiss()
             }
@@ -394,15 +393,14 @@ private fun SectionButton(
     text: String,
     icon: androidx.compose.ui.graphics.vector.ImageVector? = null,
     danger: Boolean = false,
-    primary: Color? = null,
+    primary: Boolean = false,
     onClick: () -> Unit
 ) {
     val color = when {
         danger -> ai.antigem.theme.AppColors.danger
-        primary != null -> primary
         else -> MaterialTheme.colorScheme.onSurface.copy(alpha = 0.85f)
     }
-    if (primary != null) {
+    if (primary) {
         DsPrimaryPillButton(
             text = text,
             leadingIcon = icon,

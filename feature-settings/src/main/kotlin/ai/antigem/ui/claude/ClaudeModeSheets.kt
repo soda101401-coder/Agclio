@@ -1,5 +1,6 @@
 package ai.antigem.ui.claude
 
+import ai.antigem.theme.AppColors
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -48,7 +49,6 @@ import ai.antigem.domain.model.AgentKind
 import ai.antigem.theme.AntiGemDesign
 import ai.antigem.theme.isAppInDarkTheme
 import ai.antigem.ui.agents.AgentSheetHeader
-import ai.antigem.ui.components.ClaudeAccent
 import ai.antigem.ui.designsystem.dsGroupedCanvasColor
 import ai.antigem.ui.designsystem.dsGroupedCardColor
 import ai.antigem.ui.designsystem.dsSoftSelectedFill
@@ -170,7 +170,7 @@ fun ClaudePermissionModeSheet(
             PickerOption(
                 title = permissionModeLabel(value),
                 description = permissionModeDescription(value),
-                color = permissionModeColor(value).takeIf { value != "default" } ?: ClaudeAccent,
+                color = permissionModeColor(value).takeIf { value != "default" } ?: AppColors.primary,
                 selected = value == current,
                 icon = permissionModeIcon(value),
                 onClick = {
@@ -226,7 +226,7 @@ fun ClaudeEffortSheet(
     onDismiss: () -> Unit,
     // other agents (OpenCode) show the same sheet in their own colour and words
     agent: AgentKind = AgentKind.CLAUDE,
-    color: Color = ClaudeAccent,
+    color: Color = AppColors.primary,
     detail: String? = null
 ) {
     ClaudePickerSheet(stringResource(R.string.claude_mode_sheets_effort),

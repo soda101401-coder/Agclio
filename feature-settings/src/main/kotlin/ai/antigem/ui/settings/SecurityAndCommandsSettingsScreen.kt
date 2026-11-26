@@ -5,15 +5,15 @@
 
 package ai.antigem.ui.settings
 
+import android.Manifest
+import android.content.ComponentName
+import android.content.Context
 import androidx.annotation.StringRes
+import ai.antigem.theme.AppColors
 import ai.antigem.core.resources.R
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.platform.LocalResources
 import ai.antigem.ui.components.bouncyVerticalScroll
-import ai.antigem.ui.components.ClaudeAccent
-import android.Manifest
-import android.content.ComponentName
-import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
@@ -59,8 +59,8 @@ import ai.antigem.domain.model.AiModel
 import ai.antigem.domain.model.ModelQuota
 import ai.antigem.data.preferences.AuthPreferences
 import ai.antigem.data.local.LocalEnvironmentManager
-import ai.antigem.theme.*
 import kotlinx.coroutines.Dispatchers
+import ai.antigem.theme.*
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext

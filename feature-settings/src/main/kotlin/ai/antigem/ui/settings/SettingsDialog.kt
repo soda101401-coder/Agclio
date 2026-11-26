@@ -69,15 +69,15 @@ enum class SettingsSection(
     @StringRes val titleRes: Int,
     @StringRes val subtitleRes: Int
 ) {
-    MAIN("Settings & Preferences", "Configure your AntiGem experience", R.string.settings_section_main_title, R.string.settings_section_main_subtitle),
+    MAIN("Settings & Preferences", "Configure your Agclio experience", R.string.settings_section_main_title, R.string.settings_section_main_subtitle),
     THEMES("Themes", "Light, dark and system theme", R.string.settings_section_themes_title, R.string.settings_section_themes_subtitle),
     APPEARANCE("Appearance", "Theme, colors and chat text size", R.string.settings_section_appearance_title, R.string.settings_section_appearance_subtitle),
     CHAT("Chat", "Messages, history, context, memory & commands", R.string.settings_section_chat_title, R.string.settings_section_chat_subtitle),
     NOTIFICATIONS("Notifications & Feedback", "Completion haptics and notification permissions", R.string.settings_section_notifications_title, R.string.settings_section_notifications_subtitle),
     STEM_RENDERING("STEM & diagrams", "Chemistry, graphs, geometry, simulations, circuits and offline Mermaid in chats", R.string.settings_section_stem_rendering_title, R.string.settings_section_stem_rendering_subtitle),
-    SERVERS("Where agents run", "This phone (AntiGem or Ubuntu chroot) or your server, and how the app reaches it", R.string.settings_section_servers_title, R.string.settings_section_servers_subtitle),
+    SERVERS("Where agents run", "This phone (built-in environment or Ubuntu chroot) or your server, and how the app reaches it", R.string.settings_section_servers_title, R.string.settings_section_servers_subtitle),
     EXTENSIONS("Extensions", "Global plugins, MCP servers & skills", R.string.settings_section_extensions_title, R.string.settings_section_extensions_subtitle),
-    WEBVIEW_EXTENSIONS("Custom AntiGem Plugins", "Install and manage plugins: MCP tools and skills", R.string.settings_section_webview_extensions_title, R.string.settings_section_webview_extensions_subtitle),
+    WEBVIEW_EXTENSIONS("Custom Agclio Plugins", "Install and manage plugins: MCP tools and skills", R.string.settings_section_webview_extensions_title, R.string.settings_section_webview_extensions_subtitle),
     SLASH_COMMANDS("Slash Commands", "Your own / commands and what they expand to", R.string.settings_section_slash_commands_title, R.string.settings_section_slash_commands_subtitle),
     MCP("MCP Servers", "Model Context Protocol tools & integrations", R.string.settings_section_mcp_title, R.string.settings_section_mcp_subtitle),
     SKILLS_PLUGINS("Skills & Plugins", "Agent capabilities, Google plugins, and extensions", R.string.settings_section_skills_plugins_title, R.string.settings_section_skills_plugins_subtitle),
@@ -118,7 +118,7 @@ enum class SettingsSection(
     REA_GROUPS("REA Tool Groups", "Which REA tools each REA MCP server shows", R.string.settings_section_rea_groups_title, R.string.settings_section_rea_groups_subtitle),
     ANDROID_DEV("Android Development", "Build Kotlin / Compose, Flutter and React Native apps on this phone", R.string.settings_section_android_dev_title, R.string.settings_section_android_dev_subtitle),
     TERMUX_API("Termux:API", "How termux-api commands are handled", R.string.settings_section_termux_api_title, R.string.settings_section_termux_api_subtitle),
-    CHANGELOG("What's new", "Every AntiGem version and what changed", R.string.settings_section_changelog_title, R.string.settings_section_changelog_subtitle),
+    CHANGELOG("What's new", "Every Agclio version and what changed", R.string.settings_section_changelog_title, R.string.settings_section_changelog_subtitle),
     ABOUT("About", "App version, updates & repository", R.string.settings_section_about_title, R.string.settings_section_about_subtitle);
 
     /** Where Back goes from this section. */

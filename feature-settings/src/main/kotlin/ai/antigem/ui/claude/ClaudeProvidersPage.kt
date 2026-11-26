@@ -1,5 +1,6 @@
 package ai.antigem.ui.claude
 
+import ai.antigem.theme.AppColors
 import ai.antigem.core.resources.R
 import androidx.compose.ui.res.stringResource
 import android.widget.Toast
@@ -97,7 +98,6 @@ import ai.antigem.data.agent.claude.tokenLabel
 import ai.antigem.theme.QuotaAmber
 import ai.antigem.theme.QuotaGreen
 import ai.antigem.theme.QuotaRed
-import ai.antigem.ui.components.ClaudeAccent
 
 private const val OPENROUTER_BASE_URL = "https://openrouter.ai/api"
 
@@ -166,7 +166,7 @@ fun ProvidersPage(deps: ClaudeSettingsDeps) {
         fontSize = 11.5.sp, color = muted
     )
     // Claude Code speaks only Anthropic's API: other providers work better in OpenCode
-    val oc = ai.antigem.ui.components.OpenCodeAccent
+    val oc = AppColors.primary
     Surface(shape = RoundedCornerShape(12.dp), color = oc.copy(alpha = 0.08f), border = BorderStroke(1.dp, oc.copy(alpha = 0.35f))) {
         Column(Modifier.padding(12.dp).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Text(stringResource(R.string.claude_providers_page_third_party_models_work_better_in_opencode), fontWeight = FontWeight.SemiBold, fontSize = 13.sp, color = oc)
@@ -194,7 +194,7 @@ fun ProvidersPage(deps: ClaudeSettingsDeps) {
                         importing = false
                         Toast.makeText(context, err ?: "已移入提供商", Toast.LENGTH_SHORT).show()
                     }
-                }) { Text(if (importing) stringResource(R.string.claude_providers_page_moving) else stringResource(R.string.claude_providers_page_move_into_a_provider), color = ClaudeAccent) }
+                }) { Text(if (importing) stringResource(R.string.claude_providers_page_moving) else stringResource(R.string.claude_providers_page_move_into_a_provider), color = AppColors.primary) }
             }
         }
     }
@@ -290,7 +290,7 @@ fun ProvidersPage(deps: ClaudeSettingsDeps) {
                         }
                         Toast.makeText(context, msg, Toast.LENGTH_LONG).show()
                     }
-                }) { Text(if (restarting) stringResource(R.string.agents_setup_ui_restarting) else stringResource(R.string.claude_providers_page_restart_idle_chats_now), color = ClaudeAccent) }
+                }) { Text(if (restarting) stringResource(R.string.agents_setup_ui_restarting) else stringResource(R.string.claude_providers_page_restart_idle_chats_now), color = AppColors.primary) }
             },
             dismissButton = { TextButton(onClick = { savedProvider = null }) { Text(stringResource(R.string.bridge_ui_later)) } }
         )
@@ -353,16 +353,16 @@ private fun ProviderCard(
         }
         if (p.models.size > 5) {
             TextButton(onClick = { expanded = !expanded }) {
-                Text(if (expanded) stringResource(R.string.claude_providers_page_show_fewer) else stringResource(R.string.claude_providers_page_show_all, p.models.size.toString()), color = ClaudeAccent, fontSize = 12.sp)
+                Text(if (expanded) stringResource(R.string.claude_providers_page_show_fewer) else stringResource(R.string.claude_providers_page_show_all, p.models.size.toString()), color = AppColors.primary, fontSize = 12.sp)
             }
         }
         Row(verticalAlignment = Alignment.CenterVertically) {
             TextButton(enabled = !testing, onClick = onTest) {
-                Icon(Icons.Outlined.NetworkCheck, null, Modifier.size(16.dp), tint = ClaudeAccent)
+                Icon(Icons.Outlined.NetworkCheck, null, Modifier.size(16.dp), tint = AppColors.primary)
                 Spacer(Modifier.width(6.dp))
-                Text(stringResource(R.string.claude_providers_page_test_connection), color = ClaudeAccent)
+                Text(stringResource(R.string.claude_providers_page_test_connection), color = AppColors.primary)
             }
-            if (testing) CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp, color = ClaudeAccent)
+            if (testing) CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp, color = AppColors.primary)
         }
         result?.let { TestResultView(it) }
     }
@@ -579,7 +579,7 @@ private fun ProviderEditor(
                                 error = e
                             }
                         }
-                    ) { Text(if (saving) stringResource(R.string.claude_providers_page_saving) else stringResource(R.string.claude_providers_page_save), color = ClaudeAccent, fontWeight = FontWeight.Bold) }
+                    ) { Text(if (saving) stringResource(R.string.claude_providers_page_saving) else stringResource(R.string.claude_providers_page_save), color = AppColors.primary, fontWeight = FontWeight.Bold) }
                 }
                 HorizontalDivider(color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f))
                 Column(
@@ -607,7 +607,7 @@ private fun ProviderEditor(
                             listOf("bearer" to "Bearer 令牌", "x-api-key" to "x-api-key 请求头").forEach { (mode, label) ->
                                 FilterChip(
                                     selected = authMode == mode, onClick = { authMode = mode }, label = { Text(label) },
-                                    colors = FilterChipDefaults.filterChipColors(selectedContainerColor = ClaudeAccent.copy(alpha = 0.2f))
+                                    colors = FilterChipDefaults.filterChipColors(selectedContainerColor = AppColors.primary.copy(alpha = 0.2f))
                                 )
                             }
                         }
@@ -623,7 +623,7 @@ private fun ProviderEditor(
                                 Text(stringResource(R.string.claude_providers_page_test_connection))
                             }
                             Spacer(Modifier.width(10.dp))
-                            if (testing) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp, color = ClaudeAccent)
+                            if (testing) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp, color = AppColors.primary)
                         }
                         Text(
                             stringResource(R.string.claude_providers_page_sends_one_short_message_to_with_these, (models.firstOrNull()?.id ?: "下面输入的模型 ID").toString()),
@@ -641,7 +641,7 @@ private fun ProviderEditor(
                             )
                         } else {
                             Row(verticalAlignment = Alignment.CenterVertically) {
-                                Switch(checked = freeOnly, onCheckedChange = { freeOnly = it }, colors = SwitchDefaults.colors(checkedTrackColor = ClaudeAccent))
+                                Switch(checked = freeOnly, onCheckedChange = { freeOnly = it }, colors = SwitchDefaults.colors(checkedTrackColor = AppColors.primary))
                                 Spacer(Modifier.width(10.dp))
                                 Text(stringResource(R.string.claude_providers_page_only_free_models_that_can_call_tools), fontSize = 12.5.sp)
                             }
@@ -654,17 +654,17 @@ private fun ProviderEditor(
                                 Text(stringResource(R.string.claude_providers_page_fetch_the_provider_s_list))
                             }
                             Spacer(Modifier.width(4.dp))
-                            if (fetching) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp, color = ClaudeAccent)
+                            if (fetching) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp, color = AppColors.primary)
                             fetchRaw?.let { raw ->
                                 IconButton(onClick = { showRaw = true }) {
-                                    Icon(Icons.Outlined.Code, stringResource(R.string.claude_providers_page_show_the_raw_response), tint = if (raw.status in 200..299) ClaudeAccent else QuotaAmber)
+                                    Icon(Icons.Outlined.Code, stringResource(R.string.claude_providers_page_show_the_raw_response), tint = if (raw.status in 200..299) AppColors.primary else QuotaAmber)
                                 }
                             }
                         }
                         TextButton(enabled = canFetch, onClick = { showMapping = true }) {
                             Text(
                                 if (mapping == null) stringResource(R.string.claude_providers_page_field_mapping_pagination) else stringResource(R.string.claude_providers_page_field_mapping_pagination_customised),
-                                color = ClaudeAccent, fontSize = 12.sp
+                                color = AppColors.primary, fontSize = 12.sp
                             )
                         }
                         fetchError?.let { msg ->
@@ -702,7 +702,7 @@ private fun ProviderEditor(
                                     )
                                 }
                                 TextButton(enabled = !testing, onClick = { runTest(m.id) }, contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 8.dp)) {
-                                    Text(stringResource(R.string.claude_providers_page_test), color = ClaudeAccent, fontSize = 12.sp)
+                                    Text(stringResource(R.string.claude_providers_page_test), color = AppColors.primary, fontSize = 12.sp)
                                 }
                                 IconButton(onClick = { editingModel = m }, modifier = Modifier.size(32.dp)) { Icon(Icons.Outlined.Edit, stringResource(R.string.claude_providers_page_edit_model), Modifier.size(16.dp)) }
                                 IconButton(onClick = { models = models - m }, modifier = Modifier.size(32.dp)) { Icon(Icons.Outlined.Close, stringResource(R.string.claude_providers_page_remove_model), Modifier.size(16.dp)) }
@@ -720,7 +720,7 @@ private fun ProviderEditor(
                                     models = models + ClaudeProviderModel(newModel.trim())
                                     newModel = ""
                                 }
-                            ) { Icon(Icons.Outlined.Add, stringResource(R.string.claude_providers_page_add_model), tint = ClaudeAccent) }
+                            ) { Icon(Icons.Outlined.Add, stringResource(R.string.claude_providers_page_add_model), tint = AppColors.primary) }
                         }
                     }
 
@@ -742,7 +742,7 @@ private fun ProviderEditor(
                                     fontSize = 11.sp, color = muted
                                 )
                             }
-                            Switch(checked = sendThinking, onCheckedChange = { sendThinking = it }, colors = SwitchDefaults.colors(checkedTrackColor = ClaudeAccent))
+                            Switch(checked = sendThinking, onCheckedChange = { sendThinking = it }, colors = SwitchDefaults.colors(checkedTrackColor = AppColors.primary))
                         }
                         if (sendThinking) {
                             OutlinedTextField(
@@ -778,7 +778,7 @@ private fun ProviderEditor(
                                 Text(stringResource(R.string.claude_providers_page_disable_experimental_betas), fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
                                 Text(stringResource(R.string.claude_providers_page_turn_on_if_the_provider_answers_400), fontSize = 11.sp, color = muted)
                             }
-                            Switch(checked = disableBetas, onCheckedChange = { disableBetas = it }, colors = SwitchDefaults.colors(checkedTrackColor = ClaudeAccent))
+                            Switch(checked = disableBetas, onCheckedChange = { disableBetas = it }, colors = SwitchDefaults.colors(checkedTrackColor = AppColors.primary))
                         }
                     }
 
@@ -888,7 +888,7 @@ private fun ModelEditDialog(model: ClaudeProviderModel, provider: ClaudeProvider
                     listOf("" to "跟随提供商", "off" to "从不发送", "budget" to "自定义预算").forEach { (mode, label) ->
                         FilterChip(
                             selected = thinkMode == mode, onClick = { thinkMode = mode }, label = { Text(label) },
-                            colors = FilterChipDefaults.filterChipColors(selectedContainerColor = ClaudeAccent.copy(alpha = 0.2f))
+                            colors = FilterChipDefaults.filterChipColors(selectedContainerColor = AppColors.primary.copy(alpha = 0.2f))
                         )
                     }
                 }
@@ -911,7 +911,7 @@ private fun ModelEditDialog(model: ClaudeProviderModel, provider: ClaudeProvider
                         thinking_mode = thinkMode, thinking_budget = if (thinkMode == "budget") budget ?: 0 else 0
                     )
                 )
-            }) { Text("确定", color = ClaudeAccent) }
+            }) { Text("确定", color = AppColors.primary) }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.accounts_ui_cancel)) } }
     )
@@ -951,7 +951,7 @@ private fun FetchedModelsDialog(
                         ) {
                             Checkbox(
                                 checked = added || m.id in picked, onCheckedChange = null, enabled = !added,
-                                colors = CheckboxDefaults.colors(checkedColor = ClaudeAccent)
+                                colors = CheckboxDefaults.colors(checkedColor = AppColors.primary)
                             )
                             Spacer(Modifier.width(6.dp))
                             Column(Modifier.weight(1f).padding(vertical = 4.dp)) {
@@ -968,7 +968,7 @@ private fun FetchedModelsDialog(
         },
         confirmButton = {
             TextButton(onClick = { onAdd(models.filter { it.id in picked }) }) {
-                Text(if (picked.isEmpty()) stringResource(R.string.claude_providers_page_update_sizes) else stringResource(R.string.claude_providers_page_add, picked.size.toString()), color = ClaudeAccent)
+                Text(if (picked.isEmpty()) stringResource(R.string.claude_providers_page_update_sizes) else stringResource(R.string.claude_providers_page_add, picked.size.toString()), color = AppColors.primary)
             }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.accounts_ui_cancel)) } }
@@ -1065,7 +1065,7 @@ private fun RawResponseDialog(raw: ClaudeFetchRaw, onDismiss: () -> Unit) {
             TextButton(onClick = {
                 clipboard.setText(AnnotatedString(text))
                 Toast.makeText(context, "已复制", Toast.LENGTH_SHORT).show()
-            }) { Icon(Icons.Outlined.ContentCopy, null, Modifier.size(14.dp), tint = ClaudeAccent); Spacer(Modifier.width(6.dp)); Text(stringResource(R.string.copy_text), color = ClaudeAccent) }
+            }) { Icon(Icons.Outlined.ContentCopy, null, Modifier.size(14.dp), tint = AppColors.primary); Spacer(Modifier.width(6.dp)); Text(stringResource(R.string.copy_text), color = AppColors.primary) }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.accounts_ui_close)) } }
     )
@@ -1155,7 +1155,7 @@ private fun ModelsMappingDialog(
                     listOf("" to "自动检测", "none" to "不分页", "cursor" to "游标", "token" to "页令牌", "next_url" to "下一页 URL").forEach { (mode, label) ->
                         FilterChip(
                             selected = m.pagination == mode, onClick = { m = m.copy(pagination = mode) }, label = { Text(label) },
-                            colors = FilterChipDefaults.filterChipColors(selectedContainerColor = ClaudeAccent.copy(alpha = 0.2f))
+                            colors = FilterChipDefaults.filterChipColors(selectedContainerColor = AppColors.primary.copy(alpha = 0.2f))
                         )
                     }
                 }
@@ -1202,7 +1202,7 @@ private fun ModelsMappingDialog(
                 Text(stringResource(R.string.claude_providers_page_at_most_100_pages_20_000_models), fontSize = 10.5.sp, color = muted)
             }
         },
-        confirmButton = { TextButton(onClick = { onApply(m) }) { Text(stringResource(R.string.claude_providers_page_apply_fetch), color = ClaudeAccent) } },
+        confirmButton = { TextButton(onClick = { onApply(m) }) { Text(stringResource(R.string.claude_providers_page_apply_fetch), color = AppColors.primary) } },
         dismissButton = {
             Row {
                 TextButton(onClick = { m = ClaudeModelsMapping(); sizeText = "" }) { Text(stringResource(R.string.claude_providers_page_reset)) }

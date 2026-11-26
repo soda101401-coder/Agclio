@@ -1,5 +1,6 @@
 package ai.antigem.ui.codex
 
+import ai.antigem.theme.AppColors
 import ai.antigem.core.resources.R
 import androidx.compose.ui.res.stringResource
 import androidx.compose.foundation.clickable
@@ -43,7 +44,6 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -58,7 +58,6 @@ import ai.antigem.theme.QuotaRed
 import ai.antigem.ui.claude.ClaudeCard
 import ai.antigem.ui.components.AppToastHelper
 import ai.antigem.ui.components.ChatToastType
-import ai.antigem.ui.components.CodexAccent
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
@@ -211,7 +210,7 @@ fun CodexPluginsPage(backend: CodexChatBackend) {
                     Spacer(Modifier.height(8.dp))
                     OutlinedButton(onClick = { scope.launch { reload() } }, enabled = !loading) { Text(stringResource(R.string.checkpoint_restore_sheet_try_again)) }
                 } else Row(verticalAlignment = Alignment.CenterVertically) {
-                    CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp, color = CodexAccent)
+                    CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp, color = AppColors.primary)
                     Spacer(Modifier.width(8.dp))
                     Text(stringResource(R.string.codex_plugins_page_loading_plugins), fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f))
                 }
@@ -256,7 +255,7 @@ fun CodexPluginsPage(backend: CodexChatBackend) {
                     items(results.size, key = { "a_" + results[it].id }) { i ->
                         val p = results[i]
                         PluginCard(p, ops[p.id]) {
-                            Button(onClick = { install(p) }, enabled = ops[p.id] == null, colors = ButtonDefaults.buttonColors(containerColor = CodexAccent)) {
+                            Button(onClick = { install(p) }, enabled = ops[p.id] == null, colors = ButtonDefaults.buttonColors(containerColor = AppColors.primary)) {
                                 Text(stringResource(R.string.claude_settings_screen_install), fontSize = 12.sp)
                             }
                         }
@@ -271,7 +270,7 @@ fun CodexPluginsPage(backend: CodexChatBackend) {
                             Text(stringResource(R.string.claude_settings_screen_add_a_marketplace), fontWeight = FontWeight.Bold, fontSize = 14.sp)
                             Hint(stringResource(R.string.codex_plugins_page_github_owner_repo_owner_repo_branch_or))
                             lastFailed?.let { failed ->
-                                ai.antigem.ui.settings.SetupWithAiLink(CodexAccent) { aiSetup = failed }
+                                ai.antigem.ui.settings.SetupWithAiLink(AppColors.primary) { aiSetup = failed }
                             }
                             Spacer(Modifier.height(6.dp))
                             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -300,8 +299,8 @@ fun CodexPluginsPage(backend: CodexChatBackend) {
                                             }
                                         addingMarket = false
                                     }
-                                }, enabled = marketSource.isNotBlank() && !addingMarket, colors = ButtonDefaults.buttonColors(containerColor = CodexAccent)) {
-                                    if (addingMarket) CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp, color = Color.White) else Text(stringResource(R.string.browser_screen_add))
+                                }, enabled = marketSource.isNotBlank() && !addingMarket, colors = ButtonDefaults.buttonColors(containerColor = AppColors.primary)) {
+                                    if (addingMarket) CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp, color = MaterialTheme.colorScheme.onPrimary) else Text(stringResource(R.string.browser_screen_add))
                                 }
                             }
                         }
@@ -355,7 +354,7 @@ fun CodexPluginsPage(backend: CodexChatBackend) {
                                 val p = shown[j]
                                 Column(Modifier.padding(start = 12.dp)) {
                                     PluginCard(p, ops[p.id]) {
-                                        if (!p.installed) Button(onClick = { install(p) }, enabled = ops[p.id] == null, colors = ButtonDefaults.buttonColors(containerColor = CodexAccent)) {
+                                        if (!p.installed) Button(onClick = { install(p) }, enabled = ops[p.id] == null, colors = ButtonDefaults.buttonColors(containerColor = AppColors.primary)) {
                                             Text(stringResource(R.string.claude_settings_screen_install), fontSize = 12.sp)
                                         }
                                     }
@@ -381,7 +380,7 @@ private fun Hint(text: String) {
 @Composable
 private fun Progress(action: String) {
     Row(verticalAlignment = Alignment.CenterVertically) {
-        CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp, color = CodexAccent)
+        CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp, color = AppColors.primary)
         Spacer(Modifier.width(6.dp))
         Text(
             when (action) {
@@ -390,7 +389,7 @@ private fun Progress(action: String) {
                 "update" -> stringResource(R.string.claude_settings_screen_updating)
                 else -> stringResource(R.string.claude_settings_screen_working)
             },
-            fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold, color = CodexAccent
+            fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold, color = AppColors.primary
         )
     }
 }

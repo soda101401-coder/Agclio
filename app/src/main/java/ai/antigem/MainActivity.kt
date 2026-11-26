@@ -208,7 +208,7 @@ class MainActivity : ComponentActivity() {
                         insetsController.isAppearanceLightNavigationBars = false
                     } else {
                         val bgArgb =
-                            if (useDarkTheme) ai.antigem.theme.ClaudeDarkBg.toArgb() else ai.antigem.theme.ClaudeCream.toArgb()
+                            ai.antigem.theme.AppColors.background.toArgb()
                         // Transparent like Theme.kt: screens draw their own background behind it, and the
                         // sidebar + scrim can extend over it.
                         window.statusBarColor = android.graphics.Color.TRANSPARENT

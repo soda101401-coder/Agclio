@@ -5,9 +5,14 @@
 
 package ai.antigem.ui.chat
 
+import android.view.WindowManager
+import androidx.core.content.ContextCompat
+import androidx.core.content.FileProvider
+import androidx.compose.animation.core.FastOutLinearInEasing
+import androidx.compose.animation.core.FastOutSlowInEasing
 import ai.antigem.theme.AppMotion
-
 import ai.antigem.data.agent.paseo.PaseoConnectionMode
+
 import ai.antigem.core.resources.R
 import androidx.compose.ui.res.stringResource
 import ai.antigem.ui.components.ChatToast
@@ -17,20 +22,18 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.provider.Settings
-import android.util.Log
-import android.view.WindowManager
-import androidx.core.content.ContextCompat
-import androidx.core.content.FileProvider
 import androidx.compose.animation.*
-import androidx.compose.animation.core.FastOutLinearInEasing
-import androidx.compose.animation.core.FastOutSlowInEasing
+import ai.antigem.theme.AntiGemDesign
+import ai.antigem.ui.components.AppIconImage
+import ai.antigem.ui.agents.AgentSetupPrompt
+import ai.antigem.ui.designsystem.DsEmptyState
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.scrollBy
-import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
@@ -48,13 +51,13 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.outlined.OpenInNew
-import androidx.compose.material.icons.filled.*
-import androidx.compose.material.icons.outlined.*
 import androidx.compose.material.icons.rounded.LightMode
-import androidx.compose.material3.*
-import androidx.compose.runtime.*
 import ai.antigem.data.preferences.AuthPreferences
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.material.icons.filled.*
+import androidx.compose.material.icons.outlined.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -87,9 +90,9 @@ import ai.antigem.domain.model.AiModel
 import ai.antigem.domain.model.ChatMessage
 import ai.antigem.domain.model.MessageRole
 import ai.antigem.domain.model.ToolType
-import ai.antigem.theme.*
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import ai.antigem.theme.*
 import ai.antigem.ui.components.ActiveContextSummaryCard
 import ai.antigem.ui.components.AttachmentSelectorBottomSheet
 import ai.antigem.ui.components.ChatInputBar
@@ -156,32 +159,19 @@ internal data class ChatTimelineUiState(
     val activeConversationKey: String,
     val activeChatProject: ai.antigem.data.daemon.ProjectItem?,
     val agyHubUrl: String,
-    val enabledAgents: Set<ai.antigem.domain.model.AgentKind>,
-    val newChatAgent: ai.antigem.domain.model.AgentKind,
-    val isFreshNewChat: Boolean,
     val isAgyChat: Boolean,
     val isClaudeChat: Boolean,
     val isOpenCodeChat: Boolean,
     val isCodexChat: Boolean,
-    val isPaseoChat: Boolean,
     val isReadOnlyChat: Boolean,
     val isActivelyRunning: Boolean,
-    val isInitialGracePeriod: Boolean,
     val isDevModeEnabled: Boolean,
     val isServerOnline: Boolean?,
     val isNetworkConnected: Boolean,
-    val serverRestarting: Boolean,
-    val agyNotInstalled: Boolean,
     val systemConnectionState: ai.antigem.data.remote.SystemConnectionState,
     val conversationError: String?,
-    val agentEntries: List<ai.antigem.ui.agents.AgentStatusEntry>,
-    val agyEntry: ai.antigem.ui.agents.AgentStatusEntry?,
-    val openCodeEntry: ai.antigem.ui.agents.AgentStatusEntry?,
-    val codexEntry: ai.antigem.ui.agents.AgentStatusEntry?,
-    val claudeChatState: ai.antigem.data.agent.claude.ClaudeStatus,
-    val claudeStatusError: String?,
-    val openCodeState: ai.antigem.data.agent.opencode.OpenCodeState,
-    val codexState: ai.antigem.data.agent.codex.CodexState,
+    val connectingAcp: Boolean,
+    val engineStatus: ai.antigem.ui.agents.AgentStatusEntry?,
     val paseoSubmissions: Map<String, PaseoSubmission>,
     val effectiveSlashCommands: List<SlashCommandItem>,
     val slashTrigger: SlashTrigger?,
@@ -195,12 +185,9 @@ internal data class ChatTimelineUiState(
 
 @Stable
 internal class ChatTimelineCallbacks(
-    val pickAgent: (ai.antigem.domain.model.AgentKind) -> Unit,
-    val openClaudeSetup: () -> Unit,
     val handleClaudeCommand: (ai.antigem.data.agent.claude.ClaudeAppCommand) -> Unit,
     val handleCodexCommand: (ai.antigem.data.agent.codex.CodexChatBackend.AppCommand) -> Unit,
     val onOpenLocalServerOutput: () -> Unit,
-    val onOpenClaudeLogin: () -> Unit,
     val onShowRawPayload: (String?) -> Unit,
     val onPendingMessageAction: (PendingMessageAction?) -> Unit,
     val onRestoreCheckpoint: (Pair<ChatMessage, CheckpointSummary>?) -> Unit,
@@ -255,33 +242,18 @@ internal fun ChatTimeline(
     val activeConversationKey = state.activeConversationKey
     val activeChatProject = state.activeChatProject
     val agyHubUrl = state.agyHubUrl
-    val enabledAgents = state.enabledAgents
-    val newChatAgent = state.newChatAgent
-    val isFreshNewChat = state.isFreshNewChat
     val isAgyChat = state.isAgyChat
     val isClaudeChat = state.isClaudeChat
     val isOpenCodeChat = state.isOpenCodeChat
     val isCodexChat = state.isCodexChat
-    val isPaseoChat = state.isPaseoChat
     val isReadOnlyChat = state.isReadOnlyChat
     val isActivelyRunning = state.isActivelyRunning
     val isLoadingConversation by viewModel.isLoadingConversation.collectAsStateWithLifecycle()
-    val isInitialGracePeriod = state.isInitialGracePeriod
     val isDevModeEnabled = state.isDevModeEnabled
     val isServerOnline = state.isServerOnline
     val isNetworkConnected = state.isNetworkConnected
-    val serverRestarting = state.serverRestarting
-    val agyNotInstalled = state.agyNotInstalled
     val systemConnectionState = state.systemConnectionState
     val conversationError = state.conversationError
-    val agentEntries = state.agentEntries
-    val agyEntry = state.agyEntry
-    val openCodeEntry = state.openCodeEntry
-    val codexEntry = state.codexEntry
-    val claudeChatState = state.claudeChatState
-    val claudeStatusError = state.claudeStatusError
-    val openCodeState = state.openCodeState
-    val codexState = state.codexState
     val paseoSubmissions = state.paseoSubmissions
     val effectiveSlashCommands = state.effectiveSlashCommands
     val slashTrigger = state.slashTrigger
@@ -293,156 +265,19 @@ internal fun ChatTimeline(
     val reducedMotion = ai.antigem.theme.LocalReducedMotion.current
     val scrollDirection = state.scrollDirection
 
-    val pickAgent = callbacks.pickAgent
-    val openClaudeSetup = callbacks.openClaudeSetup
     val handleClaudeCommand = callbacks.handleClaudeCommand
     val handleCodexCommand = callbacks.handleCodexCommand
                 Box(
                     modifier = modifier
                 ) {
-                    val sysStatus = systemConnectionState.status
-                    val isServerInitializing = sysStatus == ai.antigem.data.remote.SystemStatus.STARTING || sysStatus == ai.antigem.data.remote.SystemStatus.ACQUIRING_CSRF || (sysStatus == ai.antigem.data.remote.SystemStatus.OFFLINE && isInitialGracePeriod)
-                    val isServerStopped = sysStatus == ai.antigem.data.remote.SystemStatus.OFFLINE && !isInitialGracePeriod
-                    val isExistingConversation = currentConv != null && currentConv?.title != "New Chat" &&
-                        conversations.any { it.id == currentConv?.id }
-                    // agy missing: the hub's "agy is not installed" error is also this chat's error, and an existing chat
-                    // never finishes loading. Both step aside for the empty view's "not installed" card with Install.
-                    val agyMissingHere = isAgyChat && agyNotInstalled
-                    val isExistingChat = messages.isEmpty() && isExistingConversation && isLoadingConversation && !agyMissingHere
-                    Log.d("CHAT_OPEN_DEBUG", "🖥️ [ChatScreen Render] convId=${currentConv?.id}, title='${currentConv?.title}', isLoading=$isLoadingConversation, isExisting=$isExistingChat, msgCount=${messages.size}, error=$conversationError, isServerStopped=$isServerStopped")
+                    val isExistingConversation = currentConv != null && currentConv.title != "New Chat" &&
+                        conversations.any { it.id == currentConv.id }
+                    val engineStatus = state.engineStatus?.takeUnless { it.isReady }
+                    val isExistingChat = isExistingConversation && isLoadingConversation
 
-                    if (isAgyChat && isServerStopped && messages.isEmpty()) {
-                        BoxWithConstraints(
-                            modifier = Modifier.fillMaxSize()
-                        ) {
-                            val minHeight = maxHeight
-                            Column(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .verticalScroll(emptyScrollState)
-                                    .heightIn(min = minHeight)
-                                    .padding(horizontal = 24.dp, vertical = 24.dp),
-                                horizontalAlignment = Alignment.CenterHorizontally,
-                                verticalArrangement = Arrangement.Center
-                            ) {
-                                // Subtle centered AntiGem brand watermark + muted wordmark (Grok-inspired minimalism)
-                                Column(
-                                    horizontalAlignment = Alignment.CenterHorizontally,
-                                    modifier = Modifier.padding(bottom = 26.dp)
-                                ) {
-                                    ai.antigem.ui.components.AgentBrandLogo(
-                                        agent = ai.antigem.domain.model.AgentKind.AGY,
-                                        size = 44.dp,
-                                        tone = ai.antigem.ui.components.BrandLogoTone.AdaptiveMonochrome,
-                                        tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.18f),
-                                        contentDescription = "AntiGem"
-                                    )
-                                    Spacer(modifier = Modifier.height(10.dp))
-                                    Text(
-                                        text = "AntiGem",
-                                        fontSize = 23.sp,
-                                        fontWeight = FontWeight.SemiBold,
-                                        letterSpacing = (-0.4).sp,
-                                        color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.28f),
-                                        textAlign = TextAlign.Center
-                                    )
-                                }
+                    val loadError = conversationError?.takeIf { it.isNotBlank() && currentConv != null }
 
-                                if (isFreshNewChat) {
-                                    ai.antigem.ui.components.AgentPicker(
-                                        selected = currentConv?.agent ?: newChatAgent,
-                                        onSelect = pickAgent,
-                                        modifier = Modifier.padding(bottom = 24.dp),
-                                        agents = enabledAgents,
-                                        statusColors = agentEntries.associate { it.agent to it.color }
-                                    )
-                                }
-                                ai.antigem.ui.components.ServerStoppedPromptCard()
-                            }
-                        }
-                    } else if (isAgyChat && isServerInitializing && messages.isEmpty()) {
-                        if (isFreshNewChat && enabledAgents.size > 1) {
-                            // a new chat keeps its agent picker while Antigravity starts (Claude can be picked and used
-                            // meanwhile); before, the whole view was replaced and the picker vanished until the hub was up
-                            BoxWithConstraints(
-                                modifier = Modifier.fillMaxSize()
-                            ) {
-                                val minHeight = maxHeight
-                                Column(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .verticalScroll(emptyScrollState)
-                                        .heightIn(min = minHeight)
-                                        .padding(horizontal = 24.dp, vertical = 24.dp),
-                                    horizontalAlignment = Alignment.CenterHorizontally,
-                                    verticalArrangement = Arrangement.Center
-                                ) {
-                                    ai.antigem.ui.components.AgentPicker(
-                                        selected = currentConv?.agent ?: newChatAgent,
-                                        onSelect = pickAgent,
-                                        modifier = Modifier.padding(bottom = 20.dp),
-                                        agents = enabledAgents,
-                                        statusColors = agentEntries.associate { it.agent to it.color }
-                                    )
-                                    ai.antigem.ui.components.EngineWarmingUpView()
-                                }
-                            }
-                        } else {
-                            ai.antigem.ui.components.EngineWarmingUpView()
-                        }
-                    } else if (!conversationError.isNullOrBlank() && messages.isEmpty() && (isExistingConversation || currentConv != null) && !agyMissingHere) {
-                        Column(
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .padding(24.dp),
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.Center
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.CloudOff,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.error,
-                                modifier = Modifier.size(48.dp)
-                            )
-                            Spacer(modifier = Modifier.height(12.dp))
-                            Text(
-                                text = stringResource(R.string.chat_screen_unable_to_load_chat),
-                                fontSize = 18.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = MaterialTheme.colorScheme.onSurface
-                            )
-                            Spacer(modifier = Modifier.height(8.dp))
-                            SelectionContainer {
-                                Text(
-                                    text = conversationError ?: stringResource(R.string.chat_screen_failed_to_load_conversation_messages),
-                                    fontSize = 13.sp,
-                                    color = MaterialTheme.colorScheme.error.copy(alpha = 0.9f),
-                                    textAlign = TextAlign.Center,
-                                    modifier = Modifier.padding(horizontal = 16.dp)
-                                )
-                            }
-                            Spacer(modifier = Modifier.height(16.dp))
-                            Button(
-                                onClick = {
-                                    val convId = currentConv?.id
-                                    if (!convId.isNullOrBlank()) {
-                                        viewModel.selectConversation(convId)
-                                    } else {
-                                        viewModel.retryConnections()
-                                    }
-                                },
-                                shape = RoundedCornerShape(10.dp)
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Default.Refresh,
-                                    contentDescription = null,
-                                    modifier = Modifier.size(16.dp)
-                                )
-                                Spacer(modifier = Modifier.width(6.dp))
-                                Text(stringResource(R.string.chat_screen_retry), fontSize = 13.5.sp)
-                            }
-                        }
-                    } else if (isExistingChat) {
+                    if (engineStatus == null && loadError == null && messages.isEmpty() && isExistingChat) {
                         ai.antigem.ui.components.ConversationLoadingSkeleton()
                     } else if (messages.isEmpty()) {
                         BoxWithConstraints(
@@ -458,28 +293,18 @@ internal fun ChatTimeline(
                                 horizontalAlignment = Alignment.CenterHorizontally,
                                 verticalArrangement = Arrangement.Center
                             ) {
-                                // Subtle centered AntiGem brand watermark + muted wordmark (Grok-inspired minimalism)
-                                Column(
-                                    horizontalAlignment = Alignment.CenterHorizontally,
-                                    modifier = Modifier.padding(bottom = 26.dp)
-                                ) {
-                                    ai.antigem.ui.components.AgentBrandLogo(
-                                        agent = ai.antigem.domain.model.AgentKind.AGY,
-                                        size = 44.dp,
-                                        tone = ai.antigem.ui.components.BrandLogoTone.AdaptiveMonochrome,
-                                        tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.18f),
-                                        contentDescription = "AntiGem"
-                                    )
-                                    Spacer(modifier = Modifier.height(10.dp))
-                                    Text(
-                                        text = "AntiGem",
-                                        fontSize = 23.sp,
-                                        fontWeight = FontWeight.SemiBold,
-                                        letterSpacing = (-0.4).sp,
-                                        color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.28f),
-                                        textAlign = TextAlign.Center
-                                    )
-                                }
+                                AppIconImage(
+                                    contentDescription = null,
+                                    modifier = Modifier.size(48.dp).clip(RoundedCornerShape(AntiGemDesign.radii.md))
+                                )
+                                Spacer(Modifier.height(10.dp))
+                                Text(
+                                    text = stringResource(R.string.app_name),
+                                    style = MaterialTheme.typography.titleLarge,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    textAlign = TextAlign.Center
+                                )
+                                Spacer(Modifier.height(AntiGemDesign.spacing.lg))
 
                                 if (!isNetworkConnected) {
                                     ai.antigem.ui.components.NewChatOfflinePromptCard(
@@ -487,90 +312,44 @@ internal fun ChatTimeline(
                                     )
                                 }
 
-                                if (isClaudeChat && claudeChatState != ai.antigem.data.agent.claude.ClaudeStatus.READY) {
-                                    ai.antigem.ui.claude.ClaudeStatusPrompt(
-                                        state = claudeChatState,
-                                        error = claudeStatusError,
-                                        onSignIn = { callbacks.onOpenClaudeLogin() },
-                                        onSetup = openClaudeSetup,
-                                        onRestartServer = { ai.antigem.data.local.LocalServerManager.restartServer(context) },
-                                        onRetry = { viewModel.claudeAccount.refreshStatus() },
-                                        onServerLogs = { callbacks.onOpenLocalServerOutput() },
-                                        serverStarting = serverRestarting
+                                if (engineStatus != null) {
+                                    AgentSetupPrompt(
+                                        entry = engineStatus,
+                                        onServerLogs = callbacks.onOpenLocalServerOutput
                                     )
-                                } else if (isOpenCodeChat && openCodeState != ai.antigem.data.agent.opencode.OpenCodeState.READY) {
-                                    ai.antigem.ui.agents.AgentSetupPrompt(
-                                        agent = ai.antigem.domain.model.AgentKind.OPENCODE,
-                                        title = when (openCodeState) {
-                                            ai.antigem.data.agent.opencode.OpenCodeState.CHECKING -> stringResource(R.string.main_ui_starting_opencode)
-                                            ai.antigem.data.agent.opencode.OpenCodeState.NOT_INSTALLED -> stringResource(R.string.main_ui_opencode_is_not_installed)
-                                            else -> stringResource(R.string.main_ui_opencode_is_unavailable)
-                                        },
-                                        message = if (openCodeState == ai.antigem.data.agent.opencode.OpenCodeState.CHECKING)
-                                            stringResource(R.string.main_ui_waiting_for_the_server_to_come_up)
-                                        else openCodeEntry?.detail ?: openCodeEntry?.label ?: openCodeState.label,
-                                        statusColor = openCodeEntry?.color,
-                                        actionLabel = openCodeEntry?.action?.label,
-                                        onAction = { openCodeEntry?.action?.onClick?.invoke() },
-                                        secondaryLabel = if (openCodeState == ai.antigem.data.agent.opencode.OpenCodeState.CHECKING) null else stringResource(R.string.agent_status_ui_server_logs),
-                                        onSecondary = { callbacks.onOpenLocalServerOutput() }
-                                    )
-                                } else if (isCodexChat && codexState != ai.antigem.data.agent.codex.CodexState.READY) {
-                                    ai.antigem.ui.agents.AgentSetupPrompt(
-                                        agent = ai.antigem.domain.model.AgentKind.CODEX,
-                                        title = when (codexState) {
-                                            ai.antigem.data.agent.codex.CodexState.CHECKING -> stringResource(R.string.main_ui_starting_codex)
-                                            ai.antigem.data.agent.codex.CodexState.NOT_INSTALLED -> stringResource(R.string.main_ui_codex_is_not_installed)
-                                            ai.antigem.data.agent.codex.CodexState.SIGNED_OUT -> stringResource(R.string.main_ui_sign_in_to_codex)
-                                            else -> stringResource(R.string.main_ui_codex_is_unavailable)
-                                        },
-                                        message = if (codexState == ai.antigem.data.agent.codex.CodexState.CHECKING)
-                                            stringResource(R.string.main_ui_waiting_for_the_server_to_come_up)
-                                        else codexEntry?.detail ?: codexEntry?.label ?: codexState.label,
-                                        statusColor = codexEntry?.color,
-                                        actionLabel = codexEntry?.action?.label,
-                                        onAction = { codexEntry?.action?.onClick?.invoke() },
-                                        secondaryLabel = if (codexState == ai.antigem.data.agent.codex.CodexState.CHECKING) null else stringResource(R.string.agent_status_ui_server_logs),
-                                        onSecondary = { callbacks.onOpenLocalServerOutput() }
-                                    )
-                                } else if (isAgyChat && agyNotInstalled) {
-                                    ai.antigem.ui.agents.AgentSetupPrompt(
-                                        agent = ai.antigem.domain.model.AgentKind.AGY,
-                                        title = stringResource(R.string.upgrade_201_chat_antigravity_not_installed_title),
-                                        message = agyEntry?.detail ?: stringResource(R.string.upgrade_201_chat_antigravity_not_installed_yet),
-                                        statusColor = agyEntry?.color,
-                                        actionLabel = agyEntry?.action?.label,
-                                        onAction = { agyEntry?.action?.onClick?.invoke() },
-                                        secondaryLabel = stringResource(R.string.agent_status_ui_server_logs),
-                                        onSecondary = { callbacks.onOpenLocalServerOutput() }
-                                    )
-                                } else when (if (isPaseoChat || isClaudeChat || isOpenCodeChat || isCodexChat) null else systemConnectionState.status) {
-                                    ai.antigem.data.remote.SystemStatus.CHECKING_AUTH -> {
-                                        ai.antigem.ui.components.NewChatCheckingAuthPromptCard()
-                                    }
-                                    ai.antigem.data.remote.SystemStatus.UNAUTHENTICATED -> {
-                                        if (isNetworkConnected) {
-                                            ai.antigem.ui.components.NewChatSignInPromptCard(
-                                                onSignInClick = { viewModel.loginToAgyHub(force = true) }
-                                            )
-                                        }
-                                    }
-                                    else -> {
-                                        Text(
-                                            text = stringResource(R.string.chat_screen_how_can_i_help_you_today),
-                                            fontSize = 22.sp,
-                                            fontWeight = FontWeight.SemiBold,
-                                            color = MaterialTheme.colorScheme.onSurface,
-                                            textAlign = TextAlign.Center
-                                        )
-                                        Spacer(modifier = Modifier.height(8.dp))
-                                        Text(
-                                            text = stringResource(R.string.chat_screen_ask_a_question_brainstorm_ideas_or_start),
-                                            fontSize = 14.sp,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.55f),
-                                            textAlign = TextAlign.Center
+                                }
+                                if (loadError != null && engineStatus?.pending != true) {
+                                    SelectionContainer {
+                                        DsEmptyState(
+                                            icon = Icons.Default.CloudOff,
+                                            title = stringResource(R.string.chat_screen_unable_to_load_chat),
+                                            subtitle = loadError.takeUnless { it == engineStatus?.detail },
+                                            actionLabel = stringResource(R.string.chat_screen_retry_loading),
+                                            onAction = {
+                                                val id = currentConv?.id
+                                                if (id.isNullOrBlank()) viewModel.retryConnections()
+                                                else viewModel.selectConversation(id)
+                                            }
                                         )
                                     }
+                                } else if (engineStatus == null && state.connectingAcp) {
+                                    DsEmptyState(
+                                        icon = Icons.Default.Sync,
+                                        title = stringResource(R.string.notification_connecting)
+                                    )
+                                } else if (engineStatus == null) {
+                                    Text(
+                                        text = stringResource(R.string.chat_screen_how_can_i_help_you_today),
+                                        style = MaterialTheme.typography.titleLarge,
+                                        textAlign = TextAlign.Center
+                                    )
+                                    Spacer(Modifier.height(8.dp))
+                                    Text(
+                                        text = stringResource(R.string.chat_screen_ask_a_question_brainstorm_ideas_or_start),
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        textAlign = TextAlign.Center
+                                    )
                                 }
                             }
                         }
@@ -814,7 +593,7 @@ internal fun ChatTimeline(
                                     if (showWorkingRow) {
                                         item(key = "working_spinner", contentType = "working_spinner") {
                                             ai.antigem.ui.components.AgentWorkingSpinner(
-                                                color = if (isClaudeChat) ai.antigem.ui.components.ClaudeAccent else if (isOpenCodeChat) ai.antigem.ui.components.OpenCodeAccent else if (isCodexChat) ai.antigem.ui.components.CodexAccent else ai.antigem.ui.components.AgyAccent,
+                                                color = MaterialTheme.colorScheme.primary,
                                                 compacting = isClaudeChat && claudeCompacting,
                                                 // leaves in the frame the reply's footer arrives, which fades in in its place
                                                 modifier = Modifier.animateItem(fadeInSpec = AppMotion.standardTween(AppMotion.Durations.FAST, reducedMotion), placementSpec = null, fadeOutSpec = null)

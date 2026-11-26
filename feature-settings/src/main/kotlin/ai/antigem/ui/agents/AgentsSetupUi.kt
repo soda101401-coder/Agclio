@@ -62,7 +62,6 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import ai.antigem.domain.model.AgentKind
-import ai.antigem.ui.components.accent
 import ai.antigem.ui.components.label
 
 private data class AgentOption(val agent: AgentKind, val title: String, @androidx.annotation.StringRes val description: Int)
@@ -99,7 +98,7 @@ fun AgentSelector(selected: Set<AgentKind>, onSelect: (Set<AgentKind>) -> Unit, 
     Column(modifier, verticalArrangement = Arrangement.spacedBy(10.dp)) {
         AGENT_OPTIONS.forEach { option ->
             val isOn = option.agent in selected
-            val accent = option.agent.accent()
+            val accent = MaterialTheme.colorScheme.primary
             Surface(
                 onClick = {
                     val next = if (isOn) selected - option.agent else selected + option.agent
@@ -126,7 +125,7 @@ fun AgentSelector(selected: Set<AgentKind>, onSelect: (Set<AgentKind>) -> Unit, 
                             .background(if (isOn) accent else Color.Transparent),
                         contentAlignment = Alignment.Center
                     ) {
-                        if (isOn) Text("✓", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                        if (isOn) Text("✓", color = MaterialTheme.colorScheme.onPrimary, fontSize = 13.sp, fontWeight = FontWeight.Bold)
                     }
                 }
             }

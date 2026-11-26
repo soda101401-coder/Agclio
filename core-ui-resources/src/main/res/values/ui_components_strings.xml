@@ -109,15 +109,8 @@
     <string name="conversation_loading_skeleton_waking_up_antigravity">"Waking up Antigravity..."</string>
     <string name="conversation_loading_skeleton_the_background_ai_engine_is_starting_up">"The background AI engine is starting up. Your chats and workspace will be ready in a moment."</string>
     <string name="conversation_loading_skeleton_your_chats_will_appear_as_soon_as">"Your chats will appear as soon as the engine connects."</string>
-    <string name="conversation_loading_skeleton_sign_in_to_antigravity">"Sign in to Antigravity"</string>
-    <string name="conversation_loading_skeleton_please_sign_in_to_send_messages_manage">"Please sign in to send messages, manage chat history, and interact with your workspace."</string>
-    <string name="conversation_loading_skeleton_sign_in">"Sign In"</string>
     <string name="conversation_loading_skeleton_you_seem_to_be_offline">"You seem to be offline"</string>
     <string name="conversation_loading_skeleton_no_internet_connection_detected_you_can_still">"No internet connection detected. You can still type your prompt below."</string>
-    <string name="conversation_loading_skeleton_checking_account_status">"Checking account status..."</string>
-    <string name="conversation_loading_skeleton_verifying_your_sign_in_with_antigravity_you">"Verifying your sign-in with Antigravity. You can start typing your message below anytime!"</string>
-    <string name="conversation_loading_skeleton_antigravity_is_stopped">"Antigravity is stopped"</string>
-    <string name="conversation_loading_skeleton_the_local_ai_engine_is_currently_stopped">"The local AI engine is currently stopped. Tap the status dot in the top header to start, restart, or stop the server and inspect live logs."</string>
     <string name="custom_system_prompt_dialog_copy_prompt">"Copy Prompt"</string>
     <string name="custom_system_prompt_dialog_active_prompt">"🧠 Active Prompt"</string>
     <string name="custom_system_prompt_dialog_custom_override">"✍️ Custom Override"</string>
