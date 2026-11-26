@@ -1,5 +1,16 @@
 package ai.antigem.ui.settings
 
+import ai.antigem.ui.designsystem.DsSettingsGroup
+import ai.antigem.ui.designsystem.DsSettingsRow
+import ai.antigem.ui.designsystem.DsSwitch
+import ai.antigem.ui.designsystem.DsSlider
+import ai.antigem.ui.designsystem.DsSectionHeader
+import ai.antigem.ui.designsystem.DsEmptyState
+import ai.antigem.ui.designsystem.dsGroupedCardColor
+import ai.antigem.ui.components.AgentBrandLogo
+import ai.antigem.ui.components.BrandLogoTone
+import ai.antigem.theme.AntiGemDesign
+
 import ai.antigem.core.resources.R
 import androidx.compose.ui.res.stringResource
 import androidx.compose.foundation.background
@@ -56,7 +67,7 @@ fun AgentMemoryEntryRow(onClick: () -> Unit, modifier: Modifier = Modifier) {
     Surface(
         onClick = onClick,
         shape = RoundedCornerShape(16.dp),
-        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        color = dsGroupedCardColor(),
         modifier = modifier.fillMaxWidth()
     ) {
         Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -95,7 +106,6 @@ fun AgentMemoryScreen(onOpenHistory: (() -> Unit)? = null) {
     var reload by remember { mutableIntStateOf(0) }
     var loading by remember { mutableStateOf(true) }
     var loadError by remember { mutableStateOf<String?>(null) }
-    var root by remember { mutableStateOf("") }
     var memories by remember { mutableStateOf<List<MemoryBridgeClient.Memory>>(emptyList()) }
 
     var query by remember { mutableStateOf("") }
@@ -110,7 +120,7 @@ fun AgentMemoryScreen(onOpenHistory: (() -> Unit)? = null) {
         loading = true
         val r = MemoryBridgeClient.list()
         ensureActive()
-        r.onSuccess { (folder, list) -> root = folder; memories = list; loadError = null }
+        r.onSuccess { (_, list) -> memories = list; loadError = null }
             .onFailure { loadError = it.message ?: "连不上桥接服务。" }
         loading = false
     }
@@ -135,116 +145,56 @@ fun AgentMemoryScreen(onOpenHistory: (() -> Unit)? = null) {
             .sortedBy { it.trimEnd('/').substringAfterLast('/').lowercase() }
     }
 
-    Column(Modifier.fillMaxSize().bouncyVerticalScroll(rememberScrollState()).padding(16.dp)) {
-        // ----- master switch -----
-        Surface(shape = RoundedCornerShape(16.dp), color = MaterialTheme.colorScheme.surfaceContainerLow, modifier = Modifier.fillMaxWidth()) {
-            Column(Modifier.padding(14.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f)) {
-                        Text(stringResource(R.string.agent_memory_screen_agent_memory), fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
-                        Text(stringResource(R.string.agent_memory_screen_shared_by_every_agent), fontSize = 12.sp, color = muted)
-                    }
-                    SettingsSwitch(checked = enabled, onCheckedChange = { AgentMemory.setEnabled(it) })
-                }
-                Spacer(Modifier.height(8.dp))
-                Text(
-                    "智能体会在回复中保存简短记忆；聊天里会显示一个可撤销的标签。新聊天会被告知" +
-                        "“始终”类记忆和最相关的其他记忆，智能体也能检索过往聊天。",
-                    fontSize = 13.sp, lineHeight = 18.sp
-                )
-                Spacer(Modifier.height(4.dp))
-                Text(
-                    stringResource(R.string.agent_memory_screen_stored_by_the_bridge_next_to_the),
-                    fontSize = 11.5.sp, lineHeight = 15.sp, color = muted
-                )
-            }
+    Column(Modifier.fillMaxSize().bouncyVerticalScroll(rememberScrollState()).padding(AntiGemDesign.spacing.screenHorizontal)) {
+        DsSettingsGroup(1) {
+            DsSettingsRow(
+                title = stringResource(R.string.agent_memory_screen_agent_memory),
+                subtitle = stringResource(R.string.agclio_chat_memory_scope),
+                trailing = { DsSwitch(enabled, { AgentMemory.setEnabled(it) }) }
+            )
         }
 
         if (enabled) {
-            // ----- per agent -----
-            Spacer(Modifier.height(22.dp))
-            Text(stringResource(R.string.agent_memory_screen_use_with), fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
-            Text(
-                stringResource(R.string.agent_memory_screen_a_weak_model_may_not_follow_the),
-                fontSize = 12.sp, lineHeight = 16.sp, color = muted
-            )
-            Spacer(Modifier.height(10.dp))
-            Surface(shape = RoundedCornerShape(16.dp), color = MaterialTheme.colorScheme.surfaceContainerLow, modifier = Modifier.fillMaxWidth()) {
-                Column(Modifier.padding(horizontal = 14.dp, vertical = 4.dp)) {
-                    AgentKind.entries.forEach { agent ->
-                        val on = agent in agents
-                        Row(
-                            Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).clickable { AgentMemory.setAgent(agent, !on) }.padding(vertical = 2.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text(agent.label(), fontSize = 14.sp, fontWeight = FontWeight.Medium, modifier = Modifier.weight(1f))
-                            SettingsSwitch(checked = on, onCheckedChange = { AgentMemory.setAgent(agent, it) })
-                        }
+            Spacer(Modifier.height(AntiGemDesign.spacing.lg))
+            DsSectionHeader(stringResource(R.string.agclio_chat_memory_agents))
+            Spacer(Modifier.height(AntiGemDesign.spacing.sm))
+            DsSettingsGroup(AgentKind.entries.size) { index ->
+                val agent = AgentKind.entries[index]
+                DsSettingsRow(
+                    title = agent.label(),
+                    leading = { AgentBrandLogo(agent = agent, size = 22.dp, tone = BrandLogoTone.BrandColor) },
+                    trailing = { DsSwitch(agent in agents, { AgentMemory.setAgent(agent, it) }) }
+                )
+            }
+            Spacer(Modifier.height(AntiGemDesign.spacing.lg))
+            DsSettingsGroup(1) {
+                Column(Modifier.fillMaxWidth().padding(AntiGemDesign.spacing.lg),
+                    verticalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.sm)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(stringResource(R.string.agclio_chat_memory_limit), style = AntiGemDesign.typography.rowTitle,
+                            modifier = Modifier.weight(1f))
+                        Text(listLimit.toString(), style = AntiGemDesign.typography.rowSubtitle, color = muted)
                     }
+                    DsSlider(value = listLimit.toFloat(),
+                        onValueChange = { AgentMemory.setListLimit(kotlin.math.round(it).toInt()) },
+                        valueRange = 0f..AgentMemory.MAX_LIST_LIMIT.toFloat(), modifier = Modifier.fillMaxWidth())
+                    Text(stringResource(R.string.agent_memory_screen_memories_set_to_always_are_always_included),
+                        style = AntiGemDesign.typography.rowSubtitle, color = muted)
                 }
             }
-
-            // ----- how many are listed -----
-            Spacer(Modifier.height(12.dp))
-            Surface(shape = RoundedCornerShape(16.dp), color = MaterialTheme.colorScheme.surfaceContainerLow, modifier = Modifier.fillMaxWidth()) {
-                Row(Modifier.padding(start = 14.dp, end = 6.dp, top = 12.dp, bottom = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f)) {
-                        Text(stringResource(R.string.agent_memory_screen_memories_listed_per_chat), fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
-                        Text(
-                            stringResource(R.string.agent_memory_screen_memories_set_to_always_are_always_included),
-                            fontSize = 12.sp, lineHeight = 16.sp, color = muted
-                        )
-                    }
-                    DsIconButton(
-                        icon = Icons.Outlined.Remove,
-                        label = stringResource(R.string.agent_memory_screen_fewer),
-                        onClick = { AgentMemory.setListLimit(listLimit - 1) },
-                        enabled = listLimit > 0
+            Spacer(Modifier.height(AntiGemDesign.spacing.lg))
+            DsSettingsGroup(if (onOpenHistory != null) 2 else 1) { index ->
+                if (index == 0) {
+                    DsSettingsRow(
+                        title = stringResource(R.string.agent_memory_screen_save_chat_history),
+                        subtitle = stringResource(R.string.agclio_chat_saved_scope),
+                        trailing = { DsSwitch(saveHistory, { AgentMemory.setSaveHistory(it) }) }
                     )
-                    Text(
-                        "$listLimit", fontSize = 16.sp, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center,
-                        modifier = Modifier.widthIn(min = 26.dp)
+                } else {
+                    DsSettingsRow(
+                        title = stringResource(R.string.agent_memory_screen_saved_chats),
+                        icon = Icons.Outlined.Memory, showChevron = true, onClick = onOpenHistory
                     )
-                    DsIconButton(
-                        icon = Icons.Outlined.Add,
-                        label = stringResource(R.string.text_selection_more),
-                        onClick = { AgentMemory.setListLimit(listLimit + 1) },
-                        enabled = listLimit < AgentMemory.MAX_LIST_LIMIT
-                    )
-                }
-            }
-
-            // ----- chat history -----
-            Spacer(Modifier.height(12.dp))
-            Surface(shape = RoundedCornerShape(16.dp), color = MaterialTheme.colorScheme.surfaceContainerLow, modifier = Modifier.fillMaxWidth()) {
-                Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f)) {
-                        Text(stringResource(R.string.agent_memory_screen_save_chat_history), fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
-                        Text(
-                            "每个聊天的精简副本（你的消息与回复，不含工具输出），当您提到之前的工作时" +
-                                "智能体可以读取。",
-                            fontSize = 12.sp, lineHeight = 16.sp, color = muted
-                        )
-                    }
-                    Spacer(Modifier.width(8.dp))
-                    SettingsSwitch(checked = saveHistory, onCheckedChange = { AgentMemory.setSaveHistory(it) })
-                }
-            }
-            if (onOpenHistory != null) {
-                Spacer(Modifier.height(12.dp))
-                Surface(
-                    onClick = onOpenHistory,
-                    shape = RoundedCornerShape(16.dp),
-                    color = MaterialTheme.colorScheme.surfaceContainerLow,
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Column(Modifier.weight(1f)) {
-                            Text(stringResource(R.string.agent_memory_screen_saved_chats), fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
-                            Text(stringResource(R.string.agent_memory_screen_read_edit_or_remove_the_chat_history), fontSize = 12.sp, lineHeight = 16.sp, color = muted)
-                        }
-                        Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, tint = muted)
-                    }
                 }
             }
         }
@@ -254,16 +204,14 @@ fun AgentMemoryScreen(onOpenHistory: (() -> Unit)? = null) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 Text(stringResource(R.string.agent_memory_screen_memories), fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
-                Text(
-                    if (enabled) stringResource(R.string.agent_memory_screen_tap_one_to_edit_it) else stringResource(R.string.agent_memory_screen_kept_while_memory_is_off_agents_do),
-                    fontSize = 12.sp, color = muted
-                )
+                if (!enabled) Text(stringResource(R.string.agent_memory_screen_kept_while_memory_is_off_agents_do),
+                    style = AntiGemDesign.typography.rowSubtitle, color = muted)
             }
             if (loading || searching) CircularProgressIndicator(Modifier.padding(end = 12.dp).size(18.dp), strokeWidth = 2.dp)
             DsButton(
                 text = stringResource(R.string.browser_screen_add),
                 onClick = { editing = MemoryBridgeClient.Memory() },
-                kind = DsButtonKind.SECONDARY,
+                kind = DsButtonKind.TEXT,
                 leadingIcon = Icons.Outlined.Add,
                 minHeight = 36.dp
             )
@@ -288,9 +236,9 @@ fun AgentMemoryScreen(onOpenHistory: (() -> Unit)? = null) {
                 }
                 if (r.memories.isNotEmpty()) {
                     GroupHeader("记忆", null)
-                    r.memories.forEach { m ->
+                    DsSettingsGroup(r.memories.size) { index ->
+                        val m = r.memories[index]
                         MemoryCard(m, onClick = { editing = m })
-                        Spacer(Modifier.height(8.dp))
                     }
                 }
                 if (chats.isNotEmpty()) {
@@ -312,10 +260,7 @@ fun AgentMemoryScreen(onOpenHistory: (() -> Unit)? = null) {
                 )
             }
             if (memories.isEmpty() && !loading && loadError == null) {
-                Text(
-                    stringResource(R.string.agent_memory_screen_no_memories_yet_agents_save_them_as),
-                    fontSize = 12.5.sp, color = muted, modifier = Modifier.padding(vertical = 8.dp)
-                )
+                DsEmptyState(icon = Icons.Outlined.Memory, title = stringResource(R.string.agclio_chat_no_memories))
             }
 
             val always = memories.filter { it.isAlways }.sortedByDescending { it.updated }
@@ -328,31 +273,27 @@ fun AgentMemoryScreen(onOpenHistory: (() -> Unit)? = null) {
 
             if (always.isNotEmpty()) {
                 GroupHeader("始终", "每个聊天都会完整带上这些")
-                always.forEach { m ->
+                DsSettingsGroup(always.size) { index ->
+                    val m = always[index]
                     MemoryCard(m, onClick = { editing = m })
-                    Spacer(Modifier.height(8.dp))
                 }
             }
             if (global.isNotEmpty()) {
                 GroupHeader("全局", "相关时会在任何项目中列出")
-                global.forEach { m ->
+                DsSettingsGroup(global.size) { index ->
+                    val m = global[index]
                     MemoryCard(m, onClick = { editing = m })
-                    Spacer(Modifier.height(8.dp))
                 }
             }
             projects.forEach { group ->
                 val first = group.first()
                 GroupHeader("项目：${first.projectName.ifBlank { "未知" }}", first.project.ifBlank { null })
-                group.forEach { m ->
+                DsSettingsGroup(group.size) { index ->
+                    val m = group[index]
                     MemoryCard(m, onClick = { editing = m })
-                    Spacer(Modifier.height(8.dp))
                 }
             }
 
-            if (root.isNotBlank()) {
-                Spacer(Modifier.height(8.dp))
-                Text(stringResource(R.string.agent_memory_screen_stored_by_the_bridge_in, root.toString()), fontSize = 11.5.sp, lineHeight = 15.sp, color = muted)
-            }
         }
         Spacer(Modifier.height(24.dp))
     }
@@ -390,33 +331,13 @@ private fun ErrorText(text: String) {
 
 @Composable
 private fun MemoryCard(m: MemoryBridgeClient.Memory, onClick: () -> Unit) {
-    val muted = MaterialTheme.colorScheme.onSurfaceVariant
-    Surface(
-        onClick = onClick,
-        shape = RoundedCornerShape(14.dp),
-        color = MaterialTheme.colorScheme.surfaceContainerLow,
-        modifier = Modifier.fillMaxWidth()
-    ) {
-        Column(Modifier.padding(horizontal = 14.dp, vertical = 12.dp)) {
-            Text(m.name.ifBlank { "未命名" }, fontSize = 14.5.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            if (m.description.isNotBlank()) {
-                Text(
-                    m.description.trim(), fontSize = 12.5.sp, lineHeight = 17.sp, maxLines = 2, overflow = TextOverflow.Ellipsis,
-                    color = muted
-                )
-            }
-            Spacer(Modifier.height(6.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                MemoryChip(if (m.isAlways) "始终" else "被动", highlight = m.isAlways)
-                MemoryChip(if (m.isProject) m.projectName.ifBlank { "单个项目" } else "所有项目", highlight = false)
-            }
-            val meta = listOfNotNull(formatDay(m.updated), savedBy(m.agent)).joinToString("  ·  ")
-            if (meta.isNotEmpty()) {
-                Spacer(Modifier.height(4.dp))
-                Text(meta, fontSize = 11.5.sp, color = muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            }
-        }
-    }
+    DsSettingsRow(
+        title = m.name.ifBlank { stringResource(R.string.agclio_chat_untitled) },
+        subtitle = m.description.trim().takeIf { it.isNotBlank() },
+        trailingText = if (m.isAlways) stringResource(R.string.agclio_chat_memory_always) else null,
+        showChevron = true,
+        onClick = onClick
+    )
 }
 
 @Composable
@@ -424,7 +345,7 @@ private fun HistoryCard(h: MemoryBridgeClient.HistoryHit) {
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
     Surface(
         shape = RoundedCornerShape(14.dp),
-        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        color = dsGroupedCardColor(),
         modifier = Modifier.fillMaxWidth()
     ) {
         Column(Modifier.padding(horizontal = 14.dp, vertical = 12.dp)) {

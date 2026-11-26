@@ -1,5 +1,11 @@
 package ai.antigem.ui.settings
 
+import ai.antigem.ui.designsystem.DsSettingsGroup
+import ai.antigem.ui.designsystem.DsSettingsRow
+import ai.antigem.ui.designsystem.DsSectionHeader
+import ai.antigem.ui.designsystem.DsSwitch
+import ai.antigem.theme.AntiGemDesign
+
 import ai.antigem.core.resources.R
 import androidx.compose.ui.res.stringResource
 import androidx.compose.foundation.background
@@ -64,163 +70,104 @@ fun StemRenderingScreen() {
     var confirmRemove by remember { mutableStateOf(false) }
     var showGuide by remember { mutableStateOf(false) }
     var showPrompt by remember { mutableStateOf(false) }
+    var showBundle by remember { mutableStateOf(false) }
     var cacheBytes by remember { mutableLongStateOf(0L) }
     var cacheTick by remember { mutableIntStateOf(0) }
     LaunchedEffect(installed, cacheTick) { cacheBytes = withContext(Dispatchers.IO) { RenderBundle.cacheSizeBytes() } }
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
 
-    Column(Modifier.fillMaxSize().bouncyVerticalScroll(rememberScrollState()).padding(16.dp)) {
-        // ----- the bundle -----
-        DsGroupedCard(modifier = Modifier.fillMaxWidth()) {
-            Column(Modifier.padding(14.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f)) {
-                        Text(stringResource(R.string.stem_rendering_screen_offline_bundle), fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
-                        Text(
-                            "${RenderBundle.BUNDLE_TAG} · ${mb(RenderBundle.BUNDLE_SIZE)}" + if (installed) " · 已安装" else "",
-                            fontSize = 12.sp, color = if (installed) QuotaGreen else muted
-                        )
-                    }
-                }
-                Spacer(Modifier.height(10.dp))
-                DsHintBanner(
-                    text = "每个图表块在独立 WebView 中运行，TikZ 首次渲染较慢且占内存，不用的项可在下方关闭。",
-                    icon = Icons.Outlined.Warning,
-                    tone = DsStatusTone.WARNING
+    Column(
+        Modifier.fillMaxSize().bouncyVerticalScroll(rememberScrollState()).padding(AntiGemDesign.spacing.screenHorizontal),
+        verticalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.lg)
+    ) {
+        DsSettingsGroup(1) {
+            Column {
+                DsSettingsRow(
+                    title = stringResource(R.string.agclio_chat_render_bundle),
+                    subtitle = mb(RenderBundle.BUNDLE_SIZE) + " · " +
+                        stringResource(if (installed) R.string.claude_settings_screen_installed else R.string.agclio_chat_not_installed),
+                    icon = Icons.Outlined.CloudDownload,
+                    showChevron = true,
+                    onClick = { showBundle = !showBundle }
                 )
-                Spacer(Modifier.height(10.dp))
-                when (val s = status) {
-                    is RenderBundle.Status.Downloading -> {
-                        val fraction = if (s.total > 0) (s.done.toFloat() / s.total).coerceIn(0f, 1f) else 0f
-                        DsProgress(
-                            progress = fraction,
-                            label = stringResource(R.string.stem_rendering_screen_downloading_of, (mb(s.done)).toString(), (mb(s.total)).toString())
-                        )
-                        Spacer(Modifier.height(6.dp))
-                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                            DsButton(
-                                text = stringResource(R.string.accounts_ui_cancel),
-                                onClick = { RenderBundle.cancel() },
-                                kind = DsButtonKind.TEXT,
-                                minHeight = 36.dp
-                            )
-                        }
-                    }
-                    RenderBundle.Status.Extracting -> {
-                        DsLoadingRow(label = stringResource(R.string.stem_rendering_screen_unpacking))
-                    }
-                    else -> {
-                        if (s is RenderBundle.Status.Failed) {
-                            DsHintBanner(text = s.message, tone = DsStatusTone.DANGER)
-                            Spacer(Modifier.height(6.dp))
-                        }
-                        if (installed) {
-                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                DsButton(
-                                    text = stringResource(R.string.browser_screen_remove),
-                                    onClick = { confirmRemove = true },
-                                    kind = DsButtonKind.OUTLINE,
-                                    minHeight = 36.dp
-                                )
-                                DsButton(
-                                    text = stringResource(R.string.stem_rendering_screen_clear_tikz_cache, (mb(cacheBytes)).toString()),
-                                    onClick = { RenderBundle.clearCache(); cacheTick++ },
-                                    kind = DsButtonKind.TEXT,
-                                    enabled = cacheBytes > 0,
-                                    minHeight = 36.dp
-                                )
+                DsExpandableContent(expanded = showBundle || status is RenderBundle.Status.Downloading ||
+                    status == RenderBundle.Status.Extracting || status is RenderBundle.Status.Failed) {
+                    Column(Modifier.padding(AntiGemDesign.spacing.md),
+                        verticalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.sm)) {
+                        when (val st = status) {
+                            is RenderBundle.Status.Downloading -> {
+                                DsProgress(progress = if (st.total > 0) (st.done.toFloat() / st.total).coerceIn(0f, 1f) else 0f,
+                                    label = stringResource(R.string.stem_rendering_screen_downloading_of, mb(st.done), mb(st.total)))
+                                DsButton(text = stringResource(R.string.accounts_ui_cancel),
+                                    onClick = { RenderBundle.cancel() }, kind = DsButtonKind.TEXT)
                             }
-                        } else {
-                            DsButton(
-                                text = if (s is RenderBundle.Status.Failed) stringResource(R.string.checkpoint_restore_sheet_try_again) else stringResource(R.string.stem_rendering_screen_download_bundle),
-                                onClick = { RenderBundle.download(context) },
-                                kind = DsButtonKind.PRIMARY,
-                                leadingIcon = Icons.Outlined.CloudDownload
-                            )
-                        }
-                    }
-                }
-            }
-        }
-
-        // ----- what to use -----
-        Spacer(Modifier.height(22.dp))
-        SettingsSectionTitle(stringResource(R.string.stem_rendering_screen_what_to_use))
-        Spacer(Modifier.height(8.dp))
-        DsGroupedCard(modifier = Modifier.fillMaxWidth()) {
-            Column(Modifier.padding(vertical = 6.dp)) {
-                RenderComponent.entries.forEachIndexed { i, c ->
-                    if (i > 0) DsHairlineDivider(Modifier.padding(horizontal = 14.dp))
-                    Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Column(Modifier.weight(1f)) {
-                            Text(stringResource(c.zhTitleRes), fontSize = 14.sp, fontWeight = FontWeight.Medium)
-                            val note = when {
-                                !c.fromBundle -> "${c.library} · 内置"
-                                !installed -> "${c.library} ${c.version} · 需要离线包"
-                                else -> "${c.library} ${c.version}"
+                            RenderBundle.Status.Extracting -> DsLoadingRow(label = stringResource(R.string.stem_rendering_screen_unpacking))
+                            else -> {
+                                if (st is RenderBundle.Status.Failed) DsHintBanner(text = st.message, tone = DsStatusTone.DANGER)
+                                if (installed) {
+                                    DsSettingsRow(title = stringResource(R.string.stem_rendering_screen_clear_tikz_cache, mb(cacheBytes)),
+                                        enabled = cacheBytes > 0, onClick = { RenderBundle.clearCache(); cacheTick++ })
+                                    DsSettingsRow(title = stringResource(R.string.browser_screen_remove), destructive = true,
+                                        onClick = { confirmRemove = true })
+                                } else {
+                                    DsButton(text = if (st is RenderBundle.Status.Failed) stringResource(R.string.checkpoint_restore_sheet_try_again)
+                                        else stringResource(R.string.stem_rendering_screen_download_bundle),
+                                        onClick = { RenderBundle.download(context) }, kind = DsButtonKind.PRIMARY,
+                                        modifier = Modifier.fillMaxWidth())
+                                }
                             }
-                            Text(note, fontSize = 11.5.sp, color = if (c in active) QuotaGreen else muted)
                         }
-                        Spacer(Modifier.width(10.dp))
-                        // bundle parts can be switched on only once the bundle is downloaded
-                        SettingsSwitch(
-                            checked = c in active,
-                            onCheckedChange = { RenderBundle.setEnabled(c, it) },
-                            enabled = !c.fromBundle || installed
-                        )
                     }
                 }
             }
         }
 
-        // ----- agents -----
-        Spacer(Modifier.height(22.dp))
-        DsGroupedCard(modifier = Modifier.fillMaxWidth()) {
-            Column(Modifier.padding(14.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f)) {
-                        Text(stringResource(R.string.stem_rendering_screen_tell_agents_about_these_blocks), fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
-                        Text(stringResource(R.string.stem_rendering_screen_global_context_first_message_of_each_chat), fontSize = 12.sp, color = muted)
-                    }
-                    SettingsSwitch(checked = tellAgents, onCheckedChange = { RenderBundle.setTellAgents(it) })
-                }
-                Spacer(Modifier.height(6.dp))
-                DsDisclosureHeader(
-                    title = if (showPrompt) stringResource(R.string.global_context_screen_hide_the_text) else stringResource(R.string.global_context_screen_show_exactly_what_is_sent),
-                    expanded = showPrompt,
-                    onToggle = { showPrompt = !showPrompt },
-                    compact = true
-                )
-                DsExpandableContent(expanded = showPrompt) {
-                    val text = remember(active, tellAgents, installed) {
-                        if (!tellAgents) "(off: nothing is sent)"
-                        else RenderBundle.promptSection(canReadFiles = GlobalContext.canReadAppFiles) ?: "(nothing switched on)"
-                    }
-                    SelectionContainer {
-                        Text(
-                            text,
-                            fontFamily = FontFamily.Monospace, fontSize = 11.5.sp, lineHeight = 16.sp,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(10.dp))
-                                .background(dsSoftSelectedFill())
-                                .padding(10.dp)
-                        )
+        DsSectionHeader(stringResource(R.string.agclio_chat_render_types))
+        DsSettingsGroup(RenderComponent.entries.size) { index ->
+            val c = RenderComponent.entries[index]
+            val available = !c.fromBundle || installed
+            DsSettingsRow(
+                title = stringResource(c.zhTitleRes),
+                enabled = available,
+                trailing = { DsSwitch(c in active, { RenderBundle.setEnabled(c, it) }, enabled = available) }
+            )
+        }
+        if (!installed) Text(stringResource(R.string.agclio_chat_render_requires_bundle),
+            style = AntiGemDesign.typography.rowSubtitle, color = muted)
+        if (active.any { it.library.contains("TikZ", ignoreCase = true) }) {
+            Text(stringResource(R.string.agclio_chat_render_tikz_cost),
+                style = AntiGemDesign.typography.rowSubtitle, color = muted)
+        }
+
+        DsSettingsGroup(2) { index ->
+            if (index == 0) {
+                DsSettingsRow(title = stringResource(R.string.agclio_chat_render_prompt),
+                    trailing = { DsSwitch(tellAgents, { RenderBundle.setTellAgents(it) }) })
+            } else {
+                Column {
+                    DsSettingsRow(title = stringResource(R.string.agclio_chat_view_prompt),
+                        showChevron = true, onClick = { showPrompt = !showPrompt })
+                    DsExpandableContent(expanded = showPrompt) {
+                        val text = remember(active, tellAgents, installed) {
+                            if (!tellAgents) ""
+                            else RenderBundle.promptSection(canReadFiles = GlobalContext.canReadAppFiles).orEmpty()
+                        }
+                        SelectionContainer {
+                            Text(text.ifBlank { stringResource(R.string.agclio_chat_no_prompt) },
+                                fontFamily = FontFamily.Monospace, fontSize = 11.5.sp, lineHeight = 16.sp,
+                                modifier = Modifier.fillMaxWidth().padding(AntiGemDesign.spacing.md))
+                        }
                     }
                 }
             }
         }
-
-        // ----- guide -----
-        Spacer(Modifier.height(16.dp))
-        DsButton(
-            text = stringResource(R.string.stem_rendering_screen_guide_syntax_and_live_examples),
-            onClick = { showGuide = true },
-            modifier = Modifier.fillMaxWidth(),
-            kind = DsButtonKind.SECONDARY,
-            leadingIcon = Icons.AutoMirrored.Outlined.MenuBook
-        )
-        Spacer(Modifier.height(24.dp))
+        DsSettingsGroup(1) {
+            DsSettingsRow(
+                title = stringResource(R.string.stem_rendering_screen_guide_syntax_and_live_examples),
+                icon = Icons.AutoMirrored.Outlined.MenuBook, showChevron = true,
+                onClick = { showGuide = true }
+            )
+        }
     }
 
     if (confirmRemove) {

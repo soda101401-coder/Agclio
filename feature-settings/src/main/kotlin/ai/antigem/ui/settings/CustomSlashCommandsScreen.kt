@@ -1,5 +1,12 @@
 package ai.antigem.ui.settings
 
+import ai.antigem.ui.designsystem.DsSettingsGroup
+import ai.antigem.ui.designsystem.DsSettingsRow
+import ai.antigem.ui.designsystem.DsSectionHeader
+import ai.antigem.theme.AntiGemDesign
+import androidx.compose.material.icons.outlined.Refresh
+import androidx.compose.material.icons.outlined.Add
+
 import ai.antigem.core.resources.R
 import androidx.compose.ui.res.stringResource
 import ai.antigem.ui.components.bouncyVerticalScroll
@@ -35,61 +42,37 @@ fun CustomSlashCommandsScreen() {
     LaunchedEffect(Unit) { CustomSlashCommands.init(context) }
     var editing by remember { mutableStateOf<CustomSlashCommand?>(null) }
     var creating by remember { mutableStateOf(false) }
-    var deleting by remember { mutableStateOf<CustomSlashCommand?>(null) }
+    var confirmRestore by remember { mutableStateOf(false) }
 
-    Column(Modifier.fillMaxSize().bouncyVerticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Text(stringResource(R.string.custom_slash_commands_screen_create_your_own_commands_for_chat_when), style = MaterialTheme.typography.bodyMedium)
-        Text(stringResource(R.string.custom_slash_commands_screen_use_arguments_in_the_expansion_to_insert), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            DsButton(
-                text = stringResource(R.string.custom_slash_commands_screen_add_command),
-                onClick = { creating = true },
-                kind = DsButtonKind.PRIMARY
+    Column(Modifier.fillMaxSize().bouncyVerticalScroll(rememberScrollState()).padding(AntiGemDesign.spacing.screenHorizontal),
+        verticalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.lg)) {
+        DsSettingsGroup(1) {
+            DsSettingsRow(
+                title = stringResource(R.string.custom_slash_commands_screen_restore_defaults),
+                icon = Icons.Outlined.Refresh, showChevron = true,
+                onClick = { confirmRestore = true }
             )
-            DsButton(
-                text = stringResource(R.string.custom_slash_commands_screen_restore_defaults),
-                onClick = { CustomSlashCommands.restoreDefaults() },
-                kind = DsButtonKind.OUTLINE
-            )
+        }
+        Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+            DsSectionHeader(stringResource(R.string.agclio_chat_commands), modifier = Modifier.weight(1f))
+            DsButton(text = stringResource(R.string.custom_slash_commands_screen_add_command),
+                onClick = { creating = true }, kind = DsButtonKind.TEXT, leadingIcon = Icons.Outlined.Add)
         }
         if (CustomSlashCommands.commands.isEmpty()) {
-            DsEmptyState(
-                icon = Icons.Outlined.Terminal,
-                title = stringResource(R.string.custom_slash_commands_screen_no_custom_commands_yet)
-            )
-        }
-        CustomSlashCommands.commands.forEach { command ->
-            DsGroupedCard(Modifier.fillMaxWidth()) {
-                Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text("/${command.name}", style = MaterialTheme.typography.titleMedium, fontFamily = FontFamily.Monospace)
-                        if (CustomSlashCommands.isDefault(command.name)) {
-                            DsStatusPill(
-                                label = stringResource(R.string.custom_slash_commands_screen_built_in),
-                                tone = DsStatusTone.NEUTRAL
-                            )
-                        }
-                    }
-                    if (command.description.isNotBlank()) Text(command.description, style = MaterialTheme.typography.bodySmall)
-                    if (command.pluginId.isNotBlank()) Text(stringResource(R.string.custom_slash_commands_screen_plugin, command.pluginId.toString(), (if (command.skill.isNotBlank()) " · skill: ${command.skill}" else "").toString()), style = MaterialTheme.typography.bodySmall)
-                    if (command.expansion.isNotBlank()) Text(command.expansion, style = MaterialTheme.typography.bodySmall, maxLines = 3, overflow = TextOverflow.Ellipsis,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                        DsButton(
-                            text = stringResource(R.string.chat_screen_edit),
-                            onClick = { editing = command },
-                            kind = DsButtonKind.TEXT,
-                            minHeight = 36.dp
-                        )
-                        DsButton(
-                            text = stringResource(R.string.browser_screen_delete),
-                            onClick = { deleting = command },
-                            kind = DsButtonKind.TEXT,
-                            contentColor = MaterialTheme.colorScheme.error,
-                            minHeight = 36.dp
-                        )
-                    }
-                }
+            DsEmptyState(icon = Icons.Outlined.Terminal,
+                title = stringResource(R.string.custom_slash_commands_screen_no_custom_commands_yet))
+        } else {
+            DsSettingsGroup(CustomSlashCommands.commands.size) { index ->
+                val command = CustomSlashCommands.commands[index]
+                DsSettingsRow(
+                    title = "/${command.name}",
+                    subtitle = command.description.takeIf { it.isNotBlank() },
+                    icon = Icons.Outlined.Terminal,
+                    trailingText = if (CustomSlashCommands.isDefault(command.name))
+                        stringResource(R.string.custom_slash_commands_screen_built_in) else null,
+                    showChevron = true,
+                    onClick = { editing = command }
+                )
             }
         }
     }
@@ -98,14 +81,14 @@ fun CustomSlashCommandsScreen() {
         initial = editing,
         onDismiss = { creating = false; editing = null }
     )
-    deleting?.let { command ->
+    if (confirmRestore) {
         DsConfirmDialog(
-            title = stringResource(R.string.custom_slash_commands_screen_delete, command.name.toString()),
-            confirmLabel = stringResource(R.string.browser_screen_delete),
+            title = stringResource(R.string.custom_slash_commands_screen_restore_defaults),
+            message = stringResource(R.string.agclio_chat_restore_commands_scope),
+            confirmLabel = stringResource(R.string.custom_slash_commands_screen_restore_defaults),
             dismissLabel = stringResource(R.string.accounts_ui_cancel),
-            onConfirm = { CustomSlashCommands.delete(command.name); deleting = null },
-            onDismiss = { deleting = null },
-            destructive = true
+            onConfirm = { CustomSlashCommands.restoreDefaults(); confirmRestore = false },
+            onDismiss = { confirmRestore = false }
         )
     }
 }
@@ -118,6 +101,7 @@ private fun CustomSlashCommandEditor(initial: CustomSlashCommand?, onDismiss: ()
     var pluginId by remember { mutableStateOf(initial?.pluginId.orEmpty()) }
     var skill by remember { mutableStateOf(initial?.skill.orEmpty()) }
     var error by remember { mutableStateOf<String?>(null) }
+    var confirmDelete by remember { mutableStateOf(false) }
     val plugins = BrowserExtensionManager.instance.extensions.filter { it.isEnabled || it.id == pluginId }
     val plugin = plugins.firstOrNull { it.id == pluginId }
     val skills = plugin?.skills.orEmpty()
@@ -173,5 +157,20 @@ private fun CustomSlashCommandEditor(initial: CustomSlashCommand?, onDismiss: ()
             }
         }
         error?.let { DsHintBanner(text = it, tone = DsStatusTone.DANGER) }
+        if (initial != null) {
+            DsButton(text = stringResource(R.string.browser_screen_delete),
+                onClick = { confirmDelete = true }, kind = DsButtonKind.TEXT,
+                contentColor = MaterialTheme.colorScheme.error)
+        }
+    }
+    if (confirmDelete && initial != null) {
+        DsConfirmDialog(
+            title = stringResource(R.string.custom_slash_commands_screen_delete, initial.name),
+            confirmLabel = stringResource(R.string.browser_screen_delete),
+            dismissLabel = stringResource(R.string.accounts_ui_cancel),
+            onConfirm = { CustomSlashCommands.delete(initial.name); onDismiss() },
+            onDismiss = { confirmDelete = false },
+            destructive = true
+        )
     }
 }

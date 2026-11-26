@@ -16,7 +16,7 @@
     <string name="settings_section_dev_tools_subtitle">"GitHub、ADB、自动化、REA、Android 开发与 Termux:API"</string>
     <string name="settings_section_data_security_title">"数据与安全"</string>
     <string name="settings_section_data_security_subtitle">"备份恢复、项目检查点与数据保护"</string>
-    <string name="settings_section_stem_rendering_title">"STEM 与图表"</string>
+    <string name="settings_section_stem_rendering_title">"内容渲染"</string>
     <string name="settings_section_stem_rendering_subtitle">"在聊天中显示化学式、图表、几何图形、仿真、电路和离线 Mermaid 图"</string>
     <string name="settings_section_servers_title">"智能体运行在哪里"</string>
     <string name="settings_section_servers_subtitle">"这台手机（AntiGem 或 Ubuntu chroot）或你的服务器，以及应用如何连接到它"</string>
@@ -59,7 +59,7 @@
     <string name="settings_section_agents_subtitle">"运行 Antigravity、Claude Code、OpenCode 或 Codex，可同时使用多个"</string>
     <string name="settings_section_global_context_title">"全局上下文"</string>
     <string name="settings_section_global_context_subtitle">"每次聊天所获得的应用信息和自定义指令"</string>
-    <string name="settings_section_agent_memory_title">"智能体记忆与历史记录"</string>
+    <string name="settings_section_agent_memory_title">"记忆与历史记录"</string>
     <string name="settings_section_agent_memory_subtitle">"智能体跨聊天保留的记忆及可查阅的聊天记录"</string>
     <string name="settings_section_agent_history_title">"已保存的聊天"</string>
     <string name="settings_section_agent_history_subtitle">"查看、编辑或移除智能体可查阅的聊天记录"</string>

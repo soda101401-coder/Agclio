@@ -1,5 +1,9 @@
 package ai.antigem.ui.settings
 
+import ai.antigem.ui.designsystem.DsSettingsGroup
+import ai.antigem.ui.designsystem.DsSettingsRow
+import ai.antigem.theme.AntiGemDesign
+
 import ai.antigem.core.resources.R
 import androidx.compose.ui.res.stringResource
 import androidx.compose.foundation.background
@@ -95,13 +99,8 @@ fun AgentHistoryScreen() {
             .sortedByDescending { it.first().updated }
     }
 
-    Column(Modifier.fillMaxSize().bouncyVerticalScroll(rememberScrollState()).padding(16.dp)) {
-        Text(
-            "供智能体检索的聊天存档：你的消息与回复，不含工具输出。打开可查看或" +
-                "编辑，也可移除。被移除的聊天不会再保存（新聊天仍会）。编辑过的聊天会保留你的文本，" +
-                "后续新消息会追加在末尾。",
-            fontSize = 12.5.sp, lineHeight = 17.sp, color = muted
-        )
+    Column(Modifier.fillMaxSize().bouncyVerticalScroll(rememberScrollState()).padding(AntiGemDesign.spacing.screenHorizontal)) {
+        Text(stringResource(R.string.agclio_chat_saved_scope), style = AntiGemDesign.typography.rowSubtitle, color = muted)
 
         if (!saveHistory) {
             Spacer(Modifier.height(12.dp))
@@ -156,9 +155,9 @@ fun AgentHistoryScreen() {
                 title = if (project.isBlank()) stringResource(R.string.settings_history_no_folder) else first.projectName.ifBlank { project },
                 subtitle = project.ifBlank { null }
             )
-            group.forEach { c ->
+            DsSettingsGroup(group.size) { index ->
+                val c = group[index]
                 HistoryRow(c, onClick = { open = c })
-                Spacer(Modifier.height(8.dp))
             }
         }
 
@@ -228,43 +227,17 @@ private fun HistoryErrorText(text: String) {
 
 @Composable
 private fun HistoryRow(c: MemoryBridgeClient.HistoryChat, onClick: () -> Unit) {
-    val muted = MaterialTheme.colorScheme.onSurfaceVariant
-    Surface(
-        onClick = onClick,
-        shape = RoundedCornerShape(14.dp),
-        color = MaterialTheme.colorScheme.surfaceContainerLow,
-        modifier = Modifier.fillMaxWidth()
-    ) {
-        Column(Modifier.padding(horizontal = 14.dp, vertical = 12.dp)) {
-            Text(
-                c.title.ifBlank { "无标题聊天" }, fontSize = 14.5.sp, lineHeight = 19.sp, fontWeight = FontWeight.SemiBold,
-                maxLines = 2, overflow = TextOverflow.Ellipsis
-            )
-            Spacer(Modifier.height(4.dp))
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                val meta = listOfNotNull(
-                    historyAgentLabel(c.agent).takeIf { it.isNotBlank() },
-                    historyDay(c.updated),
-                    historySize(c.size)
-                ).joinToString("  ·  ")
-                Text(
-                    meta, fontSize = 11.5.sp, color = muted, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f, fill = false)
-                )
-                if (c.edited) {
-                    Spacer(Modifier.width(8.dp))
-                    HistoryEditedChip()
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun HistoryEditedChip() {
-    DsStatusPill(
-        label = stringResource(R.string.agent_history_screen_edited),
-        tone = DsStatusTone.NEUTRAL
+    val meta = listOfNotNull(
+        historyAgentLabel(c.agent).takeIf { it.isNotBlank() },
+        historyDay(c.updated),
+        historySize(c.size)
+    ).joinToString(" · ")
+    DsSettingsRow(
+        title = c.title.ifBlank { stringResource(R.string.agclio_chat_untitled) },
+        subtitle = meta.takeIf { it.isNotBlank() },
+        trailingText = if (c.edited) stringResource(R.string.agent_history_screen_edited) else null,
+        showChevron = true,
+        onClick = onClick
     )
 }
 

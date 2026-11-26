@@ -1,5 +1,13 @@
 package ai.antigem.ui.settings
 
+import ai.antigem.ui.designsystem.DsSettingsGroup
+import ai.antigem.ui.designsystem.DsSettingsRow
+import ai.antigem.ui.designsystem.DsSectionHeader
+import ai.antigem.ui.designsystem.DsAnchoredChoiceRow
+import ai.antigem.ui.designsystem.DsSegmentOption
+import ai.antigem.ui.designsystem.DsSlidingSelector
+import ai.antigem.ui.designsystem.DsSlidingSelectorStyle
+
 import ai.antigem.core.resources.R
 import ai.antigem.data.agent.ChatCompletionMonitor
 import ai.antigem.data.preferences.AuthPreferences
@@ -100,210 +108,80 @@ internal fun ChatSettingsScreen(
             .padding(horizontal = SettingsDesign.PageGutter, vertical = SettingsDesign.PageGutter),
         verticalArrangement = Arrangement.spacedBy(SettingsDesign.GroupSpacing)
     ) {
-        ChatSectionLabel("显示")
-        GroupedSettingsSurface(count = 4, color = cardBg) { index ->
-            when (index) {
-                0 -> ChatSwitchRow(
-                    title = "显示模型额度",
-                    checked = showModelQuota,
-                    onCheckedChange = { enabled ->
+        DsSectionHeader(stringResource(R.string.agclio_chat_display))
+        DsSettingsGroup(if (showModelQuota) 4 else 3, containerColor = cardBg) { index ->
+            val item = if (!showModelQuota && index > 0) index + 1 else index
+            when (item) {
+                0 -> DsSettingsRow(
+                    title = stringResource(R.string.agclio_chat_show_quota),
+                    trailing = { DsSwitch(showModelQuota, { enabled ->
                         settingsWriteScope.launch { authPrefs.saveShowModelQuota(enabled) }
+                    }) }
+                )
+                1 -> DsSettingsRow(
+                    title = stringResource(R.string.agclio_chat_quota_window),
+                    trailing = {
+                        Box(Modifier.width(148.dp)) {
+                            DsSlidingSelector(
+                                options = listOf(
+                                    DsSegmentOption(QuotaPillWindow.FIVE_HOUR, stringResource(R.string.agclio_chat_quota_5h)),
+                                    DsSegmentOption(QuotaPillWindow.WEEKLY, stringResource(R.string.agclio_chat_quota_7d))
+                                ),
+                                selected = pillWindow,
+                                onSelect = { win ->
+                                    ModelGroupPrefs.setPillWindow(QuotaAgent.AGY, win)
+                                    ModelGroupPrefs.setPillWindow(QuotaAgent.CLAUDE, win)
+                                },
+                                equalWidth = true,
+                                style = DsSlidingSelectorStyle.HighContrast
+                            )
+                        }
                     }
                 )
-                1 -> ChatSegmentsRow(
-                    title = "额度显示周期",
-                    selected = pillWindow,
-                    options = listOf(QuotaPillWindow.FIVE_HOUR to "5 小时", QuotaPillWindow.WEEKLY to "7 天"),
-                    onSelect = { win ->
-                        ModelGroupPrefs.setPillWindow(QuotaAgent.AGY, win)
-                        ModelGroupPrefs.setPillWindow(QuotaAgent.CLAUDE, win)
-                    }
-                )
-                2 -> ChatSwitchRow(
-                    title = "显示上下文用量",
-                    checked = showContextUsage,
-                    onCheckedChange = { enabled ->
+                2 -> DsSettingsRow(
+                    title = stringResource(R.string.agclio_chat_show_context_usage),
+                    trailing = { DsSwitch(showContextUsage, { enabled ->
                         settingsWriteScope.launch { authPrefs.saveShowContextUsage(enabled) }
-                    }
+                    }) }
                 )
-                else -> ChatValueMenuRow(
-                    title = "工具步骤自动折叠",
+                else -> DsAnchoredChoiceRow(
+                    title = stringResource(R.string.agclio_ui_fold_tool_steps),
+                    options = (listOf(0) + (2..10)).map {
+                        DsSegmentOption(it, if (it == 0) stringResource(R.string.agclio_ui_off)
+                            else stringResource(R.string.agclio_ui_fold_from_steps, it))
+                    },
                     selected = completedToolFoldMinimum,
-                    options = (listOf(0) + (2..10)).map { it to if (it == 0) "关闭" else "$it 步起" },
-                    onSelect = { min ->
-                        settingsWriteScope.launch { authPrefs.saveCompletedToolFoldMinimum(min) }
-                    }
+                    onSelect = { min -> settingsWriteScope.launch { authPrefs.saveCompletedToolFoldMinimum(min) } }
                 )
             }
         }
 
-        ChatSectionLabel("历史记录")
-        GroupedSettingsSurface(count = 1, color = cardBg) {
-            ChatSwitchRow(
-                title = "按工作区分组",
-                checked = groupChatsByWorkspace,
-                onCheckedChange = { enabled ->
+        DsSectionHeader(stringResource(R.string.agclio_chat_history))
+        DsSettingsGroup(1, containerColor = cardBg) {
+            DsSettingsRow(
+                title = stringResource(R.string.agclio_chat_group_workspace),
+                trailing = { DsSwitch(groupChatsByWorkspace, { enabled ->
                     settingsWriteScope.launch { authPrefs.saveGroupChatsByWorkspace(enabled) }
-                }
+                }) }
             )
         }
 
-        ChatSectionLabel("上下文与扩展")
-        SettingsRowGroup(
-            items = listOf(
-                SettingsRowItem(
-                    Icons.Outlined.Psychology,
-                    neutralIcon,
-                    stringResource(SettingsSection.GLOBAL_CONTEXT.titleRes)
-                ) { onNavigate(SettingsSection.GLOBAL_CONTEXT) },
-                SettingsRowItem(
-                    Icons.Outlined.Storage,
-                    neutralIcon,
-                    stringResource(SettingsSection.AGENT_MEMORY.titleRes)
-                ) { onNavigate(SettingsSection.AGENT_MEMORY) },
-                SettingsRowItem(
-                    Icons.Outlined.Bolt,
-                    neutralIcon,
-                    stringResource(SettingsSection.SLASH_COMMANDS.titleRes)
-                ) { onNavigate(SettingsSection.SLASH_COMMANDS) },
-                SettingsRowItem(
-                    Icons.Outlined.Code,
-                    neutralIcon,
-                    "内容渲染",
-                    value = if (stemInstalled) stringResource(R.string.claude_settings_screen_installed) else null,
-                    valueColor = if (stemInstalled) QuotaGreen else null
-                ) { onNavigate(SettingsSection.STEM_RENDERING) }
-            ),
-            cardBg = cardBg
-        )
-    }
-}
-
-@Composable
-private fun ChatSectionLabel(text: String) {
-    Text(
-        text = text,
-        style = MaterialTheme.typography.labelMedium,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-        modifier = Modifier.padding(horizontal = 4.dp)
-    )
-}
-
-@Composable
-private fun ChatSwitchRow(
-    title: String,
-    checked: Boolean,
-    onCheckedChange: (Boolean) -> Unit
-) {
-    val colors = MaterialTheme.colorScheme
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .defaultMinSize(minHeight = AntiGemDesign.sizes.settingsRowMinHeight)
-            .clickable { onCheckedChange(!checked) }
-            .padding(horizontal = 16.dp, vertical = 10.dp),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Text(
-            text = title,
-            style = AntiGemDesign.typography.rowTitle,
-            fontWeight = FontWeight.Medium,
-            color = colors.onSurface,
-            modifier = Modifier.weight(1f).padding(end = 12.dp)
-        )
-        SettingsSwitch(checked = checked, onCheckedChange = onCheckedChange)
-    }
-}
-
-@Composable
-private fun <T> ChatSegmentsRow(
-    title: String,
-    selected: T,
-    options: List<Pair<T, String>>,
-    onSelect: (T) -> Unit
-) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .defaultMinSize(minHeight = AntiGemDesign.sizes.settingsRowMinHeight)
-            .padding(horizontal = 16.dp, vertical = 6.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp)
-    ) {
-        Text(
-            title,
-            style = AntiGemDesign.typography.rowTitle,
-            fontWeight = FontWeight.Medium,
-            modifier = Modifier.weight(1f)
-        )
-        Box(Modifier.width(148.dp)) {
-            SettingsSegments(options = options, selected = selected, onSelect = onSelect)
-        }
-    }
-}
-
-@Composable
-private fun <T> ChatValueMenuRow(
-    title: String,
-    selected: T,
-    options: List<Pair<T, String>>,
-    onSelect: (T) -> Unit
-) {
-    var open by remember { mutableStateOf(false) }
-    val colors = MaterialTheme.colorScheme
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .defaultMinSize(minHeight = AntiGemDesign.sizes.settingsRowMinHeight)
-            .clickable { open = true }
-            .padding(horizontal = 16.dp, vertical = 12.dp),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Text(
-            title,
-            style = AntiGemDesign.typography.rowTitle,
-            fontWeight = FontWeight.Medium,
-            modifier = Modifier.weight(1f)
-        )
-        Text(
-            options.firstOrNull { it.first == selected }?.second.orEmpty(),
-            style = AntiGemDesign.typography.rowSubtitle,
-            color = colors.onSurfaceVariant
-        )
-        Icon(
-            Icons.AutoMirrored.Filled.KeyboardArrowRight,
-            contentDescription = null,
-            tint = colors.onSurfaceVariant
-        )
-    }
-    if (open) {
-        Dialog(onDismissRequest = { open = false }) {
-            DsFloatingPopover(
-                modifier = Modifier.fillMaxWidth(),
-                containerColor = colors.surface
-            ) {
-                Text(
-                    title,
-                    style = MaterialTheme.typography.titleMedium,
-                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)
-                )
-                Column(
-                    Modifier.fillMaxWidth().heightIn(max = 420.dp)
-                        .verticalScroll(rememberScrollState())
-                ) {
-                    options.forEach { (value, label) ->
-                        DsChoiceRow(
-                            title = label,
-                            selected = value == selected,
-                            onClick = {
-                                open = false
-                                onSelect(value)
-                            }
-                        )
-                    }
-                }
+        DsSectionHeader(stringResource(R.string.agclio_chat_context_extensions))
+        DsSettingsGroup(4, containerColor = cardBg) { index ->
+            when (index) {
+                0 -> DsSettingsRow(stringResource(SettingsSection.GLOBAL_CONTEXT.titleRes),
+                    icon = Icons.Outlined.Psychology, showChevron = true,
+                    onClick = { onNavigate(SettingsSection.GLOBAL_CONTEXT) })
+                1 -> DsSettingsRow(stringResource(SettingsSection.AGENT_MEMORY.titleRes),
+                    icon = Icons.Outlined.Storage, showChevron = true,
+                    onClick = { onNavigate(SettingsSection.AGENT_MEMORY) })
+                2 -> DsSettingsRow(stringResource(SettingsSection.SLASH_COMMANDS.titleRes),
+                    icon = Icons.Outlined.Bolt, showChevron = true,
+                    onClick = { onNavigate(SettingsSection.SLASH_COMMANDS) })
+                3 -> DsSettingsRow(stringResource(SettingsSection.STEM_RENDERING.titleRes),
+                    icon = Icons.Outlined.Code, showChevron = true,
+                    trailingText = if (stemInstalled) stringResource(R.string.claude_settings_screen_installed) else null,
+                    onClick = { onNavigate(SettingsSection.STEM_RENDERING) })
             }
         }
     }

@@ -144,9 +144,7 @@ internal fun AppearanceSettingsScreen(
     cardBg: Color,
     cardBorder: BorderStroke
 ) {
-    val completedToolFoldMinimum by authPrefs.completedToolFoldMinimum.collectAsState(initial = 0)
     val chatFontScale by authPrefs.chatFontScale.collectAsState(initial = 1.0f)
-    val groupChatsByWorkspace by authPrefs.groupChatsByWorkspace.collectAsState(initial = false)
     val floatingSwitcherOrientation by authPrefs.floatingSwitcherOrientation.collectAsState(initial = "VERTICAL")
     val floatingSwitcherItems by authPrefs.floatingSwitcherItems.collectAsState(
         initial = listOf("chat", "ide", "terminal", "notes", "files")
@@ -156,12 +154,7 @@ internal fun AppearanceSettingsScreen(
 
     AppearanceSubScreen(
         authPrefs = authPrefs,
-        completedToolFoldMinimum = completedToolFoldMinimum,
-        onSetCompletedToolFoldMinimum = { minimum ->
-            settingsWriteScope.launch { authPrefs.saveCompletedToolFoldMinimum(minimum) }
-        },
         chatFontScale = chatFontScale,
-        groupChatsByWorkspace = groupChatsByWorkspace,
         floatingSwitcherOrientation = floatingSwitcherOrientation,
         floatingSwitcherItems = floatingSwitcherItems,
         floatingSwitcherAutoCollapseSec = floatingSwitcherAutoCollapseSec,
@@ -169,9 +162,6 @@ internal fun AppearanceSettingsScreen(
         cardBorder = cardBorder,
         onSetChatFontScale = { scale ->
             settingsWriteScope.launch { authPrefs.saveChatFontScale(scale) }
-        },
-        onToggleGroupChatsByWorkspace = { enabled ->
-            settingsWriteScope.launch { authPrefs.saveGroupChatsByWorkspace(enabled) }
         },
         onSetFloatingSwitcherOrientation = { orientation ->
             settingsWriteScope.launch { authPrefs.saveFloatingSwitcherOrientation(orientation) }
@@ -278,17 +268,13 @@ private fun ThemesSubScreen(
 @Composable
 private fun AppearanceSubScreen(
     authPrefs: AuthPreferences,
-    completedToolFoldMinimum: Int,
-    onSetCompletedToolFoldMinimum: (Int) -> Unit,
     chatFontScale: Float,
-    groupChatsByWorkspace: Boolean,
     floatingSwitcherOrientation: String,
     floatingSwitcherItems: List<String>,
     floatingSwitcherAutoCollapseSec: Int,
     cardBg: Color,
     cardBorder: BorderStroke,
     onSetChatFontScale: (Float) -> Unit,
-    onToggleGroupChatsByWorkspace: (Boolean) -> Unit,
     onSetFloatingSwitcherOrientation: (String) -> Unit,
     onSetFloatingSwitcherItems: (List<String>) -> Unit,
     onSetFloatingSwitcherAutoCollapseSec: (Int) -> Unit,
@@ -324,7 +310,7 @@ private fun AppearanceSubScreen(
         verticalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.lg)
     ) {
         DsSectionHeader(stringResource(R.string.agclio_ui_general))
-        DsSettingsGroup(4, containerColor = cardBg) { index ->
+        DsSettingsGroup(3, containerColor = cardBg) { index ->
             when (index) {
                 0 -> AppearanceInlineControl(stringResource(R.string.agclio_ui_top_navigation)) {
                     val navStyleOptions = listOf(
@@ -411,21 +397,16 @@ private fun AppearanceSubScreen(
                         }
                     }
                 }
-                3 -> DsAnchoredChoiceRow(stringResource(R.string.agclio_ui_fold_tool_steps), (listOf(0) + (2..10)).map {
-                    DsSegmentOption(it, if (it == 0) stringResource(R.string.agclio_ui_off) else stringResource(R.string.agclio_ui_fold_from_steps, it))
-                }, completedToolFoldMinimum, onSetCompletedToolFoldMinimum)
             }
         }
 
         DsSectionHeader(stringResource(R.string.agclio_ui_chat))
-        DsSettingsGroup(3, containerColor = cardBg) { index ->
+        DsSettingsGroup(2, containerColor = cardBg) { index ->
             when (index) {
                 0 -> AppearanceInlineControl(stringResource(R.string.agclio_ui_running_glow)) {
                     ComposerGlowSettingsSection(glow)
                 }
-                1 -> DsSettingsRow(stringResource(R.string.settings_dialog_group_chats_by_workspace),
-                    trailing = { DsSwitch(groupChatsByWorkspace, onToggleGroupChatsByWorkspace) })
-                2 -> AppearanceDetailRow(stringResource(R.string.agclio_ui_chat_shortcuts), stringResource(R.string.agclio_ui_item_count, chatHeaderItems.size), opened == "chatIcons", { toggle("chatIcons") }) {
+                1 -> AppearanceDetailRow(stringResource(R.string.agclio_ui_chat_shortcuts), stringResource(R.string.agclio_ui_item_count, chatHeaderItems.size), opened == "chatIcons", { toggle("chatIcons") }) {
                     AppearanceShortcutList(chatHeaderItems, onSetChatHeaderItems, floating = false)
                 }
             }

@@ -16,7 +16,7 @@
     <string name="settings_section_dev_tools_subtitle">"GitHub, ADB, automation, REA, Android dev &amp; Termux:API"</string>
     <string name="settings_section_data_security_title">"Data &amp; Security"</string>
     <string name="settings_section_data_security_subtitle">"Backups, checkpoints &amp; data protection"</string>
-    <string name="settings_section_stem_rendering_title">"STEM &amp; diagrams"</string>
+    <string name="settings_section_stem_rendering_title">"Content rendering"</string>
     <string name="settings_section_stem_rendering_subtitle">"Chemistry, graphs, geometry, simulations, circuits and offline Mermaid in chats"</string>
     <string name="settings_section_servers_title">"Where agents run"</string>
     <string name="settings_section_servers_subtitle">"This phone (AntiGem or Ubuntu chroot) or your server, and how the app reaches it"</string>
@@ -59,7 +59,7 @@
     <string name="settings_section_agents_subtitle">"Run Antigravity, Claude Code, OpenCode, Codex or several"</string>
     <string name="settings_section_global_context_title">"Global context"</string>
     <string name="settings_section_global_context_subtitle">"What every chat is told about this app, and your own instructions"</string>
-    <string name="settings_section_agent_memory_title">"Agent memory &amp; history"</string>
+    <string name="settings_section_agent_memory_title">"Memory &amp; history"</string>
     <string name="settings_section_agent_memory_subtitle">"Memories every agent keeps across chats, and past chats they can look up"</string>
     <string name="settings_section_agent_history_title">"Saved chats"</string>
     <string name="settings_section_agent_history_subtitle">"The chat history the agents can look up: read, edit or remove it"</string>

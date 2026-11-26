@@ -1,5 +1,11 @@
 package ai.antigem.ui.settings
 
+import ai.antigem.ui.designsystem.DsSettingsGroup
+import ai.antigem.ui.designsystem.DsSwitch
+import ai.antigem.ui.designsystem.DsSectionHeader
+import ai.antigem.ui.designsystem.DsEmptyState
+import androidx.compose.material.icons.outlined.Description
+
 import ai.antigem.core.resources.R
 import androidx.compose.ui.res.stringResource
 import androidx.compose.foundation.background
@@ -80,86 +86,62 @@ fun GlobalContextScreen() {
     val builtIn = remember { GlobalContext.builtInText() }
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
 
-    Column(Modifier.fillMaxSize().bouncyVerticalScroll(rememberScrollState()).padding(16.dp)) {
-        Text(
-            "附加在消息前并发送给所有智能体（不在聊天中显示）。",
-            fontSize = 12.5.sp, lineHeight = 17.sp, color = muted
-        )
-        Spacer(Modifier.height(14.dp))
+    Column(
+        Modifier.fillMaxSize().bouncyVerticalScroll(rememberScrollState()).padding(AntiGemDesign.spacing.screenHorizontal),
+        verticalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.lg)
+    ) {
+        Text(stringResource(R.string.agclio_chat_global_scope),
+            style = AntiGemDesign.typography.rowSubtitle, color = muted)
 
-        // ----- built-in -----
-        DsGroupedCard {
-            Column(Modifier.padding(16.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f)) {
-                        Text(stringResource(R.string.global_context_screen_built_in_context), style = AntiGemDesign.typography.rowTitle)
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Icon(Icons.Outlined.Lock, null, tint = muted, modifier = Modifier.size(12.dp))
-                            Spacer(Modifier.width(4.dp))
-                            Text(stringResource(R.string.global_context_screen_by_antigem_read_only_first_message), fontSize = 12.sp, color = muted)
+        DsSettingsGroup(2) { index ->
+            when (index) {
+                0 -> DsSettingsRow(
+                    title = stringResource(R.string.global_context_screen_built_in_context),
+                    trailing = { DsSwitch(builtInOn, { GlobalContext.setBuiltInEnabled(it) }) }
+                )
+                1 -> Column {
+                    DsSettingsRow(
+                        title = stringResource(R.string.agclio_chat_view_prompt),
+                        icon = Icons.Outlined.Description,
+                        showChevron = true,
+                        onClick = { showBuiltIn = !showBuiltIn }
+                    )
+                    DsExpandableContent(expanded = showBuiltIn) {
+                        Column(Modifier.padding(AntiGemDesign.spacing.md),
+                            verticalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.sm)) {
+                            Text(stringResource(R.string.agclio_chat_builtin_scope), style = AntiGemDesign.typography.rowSubtitle, color = muted)
+                            SelectionContainer {
+                                Text(builtIn, fontFamily = FontFamily.Monospace,
+                                    fontSize = 11.5.sp, lineHeight = 16.sp,
+                                    modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(AntiGemDesign.radii.md))
+                                        .background(dsSoftSelectedFill()).padding(AntiGemDesign.spacing.md))
+                            }
                         }
                     }
-                    SettingsSwitch(checked = builtInOn, onCheckedChange = { GlobalContext.setBuiltInEnabled(it) })
-                }
-                Spacer(Modifier.height(6.dp))
-                Text(
-                    "包含当前运行环境（" + when (GlobalContext.runPlace) {
-                        GlobalContext.RunPlace.ANTIGEM -> "Agclio 内置环境"
-                        GlobalContext.RunPlace.CHROOT -> "Ubuntu chroot"
-                        GlobalContext.RunPlace.SERVER -> "远程服务器"
-                    } + "）、权限约束与媒体展示规则。",
-                    fontSize = 12.5.sp, lineHeight = 17.sp, color = muted
-                )
-                DsDisclosureHeader(
-                    title = if (showBuiltIn) stringResource(R.string.global_context_screen_hide_the_text) else stringResource(R.string.global_context_screen_show_exactly_what_is_sent),
-                    expanded = showBuiltIn,
-                    onToggle = { showBuiltIn = !showBuiltIn },
-                    compact = true
-                )
-                DsExpandableContent(expanded = showBuiltIn) {
-                    SelectionContainer {
-                        Text(
-                            builtIn,
-                            fontFamily = FontFamily.Monospace,
-                            fontSize = 11.5.sp,
-                            lineHeight = 16.sp,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(12.dp))
-                                .background(dsSoftSelectedFill())
-                                .padding(12.dp)
-                        )
-                    }
                 }
             }
         }
 
-        // ----- the user's own -----
-        Spacer(Modifier.height(22.dp))
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f)) {
-                Text(stringResource(R.string.global_context_screen_your_context), style = AntiGemDesign.typography.rowTitle)
-                Text(stringResource(R.string.global_context_screen_your_own_instructions_for_every_chat), style = AntiGemDesign.typography.rowSubtitle, color = muted)
-            }
-            Spacer(Modifier.width(8.dp))
-            DsPrimaryPillButton(
-                text = stringResource(R.string.browser_screen_add),
-                leadingIcon = Icons.Outlined.Add,
-                onClick = { editing = GlobalContext.Entry(title = "", text = "") }
-            )
+            DsSectionHeader(stringResource(R.string.agclio_chat_custom_context), modifier = Modifier.weight(1f))
+            DsButton(text = stringResource(R.string.browser_screen_add),
+                onClick = { editing = GlobalContext.Entry(title = "", text = "") },
+                kind = DsButtonKind.TEXT, leadingIcon = Icons.Outlined.Add)
         }
-        Spacer(Modifier.height(12.dp))
         if (entries.isEmpty()) {
-            Text(
-                stringResource(R.string.global_context_screen_nothing_yet_examples_reply_in_hindi_never),
-                fontSize = 12.5.sp, color = muted, modifier = Modifier.padding(vertical = 8.dp)
-            )
+            DsEmptyState(icon = Icons.Outlined.Description, title = stringResource(R.string.agclio_chat_no_context))
+        } else {
+            DsSettingsGroup(entries.size) { index ->
+                val e = entries[index]
+                DsSettingsRow(
+                    title = e.title.ifBlank { stringResource(R.string.agclio_chat_untitled) },
+                    subtitle = if (e.everyMessage) stringResource(R.string.agclio_chat_every_message) else stringResource(R.string.agclio_chat_first_message),
+                    trailing = { DsSwitch(e.enabled, { GlobalContext.upsert(e.copy(enabled = it)) }) },
+                    showChevron = true,
+                    onClick = { editing = e }
+                )
+            }
         }
-        entries.forEach { e ->
-            EntryCard(e, onToggle = { GlobalContext.upsert(e.copy(enabled = it)) }, onClick = { editing = e })
-            Spacer(Modifier.height(12.dp))
-        }
-        Spacer(Modifier.height(24.dp))
     }
 
     editing?.let { e ->
@@ -171,43 +153,6 @@ fun GlobalContextScreen() {
             onDismiss = { editing = null }
         )
     }
-}
-
-@Composable
-private fun EntryCard(e: GlobalContext.Entry, onToggle: (Boolean) -> Unit, onClick: () -> Unit) {
-    DsGroupedCard {
-        Row(
-            Modifier
-                .fillMaxWidth()
-                .clickable(onClick = onClick)
-                .padding(start = 16.dp, end = 12.dp, top = 14.dp, bottom = 14.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Column(Modifier.weight(1f)) {
-                Text(e.title.ifBlank { "无标题" }, style = AntiGemDesign.typography.rowTitle, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text(
-                    e.text.trim(),
-                    style = AntiGemDesign.typography.rowSubtitle,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                Spacer(Modifier.height(6.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Chip(if (e.everyMessage) "每条消息" else "首条消息", highlight = e.everyMessage)
-                }
-            }
-            SettingsSwitch(checked = e.enabled, onCheckedChange = onToggle)
-        }
-    }
-}
-
-@Composable
-private fun Chip(label: String, highlight: Boolean) {
-    DsStatusPill(
-        label = label,
-        tone = if (highlight) DsStatusTone.WARNING else DsStatusTone.NEUTRAL
-    )
 }
 
 @Composable
@@ -250,7 +195,7 @@ private fun EntryEditor(
                 stringResource(R.string.global_context_screen_when_to_send),
                 style = MaterialTheme.typography.titleSmall
             )
-            GroupedSettingsSurface(2, MaterialTheme.colorScheme.surface) { index ->
+            DsSettingsGroup(2) { index ->
                 if (index == 0) {
                     WhenOption("每个聊天的首条消息", "大多数情况足够用。你修改后会自动再发一次。", !everyMessage) { everyMessage = false }
                 } else {
