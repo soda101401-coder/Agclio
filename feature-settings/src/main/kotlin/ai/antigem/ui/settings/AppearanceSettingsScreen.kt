@@ -16,6 +16,7 @@ import ai.antigem.ui.designsystem.DsButton
 import ai.antigem.ui.designsystem.DsButtonKind
 import ai.antigem.ui.designsystem.DsCheckbox
 import ai.antigem.ui.designsystem.DsHairlineDivider
+import ai.antigem.ui.designsystem.DsIconButton
 import ai.antigem.ui.designsystem.DsRadioButton
 import ai.antigem.ui.designsystem.DsSlider
 import ai.antigem.ui.designsystem.DsSwitch
@@ -558,9 +559,17 @@ private fun AppearanceDetailRow(
                 contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
         })
         DsExpandableContent(expanded) {
-            Column(Modifier.fillMaxWidth().padding(
-                start = AntiGemDesign.spacing.lg, end = AntiGemDesign.spacing.lg, bottom = AntiGemDesign.spacing.lg),
-                verticalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.sm), content = content)
+            Column(
+                Modifier.fillMaxWidth().padding(
+                    start = AntiGemDesign.spacing.lg,
+                    end = AntiGemDesign.spacing.lg,
+                    bottom = AntiGemDesign.spacing.sm
+                )
+            ) {
+                DsHairlineDivider()
+                Spacer(Modifier.height(AntiGemDesign.spacing.xs))
+                content()
+            }
         }
     }
 }
@@ -600,20 +609,58 @@ private fun AppearanceShortcutList(items: List<String>, onSetItems: (List<String
             else -> Icons.Outlined.ChatBubbleOutline
         }
         val order = current.indexOf(id)
-        DsSettingsRow(label, icon = icon, trailing = {
-            if (checked) {
-                IconButton({ move(order, order - 1) }, enabled = order > 0) {
-                    Icon(Icons.Outlined.ExpandLess, stringResource(R.string.settings_dialog_move_up))
+        val contentColor = if (checked) MaterialTheme.colorScheme.onSurface
+            else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f)
+        val moveTint = MaterialTheme.colorScheme.onSurface
+        val disabledMoveTint = moveTint.copy(alpha = AntiGemDesign.alpha.disabled)
+        key(id) {
+            Row(
+                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = null,
+                    tint = contentColor,
+                    modifier = Modifier.size(22.dp)
+                )
+                Spacer(Modifier.width(AntiGemDesign.spacing.sm))
+                Text(
+                    text = label,
+                    style = AntiGemDesign.typography.rowTitle,
+                    color = contentColor,
+                    modifier = Modifier.weight(1f),
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
+                if (checked) {
+                    val canMoveUp = order > 0
+                    val canMoveDown = order < current.lastIndex
+                    DsIconButton(
+                        icon = Icons.Outlined.ExpandLess,
+                        label = stringResource(R.string.settings_dialog_move_up),
+                        onClick = { move(order, order - 1) },
+                        enabled = canMoveUp,
+                        tint = if (canMoveUp) moveTint else disabledMoveTint
+                    )
+                    DsIconButton(
+                        icon = Icons.Outlined.ExpandMore,
+                        label = stringResource(R.string.settings_dialog_move_down),
+                        onClick = { move(order, order + 1) },
+                        enabled = canMoveDown,
+                        tint = if (canMoveDown) moveTint else disabledMoveTint
+                    )
                 }
-                IconButton({ move(order, order + 1) }, enabled = order < current.lastIndex) {
-                    Icon(Icons.Outlined.ExpandMore, stringResource(R.string.settings_dialog_move_down))
-                }
+                DsCheckbox(
+                    checked = checked,
+                    onCheckedChange = { select ->
+                        if (select) onSetItems(current + id)
+                        else if (!floating || current.size > 1) onSetItems(current.filterNot { it == id })
+                    },
+                    enabled = !checked || !floating || current.size > 1
+                )
             }
-            DsCheckbox(checked, { select ->
-                if (select) onSetItems(current + id)
-                else if (!floating || current.size > 1) onSetItems(current.filterNot { it == id })
-            }, enabled = !checked || !floating || current.size > 1)
-        })
+        }
     }
 }
 
