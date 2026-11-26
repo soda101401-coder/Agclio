@@ -3,8 +3,6 @@ package ai.antigem.ui.models
 import ai.antigem.theme.AppColors
 import ai.antigem.core.resources.R
 import androidx.compose.ui.res.stringResource
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.runtime.Composable
@@ -15,7 +13,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import ai.antigem.domain.model.AgyQuotaGroups
 import ai.antigem.domain.model.AiModel
 import ai.antigem.domain.model.ModelFamily
@@ -29,7 +26,7 @@ import ai.antigem.ui.components.BrandLogoTone
 
 /**
  * Antigravity's model picker, laid out like Claude Code's and OpenCode's: one section per quota group with its
- * 5h / 7d share left on top, then its models, each with a Low / Medium / High selector. The pencil turns on group
+ * 5h / 7d share left on top, then its model families. Reasoning tiers are selected in the composer. The pencil turns on group
  * editing, where any model can be moved to another group (kept on this device, wins over the automatic match).
  */
 @Composable
@@ -57,10 +54,6 @@ fun ModelSelectorBottomSheet(
             ?.tierLabel
             ?.ifBlank { null }
     }
-    val activeFamilyId = remember(families, selectedModelId) {
-        families.firstOrNull { family -> family.variants.any { it.model.id == selectedModelId } }?.baseId
-    }
-    var expandedFamilyId by remember(activeFamilyId) { mutableStateOf(activeFamilyId) }
     val sections = remember(groups, families, overrides) {
         if (groups.isEmpty()) {
             listOf(AgySection(null, families))
@@ -102,7 +95,6 @@ fun ModelSelectorBottomSheet(
                 itemsIndexed(shown, key = { _, family -> "model:${family.baseId}" }, contentType = { _, _ -> "model" }) { index, family ->
                     val variants = remember(family) { family.variants.sortedBy { tierRank(it.tierLabel) } }
                     val active = variants.firstOrNull { it.model.id == selectedModelId }
-                    val isExpanded = !editing && variants.size > 1 && (expandedFamilyId == family.baseId || active != null)
                     val key = AgyQuotaGroups.modelKey(family.variants.first().model)
                     val select: (String) -> Unit = { id ->
                         onSelectModel(id)
@@ -115,18 +107,12 @@ fun ModelSelectorBottomSheet(
                         count = shown.size,
                         selected = active != null,
                         onSelect = {
-                            if (!editing && variants.size > 1 && active == null && expandedFamilyId != family.baseId) {
-                                expandedFamilyId = family.baseId
-                            } else {
-                                val target = active ?: variants.firstOrNull {
-                                    preferredTierLabel != null && it.tierLabel.equals(preferredTierLabel, ignoreCase = true)
-                                } ?: defaultVariant(variants)
-                                select(target.model.id)
-                            }
+                            val target = active ?: variants.firstOrNull {
+                                preferredTierLabel != null && it.tierLabel.equals(preferredTierLabel, ignoreCase = true)
+                            } ?: defaultVariant(variants)
+                            select(target.model.id)
                         },
                         enabled = !editing,
-                        expandable = !editing && variants.size > 1,
-                        expanded = isExpanded,
                         leading = {
                             ModelBrandLogo(
                                 modelId = (active ?: defaultVariant(variants)).model.id,
@@ -136,40 +122,16 @@ fun ModelSelectorBottomSheet(
                                 tone = BrandLogoTone.BrandColor
                             )
                         },
-                        extra = if (editing || isExpanded) {
+                        extra = if (editing) {
                             {
-                                if (editing) {
-                                    GroupMoveButton(
-                                        current = section.group,
-                                        automatic = AgyQuotaGroups.autoGroup(family.variants.first().model, groups),
-                                        isMoved = overrides[key] != null && groups.any { it.id == overrides[key] },
-                                        groups = groups,
-                                        accent = accent,
-                                        onPick = { ModelGroupPrefs.setGroup(QuotaAgent.AGY, key, it) }
-                                    )
-                                } else {
-                                    ai.antigem.ui.designsystem.DsSlidingSelector(
-                                        options = variants.map {
-                                            ai.antigem.ui.designsystem.DsSegmentOption(
-                                                value = it.model.id,
-                                                label = it.tierLabel.ifBlank { it.model.displayName }
-                                            )
-                                        },
-                                        selected = active?.model?.id.orEmpty(),
-                                        onSelect = onSelectModel,
-                                        onSelectionSettled = { onDismiss() },
-                                        style = ai.antigem.ui.designsystem.DsSlidingSelectorStyle.HighContrast,
-                                        equalWidth = true,
-                                        contentPadding = androidx.compose.foundation.layout.PaddingValues(4.dp),
-                                        itemSpacing = 4.dp,
-                                        itemContentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 6.dp, vertical = 8.dp),
-                                        minItemHeight = 36.dp,
-                                        textStyle = androidx.compose.material3.MaterialTheme.typography.labelMedium.copy(
-                                            fontSize = 13.sp,
-                                            fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold
-                                        )
-                                    )
-                                }
+                                GroupMoveButton(
+                                    current = section.group,
+                                    automatic = AgyQuotaGroups.autoGroup(family.variants.first().model, groups),
+                                    isMoved = overrides[key] != null && groups.any { it.id == overrides[key] },
+                                    groups = groups,
+                                    accent = accent,
+                                    onPick = { ModelGroupPrefs.setGroup(QuotaAgent.AGY, key, it) }
+                                )
                             }
                         } else null
                     )
