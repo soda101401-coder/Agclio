@@ -1,0 +1,189 @@
+package ai.antigem.ui.designsystem
+
+import ai.antigem.theme.AntiGemDesign
+import ai.antigem.theme.AppMotion
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.background
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyItemScope
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.*
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.style.TextOverflow
+
+/**
+ * Object management row for files, conversations, workspaces and agents.
+ * The host owns identity, grouping, selection and menu state. Leading content may be a brand
+ * mark, file-type icon or thumbnail. A trailing menu is replaced by selection in selection mode.
+ */
+@Composable
+fun DsObjectRow(
+    title: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    subtitle: String? = null,
+    leading: (@Composable () -> Unit)? = null,
+    trailing: (@Composable () -> Unit)? = null,
+    onLongClick: (() -> Unit)? = null,
+    selectionMode: Boolean = false,
+    selected: Boolean = false,
+    onSelectedChange: ((Boolean) -> Unit)? = null,
+    enabled: Boolean = true
+) {
+    DsListRowLayout(title, onClick, modifier, subtitle, leading, trailing, onLongClick,
+        selectionMode, selected, onSelectedChange, enabled, compact = false)
+}
+
+/** Compact rows preserve a 48dp touch target; use host indentation for file trees. */
+@Composable
+fun DsCompactRow(
+    title: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    subtitle: String? = null,
+    leading: (@Composable () -> Unit)? = null,
+    trailing: (@Composable () -> Unit)? = null,
+    onLongClick: (() -> Unit)? = null,
+    selected: Boolean = false,
+    enabled: Boolean = true
+) {
+    DsListRowLayout(title, onClick, modifier, subtitle, leading, trailing, onLongClick,
+        false, selected, null, enabled, compact = true)
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun DsListRowLayout(
+    title: String,
+    onClick: () -> Unit,
+    modifier: Modifier,
+    subtitle: String?,
+    leading: (@Composable () -> Unit)?,
+    trailing: (@Composable () -> Unit)?,
+    onLongClick: (() -> Unit)?,
+    selectionMode: Boolean,
+    selected: Boolean,
+    onSelectedChange: ((Boolean) -> Unit)?,
+    enabled: Boolean,
+    compact: Boolean
+) {
+    val design = AntiGemDesign.spacing
+    val colors = MaterialTheme.colorScheme
+    val rowColor = animateColorAsState(
+        targetValue = if (selected) dsSoftSelectedFill() else Color.Transparent,
+        animationSpec = AppMotion.standardTween(AppMotion.Durations.FAST, AntiGemDesign.reducedMotion),
+        label = "object_selection"
+    ).value
+    val interaction = if (selectionMode) {
+        Modifier.toggleable(
+            value = selected, enabled = enabled && onSelectedChange != null,
+            role = Role.Checkbox, onValueChange = { onSelectedChange?.invoke(it) }
+        )
+    } else {
+        Modifier.combinedClickable(
+            enabled = enabled, onClick = onClick,
+            onLongClick = onLongClick
+        )
+    }
+    Row(
+        modifier = modifier.fillMaxWidth().background(rowColor).then(interaction)
+            .heightIn(min = if (compact) AntiGemDesign.sizes.touchTarget else AntiGemDesign.sizes.listRow)
+            .padding(horizontal = if (compact) design.sm else design.lg, vertical = design.sm),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(if (compact) design.sm else design.md)
+    ) {
+        if (leading != null) {
+            val iconSize = if (compact) AntiGemDesign.iconSizes.lg else AntiGemDesign.sizes.topBarCircleButton
+            Box(
+                Modifier.size(iconSize).then(
+                    if (compact) Modifier else Modifier.clip(RoundedCornerShape(AntiGemDesign.radii.md))
+                        .background(dsGroupedCanvasColor())
+                ),
+                contentAlignment = Alignment.Center
+            ) { leading() }
+        }
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(design.xxs)) {
+            Text(title, style = if (compact) MaterialTheme.typography.bodyMedium else AntiGemDesign.typography.rowTitle,
+                color = colors.onSurface.copy(alpha = if (enabled) 1f else AntiGemDesign.alpha.disabled),
+                maxLines = 1, overflow = TextOverflow.Ellipsis)
+            if (!subtitle.isNullOrBlank()) {
+                Text(subtitle, style = AntiGemDesign.typography.rowSubtitle,
+                    color = colors.onSurfaceVariant.copy(alpha = if (enabled) 1f else AntiGemDesign.alpha.disabled),
+                    maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+        }
+        if (selectionMode) DsCheckbox(selected, onCheckedChange = null, enabled = enabled && onSelectedChange != null)
+        else trailing?.invoke()
+    }
+}
+
+/**
+ * Lazy list hosts use stable item keys and this placement modifier for insertion, removal and
+ * reorder settling. Business-specific drag/reorder handling stays in the host.
+ */
+@Composable
+fun LazyItemScope.dsObjectItemMotion(modifier: Modifier = Modifier): Modifier {
+    val reduced = AntiGemDesign.reducedMotion
+    return modifier.animateItem(
+        fadeInSpec = if (reduced) null else AppMotion.standardTween(AppMotion.Durations.FAST),
+        placementSpec = if (reduced) null else AppMotion.Springs.snappy(),
+        fadeOutSpec = if (reduced) null else AppMotion.standardTween(AppMotion.Durations.MICRO)
+    )
+}
+
+data class DsSelectionAction(
+    val icon: DsIconKind,
+    val label: String,
+    val onClick: () -> Unit,
+    val destructive: Boolean = false,
+    val enabled: Boolean = true
+)
+
+/** Floating selection action bar; place above the host's navigation/IME insets. */
+@Composable
+fun DsSelectionToolbar(
+    visible: Boolean,
+    actions: List<DsSelectionAction>,
+    modifier: Modifier = Modifier
+) {
+    val reduced = AntiGemDesign.reducedMotion
+    AnimatedVisibility(
+        visible = visible, modifier = modifier,
+        enter = AppMotion.Transitions.selectionBarEnter(reduced),
+        exit = AppMotion.Transitions.selectionBarExit(reduced)
+    ) {
+        Surface(
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(AntiGemDesign.radii.pill),
+            color = dsGroupedCardColor(),
+            shadowElevation = AntiGemDesign.elevation.floating
+        ) {
+            Row(
+                Modifier.fillMaxWidth().padding(horizontal = AntiGemDesign.spacing.sm, vertical = AntiGemDesign.spacing.xs),
+                horizontalArrangement = Arrangement.SpaceEvenly,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                actions.forEach { action ->
+                    val color = if (action.destructive) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface
+                    Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
+                        DsIconButton(icon = action.icon.vector, label = action.label,
+                            onClick = action.onClick, tint = color,
+                            iconSize = AntiGemDesign.iconSizes.lg, enabled = action.enabled)
+                        Text(action.label, style = MaterialTheme.typography.labelSmall,
+                            color = color.copy(alpha = if (action.enabled) 1f else AntiGemDesign.alpha.disabled),
+                            maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                }
+            }
+        }
+    }
+}

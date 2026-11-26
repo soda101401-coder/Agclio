@@ -1,6 +1,11 @@
 package ai.antigem.ui.designsystem
 
 import ai.antigem.theme.pressScaleFeedback
+import ai.antigem.theme.AppMotion
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.material3.IconButton
 import androidx.compose.runtime.remember
@@ -373,39 +378,73 @@ fun DsTopBar(
     modifier: Modifier = Modifier,
     actions: @Composable RowScope.() -> Unit = {}
 ) {
+    DsTopBarLayout(title, navigationIcon, navigationDescription, onNavigateBack, modifier, false, actions)
+}
+
+/** Scroll-aware variant; caller supplies scroll state from its existing list. */
+@Composable
+fun DsTopBar(
+    title: String,
+    navigationIcon: ImageVector,
+    navigationDescription: String?,
+    onNavigateBack: () -> Unit,
+    scrolled: Boolean,
+    modifier: Modifier = Modifier,
+    actions: @Composable RowScope.() -> Unit = {}
+) {
+    DsTopBarLayout(title, navigationIcon, navigationDescription, onNavigateBack, modifier, scrolled, actions)
+}
+
+@Composable
+private fun DsTopBarLayout(
+    title: String,
+    navigationIcon: ImageVector,
+    navigationDescription: String?,
+    onNavigateBack: () -> Unit,
+    modifier: Modifier,
+    scrolled: Boolean,
+    actions: @Composable RowScope.() -> Unit
+) {
+    val reduced = AntiGemDesign.reducedMotion
+    val background = animateColorAsState(
+        targetValue = if (scrolled) dsGroupedCardColor() else dsGroupedCanvasColor(),
+        animationSpec = AppMotion.standardTween(AppMotion.Durations.FAST, reduced),
+        label = "top_bar_surface"
+    ).value
     Row(
         modifier = modifier
+            .background(background)
             .fillMaxWidth()
-            .defaultMinSize(minHeight = 56.dp)
-            .padding(horizontal = 12.dp, vertical = 6.dp),
+            .defaultMinSize(minHeight = AntiGemDesign.sizes.listRow)
+            .padding(horizontal = AntiGemDesign.spacing.md, vertical = AntiGemDesign.spacing.xxs),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Box(
-            modifier = Modifier
-                .size(44.dp)
-                .clip(CircleShape)
-                .clickable(onClick = onNavigateBack),
-            contentAlignment = Alignment.Center
+        IconButton(
+            onClick = onNavigateBack,
+            modifier = Modifier.size(AntiGemDesign.sizes.touchTarget)
         ) {
-            Icon(
-                imageVector = navigationIcon,
-                contentDescription = navigationDescription,
+            Icon(navigationIcon, contentDescription = navigationDescription,
                 tint = MaterialTheme.colorScheme.onSurface,
-                modifier = Modifier.size(22.dp)
+                modifier = Modifier.size(AntiGemDesign.iconSizes.lg))
+        }
+        Spacer(Modifier.width(AntiGemDesign.spacing.xs))
+        AnimatedContent(
+            targetState = title,
+            modifier = Modifier.weight(1f).semantics { heading() },
+            transitionSpec = { AppMotion.Transitions.pageSwitch(reduced) },
+            label = "top_bar_title"
+        ) { currentTitle ->
+            Text(
+                text = currentTitle,
+                style = AntiGemDesign.typography.pageTitle,
+                color = MaterialTheme.colorScheme.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
             )
         }
-        Spacer(Modifier.width(6.dp))
-        Text(
-            text = title,
-            style = AntiGemDesign.typography.pageTitle,
-            color = MaterialTheme.colorScheme.onSurface,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.weight(1f)
-        )
         Row(
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            horizontalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.xs),
             content = actions
         )
     }
