@@ -54,17 +54,13 @@ import ai.antigem.theme.isAppInDarkTheme
  * 统一全应用的现代极简、高对比度、柔和分组卡片与悬浮式交互规范。
  */
 
-/** 分组设置页与二级页底层画布色（Grok 校准：浅色 #F2F2F2，深色 #181818）。 */
+/** 分组设置页与二级页使用当前主题的画布色。 */
 @Composable
-fun dsGroupedCanvasColor(): Color =
-    if (isAppInDarkTheme()) Color(0xFF181818)
-    else Color(0xFFF2F2F2)
+fun dsGroupedCanvasColor(): Color = MaterialTheme.colorScheme.background
 
-/** 柔和分组卡片内部表面色（Grok 校准：浅色 #FDFDFD，深色 #242424）。 */
+/** 分组卡片使用当前主题的前景表面色。 */
 @Composable
-fun dsGroupedCardColor(): Color =
-    if (isAppInDarkTheme()) Color(0xFF242424)
-    else Color(0xFFFDFDFD)
+fun dsGroupedCardColor(): Color = MaterialTheme.colorScheme.surface
 
 /** 高对比度主操作填充色（浅色 #000000，深色 #FDFDFD）。 */
 @Composable
@@ -76,10 +72,10 @@ fun dsHighContrastFill(): Color =
 fun dsOnHighContrastFill(): Color =
     if (isAppInDarkTheme()) Color(0xFF111111) else Color(0xFFFDFDFD)
 
-/** 柔和选中高亮底色（Grok 校准：浅色 #E8E8E8，深色 #2E2E2E）。 */
+/** 柔和选中高亮底色。 */
 @Composable
 fun dsSoftSelectedFill(): Color =
-    if (isAppInDarkTheme()) Color(0xFF2E2E2E) else Color(0xFFE8E8E8)
+    if (isAppInDarkTheme()) Color(0xFF383838) else Color(0xFFE8E8E8)
 
 fun dsGroupedRowShape(
     index: Int,

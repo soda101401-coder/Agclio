@@ -65,8 +65,6 @@ import androidx.compose.ui.window.DialogWindowProvider
 import androidx.core.view.WindowCompat
 import ai.antigem.core.resources.R
 import ai.antigem.ui.designsystem.dsGroupedRowShape
-import ai.antigem.theme.BuiltInThemes
-import ai.antigem.theme.ThemeManager
 
 object SettingsDesign {
     val PageGutter = 16.dp
@@ -82,29 +80,8 @@ object SettingsDesign {
         inside: androidx.compose.ui.unit.Dp = SmallCorner
     ): RoundedCornerShape = dsGroupedRowShape(index, count, outside, inside)
 
-    fun colors(dark: Boolean, base: ColorScheme): ColorScheme {
-        if (ThemeManager.themeFor(dark).id != BuiltInThemes.default(dark).id) return base
-
-        val background = if (dark) Color(0xFF181818) else Color(0xFFF2F2F2)
-        val surface = if (dark) Color(0xFF242424) else Color(0xFFFDFDFD)
-        val foreground = if (dark) Color(0xFFFDFDFD) else Color.Black
-        val secondary = if (dark) Color(0xFF9E9E9E) else Color(0xFF646464)
-        return base.copy(
-            background = background,
-            onBackground = foreground,
-            surface = surface,
-            onSurface = foreground,
-            surfaceVariant = background,
-            onSurfaceVariant = secondary,
-            surfaceContainerLowest = surface,
-            surfaceContainerLow = surface,
-            surfaceContainer = surface,
-            surfaceContainerHigh = surface,
-            surfaceContainerHighest = surface,
-            primary = foreground,
-            onPrimary = background
-        )
-    }
+    // Settings and model pickers inherit the active palette instead of overriding its surface levels.
+    fun colors(@Suppress("UNUSED_PARAMETER") dark: Boolean, base: ColorScheme): ColorScheme = base
 }
 
 @Composable

@@ -212,7 +212,7 @@ internal fun ChatTopBar(
         )
         val topBarLineColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f)
         val isDark = isAppInDarkTheme()
-        val circleBtnBg = if (isDark) MaterialTheme.colorScheme.surfaceContainerHigh else Color(0xFFF4F4F5)
+        val circleBtnBg = MaterialTheme.colorScheme.surface
         val circleBtnBorder = if (isDark) BorderStroke(0.5.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)) else null
         TopAppBar(
             // Clean two-line OpenCode-style header: title on top, subtle project · status line below
