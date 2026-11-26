@@ -133,7 +133,7 @@ internal fun AppearanceSettingsScreen(
     val groupChatsByWorkspace by authPrefs.groupChatsByWorkspace.collectAsState(initial = false)
     val floatingSwitcherOrientation by authPrefs.floatingSwitcherOrientation.collectAsState(initial = "VERTICAL")
     val floatingSwitcherItems by authPrefs.floatingSwitcherItems.collectAsState(
-        initial = listOf("chat", "ide", "terminal", "browser", "notes", "files")
+        initial = listOf("chat", "ide", "terminal", "notes", "files")
     )
     val floatingSwitcherAutoCollapseSec by authPrefs.floatingSwitcherAutoCollapseSec.collectAsState(initial = 0)
     val chatHeaderItems by authPrefs.chatHeaderItems.collectAsState(initial = listOf("newchat"))
@@ -696,7 +696,7 @@ private fun AppearanceSubScreen(
                 )
                 Spacer(modifier = Modifier.height(6.dp))
 
-                val allAvailable = listOf("chat", "ide", "terminal", "browser", "notes", "files", "run")
+                val allAvailable = listOf("chat", "ide", "terminal", "notes", "files", "run")
                 val currentItems = floatingSwitcherItems.toMutableList()
                 val displayedList = currentItems + allAvailable.filterNot { currentItems.contains(it) }
 
@@ -706,7 +706,6 @@ private fun AppearanceSubScreen(
                         "chat" -> stringResource(R.string.review_ui_item_chat)
                         "ide" -> stringResource(R.string.review_ui_item_ide)
                         "terminal" -> stringResource(R.string.review_ui_item_terminal)
-                        "browser" -> stringResource(R.string.review_ui_item_browser)
                         "notes" -> stringResource(R.string.review_ui_item_notes)
                         "files" -> stringResource(R.string.review_ui_item_files)
                         "run" -> stringResource(R.string.review_ui_item_run)
@@ -716,7 +715,6 @@ private fun AppearanceSubScreen(
                         "chat" -> Icons.Outlined.ChatBubbleOutline
                         "ide" -> Icons.Outlined.Code
                         "terminal" -> Icons.Outlined.Terminal
-                        "browser" -> Icons.Outlined.Language
                         "notes" -> Icons.Outlined.EditNote
                         "files" -> Icons.Outlined.FolderOpen
                         "run" -> Icons.Outlined.PlayCircle
@@ -1094,7 +1092,7 @@ private fun ChatHeaderIconsCard(
             HorizontalDivider(color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f))
             Spacer(modifier = Modifier.height(10.dp))
 
-            val allAvailable = listOf("newchat", "ide", "terminal", "browser", "notes", "files", "run")
+            val allAvailable = listOf("newchat", "ide", "terminal", "notes", "files", "run")
             val currentItems = items.filter { it in allAvailable }
             val displayedList = currentItems + allAvailable.filterNot { currentItems.contains(it) }
 
@@ -1104,7 +1102,6 @@ private fun ChatHeaderIconsCard(
                     "newchat" -> stringResource(R.string.review_ui_item_new_chat)
                     "ide" -> stringResource(R.string.review_ui_item_ide)
                     "terminal" -> stringResource(R.string.review_ui_item_terminal)
-                    "browser" -> stringResource(R.string.review_ui_item_browser)
                     "notes" -> stringResource(R.string.review_ui_item_notes)
                     "files" -> stringResource(R.string.review_ui_item_files)
                     "run" -> stringResource(R.string.review_ui_item_run)
@@ -1114,7 +1111,6 @@ private fun ChatHeaderIconsCard(
                     "newchat" -> Icons.Outlined.AddComment
                     "ide" -> Icons.Outlined.Code
                     "terminal" -> Icons.Outlined.Terminal
-                    "browser" -> Icons.Outlined.Language
                     "notes" -> Icons.Outlined.EditNote
                     "files" -> Icons.Outlined.FolderOpen
                     "run" -> Icons.Outlined.PlayCircle

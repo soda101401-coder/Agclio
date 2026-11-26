@@ -24,7 +24,6 @@ import ai.antigem.data.agent.ChatRunNotification
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withTimeoutOrNull
 import ai.antigem.ui.chat.ChatScreen
-import ai.antigem.ui.browser.BrowserScreen
 import ai.antigem.ui.chat.ChatViewModel
 import ai.antigem.ui.chat.ChatViewModelHolder
 import ai.antigem.navigation.AppRoute
@@ -84,7 +83,6 @@ class MainActivity : ComponentActivity() {
         runStartupStep("IdeDaemonManager") { ai.antigem.data.daemon.IdeDaemonManager.init(this) }
         runStartupStep("LocalTerminalBridge") { ai.antigem.data.local.LocalTerminalBridge.instance.init(this) }
         // NotesRepository & ExplorerPrefs initialize on demand in NotesScreen/NotesMcp and FileExplorer.
-        // BrowserSessionManager initializes on demand in BrowserScreen and AndroidLocalBridgeServer.
         // temporary video / attachment / share copies left from earlier runs
         lifecycleScope.launch(kotlinx.coroutines.Dispatchers.IO) {
             runStartupStep("CacheJanitor") { ai.antigem.data.files.CacheJanitor.trimAll(applicationContext, force = true) }
@@ -119,7 +117,6 @@ class MainActivity : ComponentActivity() {
                 when (chatViewModel.requestedViewMode.value) {
                     "IDE" -> AppViewMode.IDE
                     "TERMINAL" -> AppViewMode.TERMINAL
-                    "BROWSER" -> AppViewMode.BROWSER
                     "NOTES" -> AppViewMode.NOTES
                     "FILES" -> AppViewMode.FILES
                     "RUN" -> AppViewMode.RUN
@@ -155,14 +152,14 @@ class MainActivity : ComponentActivity() {
                 }
             }
 
-            fun goBack(allowBrowser: Boolean = true): Boolean {
+            fun goBack(): Boolean {
                 if (settingsOpen) {
                     closeSettings()
                     return true
                 }
                 if (activeMode == AppViewMode.CHAT) return false
                 activeMode = previousViewMode.takeUnless {
-                    it == activeMode || (!allowBrowser && it == AppViewMode.BROWSER)
+                    it == activeMode
                 } ?: AppViewMode.CHAT
                 return true
             }
@@ -286,8 +283,8 @@ class MainActivity : ComponentActivity() {
                             }
                         )
                     } else {
-                        BackHandler(enabled = currentViewMode != AppViewMode.CHAT && currentViewMode != AppViewMode.BROWSER) {
-                            goBack(allowBrowser = false)
+                        BackHandler(enabled = currentViewMode != AppViewMode.CHAT) {
+                            goBack()
                         }
 
                         val terminalSessions by ai.antigem.data.local.LocalTerminalManager.sessions.collectAsState()
@@ -329,9 +326,6 @@ class MainActivity : ComponentActivity() {
                                         onNavigateToTerminal = {
                                             navigateToRoute(AppRoute.Terminal)
                                         },
-                                        onNavigateToBrowser = {
-                                            navigateToRoute(AppRoute.Browser)
-                                        },
                                         onNavigateToNotes = {
                                             navigateToRoute(AppRoute.Notes)
                                         },
@@ -364,9 +358,6 @@ class MainActivity : ComponentActivity() {
                                             onNavigateToTerminal = {
                                                 navigateToRoute(AppRoute.Terminal)
                                             },
-                                            onNavigateToBrowser = {
-                                                navigateToRoute(AppRoute.Browser)
-                                            }
                                         )
                                     }
                                 }
@@ -383,25 +374,6 @@ class MainActivity : ComponentActivity() {
                                             isVisible = isTerminalVisible,
                                             onClose = {
                                                 if (activeMode == AppViewMode.TERMINAL) goBack()
-                                            }
-                                        )
-                                    }
-                                }
-
-                                // Persistent Web Preview Browser Screen (Mounted on first visit; retains open tabs & WebViews)
-                                var hasEverOpenedBrowser by remember { mutableStateOf(false) }
-                                val isBrowserVisible = currentViewMode == AppViewMode.BROWSER
-                                if (isBrowserVisible) hasEverOpenedBrowser = true
-                                Box(
-                                    modifier = Modifier
-                                        .fillMaxSize()
-                                        .placeRouteContent(currentViewMode == AppViewMode.BROWSER)
-                                ) {
-                                    if (hasEverOpenedBrowser) {
-                                        BrowserScreen(
-                                            isVisible = currentViewMode == AppViewMode.BROWSER,
-                                            onClose = {
-                                                goBack()
                                             }
                                         )
                                     }
@@ -534,9 +506,6 @@ class MainActivity : ComponentActivity() {
                                     },
                                     onNavigateToIde = {
                                         navigateToRoute(AppRoute.Ide)
-                                    },
-                                    onNavigateToBrowser = {
-                                        navigateToRoute(AppRoute.Browser)
                                     },
                                     onNavigateToTerminal = openTerminalFromSwitcher,
                                     onNavigateToNotes = {

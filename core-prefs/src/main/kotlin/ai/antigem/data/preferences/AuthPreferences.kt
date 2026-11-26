@@ -1029,13 +1029,13 @@ class AuthPreferences(context: Context) {
 
     val floatingSwitcherItems: Flow<List<String>> = context.dataStore.data
         .map {
-            val raw = it[FLOATING_SWITCHER_ITEMS] ?: "chat,ide,terminal,browser,notes,files"
-            withNotesSwitcherItem(raw.split(",").map { s -> s.trim() }.filter { s -> s.isNotEmpty() })
+            val raw = it[FLOATING_SWITCHER_ITEMS] ?: "chat,ide,terminal,notes,files"
+            withNotesSwitcherItem(parseNavigationItems(raw))
         }
 
     fun getFloatingSwitcherItemsSync(): List<String> {
-        val raw = syncPrefs.getString("floating_switcher_items", "chat,ide,terminal,browser,notes,files") ?: "chat,ide,terminal,browser,notes,files"
-        return withNotesSwitcherItem(raw.split(",").map { it.trim() }.filter { it.isNotEmpty() })
+        val raw = syncPrefs.getString("floating_switcher_items", "chat,ide,terminal,notes,files") ?: "chat,ide,terminal,notes,files"
+        return withNotesSwitcherItem(parseNavigationItems(raw))
     }
 
     /** Lists saved before Notes / Files existed get them at the end, until the user customizes the switcher items themselves. */
@@ -1051,15 +1051,15 @@ class AuthPreferences(context: Context) {
         context.dataStore.edit { it[FLOATING_SWITCHER_ITEMS] = raw }
     }
 
-    /** Shortcut icons in the chat's top bar, in order ("newchat", "ide", "terminal", "browser", "notes", "files"); may be empty. */
+    /** Shortcut icons in the chat's top bar, in order ("newchat", "ide", "terminal", "notes", "files"); may be empty. */
     val chatHeaderItems: Flow<List<String>> = context.dataStore.data
-        .map { parseChatHeaderItems(it[CHAT_HEADER_ITEMS] ?: syncPrefs.getString("chat_header_items", "newchat") ?: "newchat") }
+        .map { parseNavigationItems(it[CHAT_HEADER_ITEMS] ?: syncPrefs.getString("chat_header_items", "newchat") ?: "newchat") }
 
     fun getChatHeaderItemsSync(): List<String> =
-        parseChatHeaderItems(syncPrefs.getString("chat_header_items", "newchat") ?: "newchat")
+        parseNavigationItems(syncPrefs.getString("chat_header_items", "newchat") ?: "newchat")
 
-    private fun parseChatHeaderItems(raw: String): List<String> =
-        raw.split(",").map { it.trim() }.filter { it.isNotEmpty() }.distinct()
+    private fun parseNavigationItems(raw: String): List<String> =
+        raw.split(",").map { it.trim() }.filter { it.isNotEmpty() && it != "browser" }.distinct()
 
     suspend fun saveChatHeaderItems(items: List<String>) {
         val raw = items.joinToString(",")

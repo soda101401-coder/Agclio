@@ -22,7 +22,6 @@ import androidx.compose.material.icons.outlined.ExpandLess
 import androidx.compose.material.icons.outlined.ExpandMore
 import androidx.compose.material.icons.outlined.FolderOpen
 import androidx.compose.material.icons.outlined.PlayCircle
-import androidx.compose.material.icons.outlined.Language
 import androidx.compose.material.icons.outlined.Terminal
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -96,13 +95,12 @@ fun SuppressFloatingSwitcher(active: Boolean = true) {
 fun FloatingSwitcherWidget(
     currentViewMode: AppViewMode,
     orientation: String, // "VERTICAL" or "HORIZONTAL"
-    items: List<String>, // e.g. ["chat", "ide", "terminal", "browser"]
+    items: List<String>, // e.g. ["chat", "ide", "terminal"]
     autoCollapseTimeoutSec: Int, // 0 = never, >0 = seconds
     savedPosXRatio: Float, // 0.0 .. 1.0 (default ~0.95f)
     savedPosYRatio: Float, // 0.0 .. 1.0 (default ~0.50f)
     onNavigateToChat: () -> Unit,
     onNavigateToIde: () -> Unit,
-    onNavigateToBrowser: () -> Unit,
     onNavigateToTerminal: () -> Unit,
     onNavigateToNotes: () -> Unit = {},
     onNavigateToFiles: () -> Unit = {},
@@ -159,7 +157,6 @@ fun FloatingSwitcherWidget(
         when (id) {
             "chat" -> onNavigateToChat()
             "ide" -> onNavigateToIde()
-            "browser" -> onNavigateToBrowser()
             "terminal" -> onNavigateToTerminal()
             "notes" -> onNavigateToNotes()
             "files" -> onNavigateToFiles()
@@ -311,7 +308,6 @@ fun FloatingSwitcherWidget(
                 val isSelected = when (id) {
                     "chat" -> currentViewMode == AppViewMode.CHAT
                     "ide" -> currentViewMode == AppViewMode.IDE
-                    "browser" -> currentViewMode == AppViewMode.BROWSER
                     "terminal" -> currentViewMode == AppViewMode.TERMINAL
                     "notes" -> currentViewMode == AppViewMode.NOTES
                     "files" -> currentViewMode == AppViewMode.FILES
@@ -322,7 +318,6 @@ fun FloatingSwitcherWidget(
                     "chat" -> Icons.Outlined.ChatBubbleOutline
                     "ide" -> Icons.Outlined.Code
                     "terminal" -> Icons.Outlined.Terminal
-                    "browser" -> Icons.Outlined.Language
                     "notes" -> Icons.Outlined.EditNote
                     "files" -> Icons.Outlined.FolderOpen
                     "run" -> Icons.Outlined.PlayCircle
@@ -332,7 +327,6 @@ fun FloatingSwitcherWidget(
                     "chat" -> "Chat"
                     "ide" -> "IDE"
                     "terminal" -> "Terminal"
-                    "browser" -> "Browser"
                     "notes" -> "Notes"
                     "files" -> "Files"
                     "run" -> "Run"

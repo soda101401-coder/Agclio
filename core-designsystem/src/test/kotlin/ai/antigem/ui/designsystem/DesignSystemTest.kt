@@ -112,12 +112,12 @@ class DesignSystemTest {
             onClearFocus = { chatCleared = true }
         )
         coordinator.registerScreen(
-            mode = AppViewMode.BROWSER,
+            mode = AppViewMode.FILES,
             isNativeViewHost = true,
             onRequestFocus = { false },
             onClearFocus = {}
         )
-        assertFalse(coordinator.transition(AppViewMode.CHAT, AppViewMode.BROWSER, isKeyboardOpen = true))
+        assertFalse(coordinator.transition(AppViewMode.CHAT, AppViewMode.FILES, isKeyboardOpen = true))
         assertTrue(chatCleared)
     }
 

@@ -145,7 +145,6 @@ fun ChatScreen(
     onMinimizeWindow: () -> Unit = {},
     onNavigateToIde: () -> Unit = {},
     onNavigateToTerminal: () -> Unit = {},
-    onNavigateToBrowser: () -> Unit = {},
     // null where that screen doesn't exist (the floating chat window): its header icon is then hidden
     onNavigateToNotes: (() -> Unit)? = null,
     onNavigateToFiles: (() -> Unit)? = null
@@ -1377,7 +1376,6 @@ fun ChatScreen(
             onMinimizeWindow = onMinimizeWindow,
             onNavigateToIde = onNavigateToIde,
             onNavigateToTerminal = onNavigateToTerminal,
-            onNavigateToBrowser = onNavigateToBrowser,
             onNavigateToNotes = onNavigateToNotes,
             onNavigateToFiles = onNavigateToFiles,
             onOpenProjectPicker = { showProjectPickerDialog = true },

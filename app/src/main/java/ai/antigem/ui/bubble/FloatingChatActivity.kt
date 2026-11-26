@@ -29,7 +29,6 @@ import ai.antigem.placeRouteContent
 import ai.antigem.MainActivity
 import ai.antigem.theme.GeminiTheme
 import ai.antigem.theme.isSystemInDarkThemeRobust
-import ai.antigem.ui.browser.BrowserScreen
 import ai.antigem.ui.chat.ChatScreen
 import ai.antigem.ui.chat.ChatViewModel
 import ai.antigem.ui.chat.ChatViewModelHolder
@@ -176,7 +175,6 @@ fun FloatingChatWindow(
                                 onMinimizeWindow = onMinimize,
                                 onNavigateToIde = { currentViewMode = AppViewMode.IDE },
                                 onNavigateToTerminal = { currentViewMode = AppViewMode.TERMINAL },
-                                onNavigateToBrowser = { currentViewMode = AppViewMode.BROWSER }
                             )
                         }
 
@@ -195,7 +193,6 @@ fun FloatingChatWindow(
                                     // Connect with terminal / chat execution
                                 },
                                 onNavigateToTerminal = { currentViewMode = AppViewMode.TERMINAL },
-                                onNavigateToBrowser = { currentViewMode = AppViewMode.BROWSER }
                             )
                         }
 
@@ -215,17 +212,6 @@ fun FloatingChatWindow(
                             }
                         }
 
-                        // Persistent Floating Browser Screen
-                        Box(
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .placeRouteContent(currentViewMode == AppViewMode.BROWSER)
-                        ) {
-                            BrowserScreen(
-                                isVisible = currentViewMode == AppViewMode.BROWSER,
-                                onClose = { currentViewMode = AppViewMode.CHAT }
-                            )
-                        }
                     }
                 }
             }

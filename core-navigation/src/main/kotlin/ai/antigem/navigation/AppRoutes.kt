@@ -13,7 +13,6 @@ sealed interface AppRoute : NavKey {
     @Serializable data object Chat : AppRoute
     @Serializable data object Ide : AppRoute
     @Serializable data object Terminal : AppRoute
-    @Serializable data object Browser : AppRoute
     @Serializable data object Notes : AppRoute
     @Serializable data object Files : AppRoute
     @Serializable data object Run : AppRoute
@@ -24,7 +23,6 @@ fun AppViewMode.toAppRoute(): AppRoute = when (this) {
     AppViewMode.CHAT -> AppRoute.Chat
     AppViewMode.IDE -> AppRoute.Ide
     AppViewMode.TERMINAL -> AppRoute.Terminal
-    AppViewMode.BROWSER -> AppRoute.Browser
     AppViewMode.NOTES -> AppRoute.Notes
     AppViewMode.FILES -> AppRoute.Files
     AppViewMode.RUN -> AppRoute.Run
@@ -34,7 +32,6 @@ fun AppRoute.toViewModeOrNull(): AppViewMode? = when (this) {
     AppRoute.Chat -> AppViewMode.CHAT
     AppRoute.Ide -> AppViewMode.IDE
     AppRoute.Terminal -> AppViewMode.TERMINAL
-    AppRoute.Browser -> AppViewMode.BROWSER
     AppRoute.Notes -> AppViewMode.NOTES
     AppRoute.Files -> AppViewMode.FILES
     AppRoute.Run -> AppViewMode.RUN

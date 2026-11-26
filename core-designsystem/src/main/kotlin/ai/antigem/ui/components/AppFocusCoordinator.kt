@@ -6,7 +6,7 @@ import ai.antigem.AppViewMode
 
 /**
  * Coordinates unified focus and keyboard (IME) handoff across persistent main screens:
- * CHAT, IDE, TERMINAL, BROWSER, NOTES, FILES, and RUN.
+ * CHAT, IDE, TERMINAL, NOTES, FILES, and RUN.
  *
  * Distinguishes Compose focus from Android native View hosts (CodeEditor, TerminalView, WebView)
  * so hidden off-screen views never hold a stale InputConnection when switching screens,
