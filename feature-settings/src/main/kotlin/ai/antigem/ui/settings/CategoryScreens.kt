@@ -24,7 +24,6 @@ import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
@@ -237,7 +236,7 @@ private fun <T> ChatSegmentsRow(
             fontWeight = FontWeight.Medium,
             modifier = Modifier.weight(1f)
         )
-        Box(Modifier.widthIn(max = 148.dp).fillMaxWidth(0.48f)) {
+        Box(Modifier.width(148.dp)) {
             SettingsSegments(options = options, selected = selected, onSelect = onSelect)
         }
     }
