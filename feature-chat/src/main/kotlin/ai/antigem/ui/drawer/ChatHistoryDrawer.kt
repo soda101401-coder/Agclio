@@ -12,12 +12,10 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.outlined.Person
 import androidx.compose.ui.text.input.ImeAction
-import ai.antigem.ui.settings.SettingsDesign
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.material.icons.outlined.AccountTree
 import androidx.compose.material.icons.outlined.Create
 import androidx.compose.material.icons.outlined.CopyAll
-import ai.antigem.theme.isAppInDarkTheme
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.material.icons.outlined.Layers
 import androidx.compose.material.icons.outlined.Terminal
@@ -538,7 +536,7 @@ fun ChatHistoryDrawer(
         )
     }
 
-    val colors = SettingsDesign.colors(isAppInDarkTheme(), MaterialTheme.colorScheme)
+    val colors = MaterialTheme.colorScheme
     ModalDrawerSheet(
         modifier = modifier.fillMaxWidth(),
         drawerShape = RectangleShape,
