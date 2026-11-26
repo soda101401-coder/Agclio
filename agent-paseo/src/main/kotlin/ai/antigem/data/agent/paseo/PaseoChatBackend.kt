@@ -5,6 +5,8 @@ import android.net.Uri
 import ai.antigem.data.agent.ChatSessionStore
 import ai.antigem.data.remote.SlashCommandItem
 import ai.antigem.domain.model.AgentKind
+import ai.antigem.domain.model.AgentRunPhase
+import ai.antigem.domain.model.AgentRunSnapshot
 import ai.antigem.domain.model.ChatAttachment
 import ai.antigem.domain.model.ChatMessage
 import ai.antigem.domain.model.Conversation
@@ -90,6 +92,38 @@ class PaseoChatBackend(
     val connected = _connected.asStateFlow()
     private val _permissions = MutableStateFlow<Map<String, PaseoPermission>>(emptyMap())
     val permissions = _permissions.asStateFlow()
+    private val submittedPermissions = java.util.concurrent.ConcurrentHashMap<String, Any>()
+    private val turnPhases = MutableStateFlow<Map<String, AgentRunPhase>>(emptyMap())
+    val runStates = combine(conversations, permissions, turnPhases, connected) { conversations, permissions, phases, connected ->
+        val awaitingPermission = permissions.values.mapTo(HashSet()) { it.agentId }
+        conversations.associate { conversation ->
+            val turnPhase = phases[conversation.id] ?: when (conversation.runStatus) {
+                "initializing" -> AgentRunPhase.WAITING_MODEL
+                "error" -> AgentRunPhase.FAILED
+                "closed" -> AgentRunPhase.INTERRUPTED
+                else -> if (conversation.isRunning) AgentRunPhase.GENERATING else AgentRunPhase.IDLE
+            }
+            val phase = when {
+                turnPhase.isTerminal -> turnPhase
+                !connected && turnPhase.isActive -> AgentRunPhase.RECONNECTING
+                conversation.id in awaitingPermission -> AgentRunPhase.WAITING_APPROVAL
+                else -> turnPhase
+            }
+            conversation.id to AgentRunSnapshot(
+                conversationId = conversation.id,
+                agent = conversation.agent,
+                phase = phase,
+                updatedAtMs = conversation.updatedAt
+            )
+        }
+    }.stateIn(scope, SharingStarted.Eagerly, emptyMap())
+
+    private fun applyTurnPhase(id: String, phase: AgentRunPhase) {
+        if (id.isBlank()) return
+        turnPhases.update { it + (id to phase) }
+        setAgentRunning(id, phase.isActive)
+    }
+
     private val _connectionConfig = MutableStateFlow(connectionPreferences.load())
     val connectionConfig = _connectionConfig.asStateFlow()
     private val _providers = MutableStateFlow<List<PaseoProvider>>(emptyList())
@@ -156,14 +190,19 @@ class PaseoChatBackend(
                     "permission_resolved" -> {
                         val requestId = event.optString("requestId")
                         _permissions.update { it - "$id:$requestId" }
+                        client.serverId?.let { submittedPermissions.remove("$it:$id:$requestId") }
                     }
-                    "turn_started" -> setAgentRunning(id, true)
+                    "turn_started" -> applyTurnPhase(id, AgentRunPhase.GENERATING)
                     "turn_completed" -> {
                         finishTimelineTurn(id)
-                        setAgentRunning(id, false)
+                        applyTurnPhase(id, AgentRunPhase.COMPLETED)
                         updateUsage(id, event.optJSONObject("usage"))
                     }
-                    "turn_failed", "turn_canceled" -> { finishTimelineTurn(id); setAgentRunning(id, false) }
+                    "turn_failed", "turn_canceled" -> {
+                        finishTimelineTurn(id)
+                        val phase = if (event.optString("type") == "turn_failed") AgentRunPhase.FAILED else AgentRunPhase.CANCELED
+                        applyTurnPhase(id, phase)
+                    }
                 }
                 if (event?.optString("type") == "timeline" && store.currentConversation.value?.id == id) {
                     acceptTimelineEvent(id, payload, event)
@@ -171,6 +210,7 @@ class PaseoChatBackend(
             }
         }
         client.onDisconnected = { reason ->
+            submittedPermissions.clear()
             for (replica in timelineReplicas.values) synchronized(replica) {
                 replica.generation++
                 replica.pending.clear()
@@ -251,6 +291,8 @@ class PaseoChatBackend(
             _providers.value = emptyList()
             _profiles.value = emptyList()
             _permissions.value = emptyMap()
+            submittedPermissions.clear()
+            turnPhases.value = emptyMap()
             _activities.value = emptyMap()
             _runningAgentIds.value = emptySet()
             timelineById.clear()
@@ -882,11 +924,24 @@ class PaseoChatBackend(
         val pending = _permissions.value[displayed.key] ?: return
         if (pending.serverId != displayed.serverId || store.currentConversation.value?.id != pending.agentId ||
             action !in pending.actions) return
+        val submissionKey = "${pending.serverId}:${pending.key}"
+        val submission = Any()
+        if (submittedPermissions.putIfAbsent(submissionKey, submission) != null) return
         val response = JSONObject().put("behavior", action.behavior)
         action.id?.let { response.put("selectedActionId", it) }
         val sent = client.send("agent_permission_response", JSONObject().put("agentId", pending.agentId)
             .put("requestId", pending.requestId).put("response", response), pending.serverId)
-        if (!sent) _error.value = "Paseo 未连接，权限决定没有送达。"
+        if (!sent) {
+            submittedPermissions.remove(submissionKey, submission)
+            _error.value = "Paseo 未连接，权限决定没有送达。"
+        } else {
+            scope.launch {
+                delay(10_000)
+                if (submittedPermissions.remove(submissionKey, submission) &&
+                    _permissions.value[pending.key]?.serverId == pending.serverId
+                ) _error.value = "Paseo 尚未确认这次权限决定。"
+            }
+        }
     }
 
     fun stopTeam(rootId: String) {
@@ -1424,6 +1479,14 @@ class PaseoChatBackend(
         updateUsage(conv.id, agent.optJSONObject("lastUsage"))
         upsert(conv)
         if (store.currentConversation.value?.id == conv.id) store.currentConversation.value = conv
+        turnPhases.update { phases ->
+            val previous = phases[conv.id]
+            when {
+                conv.isRunning || conv.runStatus in setOf("error", "closed") -> phases - conv.id
+                previous?.isActive == true -> phases - conv.id
+                else -> phases
+            }
+        }
         setAgentRunning(conv.id, conv.isRunning)
         val pending = agent.optJSONArray("pendingPermissions")
         val server = client.serverId

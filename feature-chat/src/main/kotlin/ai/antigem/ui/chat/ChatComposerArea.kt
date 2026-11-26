@@ -86,6 +86,9 @@ import ai.antigem.data.daemon.ProjectItem
 import ai.antigem.data.daemon.IdeDaemonManager
 import ai.antigem.domain.model.AiModel
 import ai.antigem.domain.model.ChatMessage
+import ai.antigem.domain.model.AgentKind
+import ai.antigem.domain.model.AgentRunPhase
+import ai.antigem.domain.model.AgentRunSnapshot
 import ai.antigem.domain.model.MessageRole
 import ai.antigem.domain.model.ToolType
 import ai.antigem.theme.*
@@ -304,8 +307,14 @@ internal fun ChatComposerArea(
     val handleCodexCommand = callbacks.handleCodexCommand
     fun showToast(message: String, type: ChatToastType? = null) = callbacks.showToast(message, type)
                 // Agent prompts docked above the input (both agents): permission requests, then questions
-                val approvalItems = remember(activeControls?.approval, currentConv?.agent, pendingApprovals, claudePending, openCodePending, codexPending, isClaudeChat, isOpenCodeChat, isCodexChat, context) {
-                    if (activeControls != null && currentConv != null) {
+                val approvalItems = remember(activeConversationKey, activeControls?.approval, currentConv?.agent, paseoPermission, isPaseoChat, pendingApprovals, claudePending, openCodePending, codexPending, isClaudeChat, isOpenCodeChat, isCodexChat, context) {
+                    if (isPaseoChat) {
+                        listOfNotNull(paseoPermission?.let { pending ->
+                            pending.toApprovalItem(currentConv?.agent ?: AgentKind.AGY) { action ->
+                                viewModel.paseoBackend.answerPermission(pending, action)
+                            }
+                        })
+                    } else if (activeControls != null && currentConv != null) {
                         listOfNotNull(activeControls?.approval?.toApprovalItem(currentConv.agent, viewModel::answerChatApproval))
                     } else if (isCodexChat) {
                         ai.antigem.ui.codex.codexApprovalItems(context, codexPending, codexBackend, messages)
@@ -323,16 +332,19 @@ internal fun ChatComposerArea(
                     }
                 }
                 // keep the last requests on screen while the panel animates away
-                val lastApprovalItems = remember { arrayOf(emptyList<ai.antigem.ui.agents.ApprovalItem>()) }
+                val reducedMotion = AntiGemDesign.reducedMotion
+                val lastApprovalItems = remember(activeConversationKey) { arrayOf(emptyList<ai.antigem.ui.agents.ApprovalItem>()) }
                 SideEffect { if (approvalItems.isNotEmpty()) lastApprovalItems[0] = approvalItems }
                 AnimatedVisibility(
                     visible = approvalItems.isNotEmpty(),
-                    enter = expandVertically() + fadeIn(),
-                    exit = shrinkVertically() + fadeOut()
+                    enter = AppMotion.Transitions.expand(reducedMotion),
+                    exit = AppMotion.Transitions.collapse(reducedMotion)
                 ) {
+                    val outgoing = approvalItems.isEmpty()
                     ai.antigem.ui.agents.AgentApprovalPanel(
                         items = approvalItems.ifEmpty { lastApprovalItems[0] },
-                        onAllowAll = if (activeControls != null) null else if (isCodexChat) {
+                        interactive = !outgoing,
+                        onAllowAll = if (outgoing || activeControls != null || isPaseoChat) null else if (isCodexChat) {
                             { codexPending.forEach { codexBackend.approve(it.key) } }
                         } else if (isOpenCodeChat) {
                             { openCodePending.forEach { openCodeBackend.replyPermission(it.id, "once") } }
@@ -341,7 +353,7 @@ internal fun ChatComposerArea(
                         } else {
                             { viewModel.approveAllPendingTools(pendingApprovals) }
                         },
-                        onDenyAll = if (activeControls != null) null else if (isCodexChat) {
+                        onDenyAll = if (outgoing || activeControls != null || isPaseoChat) null else if (isCodexChat) {
                             { codexPending.forEach { codexBackend.deny(it.key) } }
                         } else if (isOpenCodeChat) {
                             { openCodePending.forEach { openCodeBackend.replyPermission(it.id, "reject") } }
@@ -353,7 +365,7 @@ internal fun ChatComposerArea(
                     )
                 }
 
-                val pendingQuestion = remember(messages, isClaudeChat, isOpenCodeChat, isCodexChat) {
+                val pendingQuestion = remember(activeConversationKey, messages, currentConv?.agent) {
                     ai.antigem.ui.agents.findPendingQuestion(
                         currentConv?.agent ?: ai.antigem.domain.model.AgentKind.AGY,
                         messages
@@ -361,8 +373,8 @@ internal fun ChatComposerArea(
                 }
                 AnimatedVisibility(
                     visible = pendingQuestion != null && approvalItems.isEmpty(),
-                    enter = expandVertically() + fadeIn(),
-                    exit = shrinkVertically() + fadeOut()
+                    enter = AppMotion.Transitions.expand(reducedMotion),
+                    exit = AppMotion.Transitions.collapse(reducedMotion)
                 ) {
                     pendingQuestion?.let { q ->
                         ai.antigem.ui.agents.AgentQuestionPanel(
@@ -443,41 +455,44 @@ internal fun ChatComposerArea(
                     ai.antigem.ui.claude.ReadOnlySubagentNote(currentConv?.subagentTypeName)
                 }
 
-                if (isPaseoChat) {
-                    paseoPermission?.let { pending ->
-                        PaseoPermissionCard(pending) { action -> viewModel.paseoBackend.answerPermission(pending, action) }
-                    }
-                }
-
-                // Active execution status above the composer (hidden once completed/idle; no persistent "已完成" pill)
                 if (!isReadOnlyChat) {
-                    val runSnap = state.activeRunState
-                    if (runSnap.isActive) {
+                    val conversationId = currentConv?.id
+                    val runSnapshot = state.activeRunState.takeIf { it.conversationId == conversationId }
+                    val fallbackPhase = when {
+                        approvalItems.isNotEmpty() -> AgentRunPhase.WAITING_APPROVAL
+                        pendingQuestion != null -> AgentRunPhase.WAITING_INPUT
+                        isActivelyRunning || isBackgroundActive -> {
+                            val last = messages.lastOrNull()
+                            if (last?.role == MessageRole.ASSISTANT && last.isStreaming &&
+                                !last.thoughtText.isNullOrEmpty() && last.content.isBlank()
+                            ) AgentRunPhase.THINKING else AgentRunPhase.GENERATING
+                        }
+                        else -> AgentRunPhase.IDLE
+                    }
+                    val snapshot = runSnapshot?.takeUnless { it.phase == AgentRunPhase.IDLE }
+                        ?: AgentRunSnapshot(
+                            conversationId = conversationId.orEmpty(),
+                            agent = currentConv?.agent ?: AgentKind.AGY,
+                            phase = fallbackPhase,
+                        )
+                    var sawActive by remember(conversationId) { mutableStateOf(false) }
+                    var showTerminal by remember(conversationId) { mutableStateOf(false) }
+                    LaunchedEffect(conversationId, snapshot.phase) {
+                        showTerminal = snapshot.phase.isTerminal && sawActive
+                        sawActive = snapshot.isActive
+                        if (showTerminal) {
+                            delay(2_000L)
+                            showTerminal = false
+                        }
+                    }
+                    if (snapshot.isActive || (snapshot.phase.isTerminal && (sawActive || showTerminal))) {
                         Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(start = 12.dp, end = 12.dp, top = 4.dp),
+                            modifier = Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, top = 4.dp),
                             contentAlignment = Alignment.CenterStart
                         ) {
                             ai.antigem.ui.components.TurnStatusPill(
-                                snapshot = runSnap,
-                                onClick = { callbacks.onOpenChatTelemetry() }
-                            )
-                        }
-                    } else if (runSnap.phase == ai.antigem.domain.model.AgentRunPhase.IDLE) {
-                        val needsApproval = approvalItems.isNotEmpty() || (isPaseoChat && paseoPermission != null)
-                        val needsAttention = needsApproval || pendingQuestion != null
-                        if (isActivelyRunning || isBackgroundActive || needsAttention) {
-                            val isCurrentlyThinking = messages.lastOrNull()?.let {
-                                it.role == MessageRole.ASSISTANT && it.isStreaming && !it.thoughtText.isNullOrEmpty() && it.content.isBlank()
-                            } == true
-                            ai.antigem.ui.components.ChatTurnStatusPillHost(
-                                conversationId = currentConv?.id,
-                                isWorking = isActivelyRunning || isBackgroundActive,
-                                isThinking = isCurrentlyThinking,
-                                isBackgroundActive = isBackgroundActive && !isActivelyRunning,
-                                needsAttention = needsAttention,
-                                attentionLabel = if (needsApproval) "等待确认" else "等待回复"
+                                snapshot = snapshot,
+                                onClick = callbacks.onOpenChatTelemetry
                             )
                         }
                     }

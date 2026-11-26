@@ -89,6 +89,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import ai.antigem.domain.model.AgentRunPhase
+import ai.antigem.domain.model.AgentRunSnapshot
 import ai.antigem.domain.model.Conversation
 import androidx.compose.material.icons.outlined.Code
 import androidx.compose.material.icons.outlined.Description
@@ -126,6 +128,7 @@ private const val NO_WORKSPACE_GROUP = "\u0000no_workspace"
 fun ChatHistoryDrawer(
     conversations: List<Conversation>,
     currentConversationId: String?,
+    runStates: Map<String, AgentRunSnapshot> = emptyMap(),
     activeInstances: List<ai.antigem.data.remote.AgyActiveInstance> = emptyList(),
     isLoading: Boolean = false,
     hasReceivedInitialSync: Boolean = false,
@@ -621,9 +624,11 @@ fun ChatHistoryDrawer(
                             val conv = item.conv
                             val isSelected = conv.id == currentConversationId
                             val activeInst = activeInstances.find { it.conversationId == conv.id }
-                            val isActivelyRunning = conv.isRunning && (systemConnectionState.isHubOnline || conv.agent != ai.antigem.domain.model.AgentKind.AGY)
-                            val isScheduledOrBackground =
-                                systemConnectionState.isHubOnline && !isActivelyRunning && (conv.notFullyIdle || conv.hasActivity || activeInst != null)
+                            val phase = runStates[conv.id]?.phase?.takeUnless { it == AgentRunPhase.IDLE }
+                            val isActivelyRunning = phase?.isActive
+                                ?: (conv.isRunning && (systemConnectionState.isHubOnline || conv.agent != ai.antigem.domain.model.AgentKind.AGY))
+                            val isScheduledOrBackground = phase == null && systemConnectionState.isHubOnline &&
+                                !isActivelyRunning && (conv.notFullyIdle || conv.hasActivity || activeInst != null)
 
                             if (conv.id == firstPinnedId) {
                                 Text(
@@ -743,9 +748,11 @@ fun ChatHistoryDrawer(
                                 val conv = item.conv
                                 val isSelected = conv.id == currentConversationId
                                 val activeInst = activeInstances.find { it.conversationId == conv.id }
-                                val isActivelyRunning = conv.isRunning && (systemConnectionState.isHubOnline || conv.agent != ai.antigem.domain.model.AgentKind.AGY)
-                                val isScheduledOrBackground =
-                                    systemConnectionState.isHubOnline && !isActivelyRunning && (conv.notFullyIdle || conv.hasActivity || activeInst != null)
+                                val phase = runStates[conv.id]?.phase?.takeUnless { it == AgentRunPhase.IDLE }
+                                val isActivelyRunning = phase?.isActive
+                                    ?: (conv.isRunning && (systemConnectionState.isHubOnline || conv.agent != ai.antigem.domain.model.AgentKind.AGY))
+                                val isScheduledOrBackground = phase == null && systemConnectionState.isHubOnline &&
+                                    !isActivelyRunning && (conv.notFullyIdle || conv.hasActivity || activeInst != null)
 
                                 ChatHistoryItemRow(
                                     conv = conv,

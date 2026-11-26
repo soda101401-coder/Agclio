@@ -1066,7 +1066,11 @@ fun ChatScreen(
     // Smart auto-scroll during streaming & tool execution: follows live stream and tool calls smoothly without getting stuck
     val lastMsg = messages.lastOrNull()
     val lastToolCalls = lastMsg?.toolCalls.orEmpty()
-    val isRunningOrStreaming = isActivelyRunning || (lastMsg?.isStreaming == true)
+    val isRunningOrStreaming = if (activeRunState.phase.isTerminal) {
+        false
+    } else {
+        activeRunState.isActive || isActivelyRunning || lastMsg?.isStreaming == true
+    }
 
     // The end of a turn is one step: the working row stays until the reply's footer (tokens, actions) exists, then
     // the two cross-fade in place while the end of the chat stays pinned (no animated scroll afterwards)
@@ -1103,10 +1107,11 @@ fun ChatScreen(
 
     // The Claude Code-style working row: under the reply for as long as the agent works, but not while it waits for
     // the user (an approval or a question)
-    val waitingForUser = (isClaudeChat && claudePending.isNotEmpty()) || (isOpenCodeChat && openCodePending.isNotEmpty()) || (isCodexChat && codexPending.isNotEmpty()) ||
+    val waitingForUser = activeRunState.phase.needsAttention || (isClaudeChat && claudePending.isNotEmpty()) || (isOpenCodeChat && openCodePending.isNotEmpty()) || (isCodexChat && codexPending.isNotEmpty()) ||
         (isPaseoChat && paseoPermission != null) ||
         lastToolCalls.any { it.status == "PENDING_APPROVAL" || it.status == "AWAITING_CHOICE" }
-    val showWorkingRow = (isRunningOrStreaming || holdingTail) && !waitingForUser && !footerShown
+    val showWorkingRow = (isRunningOrStreaming || holdingTail) && !waitingForUser && !footerShown &&
+        (!activeRunState.phase.isTerminal || activeRunState.phase == ai.antigem.domain.model.AgentRunPhase.COMPLETED)
 
     val rawCurrentModel = if (isAcpChat) {
         enabledModels.find { it.id == selectedModelId } ?: AiModel(selectedModelId, "选择模型")

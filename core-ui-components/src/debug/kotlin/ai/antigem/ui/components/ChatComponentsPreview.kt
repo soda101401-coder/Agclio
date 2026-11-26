@@ -48,9 +48,9 @@ private fun ChatComponentsPreview() {
                         ToolCall(id = "preview-tool", name = "Read settings", command = "gradle.properties", status = "SUCCESS", output = "The file contains project defaults.")
                     }
                 )
-                TurnStatusPill(TurnStatusPhase.Working("Running a tool"))
-                TurnStatusPill(TurnStatusPhase.Attention("Waiting for approval"))
-                TurnStatusPill(TurnStatusPhase.Done("已完成"))
+                TurnStatusPill(ai.antigem.domain.model.AgentRunSnapshot(phase = ai.antigem.domain.model.AgentRunPhase.RUNNING_COMMAND))
+                TurnStatusPill(ai.antigem.domain.model.AgentRunSnapshot(phase = ai.antigem.domain.model.AgentRunPhase.WAITING_APPROVAL))
+                TurnStatusPill(ai.antigem.domain.model.AgentRunSnapshot(phase = ai.antigem.domain.model.AgentRunPhase.COMPLETED))
                 AgentWorkingSpinner(color = AppColors.primary)
                 AssistantMessageFooter(message = reply, canRetry = false)
                 ChatInputBar(

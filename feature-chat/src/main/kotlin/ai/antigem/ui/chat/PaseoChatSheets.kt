@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.SmartToy
@@ -27,25 +28,21 @@ import androidx.compose.material.icons.outlined.Psychology
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.Shield
-import ai.antigem.ui.designsystem.DsActionItem
-import ai.antigem.ui.designsystem.DsAnchoredPopup
-import ai.antigem.ui.designsystem.DsBottomSheet
-import ai.antigem.ui.designsystem.DsButton
-import ai.antigem.ui.designsystem.DsButtonKind
-import ai.antigem.ui.designsystem.DsConfirmDialog
-import ai.antigem.ui.designsystem.DsEmptyState
-import ai.antigem.ui.designsystem.DsGroupedCard
-import ai.antigem.ui.designsystem.DsHairlineDivider
-import ai.antigem.ui.designsystem.DsHintBanner
-import ai.antigem.ui.designsystem.DsIconButton
-import ai.antigem.ui.designsystem.DsPresetChip
-import ai.antigem.ui.designsystem.DsSearchField
-import ai.antigem.ui.designsystem.DsStatusPill
-import ai.antigem.ui.designsystem.DsStatusTone
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -94,9 +91,12 @@ fun PaseoModelSelectorSheet(
         ?: visibleProviders.firstOrNull()
     var query by remember(browseProvider?.id) { mutableStateOf("") }
 
-    DsBottomSheet(
-        onDismiss = onDismiss,
-        skipPartiallyExpanded = true
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        containerColor = MaterialTheme.colorScheme.background,
+        tonalElevation = 0.dp,
+        shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp)
     ) {
         Column(
             modifier = Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 20.dp),
@@ -109,16 +109,12 @@ fun PaseoModelSelectorSheet(
             ) {
                 Text("Paseo 聊天设置", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    DsIconButton(
-                        icon = Icons.Outlined.Refresh,
-                        label = "刷新模型",
-                        onClick = onRefreshProviders
-                    )
-                    DsIconButton(
-                        icon = Icons.Outlined.Settings,
-                        label = "Paseo 设置",
-                        onClick = { onDismiss(); onOpenSettings() }
-                    )
+                    IconButton(onClick = onRefreshProviders) {
+                        Icon(Icons.Outlined.Refresh, contentDescription = "刷新模型")
+                    }
+                    IconButton(onClick = { onDismiss(); onOpenSettings() }) {
+                        Icon(Icons.Outlined.Settings, contentDescription = "Paseo 设置")
+                    }
                 }
             }
             ai.antigem.ui.designsystem.DsSlidingSelector(
@@ -142,13 +138,10 @@ fun PaseoModelSelectorSheet(
                 when (section) {
                     PaseoPickerSection.MODEL -> {
                         if (draft && visibleProviders.isNotEmpty()) {
-                            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 visibleProviders.forEach { provider ->
-                                    DsPresetChip(
-                                        label = provider.id,
-                                        selected = provider.id == browseProvider?.id,
-                                        onClick = { browseId = provider.id }
-                                    )
+                                    FilterChip(selected = provider.id == browseProvider?.id,
+                                        onClick = { browseId = provider.id }, label = { Text(provider.id) })
                                 }
                             }
                         }
@@ -161,25 +154,17 @@ fun PaseoModelSelectorSheet(
                                 "error" -> "Paseo 获取此 Provider 的模型失败。"
                                 else -> "Paseo 暂未返回可选模型，可刷新重试。"
                             }
-                            DsHintBanner(
-                                text = browseProvider?.error ?: state,
-                                tone = if (browseProvider?.error != null || browseProvider?.status == "error") DsStatusTone.DANGER else DsStatusTone.NEUTRAL
-                            )
+                            Text(browseProvider?.error ?: state)
                         } else {
                             if (models.size > 5) {
-                                DsSearchField(
-                                    value = query,
-                                    onValueChange = { query = it },
-                                    placeholder = "搜索模型",
-                                    clearDescription = "清除",
-                                    modifier = Modifier.fillMaxWidth()
+                                OutlinedTextField(
+                                    value = query, onValueChange = { query = it },
+                                    label = { Text("搜索模型") }, singleLine = true, modifier = Modifier.fillMaxWidth()
                                 )
                             }
                             val search = query.trim()
                             val filtered = models.filter { it.label.contains(search, true) || it.id.contains(search, true) }
-                            if (filtered.isEmpty()) {
-                                DsEmptyState(icon = Icons.Outlined.SmartToy, title = "没有匹配的模型。")
-                            }
+                            if (filtered.isEmpty()) Text("没有匹配的模型。")
                             filtered.forEach { model ->
                                 val selected = browseProvider.id == activeProviderId && model.id == activeModelId
                                 ai.antigem.ui.claude.PickerOption(
@@ -193,25 +178,19 @@ fun PaseoModelSelectorSheet(
                             }
                         }
                         if (draft && profiles.isNotEmpty()) {
-                            DsHairlineDivider()
-                            Text("Agent Profile", style = MaterialTheme.typography.labelLarge)
-                            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            HorizontalDivider()
+                            Text("Agent Profile")
+                            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 profiles.forEach { profile ->
-                                    DsPresetChip(
-                                        label = profile.name,
-                                        selected = selection.profileId == profile.id,
-                                        onClick = { onSelectProfile(profile) }
-                                    )
+                                    FilterChip(selected = selection.profileId == profile.id,
+                                        onClick = { onSelectProfile(profile) }, label = { Text(profile.name) })
                                 }
                             }
                         }
                     }
                     PaseoPickerSection.THINKING -> {
                         if (thinkingOptions.isEmpty()) {
-                            DsEmptyState(
-                                icon = Icons.Outlined.Psychology,
-                                title = if (activeModel == null) "请先选择模型。" else "此模型没有可选的推理强度。"
-                            )
+                            Text(if (activeModel == null) "请先选择模型。" else "此模型没有可选的推理强度。")
                         }
                         thinkingOptions.forEach { option ->
                             ai.antigem.ui.claude.PickerOption(
@@ -224,9 +203,7 @@ fun PaseoModelSelectorSheet(
                         }
                     }
                     PaseoPickerSection.APPROVAL -> {
-                        if (modes.isEmpty()) {
-                            DsEmptyState(icon = Icons.Outlined.Shield, title = "当前 Provider 未返回可选的工具审批模式。")
-                        }
+                        if (modes.isEmpty()) Text("当前 Provider 未返回可选的工具审批模式。")
                         modes.forEach { mode ->
                             ai.antigem.ui.claude.PickerOption(
                                 title = mode.label, description = mode.description.orEmpty(),
@@ -239,12 +216,7 @@ fun PaseoModelSelectorSheet(
                     }
                 }
             }
-            DsButton(
-                text = "完成",
-                onClick = onDismiss,
-                kind = DsButtonKind.PRIMARY,
-                modifier = Modifier.align(Alignment.End).padding(bottom = 8.dp)
-            )
+            TextButton(onClick = onDismiss, modifier = Modifier.align(Alignment.End)) { Text("完成") }
         }
     }
 }
@@ -253,45 +225,32 @@ fun PaseoModelSelectorSheet(
 internal fun PaseoSubmissionStatus(submission: PaseoSubmission, canRestore: Boolean, onRestore: () -> Unit) {
     Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp), horizontalAlignment = Alignment.End) {
         if (submission.failed) {
-            DsButton(
-                text = "未确认送达 · 恢复到输入框",
-                onClick = onRestore,
-                kind = DsButtonKind.TEXT,
-                enabled = canRestore
-            )
+            TextButton(onClick = onRestore, enabled = canRestore) { Text("未确认送达 · 恢复到输入框") }
         } else {
-            DsStatusPill(
-                label = if (submission.accepted) "已提交 · 正在同步" else "发送中…",
-                tone = DsStatusTone.NEUTRAL
+            Text(
+                if (submission.accepted) "已提交 · 正在同步" else "发送中…",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
             )
         }
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-internal fun PaseoPermissionCard(
-    permission: ai.antigem.data.agent.paseo.PaseoPermission,
-    onAction: (ai.antigem.data.agent.paseo.PaseoPermissionAction) -> Unit
-) {
-    DsGroupedCard(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp)) {
-        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text(permission.request.optString("title").ifBlank { permission.request.optString("name", "Paseo 权限请求") },
-                fontWeight = FontWeight.SemiBold)
-            val description = permission.request.optString("description")
-            if (description.isNotBlank()) Text(description, style = MaterialTheme.typography.bodySmall)
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                permission.actions.forEach { action ->
-                    DsButton(
-                        text = action.label,
-                        onClick = { onAction(action) },
-                        kind = DsButtonKind.SECONDARY
-                    )
-                }
-            }
-        }
-    }
-}
+internal fun ai.antigem.data.agent.paseo.PaseoPermission.toApprovalItem(
+    agent: ai.antigem.domain.model.AgentKind,
+    onAction: (ai.antigem.data.agent.paseo.PaseoPermissionAction) -> Unit,
+): ai.antigem.ui.agents.ApprovalItem = ai.antigem.ui.agents.ApprovalItem(
+    key = "$serverId:$key",
+    agent = agent,
+    icon = Icons.Outlined.Shield,
+    title = request.optString("title").ifBlank { request.optString("name", "Paseo 权限请求") },
+    reason = request.optString("description").takeIf { it.isNotBlank() },
+    primary = null,
+    directActions = actions.map { action ->
+        ai.antigem.ui.agents.ApprovalChoice(action.label) { onAction(action) }
+    },
+    onDeny = {},
+)
 
 @Composable
 internal fun PaseoComposerControls(
@@ -338,31 +297,27 @@ internal fun PaseoComposerActions(
     if (onToggleCompletedSteps == null && onDelegate == null && activeTurnBehavior == null && usage == null) return
     var expanded by remember { mutableStateOf(false) }
     Box {
-        DsIconButton(
-            icon = Icons.Outlined.MoreHoriz,
-            label = "更多聊天操作",
-            onClick = { expanded = true },
-            modifier = Modifier.size(36.dp)
-        )
-        DsAnchoredPopup(expanded = expanded, onDismissRequest = { expanded = false }) {
+        IconButton(onClick = { expanded = true }, modifier = Modifier.size(36.dp)) {
+            Icon(Icons.Outlined.MoreHoriz, contentDescription = "更多聊天操作")
+        }
+        DropdownMenu(expanded, onDismissRequest = { expanded = false }) {
             onToggleCompletedSteps?.let { toggle ->
-                DsActionItem(
+                DropdownMenuItem(
                     text = { Text(if (foldCompletedSteps) "显示所有工具步骤" else "折叠已完成的工具步骤") },
                     onClick = { expanded = false; toggle() }
                 )
             }
             onDelegate?.let { action ->
-                DsActionItem(text = { Text("委派任务") }, onClick = { expanded = false; action() })
+                DropdownMenuItem(text = { Text("委派任务") }, onClick = { expanded = false; action() })
             }
             if (usage != null) {
                 val label = usage.contextFraction?.let { "上下文 ${(it * 100).toInt()}%" } ?: "Token 用量"
-                DsActionItem(text = { Text(label) }, onClick = { expanded = false; onUsage() })
+                DropdownMenuItem(text = { Text(label) }, onClick = { expanded = false; onUsage() })
             }
             if (activeTurnBehavior != null) {
                 listOf("steer" to "补充当前任务", "interrupt" to "中断后发送").forEach { (id, label) ->
-                    DsActionItem(
-                        text = { Text(label) },
-                        selected = activeTurnBehavior == id,
+                    DropdownMenuItem(
+                        text = { Text(if (activeTurnBehavior == id) "✓ $label" else label) },
                         onClick = { expanded = false; onTurnBehavior(id) }
                     )
                 }
@@ -374,29 +329,30 @@ internal fun PaseoComposerActions(
 @Composable
 internal fun PaseoUsageDialog(usage: PaseoChatUsage, onDismiss: () -> Unit) {
     val format = remember { java.text.NumberFormat.getIntegerInstance() }
-    DsConfirmDialog(
-        title = "上下文和 Token 用量",
-        confirmLabel = "确定",
-        dismissLabel = "关闭",
-        onConfirm = onDismiss,
-        onDismiss = onDismiss
-    ) {
-        usage.contextFraction?.let { fraction ->
-            ai.antigem.ui.claude.UsageBar("上下文窗口", fraction, null)
-        }
-        listOf(
-            "上下文已用" to usage.contextUsed,
-            "上下文容量" to usage.contextMax,
-            "输入 Token" to usage.input,
-            "输出 Token" to usage.output,
-            "缓存读取 Token" to usage.cacheRead
-        ).forEach { (label, value) ->
-            if (value != null) {
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                    Text(label)
-                    Text(format.format(value))
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("上下文和 Token 用量") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                usage.contextFraction?.let { fraction ->
+                    ai.antigem.ui.claude.UsageBar("上下文窗口", fraction, null)
+                }
+                listOf(
+                    "上下文已用" to usage.contextUsed,
+                    "上下文容量" to usage.contextMax,
+                    "输入 Token" to usage.input,
+                    "输出 Token" to usage.output,
+                    "缓存读取 Token" to usage.cacheRead
+                ).forEach { (label, value) ->
+                    if (value != null) {
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                            Text(label)
+                            Text(format.format(value))
+                        }
+                    }
                 }
             }
-        }
-    }
+        },
+        confirmButton = { TextButton(onClick = onDismiss) { Text("关闭") } }
+    )
 }

@@ -1,6 +1,7 @@
 package ai.antigem.data.agent.acp
 
 import ai.antigem.data.agent.AgentConnection
+import ai.antigem.domain.model.AgentRunPhase
 import ai.antigem.domain.model.Conversation
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.serialization.json.Json
@@ -61,6 +62,23 @@ class AcpChatControlsTest {
         assertEquals("client-request", mapped?.id)
         assertEquals("deny", mapped?.denyId)
         assertEquals(listOf("allow", "deny"), mapped?.choices?.map { it.id })
+    }
+
+    @Test
+    fun runSnapshotUsesSessionIdentityAndPreservesTerminalErrors() {
+        val initial = state("{}")
+        val executing = initial.copy(
+            transcript = initial.transcript.copy(conversation = Conversation(id = "acp-session")),
+            generating = true,
+            turnPhase = AgentRunPhase.THINKING,
+        )
+        val approval = AcpChatBackend.Approval(objectOf("{}"), CompletableDeferred(), id = "request")
+        assertEquals("acp-session", executing.runSnapshot().conversationId)
+        assertEquals(AgentRunPhase.THINKING, executing.runSnapshot().phase)
+        assertEquals(AgentRunPhase.WAITING_APPROVAL, executing.copy(approvals = listOf(approval)).runSnapshot().phase)
+        val failed = executing.copy(generating = false, turnPhase = AgentRunPhase.FAILED, error = "protocol error").runSnapshot()
+        assertEquals(AgentRunPhase.FAILED, failed.phase)
+        assertEquals("protocol error", failed.notice)
     }
 
     private fun state(setup: String, updates: List<String> = emptyList()) = AcpChatBackend.SessionState(

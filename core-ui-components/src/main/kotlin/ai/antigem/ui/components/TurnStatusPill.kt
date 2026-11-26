@@ -1,15 +1,12 @@
 package ai.antigem.ui.components
 
-import android.provider.Settings
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.CubicBezierEasing
-import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
@@ -51,7 +48,6 @@ import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -61,6 +57,8 @@ import ai.antigem.domain.model.AgentRunPhase
 import ai.antigem.domain.model.AgentRunSnapshot
 import ai.antigem.theme.AntiGemDesign
 import ai.antigem.theme.AppColors
+import ai.antigem.theme.AppMotion
+import ai.antigem.theme.LocalReducedMotion
 import ai.antigem.theme.isAppInDarkTheme
 import ai.antigem.ui.designsystem.dsGroupedCardColor
 import kotlinx.coroutines.delay
@@ -71,20 +69,6 @@ import kotlin.math.hypot
 import kotlin.math.pow
 import kotlin.math.roundToInt
 import kotlin.math.sin
-
-/**
- * OpenCode-inspired floating turn status pill docked cleanly above the chat input bar:
- * - While working/thinking: monochrome breathing arc spinner (clock-driven in draw phase, zero recompositions).
- * - On completion (Working -> Done): smoothly morphs the rotating arc into a checkmark with a subtle pop,
- *   rolls the label text vertically, glides the pill width, then fades out cleanly.
- * - While waiting on the user (approval/question): amber subtle ring + pulsing dot.
- */
-sealed interface TurnStatusPhase {
-    data object Hidden : TurnStatusPhase
-    data class Working(val label: String) : TurnStatusPhase
-    data class Attention(val label: String) : TurnStatusPhase
-    data class Done(val label: String = "已完成") : TurnStatusPhase
-}
 
 private data class SpinnerPose(val start: Double, val sweep: Double)
 
@@ -237,246 +221,6 @@ private fun DrawScope.drawNormalizedPolyline(points: List<Offset>, color: Color,
 }
 
 @Composable
-private fun rememberAnimationsEnabled(): Boolean {
-    val context = LocalContext.current
-    return remember(context) {
-        runCatching {
-            Settings.Global.getFloat(context.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f) != 0f
-        }.getOrDefault(true)
-    }
-}
-
-/**
- * Stateful host that tracks running/thinking/attention transitions for the active conversation
- * and shows the floating status pill with a smooth Working -> Done -> Hidden sequence.
- */
-@Composable
-fun ChatTurnStatusPillHost(
-    conversationId: String?,
-    isWorking: Boolean,
-    isThinking: Boolean,
-    isBackgroundActive: Boolean,
-    needsAttention: Boolean,
-    attentionLabel: String,
-    modifier: Modifier = Modifier
-) {
-    var phase by remember(conversationId) { mutableStateOf<TurnStatusPhase>(TurnStatusPhase.Hidden) }
-    var wasWorking by remember(conversationId) { mutableStateOf(false) }
-
-    LaunchedEffect(conversationId, isWorking, isThinking, isBackgroundActive, needsAttention, attentionLabel) {
-        when {
-            needsAttention -> {
-                wasWorking = isWorking
-                phase = TurnStatusPhase.Attention(attentionLabel)
-            }
-            isWorking -> {
-                wasWorking = true
-                phase = TurnStatusPhase.Working(
-                    when {
-                        isThinking -> "思考中"
-                        isBackgroundActive -> "后台处理中"
-                        else -> "处理中"
-                    }
-                )
-            }
-            wasWorking -> {
-                wasWorking = false
-                phase = TurnStatusPhase.Done("已完成")
-                delay(1250L)
-                phase = TurnStatusPhase.Hidden
-            }
-            else -> {
-                phase = TurnStatusPhase.Hidden
-            }
-        }
-    }
-
-    val visible = phase !is TurnStatusPhase.Hidden
-    val alpha by animateFloatAsState(
-        targetValue = if (visible) 1f else 0f,
-        animationSpec = tween(durationMillis = if (visible) 180 else 240, easing = FastOutSlowInEasing),
-        label = "turn_pill_alpha"
-    )
-    val scale by animateFloatAsState(
-        targetValue = if (visible) 1f else 0.95f,
-        animationSpec = tween(durationMillis = if (visible) 220 else 240, easing = FastOutSlowInEasing),
-        label = "turn_pill_scale"
-    )
-
-    var lastVisiblePhase by remember(conversationId) { mutableStateOf<TurnStatusPhase?>(null) }
-    if (phase !is TurnStatusPhase.Hidden) {
-        lastVisiblePhase = phase
-    }
-    val shown = if (visible) phase else lastVisiblePhase
-
-    if (shown != null && alpha > 0.01f) {
-        Box(
-            modifier = modifier
-                .padding(horizontal = 16.dp, vertical = 4.dp)
-                .graphicsLayer {
-                    this.alpha = alpha
-                    scaleX = scale
-                    scaleY = scale
-                }
-        ) {
-            TurnStatusPill(phase = shown)
-        }
-    }
-}
-
-@Composable
-fun TurnStatusPill(
-    phase: TurnStatusPhase,
-    modifier: Modifier = Modifier
-) {
-    val animationsOn = rememberAnimationsEnabled()
-    val isAttention = phase is TurnStatusPhase.Attention
-    val isDone = phase is TurnStatusPhase.Done
-
-    val borderColor by animateColorAsState(
-        targetValue = if (isAttention) {
-            AppColors.warning.copy(alpha = 0.55f)
-        } else {
-            MaterialTheme.colorScheme.onSurface.copy(alpha = 0.10f)
-        },
-        animationSpec = tween(200),
-        label = "pill_border"
-    )
-    val textColor by animateColorAsState(
-        targetValue = when (phase) {
-            is TurnStatusPhase.Attention -> AppColors.warning
-            is TurnStatusPhase.Done -> MaterialTheme.colorScheme.onSurface
-            else -> MaterialTheme.colorScheme.onSurfaceVariant
-        },
-        animationSpec = tween(220),
-        label = "pill_text"
-    )
-
-    val clockMs = remember { mutableLongStateOf(System.currentTimeMillis()) }
-    var activeMorph by remember { mutableStateOf<ArcToCheckMorph?>(null) }
-    val morphElapsed = remember { Animatable(0f) }
-
-    LaunchedEffect(phase, animationsOn) {
-        if (phase is TurnStatusPhase.Working && animationsOn) {
-            activeMorph = null
-            morphElapsed.snapTo(0f)
-            while (true) {
-                withFrameMillis { clockMs.longValue = System.currentTimeMillis() }
-            }
-        } else if (phase is TurnStatusPhase.Done && animationsOn) {
-            val pose = BreathingArcGeometry.pose(clockMs.longValue)
-            activeMorph = ArcToCheckMorph(pose)
-            morphElapsed.snapTo(0f)
-            morphElapsed.animateTo(
-                targetValue = ArcToCheckMorph.TOTAL_MS.toFloat(),
-                animationSpec = tween(
-                    durationMillis = ArcToCheckMorph.TOTAL_MS.roundToInt(),
-                    easing = androidx.compose.animation.core.LinearEasing
-                )
-            )
-        }
-    }
-
-    val label = when (phase) {
-        is TurnStatusPhase.Working -> phase.label
-        is TurnStatusPhase.Attention -> phase.label
-        is TurnStatusPhase.Done -> phase.label
-        TurnStatusPhase.Hidden -> ""
-    }
-
-    val widthEasing = remember { CubicBezierEasing(0.3f, 1.15f, 0.5f, 1f) }
-    val spinnerColor = MaterialTheme.colorScheme.onSurfaceVariant
-    val checkColor = MaterialTheme.colorScheme.onSurface
-
-    val isDark = isAppInDarkTheme()
-    Surface(
-        modifier = modifier.animateContentSize(
-            animationSpec = tween(durationMillis = 360, easing = widthEasing)
-        ),
-        shape = RoundedCornerShape(AntiGemDesign.radii.pill),
-        color = dsGroupedCardColor(),
-        border = BorderStroke(AntiGemDesign.borders.hairline, borderColor),
-        shadowElevation = if (isDark) 0.dp else 2.dp
-    ) {
-        Row(
-            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(7.dp)
-        ) {
-            when (phase) {
-                is TurnStatusPhase.Attention -> {
-                    PulsingStatusDot(color = AppColors.warning, animated = animationsOn)
-                }
-                is TurnStatusPhase.Working, is TurnStatusPhase.Done -> {
-                    val morphMs = morphElapsed.value.toDouble()
-                    val popScale = if (isDone && animationsOn) ArcToCheckMorph.scale(morphMs) else 1f
-                    Canvas(
-                        modifier = Modifier
-                            .size(15.dp)
-                            .graphicsLayer {
-                                scaleX = popScale
-                                scaleY = popScale
-                            }
-                    ) {
-                        if (isDone) {
-                            val morph = activeMorph
-                            if (morph != null && animationsOn) {
-                                val c = lerp(
-                                    spinnerColor,
-                                    checkColor,
-                                    (morphMs / ArcToCheckMorph.DURATION_MS).coerceIn(0.0, 1.0).toFloat()
-                                )
-                                drawNormalizedPolyline(
-                                    points = morph.points(morphMs),
-                                    color = c,
-                                    strokeWidth = ArcToCheckMorph.strokeWidth(morphMs)
-                                )
-                            } else {
-                                drawNormalizedPolyline(
-                                    points = ArcToCheckMorph.sampledCheck(),
-                                    color = checkColor,
-                                    strokeWidth = ArcToCheckMorph.END_STROKE_WIDTH
-                                )
-                            }
-                        } else {
-                            val pose = if (animationsOn) {
-                                BreathingArcGeometry.pose(clockMs.longValue)
-                            } else {
-                                BreathingArcGeometry.StillPose
-                            }
-                            drawNormalizedPolyline(
-                                points = BreathingArcGeometry.arcPoints(pose),
-                                color = spinnerColor,
-                                strokeWidth = BreathingArcGeometry.STROKE_WIDTH
-                            )
-                        }
-                    }
-                }
-                TurnStatusPhase.Hidden -> Unit
-            }
-
-            AnimatedContent(
-                targetState = label,
-                transitionSpec = {
-                    (slideInVertically(tween(240)) { it / 2 } + fadeIn(tween(200))) togetherWith
-                        (slideOutVertically(tween(180)) { -it / 2 } + fadeOut(tween(150)))
-                },
-                label = "turn_pill_label"
-            ) { text ->
-                Text(
-                    text = text,
-                    fontSize = 12.5.sp,
-                    fontWeight = FontWeight.Medium,
-                    color = textColor,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
-        }
-    }
-}
-
-@Composable
 private fun PulsingStatusDot(color: Color, animated: Boolean) {
     if (!animated) {
         Box(modifier = Modifier.size(6.dp).background(color, CircleShape))
@@ -497,18 +241,6 @@ private fun PulsingStatusDot(color: Color, animated: Boolean) {
             .alpha(alpha)
             .background(color, CircleShape)
     )
-}
-
-/**
- * Maps a unified [AgentRunSnapshot] into the legacy [TurnStatusPhase] representation.
- */
-fun AgentRunSnapshot.toTurnStatusPhase(): TurnStatusPhase = when {
-    phase == AgentRunPhase.IDLE -> TurnStatusPhase.Hidden
-    phase == AgentRunPhase.COMPLETED -> TurnStatusPhase.Done(effectiveLabel)
-    phase.needsAttention || phase == AgentRunPhase.FAILED || phase == AgentRunPhase.INTERRUPTED || phase == AgentRunPhase.CANCELED ->
-        TurnStatusPhase.Attention(effectiveLabel)
-    phase.isActive -> TurnStatusPhase.Working(effectiveLabel)
-    else -> TurnStatusPhase.Hidden
 }
 
 private fun formatElapsedTimer(elapsedMs: Long): String {
@@ -535,7 +267,8 @@ fun TurnStatusPill(
 ) {
     if (snapshot.phase == AgentRunPhase.IDLE) return
 
-    val animationsOn = rememberAnimationsEnabled()
+    val reducedMotion = LocalReducedMotion.current
+    val animationsOn = !reducedMotion
     val isAttention = snapshot.phase.needsAttention
     val isDone = snapshot.phase == AgentRunPhase.COMPLETED
     val isFailed = snapshot.phase == AgentRunPhase.FAILED
@@ -567,7 +300,7 @@ fun TurnStatusPill(
             isAttention -> AppColors.warning.copy(alpha = 0.55f)
             else -> MaterialTheme.colorScheme.onSurface.copy(alpha = 0.10f)
         },
-        animationSpec = tween(200),
+        animationSpec = AppMotion.standardTween(reducedMotion = reducedMotion),
         label = "snapshot_pill_border"
     )
     val textColor by animateColorAsState(
@@ -577,7 +310,7 @@ fun TurnStatusPill(
             isDone -> MaterialTheme.colorScheme.onSurface
             else -> MaterialTheme.colorScheme.onSurfaceVariant
         },
-        animationSpec = tween(220),
+        animationSpec = AppMotion.standardTween(reducedMotion = reducedMotion),
         label = "snapshot_pill_text"
     )
 
@@ -606,7 +339,6 @@ fun TurnStatusPill(
         }
     }
 
-    val widthEasing = remember { CubicBezierEasing(0.3f, 1.15f, 0.5f, 1f) }
     val spinnerColor = MaterialTheme.colorScheme.onSurfaceVariant
     val checkColor = AppColors.success
     val mutedText = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.78f)
@@ -630,7 +362,7 @@ fun TurnStatusPill(
     }
 
     val pillModifier = modifier.animateContentSize(
-        animationSpec = tween(durationMillis = 360, easing = widthEasing)
+        animationSpec = AppMotion.standardTween(reducedMotion = reducedMotion)
     )
     val content: @Composable () -> Unit = {
         Row(
@@ -692,8 +424,13 @@ fun TurnStatusPill(
             AnimatedContent(
                 targetState = snapshot.effectiveLabel,
                 transitionSpec = {
-                    (slideInVertically(tween(240)) { it / 2 } + fadeIn(tween(200))) togetherWith
-                        (slideOutVertically(tween(180)) { -it / 2 } + fadeOut(tween(150)))
+                    if (reducedMotion) {
+                        androidx.compose.animation.EnterTransition.None togetherWith androidx.compose.animation.ExitTransition.None
+                    } else {
+                        (slideInVertically(AppMotion.standardTween()) { it / 2 } + fadeIn(AppMotion.standardTween())) togetherWith
+                            (slideOutVertically(AppMotion.standardTween(AppMotion.Durations.FAST)) { -it / 2 } +
+                                fadeOut(AppMotion.standardTween(AppMotion.Durations.FAST)))
+                    }
                 },
                 label = "snapshot_pill_label"
             ) { text ->

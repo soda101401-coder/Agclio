@@ -9,6 +9,8 @@ import ai.antigem.data.preferences.AuthPreferences
 import ai.antigem.data.remote.AgyAccounts
 import ai.antigem.domain.model.AgentKind
 import ai.antigem.domain.model.ChatAttachment
+import ai.antigem.domain.model.AgentRunPhase
+import ai.antigem.domain.model.AgentRunSnapshot
 import ai.antigem.domain.model.ChatMessage
 import ai.antigem.domain.model.Conversation
 import ai.antigem.domain.model.MessageRole
@@ -66,8 +68,25 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
         val canSteer: Boolean = false,
         val error: String? = null,
         val approvals: List<Approval> = emptyList(),
+        val turnPhase: AgentRunPhase = AgentRunPhase.IDLE,
     ) {
         val approval: Approval? get() = approvals.firstOrNull()
+
+        fun runSnapshot(): AgentRunSnapshot {
+            val conversation = transcript.conversation
+            val phase = when {
+                approval != null -> AgentRunPhase.WAITING_APPROVAL
+                generating && connecting && !turnPhase.isTerminal -> AgentRunPhase.RECONNECTING
+                else -> turnPhase
+            }
+            return AgentRunSnapshot(
+                conversationId = conversation.id,
+                agent = conversation.agent,
+                phase = phase,
+                updatedAtMs = conversation.updatedAt,
+                notice = error.takeIf { phase == AgentRunPhase.FAILED }
+            )
+        }
     }
 
     private class Executor {
@@ -374,7 +393,15 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
                 turnResults = emptyList(),
             ))
         }
-        change(id) { it.copy(canSteer = false) }
+        change(id) { it.copy(
+            canSteer = false,
+            turnPhase = when (result.str("stopReason")) {
+                "cancelled" -> AgentRunPhase.CANCELED
+                "end_turn" -> AgentRunPhase.COMPLETED
+                "max_tokens", "max_turn_requests", "refusal" -> AgentRunPhase.INTERRUPTED
+                else -> AgentRunPhase.IDLE
+            },
+        ) }
         executor.cancel?.cancel()
     }
 
@@ -558,7 +585,10 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
         if (executor.turn?.isActive == true) return
         if (executor.steering?.isActive == true) return
         val job = scope.launch(start = CoroutineStart.LAZY) {
-            change(id) { it.copy(busy = true, generating = generating, connecting = connecting, error = null) }
+            change(id) { it.copy(
+                busy = true, generating = generating, connecting = connecting, error = null,
+                turnPhase = if (generating) AgentRunPhase.WAITING_MODEL else it.turnPhase,
+            ) }
             executor.lastCheckpoint = android.os.SystemClock.elapsedRealtime()
             try {
                 if (state(id).transcript.provider.usesManagedAgyAccount) checkAccount(id, refreshAgy = true)
@@ -569,6 +599,9 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
                 check(executionUnavailable() == null) { executionUnavailable().orEmpty() }
                 block(executor, client)
             } catch (cancelled: CancellationException) {
+                if (generating && executors[id] === executor) {
+                    change(id) { it.copy(turnPhase = AgentRunPhase.CANCELED) }
+                }
                 throw cancelled
             } catch (failure: Exception) {
                 if (failure !is AcpRpcException) {
@@ -576,7 +609,10 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
                     executor.client = null
                 }
                 if (executors[id] === executor) {
-                    change(id) { it.copy(error = failure.message ?: "ACP 执行失败") }
+                    change(id) { it.copy(
+                        error = failure.message ?: "ACP 执行失败",
+                        turnPhase = if (generating) AgentRunPhase.FAILED else it.turnPhase,
+                    ) }
                 }
             } finally {
                 if (executors[id] === executor) {
@@ -592,6 +628,7 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
     private fun finishTurn(id: String, connected: Boolean) = change(id, persist = true) { state ->
         state.copy(
             busy = false, generating = false, connecting = false, connected = connected, canSteer = false, approvals = emptyList(),
+            turnPhase = if (state.turnPhase.isActive) AgentRunPhase.INTERRUPTED else state.turnPhase,
             transcript = state.transcript.copy(messages = state.transcript.messages.replaceLast { message ->
                 if (message.isStreaming) message.copy(isStreaming = false) else message
             }),
@@ -721,7 +758,21 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
                 executor.lastCheckpoint = now
                 transcriptStore.save(next)
             }
-            state.copy(transcript = next)
+            val phase = if (state.generating && !executor.restoring && !state.turnPhase.isTerminal) {
+                when (update?.str("sessionUpdate")) {
+                    "agent_thought_chunk" -> AgentRunPhase.THINKING
+                    "agent_message_chunk" -> AgentRunPhase.GENERATING
+                    "tool_call", "tool_call_update" -> when (update?.str("kind")) {
+                        "read" -> AgentRunPhase.READING
+                        "edit", "delete", "move" -> AgentRunPhase.EDITING
+                        "search", "fetch" -> AgentRunPhase.SEARCHING
+                        "execute" -> AgentRunPhase.RUNNING_COMMAND
+                        else -> AgentRunPhase.GENERATING
+                    }
+                    else -> state.turnPhase
+                }
+            } else state.turnPhase
+            state.copy(transcript = next, turnPhase = phase)
         }
     }
 
