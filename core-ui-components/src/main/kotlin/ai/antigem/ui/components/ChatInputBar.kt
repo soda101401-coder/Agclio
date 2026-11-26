@@ -196,11 +196,11 @@ fun ChatInputBar(
                     ),
                 shape = RoundedCornerShape(composerRadius),
                 color = MaterialTheme.colorScheme.surface,
-                shadowElevation = if (isDark) 0.dp else 1.dp,
+                shadowElevation = if (isDark) 0.dp else 3.dp,
                 tonalElevation = 0.dp,
                 border = if (showActiveGlow) null else BorderStroke(
-                    AntiGemDesign.borders.hairline,
-                    MaterialTheme.colorScheme.outlineVariant.copy(alpha = if (isDark) 0.55f else 0.45f)
+                    1.dp,
+                    MaterialTheme.colorScheme.outlineVariant
                 )
             ) {
                     val showContextProgress = contextState != null

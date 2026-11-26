@@ -330,11 +330,11 @@ object BuiltInThemes {
     private fun pureNeutral(dark: Boolean): AppTheme {
         val m = mutableMapOf<String, Long>()
         if (dark) {
-            m["background"] = 0xFF101010
-            m["surface"] = 0xFF262626
-            m["card"] = 0xFF262626
-            m["surface_variant"] = 0xFF343434
-            m["selected_surface"] = 0xFF383838
+            m["background"] = 0xFF111111
+            m["surface"] = 0xFF1F1F1F
+            m["card"] = 0xFF242424
+            m["surface_variant"] = 0xFF292929
+            m["selected_surface"] = 0xFF2E2E2E
             m["on_background"] = 0xFFFDFDFD
             m["on_surface_variant"] = 0xFF9E9E9E
             m["text_tertiary"] = 0xFF9E9E9E
@@ -349,12 +349,12 @@ object BuiltInThemes {
             m["code_bg"] = 0xFF141414
             syntaxKeys.zip(oneDarkSyntax).forEach { (k, v) -> m[k] = v }
         } else {
-            m["background"] = 0xFFE8E8E8
+            m["background"] = 0xFFFDFDFD
             m["surface"] = 0xFFFFFFFF
             m["card"] = 0xFFFFFFFF
-            m["surface_variant"] = 0xFFF0F0F0
+            m["surface_variant"] = 0xFFF2F2F2
             m["selected_surface"] = 0xFFE8E8E8
-            m["on_background"] = 0xFF111111
+            m["on_background"] = 0xFF000000
             m["on_surface_variant"] = 0xFF646464
             m["text_tertiary"] = 0xFF808080
             m["primary"] = 0xFF000000
@@ -372,25 +372,25 @@ object BuiltInThemes {
         if (dark) {
             m["border"] = 0xFF303030
             m["outline_variant"] = 0xFF303030
-            m["fill"] = 0xFF343434
-            m["primary_container"] = 0xFF343434
+            m["fill"] = 0xFF292929
+            m["primary_container"] = 0xFF292929
             m["on_primary_container"] = 0xFFFDFDFD
-            m["user_bubble"] = 0xFF303030
-            m["surface_container_low"] = 0xFF1B1B1B
-            m["surface_container"] = 0xFF262626
-            m["surface_container_high"] = 0xFF343434
-            m["surface_container_highest"] = 0xFF3B3B3B
+            m["user_bubble"] = 0xFF242424
+            m["surface_container_low"] = 0xFF181818
+            m["surface_container"] = 0xFF1F1F1F
+            m["surface_container_high"] = 0xFF292929
+            m["surface_container_highest"] = 0xFF303030
         } else {
             m["border"] = 0xFFE4E4E7
             m["outline_variant"] = 0xFFE4E4E7
-            m["fill"] = 0xFFF0F0F0
-            m["primary_container"] = 0xFFF0F0F0
+            m["fill"] = 0xFFF2F2F2
+            m["primary_container"] = 0xFFF2F2F2
             m["on_primary_container"] = 0xFF111111
-            m["user_bubble"] = 0xFFDADADA
-            m["surface_container_low"] = 0xFFF4F4F4
+            m["user_bubble"] = 0xFFE8E8E8
+            m["surface_container_low"] = 0xFFF2F2F2
             m["surface_container"] = 0xFFFFFFFF
-            m["surface_container_high"] = 0xFFF0F0F0
-            m["surface_container_highest"] = 0xFFEAEAEA
+            m["surface_container_high"] = 0xFFF2F2F2
+            m["surface_container_highest"] = 0xFFEBEBEB
         }
         return AppTheme(
             id = if (dark) NEUTRAL_DARK else NEUTRAL_LIGHT,

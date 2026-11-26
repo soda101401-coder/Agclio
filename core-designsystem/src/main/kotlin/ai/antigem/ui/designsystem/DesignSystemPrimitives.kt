@@ -56,11 +56,11 @@ import ai.antigem.theme.isAppInDarkTheme
 
 /** 分组设置页与二级页使用当前主题的画布色。 */
 @Composable
-fun dsGroupedCanvasColor(): Color = MaterialTheme.colorScheme.background
+fun dsGroupedCanvasColor(): Color = MaterialTheme.colorScheme.surfaceContainerLow
 
 /** 分组卡片使用当前主题的前景表面色。 */
 @Composable
-fun dsGroupedCardColor(): Color = MaterialTheme.colorScheme.surface
+fun dsGroupedCardColor(): Color = AppColors.card
 
 /** 高对比度主操作填充色（浅色 #000000，深色 #FDFDFD）。 */
 @Composable
@@ -399,10 +399,10 @@ fun DsFloatingPopover(
         shape = RoundedCornerShape(cornerRadius),
         color = containerColor ?: MaterialTheme.colorScheme.surface.copy(alpha = if (isDark) 0.86f else 0.88f),
         border = BorderStroke(
-            AntiGemDesign.borders.hairline,
-            if (isDark) Color.White.copy(alpha = 0.14f) else Color.Black.copy(alpha = 0.08f)
+            1.dp,
+            MaterialTheme.colorScheme.outlineVariant
         ),
-        shadowElevation = shadowElevation ?: if (isDark) 4.dp else 6.dp,
+        shadowElevation = shadowElevation ?: if (isDark) 0.dp else 4.dp,
         tonalElevation = 0.dp
     ) {
         Column(

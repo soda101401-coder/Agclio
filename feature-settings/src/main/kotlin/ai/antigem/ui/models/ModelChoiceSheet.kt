@@ -90,7 +90,7 @@ internal fun ModelChoiceSheet(
         sheetMaxWidth = composerWidth ?: 640.dp,
         onDismissRequest = { if (!closing) dismiss() },
         sheetState = sheetState,
-        containerColor = colors.background,
+        containerColor = ai.antigem.ui.designsystem.dsGroupedCanvasColor(),
         contentColor = colors.onBackground,
         tonalElevation = 0.dp,
         shape = RoundedCornerShape(ai.antigem.theme.AntiGemDesign.radii.composer),
