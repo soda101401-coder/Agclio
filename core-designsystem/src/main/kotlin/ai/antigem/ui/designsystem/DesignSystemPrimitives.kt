@@ -134,6 +134,34 @@ fun DsGroupedCard(
     }
 }
 
+/**
+ * Settings navigation/control group: large outer corners, small inner corners,
+ * and a narrow canvas-colored gap between rows. Use DsGroupedCard for uninterrupted
+ * forms, previews and other free-form content.
+ */
+@Composable
+fun DsSettingsGroup(
+    count: Int,
+    modifier: Modifier = Modifier,
+    containerColor: Color = dsGroupedCardColor(),
+    item: @Composable (Int) -> Unit
+) {
+    val outer = AntiGemDesign.radii.cardGroup
+    val inner = AntiGemDesign.spacing.xs
+    Column(
+        modifier = modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.xxs)
+    ) {
+        repeat(count) { index ->
+            Box(
+                Modifier.fillMaxWidth()
+                    .clip(dsGroupedRowShape(index, count, outside = outer, inside = inner))
+                    .background(containerColor)
+            ) { item(index) }
+        }
+    }
+}
+
 @Composable
 fun DsSectionHeader(
     title: String,

@@ -51,27 +51,29 @@ private fun FoundationControlsPreview() {
                     }
                 }
                 DsSectionHeader("开关与滑块")
-                DsGroupedCard {
-                    DsSettingsRow("任务完成通知", trailing = { DsSwitch(notice, { notice = it }) })
-                    DsSettingsRow("振动反馈", trailing = { DsSwitch(vibration, { vibration = it }) })
-                    Column(Modifier.padding(AntiGemDesign.spacing.lg)) {
-                        Text("聊天字号 · ${fontSize.toInt()}%", style = AntiGemDesign.typography.rowTitle)
-                        DsSlider(fontSize, { fontSize = it }, valueRange = 75f..150f, steps = 14)
+                DsSettingsGroup(count = 3) { index ->
+                    when (index) {
+                        0 -> DsSettingsRow("任务完成通知", trailing = { DsSwitch(notice, { notice = it }) })
+                        1 -> DsSettingsRow("振动反馈", trailing = { DsSwitch(vibration, { vibration = it }) })
+                        else -> Column(Modifier.padding(AntiGemDesign.spacing.lg)) {
+                            Text("聊天字号 · ${fontSize.toInt()}%", style = AntiGemDesign.typography.rowTitle)
+                            DsSlider(fontSize, { fontSize = it }, valueRange = 75f..150f, steps = 14)
+                        }
                     }
                 }
                 DsSectionHeader("单选与多选")
-                DsGroupedCard {
-                    Column(Modifier.selectableGroup()) {
-                        listOf("跟随系统", "浅色模式", "深色模式").forEach { mode ->
-                            DsSettingsRow(
-                                mode,
-                                modifier = Modifier.selectable(selected = selectedMode == mode, role = Role.RadioButton, onClick = { selectedMode = mode }),
-                                trailing = { DsRadioButton(selectedMode == mode, null) }
-                            )
-                        }
-                    }
-                    DsSettingsRow("保留对话历史", trailing = { DsCheckbox(keepHistory, { keepHistory = it }) })
-                    DsSettingsRow("同时导出日志", trailing = { DsCheckbox(exportLogs, { exportLogs = it }) })
+                val modes = listOf("跟随系统", "浅色模式", "深色模式")
+                DsSettingsGroup(count = modes.size, modifier = Modifier.selectableGroup()) { index ->
+                    val mode = modes[index]
+                    DsSettingsRow(
+                        mode,
+                        modifier = Modifier.selectable(selected = selectedMode == mode, role = Role.RadioButton, onClick = { selectedMode = mode }),
+                        trailing = { DsRadioButton(selectedMode == mode, null) }
+                    )
+                }
+                DsSettingsGroup(count = 2) { index ->
+                    if (index == 0) DsSettingsRow("保留对话历史", trailing = { DsCheckbox(keepHistory, { keepHistory = it }) })
+                    else DsSettingsRow("同时导出日志", trailing = { DsCheckbox(exportLogs, { exportLogs = it }) })
                 }
                 DsSectionHeader("弹窗")
                 DsPrimaryPillButton("重命名对话", onClick = { dialog = "rename" })

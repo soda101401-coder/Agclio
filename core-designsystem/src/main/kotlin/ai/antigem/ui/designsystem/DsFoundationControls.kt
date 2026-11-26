@@ -3,6 +3,7 @@ package ai.antigem.ui.designsystem
 import ai.antigem.theme.AntiGemDesign
 import ai.antigem.theme.isAppInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
@@ -43,6 +44,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
@@ -80,28 +84,71 @@ fun DsConfirmDialog(
             }
         } else null,
         confirmButton = {
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.sm)) {
-                Button(
-                    onClick = onDismiss,
-                    modifier = Modifier.weight(1f).heightIn(min = AntiGemDesign.sizes.touchTarget),
-                    shape = CircleShape,
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = dsSoftSelectedFill(),
-                        contentColor = colors.onSurface
-                    )
-                ) { Text(dismissLabel) }
-                Button(
-                    onClick = onConfirm,
-                    enabled = confirmEnabled,
-                    modifier = Modifier.weight(1f).heightIn(min = AntiGemDesign.sizes.touchTarget),
-                    shape = CircleShape,
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = if (destructive) colors.error else dsHighContrastFill(),
-                        contentColor = if (destructive) colors.onError else dsOnHighContrastFill()
-                    )
-                ) { Text(confirmLabel) }
+            val cancelColors = ButtonDefaults.buttonColors(
+                containerColor = dsSoftSelectedFill(),
+                contentColor = colors.onSurface
+            )
+            val confirmColors = ButtonDefaults.buttonColors(
+                containerColor = if (destructive) colors.error else dsHighContrastFill(),
+                contentColor = if (destructive) colors.onError else dsOnHighContrastFill()
+            )
+            BoxWithConstraints(Modifier.fillMaxWidth()) {
+                val gap = AntiGemDesign.spacing.sm
+                val density = LocalDensity.current
+                val measurer = rememberTextMeasurer()
+                val labelStyle = MaterialTheme.typography.labelLarge
+                // Native Button's default horizontal content padding is 24dp on each side.
+                val labelSpace = with(density) { ((maxWidth - gap) / 2 - AntiGemDesign.spacing.xxl * 2).roundToPx() }
+                val required = maxOf(
+                    measurer.measure(dismissLabel, style = labelStyle, maxLines = 1, softWrap = false).size.width,
+                    measurer.measure(confirmLabel, style = labelStyle, maxLines = 1, softWrap = false).size.width
+                )
+                val horizontal = labelSpace >= required
+                val cancel: @Composable (Modifier) -> Unit = { modifier ->
+                    Button(
+                        onClick = onDismiss, modifier = modifier.heightIn(min = AntiGemDesign.sizes.touchTarget),
+                        shape = CircleShape, colors = cancelColors
+                    ) { Text(dismissLabel) }
+                }
+                val confirm: @Composable (Modifier) -> Unit = { modifier ->
+                    Button(
+                        onClick = onConfirm, enabled = confirmEnabled,
+                        modifier = modifier.heightIn(min = AntiGemDesign.sizes.touchTarget),
+                        shape = CircleShape, colors = confirmColors
+                    ) { Text(confirmLabel) }
+                }
+                if (horizontal) {
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(gap)) {
+                        cancel(Modifier.weight(1f))
+                        confirm(Modifier.weight(1f))
+                    }
+                } else {
+                    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(gap)) {
+                        cancel(Modifier.fillMaxWidth())
+                        confirm(Modifier.fillMaxWidth())
+                    }
+                }
             }
         }
+    )
+}
+
+/** Shared filled field palette. Keep native focus/error border animation without a permanent outline. */
+@Composable
+fun dsTextFieldColors(containerColor: Color = dsGroupedCanvasColor()): TextFieldColors {
+    val colors = MaterialTheme.colorScheme
+    val errorFill = lerp(containerColor, colors.errorContainer, AntiGemDesign.alpha.emphasisBorder)
+    return OutlinedTextFieldDefaults.colors(
+        focusedContainerColor = containerColor,
+        unfocusedContainerColor = containerColor,
+        disabledContainerColor = containerColor.copy(alpha = AntiGemDesign.alpha.secondaryText),
+        errorContainerColor = errorFill,
+        focusedBorderColor = dsHighContrastFill(),
+        unfocusedBorderColor = Color.Transparent,
+        disabledBorderColor = Color.Transparent,
+        errorBorderColor = colors.error,
+        cursorColor = dsHighContrastFill(),
+        errorCursorColor = colors.error
     )
 }
 
@@ -126,11 +173,11 @@ fun DsTextField(
     leadingIcon: (@Composable () -> Unit)? = null,
     trailingIcon: (@Composable () -> Unit)? = null,
     shape: Shape = RoundedCornerShape(AntiGemDesign.radii.md),
-    colors: TextFieldColors = OutlinedTextFieldDefaults.colors()
+    colors: TextFieldColors = dsTextFieldColors()
 ) {
     Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.xs)) {
         if (label != null) {
-            Text(label, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(label, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurface)
         }
         OutlinedTextField(
             value = value,
@@ -186,14 +233,7 @@ fun DsSearchField(
             }
         } else null,
         shape = CircleShape,
-        colors = OutlinedTextFieldDefaults.colors(
-            focusedContainerColor = surface,
-            unfocusedContainerColor = surface,
-            disabledContainerColor = surface,
-            focusedBorderColor = colors.primary,
-            unfocusedBorderColor = Color.Transparent,
-            disabledBorderColor = Color.Transparent
-        )
+        colors = dsTextFieldColors(surface)
     )
 }
 
@@ -247,8 +287,8 @@ fun DsSwitch(
         modifier = modifier,
         enabled = enabled,
         colors = SwitchDefaults.colors(
-            checkedThumbColor = colors.onPrimary,
-            checkedTrackColor = colors.primary,
+            checkedThumbColor = dsOnHighContrastFill(),
+            checkedTrackColor = dsHighContrastFill(),
             uncheckedThumbColor = if (isAppInDarkTheme()) colors.onSurface else colors.surface,
             uncheckedTrackColor = colors.onSurface.copy(alpha = AntiGemDesign.alpha.emphasisBorder),
             uncheckedBorderColor = Color.Transparent
@@ -266,7 +306,7 @@ fun DsCheckbox(
     val colors = MaterialTheme.colorScheme
     Checkbox(
         checked = checked, onCheckedChange = onCheckedChange, modifier = modifier, enabled = enabled,
-        colors = CheckboxDefaults.colors(checkedColor = colors.primary, checkmarkColor = colors.onPrimary, uncheckedColor = colors.outline)
+        colors = CheckboxDefaults.colors(checkedColor = dsHighContrastFill(), checkmarkColor = dsOnHighContrastFill(), uncheckedColor = colors.outline)
     )
 }
 
@@ -280,7 +320,7 @@ fun DsRadioButton(
     val colors = MaterialTheme.colorScheme
     RadioButton(
         selected = selected, onClick = onClick, modifier = modifier, enabled = enabled,
-        colors = RadioButtonDefaults.colors(selectedColor = colors.primary, unselectedColor = colors.outline)
+        colors = RadioButtonDefaults.colors(selectedColor = dsHighContrastFill(), unselectedColor = colors.outline)
     )
 }
 
@@ -300,7 +340,7 @@ fun DsSlider(
         valueRange = valueRange, steps = steps, enabled = enabled,
         onValueChangeFinished = onValueChangeFinished,
         colors = SliderDefaults.colors(
-            thumbColor = colors.primary, activeTrackColor = colors.primary,
+            thumbColor = dsHighContrastFill(), activeTrackColor = dsHighContrastFill(),
             inactiveTrackColor = colors.onSurface.copy(alpha = AntiGemDesign.alpha.emphasisBorder)
         )
     )
