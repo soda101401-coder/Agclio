@@ -27,7 +27,6 @@ class AndroidLocalBridgeServer private constructor() {
 
     enum class McpEndpoint(val serverName: String) {
         TERMINAL("terminal_mcp"),
-        GOOGLE_FLOW("google_flow_mcp"),
         EXTENSION_DEVELOPER("custom_plugin_developer_mcp"),
         ANDROID("android_automation_mcp"),
         NOTES("notes_mcp"),
@@ -252,7 +251,6 @@ class AndroidLocalBridgeServer private constructor() {
                 when {
                     path == "/terminal" -> handleMcpHttp(McpEndpoint.TERMINAL, method, body, out)
                     path == "/extension_developer" -> handleMcpHttp(McpEndpoint.EXTENSION_DEVELOPER, method, body, out)
-                    path == "/google_flow" -> handleMcpHttp(McpEndpoint.GOOGLE_FLOW, method, body, out)
                     path == "/android" -> handleMcpHttp(McpEndpoint.ANDROID, method, body, out)
                     path == "/notes" -> handleMcpHttp(McpEndpoint.NOTES, method, body, out)
                     path == "/theme" -> handleMcpHttp(McpEndpoint.THEME, method, body, out)
@@ -284,7 +282,7 @@ class AndroidLocalBridgeServer private constructor() {
             if (out != null && req != null && !out.used) {
                 runCatching {
                     val path = req.rawPath.substringBefore("?")
-                    if (path == "/terminal" || path == "/google_flow" || path == "/extension_developer" || path == "/android" || path == "/notes" || path == "/theme") {
+                    if (path == "/terminal" || path == "/extension_developer" || path == "/android" || path == "/notes" || path == "/theme") {
                         val id = runCatching { JSONObject(req.body).opt("id") }.getOrNull()
                         sendResponse(out, 200, "application/json", jsonRpcError(id, -32603, "Internal error: ${t.message ?: t.javaClass.simpleName}").toString())
                     } else {

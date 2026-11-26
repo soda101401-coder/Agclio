@@ -593,10 +593,6 @@ androidComponents {
                 rename { it.removeSuffix(".sh") }
                 into("bin")
             }
-            from(rootProject.layout.projectDirectory.dir("extensions")) {
-                exclude("**/test/**", "**/node_modules/**", "**/.storage/**", "**/.antigem-state/**")
-                into("browser-extensions")
-            }
             from(rootProject.layout.projectDirectory.dir("extension_docs")) { into("extension-docs") }
         }
         variant.sources.assets?.addGeneratedSourceDirectory(packagedAssets, PackagedAssetsTask::assetDirectory)

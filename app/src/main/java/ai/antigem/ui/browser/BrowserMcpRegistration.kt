@@ -8,8 +8,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 /**
- * Registers UI-backed MCP endpoint providers (Extension Developer,
- * Google Flow) with [LocalMcpRegistry] at app startup.
+ * Registers the extension developer endpoint with [LocalMcpRegistry] at app startup.
  */
 object BrowserMcpRegistration {
     private const val EXTENSION_DEV_INSTRUCTIONS =
@@ -26,22 +25,6 @@ object BrowserMcpRegistration {
             override fun canHandleTool(toolName: String): Boolean = toolName.startsWith("webview_extension_")
             override suspend fun callTool(context: Context, toolName: String, args: JSONObject): JSONObject =
                 WebViewExtensionDeveloper.call(context, toolName, args)
-        })
-
-        LocalMcpRegistry.register(object : LocalMcpEndpointProvider {
-            override val endpoint = McpEndpoint.GOOGLE_FLOW
-            override suspend fun tools(context: Context): JSONArray {
-                val out = JSONArray()
-                val extensionTools = BrowserExtensionManager.instance.tools("google-flow")
-                for (i in 0 until extensionTools.length()) {
-                    val tool = extensionTools.getJSONObject(i)
-                    if (tool.optString("name").startsWith("flow_")) out.put(tool)
-                }
-                return out
-            }
-            override fun canHandleTool(toolName: String): Boolean = toolName.startsWith("flow_")
-            override suspend fun callTool(context: Context, toolName: String, args: JSONObject): JSONObject =
-                BrowserExtensionManager.instance.callTool("google-flow", toolName, args)
         })
     }
 }
