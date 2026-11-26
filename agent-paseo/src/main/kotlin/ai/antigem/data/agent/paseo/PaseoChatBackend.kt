@@ -92,6 +92,7 @@ class PaseoChatBackend(
     val connected = _connected.asStateFlow()
     private val _permissions = MutableStateFlow<Map<String, PaseoPermission>>(emptyMap())
     val permissions = _permissions.asStateFlow()
+    private val submittedPermissions = java.util.concurrent.ConcurrentHashMap<String, Any>()
     private val turnPhases = MutableStateFlow<Map<String, AgentRunPhase>>(emptyMap())
     val runStates = combine(conversations, permissions, turnPhases, connected) { conversations, permissions, phases, connected ->
         val awaitingPermission = permissions.values.mapTo(HashSet()) { it.agentId }
@@ -189,6 +190,7 @@ class PaseoChatBackend(
                     "permission_resolved" -> {
                         val requestId = event.optString("requestId")
                         _permissions.update { it - "$id:$requestId" }
+                        client.serverId?.let { submittedPermissions.remove("$it:$id:$requestId") }
                     }
                     "turn_started" -> applyTurnPhase(id, AgentRunPhase.GENERATING)
                     "turn_completed" -> {
@@ -208,6 +210,7 @@ class PaseoChatBackend(
             }
         }
         client.onDisconnected = { reason ->
+            submittedPermissions.clear()
             for (replica in timelineReplicas.values) synchronized(replica) {
                 replica.generation++
                 replica.pending.clear()
@@ -288,6 +291,7 @@ class PaseoChatBackend(
             _providers.value = emptyList()
             _profiles.value = emptyList()
             _permissions.value = emptyMap()
+            submittedPermissions.clear()
             turnPhases.value = emptyMap()
             _activities.value = emptyMap()
             _runningAgentIds.value = emptySet()
@@ -920,11 +924,24 @@ class PaseoChatBackend(
         val pending = _permissions.value[displayed.key] ?: return
         if (pending.serverId != displayed.serverId || store.currentConversation.value?.id != pending.agentId ||
             action !in pending.actions) return
+        val submissionKey = "${pending.serverId}:${pending.key}"
+        val submission = Any()
+        if (submittedPermissions.putIfAbsent(submissionKey, submission) != null) return
         val response = JSONObject().put("behavior", action.behavior)
         action.id?.let { response.put("selectedActionId", it) }
         val sent = client.send("agent_permission_response", JSONObject().put("agentId", pending.agentId)
             .put("requestId", pending.requestId).put("response", response), pending.serverId)
-        if (!sent) _error.value = "Paseo 未连接，权限决定没有送达。"
+        if (!sent) {
+            submittedPermissions.remove(submissionKey, submission)
+            _error.value = "Paseo 未连接，权限决定没有送达。"
+        } else {
+            scope.launch {
+                delay(10_000)
+                if (submittedPermissions.remove(submissionKey, submission) &&
+                    _permissions.value[pending.key]?.serverId == pending.serverId
+                ) _error.value = "Paseo 尚未确认这次权限决定。"
+            }
+        }
     }
 
     fun stopTeam(rootId: String) {

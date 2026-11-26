@@ -307,8 +307,14 @@ internal fun ChatComposerArea(
     val handleCodexCommand = callbacks.handleCodexCommand
     fun showToast(message: String, type: ChatToastType? = null) = callbacks.showToast(message, type)
                 // Agent prompts docked above the input (both agents): permission requests, then questions
-                val approvalItems = remember(activeConversationKey, activeControls?.approval, currentConv?.agent, pendingApprovals, claudePending, openCodePending, codexPending, isClaudeChat, isOpenCodeChat, isCodexChat, context) {
-                    if (activeControls != null && currentConv != null) {
+                val approvalItems = remember(activeConversationKey, activeControls?.approval, currentConv?.agent, paseoPermission, isPaseoChat, pendingApprovals, claudePending, openCodePending, codexPending, isClaudeChat, isOpenCodeChat, isCodexChat, context) {
+                    if (isPaseoChat) {
+                        listOfNotNull(paseoPermission?.let { pending ->
+                            pending.toApprovalItem(currentConv?.agent ?: AgentKind.AGY) { action ->
+                                viewModel.paseoBackend.answerPermission(pending, action)
+                            }
+                        })
+                    } else if (activeControls != null && currentConv != null) {
                         listOfNotNull(activeControls?.approval?.toApprovalItem(currentConv.agent, viewModel::answerChatApproval))
                     } else if (isCodexChat) {
                         ai.antigem.ui.codex.codexApprovalItems(context, codexPending, codexBackend, messages)
@@ -338,7 +344,7 @@ internal fun ChatComposerArea(
                     ai.antigem.ui.agents.AgentApprovalPanel(
                         items = approvalItems.ifEmpty { lastApprovalItems[0] },
                         interactive = !outgoing,
-                        onAllowAll = if (outgoing || activeControls != null) null else if (isCodexChat) {
+                        onAllowAll = if (outgoing || activeControls != null || isPaseoChat) null else if (isCodexChat) {
                             { codexPending.forEach { codexBackend.approve(it.key) } }
                         } else if (isOpenCodeChat) {
                             { openCodePending.forEach { openCodeBackend.replyPermission(it.id, "once") } }
@@ -347,7 +353,7 @@ internal fun ChatComposerArea(
                         } else {
                             { viewModel.approveAllPendingTools(pendingApprovals) }
                         },
-                        onDenyAll = if (outgoing || activeControls != null) null else if (isCodexChat) {
+                        onDenyAll = if (outgoing || activeControls != null || isPaseoChat) null else if (isCodexChat) {
                             { codexPending.forEach { codexBackend.deny(it.key) } }
                         } else if (isOpenCodeChat) {
                             { openCodePending.forEach { openCodeBackend.replyPermission(it.id, "reject") } }
@@ -449,17 +455,11 @@ internal fun ChatComposerArea(
                     ai.antigem.ui.claude.ReadOnlySubagentNote(currentConv?.subagentTypeName)
                 }
 
-                if (isPaseoChat) {
-                    paseoPermission?.let { pending ->
-                        PaseoPermissionCard(pending) { action -> viewModel.paseoBackend.answerPermission(pending, action) }
-                    }
-                }
-
                 if (!isReadOnlyChat) {
                     val conversationId = currentConv?.id
                     val runSnapshot = state.activeRunState.takeIf { it.conversationId == conversationId }
                     val fallbackPhase = when {
-                        approvalItems.isNotEmpty() || (isPaseoChat && paseoPermission != null) -> AgentRunPhase.WAITING_APPROVAL
+                        approvalItems.isNotEmpty() -> AgentRunPhase.WAITING_APPROVAL
                         pendingQuestion != null -> AgentRunPhase.WAITING_INPUT
                         isActivelyRunning || isBackgroundActive -> {
                             val last = messages.lastOrNull()

@@ -97,19 +97,20 @@ class ApprovalItem(
     val markdown: String? = null,
     /** Why the agent is asking (shown under the preview). */
     val reason: String? = null,
-    val primary: ApprovalChoice,
+    val primary: ApprovalChoice?,
     /** Extra full-width choices (plan approval). */
     val secondary: List<ApprovalChoice> = emptyList(),
     /** "Always allow…" menu. */
     val always: List<ApprovalChoice> = emptyList(),
     val denyLabel: String? = null,
     val denyPlaceholder: String? = null,
+    val directActions: List<ApprovalChoice>? = null,
     val onDeny: (feedback: String?) -> Unit
 ) {
     fun disabled(): ApprovalItem = ApprovalItem(
         key, agent, icon, title, subtitle, target, preview, markdown, reason,
-        primary.disabled(), secondary.map { it.disabled() }, always.map { it.disabled() },
-        denyLabel, denyPlaceholder, onDeny = {},
+        primary?.disabled(), secondary.map { it.disabled() }, always.map { it.disabled() },
+        denyLabel, denyPlaceholder, directActions?.map { it.disabled() }, onDeny = {},
     )
 
     private fun ApprovalChoice.disabled() = ApprovalChoice(label, description) {}
@@ -282,6 +283,17 @@ private fun ApprovalBody(item: ApprovalItem, count: Int, onAllowAll: (() -> Unit
             }
 
             Spacer(Modifier.height(10.dp))
+            item.directActions?.let { actions ->
+                actions.forEach { choice ->
+                    OutlinedButton(
+                        onClick = choice.onClick,
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(AntiGemDesign.radii.pill),
+                    ) { Text(choice.label) }
+                }
+                return@Column
+            }
+            val primary = item.primary ?: return@Column
             if (denying) {
                 OutlinedTextField(
                     value = feedback,
@@ -307,14 +319,14 @@ private fun ApprovalBody(item: ApprovalItem, count: Int, onAllowAll: (() -> Unit
             if (item.secondary.isNotEmpty()) {
                 // plan review: stacked choices
                 Button(
-                    onClick = item.primary.onClick,
+                    onClick = primary.onClick,
                     modifier = Modifier.fillMaxWidth(),
                     shape = RoundedCornerShape(AntiGemDesign.radii.pill),
                     colors = ButtonDefaults.buttonColors(
                         containerColor = dsHighContrastFill(),
                         contentColor = dsOnHighContrastFill()
                     )
-                ) { Text(item.primary.label, fontWeight = FontWeight.SemiBold) }
+                ) { Text(primary.label, fontWeight = FontWeight.SemiBold) }
                 item.secondary.forEach { choice ->
                     Spacer(Modifier.height(6.dp))
                     OutlinedButton(onClick = choice.onClick, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(AntiGemDesign.radii.pill)) {
@@ -377,8 +389,8 @@ private fun ApprovalBody(item: ApprovalItem, count: Int, onAllowAll: (() -> Unit
                     Spacer(Modifier.width(8.dp))
                 }
                 DsPrimaryPillButton(
-                    text = item.primary.label,
-                    onClick = item.primary.onClick
+                    text = primary.label,
+                    onClick = primary.onClick
                 )
             }
         }

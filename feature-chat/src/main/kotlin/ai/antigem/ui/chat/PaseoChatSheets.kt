@@ -236,24 +236,21 @@ internal fun PaseoSubmissionStatus(submission: PaseoSubmission, canRestore: Bool
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-internal fun PaseoPermissionCard(
-    permission: ai.antigem.data.agent.paseo.PaseoPermission,
-    onAction: (ai.antigem.data.agent.paseo.PaseoPermissionAction) -> Unit
-) {
-    androidx.compose.material3.Card(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp)) {
-        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Text(permission.request.optString("title").ifBlank { permission.request.optString("name", "Paseo 权限请求") },
-                fontWeight = FontWeight.SemiBold)
-            val description = permission.request.optString("description")
-            if (description.isNotBlank()) Text(description, style = MaterialTheme.typography.bodySmall)
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                permission.actions.forEach { action -> TextButton(onClick = { onAction(action) }) { Text(action.label) } }
-            }
-        }
-    }
-}
+internal fun ai.antigem.data.agent.paseo.PaseoPermission.toApprovalItem(
+    agent: ai.antigem.domain.model.AgentKind,
+    onAction: (ai.antigem.data.agent.paseo.PaseoPermissionAction) -> Unit,
+): ai.antigem.ui.agents.ApprovalItem = ai.antigem.ui.agents.ApprovalItem(
+    key = "$serverId:$key",
+    agent = agent,
+    icon = Icons.Outlined.Shield,
+    title = request.optString("title").ifBlank { request.optString("name", "Paseo 权限请求") },
+    reason = request.optString("description").takeIf { it.isNotBlank() },
+    primary = null,
+    directActions = actions.map { action ->
+        ai.antigem.ui.agents.ApprovalChoice(action.label) { onAction(action) }
+    },
+    onDeny = {},
+)
 
 @Composable
 internal fun PaseoComposerControls(
