@@ -1,23 +1,34 @@
+# Agclio 开发规则
 
--- This whole below prompt only applies to you iig you are gemini models
-## 3. Communication & User Interaction Rules
+适用于本仓库的所有开发者与 Agent。
 
-- **Answer Questions First**: When the user asks a question, points out an issue, or argues a design point, ALWAYS answer and explain directly to the user in text first.
-- **Do Not Stealth-Edit Files**: Never start modifying code in silence instead of answering the user's question or addressing their direct feedback.
-- **Format Parity**: Both JSON and binary gRPC return the exact same protobuf schema and fields from the daemon; never assume or claim they return different keys or formats.
-- **Only do what user has told you to do**: Never touch a single line that user has not told to do, if user said to do Task X then do that nothing else not even add a signle extra space somewhere, if need such things to chagne mroe than user has asked for, alwasy explain user that you want to do this too.
+## 1. 仓库与开发基线
 
--- "Dont try building release build ever"
--- "Dont try git push pull commit, stash etc ever"
+- `Soda14615/Agclio` 是项目唯一正式开发仓库，`origin/main` 是唯一长期开发主线。任务开始前核对 remote、远端最新提交、当前 HEAD、工作区状态和待整合成果，以最新主线为基线。
+- 常规任务优先在统一工作区串行完成。确需并行或隔离时，从最新主线创建短期任务分支或 Worktree，由统一管理者协调修改范围、依赖和整合顺序。
+- 任务完成后及时验证并整合到 main；以有效成果进入主线作为开发交付标准。确认成果完整保留、未提交改动得到保全且相关验证通过后，清理已完成的临时分支与 Worktree。
+- 原 AntiGem 仓库、历史分支及上游项目作为技术参考和历史成果恢复来源。按实际价值选择性迁移，保持 Agclio 自身的产品决策、架构和开源许可。提交、推送和发布统一使用 Agclio 仓库。
+- 保全历史代码和用户工作区；强制推送、重置、删除未整合分支等操作须获得专项授权。
 
--- While running new command for build/etc always check for previous if ther is runnign smae thigns then either kill it then start new or wait for old (Dont run both);
+## 2. 开发与重构
 
--- Always check running process before exectuing new task run(so that you dont execute same task twice or more times)
+- 开始前检查现有实现、文档、职责边界及相关历史变更，优先复用已有组件和成熟方案。
+- 围绕任务目标采用最小充分实现，追溯问题根因，清理确认失效的代码、重复实现、资源及临时脚本。
+- 保持已确认的功能、UI、产品决策、性能优化与架构成果完整继承。整合时按实际功能语义处理冲突，检查页面入口、调用链及运行状态。
+- 保持公共设计系统、导航、语义色、动效和各模块职责一致。Agent 原生能力与通用运行环境分别由相应层承担。
+- JSON 与二进制 gRPC 的字段和语义以实际协议定义及实现为准。
 
--- Always explain user every single details that you are going to change to fix or add something(Dont need line by line but still enoough) and dont start editing, alwasy explain to user, and stop there, user will respond back with continue,do it or whatever or ask you more question,arguement
+## 3. 授权与沟通
 
-- "Dont do gralew install or any install relelated command(Only applies to gemini models)
+- 用户提出问题时先直接回答；明确任务目标、范围及主要变更后，在授权范围内自主完成必要步骤。
+- 用户已明确授权的代码修改、Git 提交和推送无需逐步再次确认；超出任务范围的重大调整须另行确认。
+- 如实说明验证结果、尚未完成事项及障碍。区分静态检查、实际编译和真机回归。
 
-- Never ever try to compile or assemble for Standard Build, alwasy for termuxBuild only
+## 4. 构建与发布
 
-- If you are not 100% sure for someting how to do, never try to do, always ask user for direction this case without understanding what user want.
+- 正式 APK 与运行环境使用 Agclio 自己的发布渠道，保持两者独立更新及版本兼容。
+- 构建依据经过验证的 main 提交或由其派生的短期发布候选，记录完整提交 SHA、源分支、工作区状态、versionCode 与产物校验信息。
+- 保持现有应用 ID、签名证书及更新兼容性，除非用户明确授权迁移。签名材料与凭据保存在仓库外。
+- 默认将 Gradle、APK 构建及安装交由约定的外部构建环境执行；只有用户明确授权才在本地执行。手机端沿用现有 Termux/adev 构建约定。启动构建或长时任务前检查是否已有同类进程，避免重复执行。
+- 正式发布须获得用户授权，并通过实际构建、签名与功能回归验证。发布标签与源码提交对应。
+- 迁移期间如构建脚本、文档或更新配置仍引用旧仓库或旧分支，先核对实际用途，再按 Agclio 的发布约定统一修正；未经核验的发布流程不得直接用于正式发布。
