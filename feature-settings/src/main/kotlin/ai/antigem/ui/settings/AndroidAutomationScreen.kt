@@ -1,6 +1,9 @@
 package ai.antigem.ui.settings
 
 import ai.antigem.core.resources.R
+import ai.antigem.ui.designsystem.DsSettingsRow
+import ai.antigem.ui.designsystem.DsSettingsGroup
+import ai.antigem.theme.AntiGemDesign
 import ai.antigem.data.adb.AdbConnectManager
 import ai.antigem.data.adb.ShizukuAutomation
 import ai.antigem.data.automation.AndroidAutomation
@@ -75,41 +78,27 @@ fun AndroidAutomationScreen(cardBg: Color, cardBorder: BorderStroke, onOpenAdbCo
         Modifier.fillMaxSize().bouncyVerticalScroll(rememberScrollState()).padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        // Status
-        val (tint, title, subtitle) = when {
-            running -> Triple(QuotaGreen, "已允许", "拥有 Android 自动化 MCP 的智能体可以控制这台手机")
-            enabledInSettings -> Triple(Amber, "未运行", "服务已开启，但 Android 还没启动它。关掉再打开试试。")
-            else -> Triple(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.5f), "未允许", "授予下面的无障碍权限即可使用")
+        val (tint, title) = when {
+            running -> QuotaGreen to stringResource(R.string.agclio_ui_accessibility_enabled)
+            enabledInSettings -> Amber to stringResource(R.string.agclio_ui_accessibility_not_running)
+            else -> MaterialTheme.colorScheme.onSurfaceVariant to stringResource(R.string.agclio_ui_accessibility_not_granted)
         }
-        DsGroupedCard(containerColor = cardBg) {
-            Row(Modifier.fillMaxWidth().padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
-                Box(Modifier.size(48.dp).clip(RoundedCornerShape(12.dp)).background(tint.copy(alpha = 0.12f)), contentAlignment = Alignment.Center) {
-                    Icon(Icons.Outlined.TouchApp, null, tint = tint, modifier = Modifier.size(26.dp))
-                }
-                Spacer(Modifier.width(14.dp))
-                Column(Modifier.weight(1f)) {
-                    Text(title, fontSize = 16.sp, fontWeight = FontWeight.Bold)
-                    Text(subtitle, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-            }
+        DsSettingsGroup(1, containerColor = cardBg) {
+            DsSettingsRow(stringResource(R.string.android_automation_screen_accessibility_service),
+                icon = Icons.Outlined.TouchApp, trailing = {
+                    Text(title, color = tint, style = AntiGemDesign.typography.rowSubtitle)
+                })
         }
 
         DsHintBanner(
-            text = "授予无障碍权限后，连接了 Android 自动化 MCP 的智能体将能读取屏幕内容（含消息、密码等）、点击、输入，以及打开或卸载应用。仅在你信任所连接的智能体时开启。",
+            text = stringResource(R.string.agclio_ui_accessibility_risk),
             icon = Icons.Outlined.WarningAmber,
             tone = DsStatusTone.DANGER
         )
 
-        // 1. Accessibility service (required)
-        StepCard(
-            1,
-            stringResource(R.string.android_automation_screen_accessibility_service),
-            if (running) stringResource(R.string.app_permissions_dialog_allowed) else stringResource(R.string.app_permissions_dialog_required),
-            cardBg,
-            cardBorder,
-            badgeColor = if (running) QuotaGreen else Amber
-        ) {
-            CheckRow("Agclio Android 自动化", running)
+        DsGroupedCard(containerColor = cardBg) {
+            Column(Modifier.fillMaxWidth().padding(AntiGemDesign.spacing.lg),
+                verticalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.sm)) {
             if (!running) {
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     DsButton(
@@ -191,7 +180,7 @@ fun AndroidAutomationScreen(cardBg: Color, cardBorder: BorderStroke, onOpenAdbCo
                 shizukuError?.let { DsHintBanner(text = it, icon = Icons.Outlined.ErrorOutline, tone = DsStatusTone.DANGER) }
                 adbError?.let { DsHintBanner(text = it, icon = Icons.Outlined.ErrorOutline, tone = DsStatusTone.DANGER) }
                 DsHintBanner(
-                    text = "Android 13+：若开关不可用，请在应用信息中允许受限设置。",
+                    text = stringResource(R.string.agclio_ui_restricted_settings),
                     icon = Icons.Outlined.Info,
                     tone = DsStatusTone.WARNING,
                     actionLabel = stringResource(R.string.android_automation_screen_open_app_info),
@@ -211,34 +200,20 @@ fun AndroidAutomationScreen(cardBg: Color, cardBorder: BorderStroke, onOpenAdbCo
                     kind = DsButtonKind.OUTLINE
                 )
             }
+            }
         }
 
-        // 2. Screenshots come with the service on Android 11+
         val screenshots = AndroidAutomation.canTakeScreenshots()
-        StepCard(2, stringResource(R.string.android_automation_screen_screenshots), if (screenshots && running) stringResource(R.string.app_permissions_dialog_allowed) else null, cardBg, cardBorder) {
-            Hint(
-                if (screenshots) "随无障碍服务启用，受保护页面无法截图。"
-                else stringResource(R.string.android_automation_screen_android_10_and_older_can_t_take)
-            )
-        }
-
-        // 3. ADB (optional)
-        StepCard(
-            3,
-            stringResource(R.string.android_automation_screen_adb_optional),
-            if (adbDevice != null) stringResource(R.string.connection_status_connected) else stringResource(R.string.android_automation_screen_optional),
-            cardBg,
-            cardBorder,
-            badgeColor = if (adbDevice != null) QuotaGreen else AppColors.textSecondary
-        ) {
-            CheckRow("ADB", adbDevice != null)
-            adbDevice?.let { Mono(it.serial) }
-            if (adbDevice == null) {
-                DsButton(
-                    text = stringResource(R.string.android_automation_screen_open_adb_connect),
-                    onClick = onOpenAdbConnect,
-                    kind = DsButtonKind.OUTLINE
-                )
+        DsSettingsGroup(2, containerColor = cardBg) { index ->
+            when (index) {
+                0 -> DsSettingsRow(stringResource(R.string.android_automation_screen_screenshots),
+                    subtitle = if (screenshots) stringResource(R.string.agclio_ui_screenshot_protected)
+                        else stringResource(R.string.android_automation_screen_android_10_and_older_can_t_take),
+                    trailingText = if (screenshots && running) stringResource(R.string.agclio_ui_available)
+                        else stringResource(R.string.agclio_ui_unavailable))
+                1 -> DsSettingsRow(stringResource(R.string.android_automation_screen_adb_optional),
+                    trailingText = if (adbDevice != null) stringResource(R.string.connection_status_connected) else stringResource(R.string.settings_dialog_not_connected),
+                    showChevron = true, onClick = onOpenAdbConnect, subtitle = adbDevice?.serial)
             }
         }
 

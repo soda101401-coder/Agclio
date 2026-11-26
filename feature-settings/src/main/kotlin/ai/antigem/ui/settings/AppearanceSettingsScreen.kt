@@ -301,7 +301,7 @@ private fun AppearanceSubScreen(
     val displayPolicy by ai.antigem.data.preferences.ChatDisplayPrefs.policy.collectAsState()
     LaunchedEffect(navCtx) { ai.antigem.data.preferences.ComposerGlowPrefs.init(navCtx) }
     val glow by ai.antigem.data.preferences.ComposerGlowPrefs.config.collectAsState()
-    val glowLabel = ai.antigem.data.preferences.ComposerGlowPrefs.presets.firstOrNull { it.id == glow.presetId }?.label ?: "自定义"
+    val glowLabel = ai.antigem.data.preferences.ComposerGlowPrefs.presets.firstOrNull { it.id == glow.presetId }?.label ?: stringResource(R.string.agclio_ui_custom)
     var opened by rememberSaveable { mutableStateOf<String?>(null) }
     fun toggle(id: String) { opened = if (opened == id) null else id }
     val context = LocalContext.current
@@ -323,86 +323,70 @@ private fun AppearanceSubScreen(
             .padding(horizontal = AntiGemDesign.spacing.screenHorizontal, vertical = AntiGemDesign.spacing.md),
         verticalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.lg)
     ) {
-        DsSectionHeader("常规")
+        DsSectionHeader(stringResource(R.string.agclio_ui_general))
         DsSettingsGroup(4, containerColor = cardBg) { index ->
             when (index) {
-                0 -> AppearanceDetailRow("顶部导航", if (navStyle == ai.antigem.data.preferences.ChatNavStyle.FLOATING_DROPDOWN) "单行悬浮" else "折叠胶囊", opened == "nav", { toggle("nav") }) {
-            val navStyleOptions = remember {
-                listOf(
-                    ai.antigem.ui.designsystem.DsSegmentOption(
-                        ai.antigem.data.preferences.ChatNavStyle.FLOATING_DROPDOWN,
-                        "单行悬浮导航"
-                    ),
-                    ai.antigem.ui.designsystem.DsSegmentOption(
-                        ai.antigem.data.preferences.ChatNavStyle.COLLAPSIBLE_CAPSULE_BOTTOM_WORKSPACE,
-                        "折叠胶囊 + 底部工作区"
+                0 -> AppearanceDetailRow(stringResource(R.string.agclio_ui_top_navigation), if (navStyle == ai.antigem.data.preferences.ChatNavStyle.FLOATING_DROPDOWN) stringResource(R.string.agclio_ui_nav_single) else stringResource(R.string.agclio_ui_nav_capsule), opened == "nav", { toggle("nav") }) {
+                    val navStyleOptions = listOf(
+                            ai.antigem.ui.designsystem.DsSegmentOption(
+                                ai.antigem.data.preferences.ChatNavStyle.FLOATING_DROPDOWN,
+                                stringResource(R.string.agclio_ui_nav_single)
+                            ),
+                            ai.antigem.ui.designsystem.DsSegmentOption(
+                                ai.antigem.data.preferences.ChatNavStyle.COLLAPSIBLE_CAPSULE_BOTTOM_WORKSPACE,
+                                stringResource(R.string.agclio_ui_nav_capsule_workspace)
+                            )
+                        )
+                    ai.antigem.ui.designsystem.DsSlidingSelector(
+                        style = ai.antigem.ui.designsystem.DsSlidingSelectorStyle.HighContrast,
+                        options = navStyleOptions,
+                        selected = navStyle,
+                        onSelect = { style ->
+                            ai.antigem.data.preferences.ChatNavStylePrefs.setStyle(navCtx, style)
+                        },
+                        equalWidth = true,
+                        contentPadding = PaddingValues(4.dp),
+                        itemSpacing = 4.dp,
+                        itemContentPadding = PaddingValues(horizontal = 8.dp, vertical = 9.dp),
+                        minItemHeight = 40.dp,
+                        textStyle = MaterialTheme.typography.labelMedium.copy(
+                            fontSize = 12.5.sp,
+                            fontWeight = FontWeight.SemiBold
+                        )
                     )
-                )
-            }
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 12.dp, vertical = 10.dp)
-            ) {
-                ai.antigem.ui.designsystem.DsSlidingSelector(
-                    style = ai.antigem.ui.designsystem.DsSlidingSelectorStyle.HighContrast,
-                    options = navStyleOptions,
-                    selected = navStyle,
-                    onSelect = { style ->
-                        ai.antigem.data.preferences.ChatNavStylePrefs.setStyle(navCtx, style)
-                    },
-                    equalWidth = true,
-                    contentPadding = PaddingValues(4.dp),
-                    itemSpacing = 4.dp,
-                    itemContentPadding = PaddingValues(horizontal = 8.dp, vertical = 9.dp),
-                    minItemHeight = 40.dp,
-                    textStyle = MaterialTheme.typography.labelMedium.copy(
-                        fontSize = 12.5.sp,
-                        fontWeight = FontWeight.SemiBold
-                    )
-                )
-            }
                 }
-                1 -> AppearanceDetailRow("消息显示", when (displayPolicy.mode) {
-                    ai.antigem.domain.model.ChatDisplayMode.CONCISE -> "精简"
-                    ai.antigem.domain.model.ChatDisplayMode.STANDARD -> "标准"
-                    ai.antigem.domain.model.ChatDisplayMode.DETAILED -> "详细"
+                1 -> AppearanceDetailRow(stringResource(R.string.agclio_ui_message_display), when (displayPolicy.mode) {
+                    ai.antigem.domain.model.ChatDisplayMode.CONCISE -> stringResource(R.string.agclio_ui_display_concise)
+                    ai.antigem.domain.model.ChatDisplayMode.STANDARD -> stringResource(R.string.agclio_ui_display_standard)
+                    ai.antigem.domain.model.ChatDisplayMode.DETAILED -> stringResource(R.string.agclio_ui_display_detailed)
                 }, opened == "messages", { toggle("messages") }) {
-            val displayModeOptions = remember {
-                listOf(
-                    ai.antigem.ui.designsystem.DsSegmentOption(ai.antigem.domain.model.ChatDisplayMode.CONCISE, "精简"),
-                    ai.antigem.ui.designsystem.DsSegmentOption(ai.antigem.domain.model.ChatDisplayMode.STANDARD, "标准"),
-                    ai.antigem.ui.designsystem.DsSegmentOption(ai.antigem.domain.model.ChatDisplayMode.DETAILED, "详细")
-                )
-            }
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 12.dp, vertical = 10.dp)
-            ) {
-                ai.antigem.ui.designsystem.DsSlidingSelector(
-                    style = ai.antigem.ui.designsystem.DsSlidingSelectorStyle.HighContrast,
-                    options = displayModeOptions,
-                    selected = displayPolicy.mode,
-                    onSelect = { mode -> ai.antigem.data.preferences.ChatDisplayPrefs.setMode(mode) },
-                    equalWidth = true,
-                    contentPadding = PaddingValues(4.dp),
-                    itemSpacing = 4.dp,
-                    itemContentPadding = PaddingValues(horizontal = 10.dp, vertical = 9.dp),
-                    minItemHeight = 40.dp,
-                    textStyle = MaterialTheme.typography.labelMedium.copy(
-                        fontSize = 13.sp,
-                        fontWeight = FontWeight.SemiBold
+                    val displayModeOptions = listOf(
+                            ai.antigem.ui.designsystem.DsSegmentOption(ai.antigem.domain.model.ChatDisplayMode.CONCISE, stringResource(R.string.agclio_ui_display_concise)),
+                            ai.antigem.ui.designsystem.DsSegmentOption(ai.antigem.domain.model.ChatDisplayMode.STANDARD, stringResource(R.string.agclio_ui_display_standard)),
+                            ai.antigem.ui.designsystem.DsSegmentOption(ai.antigem.domain.model.ChatDisplayMode.DETAILED, stringResource(R.string.agclio_ui_display_detailed))
+                        )
+                    ai.antigem.ui.designsystem.DsSlidingSelector(
+                        style = ai.antigem.ui.designsystem.DsSlidingSelectorStyle.HighContrast,
+                        options = displayModeOptions,
+                        selected = displayPolicy.mode,
+                        onSelect = { mode -> ai.antigem.data.preferences.ChatDisplayPrefs.setMode(mode) },
+                        equalWidth = true,
+                        contentPadding = PaddingValues(4.dp),
+                        itemSpacing = 4.dp,
+                        itemContentPadding = PaddingValues(horizontal = 10.dp, vertical = 9.dp),
+                        minItemHeight = 40.dp,
+                        textStyle = MaterialTheme.typography.labelMedium.copy(
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.SemiBold
+                        )
                     )
-                )
-            }
                 }
-                2 -> AppearanceDetailRow("聊天字号", "${(chatFontScale * 100).toInt()}%", opened == "font", { toggle("font") }) {
+                2 -> AppearanceDetailRow(stringResource(R.string.agclio_ui_chat_font), "${(chatFontScale * 100).toInt()}%", opened == "font", { toggle("font") }) {
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                         Text(stringResource(R.string.settings_dialog_live_preview), modifier = Modifier.weight(1f), style = AntiGemDesign.typography.rowSubtitle)
-                        if (chatFontScale != 1.0f) DsButton("重置", { onSetChatFontScale(1.0f) }, kind = DsButtonKind.TEXT)
+                        if (chatFontScale != 1.0f) DsButton(stringResource(R.string.agclio_ui_reset), { onSetChatFontScale(1.0f) }, kind = DsButtonKind.TEXT)
                     }
-                    Column(modifier = Modifier.padding(14.dp)) {
+                    Column {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             verticalAlignment = Alignment.CenterVertically
@@ -419,18 +403,16 @@ private fun AppearanceSubScreen(
                             Spacer(modifier = Modifier.width(10.dp))
                             Text("A", fontSize = 20.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface)
                         }
-                    
+
                         Spacer(modifier = Modifier.height(8.dp))
-                    
-                        val presets = remember {
-                            listOf(
-                                ai.antigem.ui.designsystem.DsSegmentOption(0.85f, "小"),
-                                ai.antigem.ui.designsystem.DsSegmentOption(1.00f, "标准"),
-                                ai.antigem.ui.designsystem.DsSegmentOption(1.15f, "中"),
-                                ai.antigem.ui.designsystem.DsSegmentOption(1.30f, "大"),
-                                ai.antigem.ui.designsystem.DsSegmentOption(1.50f, "特大")
+
+                        val presets = listOf(
+                                ai.antigem.ui.designsystem.DsSegmentOption(0.85f, stringResource(R.string.agclio_ui_font_small)),
+                                ai.antigem.ui.designsystem.DsSegmentOption(1.00f, stringResource(R.string.agclio_ui_display_standard)),
+                                ai.antigem.ui.designsystem.DsSegmentOption(1.15f, stringResource(R.string.agclio_ui_font_medium)),
+                                ai.antigem.ui.designsystem.DsSegmentOption(1.30f, stringResource(R.string.agclio_ui_font_large)),
+                                ai.antigem.ui.designsystem.DsSegmentOption(1.50f, stringResource(R.string.agclio_ui_font_huge))
                             )
-                        }
                         val activePresetScale = presets.firstOrNull { kotlin.math.abs(chatFontScale - it.value) < 0.04f }?.value ?: -1f
                         ai.antigem.ui.designsystem.DsSlidingSelector(
                             style = ai.antigem.ui.designsystem.DsSlidingSelectorStyle.HighContrast,
@@ -460,30 +442,30 @@ private fun AppearanceSubScreen(
                             fontSize = (13 * chatFontScale).sp, lineHeight = (19 * chatFontScale).sp)
                     }
                 }
-                3 -> DsAnchoredChoiceRow("折叠工具步骤", (listOf(0) + (2..10)).map {
-                    DsSegmentOption(it, if (it == 0) "关闭" else "$it 步起")
+                3 -> DsAnchoredChoiceRow(stringResource(R.string.agclio_ui_fold_tool_steps), (listOf(0) + (2..10)).map {
+                    DsSegmentOption(it, if (it == 0) stringResource(R.string.agclio_ui_off) else stringResource(R.string.agclio_ui_fold_from_steps, it))
                 }, completedToolFoldMinimum, onSetCompletedToolFoldMinimum)
             }
         }
 
-        DsSectionHeader("聊天")
+        DsSectionHeader(stringResource(R.string.agclio_ui_chat))
         DsSettingsGroup(3, containerColor = cardBg) { index ->
             when (index) {
-                0 -> AppearanceDetailRow("运行流光", glowLabel, opened == "glow", { toggle("glow") }) {
-                    ComposerGlowSettingsSection(cardBg = cardBg, cardBorder = cardBorder)
+                0 -> AppearanceDetailRow(stringResource(R.string.agclio_ui_running_glow), glowLabel, opened == "glow", { toggle("glow") }) {
+                    ComposerGlowSettingsSection(glow)
                 }
                 1 -> DsSettingsRow(stringResource(R.string.settings_dialog_group_chats_by_workspace),
                     trailing = { DsSwitch(groupChatsByWorkspace, onToggleGroupChatsByWorkspace) })
-                2 -> AppearanceDetailRow("聊天快捷按钮", "${chatHeaderItems.size} 项", opened == "chatIcons", { toggle("chatIcons") }) {
+                2 -> AppearanceDetailRow(stringResource(R.string.agclio_ui_chat_shortcuts), stringResource(R.string.agclio_ui_item_count, chatHeaderItems.size), opened == "chatIcons", { toggle("chatIcons") }) {
                     AppearanceShortcutList(chatHeaderItems, onSetChatHeaderItems, floating = false)
                 }
             }
         }
 
-        DsSectionHeader("悬浮导航")
+        DsSectionHeader(stringResource(R.string.agclio_ui_floating_navigation))
         DsSettingsGroup(4, containerColor = cardBg) { index ->
             when (index) {
-                0 -> AppearanceDetailRow("布局方向", if (floatingSwitcherOrientation.equals("VERTICAL", true)) "垂直" else "水平", opened == "direction", { toggle("direction") }) {
+                0 -> AppearanceDetailRow(stringResource(R.string.settings_dialog_layout_orientation), if (floatingSwitcherOrientation.equals("VERTICAL", true)) stringResource(R.string.settings_dialog_vertical) else stringResource(R.string.settings_dialog_horizontal), opened == "direction", { toggle("direction") }) {
                     val orientationOptions = listOf(
                         ai.antigem.ui.designsystem.DsSegmentOption("VERTICAL", stringResource(R.string.settings_dialog_vertical)),
                         ai.antigem.ui.designsystem.DsSegmentOption("HORIZONTAL", stringResource(R.string.settings_dialog_horizontal))
@@ -524,9 +506,9 @@ private fun AppearanceSubScreen(
                             )
                         }
                     }
-                    
+
                 }
-                1 -> AppearanceDetailRow("自动折叠", if (floatingSwitcherAutoCollapseSec == 0) "从不" else "${floatingSwitcherAutoCollapseSec}s", opened == "timeout", { toggle("timeout") }) {
+                1 -> AppearanceDetailRow(stringResource(R.string.agclio_ui_auto_collapse), if (floatingSwitcherAutoCollapseSec == 0) stringResource(R.string.review_ui_never) else stringResource(R.string.agclio_ui_seconds, floatingSwitcherAutoCollapseSec), opened == "timeout", { toggle("timeout") }) {
                     val timeouts = listOf(
                         ai.antigem.ui.designsystem.DsSegmentOption(0, stringResource(R.string.review_ui_never)),
                         ai.antigem.ui.designsystem.DsSegmentOption(3, "3s"),
@@ -549,16 +531,16 @@ private fun AppearanceSubScreen(
                             fontWeight = FontWeight.SemiBold
                         )
                     )
-                    
+
                 }
-                2 -> AppearanceDetailRow("图标与顺序", "${floatingSwitcherItems.size} 项", opened == "floatingIcons", { toggle("floatingIcons") }) {
+                2 -> AppearanceDetailRow(stringResource(R.string.agclio_ui_icon_order), stringResource(R.string.agclio_ui_item_count, floatingSwitcherItems.size), opened == "floatingIcons", { toggle("floatingIcons") }) {
                     AppearanceShortcutList(floatingSwitcherItems, onSetFloatingSwitcherItems, floating = true)
                 }
-                3 -> DsSettingsRow("重置悬浮位置", icon = Icons.Outlined.Refresh, onClick = onResetFloatingSwitcherPosition)
+                3 -> DsSettingsRow(stringResource(R.string.agclio_ui_reset_floating_position), icon = Icons.Outlined.Refresh, onClick = onResetFloatingSwitcherPosition)
             }
         }
 
-        DsSectionHeader("终端")
+        DsSectionHeader(stringResource(R.string.agclio_ui_terminal))
         DsSettingsGroup(if (isTerminalLauncherEnabled) 2 else 1, containerColor = cardBg) { index ->
             when (index) {
                 0 -> DsSettingsRow(stringResource(R.string.settings_dialog_separate_terminal_app_icon),
@@ -568,7 +550,7 @@ private fun AppearanceSubScreen(
                             context = context, enabled = enable, style = terminalLauncherStyle)
                         coroutineScope.launch { authPrefs.setTerminalLauncherEnabled(enable) }
                     }) })
-                1 -> DsAnchoredChoiceRow("图标样式", listOf(
+                1 -> DsAnchoredChoiceRow(stringResource(R.string.agclio_ui_icon_style), listOf(
                     DsSegmentOption(ai.antigem.data.preferences.TerminalLauncherManager.STYLE_ANTITERM, "AntiTerm"),
                     DsSegmentOption(ai.antigem.data.preferences.TerminalLauncherManager.STYLE_TERMUX, "Termux")
                 ), terminalLauncherStyle, ::setTerminalStyle)
@@ -616,8 +598,8 @@ private fun AppearanceShortcutList(items: List<String>, onSetItems: (List<String
             "ide" -> "IDE"
             "terminal" -> stringResource(R.string.review_ui_item_terminal)
             "notes" -> stringResource(R.string.review_ui_item_notes)
-            "files" -> "文件"
-            "run" -> "运行"
+            "files" -> stringResource(R.string.agclio_ui_files)
+            "run" -> stringResource(R.string.agclio_ui_run)
             else -> id
         }
         val icon = when (id) {
@@ -652,112 +634,91 @@ private fun AppearanceShortcutList(items: List<String>, onSetItems: (List<String
  * Shows a live preview pill and extensible preset chips (including multi-color blends & off).
  */
 @Composable
-private fun ComposerGlowSettingsSection(
-    cardBg: Color,
-    cardBorder: BorderStroke
-) {
-    val context = LocalContext.current
+private fun ComposerGlowSettingsSection(config: ai.antigem.data.preferences.ComposerGlowConfig) {
     val isDark = isAppInDarkTheme()
-    LaunchedEffect(context) {
-        ai.antigem.data.preferences.ComposerGlowPrefs.init(context)
-    }
-    val config by ai.antigem.data.preferences.ComposerGlowPrefs.config.collectAsState()
-
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.md)) {
+        // Live preview of the selected running glow border
         Surface(
-            modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(14.dp),
-            color = cardBg,
-            border = cardBorder
+            modifier = Modifier
+                .fillMaxWidth()
+                .composerActiveBorderGlow(
+                    active = config.isEnabled,
+                    config = config,
+                    cornerRadius = 16.dp,
+                    isDark = isDark
+                ),
+            shape = RoundedCornerShape(16.dp),
+            color = MaterialTheme.colorScheme.background,
+            border = if (config.isEnabled) null else BorderStroke(
+                1.dp,
+                MaterialTheme.colorScheme.onSurface.copy(alpha = 0.12f)
+            )
         ) {
-            Column(
-                modifier = Modifier.padding(12.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
+            Row(
+                modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
             ) {
-                // Live preview of the selected running glow border
+                Text(
+                    text = if (config.isEnabled) stringResource(R.string.agclio_ui_glow_preview) else stringResource(R.string.agclio_ui_glow_preview_off),
+                    fontSize = 12.5.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                val activeLabel = ai.antigem.data.preferences.ComposerGlowPrefs.presets
+                    .firstOrNull { it.id == config.presetId }?.label ?: stringResource(R.string.agclio_ui_custom)
+                Text(
+                    text = activeLabel,
+                    fontSize = 11.5.sp,
+                    fontWeight = FontWeight.Medium,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+            }
+        }
+
+        // Preset palette chips
+        FlowRow(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            ai.antigem.data.preferences.ComposerGlowPrefs.presets.forEach { preset ->
+                val selected = config.presetId == preset.id
                 Surface(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .composerActiveBorderGlow(
-                            active = config.isEnabled,
-                            config = config,
-                            cornerRadius = 16.dp,
-                            isDark = isDark
-                        ),
-                    shape = RoundedCornerShape(16.dp),
-                    color = MaterialTheme.colorScheme.background,
-                    border = if (config.isEnabled) null else BorderStroke(
-                        1.dp,
-                        MaterialTheme.colorScheme.onSurface.copy(alpha = 0.12f)
-                    )
+                    onClick = { ai.antigem.data.preferences.ComposerGlowPrefs.selectPreset(preset.id) },
+                    shape = RoundedCornerShape(12.dp),
+                    color = if (selected) dsHighContrastFill() else MaterialTheme.colorScheme.surfaceVariant,
+                    contentColor = if (selected) dsOnHighContrastFill() else MaterialTheme.colorScheme.onSurface
                 ) {
                     Row(
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
-                        Text(
-                            text = if (config.isEnabled) "运行中预览 · 流光已开启" else "运行中预览 · 已关闭",
-                            fontSize = 12.5.sp,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                        val activeLabel = ai.antigem.data.preferences.ComposerGlowPrefs.presets
-                            .firstOrNull { it.id == config.presetId }?.label ?: "自定义"
-                        Text(
-                            text = activeLabel,
-                            fontSize = 11.5.sp,
-                            fontWeight = FontWeight.Medium,
-                            color = MaterialTheme.colorScheme.onSurface
-                        )
-                    }
-                }
-
-                // Preset palette chips
-                FlowRow(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    ai.antigem.data.preferences.ComposerGlowPrefs.presets.forEach { preset ->
-                        val selected = config.presetId == preset.id
-                        Surface(
-                            onClick = { ai.antigem.data.preferences.ComposerGlowPrefs.selectPreset(preset.id) },
-                            shape = RoundedCornerShape(12.dp),
-                            color = if (selected) dsHighContrastFill() else MaterialTheme.colorScheme.surfaceVariant,
-                            contentColor = if (selected) dsOnHighContrastFill() else MaterialTheme.colorScheme.onSurface
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(6.dp)
-                            ) {
-                                if (preset.argbColors.size >= 2) {
-                                    Box(
-                                        modifier = Modifier
-                                            .size(14.dp)
-                                            .clip(CircleShape)
-                                            .background(
-                                                androidx.compose.ui.graphics.Brush.linearGradient(
-                                                    preset.argbColors.map { Color(it) }
-                                                )
-                                            )
+                        if (preset.argbColors.size >= 2) {
+                            Box(
+                                modifier = Modifier
+                                    .size(14.dp)
+                                    .clip(CircleShape)
+                                    .background(
+                                        androidx.compose.ui.graphics.Brush.linearGradient(
+                                            preset.argbColors.map { Color(it) }
+                                        )
                                     )
-                                } else {
-                                    Icon(
-                                        imageVector = Icons.Outlined.Block,
-                                        contentDescription = null,
-                                        tint = if (selected) dsOnHighContrastFill() else MaterialTheme.colorScheme.onSurfaceVariant,
-                                        modifier = Modifier.size(14.dp)
-                                    )
-                                }
-                                Text(
-                                    text = preset.label,
-                                    fontSize = 12.sp,
-                                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
-                                    color = if (selected) dsOnHighContrastFill() else MaterialTheme.colorScheme.onSurface
-                                )
-                            }
+                            )
+                        } else {
+                            Icon(
+                                imageVector = Icons.Outlined.Block,
+                                contentDescription = null,
+                                tint = if (selected) dsOnHighContrastFill() else MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(14.dp)
+                            )
                         }
+                        Text(
+                            text = preset.label,
+                            fontSize = 12.sp,
+                            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                            color = if (selected) dsOnHighContrastFill() else MaterialTheme.colorScheme.onSurface
+                        )
                     }
                 }
             }

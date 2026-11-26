@@ -41,6 +41,7 @@ import ai.antigem.ui.designsystem.DsButtonKind
 import ai.antigem.ui.designsystem.DsHairlineDivider
 import ai.antigem.ui.designsystem.DsHintBanner
 import ai.antigem.ui.designsystem.DsSectionHeader
+import ai.antigem.ui.designsystem.DsGroupedCard
 import ai.antigem.ui.designsystem.DsSettingsGroup
 import ai.antigem.ui.designsystem.DsSettingsRow
 import ai.antigem.ui.designsystem.DsStatusPill
@@ -104,47 +105,20 @@ internal fun AboutSubScreen(
             .padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
-        // 1. App Header & Branding Card
-        SettingsGroupCard(color = cardBg) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(20.dp),
-                horizontalAlignment = Alignment.CenterHorizontally
-            ) {
+        DsGroupedCard(containerColor = cardBg) {
+            Row(Modifier.fillMaxWidth().padding(AntiGemDesign.spacing.lg),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.md)) {
                 ai.antigem.ui.components.AppIconImage(
                     contentDescription = null,
-                    modifier = Modifier
-                        .size(48.dp)
-                        .clip(RoundedCornerShape(12.dp))
+                    modifier = Modifier.size(56.dp).clip(RoundedCornerShape(AntiGemDesign.radii.md))
                 )
-                Spacer(modifier = Modifier.height(12.dp))
-                Text(
-                    text = stringResource(R.string.app_name),
-                    style = AntiGemDesign.typography.pageTitle,
-                    color = MaterialTheme.colorScheme.onSurface
-                )
-                Text(
-                    text = stringResource(R.string.settings_dialog_antigravity_mobile_hub_ai_pair_programmer),
-                    fontSize = 12.sp,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    textAlign = TextAlign.Center
-                )
-                Spacer(modifier = Modifier.height(10.dp))
-                val variantColor = QuotaGreen
-                Surface(
-                    shape = RoundedCornerShape(20.dp),
-                    color = variantColor.copy(alpha = 0.12f),
-                    border = BorderStroke(1.dp, variantColor.copy(alpha = 0.3f))
-                ) {
-                    Text(
-                        text = "v${ai.antigem.data.preferences.AppBuildConfig.versionName} (${ai.antigem.data.preferences.AppBuildConfig.versionCode})",
-                        fontSize = 11.5.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        fontFamily = FontFamily.Monospace,
-                        color = variantColor,
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp)
-                    )
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.xs)) {
+                    Text(stringResource(R.string.app_name), style = AntiGemDesign.typography.pageTitle)
+                    Text(stringResource(R.string.settings_dialog_antigravity_mobile_hub_ai_pair_programmer),
+                        style = AntiGemDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text("v${ai.antigem.data.preferences.AppBuildConfig.versionName} (${ai.antigem.data.preferences.AppBuildConfig.versionCode})",
+                        style = AntiGemDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
         }

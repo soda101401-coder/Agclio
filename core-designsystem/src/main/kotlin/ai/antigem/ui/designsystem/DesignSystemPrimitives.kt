@@ -826,21 +826,21 @@ fun DsHintBanner(
                 verticalAlignment = Alignment.Top,
                 horizontalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.sm)
             ) {
-            if (icon != null) {
-                Icon(
-                    imageVector = icon,
-                    contentDescription = null,
-                    tint = toneColor,
-                    modifier = Modifier.size(18.dp)
+                if (icon != null) {
+                    Icon(
+                        imageVector = icon,
+                        contentDescription = null,
+                        tint = toneColor,
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
+                Text(
+                    text = text,
+                    fontSize = 13.sp,
+                    lineHeight = 18.sp,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    modifier = Modifier.weight(1f)
                 )
-            }
-            Text(
-                text = text,
-                fontSize = 13.sp,
-                lineHeight = 18.sp,
-                color = MaterialTheme.colorScheme.onSurface,
-                modifier = Modifier.weight(1f)
-            )
             }
             if (actionLabel != null && onAction != null) {
                 DsButton(actionLabel, onAction, modifier = Modifier.align(Alignment.End), kind = DsButtonKind.TEXT)

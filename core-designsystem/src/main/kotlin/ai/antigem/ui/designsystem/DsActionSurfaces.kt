@@ -87,7 +87,6 @@ fun DsAnchoredPopup(
     onDismissRequest: () -> Unit,
     maxMenuWidth: Dp = 320.dp,
     onClosed: (() -> Unit)? = null,
-    maxMenuHeight: Dp = 560.dp,
     content: @Composable ColumnScope.() -> Unit
 ) {
     val transition = remember { MutableTransitionState(false) }
@@ -146,7 +145,7 @@ fun DsAnchoredPopup(
                     ) {
                         val screenHeight = LocalConfiguration.current.screenHeightDp.dp
                         val screenWidth = LocalConfiguration.current.screenWidthDp.dp
-                        val maxHeight = (screenHeight - padding * 2).coerceAtLeast(56.dp).coerceAtMost(maxMenuHeight)
+                        val maxHeight = (screenHeight - padding * 2).coerceAtLeast(56.dp).coerceAtMost(560.dp)
                         val maxWidth = (screenWidth - padding * 2).coerceAtLeast(56.dp).coerceAtMost(maxMenuWidth.coerceAtLeast(56.dp))
                         Column(
                             Modifier.widthIn(min = minOf(200.dp, maxWidth), max = maxWidth)
