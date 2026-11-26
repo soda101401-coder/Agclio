@@ -8,7 +8,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 /**
- * Registers UI-backed MCP endpoint providers (Browser, Extension Developer,
+ * Registers UI-backed MCP endpoint providers (Extension Developer,
  * Google Flow) with [LocalMcpRegistry] at app startup.
  */
 object BrowserMcpRegistration {
@@ -18,20 +18,6 @@ object BrowserMcpRegistration {
             "and inspect logs to fix failures. No app source or manual ZIP handling is needed."
 
     fun registerAll() {
-        LocalMcpRegistry.register(object : LocalMcpEndpointProvider {
-            override val endpoint = McpEndpoint.BROWSER
-            override fun instructions(context: Context?): String =
-                ai.antigem.ui.browser.mcp.BrowserMcp.INSTRUCTIONS +
-                    (context?.let { ai.antigem.data.rea.ReaManager.browserMcpNote(it) } ?: "")
-            override fun isHiddenTool(toolName: String): Boolean =
-                ai.antigem.ui.browser.mcp.BrowserMcp.isHiddenTool(toolName)
-            override suspend fun tools(context: Context): JSONArray =
-                ai.antigem.ui.browser.mcp.BrowserMcp.tools()
-            override fun canHandleTool(toolName: String): Boolean = toolName.startsWith("browser_")
-            override suspend fun callTool(context: Context, toolName: String, args: JSONObject): JSONObject =
-                ai.antigem.ui.browser.mcp.BrowserMcp.call(context, toolName, args)
-        })
-
         LocalMcpRegistry.register(object : LocalMcpEndpointProvider {
             override val endpoint = McpEndpoint.EXTENSION_DEVELOPER
             override fun instructions(context: Context?): String = EXTENSION_DEV_INSTRUCTIONS

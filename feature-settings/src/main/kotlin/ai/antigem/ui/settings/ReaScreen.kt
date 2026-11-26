@@ -219,7 +219,6 @@ fun ReaScreen(
             if (device != null) Mono("adb 已连接：${device.serial}") else OutlinedButton(onClick = onOpenAdbConnect) { Text(stringResource(R.string.android_dev_screen_set_up_adb_connect)) }
         }
 
-        WebsitesCard(state, cardBg, cardBorder)
 
         ManualSetupCard(state, cardBg, cardBorder)
 
@@ -505,75 +504,6 @@ private fun SkillPluginCard(
         if (state.pluginInstalled) {
             Hint(stringResource(R.string.rea_screen_to_give_an_agent_the_skill_type))
         }
-    }
-}
-
-/**
- * Website analysis: REA's website tools on the browser's tabs. One switch adds the "web" tool group (and tells agents to
- * analyze with REA first); the other runs the loopback DevTools bridge REA connects to, with a warning that any app on
- * the phone can reach it while it is on.
- */
-@Composable
-private fun WebsitesCard(state: ReaManager.State, cardBg: Color, cardBorder: BorderStroke) {
-    val context = LocalContext.current
-    val bridge by ai.antigem.data.rea.ReaWebBridge.state.collectAsState()
-    InfoCard(
-        "网站分析（可选）", cardBg, cardBorder,
-        pill = when {
-            bridge.running -> "监听中" to Amber
-            state.webEnabled -> "已开启" to QuotaGreen
-            else -> "已关闭" to MaterialTheme.colorScheme.primary
-        }
-    ) {
-        Hint(stringResource(R.string.rea_screen_let_agents_analyze_websites_open_in_antigem))
-        SwitchRow(
-            "网站分析",
-            "会添加「网站」工具组，并让智能体优先用 REA 分析站点（含截图），浏览器 MCP 只用于 REA 做不到的事。",
-            state.webEnabled, enabled = state.ready
-        ) { ReaManager.setWebEnabled(it) }
-        if (!state.webEnabled) return@InfoCard
-        if (!state.usable) Hint(stringResource(R.string.rea_screen_install_rea_and_the_mcp_launcher_above))
-        Hint(stringResource(R.string.rea_screen_rea_servers_you_already_added_only_show))
-
-        SwitchRow(
-            "浏览器连接（端口 ${bridge.port}）",
-            "开放 ${bridge.endpoint}，让 REA 能通过 Chrome DevTools 访问浏览器标签页。只显示浏览器标签页，绝不会显示你的聊天。",
-            bridge.running
-        ) { ReaManager.setBrowserConnection(context, it) }
-        Surface(shape = RoundedCornerShape(10.dp), color = Amber.copy(alpha = 0.12f)) {
-            Text(
-                stringResource(R.string.rea_screen_while_this_is_on_any_app_on, bridge.port.toString()),
-                fontSize = 12.sp, color = Amber, modifier = Modifier.padding(10.dp)
-            )
-        }
-        bridge.error?.let { Text(it, fontSize = 12.sp, color = MaterialTheme.colorScheme.error) }
-        if (bridge.running) {
-            CopyLine(bridge.endpoint, mono = true)
-            Mono(
-                "${bridge.connections} 个 REA 连接已打开 · ${bridge.requests} 个请求" +
-                    (bridge.lastActivity?.let { "\n最近：$it" } ?: "")
-            )
-        }
-        Text(stringResource(R.string.android_dev_screen_try_in_chat), fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-        listOf(
-            "在浏览器打开 https://example.com，然后用 REA 分析它：结构、技术栈、脚本以及它调用的 API，并给出建议。",
-            "用 REA 检查当前打开的浏览器标签页，看有没有无障碍问题、控制台报错和失败请求，并附上截图。",
-            "用 REA 找出浏览器里这个站点用了哪些框架和库，给出依据。"
-        ).forEach { CopyLine(it) }
-    }
-}
-
-@Composable
-private fun SwitchRow(title: String, text: String, checked: Boolean, enabled: Boolean = true, onChange: (Boolean) -> Unit) {
-    Row(
-        verticalAlignment = Alignment.CenterVertically,
-        modifier = Modifier.fillMaxWidth().clickable(enabled = enabled) { onChange(!checked) }
-    ) {
-        Column(Modifier.weight(1f).padding(end = 12.dp)) {
-            Text(title, fontSize = 13.5.sp, fontWeight = FontWeight.Medium)
-            Text(text, fontSize = 11.5.sp, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f))
-        }
-        SettingsSwitch(checked = checked, enabled = enabled, onCheckedChange = onChange)
     }
 }
 
