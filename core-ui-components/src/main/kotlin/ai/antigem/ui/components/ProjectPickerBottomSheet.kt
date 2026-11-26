@@ -14,7 +14,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
-import androidx.compose.ui.text.style.TextAlign
 import ai.antigem.ui.designsystem.dsSoftSelectedFill
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -28,10 +27,12 @@ import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.CloudDownload
+import androidx.compose.foundation.BorderStroke
+import ai.antigem.theme.isAppInDarkTheme
 import androidx.compose.material.icons.outlined.CloudUpload
 import androidx.compose.material.icons.outlined.Folder
 import androidx.compose.material.icons.outlined.FolderOpen
-import androidx.compose.material.icons.outlined.Public
+import androidx.compose.material.icons.outlined.FolderOff
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -83,7 +84,8 @@ fun ProjectPickerDialog(
             Surface(
                 shape = RoundedCornerShape(AntiGemDesign.radii.composer),
                 color = MaterialTheme.colorScheme.surface,
-                shadowElevation = 2.dp,
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                shadowElevation = if (isAppInDarkTheme()) 0.dp else 4.dp,
                 tonalElevation = 0.dp,
                 modifier = Modifier.width(panelWidth).heightIn(max = maxHeight * 0.88f)
             ) {
@@ -121,8 +123,8 @@ fun ProjectPickerContent(
     val colors = MaterialTheme.colorScheme
     val actions = buildList<Triple<ImageVector, String, () -> Unit>> {
         if (editable) add(Triple(Icons.Outlined.FolderOpen, "打开文件夹", onBrowseFolder))
-        onCloneRepo?.takeIf { editable }?.let { add(Triple(Icons.Outlined.CloudDownload, stringResource(R.string.project_picker_bottom_sheet_use_git_repository), it)) }
-        onCreateCloud?.let { add(Triple(Icons.Outlined.CloudUpload, stringResource(R.string.agy_cloud_ui_new_cloud_project), it)) }
+        onCloneRepo?.takeIf { editable }?.let { add(Triple(Icons.Outlined.CloudDownload, "Git 仓库", it)) }
+        onCreateCloud?.let { add(Triple(Icons.Outlined.CloudUpload, "新建云项目", it)) }
         onManageWorkspaces?.let { add(Triple(Icons.Outlined.Settings, "管理工作区", it)) }
     }
     Column(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 6.dp)) {
@@ -152,30 +154,27 @@ fun ProjectPickerContent(
             modifier = Modifier.weight(1f, fill = false).fillMaxWidth().selectableGroup(),
             contentPadding = PaddingValues(bottom = 4.dp)
         ) {
-            if (cloudSection != null) {
-                item(key = "local_header") {
-                    Text("本地", style = MaterialTheme.typography.labelMedium, color = colors.onSurfaceVariant,
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp))
-                }
-            }
-            val offset = if (allowNoWorkspace) 1 else 0
-            val count = listedProjects.size + offset
             if (allowNoWorkspace) item(key = "local_none") {
                 WorkspacePickerRow(
-                    title = stringResource(R.string.project_picker_bottom_sheet_general_no_workspace),
-                    description = null, icon = Icons.Outlined.Public,
-                    selected = !cloudSelected && activeProject?.path.isNullOrBlank(), index = 0, count = count,
+                    title = "无工作区",
+                    description = "不指定项目目录", icon = Icons.Outlined.FolderOff,
+                    selected = !cloudSelected && activeProject?.path.isNullOrBlank(), index = 0, count = 1,
                     enabled = editable
                 ) {
                     if (onSelectProject(null)) onDismiss()
                 }
+            }
+            if (listedProjects.isNotEmpty()) item(key = "local_header") {
+                Text("本地工作区", style = MaterialTheme.typography.labelMedium,
+                    fontWeight = FontWeight.Medium, color = colors.onSurfaceVariant,
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
             }
             itemsIndexed(listedProjects, key = { _, project -> project.path }) { index, project ->
                 WorkspacePickerRow(
                     title = project.name.ifBlank { File(project.path).name.ifBlank { project.path } },
                     description = null, icon = Icons.Outlined.Folder,
                     selected = !cloudSelected && activeProject?.path == project.path,
-                    index = index + offset, count = count, enabled = editable
+                    index = index, count = listedProjects.size, enabled = editable
                 ) {
                     if (onSelectProject(project)) onDismiss()
                 }
@@ -192,22 +191,23 @@ fun ProjectPickerContent(
                         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                             pair.forEach { (icon, label, action) ->
                                 val interaction = remember { MutableInteractionSource() }
-                                Column(
+                                Row(
                                     modifier = Modifier.weight(1f)
                                         .pressScaleFeedback(interaction, pressedScale = 0.98f)
-                                        .clip(RoundedCornerShape(16.dp))
+                                        .clip(RoundedCornerShape(14.dp))
                                         .background(colors.surfaceVariant)
                                         .clickable(interactionSource = interaction, indication = null, role = Role.Button) {
                                             onDismiss()
                                             action()
                                         }
-                                        .heightIn(min = 60.dp).padding(horizontal = 6.dp, vertical = 9.dp),
-                                    horizontalAlignment = Alignment.CenterHorizontally,
-                                    verticalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterVertically)
+                                        .heightIn(min = 48.dp).padding(horizontal = 12.dp, vertical = 8.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
+                                    verticalAlignment = Alignment.CenterVertically
                                 ) {
-                                    Icon(icon, null, Modifier.size(20.dp), tint = colors.onSurface)
-                                    Text(label, style = MaterialTheme.typography.labelMedium,
-                                        color = colors.onSurface, textAlign = TextAlign.Center)
+                                    Icon(icon, null, Modifier.size(18.dp), tint = colors.onSurfaceVariant)
+                                    Text(label, style = MaterialTheme.typography.labelLarge,
+                                        fontWeight = FontWeight.Medium, color = colors.onSurface,
+                                        maxLines = 2, overflow = TextOverflow.Ellipsis)
                                 }
                             }
                             if (pair.size == 1 && actions.size > 1) Spacer(Modifier.weight(1f))
@@ -253,7 +253,7 @@ fun WorkspacePickerRow(
         Icon(icon, null, Modifier.size(20.dp), tint = colors.onSurfaceVariant)
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
             Text(title, style = MaterialTheme.typography.bodyLarge, color = colors.onSurface,
-                fontWeight = if (selected) FontWeight.Medium else FontWeight.Normal,
+                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
                 maxLines = 1, overflow = TextOverflow.Ellipsis)
             if (!description.isNullOrBlank()) {
                 Text(description, style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant,

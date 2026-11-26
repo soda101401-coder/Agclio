@@ -259,7 +259,8 @@ fun LazyListScope.cloudProjectsSection(
             text = stringResource(R.string.agy_cloud_ui_cloud),
             style = MaterialTheme.typography.labelMedium,
             color = subtle(),
-            modifier = Modifier.padding(horizontal = 4.dp, vertical = 6.dp)
+            fontWeight = FontWeight.Medium,
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
         )
     }
     if (error != null && projects.isEmpty()) {

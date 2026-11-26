@@ -424,7 +424,8 @@ fun DsChoiceRow(
     icon: ImageVector? = null,
     leading: (@Composable () -> Unit)? = null,
     badge: String? = null,
-    enabled: Boolean = true
+    enabled: Boolean = true,
+    titleFontWeight: FontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium
 ) {
     val bg = if (selected) dsSoftSelectedFill() else Color.Transparent
     val titleColor = if (enabled) MaterialTheme.colorScheme.onSurface
@@ -456,7 +457,7 @@ fun DsChoiceRow(
                 Text(
                     text = title,
                     fontSize = 15.sp,
-                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                    fontWeight = titleFontWeight,
                     color = titleColor,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
@@ -619,12 +620,15 @@ fun DsHairlineDivider(modifier: Modifier = Modifier) {
 fun ApplyPlainPopoverWindow(
     gravity: Int = android.view.Gravity.CENTER,
     yOffsetDp: Dp = 0.dp,
-    matchParentWidth: Boolean = false
+    matchParentWidth: Boolean = false,
+    xOffsetDp: Dp = 0.dp
 ) {
     val view = androidx.compose.ui.platform.LocalView.current
     val window = (view.parent as? androidx.compose.ui.window.DialogWindowProvider)?.window
-    val yPx = with(androidx.compose.ui.platform.LocalDensity.current) { yOffsetDp.roundToPx() }
-    androidx.compose.runtime.DisposableEffect(window, gravity, yPx, matchParentWidth) {
+    val density = androidx.compose.ui.platform.LocalDensity.current
+    val xPx = with(density) { xOffsetDp.roundToPx() }
+    val yPx = with(density) { yOffsetDp.roundToPx() }
+    androidx.compose.runtime.DisposableEffect(window, gravity, xPx, yPx, matchParentWidth) {
         window?.apply {
             clearFlags(android.view.WindowManager.LayoutParams.FLAG_DIM_BEHIND or
                 android.view.WindowManager.LayoutParams.FLAG_BLUR_BEHIND)
@@ -636,7 +640,7 @@ fun ApplyPlainPopoverWindow(
             setBackgroundDrawable(android.graphics.drawable.ColorDrawable(android.graphics.Color.TRANSPARENT))
             decorView.elevation = 0f
             setGravity(gravity)
-            attributes = attributes.apply { x = 0; y = yPx }
+            attributes = attributes.apply { x = xPx; y = yPx }
             setLayout(
                 if (matchParentWidth) android.view.WindowManager.LayoutParams.MATCH_PARENT
                 else android.view.WindowManager.LayoutParams.WRAP_CONTENT,
