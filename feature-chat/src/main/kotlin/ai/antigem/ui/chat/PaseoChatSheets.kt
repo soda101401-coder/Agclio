@@ -239,18 +239,24 @@ internal fun PaseoSubmissionStatus(submission: PaseoSubmission, canRestore: Bool
 internal fun ai.antigem.data.agent.paseo.PaseoPermission.toApprovalItem(
     agent: ai.antigem.domain.model.AgentKind,
     onAction: (ai.antigem.data.agent.paseo.PaseoPermissionAction) -> Unit,
-): ai.antigem.ui.agents.ApprovalItem = ai.antigem.ui.agents.ApprovalItem(
-    key = "$serverId:$key",
-    agent = agent,
-    icon = Icons.Outlined.Shield,
-    title = request.optString("title").ifBlank { request.optString("name", "Paseo 权限请求") },
-    reason = request.optString("description").takeIf { it.isNotBlank() },
-    primary = null,
-    directActions = actions.map { action ->
+): ai.antigem.ui.agents.ApprovalItem {
+    val primaryChoice = actions.firstOrNull()?.let { action ->
         ai.antigem.ui.agents.ApprovalChoice(action.label) { onAction(action) }
-    },
-    onDeny = {},
-)
+    } ?: ai.antigem.ui.agents.ApprovalChoice("允许") {}
+    val secondaryChoices = actions.drop(1).map { action ->
+        ai.antigem.ui.agents.ApprovalChoice(action.label) { onAction(action) }
+    }
+    return ai.antigem.ui.agents.ApprovalItem(
+        key = "$serverId:$key",
+        agent = agent,
+        icon = Icons.Outlined.Shield,
+        title = request.optString("title").ifBlank { request.optString("name", "Paseo 权限请求") },
+        reason = request.optString("description").takeIf { it.isNotBlank() },
+        primary = primaryChoice,
+        secondary = secondaryChoices,
+        onDeny = {},
+    )
+}
 
 @Composable
 internal fun PaseoComposerControls(

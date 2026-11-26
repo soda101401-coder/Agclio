@@ -343,7 +343,6 @@ internal fun ChatComposerArea(
                     val outgoing = approvalItems.isEmpty()
                     ai.antigem.ui.agents.AgentApprovalPanel(
                         items = approvalItems.ifEmpty { lastApprovalItems[0] },
-                        interactive = !outgoing,
                         onAllowAll = if (outgoing || activeControls != null || isPaseoChat) null else if (isCodexChat) {
                             { codexPending.forEach { codexBackend.approve(it.key) } }
                         } else if (isOpenCodeChat) {
