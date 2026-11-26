@@ -1,0 +1,30 @@
+# 反馈、加载、折叠与 Agent 执行 V1
+
+沿用前两批的主题、表面、字体和语义色。通用基础组件归 core-designsystem；Agent 复合展示归 core-ui-components；执行状态仍由既有业务状态和事件提供。
+
+| 场景 | 公共入口 |
+| --- | --- |
+| 成功、失败、信息通知 | 现有 AppToastHelper + DsToastNotice |
+| 持续错误、警告和可恢复状态 | DsHintBanner（tone、actionLabel、onAction） |
+| 已知进度 | DsProgress |
+| 未知进度 | DsLoadingRow |
+| 内容首次加载 | dsSkeletonBrush + DsSkeletonLine，共享一把 brush |
+| 下拉刷新 | DsPullToRefresh（原生 Material3） |
+| 折叠区域 | DsDisclosureHeader + DsExpandableContent |
+| Agent 思考摘要 | AgentThinkingDisclosure |
+| 连续工具记录 | AgentExecutionGroup + AgentExecutionStepRow / 原有详细工具卡 |
+| Agent 当前状态与耗时 | 保留 TurnStatusPill(AgentRunSnapshot)，原有呼吸弧线及完成勾选变形 |
+
+## 交互与动效
+
+短时反馈不遮挡核心内容，持续错误在相关区域展示并允许恢复；成功、警告、危险只使用语义色。已有 toast 事件、生命周期和展示宿主继续复用；迁移时统一替换宿主视觉，不建立第二个事件总线。已知进度才显示百分比；未知时显示状态文字与轻量活动指示。骨架与最终内容轮廓一致，退出加载时停止动画；减少动效使用静态骨架。下拉刷新由已有请求状态驱动，保留原生跟手阻尼及滚动优先级。
+
+折叠使用 AppMotion 的 expand/collapse 和 FAST 箭头旋转，保持内容顺序、滚动位置和用户手动展开选择。业务保存展开状态；文件树、日志和执行记录使用同一动效，但保留各自内容布局。列表排序和侧栏继续采用原生手势进度及已有位置动画；不得在页面内新增另一套全局手势引擎。主工作区预测返回、侧栏和弹窗遮罩的真实手势进度与视觉效果在统一迁移时验证。
+
+## Agent 执行展示（已确认）
+
+聊天正文承载实际输出；思考、工具调用、子 Agent 是按原事件顺序排列的可折叠执行记录；输入框上方的紧凑状态胶囊展示当前阶段、真实耗时及已有统计，点击沿用现有详情入口。连续工具调用可聚合为一个卡片，展开后显示操作名称、状态和结果摘要，点击进入现有详细工具记录。审批、提问、错误、正文与工具输出的时间顺序不能因聚合而改变；权限操作仍显式可达。思考摘要尽量使用轻量行，保留用户手动展开覆盖自动展开的行为。
+
+执行状态使用现有 AgentRunSnapshot/AgentRunPhase：等待、思考、工具、生成、后台、审批/提问、完成、失败、中断。运行胶囊保留现有呼吸弧线、完成勾选变形和状态色，不替换为通用 spinner，不伪造阶段或进度。保留输入框流光主题及已有原生 CLI 展示；后台不可见的动画应停止绘制。普通成功反馈、执行失败以及需用户操作的状态有明确区分。
+
+FeedbackControlsPreview 与 AgentExecutionPreview 提供浅色、深色和交互样例；示例数据仅用于预览。AgentExecutionPreview 使用已有 TurnStatusPill 的演示 phase 重载，不是生产状态链路。真机验收：折叠快速反复、滚动位置、连续工具与审批分隔、流式更新、完成和失败、后台切换、停止/重试、TalkBack、大字体、减少动效、刷新与列表手势冲突。当前提交只确定公共组件与预览，不改业务调用方，不代表已完成全量迁移或实机验收。

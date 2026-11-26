@@ -826,15 +826,20 @@ fun DsEmptyState(
 fun DsHintBanner(
     text: String,
     icon: ImageVector? = null,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    tone: DsStatusTone = DsStatusTone.NEUTRAL,
+    actionLabel: String? = null,
+    onAction: (() -> Unit)? = null
 ) {
+    val toneColor = dsStatusContentColor(tone)
     Surface(
         modifier = modifier.fillMaxWidth(),
         shape = RoundedCornerShape(AntiGemDesign.radii.md),
         color = dsSoftSelectedFill(),
         border = BorderStroke(
             AntiGemDesign.borders.hairline,
-            MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f)
+            if (tone == DsStatusTone.NEUTRAL) MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f)
+            else toneColor.copy(alpha = 0.30f)
         )
     ) {
         Row(
@@ -846,7 +851,7 @@ fun DsHintBanner(
                 Icon(
                     imageVector = icon,
                     contentDescription = null,
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    tint = toneColor,
                     modifier = Modifier.size(18.dp)
                 )
             }
@@ -857,6 +862,9 @@ fun DsHintBanner(
                 color = MaterialTheme.colorScheme.onSurface,
                 modifier = Modifier.weight(1f)
             )
+            if (actionLabel != null && onAction != null) {
+                androidx.compose.material3.TextButton(onClick = onAction) { Text(actionLabel) }
+            }
         }
     }
 }
