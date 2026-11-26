@@ -1,5 +1,6 @@
 plugins {
     alias(libs.plugins.android.library)
+    alias(libs.plugins.compose.compiler)
     alias(libs.plugins.kotlin.serialization)
 }
 
@@ -7,6 +8,7 @@ android {
     namespace = "ai.antigem.core.navigation"
     compileSdk = 37
     compileSdkMinor = 1
+    buildFeatures { compose = true }
     defaultConfig {
         minSdk = 37
     }
@@ -22,6 +24,8 @@ kotlin {
 dependencies {
     api(project(":core-domain"))
     api(libs.androidx.navigation3.runtime)
+    implementation(libs.androidx.navigation3.ui)
+    implementation(project(":core-ui-theme"))
     implementation(libs.kotlinx.serialization.json)
     implementation(platform(libs.androidx.compose.bom))
     implementation(libs.androidx.compose.ui)

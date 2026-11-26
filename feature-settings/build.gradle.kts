@@ -35,6 +35,7 @@ dependencies {
 
     implementation(project(":core-ui-components"))
     implementation(project(":core-ui-theme"))
+    implementation(project(":core-navigation"))
     implementation(project(":core-ui-resources"))
     implementation(project(":core-device"))
     implementation(project(":core-bridge-api"))

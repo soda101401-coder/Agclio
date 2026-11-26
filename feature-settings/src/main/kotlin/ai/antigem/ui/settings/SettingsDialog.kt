@@ -15,7 +15,8 @@ import ai.antigem.ui.designsystem.dsGroupedCanvasColor
 import ai.antigem.ui.designsystem.dsGroupedCardColor
 import androidx.activity.compose.BackHandler
 import androidx.annotation.StringRes
-import androidx.compose.animation.AnimatedContent
+import ai.antigem.navigation.AppPageNavDisplay
+import androidx.compose.foundation.background
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -231,19 +232,17 @@ fun SettingsDialog(
         securityManager.loadSecurityAndProjectSettings()
     }
 
-    val reducedMotion = ai.antigem.theme.LocalReducedMotion.current
-
     // Hoisted so the main list keeps its position while a sub-section is open
     val mainMenuScrollState = rememberScrollState()
 
-    // Intercept system Back button
-    BackHandler(enabled = isActive) {
-        if (currentSection != SettingsSection.MAIN) {
-            currentSection = currentSection.parent
-        } else {
-            onDismiss()
-        }
+    // The existing parent contract determines the destinations; only committed Back changes it.
+    val sectionStack = remember(currentSection, isActive) {
+        if (!isActive) listOf(currentSection)
+        else generateSequence(currentSection) { section ->
+            section.parent.takeUnless { section == SettingsSection.MAIN }
+        }.toList().asReversed()
     }
+    BackHandler(enabled = isActive && currentSection == SettingsSection.MAIN) { onDismiss() }
 
     val canvasBg = dsGroupedCanvasColor()
     val cardBg = dsGroupedCardColor()
@@ -259,52 +258,46 @@ fun SettingsDialog(
             modifier = Modifier.fillMaxSize(),
             color = canvasBg
         ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .statusBarsPadding()
-                    .navigationBarsPadding()
-                    .windowInsetsPadding(WindowInsets.imeAnimationTarget)
-            ) {
-                val isRoot = currentSection == SettingsSection.MAIN
-                val isClaudePage = currentSection == SettingsSection.CLAUDE_PAGE && claude != null
-                val isOpenCodePage = currentSection == SettingsSection.OPENCODE_PAGE && openCode != null
-                val isCodexPage = currentSection == SettingsSection.CODEX_PAGE && codex != null
-                val headerTitle = when {
-                    isClaudePage -> "Claude Code · ${stringResource(claudePage.titleRes)}"
-                    isOpenCodePage -> "OpenCode · ${stringResource(openCodePage.titleRes)}"
-                    isCodexPage -> "Codex · ${stringResource(codexPage.titleRes)}"
-                    currentSection == SettingsSection.AGENTS_ENABLE -> "启用与停用"
-                    currentSection == SettingsSection.AGENTS_ACP -> "ACP 管理"
-                    currentSection == SettingsSection.MODELS_PROVIDERS -> "模型与提供商"
-                    else -> stringResource(currentSection.titleRes)
-                }
-                val hasOwnHeader = currentSection == SettingsSection.PROJECT_CHECKPOINTS ||
-                    (currentSection == SettingsSection.GITHUB && !chrootRunsPhone())
-                if (!hasOwnHeader) {
-                    SettingsTopBar(
-                        title = headerTitle,
-                        onBack = {
-                            if (isRoot) onDismiss()
-                            else currentSection = currentSection.parent
-                        },
-                        close = isRoot
-                    )
-                }
-
-                AnimatedContent(
-                    targetState = currentSection,
-                    transitionSpec = {
-                        ai.antigem.theme.AppMotion.Transitions.horizontalPush(
-                            forward = targetState != initialState.parent,
-                            reducedMotion = reducedMotion
-                        )
-                    },
+            AppPageNavDisplay(
+                backStack = sectionStack,
+                onBack = { if (isActive && currentSection != SettingsSection.MAIN) currentSection = currentSection.parent },
+                modifier = Modifier.fillMaxSize()
+            ) { section ->
+                Column(
                     modifier = Modifier
                         .fillMaxSize()
-                        .weight(1f),
-                    label = "SettingsSectionTransition"
-                ) { section ->
+                        .background(canvasBg)
+                        .statusBarsPadding()
+                        .navigationBarsPadding()
+                        .windowInsetsPadding(WindowInsets.imeAnimationTarget)
+                ) {
+                    val isRoot = section == SettingsSection.MAIN
+                    val isClaudePage = section == SettingsSection.CLAUDE_PAGE && claude != null
+                    val isOpenCodePage = section == SettingsSection.OPENCODE_PAGE && openCode != null
+                    val isCodexPage = section == SettingsSection.CODEX_PAGE && codex != null
+                    val headerTitle = when {
+                        isClaudePage -> "Claude Code · ${stringResource(claudePage.titleRes)}"
+                        isOpenCodePage -> "OpenCode · ${stringResource(openCodePage.titleRes)}"
+                        isCodexPage -> "Codex · ${stringResource(codexPage.titleRes)}"
+                        section == SettingsSection.AGENTS_ENABLE -> "启用与停用"
+                        section == SettingsSection.AGENTS_ACP -> "ACP 管理"
+                        section == SettingsSection.MODELS_PROVIDERS -> "模型与提供商"
+                        else -> stringResource(section.titleRes)
+                    }
+                    val hasOwnHeader = section == SettingsSection.PROJECT_CHECKPOINTS ||
+                        (section == SettingsSection.GITHUB && !chrootRunsPhone())
+                    if (!hasOwnHeader) {
+                        SettingsTopBar(
+                            title = headerTitle,
+                            onBack = {
+                                if (isRoot) onDismiss()
+                                else currentSection = section.parent
+                            },
+                            close = isRoot
+                        )
+                    }
+    
+                    Box(Modifier.fillMaxWidth().weight(1f)) {
                     // pages that use the Termux environment's tools: a notice while the Ubuntu chroot runs this phone
                     val termuxOnly = section in TERMUX_ONLY_SECTIONS && chrootRunsPhone()
                     when (if (termuxOnly) SettingsSection.TERMUX_ONLY else section) {
@@ -636,6 +629,7 @@ fun SettingsDialog(
                             cardBg,
                             cardBorder
                         )
+                    }
                     }
                 }
             }

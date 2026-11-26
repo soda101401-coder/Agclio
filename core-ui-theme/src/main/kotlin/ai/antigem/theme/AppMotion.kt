@@ -9,6 +9,7 @@ import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.Easing
+import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.SpringSpec
 import androidx.compose.animation.core.TweenSpec
@@ -99,6 +100,15 @@ object AppMotion {
                 fadeIn(tween(Durations.FAST))) togetherWith
                 (slideOutHorizontally(tween(Durations.FAST, easing = Easings.EmphasizedAccelerate)) { -it / 10 * sign } +
                     fadeOut(tween(Durations.MICRO)))
+        }
+
+        /** A gesture-seekable page retreat. Navigation owns progress, commit and cancellation. */
+        fun predictivePop(reducedMotion: Boolean = false): ContentTransform {
+            if (reducedMotion) return EnterTransition.None togetherWith ExitTransition.None
+            return EnterTransition.None togetherWith (
+                scaleOut(targetScale = 0.92f, animationSpec = tween(Durations.EMPHASIZED, easing = LinearEasing)) +
+                    fadeOut(animationSpec = tween(Durations.EMPHASIZED, easing = LinearEasing))
+                )
         }
 
         fun expand(reducedMotion: Boolean): EnterTransition =
