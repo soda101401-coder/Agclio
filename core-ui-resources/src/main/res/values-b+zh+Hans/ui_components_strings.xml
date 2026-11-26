@@ -1,0 +1,453 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="agent_tool_call_card_collapse">"折叠"</string>
+    <string name="agent_tool_call_card_expand">"展开"</string>
+    <string name="agent_tool_call_card_pending_approval">"待审批"</string>
+    <string name="agent_tool_call_card_running">"运行中"</string>
+    <string name="agent_tool_call_card_terminated">"终止"</string>
+    <string name="agent_tool_call_card_rejected">"被拒绝"</string>
+    <string name="agent_tool_call_card_failed">"失败"</string>
+    <string name="agent_tool_call_card_stop_command">"停止命令"</string>
+    <string name="agent_tool_call_card_stopped">"已停止"</string>
+    <string name="agent_tool_call_card_exit">"退出 %1$s"</string>
+    <string name="agent_tool_call_card_loading_image">"加载图片…"</string>
+    <string name="agent_tool_call_card_tap_image_to_enlarge_double_tap_zoom">"点击图像放大 • 双击缩放"</string>
+    <string name="agent_tool_call_card_full_view">"全屏查看"</string>
+    <string name="agent_tool_call_card_download_image">"下载图片"</string>
+    <string name="agent_tool_call_card_copy_output">"复制输出"</string>
+    <string name="app_permissions_dialog_welcome_to_antigem">"欢迎来到 AntiGem"</string>
+    <string name="app_permissions_dialog_allow_a_few_things_so_antigem_can">"允许一些事情，以便 AntiGem 可以在后台运行并处理你的文件。"</string>
+    <string name="app_permissions_dialog_permissions">"权限"</string>
+    <string name="app_permissions_dialog_of_3_allowed">"%1$s 允许 3 个"</string>
+    <string name="app_permissions_dialog_you_can_change_these_anytime_in_android">"你可以随时在 Android 设置中更改这些设置。"</string>
+    <string name="app_permissions_dialog_allow_notifications_to_continue">"允许通知继续"</string>
+    <string name="app_permissions_dialog_continue">"继续"</string>
+    <string name="app_permissions_dialog_required">"必填"</string>
+    <string name="app_permissions_dialog_allowed">"允许"</string>
+    <string name="app_permissions_dialog_allow">"允许"</string>
+    <string name="attachment_selector_bottom_sheet_add_to_chat">"添加到聊天"</string>
+    <string name="chat_audio_player_pause">"暂停"</string>
+    <string name="chat_audio_player_play">"播放"</string>
+    <string name="chat_audio_player_voice_note">"语音消息"</string>
+    <string name="chat_command_run_dialog_run_in_terminal">"在终端中运行"</string>
+    <string name="chat_command_run_dialog_opens_a_new_terminal_session_edit_the">"打开一个新的终端会话。如果需要，编辑命令。"</string>
+    <string name="chat_command_run_dialog_press_enter_to_run_closing_the_terminal">"按 Enter 运行 · 关闭终端会停止其中的所有内容"</string>
+    <string name="chat_command_run_dialog_shift_enter_or_run_to_start_closing">"Shift+Enter 或 Run 开始 · 关闭终端会停止其中的所有内容"</string>
+    <string name="chat_input_bar_transcribe">"转录"</string>
+    <string name="chat_input_bar_resume">"继续"</string>
+    <string name="chat_input_bar_cancel_recording">"取消录音"</string>
+    <string name="chat_input_bar_stop_attach">"停止并连接"</string>
+    <string name="chat_input_bar_send_voice_note">"发送语音消息"</string>
+    <string name="chat_input_bar_dictation_paused_tap_resume_to_speak">"听写暂停（点击继续说话）"</string>
+    <string name="chat_input_bar_listening_speak_now">"正在听……现在说话"</string>
+    <string name="chat_input_bar_stop">"停止"</string>
+    <string name="chat_input_bar_transcribing_audio_via_agy_hub">"正在通过 AGY Hub 转录音频…"</string>
+    <string name="chat_input_bar_reply_to">"回复 %1$s …"</string>
+    <string name="chat_input_bar_preparing_attachment">"正在准备附件…"</string>
+    <string name="chat_input_bar_copying">"复制 %1$s%%"</string>
+    <string name="chat_input_bar_add_attachments">"添加附件"</string>
+    <string name="chat_input_bar_switch_model">"切换模型"</string>
+    <string name="chat_input_bar_open_voice_call">"打开语音通话"</string>
+    <string name="chat_input_bar_start_voice_call">"开始语音通话"</string>
+    <string name="chat_input_bar_stop_dictation">"停止听写"</string>
+    <string name="chat_input_bar_live_dictation">"实时听写"</string>
+    <string name="chat_input_bar_send">"发送"</string>
+    <string name="chat_input_bar_record_and_transcribe">"记录和转录"</string>
+    <string name="chat_input_bar_record_voice_note">"录制语音消息"</string>
+    <string name="chat_telemetry_dialog_aggregated_usage_telemetry_for">"“%1$s”的聚合使用遥测："</string>
+    <string name="chat_telemetry_dialog_conversation_stats">"对话统计"</string>
+    <string name="chat_telemetry_dialog_chat_system_prompt">"系统提示词"</string>
+    <string name="chat_telemetry_dialog_custom_instructions_active">"自定义指令激活"</string>
+    <string name="chat_telemetry_dialog_using_default_system_instruction">"使用默认系统指令"</string>
+    <string name="choice_questionnaire_card_questionnaire">"问卷调查"</string>
+    <string name="choice_questionnaire_card_preferences_submitted">"已提交偏好"</string>
+    <string name="choice_questionnaire_card_a">"↳ 答："</string>
+    <string name="choice_questionnaire_card_submit_all">"提交全部"</string>
+    <string name="choice_questionnaire_card_multi_select">"多选"</string>
+    <string name="choice_questionnaire_card_type_your_custom_answer_here">"在此输入你的自定义答案…"</string>
+    <string name="choice_questionnaire_card_more">"+ %1$s 更多"</string>
+    <string name="choice_questionnaire_card_answer_in_the_panel_above_the_message">"在消息框上方的面板中回答。"</string>
+    <string name="code_block_lines">"• %1$s 行"</string>
+    <string name="code_block_code">"代码"</string>
+    <string name="code_block_reload_preview">"重新加载预览"</string>
+    <string name="code_block_fullscreen">"全屏"</string>
+    <string name="code_block_collapse_code_block">"折叠代码块"</string>
+    <string name="code_block_expand_full_height">"展开全高"</string>
+    <string name="code_block_copied">"已复制"</string>
+    <string name="code_block_copy_code">"复制代码"</string>
+    <string name="code_block_collapse_code_block_2">"折叠代码块▲"</string>
+    <string name="code_block_show_all_lines_more">"显示所有 %1$s 线（%2$s 更多）▼"</string>
+    <string name="code_block_preview">"预览：%1$s"</string>
+    <string name="code_block_interactive_artifact">"互动神器"</string>
+    <string name="code_block_lines_2">"%1$s 线"</string>
+    <string name="connection_status_badge_bridge_status">"桥接服务状态"</string>
+    <string name="connection_status_badge_status">"状态：%1$s"</string>
+    <string name="connection_status_badge_endpoint">"端点：%1$s"</string>
+    <string name="connection_status_badge_active_worker_instances">"活动工作线程实例（%1$s）："</string>
+    <string name="connection_status_badge_no_active_warm_processes_in_ram">"RAM 中没有活动的热进程。"</string>
+    <string name="connection_status_badge_pid">"PID：%1$s"</string>
+    <string name="connection_status_badge_chat_uptime_s">"聊天：%1$s … |正常运行时间：%2$s 秒"</string>
+    <string name="context_summary_card_context_memory">"上下文记忆"</string>
+    <string name="context_summary_card_active_summary">"主动总结"</string>
+    <string name="context_summary_card_tap_to_collapse">"点击折叠"</string>
+    <string name="context_summary_card_older_turns_compressed_tap_to_view_edit">"较旧的内容被压缩 • 点击查看/编辑"</string>
+    <string name="context_summary_card_edit_summary">"编辑摘要"</string>
+    <string name="context_summary_card_delete_summary">"删除摘要"</string>
+    <string name="context_summary_card_context_threshold_reached_msgs">"已达到上下文阈值（%1$s 消息）"</string>
+    <string name="context_summary_card_summarizing_older_conversation_turns_keeps_replies_fas">"总结旧的对话回合可以保持快速回复并节省令牌，同时逐字保留最后的 %1$s 消息。"</string>
+    <string name="context_summary_card_not_now">"不是现在"</string>
+    <string name="context_summary_card_ask_after_5_messages">"+5 条消息后询问"</string>
+    <string name="context_summary_card_ask_after_10_messages">"+10 条消息后询问"</string>
+    <string name="context_summary_card_ask_after_20_messages">"+20 条消息后询问"</string>
+    <string name="context_summary_card_never_for_this_session">"从来没有参加过这次会议"</string>
+    <string name="context_summary_card_summarize">"总结"</string>
+    <string name="context_summary_card_summarizing_context_with">"用 %1$s 总结上下文…"</string>
+    <string name="context_summary_card_queued_will_send_immediately_after_summary">"⏳ 已排队：“%1$s” %2$s （摘要后立即发送）"</string>
+    <string name="context_summary_card_edit_context_memory">"编辑上下文记忆"</string>
+    <string name="context_summary_card_modify_or_add_custom_notes_to_this">"在此执行摘要中修改或添加自定义备注。AI 将使用它作为其永久上下文。"</string>
+    <string name="context_summary_card_save_summary">"保存摘要"</string>
+    <string name="conversation_loading_skeleton_waking_up_antigravity">"醒来 Antigravity …"</string>
+    <string name="conversation_loading_skeleton_the_background_ai_engine_is_starting_up">"后台 AI 引擎正在启动。你的聊天和工作区很快就会准备就绪。"</string>
+    <string name="conversation_loading_skeleton_your_chats_will_appear_as_soon_as">"一旦引擎连接，你的聊天就会出现。"</string>
+    <string name="conversation_loading_skeleton_sign_in_to_antigravity">"登录 Antigravity"</string>
+    <string name="conversation_loading_skeleton_please_sign_in_to_send_messages_manage">"请登录以发送消息、管理聊天记录以及与你的工作区互动。"</string>
+    <string name="conversation_loading_skeleton_sign_in">"登录"</string>
+    <string name="conversation_loading_skeleton_you_seem_to_be_offline">"你似乎已离线"</string>
+    <string name="conversation_loading_skeleton_no_internet_connection_detected_you_can_still">"未检测到互联网连接。你仍然可以在下面输入提示。"</string>
+    <string name="conversation_loading_skeleton_checking_account_status">"正在检查帐户状态…"</string>
+    <string name="conversation_loading_skeleton_verifying_your_sign_in_with_antigravity_you">"使用 Antigravity 验证你的登录。你可以随时开始在下面输入你的消息！"</string>
+    <string name="conversation_loading_skeleton_antigravity_is_stopped">"Antigravity 已停止"</string>
+    <string name="conversation_loading_skeleton_the_local_ai_engine_is_currently_stopped">"本地 AI 发动机目前已停止。点击顶部标题中的状态点可启动、重新启动或停止服务器并检查实时日志。"</string>
+    <string name="custom_system_prompt_dialog_copy_prompt">"复制提示"</string>
+    <string name="custom_system_prompt_dialog_active_prompt">"🧠 主动提示"</string>
+    <string name="custom_system_prompt_dialog_custom_override">"✍️ 自定义覆盖"</string>
+    <string name="custom_system_prompt_dialog_e_g_you_are_an_expert_android">"例如你是一位专家 Android Kotlin 工程师。编写干净的 Compose 代码，错误为零…"</string>
+    <string name="custom_system_prompt_dialog_clear">"清除"</string>
+    <string name="custom_system_prompt_dialog_save_prompt">"保存提示"</string>
+    <string name="file_details_dialog_type">"类型"</string>
+    <string name="file_details_dialog_location">"地点"</string>
+    <string name="file_details_dialog_parent_directory">"家长目录"</string>
+    <string name="file_details_dialog_size">"大小"</string>
+    <string name="file_details_dialog_last_modified">"最后修改时间"</string>
+    <string name="file_link_handler_file">"。%1$s 文件"</string>
+    <string name="file_link_handler_file_reference">"文件参考"</string>
+    <string name="file_link_handler_full_path">"完整路径："</string>
+    <string name="file_link_handler_lines">"线路"</string>
+    <string name="file_link_handler_modified">"修改"</string>
+    <string name="file_link_handler_copy_path">"复制路径"</string>
+    <string name="file_link_handler_read_markdown">"阅读 Markdown"</string>
+    <string name="file_link_handler_open_in_ide">"在 IDE 中打开"</string>
+    <string name="file_link_handler_open_with">"打开…"</string>
+    <string name="file_link_handler_copy_content">"复制内容"</string>
+    <string name="file_link_handler_edit_in_ide">"在 IDE 中编辑"</string>
+    <string name="duration_milliseconds_short">"%1$s 毫秒"</string>
+    <string name="floating_switcher_widget_collapse_switcher">"折叠切换器"</string>
+    <string name="floating_switcher_widget_expand_switcher">"扩展切换器"</string>
+    <string name="floating_terminal_inspector_terminal">"终端"</string>
+    <string name="floating_terminal_inspector_termux_ssh_terminal">"Termux SSH 端子"</string>
+    <string name="floating_terminal_inspector_close_tab">"关闭标签页"</string>
+    <string name="floating_terminal_inspector_new_session">"新会议"</string>
+    <string name="floating_terminal_inspector_clear_tab_history">"清除标签历史记录"</string>
+    <string name="floating_terminal_inspector_session_ready">"会议准备就绪。"</string>
+    <string name="floating_terminal_inspector_ai_tool_commands_and_manual_commands_will">"AI 工具命令和手动命令将在此输出。"</string>
+    <string name="floating_terminal_inspector_run_bash_command_in_termux">"在 Termux 中运行 bash 命令…"</string>
+    <string name="floating_terminal_inspector_kill_process">"杀死进程"</string>
+    <string name="floating_terminal_inspector_running_in_termux">"运行在 Termux …"</string>
+    <string name="floating_terminal_inspector_no_output">"（无输出）"</string>
+    <string name="floating_video_player_overlay_stop_close">"停止并关闭"</string>
+    <string name="floating_video_player_overlay_10s">"-10秒"</string>
+    <string name="floating_video_player_overlay_10s_2">"+10秒"</string>
+    <string name="full_prompt_dialog_full_prompt">"完整提示"</string>
+    <string name="full_prompt_dialog_copy_all">"全部复制"</string>
+    <string name="full_screen_image_dialog_reset_zoom">"重置缩放"</string>
+    <string name="full_screen_image_dialog_download">"下载"</string>
+    <string name="git_clone_dialog_clone_git_repository">"克隆 Git 仓库"</string>
+    <string name="git_clone_dialog_public_and_your_github_repositories_cloned_into">"公共仓库和你的 GitHub 仓库，克隆到你的主文件夹中"</string>
+    <string name="git_clone_dialog_public_repositories_only_cloned_into_your_home">"仅限公共仓库，克隆到你的主文件夹中"</string>
+    <string name="git_clone_dialog_cloning">"克隆…"</string>
+    <string name="git_clone_dialog_cloned_in_s_opening_project">"克隆用时 %1$s 秒，正在打开项目…"</string>
+    <string name="git_clone_dialog_clone_failed_exit">"克隆失败（退出：%1$s）"</string>
+    <string name="git_clone_dialog_repository_url">"仓库 URL"</string>
+    <string name="git_clone_dialog_paste_an_https_repository_url">"粘贴 https:// 仓库 URL"</string>
+    <string name="git_clone_dialog_paste_a_public_https_repository_url">"粘贴公共 https:// 仓库 URL"</string>
+    <string name="git_clone_dialog_hide_my_github_repositories">"隐藏我的 GitHub 仓库"</string>
+    <string name="git_clone_dialog_choose_from_my_github_repositories">"从我的 GitHub 仓库中选择"</string>
+    <string name="git_clone_dialog_project_name_optional">"项目名称（可选）"</string>
+    <string name="git_clone_dialog_use_letters_numbers_or">"使用字母、数字、“.”、“_”或“-”"</string>
+    <string name="git_clone_dialog_clone">"克隆"</string>
+    <string name="git_clone_dialog_search_repositories">"搜索仓库"</string>
+    <string name="git_clone_dialog_loading_your_repositories">"正在加载你的仓库…"</string>
+    <string name="git_clone_dialog_no_repositories">"没有仓库。"</string>
+    <string name="git_clone_dialog_no_repository_matches">"没有仓库匹配“%1$s”。"</string>
+    <string name="interactive_ui_view_app">"应用程序"</string>
+    <string name="interactive_ui_view_restart_app">"重新启动应用程序"</string>
+    <string name="interactive_ui_view_open_fullscreen">"打开全屏"</string>
+    <string name="interactive_ui_view_exit_fullscreen">"退出全屏"</string>
+    <string name="local_server_output_dialog_server_logs_ssh">"服务器日志（SSH）"</string>
+    <string name="local_server_output_dialog_local_server_logs">"本地服务器日志"</string>
+    <string name="local_server_output_dialog_copy_log">"复制日志"</string>
+    <string name="local_server_output_dialog_start_server">"启动服务器"</string>
+    <string name="local_server_output_dialog_stop_server">"停止服务器"</string>
+    <string name="local_server_output_dialog_no_bridge_process_running_tap_restart_above">"没有桥接进程正在运行。\n点击上面的“重新启动”即可运行 agy_ide_bridge"</string>
+    <string name="local_terminal_dialog_restoring_active_terminal_sessions">"正在恢复活动终端会话…"</string>
+    <string name="local_terminal_dialog_minimize_restore">"最小化/恢复"</string>
+    <string name="local_terminal_dialog_maximize">"最大化"</string>
+    <string name="local_terminal_dialog_switch_tab">"切换标签页"</string>
+    <string name="local_terminal_dialog_long_press_to_force_bash_shell">"长按强制 Bash shell"</string>
+    <string name="local_terminal_dialog_close_tab">"关闭标签页？"</string>
+    <string name="local_terminal_dialog_are_you_sure_you_want_to_close">"你确定要关闭“%1$s”吗？\n在此会话中运行的任何进程都将被终止。"</string>
+    <string name="markdown_content_completed">"已完成"</string>
+    <string name="markdown_content_incomplete">"不完整"</string>
+    <string name="markdown_content_mermaid_diagram">"Mermaid 图表"</string>
+    <string name="markdown_content_diagram">"图解"</string>
+    <string name="markdown_content_mermaid_diagram_2">"美人鱼图"</string>
+    <string name="markdown_content_zoom_out">"缩小"</string>
+    <string name="markdown_content_zoom_in">"放大"</string>
+    <string name="markdown_content_error">"错误"</string>
+    <string name="markdown_content_code">"代码：%1$s"</string>
+    <string name="markdown_content_copy_error_details">"复制错误详细信息"</string>
+    <string name="markdown_content_reconnect_in_settings">"在设置中重新连接"</string>
+    <string name="markdown_content_hide_error_details_stack_trace">"隐藏错误详细信息和堆栈跟踪"</string>
+    <string name="markdown_content_view_error_details_stack_trace">"查看错误详细信息和堆栈跟踪"</string>
+    <string name="markdown_content_error_id">"错误 ID：%1$s"</string>
+    <string name="markdown_content_failed_to_load_image">"加载图像失败"</string>
+    <string name="markdown_content_youtube_video">"YouTube 视频"</string>
+    <string name="markdown_content_close_player">"关闭玩家"</string>
+    <string name="markdown_content_open_in_youtube">"开在 YouTube"</string>
+    <string name="markdown_content_play_video">"播放视频"</string>
+    <string name="memory_chip_hide_what_was_written">"隐藏所写内容"</string>
+    <string name="memory_chip_show_what_was_written">"显示所写内容"</string>
+    <string name="memory_chip_undo_this_memory_change">"撤销此记忆更改吗？"</string>
+    <string name="message_bubble_edit_prompt">"编辑提示"</string>
+    <string name="message_bubble_retry_prompt">"重试提示"</string>
+    <string name="message_bubble_view_raw_request_payload">"查看原始请求负载"</string>
+    <string name="message_bubble_copy_message">"复制消息"</string>
+    <string name="message_bubble_regenerate_response">"重新产生反应"</string>
+    <string name="message_bubble_view_artifacts">"查看产物（%1$s）"</string>
+    <string name="message_bubble_voice">"语音"</string>
+    <string name="message_bubble_show_less">"显示较少 ▲"</string>
+    <string name="message_bubble_show_more_lines">"显示更多（%1$s 线）▼"</string>
+    <string name="message_bubble_restore_point">"还原点"</string>
+    <string name="message_bubble_view_full_prompt">"查看完整提示"</string>
+    <string name="message_bubble_undo_and_edit_prompt">"撤销和编辑提示"</string>
+    <string name="message_bubble_restore_to_before_this_message">"恢复到这条消息之前"</string>
+    <string name="message_bubble_select_text">"选择文本"</string>
+    <string name="message_bubble_regenerate_response_2">"重新产生响应？"</string>
+    <string name="message_bubble_the_same_message_is_sent_again_and">再次发送相同的消息，这条回复将被新回复替换。</string>
+    <string name="message_bubble_context_compacted_history_summarized">"🧠 上下文压缩（历史总结）"</string>
+    <string name="message_bubble_hide">"隐藏▲"</string>
+    <string name="message_bubble_show_details">"显示详情 ▼"</string>
+    <string name="connection_status_connected">"已连接"</string>
+    <string name="project_picker_bottom_sheet_select_workspace">"选择工作区"</string>
+    <string name="project_picker_bottom_sheet_available_workspace">"%1$s 可用工作区 %2$s"</string>
+    <string name="project_picker_bottom_sheet_general_no_workspace">"一般（无工作区）"</string>
+    <string name="project_picker_bottom_sheet_active">"活跃"</string>
+    <string name="project_picker_bottom_sheet_chat_without_attaching_to_a_directory">"无需附加目录即可聊天"</string>
+    <string name="project_picker_bottom_sheet_selected">"已选择"</string>
+    <string name="project_picker_bottom_sheet_use_git_repository">"使用 Git 仓库…"</string>
+    <string name="project_picker_bottom_sheet_browse_or_open_other_folder">"浏览或打开其他文件夹…"</string>
+    <string name="queued_messages_card_1_queued_message">"1 条排队消息"</string>
+    <string name="queued_messages_card_queued_messages">"%1$s 排队消息"</string>
+    <string name="queued_messages_card_sends_when_the_agent_is_done">"智能体完成时发送"</string>
+    <string name="queued_messages_card_send_now">"立即发送：%1$s"</string>
+    <string name="queued_messages_card_delete">"删除：%1$s"</string>
+    <string name="raw_payload_dialog_raw_request_payload">"原始请求负载"</string>
+    <string name="raw_payload_dialog_wrap_on">"环绕：开"</string>
+    <string name="raw_payload_dialog_wrap_off">"环绕：关闭"</string>
+    <string name="raw_payload_dialog_toggle_wrap">"切换包裹"</string>
+    <string name="raw_payload_dialog_formatted_json_payload_transmitted_to_google_cloudcode">"传输到 Google CloudCode API 的格式化 JSON 有效负载："</string>
+    <string name="raw_payload_dialog_copy_json">"复制 JSON"</string>
+    <string name="shared_chat_viewer_modal_messages_antigem_shared_trajectory">"%1$s 消息 · AntiGem 共享轨迹"</string>
+    <string name="shared_chat_viewer_modal_no_messages_found_in_this_trajectory">"在此轨迹中找不到消息"</string>
+    <string name="shared_chat_viewer_modal_opening_shared_chat">"打开共享聊天"</string>
+    <string name="shared_chat_viewer_modal_reading_trajectory_steps_and_conversation_messages">"读取轨迹步骤和对话消息…"</string>
+    <string name="shared_chat_viewer_modal_don_t_open">"不要打开"</string>
+    <string name="speech_to_text_mode_dialog_speech_to_text">"语音转文字"</string>
+    <string name="speech_to_text_mode_dialog_select_speech_recognition_method">"选择语音识别方式"</string>
+    <string name="stem_blocks_couldn_t_compile_this_tikz_picture">"无法编译这张 TikZ 图片"</string>
+    <string name="stem_blocks_the_picture_is_still_compiling">"图片仍在编译中。"</string>
+    <string name="summary_model_picker_dialog_summarize_conversation">"总结对话"</string>
+    <string name="summary_model_picker_dialog_select_model_for_summarization">"选择模型进行汇总："</string>
+    <string name="summary_model_picker_dialog_failed">"失败：%1$s"</string>
+    <string name="summary_model_picker_dialog_start_summarize">"开始总结"</string>
+    <string name="thinking_accordion_thinking">"想着……"</string>
+    <string name="thinking_accordion_thought_for">"⏱️对 %1$s 的思考"</string>
+    <string name="token_usage_details_sheet_reply_details">"回复详情"</string>
+    <string name="token_usage_details_sheet_token_counts_are_estimates">"令牌数量为估计值"</string>
+    <string name="token_usage_details_sheet_what_this_reply_used">"这个回复用了什么"</string>
+    <string name="token_usage_details_sheet_model">"模型"</string>
+    <string name="token_usage_details_sheet_provider">"提供者：%1$s"</string>
+    <string name="token_usage_details_sheet_copy_model_name">"复制模型名称"</string>
+    <string name="token_usage_details_sheet_view_raw_payload">"查看原始有效负载"</string>
+    <string name="video_player_ui_playing_full_screen">"全屏播放"</string>
+    <string name="video_player_ui_video_could_not_be_loaded">"视频无法加载"</string>
+    <string name="video_player_ui_open_in_another_app">"在另一个应用程序中打开"</string>
+    <string name="video_player_ui_seconds">"%1$s 秒"</string>
+    <string name="video_player_ui_playback_speed">"播放速度· %1$s"</string>
+    <string name="video_player_ui_unmute">"取消静音"</string>
+    <string name="video_player_ui_mute">"静音"</string>
+    <string name="video_player_ui_play_or_pause">"播放或暂停"</string>
+    <string name="workspace_folder_browser_dialog_browse_folders">"浏览文件夹"</string>
+    <string name="workspace_folder_browser_dialog_new_folder">"新建文件夹"</string>
+    <string name="workspace_folder_browser_dialog_no_subfolders_found_you_can_select_this">"未找到子文件夹\n（你可以选择该文件夹）"</string>
+    <string name="workspace_folder_browser_dialog_choose_this_folder">"选择该文件夹"</string>
+    <string name="workspace_folder_browser_dialog_create_folder_inside">"在 %1$s 中创建文件夹"</string>
+    <string name="workspace_folder_browser_dialog_create">"创建"</string>
+    <string name="agent_working_spinner_compacting">"正在压缩"</string>
+    <string-array name="agent_working_spinner_verbs">
+        <item>"思考中"</item>
+        <item>"推敲中"</item>
+        <item>"酝酿中"</item>
+        <item>"构思中"</item>
+        <item>"演算中"</item>
+        <item>"梳理中"</item>
+        <item>"琢磨中"</item>
+        <item>"分析中"</item>
+        <item>"编织中"</item>
+        <item>"打磨中"</item>
+        <item>"雕琢中"</item>
+        <item>"凝聚中"</item>
+        <item>"推理中"</item>
+        <item>"计算中"</item>
+        <item>"拼装中"</item>
+        <item>"调配中"</item>
+        <item>"权衡中"</item>
+        <item>"沉思中"</item>
+        <item>"烹制中"</item>
+        <item>"锻造中"</item>
+        <item>"生成中"</item>
+        <item>"解码中"</item>
+        <item>"思索中"</item>
+        <item>"探寻中"</item>
+        <item>"阐释中"</item>
+        <item>"萌芽中"</item>
+        <item>"孵化中"</item>
+        <item>"汇聚中"</item>
+        <item>"研读中"</item>
+        <item>"沉淀中"</item>
+        <item>"处理中"</item>
+        <item>"整合中"</item>
+        <item>"展开中"</item>
+        <item>"理顺中"</item>
+        <item>"运转中"</item>
+        <item>"冥思中"</item>
+        <item>"发酵中"</item>
+        <item>"搅拌中"</item>
+        <item>"翻炒中"</item>
+        <item>"推演中"</item>
+        <item>"校验中"</item>
+        <item>"测绘中"</item>
+        <item>"勘探中"</item>
+        <item>"溯源中"</item>
+        <item>"归纳中"</item>
+        <item>"演绎中"</item>
+        <item>"拆解中"</item>
+        <item>"组装中"</item>
+        <item>"焊接中"</item>
+        <item>"铸模中"</item>
+        <item>"雕版中"</item>
+        <item>"拓印中"</item>
+        <item>"修补中"</item>
+        <item>"缝合中"</item>
+        <item>"织造中"</item>
+        <item>"淬火中"</item>
+        <item>"熔炼中"</item>
+        <item>"提纯中"</item>
+        <item>"萃取中"</item>
+        <item>"蒸馏中"</item>
+        <item>"结晶中"</item>
+        <item>"凝固中"</item>
+        <item>"解构中"</item>
+        <item>"重组中"</item>
+        <item>"校准中"</item>
+        <item>"对标中"</item>
+        <item>"建模中"</item>
+        <item>"仿真中"</item>
+        <item>"试算中"</item>
+        <item>"比选中"</item>
+        <item>"遴选中"</item>
+        <item>"排布中"</item>
+        <item>"编排中"</item>
+        <item>"串联中"</item>
+        <item>"并联中"</item>
+        <item>"分流中"</item>
+        <item>"归并中"</item>
+        <item>"摘录中"</item>
+        <item>"标注中"</item>
+        <item>"注解中"</item>
+        <item>"校订中"</item>
+        <item>"排版中"</item>
+        <item>"印制中"</item>
+    </string-array>
+    <string name="artifact_download_no_file">"没有可下载的产物文件"</string>
+    <string name="artifact_download_saved">"已将 %1$s 保存到 Downloads/AntiGem"</string>
+    <string name="artifact_download_open">"打开"</string>
+    <string name="artifact_download_failed">"下载 %1$s 失败"</string>
+    <string name="artifact_download_open_file">"打开文件"</string>
+    <string name="artifact_download_no_app">"未找到可打开该文件的应用"</string>
+    <string name="image_download_no_image">"没有可下载的图片"</string>
+    <string name="image_download_saved">"图片已保存到 Downloads/AntiGem"</string>
+    <string name="image_download_failed">"保存图片失败"</string>
+    <string name="image_download_no_video">"没有可下载的视频"</string>
+    <string name="image_download_saving_video">"正在保存视频…"</string>
+    <string name="image_download_video_saved">"视频已保存到 Downloads/AntiGem"</string>
+    <string name="image_download_video_failed">"保存视频失败"</string>
+    <string name="image_download_open_image">"打开图片"</string>
+    <string name="image_download_no_app">"未找到可打开图片的应用"</string>
+    <string name="conversation_export_failed_load">"加载对话失败：%1$s"</string>
+    <string name="conversation_export_no_messages">"没有可导出的消息"</string>
+    <string name="conversation_export_saved">"已将 %1$s 保存到 Downloads/AntiGem/Exports"</string>
+    <string name="conversation_export_failed_save">"保存导出文件到下载目录失败"</string>
+    <string name="conversation_export_error">"导出出错：%1$s"</string>
+    <string name="conversation_export_open_title">"打开导出的对话"</string>
+    <string name="conversation_share_no_messages">"没有可分享的消息"</string>
+    <string name="conversation_share_error">"分享出错：%1$s"</string>
+    <string name="conversation_share_chooser_title">"分享 AntiGem 对话"</string>
+    <string name="conversation_share_no_chooser">"无法打开分享菜单"</string>
+    <string name="chat_telemetry_current_chat">"当前聊天"</string>
+    <string name="chat_telemetry_input_tokens">"输入 Token"</string>
+    <string name="chat_telemetry_output_tokens">"输出 Token"</string>
+    <string name="chat_telemetry_cache_read_hits">"缓存读取命中"</string>
+    <string name="chat_telemetry_total_consumption">"总消耗"</string>
+    <string name="chat_telemetry_active_model">"当前模型"</string>
+    <string name="chat_telemetry_default">"默认"</string>
+    <string name="chat_telemetry_user_turns">"用户轮次"</string>
+    <string name="chat_telemetry_turns_count">"%1$d 轮"</string>
+    <string name="chat_telemetry_model_responses">"模型回复"</string>
+    <string name="chat_telemetry_responses_count">"%1$d 条回复"</string>
+    <string name="chat_telemetry_tools_executed">"工具调用"</string>
+    <string name="chat_telemetry_tools_count">"%1$d 次"</string>
+    <string name="chat_telemetry_active_context_summary">"上下文摘要"</string>
+    <string name="chat_telemetry_status_active">"已启用"</string>
+    <string name="chat_telemetry_status_none">"无"</string>
+    <string name="chat_telemetry_custom_system_prompt">"自定义系统提示词"</string>
+    <string name="chat_telemetry_status_configured">"已配置"</string>
+    <string name="app_permissions_notifications_title">"通知"</string>
+    <string name="app_permissions_notifications_subtitle">"保持后台服务运行并显示进度"</string>
+    <string name="app_permissions_files_title">"文件"</string>
+    <string name="app_permissions_files_subtitle">"打开设备存储中的项目和文件"</string>
+    <string name="app_permissions_microphone_title">"麦克风"</string>
+    <string name="app_permissions_microphone_subtitle">"语音输入消息和语音笔记"</string>
+    <string name="attachment_selector_camera_title">"拍照"</string>
+    <string name="attachment_selector_camera_subtitle">"使用相机拍照并直接附加到聊天中。"</string>
+    <string name="attachment_selector_image_title">"照片 / 图片"</string>
+    <string name="attachment_selector_image_subtitle">"模型将直接查看图片，大图会先压缩。"</string>
+    <string name="attachment_selector_document_title">"文档 / 文件"</string>
+    <string name="attachment_selector_document_subtitle">"从手机复制到 Agent 所在环境。大文件不建议走此方式（耗时且占空间），请改用“从文件选择”。"</string>
+    <string name="attachment_selector_from_files_title">"从文件选择"</string>
+    <string name="attachment_selector_from_files_subtitle">"可附加任意大小的文件且不产生副本。Agent 会直接打开原文件（已被告知不要修改，通常不会改动）。"</string>
+    <string name="speech_mode_auto_transcribe_title">"自动转写"</string>
+    <string name="speech_mode_auto_transcribe_subtitle">"录制语音并通过 AGY 转写服务转为文字"</string>
+    <string name="speech_mode_live_dictation_title">"实时听写"</string>
+    <string name="speech_mode_live_dictation_subtitle">"边说边实时将语音流式输入到聊天框中"</string>
+    <string name="message_bubble_copied_prompt">"已复制提示词"</string>
+    <string name="message_bubble_copied_response">"已复制回复"</string>
+    <string name="message_bubble_image_preview">"图片预览"</string>
+    <string name="message_bubble_attachment_unavailable">"%1$s 已不可用"</string>
+    <string name="message_bubble_cannot_open">"无法打开：%1$s"</string>
+    <string name="markdown_content_diagram_copied">"已复制图表代码"</string>
+    <string name="markdown_content_error_details_copied">"错误详情已复制到剪贴板"</string>
+    <string name="markdown_content_youtube_thumbnail">"YouTube 视频缩略图"</string>
+    <string name="markdown_content_agent_execution_error">"Agent 执行错误"</string>
+    <string name="markdown_content_execution_notice">"执行提示"</string>
+</resources>

@@ -1,0 +1,453 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="agent_tool_call_card_collapse">"Collapse"</string>
+    <string name="agent_tool_call_card_expand">"Expand"</string>
+    <string name="agent_tool_call_card_pending_approval">"Pending Approval"</string>
+    <string name="agent_tool_call_card_running">"Running"</string>
+    <string name="agent_tool_call_card_terminated">"Terminated"</string>
+    <string name="agent_tool_call_card_rejected">"Rejected"</string>
+    <string name="agent_tool_call_card_failed">"Failed"</string>
+    <string name="agent_tool_call_card_stop_command">"Stop command"</string>
+    <string name="agent_tool_call_card_stopped">"stopped"</string>
+    <string name="agent_tool_call_card_exit">"exit %1$s"</string>
+    <string name="agent_tool_call_card_loading_image">"Loading image..."</string>
+    <string name="agent_tool_call_card_tap_image_to_enlarge_double_tap_zoom">"Tap image to enlarge • Double-tap zoom"</string>
+    <string name="agent_tool_call_card_full_view">"Full view"</string>
+    <string name="agent_tool_call_card_download_image">"Download Image"</string>
+    <string name="agent_tool_call_card_copy_output">"Copy Output"</string>
+    <string name="app_permissions_dialog_welcome_to_antigem">"Welcome to AntiGem"</string>
+    <string name="app_permissions_dialog_allow_a_few_things_so_antigem_can">"Allow a few things so AntiGem can run in the background and work with your files."</string>
+    <string name="app_permissions_dialog_permissions">"Permissions"</string>
+    <string name="app_permissions_dialog_of_3_allowed">"%1$s of 3 allowed"</string>
+    <string name="app_permissions_dialog_you_can_change_these_anytime_in_android">"You can change these anytime in Android settings."</string>
+    <string name="app_permissions_dialog_allow_notifications_to_continue">"Allow notifications to continue"</string>
+    <string name="app_permissions_dialog_continue">"Continue"</string>
+    <string name="app_permissions_dialog_required">"Required"</string>
+    <string name="app_permissions_dialog_allowed">"Allowed"</string>
+    <string name="app_permissions_dialog_allow">"Allow"</string>
+    <string name="attachment_selector_bottom_sheet_add_to_chat">"Add to Chat"</string>
+    <string name="chat_audio_player_pause">"Pause"</string>
+    <string name="chat_audio_player_play">"Play"</string>
+    <string name="chat_audio_player_voice_note">"Voice Note"</string>
+    <string name="chat_command_run_dialog_run_in_terminal">"Run in terminal"</string>
+    <string name="chat_command_run_dialog_opens_a_new_terminal_session_edit_the">"Opens a new terminal session. Edit the command if needed."</string>
+    <string name="chat_command_run_dialog_press_enter_to_run_closing_the_terminal">"Press Enter to run · closing the terminal stops everything in it"</string>
+    <string name="chat_command_run_dialog_shift_enter_or_run_to_start_closing">"Shift+Enter or Run to start · closing the terminal stops everything in it"</string>
+    <string name="chat_input_bar_transcribe">"Transcribe"</string>
+    <string name="chat_input_bar_resume">"Resume"</string>
+    <string name="chat_input_bar_cancel_recording">"Cancel recording"</string>
+    <string name="chat_input_bar_stop_attach">"Stop &amp; Attach"</string>
+    <string name="chat_input_bar_send_voice_note">"Send voice note"</string>
+    <string name="chat_input_bar_dictation_paused_tap_resume_to_speak">"Dictation paused (tap resume to speak)"</string>
+    <string name="chat_input_bar_listening_speak_now">"Listening... Speak now"</string>
+    <string name="chat_input_bar_stop">"Stop"</string>
+    <string name="chat_input_bar_transcribing_audio_via_agy_hub">"Transcribing audio via AGY Hub..."</string>
+    <string name="chat_input_bar_reply_to">"Reply to %1$s..."</string>
+    <string name="chat_input_bar_preparing_attachment">"Preparing attachment…"</string>
+    <string name="chat_input_bar_copying">"Copying %1$s%%"</string>
+    <string name="chat_input_bar_add_attachments">"Add attachments"</string>
+    <string name="chat_input_bar_switch_model">"Switch Model"</string>
+    <string name="chat_input_bar_open_voice_call">"Open voice call"</string>
+    <string name="chat_input_bar_start_voice_call">"Start voice call"</string>
+    <string name="chat_input_bar_stop_dictation">"Stop Dictation"</string>
+    <string name="chat_input_bar_live_dictation">"Live Dictation"</string>
+    <string name="chat_input_bar_send">"Send"</string>
+    <string name="chat_input_bar_record_and_transcribe">"Record and transcribe"</string>
+    <string name="chat_input_bar_record_voice_note">"Record voice note"</string>
+    <string name="chat_telemetry_dialog_aggregated_usage_telemetry_for">"Aggregated usage telemetry for \"%1$s\":"</string>
+    <string name="chat_telemetry_dialog_conversation_stats">"Conversation Stats"</string>
+    <string name="chat_telemetry_dialog_chat_system_prompt">"Chat System Prompt"</string>
+    <string name="chat_telemetry_dialog_custom_instructions_active">"Custom instructions active"</string>
+    <string name="chat_telemetry_dialog_using_default_system_instruction">"Using default system instruction"</string>
+    <string name="choice_questionnaire_card_questionnaire">"Questionnaire"</string>
+    <string name="choice_questionnaire_card_preferences_submitted">"Preferences Submitted"</string>
+    <string name="choice_questionnaire_card_a">"↳ A:"</string>
+    <string name="choice_questionnaire_card_submit_all">"Submit All"</string>
+    <string name="choice_questionnaire_card_multi_select">"Multi-select"</string>
+    <string name="choice_questionnaire_card_type_your_custom_answer_here">"Type your custom answer here..."</string>
+    <string name="choice_questionnaire_card_more">"+%1$s more"</string>
+    <string name="choice_questionnaire_card_answer_in_the_panel_above_the_message">"Answer in the panel above the message box."</string>
+    <string name="code_block_lines">"•  %1$s lines"</string>
+    <string name="code_block_code">"Code"</string>
+    <string name="code_block_reload_preview">"Reload preview"</string>
+    <string name="code_block_fullscreen">"Fullscreen"</string>
+    <string name="code_block_collapse_code_block">"Collapse code block"</string>
+    <string name="code_block_expand_full_height">"Expand full height"</string>
+    <string name="code_block_copied">"Copied"</string>
+    <string name="code_block_copy_code">"Copy code"</string>
+    <string name="code_block_collapse_code_block_2">"Collapse code block ▲"</string>
+    <string name="code_block_show_all_lines_more">"Show all %1$s lines (%2$s more) ▼"</string>
+    <string name="code_block_preview">"Preview: %1$s"</string>
+    <string name="code_block_interactive_artifact">"Interactive Artifact"</string>
+    <string name="code_block_lines_2">"%1$s lines"</string>
+    <string name="connection_status_badge_bridge_status">"Bridge Status"</string>
+    <string name="connection_status_badge_status">"Status: %1$s"</string>
+    <string name="connection_status_badge_endpoint">"Endpoint: %1$s"</string>
+    <string name="connection_status_badge_active_worker_instances">"Active Worker Instances (%1$s):"</string>
+    <string name="connection_status_badge_no_active_warm_processes_in_ram">"No active warm processes in RAM."</string>
+    <string name="connection_status_badge_pid">"PID: %1$s"</string>
+    <string name="connection_status_badge_chat_uptime_s">"Chat: %1$s... | Uptime: %2$ss"</string>
+    <string name="context_summary_card_context_memory">"Context Memory"</string>
+    <string name="context_summary_card_active_summary">"Active Summary"</string>
+    <string name="context_summary_card_tap_to_collapse">"Tap to collapse"</string>
+    <string name="context_summary_card_older_turns_compressed_tap_to_view_edit">"Older turns compressed • Tap to view/edit"</string>
+    <string name="context_summary_card_edit_summary">"Edit Summary"</string>
+    <string name="context_summary_card_delete_summary">"Delete Summary"</string>
+    <string name="context_summary_card_context_threshold_reached_msgs">"Context Threshold Reached (%1$s msgs)"</string>
+    <string name="context_summary_card_summarizing_older_conversation_turns_keeps_replies_fas">"Summarizing older conversation turns keeps replies fast and saves tokens while keeping the last %1$s messages verbatim."</string>
+    <string name="context_summary_card_not_now">"Not Now"</string>
+    <string name="context_summary_card_ask_after_5_messages">"Ask after +5 messages"</string>
+    <string name="context_summary_card_ask_after_10_messages">"Ask after +10 messages"</string>
+    <string name="context_summary_card_ask_after_20_messages">"Ask after +20 messages"</string>
+    <string name="context_summary_card_never_for_this_session">"Never for this session"</string>
+    <string name="context_summary_card_summarize">"Summarize"</string>
+    <string name="context_summary_card_summarizing_context_with">"Summarizing context with %1$s..."</string>
+    <string name="context_summary_card_queued_will_send_immediately_after_summary">"⏳ Queued: \"%1$s\"%2$s (will send immediately after summary)"</string>
+    <string name="context_summary_card_edit_context_memory">"Edit Context Memory"</string>
+    <string name="context_summary_card_modify_or_add_custom_notes_to_this">"Modify or add custom notes to this executive summary. The AI will use this as its permanent context."</string>
+    <string name="context_summary_card_save_summary">"Save Summary"</string>
+    <string name="conversation_loading_skeleton_waking_up_antigravity">"Waking up Antigravity..."</string>
+    <string name="conversation_loading_skeleton_the_background_ai_engine_is_starting_up">"The background AI engine is starting up. Your chats and workspace will be ready in a moment."</string>
+    <string name="conversation_loading_skeleton_your_chats_will_appear_as_soon_as">"Your chats will appear as soon as the engine connects."</string>
+    <string name="conversation_loading_skeleton_sign_in_to_antigravity">"Sign in to Antigravity"</string>
+    <string name="conversation_loading_skeleton_please_sign_in_to_send_messages_manage">"Please sign in to send messages, manage chat history, and interact with your workspace."</string>
+    <string name="conversation_loading_skeleton_sign_in">"Sign In"</string>
+    <string name="conversation_loading_skeleton_you_seem_to_be_offline">"You seem to be offline"</string>
+    <string name="conversation_loading_skeleton_no_internet_connection_detected_you_can_still">"No internet connection detected. You can still type your prompt below."</string>
+    <string name="conversation_loading_skeleton_checking_account_status">"Checking account status..."</string>
+    <string name="conversation_loading_skeleton_verifying_your_sign_in_with_antigravity_you">"Verifying your sign-in with Antigravity. You can start typing your message below anytime!"</string>
+    <string name="conversation_loading_skeleton_antigravity_is_stopped">"Antigravity is stopped"</string>
+    <string name="conversation_loading_skeleton_the_local_ai_engine_is_currently_stopped">"The local AI engine is currently stopped. Tap the status dot in the top header to start, restart, or stop the server and inspect live logs."</string>
+    <string name="custom_system_prompt_dialog_copy_prompt">"Copy Prompt"</string>
+    <string name="custom_system_prompt_dialog_active_prompt">"🧠 Active Prompt"</string>
+    <string name="custom_system_prompt_dialog_custom_override">"✍️ Custom Override"</string>
+    <string name="custom_system_prompt_dialog_e_g_you_are_an_expert_android">"e.g. You are an expert Android Kotlin engineer. Write clean Compose code with 0 bugs..."</string>
+    <string name="custom_system_prompt_dialog_clear">"Clear"</string>
+    <string name="custom_system_prompt_dialog_save_prompt">"Save Prompt"</string>
+    <string name="file_details_dialog_type">"Type"</string>
+    <string name="file_details_dialog_location">"Location"</string>
+    <string name="file_details_dialog_parent_directory">"Parent Directory"</string>
+    <string name="file_details_dialog_size">"Size"</string>
+    <string name="file_details_dialog_last_modified">"Last Modified"</string>
+    <string name="file_link_handler_file">".%1$s file"</string>
+    <string name="file_link_handler_file_reference">"File reference"</string>
+    <string name="file_link_handler_full_path">"Full Path:"</string>
+    <string name="file_link_handler_lines">"Lines"</string>
+    <string name="file_link_handler_modified">"Modified"</string>
+    <string name="file_link_handler_copy_path">"Copy Path"</string>
+    <string name="file_link_handler_read_markdown">"Read Markdown"</string>
+    <string name="file_link_handler_open_in_ide">"Open in IDE"</string>
+    <string name="file_link_handler_open_with">"Open with…"</string>
+    <string name="file_link_handler_copy_content">"Copy Content"</string>
+    <string name="file_link_handler_edit_in_ide">"Edit in IDE"</string>
+    <string name="duration_milliseconds_short">"%1$sms"</string>
+    <string name="floating_switcher_widget_collapse_switcher">"Collapse Switcher"</string>
+    <string name="floating_switcher_widget_expand_switcher">"Expand Switcher"</string>
+    <string name="floating_terminal_inspector_terminal">"Terminal"</string>
+    <string name="floating_terminal_inspector_termux_ssh_terminal">"Termux SSH Terminal"</string>
+    <string name="floating_terminal_inspector_close_tab">"Close Tab"</string>
+    <string name="floating_terminal_inspector_new_session">"New Session"</string>
+    <string name="floating_terminal_inspector_clear_tab_history">"Clear Tab History"</string>
+    <string name="floating_terminal_inspector_session_ready">"Session ready."</string>
+    <string name="floating_terminal_inspector_ai_tool_commands_and_manual_commands_will">"AI tool commands and manual commands will output here."</string>
+    <string name="floating_terminal_inspector_run_bash_command_in_termux">"Run bash command in Termux..."</string>
+    <string name="floating_terminal_inspector_kill_process">"Kill Process"</string>
+    <string name="floating_terminal_inspector_running_in_termux">"Running in Termux..."</string>
+    <string name="floating_terminal_inspector_no_output">"(No output)"</string>
+    <string name="floating_video_player_overlay_stop_close">"Stop &amp; Close"</string>
+    <string name="floating_video_player_overlay_10s">"-10s"</string>
+    <string name="floating_video_player_overlay_10s_2">"+10s"</string>
+    <string name="full_prompt_dialog_full_prompt">"Full prompt"</string>
+    <string name="full_prompt_dialog_copy_all">"Copy all"</string>
+    <string name="full_screen_image_dialog_reset_zoom">"Reset Zoom"</string>
+    <string name="full_screen_image_dialog_download">"Download"</string>
+    <string name="git_clone_dialog_clone_git_repository">"Clone Git Repository"</string>
+    <string name="git_clone_dialog_public_and_your_github_repositories_cloned_into">"Public and your GitHub repositories, cloned into your home folder"</string>
+    <string name="git_clone_dialog_public_repositories_only_cloned_into_your_home">"Public repositories only, cloned into your home folder"</string>
+    <string name="git_clone_dialog_cloning">"Cloning..."</string>
+    <string name="git_clone_dialog_cloned_in_s_opening_project">"Cloned in %1$ss, opening project..."</string>
+    <string name="git_clone_dialog_clone_failed_exit">"Clone failed (Exit: %1$s)"</string>
+    <string name="git_clone_dialog_repository_url">"Repository URL"</string>
+    <string name="git_clone_dialog_paste_an_https_repository_url">"Paste an https:// repository URL"</string>
+    <string name="git_clone_dialog_paste_a_public_https_repository_url">"Paste a public https:// repository URL"</string>
+    <string name="git_clone_dialog_hide_my_github_repositories">"Hide my GitHub repositories"</string>
+    <string name="git_clone_dialog_choose_from_my_github_repositories">"Choose from my GitHub repositories"</string>
+    <string name="git_clone_dialog_project_name_optional">"Project name (optional)"</string>
+    <string name="git_clone_dialog_use_letters_numbers_or">"Use letters, numbers, '.', '_' or '-'"</string>
+    <string name="git_clone_dialog_clone">"Clone"</string>
+    <string name="git_clone_dialog_search_repositories">"Search repositories"</string>
+    <string name="git_clone_dialog_loading_your_repositories">"Loading your repositories…"</string>
+    <string name="git_clone_dialog_no_repositories">"No repositories."</string>
+    <string name="git_clone_dialog_no_repository_matches">"No repository matches \"%1$s\"."</string>
+    <string name="interactive_ui_view_app">"App"</string>
+    <string name="interactive_ui_view_restart_app">"Restart App"</string>
+    <string name="interactive_ui_view_open_fullscreen">"Open Fullscreen"</string>
+    <string name="interactive_ui_view_exit_fullscreen">"Exit Fullscreen"</string>
+    <string name="local_server_output_dialog_server_logs_ssh">"Server Logs (SSH)"</string>
+    <string name="local_server_output_dialog_local_server_logs">"Local Server Logs"</string>
+    <string name="local_server_output_dialog_copy_log">"Copy log"</string>
+    <string name="local_server_output_dialog_start_server">"Start Server"</string>
+    <string name="local_server_output_dialog_stop_server">"Stop Server"</string>
+    <string name="local_server_output_dialog_no_bridge_process_running_tap_restart_above">"No bridge process running.\nTap 'Restart' above to run agy_ide_bridge"</string>
+    <string name="local_terminal_dialog_restoring_active_terminal_sessions">"Restoring active terminal sessions..."</string>
+    <string name="local_terminal_dialog_minimize_restore">"Minimize / Restore"</string>
+    <string name="local_terminal_dialog_maximize">"Maximize"</string>
+    <string name="local_terminal_dialog_switch_tab">"Switch Tab"</string>
+    <string name="local_terminal_dialog_long_press_to_force_bash_shell">"Long-press to force Bash shell"</string>
+    <string name="local_terminal_dialog_close_tab">"Close Tab?"</string>
+    <string name="local_terminal_dialog_are_you_sure_you_want_to_close">"Are you sure you want to close \"%1$s\"?\nAny process running in this session will be terminated."</string>
+    <string name="markdown_content_completed">"Completed"</string>
+    <string name="markdown_content_incomplete">"Incomplete"</string>
+    <string name="markdown_content_mermaid_diagram">"MERMAID DIAGRAM"</string>
+    <string name="markdown_content_diagram">"Diagram"</string>
+    <string name="markdown_content_mermaid_diagram_2">"Mermaid Diagram"</string>
+    <string name="markdown_content_zoom_out">"Zoom Out"</string>
+    <string name="markdown_content_zoom_in">"Zoom In"</string>
+    <string name="markdown_content_error">"Error"</string>
+    <string name="markdown_content_code">"Code: %1$s"</string>
+    <string name="markdown_content_copy_error_details">"Copy Error Details"</string>
+    <string name="markdown_content_reconnect_in_settings">"Reconnect in Settings"</string>
+    <string name="markdown_content_hide_error_details_stack_trace">"Hide Error Details &amp; Stack Trace"</string>
+    <string name="markdown_content_view_error_details_stack_trace">"View Error Details &amp; Stack Trace"</string>
+    <string name="markdown_content_error_id">"Error ID: %1$s"</string>
+    <string name="markdown_content_failed_to_load_image">"Failed to load image"</string>
+    <string name="markdown_content_youtube_video">"YouTube Video"</string>
+    <string name="markdown_content_close_player">"Close Player"</string>
+    <string name="markdown_content_open_in_youtube">"Open in YouTube"</string>
+    <string name="markdown_content_play_video">"Play Video"</string>
+    <string name="memory_chip_hide_what_was_written">"Hide what was written"</string>
+    <string name="memory_chip_show_what_was_written">"Show what was written"</string>
+    <string name="memory_chip_undo_this_memory_change">"Undo this memory change?"</string>
+    <string name="message_bubble_edit_prompt">"Edit prompt"</string>
+    <string name="message_bubble_retry_prompt">"Retry prompt"</string>
+    <string name="message_bubble_view_raw_request_payload">"View Raw Request Payload"</string>
+    <string name="message_bubble_copy_message">"Copy message"</string>
+    <string name="message_bubble_regenerate_response">"Regenerate response"</string>
+    <string name="message_bubble_view_artifacts">"View Artifacts (%1$s)"</string>
+    <string name="message_bubble_voice">"Voice"</string>
+    <string name="message_bubble_show_less">"Show less ▲"</string>
+    <string name="message_bubble_show_more_lines">"Show more (%1$s lines) ▼"</string>
+    <string name="message_bubble_restore_point">"Restore point"</string>
+    <string name="message_bubble_view_full_prompt">"View full prompt"</string>
+    <string name="message_bubble_undo_and_edit_prompt">"Undo and edit prompt"</string>
+    <string name="message_bubble_restore_to_before_this_message">"Restore to before this message"</string>
+    <string name="message_bubble_select_text">"Select text"</string>
+    <string name="message_bubble_regenerate_response_2">"Regenerate response?"</string>
+    <string name="message_bubble_the_same_message_is_sent_again_and">"The same message is sent again and this reply is replaced by a new one."</string>
+    <string name="message_bubble_context_compacted_history_summarized">"🧠 Context Compacted (History Summarized)"</string>
+    <string name="message_bubble_hide">"Hide ▲"</string>
+    <string name="message_bubble_show_details">"Show Details ▼"</string>
+    <string name="connection_status_connected">"Connected"</string>
+    <string name="project_picker_bottom_sheet_select_workspace">"Select Workspace"</string>
+    <string name="project_picker_bottom_sheet_available_workspace">"%1$s available workspace%2$s"</string>
+    <string name="project_picker_bottom_sheet_general_no_workspace">"General (No Workspace)"</string>
+    <string name="project_picker_bottom_sheet_active">"Active"</string>
+    <string name="project_picker_bottom_sheet_chat_without_attaching_to_a_directory">"Chat without attaching to a directory"</string>
+    <string name="project_picker_bottom_sheet_selected">"Selected"</string>
+    <string name="project_picker_bottom_sheet_use_git_repository">"Use Git Repository..."</string>
+    <string name="project_picker_bottom_sheet_browse_or_open_other_folder">"Browse or Open Other Folder..."</string>
+    <string name="queued_messages_card_1_queued_message">"1 queued message"</string>
+    <string name="queued_messages_card_queued_messages">"%1$s queued messages"</string>
+    <string name="queued_messages_card_sends_when_the_agent_is_done">"Sends when the agent is done"</string>
+    <string name="queued_messages_card_send_now">"Send now: %1$s"</string>
+    <string name="queued_messages_card_delete">"Delete: %1$s"</string>
+    <string name="raw_payload_dialog_raw_request_payload">"Raw Request Payload"</string>
+    <string name="raw_payload_dialog_wrap_on">"Wrap: ON"</string>
+    <string name="raw_payload_dialog_wrap_off">"Wrap: OFF"</string>
+    <string name="raw_payload_dialog_toggle_wrap">"Toggle Wrap"</string>
+    <string name="raw_payload_dialog_formatted_json_payload_transmitted_to_google_cloudcode">"Formatted JSON payload transmitted to Google CloudCode API:"</string>
+    <string name="raw_payload_dialog_copy_json">"Copy JSON"</string>
+    <string name="shared_chat_viewer_modal_messages_antigem_shared_trajectory">"%1$s messages · AntiGem Shared Trajectory"</string>
+    <string name="shared_chat_viewer_modal_no_messages_found_in_this_trajectory">"No messages found in this trajectory"</string>
+    <string name="shared_chat_viewer_modal_opening_shared_chat">"Opening Shared Chat"</string>
+    <string name="shared_chat_viewer_modal_reading_trajectory_steps_and_conversation_messages">"Reading trajectory steps and conversation messages..."</string>
+    <string name="shared_chat_viewer_modal_don_t_open">"Don't Open"</string>
+    <string name="speech_to_text_mode_dialog_speech_to_text">"Speech to Text"</string>
+    <string name="speech_to_text_mode_dialog_select_speech_recognition_method">"Select speech recognition method"</string>
+    <string name="stem_blocks_couldn_t_compile_this_tikz_picture">"Couldn't compile this TikZ picture"</string>
+    <string name="stem_blocks_the_picture_is_still_compiling">"The picture is still compiling."</string>
+    <string name="summary_model_picker_dialog_summarize_conversation">"Summarize Conversation"</string>
+    <string name="summary_model_picker_dialog_select_model_for_summarization">"Select model for summarization:"</string>
+    <string name="summary_model_picker_dialog_failed">"Failed: %1$s"</string>
+    <string name="summary_model_picker_dialog_start_summarize">"Start Summarize"</string>
+    <string name="thinking_accordion_thinking">"Thinking..."</string>
+    <string name="thinking_accordion_thought_for">"⏱️ Thought for %1$s"</string>
+    <string name="token_usage_details_sheet_reply_details">"Reply details"</string>
+    <string name="token_usage_details_sheet_token_counts_are_estimates">"Token counts are estimates"</string>
+    <string name="token_usage_details_sheet_what_this_reply_used">"What this reply used"</string>
+    <string name="token_usage_details_sheet_model">"Model"</string>
+    <string name="token_usage_details_sheet_provider">"Provider: %1$s"</string>
+    <string name="token_usage_details_sheet_copy_model_name">"Copy model name"</string>
+    <string name="token_usage_details_sheet_view_raw_payload">"View raw payload"</string>
+    <string name="video_player_ui_playing_full_screen">"Playing full screen"</string>
+    <string name="video_player_ui_video_could_not_be_loaded">"Video could not be loaded"</string>
+    <string name="video_player_ui_open_in_another_app">"Open in another app"</string>
+    <string name="video_player_ui_seconds">"%1$s seconds"</string>
+    <string name="video_player_ui_playback_speed">"Playback speed  ·  %1$s"</string>
+    <string name="video_player_ui_unmute">"Unmute"</string>
+    <string name="video_player_ui_mute">"Mute"</string>
+    <string name="video_player_ui_play_or_pause">"Play or pause"</string>
+    <string name="workspace_folder_browser_dialog_browse_folders">"Browse Folders"</string>
+    <string name="workspace_folder_browser_dialog_new_folder">"New Folder"</string>
+    <string name="workspace_folder_browser_dialog_no_subfolders_found_you_can_select_this">"No subfolders found\n(You can select this folder)"</string>
+    <string name="workspace_folder_browser_dialog_choose_this_folder">"Choose This Folder"</string>
+    <string name="workspace_folder_browser_dialog_create_folder_inside">"Create folder inside: %1$s"</string>
+    <string name="workspace_folder_browser_dialog_create">"Create"</string>
+    <string name="agent_working_spinner_compacting">"Compacting"</string>
+    <string-array name="agent_working_spinner_verbs">
+        <item>"Accomplishing"</item>
+        <item>"Actioning"</item>
+        <item>"Actualizing"</item>
+        <item>"Baking"</item>
+        <item>"Booping"</item>
+        <item>"Brewing"</item>
+        <item>"Calculating"</item>
+        <item>"Cerebrating"</item>
+        <item>"Channeling"</item>
+        <item>"Churning"</item>
+        <item>"Clauding"</item>
+        <item>"Coalescing"</item>
+        <item>"Cogitating"</item>
+        <item>"Computing"</item>
+        <item>"Combobulating"</item>
+        <item>"Concocting"</item>
+        <item>"Considering"</item>
+        <item>"Contemplating"</item>
+        <item>"Cooking"</item>
+        <item>"Crafting"</item>
+        <item>"Creating"</item>
+        <item>"Crunching"</item>
+        <item>"Deciphering"</item>
+        <item>"Deliberating"</item>
+        <item>"Determining"</item>
+        <item>"Discombobulating"</item>
+        <item>"Doing"</item>
+        <item>"Effecting"</item>
+        <item>"Elucidating"</item>
+        <item>"Enchanting"</item>
+        <item>"Envisioning"</item>
+        <item>"Finagling"</item>
+        <item>"Flibbertigibbeting"</item>
+        <item>"Forging"</item>
+        <item>"Forming"</item>
+        <item>"Frolicking"</item>
+        <item>"Generating"</item>
+        <item>"Germinating"</item>
+        <item>"Hatching"</item>
+        <item>"Herding"</item>
+        <item>"Honking"</item>
+        <item>"Ideating"</item>
+        <item>"Imagining"</item>
+        <item>"Incubating"</item>
+        <item>"Inferring"</item>
+        <item>"Manifesting"</item>
+        <item>"Marinating"</item>
+        <item>"Meandering"</item>
+        <item>"Moseying"</item>
+        <item>"Mulling"</item>
+        <item>"Mustering"</item>
+        <item>"Musing"</item>
+        <item>"Noodling"</item>
+        <item>"Percolating"</item>
+        <item>"Perusing"</item>
+        <item>"Philosophizing"</item>
+        <item>"Pontificating"</item>
+        <item>"Pondering"</item>
+        <item>"Processing"</item>
+        <item>"Puttering"</item>
+        <item>"Puzzling"</item>
+        <item>"Reticulating"</item>
+        <item>"Ruminating"</item>
+        <item>"Schlepping"</item>
+        <item>"Shimmying"</item>
+        <item>"Simmering"</item>
+        <item>"Smooshing"</item>
+        <item>"Spelunking"</item>
+        <item>"Spinning"</item>
+        <item>"Stewing"</item>
+        <item>"Sussing"</item>
+        <item>"Synthesizing"</item>
+        <item>"Thinking"</item>
+        <item>"Tinkering"</item>
+        <item>"Transmuting"</item>
+        <item>"Unfurling"</item>
+        <item>"Unraveling"</item>
+        <item>"Vibing"</item>
+        <item>"Wandering"</item>
+        <item>"Whirring"</item>
+        <item>"Wibbling"</item>
+        <item>"Working"</item>
+        <item>"Wrangling"</item>
+    </string-array>
+    <string name="artifact_download_no_file">"No artifact file to download"</string>
+    <string name="artifact_download_saved">"%1$s saved to Downloads/AntiGem"</string>
+    <string name="artifact_download_open">"Open"</string>
+    <string name="artifact_download_failed">"Failed to download %1$s"</string>
+    <string name="artifact_download_open_file">"Open File"</string>
+    <string name="artifact_download_no_app">"No app found to open file"</string>
+    <string name="image_download_no_image">"No image to download"</string>
+    <string name="image_download_saved">"Image saved to Downloads/AntiGem"</string>
+    <string name="image_download_failed">"Failed to save image"</string>
+    <string name="image_download_no_video">"No video to download"</string>
+    <string name="image_download_saving_video">"Saving video…"</string>
+    <string name="image_download_video_saved">"Video saved to Downloads/AntiGem"</string>
+    <string name="image_download_video_failed">"Failed to save video"</string>
+    <string name="image_download_open_image">"Open Image"</string>
+    <string name="image_download_no_app">"No app found to open image"</string>
+    <string name="conversation_export_failed_load">"Failed to load conversation: %1$s"</string>
+    <string name="conversation_export_no_messages">"No messages to export"</string>
+    <string name="conversation_export_saved">"%1$s saved to Downloads/AntiGem/Exports"</string>
+    <string name="conversation_export_failed_save">"Failed to save export to Downloads"</string>
+    <string name="conversation_export_error">"Export error: %1$s"</string>
+    <string name="conversation_export_open_title">"Open Exported Conversation"</string>
+    <string name="conversation_share_no_messages">"No messages to share"</string>
+    <string name="conversation_share_error">"Share error: %1$s"</string>
+    <string name="conversation_share_chooser_title">"Share AntiGem Chat"</string>
+    <string name="conversation_share_no_chooser">"Could not open share chooser"</string>
+    <string name="chat_telemetry_current_chat">"Current Chat"</string>
+    <string name="chat_telemetry_input_tokens">"Input Tokens"</string>
+    <string name="chat_telemetry_output_tokens">"Output Tokens"</string>
+    <string name="chat_telemetry_cache_read_hits">"Cache Read Hits"</string>
+    <string name="chat_telemetry_total_consumption">"Total Consumption"</string>
+    <string name="chat_telemetry_active_model">"Active Model"</string>
+    <string name="chat_telemetry_default">"Default"</string>
+    <string name="chat_telemetry_user_turns">"User Turns"</string>
+    <string name="chat_telemetry_turns_count">"%1$d turns"</string>
+    <string name="chat_telemetry_model_responses">"Model Responses"</string>
+    <string name="chat_telemetry_responses_count">"%1$d responses"</string>
+    <string name="chat_telemetry_tools_executed">"Tools Executed"</string>
+    <string name="chat_telemetry_tools_count">"%1$d tools"</string>
+    <string name="chat_telemetry_active_context_summary">"Active Context Summary"</string>
+    <string name="chat_telemetry_status_active">"Active"</string>
+    <string name="chat_telemetry_status_none">"None"</string>
+    <string name="chat_telemetry_custom_system_prompt">"Custom System Prompt"</string>
+    <string name="chat_telemetry_status_configured">"Configured"</string>
+    <string name="app_permissions_notifications_title">"Notifications"</string>
+    <string name="app_permissions_notifications_subtitle">"Keeps the background service running and shows progress"</string>
+    <string name="app_permissions_files_title">"Files"</string>
+    <string name="app_permissions_files_subtitle">"Open projects and files on your storage"</string>
+    <string name="app_permissions_microphone_title">"Microphone"</string>
+    <string name="app_permissions_microphone_subtitle">"Dictate messages and voice notes"</string>
+    <string name="attachment_selector_camera_title">"Camera Photo"</string>
+    <string name="attachment_selector_camera_subtitle">"Take a photo with your camera to attach directly to the chat."</string>
+    <string name="attachment_selector_image_title">"Photo / Image"</string>
+    <string name="attachment_selector_image_subtitle">"The model sees the image directly. Big photos are shrunk first."</string>
+    <string name="attachment_selector_document_title">"Document / File"</string>
+    <string name="attachment_selector_document_subtitle">"Copied from your phone to the agent's machine. Avoid large files here: copying takes time and storage. Use \"From Files\" for big files."</string>
+    <string name="attachment_selector_from_files_title">"From Files"</string>
+    <string name="attachment_selector_from_files_subtitle">"Attach any file, any size: nothing is copied. The agent opens the original file, so it could change it (it is told not to, and usually won't)."</string>
+    <string name="speech_mode_auto_transcribe_title">"Auto Transcribe"</string>
+    <string name="speech_mode_auto_transcribe_subtitle">"Record a voice clip and convert it into text using AGY transcription"</string>
+    <string name="speech_mode_live_dictation_title">"Live Dictation"</string>
+    <string name="speech_mode_live_dictation_subtitle">"Stream words in real-time as you speak directly into the chat prompt"</string>
+    <string name="message_bubble_copied_prompt">"Copied prompt"</string>
+    <string name="message_bubble_copied_response">"Copied response"</string>
+    <string name="message_bubble_image_preview">"Image Preview"</string>
+    <string name="message_bubble_attachment_unavailable">"%1$s is no longer available"</string>
+    <string name="message_bubble_cannot_open">"Cannot open: %1$s"</string>
+    <string name="markdown_content_diagram_copied">"Diagram code copied"</string>
+    <string name="markdown_content_error_details_copied">"Error details copied to clipboard"</string>
+    <string name="markdown_content_youtube_thumbnail">"YouTube Video Thumbnail"</string>
+    <string name="markdown_content_agent_execution_error">"Agent Execution Error"</string>
+    <string name="markdown_content_execution_notice">"Execution Notice"</string>
+</resources>

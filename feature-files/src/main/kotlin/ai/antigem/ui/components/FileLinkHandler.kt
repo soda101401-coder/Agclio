@@ -1,0 +1,354 @@
+package ai.antigem.ui.components
+
+import ai.antigem.theme.AppColors
+import ai.antigem.core.resources.R
+import androidx.compose.ui.res.stringResource
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
+import android.widget.Toast
+import androidx.compose.animation.*
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.*
+import androidx.compose.material.icons.outlined.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import java.io.File
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+
+data class FileDetailsInfo(
+    val name: String,
+    val fullPath: String,
+    val extension: String,
+    val sizeBytes: Long,
+    val lineCount: Int?,
+    val lastModified: String,
+    val exists: Boolean,
+    val isMarkdown: Boolean
+)
+
+fun extractFileDetails(rawPath: String): FileDetailsInfo {
+    val cleanPath = rawPath.removePrefix("file://").substringBefore("#")
+    val file = File(cleanPath)
+    val name = file.name.ifBlank { cleanPath.substringAfterLast('/') }
+    val ext = file.extension.lowercase()
+    val isMd = ext == "md" || ext == "markdown"
+
+    var lineCount: Int? = null
+    var size = 0L
+    var lastModStr = "未知"
+    val exists = file.exists()
+
+    if (exists) {
+        size = file.length()
+        try {
+            if (file.isFile && size < 5 * 1024 * 1024) {
+                lineCount = file.readLines().size
+            }
+            val sdf = SimpleDateFormat("yyyy年M月d日 HH:mm:ss", Locale.getDefault())
+            lastModStr = sdf.format(Date(file.lastModified()))
+        } catch (e: Exception) {
+            // Ignore read errors for system protected files
+        }
+    }
+
+    return FileDetailsInfo(
+        name = name,
+        fullPath = cleanPath,
+        extension = ext,
+        sizeBytes = size,
+        lineCount = lineCount,
+        lastModified = lastModStr,
+        exists = exists,
+        isMarkdown = isMd
+    )
+}
+
+@Composable
+fun FileDetailsDialog(
+    filePath: String,
+    onDismiss: () -> Unit,
+    onOpenInIde: (path: String) -> Unit,
+    onOpenMarkdownViewer: (path: String) -> Unit,
+    onOpenWith: (path: String) -> Unit = onOpenInIde
+) {
+    val context = LocalContext.current
+    val details = remember(filePath) { extractFileDetails(filePath) }
+    val kind = remember(details.name) { ai.antigem.data.files.FileKinds.of(details.name) }
+    // only text belongs in the editor; videos, PDFs, archives… get the app chooser
+    val opensInIde = kind.isTextual
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Surface(
+                    shape = RoundedCornerShape(8.dp),
+                    color = AppColors.primary.copy(alpha = 0.15f),
+                    modifier = Modifier.size(36.dp)
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            imageVector = ai.antigem.data.files.FileKinds.icon(kind, details.name),
+                            contentDescription = null,
+                            tint = AppColors.primary,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
+                }
+                Spacer(modifier = Modifier.width(12.dp))
+                Column {
+                    Text(
+                        text = details.name,
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        text = if (details.extension.isNotBlank()) stringResource(R.string.file_link_handler_file, details.extension.toString()) else stringResource(R.string.file_link_handler_file_reference),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+        },
+        text = {
+            Column(modifier = Modifier.fillMaxWidth()) {
+                Surface(
+                    shape = RoundedCornerShape(8.dp),
+                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(modifier = Modifier.padding(10.dp)) {
+                        Text(
+                            text = stringResource(R.string.file_link_handler_full_path),
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Spacer(modifier = Modifier.height(2.dp))
+                        Text(
+                            text = details.fullPath,
+                            fontFamily = FontFamily.Monospace,
+                            fontSize = 12.sp,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(10.dp))
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Column {
+                        Text(stringResource(R.string.file_details_dialog_size), fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text(
+                            text = formatFileSize(details.sizeBytes),
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.Medium
+                        )
+                    }
+                    if (details.lineCount != null) {
+                        Column {
+                            Text(stringResource(R.string.file_link_handler_lines), fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text(
+                                text = stringResource(R.string.code_block_lines_2, details.lineCount.toString()),
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.Medium
+                            )
+                        }
+                    }
+                    Column {
+                        Text(stringResource(R.string.file_link_handler_modified), fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text(
+                            text = details.lastModified.take(12),
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.Medium
+                        )
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            Row {
+                TextButton(
+                    onClick = {
+                        val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                        cm.setPrimaryClip(ClipData.newPlainText("File Path", details.fullPath))
+                        Toast.makeText(context, "路径已复制到剪贴板", Toast.LENGTH_SHORT).show()
+                    }
+                ) {
+                    Icon(Icons.Outlined.ContentCopy, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Text(stringResource(R.string.file_link_handler_copy_path))
+                }
+                Spacer(modifier = Modifier.width(4.dp))
+                Button(
+                    onClick = {
+                        onDismiss()
+                        when {
+                            details.isMarkdown -> onOpenMarkdownViewer(details.fullPath)
+                            opensInIde -> onOpenInIde(details.fullPath)
+                            else -> onOpenWith(details.fullPath)
+                        }
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = AppColors.primary)
+                ) {
+                    Icon(
+                        imageVector = when {
+                            details.isMarkdown -> Icons.Outlined.Visibility
+                            opensInIde -> Icons.Outlined.Code
+                            else -> Icons.Outlined.Apps
+                        },
+                        contentDescription = null,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Text(
+                        when {
+                            details.isMarkdown -> stringResource(R.string.file_link_handler_read_markdown)
+                            opensInIde -> stringResource(R.string.file_link_handler_open_in_ide)
+                            else -> stringResource(R.string.file_link_handler_open_with)
+                        }
+                    )
+                }
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text(stringResource(R.string.accounts_ui_close))
+            }
+        }
+    )
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun MarkdownDocViewerModal(
+    filePath: String,
+    content: String,
+    onDismiss: () -> Unit,
+    onOpenInIde: (path: String) -> Unit
+) {
+    val context = LocalContext.current
+    val fileName = remember(filePath) { File(filePath).name }
+    val blocks = remember(content) { parseMarkdownBlocks(content) }
+    val listState = rememberLazyListState()
+
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false)
+    ) {
+        Surface(
+            modifier = Modifier
+                .fillMaxSize()
+                .statusBarsPadding()
+                .navigationBarsPadding(),
+            color = MaterialTheme.colorScheme.background
+        ) {
+            Column(modifier = Modifier.fillMaxSize()) {
+                // Top App Bar
+                TopAppBar(
+                    title = {
+                        Column {
+                            Text(
+                                text = fileName,
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Text(
+                                text = filePath,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    },
+                    navigationIcon = {
+                        IconButton(onClick = onDismiss) {
+                            Icon(Icons.Default.Close, contentDescription = stringResource(R.string.accounts_ui_close))
+                        }
+                    },
+                    actions = {
+                        IconButton(
+                            onClick = {
+                                val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                                cm.setPrimaryClip(ClipData.newPlainText("Markdown Content", content))
+                                Toast.makeText(context, "Markdown 内容已复制", Toast.LENGTH_SHORT).show()
+                            }
+                        ) {
+                            Icon(Icons.Outlined.ContentCopy, contentDescription = stringResource(R.string.file_link_handler_copy_content))
+                        }
+                        IconButton(
+                            onClick = {
+                                onDismiss()
+                                onOpenInIde(filePath)
+                            }
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.Edit,
+                                contentDescription = stringResource(R.string.file_link_handler_edit_in_ide),
+                                tint = AppColors.primary
+                            )
+                        }
+                    },
+                    colors = TopAppBarDefaults.topAppBarColors(
+                        containerColor = MaterialTheme.colorScheme.surface
+                    )
+                )
+
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+
+                // Rendered Markdown Content
+                LazyColumn(
+                    state = listState,
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(horizontal = 16.dp, vertical = 8.dp)
+                ) {
+                    itemsIndexed(blocks) { idx, block ->
+                        MarkdownBlockView(
+                            block = block,
+                            modifier = Modifier.padding(vertical = 4.dp)
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+private fun formatFileSize(bytes: Long): String {
+    if (bytes <= 0) return "0 B"
+    val units = arrayOf("B", "KB", "MB", "GB")
+    val digitGroups = (Math.log10(bytes.toDouble()) / Math.log10(1024.0)).toInt()
+    return "%.1f %s".format(bytes / Math.pow(1024.0, digitGroups.toDouble()), units[digitGroups])
+}

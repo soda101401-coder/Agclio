@@ -1,0 +1,850 @@
+@file:OptIn(
+    androidx.compose.material3.ExperimentalMaterial3Api::class,
+    androidx.compose.foundation.layout.ExperimentalLayoutApi::class
+)
+
+package ai.antigem.ui.chat
+
+import ai.antigem.data.agent.paseo.PaseoConnectionMode
+import ai.antigem.core.resources.R
+import androidx.compose.ui.res.stringResource
+import ai.antigem.ui.components.ChatToast
+import ai.antigem.ui.components.ChatToastType
+import ai.antigem.ui.components.AppToastHelper
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.net.Uri
+import android.provider.Settings
+import android.util.Log
+import android.view.WindowManager
+import androidx.core.content.ContextCompat
+import androidx.core.content.FileProvider
+import androidx.compose.animation.*
+import androidx.compose.animation.core.FastOutLinearInEasing
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.scrollBy
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.interaction.DragInteraction
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.foundation.text.input.TextFieldState
+import androidx.compose.foundation.text.input.clearText
+import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
+import androidx.activity.compose.BackHandler
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.outlined.OpenInNew
+import androidx.compose.material.icons.filled.*
+import androidx.compose.material.icons.outlined.*
+import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.Code
+import androidx.compose.material.icons.rounded.KeyboardArrowDown
+import androidx.compose.material.icons.rounded.LightMode
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import ai.antigem.data.preferences.AuthPreferences
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.zIndex
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.text.input.TextFieldValue
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.compose.runtime.collectAsState
+import ai.antigem.data.daemon.FileNode
+import ai.antigem.data.daemon.IdeApiClient
+import ai.antigem.data.daemon.ProjectItem
+import ai.antigem.data.daemon.IdeDaemonManager
+import ai.antigem.domain.model.AiModel
+import ai.antigem.domain.model.ChatMessage
+import ai.antigem.domain.model.MessageRole
+import ai.antigem.domain.model.ToolType
+import ai.antigem.theme.*
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import ai.antigem.ui.components.ActiveContextSummaryCard
+import ai.antigem.ui.components.AttachmentSelectorBottomSheet
+import ai.antigem.ui.components.ChatInputBar
+import ai.antigem.ui.components.ChatTelemetryDialog
+import ai.antigem.ui.components.LiveSummarizingCard
+import ai.antigem.ui.components.MessageBubble
+import ai.antigem.ui.components.RawPayloadDialog
+import ai.antigem.ui.components.TerminalInspectorDialog
+import ai.antigem.ui.components.LocalTerminalDialog
+import ai.antigem.ui.components.LocalTerminalContent
+import ai.antigem.ui.settings.LocalToolsInstallDialog
+import ai.antigem.data.local.LocalEnvironmentManager
+import ai.antigem.ui.drawer.ChatHistoryDrawer
+import ai.antigem.ui.models.ModelSelectorBottomSheet
+import ai.antigem.ui.models.ThinkingSelectorBottomSheet
+import ai.antigem.ui.settings.SettingsDialog
+import ai.antigem.ui.components.MarkdownBlock
+import ai.antigem.ui.components.MarkdownBlockView
+import ai.antigem.ui.components.parseMarkdownBlocks
+import ai.antigem.ui.components.UserMessageBubble
+import ai.antigem.ui.components.AssistantMessageFooter
+import ai.antigem.ui.components.ThinkingAccordion
+import ai.antigem.ui.components.ConnectionStatusBadge
+import ai.antigem.ui.components.FileLinkHandler
+import ai.antigem.ui.components.LocalFileLinkHandler
+import ai.antigem.ui.components.FileDetailsDialog
+import ai.antigem.ui.components.MarkdownDocViewerModal
+import ai.antigem.ui.components.SharedChatViewerModal
+import ai.antigem.ui.components.SharedChatLoadingDialog
+import ai.antigem.ui.components.ProjectPickerDialog
+import ai.antigem.ui.components.ToolCallExpansionCache
+import ai.antigem.ui.components.CodeBlockExpansionCache
+import android.app.Activity
+import ai.antigem.ui.drawer.ArtifactsDrawerContent
+import androidx.compose.material.icons.outlined.Layers
+import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import java.io.File
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.firstOrNull
+import kotlinx.coroutines.launch
+import ai.antigem.domain.model.Conversation
+import ai.antigem.ui.cloud.cloudProjectsSection
+import ai.antigem.ui.designsystem.DsCircleIconButton
+import ai.antigem.ui.designsystem.dsGroupedCardColor
+
+
+/**
+ * Chat top bar: drawer/back button, two-line conversation title + project/workspace/status subtitle,
+ * screen-awake indicator, and configurable header shortcut icons.
+ */
+@Composable
+internal fun ChatTopBar(
+    viewModel: ChatViewModel,
+    isInFloatingWindow: Boolean,
+    drawerState: DrawerState,
+    listState: LazyListState,
+    currentConv: Conversation?,
+    conversations: List<Conversation>,
+    messages: List<ChatMessage>,
+    feedItems: List<ChatFeedItem>,
+    isPaseoChat: Boolean,
+    paseoDraft: Boolean,
+    boundPaseoWorkspace: ai.antigem.data.agent.paseo.PaseoWorkspace?,
+    defaultPaseoWorkspace: ai.antigem.data.agent.paseo.PaseoWorkspace?,
+    conversationDirectory: String,
+    usesAppProject: Boolean,
+    cloudProjects: List<ai.antigem.data.agent.agy.AgyCloud.CloudProject>,
+    chatHeaderItems: List<String>,
+    agentEntries: List<ai.antigem.ui.agents.AgentStatusEntry>,
+    systemConnectionState: ai.antigem.data.remote.SystemConnectionState,
+    isDevModeEnabled: Boolean,
+    isLocalToolsInstalled: Boolean,
+    isLocalToolsEnabled: Boolean,
+    useSshTerminal: Boolean,
+    isAnyGenerationOrTaskActive: Boolean,
+    screenAwakeReasons: List<String>,
+    screenAwakeInfoOpen: Boolean,
+    onSetScreenAwakeInfoOpen: (Boolean) -> Unit,
+    isAtBottom: Boolean,
+    conversationBackStack: List<String>,
+    onClearConversationBackStack: () -> Unit,
+    openNativeTeam: () -> Unit,
+    onNavigateBackConversation: () -> Unit,
+    onOpenFullScreen: () -> Unit,
+    onMinimizeWindow: () -> Unit,
+    onNavigateToIde: () -> Unit,
+    onNavigateToTerminal: () -> Unit,
+    onNavigateToBrowser: () -> Unit,
+    onNavigateToNotes: (() -> Unit)?,
+    onNavigateToFiles: (() -> Unit)?,
+    onOpenProjectPicker: () -> Unit,
+    onOpenPaseoWorkspaceDialog: () -> Unit,
+    onOpenChatTelemetry: () -> Unit,
+    onOpenLocalServerOutput: () -> Unit,
+    onOpenLocalToolsInstall: () -> Unit,
+    modelLabel: String = "",
+    reasoningLabel: String = "",
+    onOpenDisplayPolicy: () -> Unit = {},
+    onOpenNativeCliTui: () -> Unit = {},
+    enabledAgents: Set<ai.antigem.domain.model.AgentKind> = emptySet(),
+    newChatAgent: ai.antigem.domain.model.AgentKind = ai.antigem.domain.model.AgentKind.AGY,
+    isFreshNewChat: Boolean = false,
+    onPickAgent: (ai.antigem.domain.model.AgentKind) -> Unit = {}
+) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val navigateBackConversation = onNavigateBackConversation
+        // The chat's title on the left, the agents' status dot with the project on the right. A thin line shows
+        // under the bar only once messages scroll beneath it.
+        val scrolledUnder by remember(listState) { derivedStateOf { listState.canScrollBackward } }
+        val topBarLineAlpha by androidx.compose.animation.core.animateFloatAsState(
+            targetValue = if (scrolledUnder && messages.isNotEmpty()) 1f else 0f,
+            animationSpec = tween(180),
+            label = "top_bar_line"
+        )
+        val topBarLineColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f)
+        val isDark = isAppInDarkTheme()
+        val circleBtnBg = if (isDark) MaterialTheme.colorScheme.surfaceContainerHigh else Color(0xFFF4F4F5)
+        val circleBtnBorder = if (isDark) BorderStroke(0.5.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)) else null
+        TopAppBar(
+            // Clean two-line OpenCode-style header: title on top, subtle project · status line below
+            expandedHeight = 60.dp,
+            modifier = Modifier.drawWithContent {
+                drawContent()
+                if (topBarLineAlpha > 0f) {
+                    drawLine(
+                        color = topBarLineColor.copy(alpha = topBarLineColor.alpha * topBarLineAlpha),
+                        start = androidx.compose.ui.geometry.Offset(0f, size.height - 0.5f),
+                        end = androidx.compose.ui.geometry.Offset(size.width, size.height - 0.5f),
+                        strokeWidth = 1f
+                    )
+                }
+            },
+            title = {
+                val defaultChatTitle = stringResource(R.string.main_ui_antigravity_chat)
+                val newChatTitle = stringResource(R.string.main_ui_new_chat_title)
+                val conversationTitle = stringResource(R.string.main_ui_conversation_title)
+                val displayedChatTitle = remember(currentConv?.title, conversations, currentConv?.id, defaultChatTitle, newChatTitle, conversationTitle) {
+                    val fromList = conversations.firstOrNull { it.id == currentConv?.id }
+                    val listTitle = fromList?.title?.takeIf {
+                        it.isNotBlank() && it != "New Chat" && it != "Conversation"
+                    }
+                    val activeTitle = currentConv?.title?.takeIf {
+                        it.isNotBlank() && it != "New Chat" && it != "Conversation"
+                    }
+                    listTitle ?: activeTitle ?: when (val title = currentConv?.title?.takeIf { it.isNotBlank() }) {
+                        "New Chat" -> newChatTitle
+                        "Conversation" -> conversationTitle
+                        else -> title ?: defaultChatTitle
+                    }
+                }
+
+                val isChatStarted = messages.isNotEmpty()
+                val cloudLabel = stringResource(R.string.main_ui_cloud)
+                val workspaceLabel = stringResource(R.string.main_ui_workspace)
+                val outsideLabel = stringResource(R.string.main_ui_outside)
+                val selectProjectLabel = stringResource(R.string.project_sidebar_select_project)
+                val displayedProjectName = if (isPaseoChat) {
+                    when {
+                        !paseoDraft -> boundPaseoWorkspace?.displayName
+                            ?: File(conversationDirectory.trimEnd('/')).name.ifBlank { workspaceLabel }
+                        usesAppProject && conversationDirectory.isNotBlank() ->
+                            File(conversationDirectory.trimEnd('/')).name.ifBlank { workspaceLabel }
+                        else -> defaultPaseoWorkspace?.displayName
+                            ?: if (usesAppProject) selectProjectLabel else "未设置工作区"
+                    }
+                } else remember(currentConv?.workspaceUri, isChatStarted, currentConv?.cloudProjectId, cloudProjects, cloudLabel, workspaceLabel, outsideLabel, selectProjectLabel) {
+                    val convUri = currentConv?.workspaceUri
+                    if (currentConv?.isCloud == true) {
+                        // an Antigravity cloud chat: its cloud project
+                        "☁ " + (ai.antigem.data.agent.agy.AgyCloud.projectName(currentConv?.cloudProjectId) ?: cloudLabel)
+                    } else if (!convUri.isNullOrBlank()) {
+                        val clean = convUri.removePrefix("file://").trimEnd('/')
+                        File(clean).name.ifBlank { workspaceLabel }
+                    } else {
+                        if (isChatStarted) outsideLabel else selectProjectLabel
+                    }
+                }
+                val showStatusDot = isLocalToolsInstalled || AuthPreferences.currentRemoteMode ||
+                    ai.antigem.data.local.LocalEnvironmentManager.isInstalled(context) ||
+                    systemConnectionState.status != ai.antigem.data.remote.SystemStatus.OFFLINE
+                var statusMenuOpen by remember { mutableStateOf(false) }
+
+                LaunchedEffect(context) { ai.antigem.data.preferences.ChatNavStylePrefs.ensureInit(context) }
+                val navStyle by ai.antigem.data.preferences.ChatNavStylePrefs.style.collectAsState()
+                val activeAgent = currentConv?.agent ?: newChatAgent
+                val orderedAgents = remember(enabledAgents) {
+                    listOf(
+                        ai.antigem.domain.model.AgentKind.AGY,
+                        ai.antigem.domain.model.AgentKind.OPENCODE,
+                        ai.antigem.domain.model.AgentKind.CODEX,
+                        ai.antigem.domain.model.AgentKind.CLAUDE,
+                    ).filter { it in enabledAgents }
+                }
+                val activeAgentLabel = if (isPaseoChat) {
+                    "Paseo"
+                } else when (activeAgent) {
+                    ai.antigem.domain.model.AgentKind.AGY -> "AGY"
+                    ai.antigem.domain.model.AgentKind.OPENCODE -> "OpenCode"
+                    ai.antigem.domain.model.AgentKind.CODEX -> "Codex"
+                    ai.antigem.domain.model.AgentKind.CLAUDE -> "Claude"
+                }
+                var showAgentDropdown by remember { mutableStateOf(false) }
+                var showWorkspaceDropdown by remember { mutableStateOf(false) }
+                var capsuleExpanded by remember { mutableStateOf(false) }
+
+                val recentWorkspaces = remember(conversations, currentConv?.workspaceUri) {
+                    val paths = linkedSetOf<String>()
+                    currentConv?.workspaceUri?.removePrefix("file://")?.trimEnd('/')?.takeIf { it.isNotBlank() }?.let { paths.add(it) }
+                    conversations.forEach { c ->
+                        c.workspaceUri?.removePrefix("file://")?.trimEnd('/')?.takeIf { it.isNotBlank() }?.let { paths.add(it) }
+                    }
+                    paths.take(6).map { p -> p to (File(p).name.ifBlank { p }) }
+                }
+                val currentWorkspacePath = currentConv?.workspaceUri?.removePrefix("file://")?.trimEnd('/').orEmpty()
+
+                val handlePickAgent: (ai.antigem.domain.model.AgentKind) -> Unit = { agent ->
+                    if (agent != activeAgent) {
+                        if (isChatStarted) {
+                            val currentId = currentConv?.id
+                            if (!currentId.isNullOrBlank() && feedItems.isNotEmpty()) {
+                                ConversationScrollCache.save(currentId, listState.firstVisibleItemIndex, listState.firstVisibleItemScrollOffset, isAtBottom)
+                            }
+                            onClearConversationBackStack()
+                            viewModel.startNewChat()
+                        }
+                        onPickAgent(agent)
+                    }
+                }
+
+                // Floating Agent dropdown popover (Scheme 1)
+                if (showAgentDropdown && orderedAgents.isNotEmpty()) {
+                    TopBarAgentDropdownPopover(
+                        agents = orderedAgents,
+                        selectedAgent = activeAgent,
+                        onSelect = { agent ->
+                            showAgentDropdown = false
+                            handlePickAgent(agent)
+                        },
+                        onDismiss = { showAgentDropdown = false }
+                    )
+                }
+
+                // Floating Workspace dropdown popover (Scheme 1)
+                if (showWorkspaceDropdown) {
+                    TopBarWorkspaceDropdownPopover(
+                        workspaces = recentWorkspaces,
+                        selectedPath = currentWorkspacePath,
+                        onSelectPath = { path ->
+                            showWorkspaceDropdown = false
+                            if (!isPaseoChat && activeAgent == ai.antigem.domain.model.AgentKind.AGY) {
+                                viewModel.agyBackend.setNewChatCloudProject(null)
+                            }
+                            IdeDaemonManager.setActiveProject(ProjectItem(name = File(path).name.ifBlank { path }, path = path))
+                            viewModel.onProjectChanged(path)
+                        },
+                        onOpenFullPicker = {
+                            showWorkspaceDropdown = false
+                            if (isPaseoChat && !paseoDraft) onOpenPaseoWorkspaceDialog() else onOpenProjectPicker()
+                        },
+                        onDismiss = { showWorkspaceDropdown = false }
+                    )
+                }
+
+                if (navStyle == ai.antigem.data.preferences.ChatNavStyle.COLLAPSIBLE_CAPSULE_BOTTOM_WORKSPACE) {
+                    // 方案二：顶部原地折叠胶囊导航 + 底部工作区
+                    Box(
+                        modifier = Modifier.fillMaxWidth(),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Surface(
+                            shape = CircleShape,
+                            color = circleBtnBg,
+                            border = circleBtnBorder,
+                            shadowElevation = 0.dp
+                        ) {
+                            AnimatedContent(
+                                targetState = capsuleExpanded && orderedAgents.size > 1 && !isPaseoChat,
+                                transitionSpec = { fadeIn(tween(150)) togetherWith fadeOut(tween(120)) },
+                                label = "nav_capsule_expand"
+                            ) { expanded ->
+                                if (expanded) {
+                                    Row(
+                                        modifier = Modifier
+                                            .horizontalScroll(rememberScrollState())
+                                            .padding(horizontal = 6.dp, vertical = 4.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(2.dp)
+                                    ) {
+                                        orderedAgents.forEach { agent ->
+                                            val isSelected = agent == activeAgent
+                                            val label = when (agent) {
+                                                ai.antigem.domain.model.AgentKind.AGY -> "AGY"
+                                                ai.antigem.domain.model.AgentKind.OPENCODE -> "OpenCode"
+                                                ai.antigem.domain.model.AgentKind.CODEX -> "Codex"
+                                                ai.antigem.domain.model.AgentKind.CLAUDE -> "Claude"
+                                            }
+                                            Surface(
+                                                shape = CircleShape,
+                                                color = if (isSelected) dsGroupedCardColor() else Color.Transparent,
+                                                modifier = Modifier
+                                                    .clip(CircleShape)
+                                                    .clickable {
+                                                        capsuleExpanded = false
+                                                        handlePickAgent(agent)
+                                                    }
+                                            ) {
+                                                Text(
+                                                    text = label,
+                                                    fontSize = 13.5.sp,
+                                                    fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                                                    color = if (isSelected) MaterialTheme.colorScheme.onSurface
+                                                    else MaterialTheme.colorScheme.onSurfaceVariant,
+                                                    modifier = Modifier.padding(horizontal = 11.dp, vertical = 6.dp)
+                                                )
+                                            }
+                                        }
+                                    }
+                                } else {
+                                    Row(
+                                        modifier = Modifier
+                                            .clip(CircleShape)
+                                            .clickable {
+                                                if (!isPaseoChat && orderedAgents.size > 1) {
+                                                    capsuleExpanded = true
+                                                } else if (showStatusDot) {
+                                                    statusMenuOpen = true
+                                                }
+                                            }
+                                            .padding(horizontal = 14.dp, vertical = 8.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(7.dp)
+                                    ) {
+                                        if (!isPaseoChat) {
+                                            ai.antigem.ui.components.AgentBrandLogo(
+                                                agent = activeAgent,
+                                                size = 16.dp,
+                                                tone = ai.antigem.ui.components.BrandLogoTone.AdaptiveMonochrome
+                                            )
+                                        }
+                                        Text(
+                                            text = activeAgentLabel,
+                                            fontSize = 15.5.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = MaterialTheme.colorScheme.onSurface,
+                                            maxLines = 1
+                                        )
+                                        if (!isPaseoChat && orderedAgents.size > 1) {
+                                            Icon(
+                                                imageVector = Icons.Rounded.Code,
+                                                contentDescription = null,
+                                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                modifier = Modifier.size(14.dp)
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                } else {
+                    // 方案一：单行悬浮导航（居中 CLI 名称下拉 + 工作区下拉）
+                    Column(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.Center
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(10.dp))
+                                .clickable {
+                                    if (!isPaseoChat && orderedAgents.isNotEmpty()) {
+                                        showAgentDropdown = true
+                                    } else if (showStatusDot) {
+                                        statusMenuOpen = true
+                                    }
+                                }
+                                .padding(horizontal = 8.dp, vertical = 1.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = activeAgentLabel,
+                                fontSize = 18.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            if (!isPaseoChat && orderedAgents.isNotEmpty()) {
+                                Spacer(Modifier.width(2.dp))
+                                Icon(
+                                    imageVector = Icons.Rounded.KeyboardArrowDown,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.size(17.dp)
+                                )
+                            }
+                        }
+                        Box {
+                            Row(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(999.dp))
+                                    .clickable {
+                                        if (isPaseoChat && !paseoDraft) {
+                                            onOpenPaseoWorkspaceDialog()
+                                        } else if (recentWorkspaces.isNotEmpty()) {
+                                            showWorkspaceDropdown = true
+                                        } else {
+                                            onOpenProjectPicker()
+                                        }
+                                    }
+                                    .padding(horizontal = 8.dp, vertical = 1.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Outlined.Folder,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.size(13.dp)
+                                )
+                                Spacer(Modifier.width(4.dp))
+                                Text(
+                                    text = displayedProjectName,
+                                    fontSize = 12.5.sp,
+                                    fontWeight = FontWeight.Medium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Icon(
+                                    imageVector = Icons.Rounded.KeyboardArrowDown,
+                                    contentDescription = stringResource(R.string.chat_screen_choose_project),
+                                    modifier = Modifier.size(14.dp),
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            ai.antigem.ui.agents.AgentStatusMenu(
+                                entries = agentEntries,
+                                expanded = statusMenuOpen,
+                                onDismiss = { statusMenuOpen = false },
+                                onOpenServerLogs = { onOpenLocalServerOutput() },
+                                onRestartServer = { ai.antigem.data.local.LocalServerManager.restartServer(context) }
+                            )
+                        }
+                    }
+                }
+            },
+            navigationIcon = {
+                DsCircleIconButton(
+                    icon = if (conversationBackStack.isNotEmpty()) Icons.AutoMirrored.Filled.ArrowBack else Icons.Default.Menu,
+                    contentDescription = if (conversationBackStack.isNotEmpty()) {
+                        stringResource(R.string.agent_approval_panel_back)
+                    } else {
+                        stringResource(R.string.chat_screen_open_drawer)
+                    },
+                    onClick = {
+                        if (conversationBackStack.isNotEmpty()) navigateBackConversation()
+                        else scope.launch { drawerState.open() }
+                    },
+                    size = 40.dp,
+                    iconSize = 19.dp,
+                    modifier = Modifier.padding(start = 12.dp, end = 6.dp)
+                )
+            },
+            actions = {
+                Row(
+                    modifier = Modifier.padding(end = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    DsCircleIconButton(
+                        icon = ComposeNewChatIcon,
+                        contentDescription = stringResource(R.string.chat_screen_new_chat),
+                        onClick = {
+                            val currentId = currentConv?.id
+                            if (!currentId.isNullOrBlank() && feedItems.isNotEmpty()) {
+                                ConversationScrollCache.save(currentId, listState.firstVisibleItemIndex, listState.firstVisibleItemScrollOffset, isAtBottom)
+                            }
+                            onClearConversationBackStack()
+                            viewModel.startNewChat()
+                        },
+                        size = 40.dp,
+                        iconSize = 19.dp,
+                        contentColor = MaterialTheme.colorScheme.onSurface
+                    )
+                    // Floating window controls
+                    if (isInFloatingWindow) {
+                        DsCircleIconButton(
+                            icon = Icons.Default.Remove,
+                            contentDescription = stringResource(R.string.chat_screen_minimize_to_bubble),
+                            onClick = onMinimizeWindow,
+                            size = 40.dp,
+                            iconSize = 19.dp,
+                            contentColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.8f)
+                        )
+                        DsCircleIconButton(
+                            icon = Icons.AutoMirrored.Outlined.OpenInNew,
+                            contentDescription = stringResource(R.string.chat_screen_open_full_screen),
+                            onClick = onOpenFullScreen,
+                            size = 40.dp,
+                            iconSize = 19.dp,
+                            contentColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.85f)
+                        )
+                    }
+                    if (isDevModeEnabled) {
+                        DsCircleIconButton(
+                            icon = Icons.Outlined.Analytics,
+                            contentDescription = stringResource(R.string.chat_screen_chat_telemetry_tokens),
+                            onClick = { onOpenChatTelemetry() },
+                            size = 40.dp,
+                            iconSize = 19.dp,
+                            contentColor = MaterialTheme.colorScheme.onSurface
+                        )
+                    }
+                }
+            },
+            colors = TopAppBarDefaults.topAppBarColors(
+                containerColor = MaterialTheme.colorScheme.background
+            )
+        )
+}
+
+/**
+ * Crisp Grok/ChatGPT-style square-with-pencil compose icon for the single top-right New Chat button.
+ */
+private val ComposeNewChatIcon: androidx.compose.ui.graphics.vector.ImageVector by lazy {
+    androidx.compose.ui.graphics.vector.ImageVector.Builder(
+        name = "ComposeNewChat",
+        defaultWidth = 24.dp,
+        defaultHeight = 24.dp,
+        viewportWidth = 24f,
+        viewportHeight = 24f
+    ).apply {
+        val stroke = androidx.compose.ui.graphics.SolidColor(Color.Black)
+        // Rounded square frame with open top-right corner
+        addPath(
+            pathData = androidx.compose.ui.graphics.vector.PathParser().parsePathString(
+                "M11 4H6C4.895 4 4 4.895 4 6V18C4 19.105 4.895 20 6 20H18C19.105 20 20 19.105 20 18V13"
+            ).toNodes(),
+            stroke = stroke,
+            strokeLineWidth = 1.9f,
+            strokeLineCap = androidx.compose.ui.graphics.StrokeCap.Round,
+            strokeLineJoin = androidx.compose.ui.graphics.StrokeJoin.Round
+        )
+        // Pencil entering from top-right
+        addPath(
+            pathData = androidx.compose.ui.graphics.vector.PathParser().parsePathString(
+                "M18.5 3.5C19.328 2.672 20.672 2.672 21.5 3.5C22.328 4.328 22.328 5.672 21.5 6.5L12.5 15.5L9 16.5L10 13L18.5 3.5Z"
+            ).toNodes(),
+            stroke = stroke,
+            strokeLineWidth = 1.9f,
+            strokeLineCap = androidx.compose.ui.graphics.StrokeCap.Round,
+            strokeLineJoin = androidx.compose.ui.graphics.StrokeJoin.Round
+        )
+    }.build()
+}
+
+@Composable
+private fun TopBarAgentDropdownPopover(
+    agents: List<ai.antigem.domain.model.AgentKind>,
+    selectedAgent: ai.antigem.domain.model.AgentKind,
+    onSelect: (ai.antigem.domain.model.AgentKind) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val reducedMotion = AntiGemDesign.reducedMotion
+    var visible by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) { visible = true }
+
+    androidx.compose.ui.window.Dialog(
+        onDismissRequest = onDismiss,
+        properties = androidx.compose.ui.window.DialogProperties(
+            usePlatformDefaultWidth = false,
+            decorFitsSystemWindows = true
+        )
+    ) {
+        ai.antigem.ui.designsystem.ApplyPopoverWindowBlur(
+            blurRadiusPx = 40,
+            gravity = android.view.Gravity.TOP or android.view.Gravity.CENTER_HORIZONTAL,
+            xOffsetDp = 0.dp,
+            yOffsetDp = 64.dp
+        )
+        AnimatedVisibility(
+            visible = visible,
+            enter = AppMotion.Transitions.popoverEnter(reducedMotion),
+            exit = AppMotion.Transitions.popoverExit(reducedMotion)
+        ) {
+            ai.antigem.ui.designsystem.DsFloatingPopover(
+                modifier = Modifier.width(232.dp),
+                contentPadding = PaddingValues(8.dp)
+            ) {
+                    agents.forEach { agent ->
+                        val isSelected = agent == selectedAgent
+                        val label = when (agent) {
+                            ai.antigem.domain.model.AgentKind.AGY -> "AGY"
+                            ai.antigem.domain.model.AgentKind.OPENCODE -> "OpenCode"
+                            ai.antigem.domain.model.AgentKind.CODEX -> "Codex"
+                            ai.antigem.domain.model.AgentKind.CLAUDE -> "Claude"
+                        }
+                        Surface(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(14.dp))
+                                .clickable { onSelect(agent) },
+                            shape = RoundedCornerShape(14.dp),
+                            color = if (isSelected) ai.antigem.ui.designsystem.dsSoftSelectedFill() else Color.Transparent
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 14.dp, vertical = 13.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                ai.antigem.ui.components.AgentBrandLogo(
+                                    agent = agent,
+                                    size = 20.dp,
+                                    tone = ai.antigem.ui.components.BrandLogoTone.AdaptiveMonochrome
+                                )
+                                Spacer(Modifier.width(12.dp))
+                                Text(
+                                    text = label,
+                                    fontSize = 16.sp,
+                                    fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                if (isSelected) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Check,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.onSurface,
+                                        modifier = Modifier.size(19.dp)
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+@Composable
+private fun TopBarWorkspaceDropdownPopover(
+    workspaces: List<Pair<String, String>>,
+    selectedPath: String,
+    onSelectPath: (String) -> Unit,
+    onOpenFullPicker: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val reducedMotion = AntiGemDesign.reducedMotion
+    var visible by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) { visible = true }
+
+    androidx.compose.ui.window.Dialog(
+        onDismissRequest = onDismiss,
+        properties = androidx.compose.ui.window.DialogProperties(
+            usePlatformDefaultWidth = false,
+            decorFitsSystemWindows = true
+        )
+    ) {
+        ai.antigem.ui.designsystem.ApplyPopoverWindowBlur(
+            blurRadiusPx = 40,
+            gravity = android.view.Gravity.TOP or android.view.Gravity.CENTER_HORIZONTAL,
+            xOffsetDp = 0.dp,
+            yOffsetDp = 64.dp
+        )
+        AnimatedVisibility(
+            visible = visible,
+            enter = AppMotion.Transitions.popoverEnter(reducedMotion),
+            exit = AppMotion.Transitions.popoverExit(reducedMotion)
+        ) {
+            ai.antigem.ui.designsystem.DsFloatingPopover(
+                modifier = Modifier.width(232.dp),
+                contentPadding = PaddingValues(8.dp)
+            ) {
+                    workspaces.forEach { (path, name) ->
+                        val isSelected = path == selectedPath
+                        Surface(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(14.dp))
+                                .clickable { onSelectPath(path) },
+                            shape = RoundedCornerShape(14.dp),
+                            color = if (isSelected) ai.antigem.ui.designsystem.dsSoftSelectedFill() else Color.Transparent
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 14.dp, vertical = 13.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Outlined.Folder,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.onSurface,
+                                    modifier = Modifier.size(19.dp)
+                                )
+                                Spacer(Modifier.width(12.dp))
+                                Text(
+                                    text = name,
+                                    fontSize = 15.5.sp,
+                                    fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                if (isSelected) {
+                                    Spacer(Modifier.width(8.dp))
+                                    Icon(
+                                        imageVector = Icons.Rounded.Check,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.onSurface,
+                                        modifier = Modifier.size(19.dp)
+                                    )
+                                }
+                            }
+                        }
+                    }
+                    ai.antigem.ui.designsystem.DsHairlineDivider(
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                    )
+                    Surface(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(14.dp))
+                            .clickable(onClick = onOpenFullPicker),
+                        shape = RoundedCornerShape(14.dp),
+                        color = Color.Transparent
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 14.dp, vertical = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.FolderOpen,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(Modifier.width(12.dp))
+                            Text(
+                                text = "项目目录",
+                                fontSize = 15.sp,
+                                fontWeight = FontWeight.Medium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }

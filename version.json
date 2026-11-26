@@ -1,0 +1,10 @@
+{
+  "version_code": 164,
+  "version_name": "2.0.2",
+  "release_tag": "v2.0.2-zh-cn.31",
+  "min_supported_version_code": 2,
+  "changelog": [
+    "拆分聊天顶部栏的状态捕获，修复正式包启动时的 DEX 校验错误。"
+  ],
+  "is_critical": false
+}

@@ -1,0 +1,132 @@
+package ai.antigem.protocol.acp
+
+import java.io.Closeable
+import java.io.IOException
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
+
+/** ACP v1 operations. Keep the full negotiated and session payloads available to the caller. */
+class AcpClient private constructor(
+    private val connection: AcpConnection,
+    val initialization: JsonObject,
+) : Closeable {
+    val isOpen: Boolean get() = connection.isOpen
+
+    val capabilities: JsonObject
+        get() = initialization["agentCapabilities"] as? JsonObject ?: JsonObject(emptyMap())
+
+    suspend fun authenticationStatus(): JsonObject? {
+        val auth = capabilities["auth"] as? JsonObject
+        if (auth?.get("status") !is JsonObject) return null
+        return requestObject("auth/status", buildJsonObject {}, timeoutMillis = 5_000)
+    }
+
+    suspend fun newSession(cwd: String, mcpServers: JsonArray = JsonArray(emptyList())) =
+        sessionSetup("session/new", cwd, mcpServers)
+
+    val canLoadSession: Boolean get() = capabilities["loadSession"] == JsonPrimitive(true)
+
+    val canRestoreSession: Boolean
+        get() = (capabilities["sessionCapabilities"] as? JsonObject)?.get("resume") is JsonObject ||
+            capabilities["loadSession"] == JsonPrimitive(true)
+
+    suspend fun restoreSession(
+        sessionId: String,
+        cwd: String,
+        mcpServers: JsonArray = JsonArray(emptyList()),
+    ): JsonObject {
+        val sessionCapabilities = capabilities["sessionCapabilities"] as? JsonObject
+        val method = when {
+            canLoadSession -> "session/load"
+            sessionCapabilities?.get("resume") is JsonObject -> "session/resume"
+            else -> throw IOException("This ACP agent does not support restoring sessions")
+        }
+        return sessionSetup(method, cwd, mcpServers, sessionId)
+    }
+
+    private suspend fun sessionSetup(
+        method: String,
+        cwd: String,
+        mcpServers: JsonArray,
+        sessionId: String? = null,
+    ) = requestObject(method, buildJsonObject {
+        put("cwd", cwd)
+        put("mcpServers", mcpServers)
+        if (sessionId != null) put("sessionId", sessionId)
+    })
+
+    suspend fun prompt(sessionId: String, content: JsonArray): JsonObject =
+        requestObject("session/prompt", buildJsonObject {
+            put("sessionId", sessionId)
+            put("prompt", content)
+        }, timeoutMillis = null)
+
+    val supportsSteeringExtension: Boolean
+        get() = ((initialization["_meta"] as? JsonObject)?.get("steering") as? JsonObject)
+            ?.get("supported") == JsonPrimitive(true)
+
+    suspend fun steer(sessionId: String, content: JsonArray): JsonObject =
+        requestObject("_session/steering", buildJsonObject {
+            put("sessionId", sessionId)
+            put("prompt", content)
+            put("_meta", buildJsonObject {
+                put("steering", buildJsonObject { put("idleBehavior", "promptRequired") })
+            })
+        })
+
+    suspend fun cancel(sessionId: String) =
+        connection.notify("session/cancel", sessionParams(sessionId))
+
+    suspend fun setConfigOption(sessionId: String, configId: String, value: JsonPrimitive) =
+        requestObject("session/set_config_option", buildJsonObject {
+            put("sessionId", sessionId)
+            put("configId", configId)
+            put("value", value)
+        })
+
+    suspend fun setModel(sessionId: String, modelId: String) =
+        requestObject("session/set_model", buildJsonObject {
+            put("sessionId", sessionId)
+            put("modelId", modelId)
+        })
+
+    suspend fun setMode(sessionId: String, modeId: String) =
+        requestObject("session/set_mode", buildJsonObject {
+            put("sessionId", sessionId)
+            put("modeId", modeId)
+        })
+
+    private suspend fun requestObject(
+        method: String,
+        params: JsonObject,
+        timeoutMillis: Long? = 30_000,
+    ) = connection.request(method, params, timeoutMillis) as? JsonObject
+        ?: throw IOException("Expected a JSON object from $method")
+
+    override fun close() = connection.close()
+
+    companion object {
+        suspend fun initialize(connection: AcpConnection): AcpClient {
+            try {
+                val result = connection.request("initialize", buildJsonObject {
+                    put("protocolVersion", 1)
+                    put("clientCapabilities", buildJsonObject {})
+                }) as? JsonObject ?: throw IOException("Invalid ACP initialize response")
+                if (result["protocolVersion"] != JsonPrimitive(1)) {
+                    throw IOException("Unsupported ACP version: ${result["protocolVersion"]}")
+                }
+                return AcpClient(connection, result)
+            } catch (failure: Exception) {
+                connection.close()
+                throw failure
+            }
+        }
+
+        private fun sessionParams(sessionId: String) = buildJsonObject {
+            put("sessionId", sessionId)
+        }
+    }
+}

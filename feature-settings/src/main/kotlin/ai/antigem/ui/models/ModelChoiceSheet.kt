@@ -1,0 +1,206 @@
+package ai.antigem.ui.models
+
+import ai.antigem.core.resources.R
+import ai.antigem.domain.model.QuotaWindowUi
+import kotlinx.coroutines.launch
+import ai.antigem.theme.isAppInDarkTheme
+import ai.antigem.ui.settings.SettingsDesign
+import ai.antigem.ui.settings.SettingsSearch
+import ai.antigem.ui.settings.SettingsTopBar
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Add
+import androidx.compose.material.icons.outlined.Check
+import androidx.compose.material.icons.outlined.Refresh
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.material.icons.outlined.CropSquare
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.compositeOver
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+
+private val ModelCorner = 22.dp
+private val ModelInnerCorner = 4.dp
+private val ModelSheetCorner = 28.dp
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun ModelChoiceSheet(
+    onDismiss: () -> Unit,
+    refreshing: Boolean,
+    onRefresh: () -> Unit,
+    actions: @Composable RowScope.() -> Unit = {},
+    content: LazyListScope.(query: String, noMatches: String) -> Unit
+) {
+    val colors = SettingsDesign.colors(isAppInDarkTheme(), MaterialTheme.colorScheme)
+    var query by rememberSaveable { mutableStateOf("") }
+    val noMatches = stringResource(R.string.model_choice_no_matches)
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val scope = rememberCoroutineScope()
+    MaterialTheme(colorScheme = colors) {
+        ModalBottomSheet(
+            modifier = Modifier.padding(horizontal = SettingsDesign.PageGutter),
+            onDismissRequest = onDismiss,
+            sheetState = sheetState,
+            containerColor = colors.background,
+            contentColor = colors.onBackground,
+            tonalElevation = 0.dp,
+            shape = RoundedCornerShape(ModelSheetCorner),
+            contentWindowInsets = { WindowInsets(0, 0, 0, 0) }
+        ) {
+            Column(
+                Modifier.fillMaxWidth()
+                    .fillMaxHeight(0.86f)
+                    .navigationBarsPadding()
+                    .imePadding()
+                    .padding(horizontal = SettingsDesign.PageGutter)
+            ) {
+                SettingsTopBar(
+                    title = stringResource(R.string.main_ui_select_model),
+                    onBack = {
+                        scope.launch {
+                            sheetState.hide()
+                            if (!sheetState.isVisible) onDismiss()
+                        }
+                    }
+                ) {
+                    actions()
+                    IconButton(onClick = onRefresh, enabled = !refreshing) {
+                        if (refreshing) {
+                            CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
+                        } else {
+                            Icon(Icons.Outlined.Refresh, stringResource(R.string.agent_sheet_ui_refresh),
+                                tint = colors.onSurfaceVariant)
+                        }
+                    }
+                }
+                SettingsSearch(
+                    query, { query = it },
+                    hint = stringResource(R.string.open_code_model_sheet_search_models_or_providers),
+                    modifier = Modifier.padding(bottom = 12.dp),
+                    focusedBorderColor = Color.Transparent
+                )
+                LazyColumn(
+                    Modifier.fillMaxWidth().weight(1f).selectableGroup(),
+                    contentPadding = PaddingValues(bottom = 16.dp)
+                ) {
+                    content(query.trim(), noMatches)
+                }
+            }
+        }
+    }
+}
+
+internal fun modelMatches(query: String, vararg fields: String): Boolean =
+    query.isEmpty() || fields.any { it.contains(query, ignoreCase = true) }
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+internal fun ModelChoiceGroupLabel(
+    title: String,
+    count: Int,
+    first: Boolean,
+    windows: List<QuotaWindowUi> = emptyList()
+) {
+    Column(
+        Modifier.fillMaxWidth().padding(top = if (first) 0.dp else SettingsDesign.GroupSpacing, bottom = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+            val color = MaterialTheme.colorScheme.onSurfaceVariant
+            Text(title, Modifier.weight(1f), color = color, fontSize = 14.sp)
+            Text(stringResource(R.string.main_ui_models, count), color = color, fontSize = 13.sp)
+        }
+        if (windows.isNotEmpty()) {
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                windows.forEach { QuotaMeter(it) }
+            }
+        }
+    }
+}
+
+@Composable
+internal fun ModelChoiceRow(
+    title: String,
+    description: String,
+    index: Int,
+    count: Int,
+    selected: Boolean,
+    onSelect: () -> Unit,
+    enabled: Boolean = true,
+    warning: Boolean = false,
+    leading: (@Composable () -> Unit)? = null,
+    extra: (@Composable () -> Unit)? = null
+) {
+    val colors = MaterialTheme.colorScheme
+    val background = if (selected) colors.onSurface.copy(alpha = 0.11f).compositeOver(colors.surface) else colors.surface
+    Column(
+        Modifier.fillMaxWidth()
+            .padding(bottom = if (index == count - 1) 0.dp else SettingsDesign.ItemSpacing)
+            .clip(SettingsDesign.groupShape(index, count, ModelCorner, ModelInnerCorner))
+            .background(background)
+    ) {
+        Row(
+            Modifier.fillMaxWidth()
+                .selectable(selected, enabled = enabled, role = Role.RadioButton, onClick = onSelect)
+                .heightIn(min = if (description.isBlank()) 56.dp else 68.dp)
+                .padding(horizontal = SettingsDesign.PageGutter, vertical = 10.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            if (leading != null) leading()
+            else Icon(Icons.Outlined.CropSquare, null, Modifier.size(24.dp), tint = colors.onSurfaceVariant)
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                Text(title, color = colors.onSurface, fontSize = 16.sp, lineHeight = 21.sp)
+                if (description.isNotBlank()) Text(
+                    description, color = if (warning) ai.antigem.theme.QuotaAmber else colors.onSurfaceVariant,
+                    fontSize = 13.sp, lineHeight = 18.sp
+                )
+            }
+            if (selected) Icon(Icons.Outlined.Check, null, Modifier.size(24.dp), tint = colors.onSurface)
+        }
+        if (extra != null) Box(Modifier.padding(start = 16.dp, end = 16.dp, bottom = 12.dp)) { extra() }
+    }
+}
+
+@Composable
+internal fun ModelChoiceAction(label: String, icon: ImageVector = Icons.Outlined.Add, onClick: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().padding(top = SettingsDesign.GroupSpacing)
+            .clip(RoundedCornerShape(ModelCorner)).background(MaterialTheme.colorScheme.surface)
+            .clickable(role = Role.Button, onClick = onClick).heightIn(min = 56.dp)
+            .padding(horizontal = SettingsDesign.PageGutter, vertical = 12.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Icon(icon, null, Modifier.size(24.dp))
+        Text(label, Modifier.weight(1f), fontSize = 16.sp, lineHeight = 21.sp)
+        Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, Modifier.size(20.dp),
+            tint = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+}
+
+@Composable
+internal fun ModelChoiceMessage(message: String, error: Boolean = false) {
+    val colors = MaterialTheme.colorScheme
+    Text(
+        message, color = if (error) colors.error else colors.onSurfaceVariant,
+        fontSize = 14.sp, lineHeight = 20.sp, modifier = Modifier.padding(vertical = 12.dp)
+    )
+}

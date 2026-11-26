@@ -1,0 +1,927 @@
+@file:OptIn(
+    androidx.compose.material3.ExperimentalMaterial3Api::class,
+    androidx.compose.foundation.layout.ExperimentalLayoutApi::class
+)
+
+package ai.antigem.ui.chat
+
+import ai.antigem.data.agent.paseo.PaseoConnectionMode
+import ai.antigem.core.resources.R
+import ai.antigem.data.agent.AgentControl
+import androidx.compose.ui.res.stringResource
+import ai.antigem.ui.components.ChatToast
+import ai.antigem.ui.components.ChatToastType
+import ai.antigem.ui.components.AppToastHelper
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.net.Uri
+import android.provider.Settings
+import android.util.Log
+import android.view.WindowManager
+import androidx.core.content.ContextCompat
+import androidx.core.content.FileProvider
+import androidx.compose.animation.*
+import androidx.compose.animation.core.FastOutLinearInEasing
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.scrollBy
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.interaction.DragInteraction
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.foundation.text.input.TextFieldState
+import androidx.compose.foundation.text.input.clearText
+import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
+import androidx.activity.compose.BackHandler
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.outlined.OpenInNew
+import androidx.compose.material.icons.filled.*
+import androidx.compose.material.icons.outlined.*
+import androidx.compose.material.icons.rounded.KeyboardArrowDown
+import androidx.compose.material.icons.rounded.LightMode
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import ai.antigem.data.preferences.AuthPreferences
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.zIndex
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.text.input.TextFieldValue
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.compose.runtime.collectAsState
+import ai.antigem.data.daemon.FileNode
+import ai.antigem.data.daemon.IdeApiClient
+import ai.antigem.data.daemon.ProjectItem
+import ai.antigem.data.daemon.IdeDaemonManager
+import ai.antigem.domain.model.AiModel
+import ai.antigem.domain.model.ChatMessage
+import ai.antigem.domain.model.MessageRole
+import ai.antigem.domain.model.ToolType
+import ai.antigem.theme.*
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import ai.antigem.ui.components.ActiveContextSummaryCard
+import ai.antigem.ui.components.AttachmentSelectorBottomSheet
+import ai.antigem.ui.components.ChatInputBar
+import ai.antigem.ui.components.ChatTelemetryDialog
+import ai.antigem.ui.components.LiveSummarizingCard
+import ai.antigem.ui.components.MessageBubble
+import ai.antigem.ui.components.RawPayloadDialog
+import ai.antigem.ui.components.TerminalInspectorDialog
+import ai.antigem.ui.components.LocalTerminalDialog
+import ai.antigem.ui.components.LocalTerminalContent
+import ai.antigem.ui.settings.LocalToolsInstallDialog
+import ai.antigem.data.local.LocalEnvironmentManager
+import ai.antigem.ui.drawer.ChatHistoryDrawer
+import ai.antigem.ui.models.ModelSelectorBottomSheet
+import ai.antigem.ui.models.ThinkingSelectorBottomSheet
+import ai.antigem.ui.settings.SettingsDialog
+import ai.antigem.ui.components.MarkdownBlock
+import ai.antigem.ui.components.MarkdownBlockView
+import ai.antigem.ui.components.parseMarkdownBlocks
+import ai.antigem.ui.components.UserMessageBubble
+import ai.antigem.ui.components.AssistantMessageFooter
+import ai.antigem.ui.components.ThinkingAccordion
+import ai.antigem.ui.components.ConnectionStatusBadge
+import ai.antigem.ui.components.FileLinkHandler
+import ai.antigem.ui.components.LocalFileLinkHandler
+import ai.antigem.ui.components.FileDetailsDialog
+import ai.antigem.ui.components.MarkdownDocViewerModal
+import ai.antigem.ui.components.SharedChatViewerModal
+import ai.antigem.ui.components.SharedChatLoadingDialog
+import ai.antigem.ui.components.ProjectPickerDialog
+import ai.antigem.ui.components.ToolCallExpansionCache
+import ai.antigem.ui.components.CodeBlockExpansionCache
+import android.app.Activity
+import ai.antigem.ui.drawer.ArtifactsDrawerContent
+import androidx.compose.material.icons.outlined.Layers
+import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import java.io.File
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.firstOrNull
+import kotlinx.coroutines.launch
+import androidx.compose.ui.focus.FocusRequester
+import ai.antigem.domain.model.Conversation
+import ai.antigem.domain.model.ModelQuota
+import ai.antigem.domain.model.ThinkingPreference
+import ai.antigem.data.agent.paseo.PaseoChatUsage
+import ai.antigem.data.agent.paseo.PaseoPermission
+import ai.antigem.data.agent.paseo.PaseoProvider
+import ai.antigem.data.agent.paseo.PaseoSelectionState
+import ai.antigem.ui.cloud.cloudProjectsSection
+
+
+@Stable
+internal data class ChatComposerUiState(
+    val currentConv: Conversation?,
+    val messages: List<ChatMessage>,
+    val attachments: List<ai.antigem.domain.model.ChatAttachment>,
+    val chatSubagents: List<Conversation>,
+    val cloudProjects: List<ai.antigem.data.agent.agy.AgyCloud.CloudProject>,
+    val claudePending: List<ai.antigem.data.agent.claude.ClaudeTranscript.PendingPermission>,
+    val openCodePending: List<ai.antigem.data.agent.opencode.OpenCodeTranscript.Permission>,
+    val codexPending: List<ai.antigem.data.agent.codex.CodexPending>,
+    val claudeStartup: String?,
+    val claudeChatState: ai.antigem.data.agent.claude.ClaudeStatus,
+    val claudeState: ai.antigem.data.agent.claude.ClaudeStatus,
+    val openCodeState: ai.antigem.data.agent.opencode.OpenCodeState,
+    val codexState: ai.antigem.data.agent.codex.CodexState,
+    val paseoConnected: Boolean,
+    val paseoPermission: PaseoPermission?,
+    val paseoProviders: List<PaseoProvider>,
+    val paseoSelection: PaseoSelectionState,
+    val paseoChatUsage: PaseoChatUsage?,
+    val paseoTurnBehavior: String,
+    val shouldFoldTools: Boolean,
+    val activeConversationKey: String,
+    val selectedModelId: String,
+    val currentModel: AiModel,
+    val currentQuota: ModelQuota?,
+    val thinkingPref: ThinkingPreference,
+    val systemConnectionState: ai.antigem.data.remote.SystemConnectionState,
+    val isAgyChat: Boolean,
+    val isClaudeChat: Boolean,
+    val isOpenCodeChat: Boolean,
+    val isCodexChat: Boolean,
+    val isPaseoChat: Boolean,
+    val isReadOnlyChat: Boolean,
+    val isActivelyRunning: Boolean,
+    val isBackgroundActive: Boolean,
+    val isAtBottom: Boolean,
+    val serverRestarting: Boolean,
+    val agyNotInstalled: Boolean,
+    val activeRunState: ai.antigem.domain.model.AgentRunSnapshot = ai.antigem.domain.model.AgentRunSnapshot.IDLE,
+    val activeContextState: ai.antigem.domain.model.ContextWindowState = ai.antigem.domain.model.ContextWindowState.EMPTY,
+    val activeSessionUsage: ai.antigem.domain.model.SessionUsageSummary = ai.antigem.domain.model.SessionUsageSummary.EMPTY,
+    val isAttachmentMenuOpen: Boolean = false,
+    val isModelPopoverOpen: Boolean = false
+)
+
+@Stable
+internal class ChatComposerCallbacks(
+    val openClaudeSetup: () -> Unit,
+    val handleClaudeCommand: (ai.antigem.data.agent.claude.ClaudeAppCommand) -> Unit,
+    val handleCodexCommand: (ai.antigem.data.agent.codex.CodexChatBackend.AppCommand) -> Unit,
+    val showToast: (String, ChatToastType?) -> Unit,
+    val onOpenClaudeLogin: () -> Unit,
+    val onOpenCloudProjects: () -> Unit,
+    val onOpenCloudPreview: () -> Unit,
+    val onOpenCloudRunCommand: () -> Unit,
+    val onOpenModelSelector: () -> Unit,
+    val onSetModelPopoverOpen: (Boolean) -> Unit = {},
+    val onOpenThinkingSelector: () -> Unit,
+    val onOpenPaseoApprovalSelector: () -> Unit,
+    val onOpenAttachmentSelector: () -> Unit,
+    val onOpenStopConfirm: () -> Unit,
+    val onOpenPaseoUsage: () -> Unit,
+    val onSetPaseoDelegateParent: (String?) -> Unit,
+    val onSetPaseoFoldOverride: (Boolean?) -> Unit,
+    val onSetPaseoTurnBehavior: (String) -> Unit,
+    val onSetExpandedToolRuns: (Set<String>) -> Unit,
+    val onUserSentMessage: () -> Unit,
+    val onOpenChatTelemetry: () -> Unit = {},
+    val onOpenProjectPicker: () -> Unit = {}
+)
+
+/**
+ * Chat composer area: agent approval & question panels, agent-specific control strips,
+ * voice call pill, turn status pill, and [ChatInputBar].
+ * Subscribes directly to composer-only flows ([ChatViewModel.isTranscribingAudio],
+ * [ChatViewModel.isUploadingAttachment], [ChatViewModel.attachmentProgress]).
+ */
+@Composable
+internal fun ChatComposerArea(
+    viewModel: ChatViewModel,
+    inputState: androidx.compose.foundation.text.input.TextFieldState,
+    chatInputFocusRequester: FocusRequester,
+    fileLinkHandler: FileLinkHandler,
+    state: ChatComposerUiState,
+    callbacks: ChatComposerCallbacks
+) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val focusManager = LocalFocusManager.current
+    val keyboardController = LocalSoftwareKeyboardController.current
+    val claudeBackend = viewModel.claudeBackend
+    val openCodeBackend = viewModel.openCodeBackend
+    val codexBackend = viewModel.codexBackend
+
+    val isTranscribingAudio by viewModel.isTranscribingAudio.collectAsState()
+    val isUploadingAttachment by viewModel.isUploadingAttachment.collectAsState()
+    val attachmentProgress by viewModel.attachmentProgress.collectAsState()
+
+    val currentConv = state.currentConv
+    val routedControls by viewModel.activeControls.collectAsState()
+    val activeControls = routedControls?.takeIf { it.conversationId == currentConv?.id }
+    val hasBackendControls = activeControls != null || currentConv?.acpProvider != null
+    val draftAgent by viewModel.newChatAgent.collectAsState()
+    val registeredAgents by viewModel.acpProviders.collectAsState()
+    val chatControlQuota by viewModel.activeChatQuota.collectAsState()
+    val messages = state.messages
+    val attachments = state.attachments
+    val queuedMessages by viewModel.queuedMessages.collectAsStateWithLifecycle()
+    val chatSubagents = state.chatSubagents
+    val cloudProjects = state.cloudProjects
+    val pendingApprovals by viewModel.pendingApprovals.collectAsStateWithLifecycle()
+    val claudePending = state.claudePending
+    val openCodePending = state.openCodePending
+    val codexPending = state.codexPending
+    val claudeStartup = state.claudeStartup
+    val claudeChatState = state.claudeChatState
+    val claudeState = state.claudeState
+    val openCodeState = state.openCodeState
+    val codexState = state.codexState
+    val paseoConnected = state.paseoConnected
+    val paseoPermission = state.paseoPermission
+    val paseoProviders = state.paseoProviders
+    val paseoSelection = state.paseoSelection
+    val paseoChatUsage = state.paseoChatUsage
+    val paseoTurnBehavior = state.paseoTurnBehavior
+    val shouldFoldTools = state.shouldFoldTools
+    val activeConversationKey = state.activeConversationKey
+    val latestConversationKey by rememberUpdatedState(activeConversationKey)
+    val selectedModelId = state.selectedModelId
+    val currentModel = state.currentModel
+    val currentQuota = state.currentQuota
+    val thinkingPref = state.thinkingPref
+    val systemConnectionState = state.systemConnectionState
+    val isAgyChat = state.isAgyChat
+    val isClaudeChat = state.isClaudeChat
+    val isOpenCodeChat = state.isOpenCodeChat
+    val isCodexChat = state.isCodexChat
+    val isPaseoChat = state.isPaseoChat
+    val isReadOnlyChat = state.isReadOnlyChat
+    val isActivelyRunning = state.isActivelyRunning
+    val isBackgroundActive = state.isBackgroundActive
+    val isAtBottom = state.isAtBottom
+    val serverRestarting = state.serverRestarting
+    val agyNotInstalled = state.agyNotInstalled
+
+    val openClaudeSetup = callbacks.openClaudeSetup
+    val handleClaudeCommand = callbacks.handleClaudeCommand
+    val handleCodexCommand = callbacks.handleCodexCommand
+    fun showToast(message: String, type: ChatToastType? = null) = callbacks.showToast(message, type)
+                // Agent prompts docked above the input (both agents): permission requests, then questions
+                val approvalItems = remember(activeControls?.approval, currentConv?.agent, pendingApprovals, claudePending, openCodePending, codexPending, isClaudeChat, isOpenCodeChat, isCodexChat, context) {
+                    if (activeControls != null && currentConv != null) {
+                        listOfNotNull(activeControls?.approval?.toApprovalItem(currentConv.agent, viewModel::answerChatApproval))
+                    } else if (isCodexChat) {
+                        ai.antigem.ui.codex.codexApprovalItems(context, codexPending, codexBackend, messages)
+                    } else if (isOpenCodeChat) {
+                        ai.antigem.ui.opencode.openCodeApprovalItems(openCodePending, openCodeBackend)
+                    } else if (isClaudeChat) {
+                        ai.antigem.ui.claude.claudeApprovalItems(context, claudePending, claudeBackend)
+                    } else {
+                        ai.antigem.ui.agents.agyApprovalItems(
+                            context,
+                            pendingApprovals,
+                            onApprove = { toolCall, msgId, scope -> viewModel.approveAndExecuteTerminalTool(toolCall, msgId, scope) },
+                            onReject = { toolCall, msgId, reason -> viewModel.rejectTerminalTool(toolCall, msgId, reason) }
+                        )
+                    }
+                }
+                // keep the last requests on screen while the panel animates away
+                val lastApprovalItems = remember { arrayOf(emptyList<ai.antigem.ui.agents.ApprovalItem>()) }
+                SideEffect { if (approvalItems.isNotEmpty()) lastApprovalItems[0] = approvalItems }
+                AnimatedVisibility(
+                    visible = approvalItems.isNotEmpty(),
+                    enter = expandVertically() + fadeIn(),
+                    exit = shrinkVertically() + fadeOut()
+                ) {
+                    ai.antigem.ui.agents.AgentApprovalPanel(
+                        items = approvalItems.ifEmpty { lastApprovalItems[0] },
+                        onAllowAll = if (activeControls != null) null else if (isCodexChat) {
+                            { codexPending.forEach { codexBackend.approve(it.key) } }
+                        } else if (isOpenCodeChat) {
+                            { openCodePending.forEach { openCodeBackend.replyPermission(it.id, "once") } }
+                        } else if (isClaudeChat) {
+                            { claudePending.filter { it.toolName != "ExitPlanMode" }.forEach { claudeBackend.approveToolAlways(it.toolUseId, -1) } }
+                        } else {
+                            { viewModel.approveAllPendingTools(pendingApprovals) }
+                        },
+                        onDenyAll = if (activeControls != null) null else if (isCodexChat) {
+                            { codexPending.forEach { codexBackend.deny(it.key) } }
+                        } else if (isOpenCodeChat) {
+                            { openCodePending.forEach { openCodeBackend.replyPermission(it.id, "reject") } }
+                        } else if (isClaudeChat) {
+                            { claudePending.forEach { claudeBackend.rejectToolById(it.toolUseId, null) } }
+                        } else {
+                            { viewModel.rejectAllPendingTools(pendingApprovals) }
+                        }
+                    )
+                }
+
+                val pendingQuestion = remember(messages, isClaudeChat, isOpenCodeChat, isCodexChat) {
+                    ai.antigem.ui.agents.findPendingQuestion(
+                        currentConv?.agent ?: ai.antigem.domain.model.AgentKind.AGY,
+                        messages
+                    )
+                }
+                AnimatedVisibility(
+                    visible = pendingQuestion != null && approvalItems.isEmpty(),
+                    enter = expandVertically() + fadeIn(),
+                    exit = shrinkVertically() + fadeOut()
+                ) {
+                    pendingQuestion?.let { q ->
+                        ai.antigem.ui.agents.AgentQuestionPanel(
+                            question = q,
+                            onSubmit = { responses, summary -> viewModel.submitUserChoices(q.toolCall, q.messageId, responses, summary) },
+                            onSkip = { responses -> viewModel.skipUserChoices(q.toolCall, q.messageId, responses) },
+                            onCancel = { viewModel.cancelUserChoices(q.toolCall, q.messageId) }
+                        )
+                    }
+                }
+
+                // Claude Code chat: status notice (the empty chat shows the full prompt instead) and chat controls
+                if (isClaudeChat) {
+                    androidx.compose.animation.AnimatedVisibility(
+                        visible = claudeStartup != null,
+                        enter = expandVertically() + fadeIn(),
+                        exit = shrinkVertically() + fadeOut()
+                    ) {
+                        ai.antigem.ui.claude.ClaudeStartupNotice(claudeStartup ?: "")
+                    }
+                    if (messages.isNotEmpty() && !serverRestarting) {
+                        ai.antigem.ui.claude.ClaudeStatusBanner(
+                            state = claudeChatState,
+                            onSignIn = { callbacks.onOpenClaudeLogin() },
+                            onSetup = openClaudeSetup,
+                            onRestartServer = { ai.antigem.data.local.LocalServerManager.restartServer(context) },
+                            onRetry = { viewModel.claudeAccount.refreshStatus() }
+                        )
+                    }
+                    if (!isReadOnlyChat) ai.antigem.ui.claude.ClaudeControlsStrip(
+                        claudeBackend, viewModel.claudePrefs,
+                        subagents = chatSubagents,
+                        // like a conversation:// link: Back returns to this chat
+                        onOpenSubagent = { id -> fileLinkHandler.onOpenConversation(id) }
+                    )
+                }
+                // Only surface ACP connection/install strip above composer when disconnected or connecting;
+                // reasoning tiers & execution permissions live in the clean Level-1 ComposerModelCardPopover.
+                if (hasBackendControls && !isReadOnlyChat) {
+                    val acpSessions by viewModel.acpBackend.sessions.collectAsState()
+                    val acpError = currentConv?.id?.let { acpSessions[it]?.error }
+                    activeControls?.takeIf { it.connection != ai.antigem.data.agent.AgentConnection.READY }?.let { controls ->
+                        AgentControlsStrip(
+                            agent = currentConv?.agent ?: draftAgent,
+                            state = controls,
+                            quota = null,
+                            busy = isActivelyRunning,
+                            connectionError = acpError,
+                            onConnect = viewModel::reconnectChatControls,
+                            onRefreshQuota = viewModel::refreshChatControlQuota,
+                            onCommand = { command ->
+                                inputState.edit {
+                                    replace(0, length, command)
+                                    selection = androidx.compose.ui.text.TextRange(command.length)
+                                }
+                            },
+                            onSelect = viewModel::selectChatOption,
+                        )
+                    }
+                }
+
+                // an Antigravity cloud chat: its project, web preview, run a command, the chat on the web
+                if (isAgyChat && currentConv?.isCloud == true) {
+                    ai.antigem.ui.cloud.CloudChatStrip(
+                        projectName = cloudProjects.firstOrNull { it.id == currentConv?.cloudProjectId }?.name,
+                        onProject = { callbacks.onOpenCloudProjects() },
+                        onPreview = {
+                            if (messages.isEmpty()) ai.antigem.ui.components.AppToastHelper.showToast(
+                                context.getString(R.string.main_ui_send_the_cloud_agent_a_message_first), ai.antigem.ui.components.ChatToastType.INFO
+                            ) else callbacks.onOpenCloudPreview()
+                        },
+                        onRunCommand = { callbacks.onOpenCloudRunCommand() }
+                    )
+                }
+
+                // a subagent's chat can only be read: a note instead of the input
+                if (isReadOnlyChat) {
+                    ai.antigem.ui.claude.ReadOnlySubagentNote(currentConv?.subagentTypeName)
+                }
+
+                if (isPaseoChat) {
+                    paseoPermission?.let { pending ->
+                        PaseoPermissionCard(pending) { action -> viewModel.paseoBackend.answerPermission(pending, action) }
+                    }
+                }
+
+                // Active execution status above the composer (hidden once completed/idle; no persistent "已完成" pill)
+                if (!isReadOnlyChat) {
+                    val runSnap = state.activeRunState
+                    if (runSnap.isActive) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(start = 12.dp, end = 12.dp, top = 4.dp),
+                            contentAlignment = Alignment.CenterStart
+                        ) {
+                            ai.antigem.ui.components.TurnStatusPill(
+                                snapshot = runSnap,
+                                onClick = { callbacks.onOpenChatTelemetry() }
+                            )
+                        }
+                    } else if (runSnap.phase == ai.antigem.domain.model.AgentRunPhase.IDLE) {
+                        val needsApproval = approvalItems.isNotEmpty() || (isPaseoChat && paseoPermission != null)
+                        val needsAttention = needsApproval || pendingQuestion != null
+                        if (isActivelyRunning || isBackgroundActive || needsAttention) {
+                            val isCurrentlyThinking = messages.lastOrNull()?.let {
+                                it.role == MessageRole.ASSISTANT && it.isStreaming && !it.thoughtText.isNullOrEmpty() && it.content.isBlank()
+                            } == true
+                            ai.antigem.ui.components.ChatTurnStatusPillHost(
+                                conversationId = currentConv?.id,
+                                isWorking = isActivelyRunning || isBackgroundActive,
+                                isThinking = isCurrentlyThinking,
+                                isBackgroundActive = isBackgroundActive && !isActivelyRunning,
+                                needsAttention = needsAttention,
+                                attentionLabel = if (needsApproval) "等待确认" else "等待回复"
+                            )
+                        }
+                    }
+
+                    // Scheme 2 bottom workspace selector (context progress is now embedded inside ChatInputBar)
+                    LaunchedEffect(context) { ai.antigem.data.preferences.ChatNavStylePrefs.ensureInit(context) }
+                    val navStyle by ai.antigem.data.preferences.ChatNavStylePrefs.style.collectAsState()
+                    val showBottomWorkspace = navStyle == ai.antigem.data.preferences.ChatNavStyle.COLLAPSIBLE_CAPSULE_BOTTOM_WORKSPACE && !isReadOnlyChat
+                    if (showBottomWorkspace) {
+                        val bottomWorkspaceName = remember(currentConv?.workspaceUri, currentConv?.isCloud, currentConv?.cloudProjectId) {
+                            val uri = currentConv?.workspaceUri
+                            when {
+                                currentConv?.isCloud == true -> "☁ " + (ai.antigem.data.agent.agy.AgyCloud.projectName(currentConv.cloudProjectId) ?: "Cloud")
+                                !uri.isNullOrBlank() -> java.io.File(uri.removePrefix("file://").trimEnd('/')).name.ifBlank { "home" }
+                                else -> "选择工作区"
+                            }
+                        }
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(start = 16.dp, end = 16.dp, top = 2.dp, bottom = 2.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.End
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(999.dp))
+                                    .clickable { callbacks.onOpenProjectPicker() }
+                                    .padding(horizontal = 8.dp, vertical = 4.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Outlined.Folder,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.size(14.dp)
+                                )
+                                Spacer(Modifier.width(5.dp))
+                                Text(
+                                    text = bottomWorkspaceName,
+                                    fontSize = 13.sp,
+                                    fontWeight = FontWeight.Medium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Spacer(Modifier.width(2.dp))
+                                Icon(
+                                    imageVector = Icons.Rounded.KeyboardArrowDown,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.size(15.dp)
+                                )
+                            }
+                        }
+                    }
+                }
+
+                // Chat Input Bar with Bottom Model & Thinking Selector Pills (Claude Android Style)
+                if (!isReadOnlyChat) ChatInputBar(
+                    showTopFade = !isAtBottom && messages.isNotEmpty(),
+                    isAttachmentMenuOpen = state.isAttachmentMenuOpen,
+                    contextState = state.activeContextState,
+                    onOpenContextDetails = { callbacks.onOpenChatTelemetry() },
+                    isOnline = if (hasBackendControls) activeControls?.canSend == true else if (isPaseoChat) paseoConnected else if (isCodexChat) codexState != ai.antigem.data.agent.codex.CodexState.OFFLINE && codexState != ai.antigem.data.agent.codex.CodexState.NOT_INSTALLED && codexState != ai.antigem.data.agent.codex.CodexState.DISABLED && codexState != ai.antigem.data.agent.codex.CodexState.OUTDATED
+                        else if (isOpenCodeChat) !openCodeState.isBlocking else if (isClaudeChat) !claudeState.isBlocking else systemConnectionState.canSend,
+                    isAuth = if (hasBackendControls || isPaseoChat) true else if (isCodexChat) codexState != ai.antigem.data.agent.codex.CodexState.SIGNED_OUT else if (isOpenCodeChat) true else if (isClaudeChat) claudeChatState != ai.antigem.data.agent.claude.ClaudeStatus.SIGNED_OUT && claudeChatState != ai.antigem.data.agent.claude.ClaudeStatus.SIGNING_IN else systemConnectionState.isAuth,
+                    offlineMessage = if (hasBackendControls) "Agent 尚未连接，请稍后重试。" else if (isCodexChat) when (codexState) {
+                        ai.antigem.data.agent.codex.CodexState.NOT_INSTALLED -> stringResource(R.string.chat_screen_codex_is_not_installed_on_the_server)
+                        ai.antigem.data.agent.codex.CodexState.DISABLED, ai.antigem.data.agent.codex.CodexState.OUTDATED -> stringResource(R.string.chat_screen_restart_the_server_to_use_codex)
+                        else -> stringResource(R.string.chat_screen_the_server_is_offline_start_it_to)
+                    } else if (isOpenCodeChat) when (openCodeState) {
+                        ai.antigem.data.agent.opencode.OpenCodeState.NOT_INSTALLED -> stringResource(R.string.chat_screen_opencode_is_not_installed_on_the_server)
+                        ai.antigem.data.agent.opencode.OpenCodeState.DISABLED, ai.antigem.data.agent.opencode.OpenCodeState.OUTDATED -> stringResource(R.string.chat_screen_restart_the_server_to_use_opencode)
+                        else -> stringResource(R.string.chat_screen_the_server_is_offline_start_it_to)
+                    } else if (isClaudeChat) when (claudeState) {
+                        ai.antigem.data.agent.claude.ClaudeStatus.NOT_INSTALLED -> stringResource(R.string.chat_screen_claude_code_is_not_installed_set_it)
+                        ai.antigem.data.agent.claude.ClaudeStatus.BRIDGE_OUTDATED -> stringResource(R.string.chat_screen_restart_the_local_server_to_use_claude)
+                        else -> stringResource(R.string.chat_screen_the_local_server_is_offline_start_it)
+                    } else if (agyNotInstalled) stringResource(R.string.upgrade_201_chat_antigravity_not_installed)
+                    else stringResource(R.string.chat_screen_server_is_offline_start_the_server_to),
+                    selectedModel = currentModel,
+                    quota = currentQuota,
+                    showModelSelector = if (hasBackendControls) {
+                        activeControls?.connection == ai.antigem.data.agent.AgentConnection.READY && activeControls.models.isNotEmpty()
+                    } else true,
+                    composerControls = if (isPaseoChat) {
+                        { modelPicker ->
+                            PaseoComposerControls(
+                                modelPicker = modelPicker,
+                                provider = paseoProviders.firstOrNull { it.id == (currentConv?.paseoProvider ?: paseoSelection.provider) },
+                                modelId = selectedModelId,
+                                selection = paseoSelection,
+                                onThinking = { callbacks.onOpenThinkingSelector() },
+                                onApproval = { callbacks.onOpenPaseoApprovalSelector() }
+                            )
+                        }
+                    } else null,
+                    composerActions = if (isPaseoChat) {
+                        {
+                            PaseoComposerActions(
+                                activeTurnBehavior = paseoTurnBehavior.takeIf { isActivelyRunning },
+                                onTurnBehavior = { callbacks.onSetPaseoTurnBehavior(it)},
+                                usage = paseoChatUsage,
+                                onUsage = { callbacks.onOpenPaseoUsage() },
+                                foldCompletedSteps = shouldFoldTools,
+                                onToggleCompletedSteps = if (messages.isEmpty()) null else {
+                                    {
+                                        callbacks.onSetPaseoFoldOverride(!shouldFoldTools)
+                                        callbacks.onSetExpandedToolRuns(emptySet())
+                                    }
+                                },
+                                onDelegate = currentConv?.id?.takeIf { paseoConnected && !it.startsWith("paseo-draft:") }
+                                    ?.let { id -> { callbacks.onSetPaseoDelegateParent(id) } }
+                            )
+                        }
+                    } else null,
+                    thinkingPreference = thinkingPref,
+                    textFieldState = inputState,
+                    onOpenModelSelector = {
+                        focusManager.clearFocus(force = true)
+                        keyboardController?.hide()
+                        if (!isPaseoChat && !isClaudeChat) {
+                            callbacks.onSetModelPopoverOpen(true)
+                        } else {
+                            callbacks.onOpenModelSelector()
+                        }
+                    },
+                    onOpenThinkingSelector = {
+                        focusManager.clearFocus(force = true)
+                        keyboardController?.hide()
+                        callbacks.onOpenThinkingSelector()
+                    },
+                    isStreaming = isActivelyRunning,
+                    isBackgroundActive = isBackgroundActive,
+                    onSendMessage = { text ->
+                        if (hasBackendControls && isActivelyRunning && (activeControls?.canSteer != true || attachments.isNotEmpty())) return@ChatInputBar
+                        val appCmd = if (isClaudeChat && attachments.isEmpty()) claudeBackend.appCommand(text) else null
+                        val codexCmd = if (isCodexChat && attachments.isEmpty()) codexBackend.appCommand(text) else null
+                        if (codexCmd != null) {
+                            val ok = runCatching { handleCodexCommand(codexCmd) }.isSuccess
+                            if (ok) {
+                                viewModel.clearDraft(activeConversationKey)
+                                inputState.clearText()
+                            }
+                            return@ChatInputBar
+                        }
+                        val unreadable = if (isClaudeChat) attachments.filter { a ->
+                            a.isAudio || a.mimeType?.startsWith("audio/") == true || a.mimeType?.startsWith("video/") == true
+                        } else emptyList()
+                        if (unreadable.isNotEmpty()) {
+                            // Validation failed: preserve user's draft in inputState
+                            ai.antigem.ui.components.AppToastHelper.showToast(
+                                context.getString(R.string.main_ui_claude_can_t_read_audio_or_video),
+                                ai.antigem.ui.components.ChatToastType.ERROR
+                            )
+                            return@ChatInputBar
+                        }
+                        val originKey = activeConversationKey
+                        if (appCmd != null) {
+                            val ok = runCatching { handleClaudeCommand(appCmd) }.isSuccess
+                            if (ok) {
+                                viewModel.clearDraft(originKey)
+                                if (latestConversationKey == originKey && inputState.text.toString() == text) {
+                                    inputState.clearText()
+                                }
+                            }
+                            return@ChatInputBar
+                        }
+                        viewModel.sendMessage(
+                            content = text,
+                            paseoTurnBehavior = paseoTurnBehavior.takeIf { isPaseoChat && isActivelyRunning }
+                        ) { result ->
+                            if (result == SendMessageResult.SUBMITTED) {
+                                callbacks.onUserSentMessage()
+                                viewModel.clearDraft(originKey)
+                                // Only clear the live editor if we are still on the originating conversation
+                                // and the user has not edited the input further while uploads finished.
+                                if (latestConversationKey == originKey && inputState.text.toString() == text) {
+                                    inputState.clearText()
+                                }
+                            }
+                        }
+                    },
+                    onStopStreaming = { callbacks.onOpenStopConfirm() },
+                    attachments = attachments,
+                    isUploadingAttachment = isUploadingAttachment,
+                    attachmentProgress = attachmentProgress,
+                    onRemoveAttachment = { viewModel.removeAttachment(it) },
+                    onAttachClick = { callbacks.onOpenAttachmentSelector() },
+                    onTranscribeAudioFile = { file, onDone, onError ->
+                        viewModel.transcribeAudioFile(file, onDone, onError)
+                    },
+                    isTranscribingAudio = isTranscribingAudio,
+                    focusRequester = chatInputFocusRequester,
+                    queuedMessages = queuedMessages,
+                    onSendQueuedNow = { viewModel.sendQueuedNow(it) },
+                    onDeleteQueued = { viewModel.deleteQueued(it) }
+                )
+
+                // Compact floating model, quota, reasoning-tier & execution-permission popover card
+                if (state.isModelPopoverOpen && !isReadOnlyChat && !isPaseoChat && !isClaudeChat) {
+                    val quotaWindows: List<ai.antigem.domain.model.QuotaWindowUi>
+                    val workModes: List<ComposerTierOption>
+                    val tierOptions: List<ComposerTierOption>
+                    val permissionOptions: List<ComposerPermissionOption>
+                    val onRefreshPopover: (() -> Unit)?
+
+                    when {
+                        hasBackendControls && activeControls != null -> {
+                            val controls = activeControls
+                            quotaWindows = buildList {
+                                currentQuota?.remainingFraction?.let { frac ->
+                                    add(
+                                        ai.antigem.domain.model.QuotaWindowUi(
+                                            label = "5 小时",
+                                            remaining = frac,
+                                            resetIso = currentQuota.resetTime,
+                                            countdown = currentQuota.resetCountdown
+                                        )
+                                    )
+                                }
+                                currentQuota?.weeklyRemainingFraction?.let { frac ->
+                                    add(
+                                        ai.antigem.domain.model.QuotaWindowUi(
+                                            label = "7 天",
+                                            remaining = frac,
+                                            countdown = currentQuota.weeklyResetCountdown
+                                        )
+                                    )
+                                }
+                            }
+                            val effortControl = controls.options.firstOrNull { opt ->
+                                val id = opt.id.lowercase()
+                                val lbl = opt.label.lowercase()
+                                "effort" in id || "thinking" in id || "reasoning" in id || "推理" in lbl
+                            }
+                            val workMode = controls.options.firstOrNull { opt ->
+                                opt.choices.any { it.id.equals("build", true) } && opt.choices.any { it.id.equals("plan", true) }
+                            }
+                            workModes = workMode?.choices?.map { choice ->
+                                ComposerTierOption(choice.id, choice.label, choice.id == workMode.selectedId) {
+                                    viewModel.selectChatOption(workMode.id, choice.id)
+                                }
+                            }.orEmpty()
+                            val modeControl = controls.options.firstOrNull { opt ->
+                                if (opt == workMode) return@firstOrNull false
+                                val id = opt.id.lowercase()
+                                val lbl = opt.label.lowercase()
+                                "mode" in id || "permission" in id || "approval" in id || "模式" in lbl || "权限" in lbl
+                            }
+                            tierOptions = effortControl?.choices?.map { c ->
+                                ComposerTierOption(
+                                    id = c.id,
+                                    label = c.label,
+                                    selected = c.id == effortControl.selectedId,
+                                    onSelect = {
+                                        if (c.id != effortControl.selectedId) viewModel.selectChatOption(effortControl.id, c.id)
+                                    }
+                                )
+                            }.orEmpty()
+                            permissionOptions = modeControl?.choices?.map { c ->
+                                val label = when (c.id.lowercase()) {
+                                    "plan" -> "计划模式"
+                                    "accept-edits", "acceptedits", "accept_edits" -> "自动编辑"
+                                    "auto", "full-access", "full_access" -> "自动执行"
+                                    "default" -> "手动确认"
+                                    else -> c.label
+                                }
+                                ComposerPermissionOption(
+                                    id = c.id,
+                                    label = label,
+                                    selected = c.id == modeControl.selectedId,
+                                    onSelect = {
+                                        if (c.id != modeControl.selectedId) viewModel.selectChatOption(modeControl.id, c.id)
+                                    }
+                                )
+                            }.orEmpty()
+                            onRefreshPopover = { viewModel.refreshChatControlQuota() }
+                        }
+                        isCodexChat -> {
+                            val codexModels by codexBackend.availableModels.collectAsState()
+                            val codexLimits by codexBackend.rateLimits.collectAsState()
+                            val efforts by codexBackend.efforts.collectAsState()
+                            val effort by codexBackend.effort.collectAsState()
+                            val mode by codexBackend.permissionMode.collectAsState()
+                            LaunchedEffect(Unit) {
+                                if (codexModels.isEmpty()) codexBackend.refreshModels()
+                                codexBackend.refreshRateLimits()
+                            }
+                            val plan by codexBackend.planMode.collectAsState()
+                            workModes = listOf(
+                                ComposerTierOption("build", "Build", !plan) { codexBackend.setPlanMode(false) },
+                                ComposerTierOption("plan", "Plan", plan) { codexBackend.setPlanMode(true) }
+                            )
+                            quotaWindows = remember(codexLimits) {
+                                ai.antigem.ui.codex.codexQuotaWindows(codexLimits)
+                            }
+                            tierOptions = efforts.map { e ->
+                                ComposerTierOption(
+                                    id = e,
+                                    label = e.replaceFirstChar { it.uppercase() },
+                                    selected = e == effort,
+                                    onSelect = { codexBackend.selectEffort(e) }
+                                )
+                            }
+                            permissionOptions = ai.antigem.data.agent.codex.CodexPreferences.MODES.map { m ->
+                                val label = when (m) {
+                                    ai.antigem.data.agent.codex.CodexPreferences.MODE_FULL -> "自动执行"
+                                    ai.antigem.data.agent.codex.CodexPreferences.MODE_AUTO -> "自动编辑"
+                                    else -> "手动确认"
+                                }
+                                ComposerPermissionOption(
+                                    id = m,
+                                    label = label,
+                                    selected = m == mode,
+                                    onSelect = { codexBackend.setPermissionMode(m) }
+                                )
+                            }
+                            onRefreshPopover = {
+                                codexBackend.refreshModels()
+                                scope.launch { codexBackend.refreshRateLimits() }
+                            }
+                        }
+                        isOpenCodeChat -> {
+                            val ocSelected by openCodeBackend.selectedModelId.collectAsState()
+                            val variantsByModel by openCodeBackend.modelVariants.collectAsState()
+                            val variant by openCodeBackend.variant.collectAsState()
+                            val mode by openCodeBackend.permissionMode.collectAsState()
+                            val variants = variantsByModel[ocSelected].orEmpty()
+                            val activeWorkMode by openCodeBackend.agent.collectAsState()
+                            val liveModes by openCodeBackend.agents.collectAsState()
+                            val availableModes = liveModes.map { it.id to it.name }.ifEmpty { listOf("build" to "Build", "plan" to "Plan") }
+                            workModes = availableModes.map { (id, name) ->
+                                ComposerTierOption(id, name.replaceFirstChar { it.uppercase() }, id == activeWorkMode) {
+                                    openCodeBackend.selectAgent(id)
+                                }
+                            }
+                            quotaWindows = emptyList()
+                            tierOptions = variants.map { v ->
+                                val label = when (v.lowercase()) {
+                                    "none" -> "关闭"
+                                    "low" -> "Low"
+                                    "medium" -> "Medium"
+                                    "high" -> "High"
+                                    "xhigh" -> "XHigh"
+                                    else -> v.replaceFirstChar { it.uppercase() }
+                                }
+                                ComposerTierOption(
+                                    id = v,
+                                    label = label,
+                                    selected = v == variant,
+                                    onSelect = { openCodeBackend.setVariant(v) }
+                                )
+                            }
+                            permissionOptions = listOf(
+                                ai.antigem.data.agent.opencode.OpenCodePreferences.MODE_ASK to "手动确认",
+                                ai.antigem.data.agent.opencode.OpenCodePreferences.MODE_DEFAULT to "默认权限",
+                                ai.antigem.data.agent.opencode.OpenCodePreferences.MODE_AUTO to "自动执行"
+                            ).map { (m, label) ->
+                                ComposerPermissionOption(
+                                    id = m,
+                                    label = label,
+                                    selected = m == mode,
+                                    onSelect = { openCodeBackend.setPermissionMode(m) }
+                                )
+                            }
+                            onRefreshPopover = { openCodeBackend.refreshModels() }
+                        }
+                        else -> {
+                            // Native Antigravity (AGY)
+                            val agyModels by viewModel.agyBackend.enabledModels.collectAsState()
+                            val quotaSummary by viewModel.quotaSummary.collectAsState()
+                            val policy by viewModel.authPreferences.commandAutoExecutionPolicy.collectAsState(
+                                initial = "CASCADE_COMMANDS_AUTO_EXECUTION_EAGER"
+                            )
+                            val families = remember(agyModels) { ai.antigem.ui.models.groupModelsByBaseName(agyModels) }
+                            val activeFamily = remember(families, selectedModelId) {
+                                families.firstOrNull { f -> f.variants.any { it.model.id == selectedModelId } }
+                            }
+                            val variants = remember(activeFamily) {
+                                activeFamily?.variants?.sortedBy { ai.antigem.ui.models.tierRank(it.tierLabel) }.orEmpty()
+                            }
+                            workModes = emptyList()
+                            val agyGroups = remember(quotaSummary) {
+                                ai.antigem.domain.model.AgyQuotaGroups.groups(quotaSummary)
+                            }
+                            val activeGroup = remember(agyGroups, currentModel) {
+                                agyGroups.firstOrNull { g -> g.headerWindows.isNotEmpty() }
+                            }
+                            quotaWindows = remember(activeGroup, currentQuota) {
+                                val list = activeGroup?.headerWindows.orEmpty().toMutableList()
+                                if (list.isEmpty()) {
+                                    currentQuota?.remainingFraction?.let { frac ->
+                                        list.add(
+                                            ai.antigem.domain.model.QuotaWindowUi(
+                                                label = "5 小时",
+                                                remaining = frac,
+                                                resetIso = currentQuota.resetTime,
+                                                countdown = currentQuota.resetCountdown
+                                            )
+                                        )
+                                    }
+                                    currentQuota?.weeklyRemainingFraction?.let { frac ->
+                                        list.add(
+                                            ai.antigem.domain.model.QuotaWindowUi(
+                                                label = "7 天",
+                                                remaining = frac,
+                                                countdown = currentQuota.weeklyResetCountdown
+                                            )
+                                        )
+                                    }
+                                }
+                                list
+                            }
+                            tierOptions = if (variants.size > 1) {
+                                variants.map { v ->
+                                    ComposerTierOption(
+                                        id = v.model.id,
+                                        label = v.tierLabel.ifBlank { v.model.displayName },
+                                        selected = v.model.id == selectedModelId,
+                                        onSelect = { viewModel.selectModel(v.model.id) }
+                                    )
+                                }
+                            } else emptyList()
+                            val isEager = policy.contains("EAGER", ignoreCase = true)
+                            val isAuto = !isEager && policy.contains("AUTO", ignoreCase = true)
+                            permissionOptions = listOf(
+                                Triple("CASCADE_COMMANDS_AUTO_EXECUTION_OFF", "手动确认", !isEager && !isAuto),
+                                Triple("CASCADE_COMMANDS_AUTO_EXECUTION_AUTO", "智能安全", isAuto),
+                                Triple("CASCADE_COMMANDS_AUTO_EXECUTION_EAGER", "自动执行", isEager)
+                            ).map { (id, label, sel) ->
+                                ComposerPermissionOption(
+                                    id = id,
+                                    label = label,
+                                    selected = sel,
+                                    onSelect = { viewModel.securityManager.setCommandAutoExecutionPolicy(id) }
+                                )
+                            }
+                            onRefreshPopover = { viewModel.refreshQuotas(force = true, showToastFeedback = false) }
+                        }
+                    }
+
+                    ComposerModelCardPopover(
+                        currentModel = currentModel,
+                        quotaWindows = quotaWindows,
+                        workModes = workModes,
+                        tierOptions = tierOptions,
+                        permissionOptions = permissionOptions,
+                        onRefresh = onRefreshPopover,
+                        onOpenFullPicker = { callbacks.onOpenModelSelector() },
+                        onDismiss = { callbacks.onSetModelPopoverOpen(false) },
+                    )
+                }
+
+}

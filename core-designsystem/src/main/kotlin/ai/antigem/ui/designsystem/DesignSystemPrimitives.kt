@@ -1,0 +1,776 @@
+package ai.antigem.ui.designsystem
+
+import ai.antigem.theme.pressScaleFeedback
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.runtime.remember
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.unit.Dp
+
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
+import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.tooling.preview.Preview
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import ai.antigem.theme.AntiGemDesign
+import ai.antigem.theme.AppColors
+import ai.antigem.theme.GeminiTheme
+import ai.antigem.theme.isAppInDarkTheme
+
+/**
+ * 公共设计系统纯视觉基础原语（0 业务依赖）。
+ * 统一全应用的现代极简、高对比度、柔和分组卡片与悬浮式交互规范。
+ */
+
+/** 分组设置页与二级页底层画布色（浅色柔和灰衬托纯白分组卡片；深色深邃炭黑）。 */
+@Composable
+fun dsGroupedCanvasColor(): Color =
+    if (isAppInDarkTheme()) MaterialTheme.colorScheme.background
+    else Color(0xFFF4F4F5)
+
+/** 柔和分组卡片内部表面色（浅色纯白；深色柔和深灰）。 */
+@Composable
+fun dsGroupedCardColor(): Color =
+    if (isAppInDarkTheme()) MaterialTheme.colorScheme.surfaceContainer
+    else Color.White
+
+/** 高对比度主操作填充色（浅色近纯黑；深色近纯白）。 */
+@Composable
+fun dsHighContrastFill(): Color =
+    if (isAppInDarkTheme()) Color(0xFFF5F5F7) else Color(0xFF111113)
+
+/** 高对比度主操作文字/图标色。 */
+@Composable
+fun dsOnHighContrastFill(): Color =
+    if (isAppInDarkTheme()) Color(0xFF111113) else Color.White
+
+/** 柔和选中高亮底色（对标 Grok 菜单选中态）。 */
+@Composable
+fun dsSoftSelectedFill(): Color =
+    if (isAppInDarkTheme()) Color(0xFF27272A) else Color(0xFFEFEFF1)
+
+fun dsGroupedRowShape(
+    index: Int,
+    count: Int,
+    outside: Dp,
+    inside: Dp = 4.dp
+): RoundedCornerShape {
+    val top = if (index == 0) outside else inside
+    val bottom = if (index == count - 1) outside else inside
+    return RoundedCornerShape(topStart = top, topEnd = top, bottomStart = bottom, bottomEnd = bottom)
+}
+
+@Composable
+fun DsCard(
+    modifier: Modifier = Modifier,
+    containerColor: Color = dsGroupedCardColor(),
+    borderColor: Color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f),
+    cornerRadius: Dp = AntiGemDesign.radii.cardGroup,
+    contentPadding: PaddingValues = PaddingValues(AntiGemDesign.spacing.cardPadding),
+    content: @Composable ColumnScope.() -> Unit
+) {
+    Surface(
+        modifier = modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(cornerRadius),
+        color = containerColor,
+        border = BorderStroke(AntiGemDesign.borders.hairline, borderColor),
+        tonalElevation = AntiGemDesign.elevation.flat,
+        shadowElevation = if (isAppInDarkTheme()) 0.dp else 1.dp
+    ) {
+        Column(
+            modifier = Modifier.padding(contentPadding),
+            verticalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.sm),
+            content = content
+        )
+    }
+}
+
+/**
+ * 柔和分组卡片（22dp 圆角，无内部 padding，组内使用 [DsSettingsRow] + [DsInsetDivider] 形成连续表面）。
+ */
+@Composable
+fun DsGroupedCard(
+    modifier: Modifier = Modifier,
+    containerColor: Color = dsGroupedCardColor(),
+    content: @Composable ColumnScope.() -> Unit
+) {
+    val isDark = isAppInDarkTheme()
+    Surface(
+        modifier = modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(AntiGemDesign.radii.cardGroup),
+        color = containerColor,
+        border = if (isDark) BorderStroke(AntiGemDesign.borders.hairline, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)) else null,
+        tonalElevation = 0.dp,
+        shadowElevation = if (isDark) 0.dp else 0.5.dp
+    ) {
+        Column(modifier = Modifier.fillMaxWidth(), content = content)
+    }
+}
+
+@Composable
+fun DsSectionHeader(
+    title: String,
+    subtitle: String? = null,
+    modifier: Modifier = Modifier
+) {
+    Column(
+        modifier = modifier.padding(horizontal = 4.dp),
+        verticalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.xxs)
+    ) {
+        Text(
+            text = title,
+            style = AntiGemDesign.typography.sectionTitle,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        if (!subtitle.isNullOrBlank()) {
+            Text(
+                text = subtitle,
+                style = AntiGemDesign.typography.rowSubtitle,
+                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f)
+            )
+        }
+    }
+}
+
+/**
+ * 标准设置项行（58dp 最小行高，支持图标/自定义前导、主副标题、右侧值或箭头、以及危险操作红字模式）。
+ */
+@Composable
+fun DsSettingsRow(
+    title: String,
+    modifier: Modifier = Modifier,
+    subtitle: String? = null,
+    icon: ImageVector? = null,
+    leading: (@Composable () -> Unit)? = null,
+    trailingText: String? = null,
+    trailing: (@Composable () -> Unit)? = null,
+    showChevron: Boolean = false,
+    destructive: Boolean = false,
+    enabled: Boolean = true,
+    onClick: (() -> Unit)? = null
+) {
+    val contentColor = when {
+        destructive -> AppColors.danger
+        !enabled -> MaterialTheme.colorScheme.onSurface.copy(alpha = AntiGemDesign.alpha.disabled)
+        else -> MaterialTheme.colorScheme.onSurface
+    }
+    val iconTint = when {
+        destructive -> AppColors.danger
+        !enabled -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = AntiGemDesign.alpha.disabled)
+        else -> MaterialTheme.colorScheme.onSurface.copy(alpha = 0.86f)
+    }
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .defaultMinSize(minHeight = AntiGemDesign.sizes.settingsRowMinHeight)
+            .then(if (onClick != null) Modifier.clickable(enabled = enabled, onClick = onClick) else Modifier)
+            .padding(horizontal = 16.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        if (leading != null) {
+            Box(modifier = Modifier.size(24.dp), contentAlignment = Alignment.Center) { leading() }
+            Spacer(Modifier.width(14.dp))
+        } else if (icon != null) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = iconTint,
+                modifier = Modifier.size(22.dp)
+            )
+            Spacer(Modifier.width(14.dp))
+        }
+        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(
+                text = title,
+                style = AntiGemDesign.typography.rowTitle,
+                color = contentColor,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            if (!subtitle.isNullOrBlank()) {
+                Text(
+                    text = subtitle,
+                    style = AntiGemDesign.typography.rowSubtitle,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
+        if (!trailingText.isNullOrBlank()) {
+            Spacer(Modifier.width(8.dp))
+            Text(
+                text = trailingText,
+                style = AntiGemDesign.typography.rowSubtitle,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+        if (trailing != null) {
+            Spacer(Modifier.width(8.dp))
+            trailing()
+        }
+        if (showChevron) {
+            Spacer(Modifier.width(4.dp))
+            Icon(
+                imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.65f),
+                modifier = Modifier.size(20.dp)
+            )
+        }
+    }
+}
+
+/** 组内细分隔线（对齐文字左边界，保持柔和连续表面）。 */
+@Composable
+fun DsInsetDivider(
+    modifier: Modifier = Modifier,
+    startIndent: Dp = 54.dp
+) {
+    HorizontalDivider(
+        modifier = modifier.padding(start = startIndent, end = 16.dp),
+        thickness = 0.5.dp,
+        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)
+    )
+}
+
+/** 悬浮圆形图标按钮（44dp，用于聊天首页顶栏、极简操作入口）。 */
+@Composable
+fun DsCircleIconButton(
+    icon: ImageVector,
+    contentDescription: String?,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    size: Dp = AntiGemDesign.sizes.topBarCircleButton,
+    iconSize: Dp = 20.dp,
+    containerColor: Color = if (isAppInDarkTheme()) MaterialTheme.colorScheme.surfaceContainerHigh else Color(0xFFF4F4F5),
+    contentColor: Color = MaterialTheme.colorScheme.onSurface,
+    shadowElevation: Dp = if (isAppInDarkTheme()) 0.dp else 1.dp,
+    border: BorderStroke? = if (isAppInDarkTheme()) BorderStroke(0.5.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)) else null
+) {
+    Surface(
+        onClick = onClick,
+        shape = CircleShape,
+        color = containerColor,
+        shadowElevation = shadowElevation,
+        border = border,
+        modifier = modifier.size(size)
+    ) {
+        Box(contentAlignment = Alignment.Center) {
+            Icon(
+                imageVector = icon,
+                contentDescription = contentDescription,
+                tint = contentColor,
+                modifier = Modifier.size(iconSize)
+            )
+        }
+    }
+}
+
+/** 高对比度胶囊主按钮（浅色黑底白字，深色白底黑字，用于保存、升级、确认等主要操作）。 */
+@Composable
+fun DsPrimaryPillButton(
+    text: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    leadingIcon: ImageVector? = null,
+    containerColor: Color = dsHighContrastFill(),
+    contentColor: Color = dsOnHighContrastFill()
+) {
+    val bg = if (enabled) containerColor else containerColor.copy(alpha = 0.35f)
+    val fg = if (enabled) contentColor else contentColor.copy(alpha = 0.65f)
+    Surface(
+        onClick = onClick,
+        enabled = enabled,
+        shape = RoundedCornerShape(AntiGemDesign.radii.pill),
+        color = bg,
+        modifier = modifier.defaultMinSize(minHeight = AntiGemDesign.sizes.primaryPillHeight)
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 18.dp, vertical = 9.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            if (leadingIcon != null) {
+                Icon(leadingIcon, contentDescription = null, tint = fg, modifier = Modifier.size(17.dp))
+            }
+            Text(
+                text = text,
+                fontSize = 14.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = fg,
+                maxLines = 1
+            )
+        }
+    }
+}
+
+/** 统一二级页与设置页顶栏（左侧关闭/返回 + 21sp 粗标题 + 右侧主操作插槽）。 */
+@Composable
+fun DsTopBar(
+    title: String,
+    navigationIcon: ImageVector,
+    navigationDescription: String?,
+    onNavigateBack: () -> Unit,
+    modifier: Modifier = Modifier,
+    actions: @Composable RowScope.() -> Unit = {}
+) {
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .defaultMinSize(minHeight = 56.dp)
+            .padding(horizontal = 12.dp, vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Box(
+            modifier = Modifier
+                .size(44.dp)
+                .clip(CircleShape)
+                .clickable(onClick = onNavigateBack),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(
+                imageVector = navigationIcon,
+                contentDescription = navigationDescription,
+                tint = MaterialTheme.colorScheme.onSurface,
+                modifier = Modifier.size(22.dp)
+            )
+        }
+        Spacer(Modifier.width(6.dp))
+        Text(
+            text = title,
+            style = AntiGemDesign.typography.pageTitle,
+            color = MaterialTheme.colorScheme.onSurface,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f)
+        )
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            content = actions
+        )
+    }
+}
+
+/** 锚定悬浮菜单容器（24dp 圆角 + 独立表面 + 轻量阴影）。 */
+@Composable
+fun DsFloatingPopover(
+    modifier: Modifier = Modifier,
+    contentPadding: PaddingValues = PaddingValues(8.dp),
+    containerColor: Color? = null,
+    content: @Composable ColumnScope.() -> Unit
+) {
+    val isDark = isAppInDarkTheme()
+    Surface(
+        modifier = modifier,
+        shape = RoundedCornerShape(AntiGemDesign.radii.popover),
+        color = containerColor ?: if (isDark) {
+            Color(0xFF1B1B1E).copy(alpha = 0.86f)
+        } else {
+            Color.White.copy(alpha = 0.88f)
+        },
+        border = BorderStroke(
+            AntiGemDesign.borders.hairline,
+            if (isDark) Color.White.copy(alpha = 0.14f) else Color.Black.copy(alpha = 0.08f)
+        ),
+        shadowElevation = if (isDark) 4.dp else 6.dp,
+        tonalElevation = 0.dp
+    ) {
+        Column(
+            modifier = Modifier.padding(contentPadding),
+            verticalArrangement = Arrangement.spacedBy(2.dp),
+            content = content
+        )
+    }
+}
+
+/** 悬浮菜单与选择器内的标准选项行（柔和灰选中高亮 + 右侧勾选）。 */
+@Composable
+fun DsChoiceRow(
+    title: String,
+    selected: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    subtitle: String? = null,
+    icon: ImageVector? = null,
+    leading: (@Composable () -> Unit)? = null,
+    badge: String? = null,
+    enabled: Boolean = true
+) {
+    val bg = if (selected) dsSoftSelectedFill() else Color.Transparent
+    val titleColor = if (enabled) MaterialTheme.colorScheme.onSurface
+    else MaterialTheme.colorScheme.onSurface.copy(alpha = AntiGemDesign.alpha.disabled)
+
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(14.dp))
+            .background(bg)
+            .clickable(enabled = enabled, onClick = onClick)
+            .padding(horizontal = 12.dp, vertical = 11.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        if (leading != null) {
+            Box(modifier = Modifier.size(22.dp), contentAlignment = Alignment.Center) { leading() }
+            Spacer(Modifier.width(12.dp))
+        } else if (icon != null) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = if (selected) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.size(20.dp)
+            )
+            Spacer(Modifier.width(12.dp))
+        }
+        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text(
+                    text = title,
+                    fontSize = 15.sp,
+                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                    color = titleColor,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                if (!badge.isNullOrBlank()) {
+                    Surface(
+                        shape = RoundedCornerShape(999.dp),
+                        color = dsSoftSelectedFill()
+                    ) {
+                        Text(
+                            text = badge,
+                            fontSize = 10.5.sp,
+                            fontWeight = FontWeight.Medium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+                        )
+                    }
+                }
+            }
+            if (!subtitle.isNullOrBlank()) {
+                Text(
+                    text = subtitle,
+                    fontSize = 12.5.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
+        if (selected) {
+            Spacer(Modifier.width(8.dp))
+            Icon(
+                imageVector = Icons.Rounded.Check,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSurface,
+                modifier = Modifier.size(19.dp)
+            )
+        }
+    }
+}
+
+/** 轻量胶囊预设/筛选芯片（对标设置页风格预设芯片）。 */
+@Composable
+fun DsPresetChip(
+    label: String,
+    selected: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Surface(
+        onClick = onClick,
+        shape = RoundedCornerShape(AntiGemDesign.radii.pill),
+        color = if (selected) dsSoftSelectedFill() else dsGroupedCardColor(),
+        border = BorderStroke(
+            width = if (selected) 1.dp else 0.75.dp,
+            color = if (selected) MaterialTheme.colorScheme.onSurface.copy(alpha = 0.25f)
+            else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f)
+        ),
+        modifier = modifier
+    ) {
+        Text(
+            text = label,
+            fontSize = 13.5.sp,
+            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+            color = MaterialTheme.colorScheme.onSurface,
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 9.dp)
+        )
+    }
+}
+
+@Composable
+fun DsStatusPill(
+    label: String,
+    dotColor: Color,
+    modifier: Modifier = Modifier
+) {
+    Surface(
+        modifier = modifier,
+        shape = RoundedCornerShape(AntiGemDesign.radii.pill),
+        color = dotColor.copy(alpha = 0.12f),
+        border = BorderStroke(AntiGemDesign.borders.hairline, dotColor.copy(alpha = 0.28f))
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = AntiGemDesign.spacing.sm, vertical = AntiGemDesign.spacing.xs),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(7.dp)
+                    .clip(CircleShape)
+                    .background(dotColor)
+            )
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelMedium,
+                color = dotColor
+            )
+        }
+    }
+}
+
+@Composable
+fun DsHairlineDivider(modifier: Modifier = Modifier) {
+    HorizontalDivider(
+        modifier = modifier,
+        thickness = AntiGemDesign.borders.hairline,
+        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)
+    )
+}
+
+/**
+ * Applies Android 12+ (API 31-37+) native **card-local** frosted glass blur (`setBackgroundBlurRadius`)
+ * to a compact `WRAP_CONTENT` Dialog popover without blurring or dimming the rest of the screen.
+ */
+@Composable
+fun ApplyPopoverWindowBlur(
+    blurRadiusPx: Int = 40,
+    gravity: Int = android.view.Gravity.CENTER,
+    xOffsetDp: Dp = 0.dp,
+    yOffsetDp: Dp = 0.dp,
+    cornerRadiusDp: Dp = AntiGemDesign.radii.popover
+) {
+    val view = androidx.compose.ui.platform.LocalView.current
+    val density = androidx.compose.ui.platform.LocalDensity.current
+    val isDark = isAppInDarkTheme()
+    val xPx = with(density) { xOffsetDp.roundToPx() }
+    val yPx = with(density) { yOffsetDp.roundToPx() }
+    val cornerPx = with(density) { cornerRadiusDp.toPx() }
+    androidx.compose.runtime.SideEffect {
+        val window = (view.parent as? androidx.compose.ui.window.DialogWindowProvider)?.window ?: return@SideEffect
+        window.setDimAmount(0f)
+        window.clearFlags(android.view.WindowManager.LayoutParams.FLAG_BLUR_BEHIND)
+        window.setLayout(
+            android.view.WindowManager.LayoutParams.WRAP_CONTENT,
+            android.view.WindowManager.LayoutParams.WRAP_CONTENT
+        )
+        window.setGravity(gravity)
+        window.attributes = window.attributes.apply {
+            x = xPx
+            y = yPx
+        }
+        val bg = android.graphics.drawable.GradientDrawable().apply {
+            cornerRadius = cornerPx
+            setColor(
+                if (isDark) android.graphics.Color.argb(180, 27, 27, 30)
+                else android.graphics.Color.argb(205, 255, 255, 255)
+            )
+        }
+        window.setBackgroundDrawable(bg)
+        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S) {
+            runCatching {
+                window.setBackgroundBlurRadius(blurRadiusPx)
+            }
+        }
+    }
+}
+
+/**
+ * Grok-inspired monochrome empty state: clean line icon + bold near-black title + muted gray subtitle
+ * + optional solid high-contrast pill CTA button. No colored background blobs.
+ */
+@Composable
+fun DsEmptyState(
+    icon: ImageVector,
+    title: String,
+    subtitle: String? = null,
+    actionLabel: String? = null,
+    onAction: (() -> Unit)? = null,
+    modifier: Modifier = Modifier
+) {
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(horizontal = 32.dp, vertical = 36.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.onSurface,
+            modifier = Modifier.size(32.dp)
+        )
+        Spacer(Modifier.height(14.dp))
+        Text(
+            text = title,
+            fontSize = 17.sp,
+            fontWeight = FontWeight.Bold,
+            color = MaterialTheme.colorScheme.onSurface,
+            textAlign = androidx.compose.ui.text.style.TextAlign.Center
+        )
+        if (!subtitle.isNullOrBlank()) {
+            Spacer(Modifier.height(6.dp))
+            Text(
+                text = subtitle,
+                fontSize = 14.sp,
+                lineHeight = 20.sp,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = androidx.compose.ui.text.style.TextAlign.Center
+            )
+        }
+        if (!actionLabel.isNullOrBlank() && onAction != null) {
+            Spacer(Modifier.height(20.dp))
+            DsPrimaryPillButton(
+                text = actionLabel,
+                onClick = onAction
+            )
+        }
+    }
+}
+
+/**
+ * Unified monochrome inline hint banner: subtle neutral surface + hairline border + neutral icon/text.
+ */
+@Composable
+fun DsHintBanner(
+    text: String,
+    icon: ImageVector? = null,
+    modifier: Modifier = Modifier
+) {
+    Surface(
+        modifier = modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(AntiGemDesign.radii.md),
+        color = dsSoftSelectedFill(),
+        border = BorderStroke(
+            AntiGemDesign.borders.hairline,
+            MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f)
+        )
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            if (icon != null) {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(18.dp)
+                )
+            }
+            Text(
+                text = text,
+                fontSize = 13.sp,
+                lineHeight = 18.sp,
+                color = MaterialTheme.colorScheme.onSurface,
+                modifier = Modifier.weight(1f)
+            )
+        }
+    }
+}
+
+@Preview(name = "DsPrimitives - Light", showBackground = true)
+@Composable
+private fun DsPrimitivesLightPreview() {
+    GeminiTheme(darkTheme = false) {
+        Column(
+            Modifier
+                .background(dsGroupedCanvasColor())
+                .padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            DsSectionHeader("基础原语预览", "独立设计系统组件，0 业务依赖")
+            DsGroupedCard {
+                DsSettingsRow(title = "标准设置项", subtitle = "58dp 行高与柔和分组表面", showChevron = true, onClick = {})
+                DsInsetDivider()
+                DsSettingsRow(title = "退出登录", destructive = true, onClick = {})
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                DsStatusPill("运行中", AppColors.success)
+                DsPrimaryPillButton("保存", onClick = {})
+            }
+        }
+    }
+}
+
+@Preview(name = "DsPrimitives - Dark", showBackground = true)
+@Composable
+private fun DsPrimitivesDarkPreview() {
+    GeminiTheme(darkTheme = true) {
+        DsPrimitivesLightPreview()
+    }
+}
+
+/** An icon-only action with the app's shared press feedback. */
+@Composable
+fun DsIconButton(
+    icon: ImageVector,
+    label: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    tint: Color = MaterialTheme.colorScheme.onSurfaceVariant,
+    iconSize: Dp = AntiGemDesign.iconSizes.md,
+    enabled: Boolean = true
+) {
+    val interactionSource = remember { MutableInteractionSource() }
+    IconButton(
+        onClick = onClick,
+        modifier = modifier.pressScaleFeedback(interactionSource),
+        enabled = enabled,
+        interactionSource = interactionSource
+    ) {
+        Icon(icon, contentDescription = label, tint = tint, modifier = Modifier.size(iconSize))
+    }
+}

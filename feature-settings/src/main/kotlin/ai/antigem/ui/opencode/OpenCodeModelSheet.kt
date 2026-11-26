@@ -1,0 +1,59 @@
+package ai.antigem.ui.opencode
+
+import ai.antigem.core.resources.R
+import ai.antigem.data.agent.opencode.OpenCodeChatBackend
+import ai.antigem.ui.models.ModelChoiceAction
+import ai.antigem.ui.models.ModelChoiceGroupLabel
+import ai.antigem.ui.models.ModelChoiceMessage
+import ai.antigem.ui.models.ModelChoiceRow
+import ai.antigem.ui.models.ModelChoiceSheet
+import ai.antigem.ui.models.modelMatches
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.ui.res.stringResource
+
+@Composable
+fun OpenCodeModelSheet(backend: OpenCodeChatBackend, onOpenSettings: () -> Unit, onDismiss: () -> Unit) {
+    val models by backend.availableModels.collectAsState()
+    val selected by backend.selectedModelId.collectAsState()
+    val refreshing by backend.isRefreshingModels.collectAsState()
+    val error by backend.modelsError.collectAsState()
+    val groups = remember(models) { models.groupBy { it.baseName.ifBlank { it.id.substringBefore('/') } } }
+    LaunchedEffect(backend) { backend.refreshModels() }
+
+    ModelChoiceSheet(onDismiss, refreshing, { backend.refreshModels() }) { query, noMatches ->
+        if (error != null) item("error") { ModelChoiceMessage(error.orEmpty(), error = true) }
+        var first = true
+        groups.forEach { (provider, modelsInGroup) ->
+            val shown = modelsInGroup.filter { modelMatches(query, provider, it.displayName, it.id, it.description) }
+            if (shown.isNotEmpty()) {
+                val firstGroup = first
+                first = false
+                item("provider:$provider") { ModelChoiceGroupLabel(provider, shown.size, firstGroup) }
+                itemsIndexed(shown, key = { _, model -> "model:${model.id}" }, contentType = { _, _ -> "model" }) { index, model ->
+                    val metadata = model.description.removePrefix(provider).trimStart(' ', '·')
+                    val description = if (model.isDefault) {
+                        (metadata + stringResource(R.string.codex_chat_ui_default_suffix)).trimStart(' ', '·')
+                    } else metadata
+                    ModelChoiceRow(model.displayName, description, index, shown.size, model.id == selected, {
+                        backend.selectModel(model.id)
+                        onDismiss()
+                    })
+                }
+            }
+        }
+        if (first && error == null) item("empty") {
+            ModelChoiceMessage(if (query.isNotEmpty()) noMatches else stringResource(R.string.main_ui_no_models_loaded))
+        }
+        item("providers") {
+            ModelChoiceAction(stringResource(R.string.open_code_model_sheet_connect_providers_or_add_an_openai_compatible)) {
+                onDismiss()
+                onOpenSettings()
+            }
+        }
+    }
+}

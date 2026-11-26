@@ -1,0 +1,86 @@
+package ai.antigem.data.agent.acp
+
+import android.content.Context
+import ai.antigem.domain.model.AgentKind
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+
+@Serializable
+data class AcpProvider(
+    val id: String,
+    val name: String,
+    val command: List<String>,
+    val directory: String = "",
+    val environment: Map<String, String> = emptyMap(),
+    val mcpServers: JsonArray = JsonArray(emptyList()),
+    val enabled: Boolean = true,
+    val registryId: String? = null,
+    val usesAgyAccount: Boolean = false,
+) {
+    internal val usesManagedAgyAccount: Boolean get() = id == "agy" || usesAgyAccount
+}
+
+class AcpPreferences private constructor(context: Context) {
+    private val prefs = context.getSharedPreferences("acp_providers", Context.MODE_PRIVATE)
+    private val mutableProviders = MutableStateFlow(
+        decodeProviders(prefs.getString("providers", null), prefs.getString("custom", null))
+    )
+    val providers = mutableProviders.asStateFlow()
+
+    @Synchronized
+    fun save(provider: AcpProvider) {
+        require(provider.id == "custom" || provider.id.startsWith("provider:"))
+        val current = providers.value
+        store(if (current.any { it.id == provider.id }) current.map {
+            if (it.id == provider.id) provider else it
+        } else current + provider)
+    }
+
+    @Synchronized
+    fun remove(id: String) = store(providers.value.filterNot { it.id == id })
+
+    private fun store(providers: List<AcpProvider>) {
+        prefs.edit().putString("providers", Json.encodeToString(providers)).remove("custom").apply()
+        mutableProviders.value = providers
+    }
+
+    fun selection(agent: AgentKind): String = prefs.getString(agent.name, null).orEmpty()
+
+    fun select(agent: AgentKind, provider: String) {
+        prefs.edit().putString(agent.name, provider).apply()
+    }
+
+    fun registered(id: String): AcpProvider? = providers.value.firstOrNull { it.id == id && it.enabled }
+
+    fun provider(agent: AgentKind): AcpProvider? = when (val selection = selection(agent)) {
+        "acp" -> builtIn(agent)
+        else -> registered(selection)
+    }
+
+    companion object {
+        @Volatile private var instance: AcpPreferences? = null
+
+        fun get(context: Context): AcpPreferences = instance ?: synchronized(this) {
+            instance ?: AcpPreferences(context.applicationContext).also { instance = it }
+        }
+
+        internal fun decodeProviders(saved: String?, legacy: String?): List<AcpProvider> =
+            saved?.let { runCatching { Json.decodeFromString<List<AcpProvider>>(it) }.getOrNull() }
+                ?: listOfNotNull(legacy?.let {
+                    runCatching { Json.decodeFromString<AcpProvider>(it).copy(id = "custom") }.getOrNull()
+                })
+
+        fun newId(): String = "provider:${java.util.UUID.randomUUID()}"
+
+        fun builtIn(agent: AgentKind): AcpProvider? = when (agent) {
+            AgentKind.AGY -> AcpProvider("agy", "Antigravity", listOf("agy", "acp"))
+            AgentKind.OPENCODE -> AcpProvider("opencode", "OpenCode", listOf("opencode", "acp"))
+            AgentKind.CODEX -> AcpProvider("codex", "Codex", listOf("codex-acp"))
+            else -> null
+        }
+    }
+}

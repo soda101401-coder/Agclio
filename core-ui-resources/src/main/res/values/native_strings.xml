@@ -1,0 +1,114 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="native_mini_app_installer">Mini app installer</string>
+    <string name="native_mini_app">Mini app</string>
+    <string name="native_space_manager">AntiGem Space Manager</string>
+    <string name="native_unofficial_build">Unofficial build: analytics disabled. Developer: set your own TelemetryDeck app ID and RELEASE_CERT_SHA256 in AntiGemApplication.kt.</string>
+    <string name="native_could_not_open">Could not open %1$s</string>
+    <string name="native_failed_to_open_url">Failed to open URL: %1$s</string>
+    <string name="native_file_download_failed">Download failed</string>
+    <string name="native_file_no_matching_app">No app on this phone can open %1$s</string>
+    <string name="native_file_nothing_to_share">Nothing to share</string>
+    <string name="native_file_could_not_share">Could not share</string>
+
+    <string name="crash_report_missing">No crash report was saved.</string>
+    <string name="crash_report_copied">Report copied</string>
+    <string name="crash_report_copied_to_issue">Report copied too: paste it in the issue if anything is missing</string>
+    <string name="crash_report_no_browser">No browser found. The report is copied.</string>
+    <string name="crash_report_subject">AntiGem crash report</string>
+    <string name="crash_report_share">Share crash report</string>
+    <string name="crash_report_no_share_target">Nothing to share with</string>
+    <string name="crash_screen_title">Oops! AntiGem tripped over something</string>
+    <string name="crash_screen_body">An error happened and the app had to stop. Sorry about that! Reporting it on GitHub helps get it fixed.</string>
+    <string name="crash_screen_report_on_github">Report on GitHub</string>
+    <string name="crash_screen_restart">Restart app</string>
+    <string name="crash_screen_close">Close</string>
+    <string name="crash_screen_report_review">The report has the error, the app and Android versions and the phone model. Check it before posting: it may contain file or folder names.</string>
+    <string name="crash_screen_hide_details">Hide details</string>
+    <string name="crash_screen_show_details">Show details</string>
+
+    <string name="notification_terminal_service">AntiGem Terminal &amp; Execution Service</string>
+    <string name="notification_terminal_service_description">Terminal sessions and background execution</string>
+    <string name="notification_terminal_running">%1$s · %2$d running</string>
+    <string name="notification_terminal_wake_lock">%1$s (wake lock held)</string>
+    <string name="notification_acquire_wake_lock">Acquire wakelock</string>
+    <string name="notification_release_wake_lock">Release wakelock</string>
+    <string name="notification_terminal_exit">Exit</string>
+    <string name="notification_terminal_float">Float</string>
+    <string name="notification_wake_lock_activated">Wake lock activated for 1 hour</string>
+    <string name="notification_wake_lock_released">Wake lock released</string>
+    <string name="notification_action_send">Send</string>
+    <string name="notification_action_talk">Talk</string>
+    <string name="notification_action_stop">Stop</string>
+    <string name="notification_voice_channel">Antigravity voice calls</string>
+    <string name="notification_voice_channel_description">Shown while you are on a voice call with Antigravity</string>
+    <string name="notification_connecting">Connecting…</string>
+    <string name="notification_voice_reconnecting">Reconnecting…</string>
+    <string name="notification_voice_ending">Ending…</string>
+    <string name="notification_voice_muted">Muted</string>
+    <string name="notification_voice_listening">Listening</string>
+    <string name="notification_voice_end">End</string>
+    <string name="notification_voice_speaking">%1$s is speaking</string>
+    <string name="notification_voice_title">%1$s · voice call</string>
+    <string name="notification_voice_mute">Mute</string>
+    <string name="notification_voice_unmute">Unmute</string>
+
+    <string name="notification_app_updates_channel">App Updates</string>
+    <string name="notification_app_updates_channel_description">Notifies when a new AntiGem version is available</string>
+    <string name="notification_app_update_available">Update available: v%1$s</string>
+    <string name="notification_app_update_tap">Tap to update AntiGem</string>
+    <string name="notification_plugin_updates_channel">Plugin Updates</string>
+    <string name="notification_plugin_updates_channel_description">Notifies when an installed plugin has a new version in its repository</string>
+    <string name="notification_plugin_update_title">Plugin update: %1$s</string>
+    <string name="notification_plugin_update_message">%1$s · update it in Settings → Plugins</string>
+    <string name="notification_plugin_update_source">%1$s is available from %2$s.</string>
+    <string name="notification_plugin_update_instruction">\nUpdate it in Settings → Plugins.</string>
+    <string name="notification_storage_symlinks_ready">Storage symlinks setup in ~/storage</string>
+    <string name="notification_storage_symlinks_failed">Failed setting up storage symlinks</string>
+    <string name="notification_termux_api_default_title">Termux Notification</string>
+    <string name="notification_termux_api_channel">Termux API Notifications</string>
+    <string name="notification_terminal_open_link">Open Link</string>
+    <string name="notification_terminal_open_file">Open File: %1$s</string>
+    <string name="notification_unreadable_file">File not found or unreadable: %1$s</string>
+    <string name="notification_activity_not_found">No application found to handle this request</string>
+    <string name="notification_terminal_open_channel">Termux Open</string>
+    <string name="notification_terminal_open_channel_description">Terminal open requests</string>
+    <string name="native_open_file_with">Open \"%1$s\" with</string>
+    <string name="native_share_file">Share %1$s</string>
+    <string name="native_share_files">Share %1$d files</string>
+    <string name="notification_youtube_video">YouTube Video</string>
+    <string name="notification_youtube_channel">YouTube Playback</string>
+    <string name="notification_youtube_channel_description">Shows playback controls for videos in chat</string>
+    <string name="notification_youtube_button_close">Close</string>
+    <string name="notification_youtube_button_pause">Pause</string>
+    <string name="notification_youtube_button_play">Play</string>
+    <string name="notification_mini_apps_channel">Mini apps</string>
+    <string name="notification_mini_apps_silent_channel">Mini apps (silent)</string>
+    <string name="notification_mini_apps_ongoing_channel">Mini apps (running)</string>
+    <string name="notification_mini_apps_ongoing_description">Timers, downloads and other things in progress</string>
+    <string name="notification_mini_app_channel_group">Mini app: %1$s</string>
+    <string name="notification_mini_app_recipient_you">You</string>
+    <string name="notification_mini_apps_background_channel">Mini app background tasks</string>
+    <string name="notification_mini_apps_background_title">Mini app task</string>
+
+    <string name="notification_browser_video">Browser Video</string>
+
+    <string name="native_agy_toast_server_offline">Server is offline. Please start the server.</string>
+    <string name="native_agy_toast_server_starting">Server is starting up. Please wait...</string>
+    <string name="native_agy_toast_security_token">Acquiring security token. Please wait...</string>
+    <string name="native_agy_toast_verifying_authentication">Verifying authentication. Please wait...</string>
+    <string name="native_agy_toast_sign_in_to_send">Please sign in to send messages.</string>
+    <string name="native_agy_toast_send_server_error">Server error. Please check server logs.</string>
+    <string name="native_agy_toast_cannot_send_message">Cannot send message right now.</string>
+    <string name="native_agy_toast_quota_refreshed">Quotas &amp; models refreshed</string>
+    <string name="native_agy_toast_queued_send_failed">Couldn\'t send the queued message: %1$s</string>
+    <string name="native_agy_toast_queued_delete_failed">Couldn\'t delete the queued message: %1$s</string>
+    <string name="native_agy_toast_queue_failed">Couldn\'t queue the message: %1$s</string>
+    <string name="native_agy_toast_hub_unreachable">Failed to refresh: Antigravity Hub (%1$s) unreachable</string>
+    <string name="native_agy_toast_quota_refresh_failed">Failed to refresh: %1$s</string>
+
+    <plurals name="notification_terminal_sessions">
+        <item quantity="one">%1$d session</item>
+        <item quantity="other">%1$d sessions</item>
+    </plurals>
+</resources>

@@ -1,0 +1,118 @@
+package ai.antigem.data.agent.acp
+
+import ai.antigem.data.agent.AgentApproval
+import ai.antigem.data.agent.AgentChatControls
+import ai.antigem.data.agent.AgentConnection
+import ai.antigem.data.agent.AgentContextUsage
+import ai.antigem.data.agent.AgentControl
+import ai.antigem.data.agent.AgentControlChoice
+import ai.antigem.domain.model.AiModel
+import kotlinx.serialization.json.*
+
+internal data class AcpChatControlMapping(
+    val controls: AgentChatControls,
+    val modelOption: String?,
+    val values: Map<String, Map<String, JsonPrimitive>>,
+)
+
+internal fun AcpChatBackend.SessionState.mapControls(connected: Boolean): AcpChatControlMapping {
+    val setup = transcript.setup
+    val options = (setup?.get("configOptions") as? JsonArray).orEmpty().filterIsInstance<JsonObject>()
+    val model = options.firstOrNull { it.text("category") == "model" || it.text("id") == "model" }
+    val values = linkedMapOf<String, Map<String, JsonPrimitive>>()
+
+    fun choices(option: JsonObject): List<AgentControlChoice> {
+        val id = option.text("id") ?: return emptyList()
+        val selected = option["currentValue"] as? JsonPrimitive
+        val entries = (option["options"] as? JsonArray).orEmpty().filterIsInstance<JsonObject>()
+            .flatMap { group -> (group["options"] as? JsonArray)?.filterIsInstance<JsonObject>() ?: listOf(group) }
+        val pairs = entries.mapNotNull { entry ->
+            val value = entry["value"] as? JsonPrimitive ?: return@mapNotNull null
+            AgentControlChoice(value.content, entry.text("name") ?: value.content) to value
+        }.ifEmpty {
+            if (selected?.booleanOrNull != null && !selected.isString) listOf(
+                AgentControlChoice("true", "开启") to JsonPrimitive(true),
+                AgentControlChoice("false", "关闭") to JsonPrimitive(false),
+            ) else emptyList()
+        }
+        values[id] = pairs.associate { it.first.id to it.second }
+        return pairs.map { it.first }
+    }
+
+    val dynamicModels = model?.let { choices(it) }.orEmpty()
+    val modelOption = model?.text("id").takeIf { dynamicModels.isNotEmpty() }
+    val legacyModels = setup?.obj("models")
+    val models = if (dynamicModels.isNotEmpty()) dynamicModels.map { AiModel.fromApi(it.id, it.label) } else
+        (legacyModels?.get("availableModels") as? JsonArray).orEmpty().filterIsInstance<JsonObject>()
+            .mapNotNull { item -> item.text("modelId")?.let { AiModel.fromApi(it, item.text("name")) } }
+    val controls = options.filterNot { it === model }.mapNotNull { option ->
+        val id = option.text("id") ?: return@mapNotNull null
+        val choices = choices(option)
+        if (choices.isEmpty()) null else AgentControl(id, option.text("name") ?: id, option.text("currentValue"), choices)
+    }.toMutableList()
+    if (options.none { it.text("category") == "mode" || it.text("id") == "mode" }) {
+        setup?.obj("modes")?.let { modes ->
+            val choices = (modes["availableModes"] as? JsonArray).orEmpty().filterIsInstance<JsonObject>()
+                .mapNotNull { item -> item.text("id")?.let { AgentControlChoice(it, item.text("name") ?: it) } }
+            if (choices.isNotEmpty()) controls += AgentControl(LEGACY_MODE, "执行模式", modes.text("currentModeId"), choices)
+        }
+    }
+    fun update(type: String) = transcript.updates.asReversed().firstNotNullOfOrNull {
+        it.obj("params")?.obj("update")?.takeIf { update -> update.text("sessionUpdate") == type }
+    }
+    val usage = update("usage_update")
+    val used = usage?.text("used")?.toLongOrNull()
+    val limit = usage?.text("size")?.toLongOrNull()
+    val commands = (update("available_commands_update")?.get("availableCommands") as? JsonArray)
+        .orEmpty().filterIsInstance<JsonObject>().mapNotNull { command ->
+            command.text("name")?.let { AgentControlChoice(it, "/$it") }
+        }
+    val approval = approval?.request?.let { request ->
+        val params = request.obj("params") ?: return@let null
+        val tool = params.obj("toolCall")
+        val choices = (params["options"] as? JsonArray).orEmpty().filterIsInstance<JsonObject>()
+        val deny = choices.firstOrNull { it.text("kind") == "reject_once" }?.text("optionId")
+        AgentApproval(
+            this.approval?.id.orEmpty(),
+            tool?.text("title") ?: "工具权限",
+            tool?.get("rawInput")?.toString(),
+            choices.mapNotNull { choice -> choice.text("optionId")?.let { AgentControlChoice(it, choice.text("name") ?: it) } },
+            deny,
+        )
+    }
+    return AcpChatControlMapping(
+        AgentChatControls(
+            conversationId = transcript.conversation.id,
+            connection = if (connected) AgentConnection.READY else if (connecting || busy) AgentConnection.CONNECTING else AgentConnection.DISCONNECTED,
+            models = models,
+            modelId = model?.text("currentValue")?.takeIf { modelOption != null } ?: legacyModels?.text("currentModelId").orEmpty(),
+            options = controls,
+            context = if (used != null && limit != null && limit > 0) AgentContextUsage(used, limit) else null,
+            commands = commands,
+            approval = approval,
+            canSteer = canSteer,
+            canSend = (!busy || canSteer) && (connected || error == null),
+        ),
+        modelOption,
+        values,
+    )
+}
+
+internal const val LEGACY_MODE = "session/set_mode"
+
+private fun JsonObject.obj(key: String) = get(key) as? JsonObject
+private fun JsonObject.text(key: String) = (get(key) as? JsonPrimitive)?.contentOrNull
+
+internal fun AcpChatBackend.QuotaState.toChatQuota() = ai.antigem.data.agent.AgentQuotaStatus(
+    loading = loading,
+    error = error,
+    groups = (data?.get("groups") as? JsonArray).orEmpty().filterIsInstance<JsonObject>().map { group ->
+        ai.antigem.data.agent.AgentQuotaGroup(
+            group.text("name").orEmpty(),
+            (group["buckets"] as? JsonArray).orEmpty().filterIsInstance<JsonObject>().mapNotNull { bucket ->
+                val remaining = bucket.text("remaining_fraction")?.toFloatOrNull() ?: return@mapNotNull null
+                ai.antigem.data.agent.AgentQuotaWindow(bucket.text("name").orEmpty(), remaining, bucket.text("reset_time"))
+            },
+        )
+    },
+)

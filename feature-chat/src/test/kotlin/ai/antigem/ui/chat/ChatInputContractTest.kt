@@ -1,0 +1,116 @@
+package ai.antigem.ui.chat
+
+import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.input.TextFieldValue
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class ChatInputContractTest {
+
+    @Test
+    fun draftStore_debouncedWriteAfterClearIsRejected() {
+        val store = ChatDraftStore()
+        val key = "conv-1"
+
+        val versionBeforeSend = store.versionOf(key)
+        store.save(key, TextFieldValue("hello world", TextRange(11)))
+        assertEquals("hello world", store.get(key).text)
+
+        // Send completes and clears draft, bumping the version
+        store.clear(key)
+        assertEquals("", store.get(key).text)
+
+        // A stale 180ms debounced save captured before clear must NOT resurrect the draft
+        val written = store.saveIfVersionMatches(
+            conversationId = key,
+            value = TextFieldValue("hello world", TextRange(11)),
+            expectedVersion = versionBeforeSend
+        )
+        assertFalse(written)
+        assertEquals("", store.get(key).text)
+
+        // Subsequent new typing at the new version saves normally
+        val versionAfterClear = store.versionOf(key)
+        assertTrue(
+            store.saveIfVersionMatches(
+                conversationId = key,
+                value = TextFieldValue("next message", TextRange(12)),
+                expectedVersion = versionAfterClear
+            )
+        )
+        assertEquals("next message", store.get(key).text)
+    }
+
+    @Test
+    fun draftStore_isolatesConversationsAndHandlesPromoteAndEmptyClear() {
+        val store = ChatDraftStore()
+        store.save("conv-a", TextFieldValue("draft A"))
+        store.save("conv-b", TextFieldValue("draft B"))
+
+        assertEquals("draft A", store.get("conv-a").text)
+        assertEquals("draft B", store.get("conv-b").text)
+
+        // Promoting a temporary draft moves it atomically and clears the source key
+        store.promote("paseo-draft:1", "paseo-formal:99") // non-existent source is a no-op
+        assertEquals("", store.get("paseo-formal:99").text)
+
+        store.save("paseo-draft:1", TextFieldValue("paseo text"))
+        val staleDraftVersion = store.versionOf("paseo-draft:1")
+        store.promote("paseo-draft:1", "paseo-formal:99")
+        assertEquals("", store.get("paseo-draft:1").text)
+        assertEquals("paseo text", store.get("paseo-formal:99").text)
+        assertFalse(store.saveIfVersionMatches("paseo-draft:1", TextFieldValue("stale"), staleDraftVersion))
+
+        // Saving empty text removes the draft entry cleanly
+        store.save("conv-a", TextFieldValue(""))
+        assertEquals("", store.get("conv-a").text)
+    }
+
+    @Test
+    fun sendOriginSnapshot_detectsConversationAgentAndHostSwitches() {
+        val origin = SendOriginSnapshot(
+            conversationId = "conv-1",
+            agentName = "AGY",
+            paseo = false,
+            hostKey = "false:http://127.0.0.1:8080"
+        )
+        assertTrue(origin.matchesDestination(origin.copy()))
+        assertFalse(origin.matchesDestination(origin.copy(conversationId = "conv-2")))
+        assertFalse(origin.matchesDestination(origin.copy(agentName = "CODEX")))
+        assertFalse(origin.matchesDestination(origin.copy(paseo = true)))
+        assertFalse(origin.matchesDestination(origin.copy(hostKey = "true:https://remote.example")))
+    }
+
+    @Test
+    fun sendOutcomeContract_onlySubmittedClearsDraft() {
+        val store = ChatDraftStore()
+        val originKey = "conv-1"
+        store.save(originKey, TextFieldValue("pending message"))
+
+        fun applyOutcome(result: SendMessageResult, activeKey: String, editorText: String): String {
+            if (result == SendMessageResult.SUBMITTED) {
+                store.clear(originKey)
+                if (activeKey == originKey && editorText == "pending message") {
+                    return ""
+                }
+            }
+            return editorText
+        }
+
+        // Rejected or cancelled or still queued -> preserve both draft and editor text
+        assertEquals("pending message", applyOutcome(SendMessageResult.REJECTED, originKey, "pending message"))
+        assertEquals("pending message", store.get(originKey).text)
+
+        assertEquals("pending message", applyOutcome(SendMessageResult.CANCELLED_ORIGIN_CHANGED, "conv-2", "pending message"))
+        assertEquals("pending message", store.get(originKey).text)
+
+        assertEquals("pending message", applyOutcome(SendMessageResult.QUEUED_FOR_UPLOAD, originKey, "pending message"))
+        assertEquals("pending message", store.get(originKey).text)
+
+        // Submitted on same conversation -> clears draft and editor
+        assertEquals("", applyOutcome(SendMessageResult.SUBMITTED, originKey, "pending message"))
+        assertEquals("", store.get(originKey).text)
+    }
+}

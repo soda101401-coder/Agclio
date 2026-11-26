@@ -1,0 +1,20 @@
+{
+  "schema_version": 1,
+  "runtime_version": "2026.11.22",
+  "release_tag": "runtime-2026.11.22-arm64",
+  "release_page": "https://github.com/Soda14615/antigem/releases/tag/runtime-2026.11.22-arm64",
+  "min_apk_version_code": 135,
+  "max_apk_version_code": null,
+  "min_sdk": 37,
+  "artifacts": {
+    "arm64": {
+      "arch": "aarch64",
+      "abi": "arm64-v8a",
+      "asset_name": "bootrapz_android17_arm64_2026-11-22.zip",
+      "download_url": "https://github.com/Soda14615/antigem/releases/download/runtime-2026.11.22-arm64/bootrapz_android17_arm64_2026-11-22.zip",
+      "size_bytes": 404615578,
+      "size_label": "~386 MB",
+      "sha256": "8297dfe8ce36b2fc55e7696cbbbe664947e3b40cb8ed4243c32836eda3a9ca24"
+    }
+  }
+}

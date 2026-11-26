@@ -1,0 +1,863 @@
+package ai.antigem.data.agent.acp
+
+import android.app.Application
+import android.net.Uri
+import android.util.Base64
+import ai.antigem.data.local.LocalEnvironmentManager
+import ai.antigem.data.agent.AgentChatControlBackend
+import ai.antigem.data.preferences.AuthPreferences
+import ai.antigem.data.remote.AgyAccounts
+import ai.antigem.domain.model.AgentKind
+import ai.antigem.domain.model.ChatAttachment
+import ai.antigem.domain.model.ChatMessage
+import ai.antigem.domain.model.Conversation
+import ai.antigem.domain.model.MessageRole
+import ai.antigem.domain.model.TokenUsage
+import ai.antigem.domain.model.ToolCall
+import ai.antigem.domain.model.ToolType
+import ai.antigem.protocol.acp.AcpClient
+import ai.antigem.protocol.acp.AcpConnection
+import ai.antigem.protocol.acp.AcpRpcException
+import java.io.File
+import java.util.UUID
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.*
+
+/** Application-owned ACP sessions. UI navigation only changes which session is displayed. */
+class AcpChatBackend private constructor(private val app: Application) : AgentChatControlBackend {
+    @Serializable
+    data class Transcript(
+        val conversation: Conversation,
+        val provider: AcpProvider,
+        val messages: List<ChatMessage> = emptyList(),
+        val initialization: JsonObject? = null,
+        val setup: JsonObject? = null,
+        val authentication: JsonObject? = null,
+        val accountIdentity: String? = null,
+        val updates: List<JsonObject> = emptyList(),
+        val turnResults: List<JsonObject> = emptyList(),
+    )
+
+    data class Approval(val request: JsonObject, val reply: CompletableDeferred<JsonObject>, val id: String = UUID.randomUUID().toString())
+    data class SessionState(
+        val transcript: Transcript,
+        val busy: Boolean = false,
+        val generating: Boolean = false,
+        val connecting: Boolean = false,
+        val connected: Boolean = false,
+        val canSteer: Boolean = false,
+        val error: String? = null,
+        val approvals: List<Approval> = emptyList(),
+    ) {
+        val approval: Approval? get() = approvals.firstOrNull()
+    }
+
+    private class Executor {
+        var steering: Job? = null
+        var idleClose: Job? = null
+        var client: AcpClient? = null
+        var turn: Job? = null
+        var cancel: Job? = null
+        var restoring = false
+        val replay = mutableListOf<ChatMessage>()
+        var verifiedAgyAccount: String? = null
+        var verifiedAgyGeneration = -1L
+        var authRevision = 0L
+        var connectionRevision = 0L
+        var lastCheckpoint = 0L
+    }
+
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private val executors = mutableMapOf<String, Executor>()
+    data class QuotaState(val loading: Boolean = false, val data: JsonObject? = null, val error: String? = null)
+
+    private val mutableQuota = MutableStateFlow(QuotaState())
+    private var quotaJob: Job? = null
+    val quota = mutableQuota.asStateFlow()
+
+    fun refreshAgyQuota() {
+        executionUnavailable()?.let { message -> mutableQuota.value = QuotaState(error = message); return }
+        if (mutableQuota.value.loading) return
+        mutableQuota.value = QuotaState(loading = true)
+        quotaJob = scope.launch {
+            try {
+                val account = localAgyAccount()
+                val result = LocalEnvironmentManager.executeCommand("agy -p /usage --output-format json", app, timeoutSeconds = 20)
+                val response = result.output.lineSequence().mapNotNull { line ->
+                    runCatching { Json.parseToJsonElement(line) as? JsonObject }.getOrNull()
+                }.firstOrNull { it.obj("command")?.str("name") == "usage" }
+                val data = response?.obj("command")?.obj("data")
+                require(result.exitCode == 0 && data != null) { "未收到 AGY 结构化额度数据" }
+                if (account == localAgyAccount()) mutableQuota.value = QuotaState(data = data)
+                else mutableQuota.value = QuotaState()
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                mutableQuota.value = mutableQuota.value.copy(loading = false, error = failure.message ?: "额度查询失败")
+            }
+        }
+    }
+
+    private val mutableSessions = MutableStateFlow<Map<String, SessionState>>(emptyMap())
+    val sessions = mutableSessions.asStateFlow()
+    private val transcriptStore = AcpTranscriptStore(app, scope) { records ->
+        val restored = records.associate { record ->
+            val interrupted = record.messages.lastOrNull()?.isStreaming == true
+            record.conversation.id to SessionState(record.copy(
+                conversation = record.conversation.copy(acpProviderName = record.provider.name),
+                messages = record.messages.replaceLast { it.copy(isStreaming = false) },
+            ), error = if (interrupted) "上次 ACP 回复已中断，已保留本地内容" else null)
+        }
+        mutableSessions.value = restored + mutableSessions.value
+    }
+
+    init {
+        scope.launch {
+            var previous = localAgyAccount()
+            AgyAccounts.state.collect {
+                val account = localAgyAccount()
+                if (account == previous) return@collect
+                quotaJob?.cancel()
+                mutableQuota.value = QuotaState()
+                if (previous != null) {
+                    for ((id, executor) in executors) {
+                        if (stateOrNull(id)?.transcript?.provider?.usesManagedAgyAccount != true) continue
+                        cancelApprovals(id)
+                        executor.client?.close()
+                        executor.client = null
+                        executor.turn?.cancel()
+                        change(id) { it.copy(connected = false, error = "AGY 账号已切换，请重新连接") }
+                    }
+                }
+                previous = account
+            }
+        }
+    }
+
+    private fun localAgyAccount(): String? = if (AuthPreferences.currentRemoteMode) null else
+        AgyAccounts.state.value?.current?.takeIf { it.signedIn }?.email?.takeIf { it.isNotBlank() }
+
+    fun executionUnavailable(): String? = when {
+        AuthPreferences.currentRemoteMode -> "ACP 目前仅支持本机 Termux，远程模式下不可执行。"
+        ai.antigem.data.local.chroot.ChrootManager.isActiveNow() -> "ACP 目前仅支持本机 Termux，当前 Linux 环境不可执行。"
+        else -> null
+    }
+
+    private data class LaunchConfig(val command: List<String>, val environment: Map<String, String>)
+
+    private fun launchConfig(provider: AcpProvider): LaunchConfig {
+        val home = LocalEnvironmentManager.getHomeDir(app)
+        val openCode = File(home, ".opencode/bin/opencode").takeIf { it.isFile && it.canExecute() }
+        val openCodeConfig = File(home, ".antigem_bridge/opencode/opencode.json").takeIf { it.isFile }
+        val codex = listOf(File(home, ".local/bin/codex"), File(home.parentFile, "usr/bin/codex")).firstOrNull { it.isFile && it.canExecute() }
+        val command = if (provider.id == "opencode" && openCode != null) listOf(openCode.absolutePath, "acp") else provider.command
+        val environment = buildMap {
+            if (provider.id == "codex" && codex != null) put("CODEX_PATH", codex.absolutePath)
+            if (provider.id == "opencode") {
+                put("OPENCODE_DISABLE_AUTOUPDATE", "1")
+                openCodeConfig?.let { put("OPENCODE_CONFIG", it.absolutePath) }
+            }
+            putAll(provider.environment)
+        }
+        return LaunchConfig(command, environment)
+    }
+
+    private fun launch(provider: AcpProvider, directory: File): LocalEnvironmentManager.StdioProcess {
+        val config = launchConfig(provider)
+        return LocalEnvironmentManager.startStdioProcess(app, config.command, directory, config.environment)
+    }
+
+    data class Discovery(val providers: List<AcpProvider>, val registryAvailable: Boolean)
+
+    suspend fun discover(): Discovery = withContext(Dispatchers.IO) {
+        executionUnavailable()?.let { error(it) }
+        val registry = runCatching { AcpRegistry.fetch() }.getOrNull()
+        val home = LocalEnvironmentManager.getHomeDir(app)
+        val known = AgentKind.entries.mapNotNull { AcpPreferences.builtIn(it) }
+        val found = (known + registry.orEmpty()).mapNotNull { provider ->
+            currentCoroutineContext().ensureActive()
+            val config = launchConfig(provider)
+            val executable = runCatching {
+                LocalEnvironmentManager.resolveStdioExecutable(app, config.command.first(), home, config.environment)
+            }.getOrNull() ?: return@mapNotNull null
+            provider.copy(
+                command = listOf(executable.absolutePath) + config.command.drop(1),
+                environment = config.environment,
+                usesAgyAccount = provider.usesManagedAgyAccount,
+            )
+        }.distinctBy { it.command }
+        Discovery(found, registry != null)
+    }
+
+    data class Probe(val protocol: String, val version: String?, val authState: String?, val offersLogin: Boolean)
+
+    suspend fun probe(provider: AcpProvider): Probe = withContext(Dispatchers.IO) {
+        executionUnavailable()?.let { error(it) }
+        val directory = File(provider.directory.ifBlank { LocalEnvironmentManager.getHomeDir(app).absolutePath })
+        val launch = launch(provider, directory)
+        AcpConnection(
+            launch.process,
+            onNotification = {},
+            onPermission = { permissionResult(null) },
+            onDiagnostic = {},
+            terminateTree = launch::terminateTree,
+        ).use { connection ->
+            val client = AcpClient.initialize(connection)
+            val auth = try { client.authenticationStatus() } catch (_: AcpRpcException) { null }
+            Probe(
+                client.initialization["protocolVersion"].toString(),
+                client.initialization.obj("agentInfo")?.str("version"),
+                auth?.str("state"),
+                (client.initialization["authMethods"] as? JsonArray)?.isNotEmpty() == true,
+            )
+        }
+    }
+
+    fun create(agent: AgentKind, provider: AcpProvider, workspace: String): Conversation {
+        check(executionUnavailable() == null) { executionUnavailable().orEmpty() }
+        val directory = provider.directory.ifBlank {
+            workspace.removePrefix("file://").takeIf { it.startsWith("/") }
+                ?: LocalEnvironmentManager.getHomeDir(app).absolutePath
+        }
+        val conversation = Conversation(agent = agent, acpProvider = provider.id, acpProviderName = provider.name, workspaceUri = directory, sessionId = "")
+        mutableSessions.value += conversation.id to SessionState(Transcript(conversation, provider))
+        return conversation
+    }
+
+    override fun controls(conversationId: String) = stateOrNull(conversationId)?.mapControls(
+        stateOrNull(conversationId)?.connected == true,
+    )?.controls?.let { controls ->
+        if (executionUnavailable() == null) controls else controls.copy(canSend = false)
+    }
+
+    override fun quotas(conversationId: String): kotlinx.coroutines.flow.Flow<ai.antigem.data.agent.AgentQuotaStatus?> =
+        if (stateOrNull(conversationId)?.transcript?.provider?.usesManagedAgyAccount == true) quota.map { it.toChatQuota() }
+        else kotlinx.coroutines.flow.flowOf(null)
+
+    override fun refreshQuotas(conversationId: String) {
+        if (stateOrNull(conversationId)?.transcript?.provider?.usesManagedAgyAccount == true) refreshAgyQuota()
+    }
+
+    override fun connect(conversationId: String) {
+        if (executors[conversationId]?.client?.isOpen != true) open(conversationId)
+    }
+
+    override fun selectModel(conversationId: String, modelId: String) {
+        val mapping = stateOrNull(conversationId)?.mapControls(false) ?: return
+        if (mapping.controls.models.none { it.id == modelId }) return
+        val option = mapping.modelOption
+        if (option == null) setLegacyOption(conversationId, true, modelId)
+        else selectOption(conversationId, option, modelId)
+    }
+
+    override fun selectOption(conversationId: String, optionId: String, choiceId: String) {
+        val mapping = stateOrNull(conversationId)?.mapControls(false) ?: return
+        if (optionId == LEGACY_MODE) {
+            if (mapping.controls.options.any { it.id == optionId && it.choices.any { item -> item.id == choiceId } }) {
+                setLegacyOption(conversationId, false, choiceId)
+            }
+            return
+        }
+        val value = mapping.values[optionId]?.get(choiceId) ?: return
+        setOption(conversationId, optionId, value)
+    }
+
+    override fun answerApproval(conversationId: String, requestId: String, choiceId: String?) {
+        val approval = stateOrNull(conversationId)?.approval ?: return
+        if (approval.id == requestId) resolveApproval(conversationId, approval.request, choiceId)
+    }
+
+    override fun sendPrompt(conversationId: String, content: String, attachments: List<ChatAttachment>): Boolean {
+        val session = stateOrNull(conversationId) ?: return false
+        if (executionUnavailable() != null || (content.isBlank() && attachments.isEmpty())) return false
+        val executor = executors[conversationId]
+        if (session.busy) {
+            if (!session.canSteer || attachments.isNotEmpty()) return false
+            steer(conversationId, content)
+        } else {
+            if (executor?.turn?.isActive == true || executor?.steering?.isActive == true) return false
+            send(conversationId, content, attachments)
+        }
+        return true
+    }
+
+    fun open(id: String) = run(id, connecting = true) { _, _ -> }
+
+    fun ensureConnected(id: String) {
+        val session = stateOrNull(id) ?: return
+        if (session.connected || session.connecting || session.busy) return
+        val err = session.error.orEmpty()
+        if (err.contains("Executable not found", ignoreCase = true) || err.contains("Executable not accessible", ignoreCase = true)) return
+        if (executionUnavailable() != null) return
+        open(id)
+    }
+
+    fun send(id: String, text: String, attachments: List<ChatAttachment>) = run(id, generating = true) { executor, client ->
+        val current = state(id).transcript
+        val prepared = withContext(Dispatchers.IO) { attachments.map { prepareAttachment(id, it, client.capabilities) } }
+        val blocks = buildJsonArray {
+            if (text.isNotBlank()) add(buildJsonObject { put("type", "text"); put("text", text) })
+            val promptCapabilities = client.capabilities.obj("promptCapabilities")
+            for (attachment in prepared) {
+                val mime = attachment.mimeType
+                val type = when {
+                    (attachment.isImage || attachment.mimeType?.startsWith("image/") == true) && promptCapabilities?.get("image") == JsonPrimitive(true) -> "image"
+                    (attachment.isAudio || attachment.mimeType?.startsWith("audio/") == true) && promptCapabilities?.get("audio") == JsonPrimitive(true) -> "audio"
+                    else -> null
+                }
+                if (type != null && mime != null && !attachment.base64.isNullOrBlank()) {
+                    add(buildJsonObject {
+                        put("type", type)
+                        put("mimeType", mime)
+                        put("data", attachment.base64)
+                    })
+                } else if (attachment.path.isNotBlank()) {
+                    add(buildJsonObject {
+                        put("type", "text")
+                        put("text", "附件：${attachment.name} (${attachment.path})")
+                    })
+                }
+            }
+        }
+        require(blocks.isNotEmpty()) { "请输入消息或选择受支持的附件" }
+        checkAccount(id)
+        check(executionUnavailable() == null) { executionUnavailable().orEmpty() }
+        change(id, persist = true) {
+            val conversation = it.transcript.conversation
+            it.copy(transcript = it.transcript.copy(
+                conversation = conversation.copy(
+                    title = if (conversation.title == "New Chat") text.take(60).ifBlank { "ACP" } else conversation.title,
+                    updatedAt = System.currentTimeMillis(),
+                ),
+                messages = it.transcript.messages + listOf(
+                    ChatMessage(conversationId = id, role = MessageRole.USER, content = text, attachments = prepared.map { it.copy(base64 = null) }),
+                    ChatMessage(conversationId = id, role = MessageRole.ASSISTANT, content = "", isStreaming = true),
+                ),
+            ))
+        }
+        change(id) { it.copy(canSteer = client.supportsSteeringExtension) }
+        val result = client.prompt(current.conversation.sessionId, blocks)
+        transcriptStore.append(id, buildJsonObject { put("method", "session/prompt"); put("result", result) })
+        change(id, persist = true) {
+            val transcript = it.transcript
+            val usage = result.obj("usage")
+            it.copy(transcript = transcript.copy(
+                messages = transcript.messages.replaceLast { message ->
+                    message.copy(isStreaming = false, rawPayload = result.toString(), tokenUsage = usage?.let { data ->
+                        TokenUsage(
+                            promptTokens = data.int("inputTokens"),
+                            outputTokens = data.int("outputTokens"),
+                            cachedTokens = data.int("cachedReadTokens"),
+                            cacheCreationTokens = data.int("cachedWriteTokens"),
+                            totalTokens = data.int("totalTokens"),
+                        )
+                    })
+                },
+                turnResults = emptyList(),
+            ))
+        }
+        change(id) { it.copy(canSteer = false) }
+        executor.cancel?.cancel()
+    }
+
+    fun steer(id: String, text: String) {
+        executionUnavailable()?.let { message -> change(id) { it.copy(error = message) }; return }
+        val executor = executors[id] ?: return
+        val client = executor.client ?: return
+        val session = stateOrNull(id) ?: return
+        if (!session.canSteer || text.isBlank() || executor.steering?.isActive == true) return
+        val turn = executor.turn
+        change(id) { it.copy(canSteer = false) }
+        executor.steering = scope.launch {
+            val conversation = session.transcript.conversation
+            val content = buildJsonArray { add(buildJsonObject { put("type", "text"); put("text", text) }) }
+            try {
+                checkAccount(id, refreshAgy = true)
+                if (!session.transcript.provider.usesManagedAgyAccount) {
+                    refreshAgentAccount(id, executor, client)
+                    checkAccount(id)
+                }
+                check(executionUnavailable() == null) { executionUnavailable().orEmpty() }
+                val result = client.steer(conversation.sessionId, content)
+                when (result.str("outcome")) {
+                    "injected" -> Unit
+                    "promptRequired" -> error("当前回合已结束，请重新发送")
+                    else -> error("Agent 未确认追加指令")
+                }
+                change(id, persist = true) { current ->
+                    val messages = current.transcript.messages
+                    val user = ChatMessage(conversationId = id, role = MessageRole.USER, content = text)
+                    val withUser = if (messages.lastOrNull()?.role == MessageRole.ASSISTANT)
+                        messages.dropLast(1) + user + messages.last() else messages + user
+                    current.copy(transcript = current.transcript.copy(messages = withUser))
+                }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                change(id) { it.copy(error = failure.message ?: "追加指令失败") }
+            } finally {
+                if (executor.turn === turn && turn?.isActive == true) change(id) { it.copy(canSteer = true) }
+            }
+        }
+    }
+
+    private fun prepareAttachment(id: String, attachment: ChatAttachment, capabilities: JsonObject): ChatAttachment {
+        if (attachment.path.isNotBlank() && !attachment.base64.isNullOrBlank()) return attachment
+        val uri = attachment.localUri?.let(Uri::parse)
+        val prompt = capabilities.obj("promptCapabilities")
+        val inline = ((attachment.isImage || attachment.mimeType?.startsWith("image/") == true) && prompt?.get("image") == JsonPrimitive(true)) ||
+            ((attachment.isAudio || attachment.mimeType?.startsWith("audio/") == true) && prompt?.get("audio") == JsonPrimitive(true))
+        val path = if (attachment.path.isNotBlank()) File(attachment.path) else {
+            requireNotNull(uri) { "无法读取附件：${attachment.name}" }
+            val directory = File(app.filesDir, "acp-attachments/$id").apply { mkdirs() }
+            val name = attachment.name.substringAfterLast('/').replace('\u0000', '_')
+            File(directory, "${UUID.randomUUID()}-${name.take(120)}").also { output ->
+                val input = app.contentResolver.openInputStream(uri) ?: error("无法读取附件：${attachment.name}")
+                input.use { from -> output.outputStream().use { to -> from.copyTo(to) } }
+            }
+        }
+        val encoded = if (inline && path.isFile && path.length() <= 10 * 1024 * 1024) {
+            Base64.encodeToString(path.readBytes(), Base64.NO_WRAP)
+        } else attachment.base64
+        return attachment.copy(path = path.absolutePath, base64 = encoded)
+    }
+
+    fun setLegacyOption(id: String, model: Boolean, value: String) = run(id) { _, client ->
+        val sessionId = state(id).transcript.conversation.sessionId
+        val key = if (model) "models" else "modes"
+        val selection = if (model) "currentModelId" else "currentModeId"
+        if (model) client.setModel(sessionId, value) else client.setMode(sessionId, value)
+        change(id, persist = true) { state ->
+            val transcript = state.transcript
+            val setup = transcript.setup ?: return@change state
+            val options = setup.obj(key) ?: return@change state
+            val next = JsonObject(setup + (key to JsonObject(options + (selection to JsonPrimitive(value)))))
+            state.copy(transcript = transcript.copy(setup = next))
+        }
+    }
+
+    fun setOption(id: String, configId: String, value: JsonPrimitive) = run(id) { _, client ->
+        val result = client.setConfigOption(state(id).transcript.conversation.sessionId, configId, value)
+        change(id, persist = true) {
+            val setup = it.transcript.setup.orEmpty() + result
+            it.copy(transcript = it.transcript.copy(setup = JsonObject(setup)))
+        }
+    }
+
+    fun resolveApproval(id: String, request: JsonObject, optionId: String?) {
+        val approval = stateOrNull(id)?.approval?.takeIf { it.request === request } ?: return
+        val options = approval.request.obj("params")?.get("options") as? JsonArray
+        if (optionId == null || options.orEmpty().filterIsInstance<JsonObject>().any { it.str("optionId") == optionId }) {
+            approval.reply.complete(permissionResult(optionId))
+        }
+    }
+
+    private fun cancelApprovals(id: String) {
+        stateOrNull(id)?.approvals?.forEach { it.reply.complete(permissionResult(null)) }
+    }
+
+    fun cancel(id: String) {
+        val executor = executors[id] ?: return
+        val turn = executor.turn?.takeIf { it.isActive } ?: return
+        if (executor.cancel?.isActive == true) return
+        executor.cancel = scope.launch {
+            cancelApprovals(id)
+            val client = executor.client
+            try {
+                if (client != null) {
+                    client.cancel(state(id).transcript.conversation.sessionId)
+                    delay(5_000)
+                }
+            } finally {
+                if (executor.turn === turn && turn.isActive) {
+                    executor.client?.close()
+                    executor.client = null
+                    turn.cancel()
+                }
+            }
+        }
+    }
+
+    fun rename(id: String, title: String) = editConversation(id) { it.copy(title = title) }
+    fun archive(id: String, archived: Boolean) = editConversation(id) { it.copy(archived = archived) }
+
+    fun updateWorkspace(id: String, workspace: String) {
+        val path = workspace.removePrefix("file://")
+        if (!path.startsWith("/")) return
+        if (stateOrNull(id)?.let { !it.busy && it.transcript.conversation.sessionId.isBlank() && it.transcript.provider.directory.isBlank() } == true) {
+            editConversation(id) { it.copy(workspaceUri = path) }
+        }
+    }
+
+    fun disconnectProvider(providerId: String) {
+        sessions.value.values.filter { it.transcript.provider.id == providerId }
+            .forEach { disconnect(it.transcript.conversation.id) }
+    }
+
+    private fun disconnect(id: String) {
+        cancelApprovals(id)
+        val executor = executors.remove(id) ?: return
+        executor.idleClose?.cancel()
+        executor.steering?.cancel()
+        executor.turn?.cancel()
+        executor.cancel?.cancel()
+        executor.client?.close()
+        executor.client = null
+        finishTurn(id, connected = false)
+    }
+
+    fun delete(id: String) {
+        disconnect(id)
+        mutableSessions.value -= id
+        transcriptStore.delete(id)
+        scope.launch(Dispatchers.IO) { File(app.filesDir, "acp-attachments/$id").deleteRecursively() }
+    }
+
+    private fun run(
+        id: String,
+        connecting: Boolean = false,
+        generating: Boolean = false,
+        block: suspend (Executor, AcpClient) -> Unit,
+    ) {
+        executionUnavailable()?.let { message ->
+            change(id) { it.copy(error = message) }
+            return
+        }
+        if (stateOrNull(id) == null) return
+        val executor = executors.getOrPut(id) { Executor() }
+        executor.idleClose?.cancel()
+        if (executor.turn?.isActive == true) return
+        if (executor.steering?.isActive == true) return
+        val job = scope.launch(start = CoroutineStart.LAZY) {
+            change(id) { it.copy(busy = true, generating = generating, connecting = connecting, error = null) }
+            executor.lastCheckpoint = android.os.SystemClock.elapsedRealtime()
+            try {
+                if (state(id).transcript.provider.usesManagedAgyAccount) checkAccount(id, refreshAgy = true)
+                val existing = executor.client?.takeIf { it.isOpen }
+                val client = existing ?: connect(id, executor)
+                if (existing != null && !state(id).transcript.provider.usesManagedAgyAccount) refreshAgentAccount(id, executor, client)
+                checkAccount(id)
+                check(executionUnavailable() == null) { executionUnavailable().orEmpty() }
+                block(executor, client)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                if (failure !is AcpRpcException) {
+                    executor.client?.close()
+                    executor.client = null
+                }
+                if (executors[id] === executor) {
+                    change(id) { it.copy(error = failure.message ?: "ACP 执行失败") }
+                }
+            } finally {
+                if (executors[id] === executor) {
+                    cancelApprovals(id)
+                    finishTurn(id, connected = executor.client?.isOpen == true)
+                }
+            }
+        }
+        executor.turn = job
+        job.start()
+    }
+
+    private fun finishTurn(id: String, connected: Boolean) = change(id, persist = true) { state ->
+        state.copy(
+            busy = false, generating = false, connecting = false, connected = connected, canSteer = false, approvals = emptyList(),
+            transcript = state.transcript.copy(messages = state.transcript.messages.replaceLast { message ->
+                if (message.isStreaming) message.copy(isStreaming = false) else message
+            }),
+        )
+    }
+
+    private suspend fun connect(id: String, executor: Executor): AcpClient {
+        val record = state(id).transcript
+        val conversation = record.conversation
+        if (!record.provider.usesManagedAgyAccount) change(id) { it.copy(transcript = it.transcript.copy(authentication = null)) }
+        val revision = ++executor.connectionRevision
+        val connection = withContext(NonCancellable + Dispatchers.IO) {
+            check(executionUnavailable() == null) { executionUnavailable().orEmpty() }
+            val launch = launch(record.provider, File(conversation.workspaceUri))
+            AcpConnection(
+                launch.process,
+                onNotification = { envelope -> withContext(Dispatchers.Main.immediate) {
+                    if (executors[id] === executor) update(id, executor, envelope)
+                } },
+                onPermission = { request -> requestApproval(id, executor, request) },
+                onDiagnostic = { android.util.Log.d("AcpProcess", it) },
+                terminateTree = launch::terminateTree,
+                onClosed = { scope.launch {
+                    if (executors[id] === executor && executor.connectionRevision == revision) {
+                        change(id) { it.copy(connected = false) }
+                    }
+                } },
+            )
+        }
+        val client = try {
+            currentCoroutineContext().ensureActive()
+            AcpClient.initialize(connection)
+        } catch (failure: Exception) {
+            connection.close()
+            throw failure
+        }
+        try {
+            if (!record.provider.usesManagedAgyAccount) refreshAgentAccount(id, executor, client)
+            if (!record.provider.usesManagedAgyAccount && record.accountIdentity != null &&
+                state(id).transcript.authentication?.let(::accountIdentity) == null
+            ) {
+                withTimeoutOrNull(3_000) { sessions.first { sessions ->
+                    val observed = sessions[id]?.transcript?.authentication
+                    observed == null && id !in sessions || observed?.str("state") == "unauthenticated" ||
+                        observed?.let(::accountIdentity) != null
+                } }
+            }
+            checkAccount(id)
+            check(executionUnavailable() == null) { executionUnavailable().orEmpty() }
+            executor.restoring = conversation.sessionId.isNotBlank()
+            executor.replay.clear()
+            val setup = if (executor.restoring) client.restoreSession(conversation.sessionId, conversation.workspaceUri, record.provider.mcpServers)
+                else client.newSession(conversation.workspaceUri, record.provider.mcpServers)
+            val sessionId = setup.str("sessionId") ?: conversation.sessionId
+            require(sessionId.isNotBlank()) { "ACP Agent 未返回会话标识" }
+            change(id, persist = true) {
+                it.copy(transcript = it.transcript.copy(
+                    conversation = conversation.copy(sessionId = sessionId),
+                    messages = reconcileAcpHistory(it.transcript.messages, executor.replay.map { message -> message.copy(isStreaming = false) }),
+                    initialization = client.initialization,
+                    setup = setup,
+                ))
+            }
+            executor.client = client
+            return client
+        } catch (failure: Exception) {
+            client.close()
+            throw failure
+        } finally {
+            executor.restoring = false
+            executor.replay.clear()
+        }
+    }
+
+    private suspend fun requestApproval(id: String, executor: Executor, request: JsonObject): JsonObject {
+        val reply = CompletableDeferred<JsonObject>()
+        val approval = Approval(request, reply)
+        val accepted = withContext(Dispatchers.Main.immediate) {
+            val current = stateOrNull(id)
+            if (executors[id] !== executor || current == null ||
+                request.obj("params")?.str("sessionId") != current.transcript.conversation.sessionId
+            ) false
+            else {
+                change(id) { it.copy(approvals = it.approvals + approval) }
+                true
+            }
+        }
+        if (!accepted) return permissionResult(null)
+        return try {
+            reply.await()
+        } finally {
+            withContext(Dispatchers.Main.immediate + kotlinx.coroutines.NonCancellable) {
+                change(id) { it.copy(approvals = it.approvals.filterNot { pending -> pending === approval }) }
+            }
+        }
+    }
+
+    private fun update(id: String, executor: Executor, envelope: JsonObject) {
+        if (envelope.str("method") == "auth/status_update") {
+            executor.authRevision++
+            envelope.obj("params")?.let { updateAuth(id, it) }
+            val record = stateOrNull(id)?.transcript
+            val observed = record?.authentication
+            if (record?.accountIdentity != null && observed != null &&
+                (observed.str("state") == "unauthenticated" ||
+                    accountIdentity(observed)?.let { it != record.accountIdentity } == true)
+            ) {
+                executor.client?.close()
+                executor.client = null
+            }
+        }
+        val params = envelope.obj("params")
+        val update = params?.obj("update")
+        change(id) { state ->
+            val transcript = state.transcript
+            val sessionId = transcript.conversation.sessionId
+            if (envelope.str("method") == "session/update" && sessionId.isNotBlank() && params?.str("sessionId") != sessionId) return@change state
+            val setup = if (update?.str("sessionUpdate") == "config_option_update" && update["configOptions"] is JsonArray) {
+                JsonObject(transcript.setup.orEmpty() + ("configOptions" to update.getValue("configOptions")))
+            } else transcript.setup
+            if (executor.restoring && update != null) replay(id, executor.replay, update)
+            val messages = if (executor.restoring || update == null) transcript.messages else reduce(transcript.messages, update)
+            transcriptStore.append(id, envelope)
+            val next = transcript.copy(setup = setup, messages = messages, updates = recentAcpUpdates(transcript.updates + envelope))
+            val now = android.os.SystemClock.elapsedRealtime()
+            if (messages !== transcript.messages && now - executor.lastCheckpoint >= 3_000) {
+                executor.lastCheckpoint = now
+                transcriptStore.save(next)
+            }
+            state.copy(transcript = next)
+        }
+    }
+
+    private fun replay(id: String, history: MutableList<ChatMessage>, update: JsonObject) {
+        val type = update.str("sessionUpdate")
+        val role = when (type) {
+            "user_message_chunk" -> MessageRole.USER
+            "agent_message_chunk", "agent_thought_chunk", "tool_call", "tool_call_update" -> MessageRole.ASSISTANT
+            else -> return
+        }
+        if (history.lastOrNull()?.role != role) {
+            history += ChatMessage(conversationId = id, role = role, content = "", isStreaming = role == MessageRole.ASSISTANT)
+        }
+        if (role == MessageRole.USER) {
+            val last = history.last()
+            val text = update.obj("content")?.str("text").orEmpty()
+            history[history.lastIndex] = last.copy(content = last.content + text)
+        } else {
+            history[history.lastIndex] = reduceMessage(history.last(), update)
+        }
+    }
+
+    private fun reduce(messages: List<ChatMessage>, event: JsonObject): List<ChatMessage> =
+        messages.replaceLast { message -> reduceMessage(message, event) }
+
+    private fun reduceMessage(message: ChatMessage, event: JsonObject): ChatMessage {
+        if (message.role != MessageRole.ASSISTANT || !message.isStreaming) return message
+        val text = event.obj("content")?.str("text").orEmpty()
+        return when (event.str("sessionUpdate")) {
+            "agent_message_chunk" -> message.copy(content = message.content + text)
+            "agent_thought_chunk" -> message.copy(thoughtText = message.thoughtText.orEmpty() + text)
+            "tool_call", "tool_call_update" -> {
+                val id = event.str("toolCallId") ?: return message
+                val old = message.toolCalls.find { it.id == id }
+                val title = event.str("title") ?: old?.name ?: "ACP"
+                val status = when (event.str("status")) {
+                    "completed" -> "SUCCESS"
+                    "failed" -> "FAILED"
+                    "pending", "in_progress" -> "RUNNING"
+                    else -> old?.status ?: "RUNNING"
+                }
+                val output = event["rawOutput"] ?: event["content"]
+                val tool = ToolCall(id = id, name = title, toolType = ToolType.UNKNOWN,
+                    command = event["rawInput"]?.toString() ?: old?.command ?: title,
+                    status = status, output = output?.toString() ?: old?.output.orEmpty())
+                message.copy(toolCalls = if (old == null) message.toolCalls + tool
+                    else message.toolCalls.map { if (it.id == id) tool else it })
+            }
+            else -> message
+        }
+
+    }
+
+    private suspend fun refreshAgentAccount(id: String, executor: Executor, client: AcpClient) {
+        val revision = executor.authRevision
+        val auth = try { client.authenticationStatus() } catch (_: AcpRpcException) { null }
+        if (executor.authRevision == revision) {
+            if (auth != null) updateAuth(id, auth)
+            else change(id) { it.copy(transcript = it.transcript.copy(authentication = null)) }
+        }
+    }
+
+    private fun updateAuth(id: String, auth: JsonObject) = change(id) { state ->
+        val transcript = state.transcript
+        state.copy(transcript = transcript.copy(
+            authentication = auth,
+            accountIdentity = transcript.accountIdentity ?: accountIdentity(auth),
+        ))
+    }
+
+    private suspend fun checkAccount(id: String, refreshAgy: Boolean = false) {
+        val transcript = state(id).transcript
+        if (transcript.provider.usesManagedAgyAccount) {
+            val executor = executors[id] ?: error("ACP 会话已关闭")
+            if (refreshAgy) {
+                check(!AgyAccounts.busy.value) { "AGY 正在切换账号，请稍后重试" }
+                executor.verifiedAgyGeneration = AgyAccounts.executionGeneration
+                executor.verifiedAgyAccount = try {
+                    AgyAccounts.currentForExecution()?.takeIf { it.signedIn }?.email?.takeIf { it.isNotBlank() }
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (_: Exception) {
+                    null
+                }
+            }
+            check(!AgyAccounts.busy.value) { "AGY 正在切换账号，请稍后重试" }
+            check(executor.verifiedAgyGeneration == AgyAccounts.executionGeneration) { "AGY 账号已切换，请重新确认并连接" }
+            val account = executor.verifiedAgyAccount
+            check(transcript.accountIdentity == null || transcript.accountIdentity == account) {
+                "当前 AGY 账号与该会话绑定的账号不同"
+            }
+            if (transcript.accountIdentity == null && account != null) change(id, persist = true) {
+                it.copy(transcript = it.transcript.copy(accountIdentity = account))
+            }
+            return
+        }
+        val auth = transcript.authentication
+        check(auth != null || transcript.accountIdentity == null) { "无法确认已绑定的 ACP 账号" }
+        if (auth == null) return
+        if (auth.str("state") == "unauthenticated") error("请先在 Agent 账号管理中登录，再连接 ACP")
+        val expected = transcript.accountIdentity
+        val current = accountIdentity(auth)
+        check(expected == null || expected == current) { "当前 ACP 账号与该会话绑定的账号不同" }
+    }
+
+    private fun accountIdentity(auth: JsonObject): String? {
+        if (auth.str("state") == "unauthenticated") return null
+        val account = (auth["accounts"] as? JsonArray)?.filterIsInstance<JsonObject>()
+            ?.firstOrNull { it["active"] == JsonPrimitive(true) } ?: return null
+        val email = account.str("email") ?: return null
+        return listOf(email, account["organization"]?.toString().orEmpty()).joinToString("|")
+    }
+
+    private fun editConversation(id: String, edit: (Conversation) -> Conversation) = change(id, persist = true) {
+        it.copy(transcript = it.transcript.copy(conversation = edit(it.transcript.conversation)))
+    }
+
+    private fun stateOrNull(id: String) = mutableSessions.value[id]
+    private fun state(id: String) = mutableSessions.value.getValue(id)
+
+    private fun change(id: String, persist: Boolean = false, transform: (SessionState) -> SessionState) {
+        val current = stateOrNull(id) ?: return
+        val next = transform(current)
+        mutableSessions.value += id to next
+        if (persist) {
+            val transcript = next.transcript
+            transcriptStore.save(transcript)
+        }
+    }
+
+    private fun permissionResult(option: String?) = buildJsonObject {
+        put("outcome", buildJsonObject {
+            put("outcome", if (option == null) "cancelled" else "selected")
+            if (option != null) put("optionId", option)
+        })
+    }
+
+    companion object {
+        @Volatile private var instance: AcpChatBackend? = null
+        fun get(app: Application): AcpChatBackend = instance ?: synchronized(this) {
+            instance ?: AcpChatBackend(app).also { instance = it }
+        }
+
+        private fun JsonObject.str(key: String) = (get(key) as? JsonPrimitive)?.contentOrNull
+        private fun JsonObject.obj(key: String) = get(key) as? JsonObject
+        private fun JsonObject.int(key: String) = (get(key) as? JsonPrimitive)?.intOrNull ?: 0
+        private fun <T> List<T>.replaceLast(transform: (T) -> T): List<T> =
+            if (isEmpty()) this else transform(last()).let { if (it === last()) this else dropLast(1) + it }
+    }
+}

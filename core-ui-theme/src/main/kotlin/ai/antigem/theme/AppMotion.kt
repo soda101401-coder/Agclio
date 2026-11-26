@@ -1,0 +1,179 @@
+package ai.antigem.theme
+
+import android.database.ContentObserver
+import android.os.Handler
+import android.os.Looper
+import android.provider.Settings
+import androidx.compose.animation.ContentTransform
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.core.CubicBezierEasing
+import androidx.compose.animation.core.Easing
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.SpringSpec
+import androidx.compose.animation.core.TweenSpec
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.interaction.InteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.composed
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalContext
+
+/**
+ * AntiGem CN 统一原生 Compose 动效规范：
+ * 覆盖交互反馈、页面过渡、状态变化、手势物理阻尼与系统级“减少动态效果”降级。
+ */
+@Immutable
+object AppMotion {
+    object Durations {
+        const val INSTANT = 0
+        const val MICRO = 110
+        const val FAST = 160
+        const val NORMAL = 220
+        const val EMPHASIZED = 300
+        const val SLOW = 380
+
+        fun resolve(durationMs: Int, reducedMotion: Boolean): Int =
+            if (reducedMotion) INSTANT else durationMs
+    }
+
+    object Easings {
+        val Standard: Easing = CubicBezierEasing(0.2f, 0.0f, 0.0f, 1.0f)
+        val EmphasizedDecelerate: Easing = CubicBezierEasing(0.05f, 0.7f, 0.1f, 1.0f)
+        val EmphasizedAccelerate: Easing = CubicBezierEasing(0.3f, 0.0f, 0.8f, 0.15f)
+    }
+
+    object Springs {
+        fun <T> snappy(reducedMotion: Boolean = false): SpringSpec<T> =
+            if (reducedMotion) spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = Spring.StiffnessHigh * 4f)
+            else spring(dampingRatio = 0.82f, stiffness = Spring.StiffnessMedium)
+
+        fun <T> gentle(reducedMotion: Boolean = false): SpringSpec<T> =
+            if (reducedMotion) spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = Spring.StiffnessHigh * 4f)
+            else spring(dampingRatio = 0.88f, stiffness = Spring.StiffnessMediumLow)
+
+        fun <T> pressFeedback(reducedMotion: Boolean = false): SpringSpec<T> =
+            if (reducedMotion) spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = Spring.StiffnessHigh * 4f)
+            else spring(dampingRatio = 0.72f, stiffness = Spring.StiffnessHigh)
+    }
+
+    fun <T> standardTween(durationMs: Int = Durations.NORMAL, reducedMotion: Boolean = false): TweenSpec<T> =
+        tween(durationMillis = Durations.resolve(durationMs, reducedMotion), easing = Easings.Standard)
+
+    object Transitions {
+        fun pageSwitch(reducedMotion: Boolean = false): ContentTransform {
+            if (reducedMotion) {
+                return EnterTransition.None togetherWith ExitTransition.None
+            }
+            return (fadeIn(tween(Durations.FAST, easing = Easings.EmphasizedDecelerate)) +
+                scaleIn(initialScale = 0.985f, animationSpec = tween(Durations.NORMAL, easing = Easings.Standard))) togetherWith
+                fadeOut(tween(Durations.MICRO, easing = Easings.EmphasizedAccelerate))
+        }
+
+        fun horizontalPush(forward: Boolean = true, reducedMotion: Boolean = false): ContentTransform {
+            if (reducedMotion) {
+                return EnterTransition.None togetherWith ExitTransition.None
+            }
+            val sign = if (forward) 1 else -1
+            return (slideInHorizontally(tween(Durations.NORMAL, easing = Easings.EmphasizedDecelerate)) { it / 8 * sign } +
+                fadeIn(tween(Durations.FAST))) togetherWith
+                (slideOutHorizontally(tween(Durations.FAST, easing = Easings.EmphasizedAccelerate)) { -it / 10 * sign } +
+                    fadeOut(tween(Durations.MICRO)))
+        }
+
+        fun expand(reducedMotion: Boolean): EnterTransition =
+            if (reducedMotion) EnterTransition.None
+            else expandVertically(animationSpec = standardTween()) + fadeIn(standardTween(Durations.FAST))
+
+        fun collapse(reducedMotion: Boolean): ExitTransition =
+            if (reducedMotion) ExitTransition.None
+            else shrinkVertically(animationSpec = standardTween(Durations.FAST)) +
+                fadeOut(standardTween(Durations.MICRO))
+
+        fun modalEnter(reducedMotion: Boolean = false): EnterTransition =
+            if (reducedMotion) EnterTransition.None
+            else fadeIn(tween(Durations.FAST)) + scaleIn(initialScale = 0.96f, animationSpec = tween(Durations.NORMAL, easing = Easings.EmphasizedDecelerate))
+
+        fun modalExit(reducedMotion: Boolean = false): ExitTransition =
+            if (reducedMotion) ExitTransition.None
+            else fadeOut(tween(Durations.MICRO)) + scaleOut(targetScale = 0.97f, animationSpec = tween(Durations.MICRO))
+
+        fun popoverEnter(reducedMotion: Boolean = false): EnterTransition =
+            if (reducedMotion) EnterTransition.None
+            else fadeIn(tween(Durations.FAST, easing = Easings.EmphasizedDecelerate)) +
+                scaleIn(
+                    initialScale = 0.92f,
+                    animationSpec = spring(dampingRatio = 0.82f, stiffness = Spring.StiffnessMedium)
+                )
+
+        fun popoverExit(reducedMotion: Boolean = false): ExitTransition =
+            if (reducedMotion) ExitTransition.None
+            else fadeOut(tween(Durations.MICRO)) + scaleOut(targetScale = 0.94f, animationSpec = tween(Durations.MICRO))
+    }
+}
+
+val LocalReducedMotion = staticCompositionLocalOf { false }
+
+/** 读取系统动画缩放比例（为 0 时自动降级为减少动态效果模式）。 */
+@Composable
+fun rememberReducedMotion(): Boolean {
+    val resolver = LocalContext.current.contentResolver
+    fun readReducedMotion() = runCatching {
+        Settings.Global.getFloat(resolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f
+    }.getOrDefault(false)
+
+    val reduced = remember(resolver) { mutableStateOf(readReducedMotion()) }
+    DisposableEffect(resolver) {
+        val observer = object : ContentObserver(Handler(Looper.getMainLooper())) {
+            override fun onChange(selfChange: Boolean) {
+                reduced.value = readReducedMotion()
+            }
+        }
+        val registered = runCatching {
+            resolver.registerContentObserver(
+                Settings.Global.getUriFor(Settings.Global.ANIMATOR_DURATION_SCALE), false, observer
+            )
+        }.isSuccess
+        reduced.value = readReducedMotion()
+        onDispose { if (registered) resolver.unregisterContentObserver(observer) }
+    }
+    return reduced.value
+}
+
+/** 统一的轻触按压缩放反馈，支持系统减少动态效果降级。 */
+fun Modifier.pressScaleFeedback(
+    interactionSource: InteractionSource,
+    pressedScale: Float = 0.97f
+): Modifier = composed {
+    val reduced = LocalReducedMotion.current
+    val pressed by interactionSource.collectIsPressedAsState()
+    val target = if (pressed && !reduced) pressedScale else 1f
+    val scale by animateFloatAsState(
+        targetValue = target,
+        animationSpec = AppMotion.Springs.pressFeedback(reduced),
+        label = "press_scale"
+    )
+    graphicsLayer {
+        scaleX = scale
+        scaleY = scale
+    }
+}

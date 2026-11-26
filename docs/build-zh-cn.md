@@ -1,0 +1,71 @@
+# 构建 AntiGem 简体中文版
+
+使用 JDK 21、Go 1.26.5（见 `agy_ide_bridge/go.mod`）、`xz` 和 Android SDK。
+安装 SDK Platform 37.1、Termux:AM 所需的 SDK Platform 36 和 Build Tools 36.0.0，并通过 `ANDROID_HOME` 指定 SDK 路径。
+Gradle 版本由仓库中的 Wrapper 固定。
+
+```sh
+git clone https://github.com/Soda14615/antigem.git
+cd antigem
+git switch zh-cn
+git submodule update --init --depth 1 termux-am
+sdkmanager 'platforms;android-36' 'platforms;android-37.1' 'build-tools;36.0.0'
+```
+
+请完整克隆主仓库。构建会读取 `version.json` 的提交历史来生成应用内的更新记录。
+复现某次发布时，请在初始化子模块前检出该 Release 对应的标签。
+历史版本 `v2.0.1` 使用上游构建提交 `bbb2619` 作为基线；后续版本统一在 `zh-cn` 分支同步，不再建立长期版本分支。
+
+同步上游时，在第一次克隆后设置 `upstream` 远程。选定新版 Release 对应的构建提交后，更新 `zh-cn` 分支并检查新增的英文资源是否已有对应的 `values-b+zh+Hans` 条目。
+
+```sh
+git remote add upstream https://github.com/Santoshkurmi/antigem.git
+git fetch upstream --tags
+```
+
+将本项目的发布签名密钥保存在仓库外的私有位置，并设置环境变量 `ANTIGEM_KEYSTORE` 指向其绝对路径。
+构建直接使用 `ANTIGEM_KEYSTORE` 指向的密钥文件；未设置时兼容仓库忽略的 `app/release.jks`。密钥别名默认 `antigem`，可用 `RELEASE_KEY_ALIAS` 指定，口令取自 `RELEASE_KEYSTORE_PASSWORD` / `RELEASE_KEY_PASSWORD`。
+请保留同一签名密钥以供后续构建，并妥善备份。Android 只允许同包名、同证书的 APK 原地升级；本地与 CI 构建须共享同一密钥，换一次密钥就意味着所有用户卸载重装。严禁将密钥文件、Base64 内容或口令提交到 Git、Issue 或发布附件。完整规则见 [`SIGNING.md`](SIGNING.md)。
+
+在手机上先运行一次 `adev` 进入交互式 Ubuntu 会话，再在同一会话内串行执行 Gradle 命令。逐条从外层运行 `adev '<命令>'` 会结束对应 PRoot 会话，实测下一次调用需要启动新的 Gradle Daemon。依赖缓存已准备好时可加 `--offline`。日常只跑当前模块所需的测试，改动跨模块后再运行应用级测试。现有 APK 脚本在本地 F2FS 工作树自动开启 Gradle 文件监视，可以用 `--no-watch-fs` 关闭。直接使用 Gradle 时，在手机的 F2FS 工作树加 `--watch-fs`。实测数据和复测方法见[构建性能诊断](ANDROID_BUILD_PERFORMANCE.md)。
+
+```sh
+./gradlew :core-domain:testDebugUnitTest --watch-fs
+./gradlew :app:assembleDebug -Pchroot=false --watch-fs
+./gradlew :app:testDebugUnitTest --watch-fs
+```
+
+本机正式打包也在 `adev` 会话内执行。启动器使用环境变量白名单，因此要在进入会话后加载仓库外的私有签名配置。私有配置应导出本页列出的签名变量，并由密钥持有人提供。签名配置路径须能从容器内读取。
+
+```sh
+source /签名配置的绝对路径
+bash scripts/build_all_apks.sh --release
+```
+
+脚本启动 Gradle 前比对 keystore 的证书，产出后通过 `apksigner` 校验证书再复制到 `output/`。
+
+可将 `APK` 设置为 `output/` 中已验证的产物，使用 Android Build Tools 查看签名和架构。Gradle 原始产物位于 `app/build/outputs/apk/release/`。
+
+```sh
+"$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --verbose --print-certs "$APK"
+"$ANDROID_HOME/build-tools/36.0.0/aapt2" dump badging "$APK"
+```
+
+架构应仅显示 `arm64-v8a`，语言配置应包含 `zh-Hans`。应用最低支持 Android 17（API 37）；在 Android 17 或更新版本的 ARM64 设备上，分别用简体中文及英语系统语言启动应用以验证界面。
+
+汉化版使用自己的发布签名。Android 只允许用相同应用 ID 和相同签名的包原地升级，因此已安装上游官方版时，需要先备份数据并卸载官方版，再安装汉化版。
+外置 Termux:API 与主应用共享 Android UID，必须和主应用使用同一签名。上游提供的外置 APK 使用上游签名，与汉化版的签名不同。
+
+## CI 与正式发布
+
+`Build zh-CN ARM64 APK` 生成调试预览和单测报告，并独立检查 Paseo 安装脚本及 npm 包元数据。Android PTY 元数据检查在 Linux 上运行。
+
+正式 APK 发布按 [构建与发布流程](ANDROID_BUILD_AND_RELEASE.md) 执行。发布工作流从 `release/zh-cn-*` 候选分支手动运行，完整 Release 公开之后再更新 `zh-cn` 的在线清单。chroot 和 x86_64 可通过 `scripts/build_all_apks.sh` 的构建选项在本地生成。
+
+完整 Termux 运行环境通过 `runtime.json` 独立发布。自动下载要求兼容的 ABI、APK 版本、Android SDK 和 SHA-256。更新 APK 时无需同步发布运行环境。
+
+## 同步上游和补充翻译
+
+首次克隆后可用 `git remote add upstream https://github.com/Santoshkurmi/antigem.git` 关联上游。同步时运行 `git fetch upstream --tags`，核对官方 Release 实际构建的提交，再将该提交合并到 `zh-cn` 分支。
+
+新增界面文案时，在 `app/src/main/res/values/` 保留英文默认值，在 `app/src/main/res/values-b+zh+Hans/` 添加同名的简体中文资源。保持格式占位符、命令、路径和模型名称一致。用上面的构建命令和两种系统语言验证改动。

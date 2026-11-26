@@ -1,0 +1,150 @@
+package ai.antigem.ui.designsystem
+
+import ai.antigem.AppViewMode
+import ai.antigem.ui.components.AppFocusCoordinator
+import ai.antigem.ui.models.quotaLeftColor
+import ai.antigem.theme.QuotaAmber
+import ai.antigem.theme.QuotaGreen
+import ai.antigem.theme.QuotaRed
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class DesignSystemTest {
+    @Test
+    fun segmentIndicator_interpolatesMeasuredWidthsInPhysicalOrder() {
+        val first = Rect(left = 0f, top = 0f, right = 40f, bottom = 48f)
+        val second = Rect(left = 44f, top = 0f, right = 124f, bottom = 48f)
+        val rightToLeftOrder = listOf(second, first)
+        assertEquals(Offset(0f, 40f), segmentIndicatorAt(-10f, rightToLeftOrder))
+        assertEquals(Offset(22f, 60f), segmentIndicatorAt(52f, rightToLeftOrder))
+        assertEquals(Offset(44f, 80f), segmentIndicatorAt(140f, rightToLeftOrder))
+        assertEquals(Offset.Zero, segmentIndicatorAt(10f, emptyList()))
+    }
+
+    @Test
+    fun quotaLeftColor_mapsThresholdsConsistently() {
+        assertEquals(QuotaGreen, quotaLeftColor(0.8f))
+        assertEquals(QuotaAmber, quotaLeftColor(0.35f))
+        assertEquals(QuotaRed, quotaLeftColor(0.1f))
+    }
+
+    @Test
+    fun appFocusCoordinator_transitionWithKeyboardClosedClearsBothScreens() {
+        val coordinator = AppFocusCoordinator()
+        var chatCleared = false
+        var ideCleared = false
+        var ideRequested = false
+
+        coordinator.registerScreen(
+            mode = AppViewMode.CHAT,
+            isNativeViewHost = false,
+            onRequestFocus = { true },
+            onClearFocus = { chatCleared = true }
+        )
+        coordinator.registerScreen(
+            mode = AppViewMode.IDE,
+            isNativeViewHost = true,
+            onRequestFocus = { ideRequested = true; true },
+            onClearFocus = { ideCleared = true }
+        )
+
+        val focused = coordinator.transition(AppViewMode.CHAT, AppViewMode.IDE, isKeyboardOpen = false)
+        assertFalse(focused)
+        assertTrue(chatCleared)
+        assertTrue(ideCleared)
+        assertFalse(ideRequested)
+    }
+
+    @Test
+    fun appFocusCoordinator_transitionClearsNativeViewAndHandlesFocusFailure() {
+        val coordinator = AppFocusCoordinator()
+        var terminalCleared = false
+        var chatFocused = false
+        coordinator.registerScreen(
+            mode = AppViewMode.TERMINAL,
+            isNativeViewHost = true,
+            onRequestFocus = { true },
+            onClearFocus = { terminalCleared = true }
+        )
+        coordinator.registerScreen(
+            mode = AppViewMode.CHAT,
+            isNativeViewHost = false,
+            onRequestFocus = { chatFocused = true; true },
+            onClearFocus = {}
+        )
+        // Leaving a native View host always releases its InputConnection even when keyboard is open
+        assertTrue(coordinator.transition(AppViewMode.TERMINAL, AppViewMode.CHAT, isKeyboardOpen = true))
+        assertTrue(terminalCleared)
+        assertTrue(chatFocused)
+
+        // When target screen's focus request fails (returns false), leaving screen must still be cleared
+        var chatCleared = false
+        coordinator.registerScreen(
+            mode = AppViewMode.CHAT,
+            isNativeViewHost = false,
+            onRequestFocus = { true },
+            onClearFocus = { chatCleared = true }
+        )
+        coordinator.registerScreen(
+            mode = AppViewMode.BROWSER,
+            isNativeViewHost = true,
+            onRequestFocus = { false },
+            onClearFocus = {}
+        )
+        assertFalse(coordinator.transition(AppViewMode.CHAT, AppViewMode.BROWSER, isKeyboardOpen = true))
+        assertTrue(chatCleared)
+    }
+
+    @Test
+    fun appFocusCoordinator_deferredMountDeliveryAndRapidSwitchCancellation() {
+        val coordinator = AppFocusCoordinator()
+        var chatCleared = false
+        var ideFocusCount = 0
+
+        coordinator.registerScreen(
+            mode = AppViewMode.CHAT,
+            isNativeViewHost = false,
+            onRequestFocus = { true },
+            onClearFocus = { chatCleared = true }
+        )
+
+        // First visit to IDE before it mounts: leaving screen clears, pending focus is queued
+        assertFalse(coordinator.transition(AppViewMode.CHAT, AppViewMode.IDE, isKeyboardOpen = true))
+        assertTrue(chatCleared)
+
+        // Once IDE mounts and registers, pending focus is delivered automatically
+        coordinator.registerScreen(
+            mode = AppViewMode.IDE,
+            isNativeViewHost = true,
+            onRequestFocus = { ideFocusCount++; true },
+            onClearFocus = {}
+        )
+        assertEquals(1, ideFocusCount)
+
+        // Rapid switch: IDE -> TERMINAL (unmounted) -> NOTES (unmounted)
+        // When TERMINAL eventually mounts after user already moved to NOTES, it must NOT steal focus
+        var ideCleared = false
+        var terminalFocusCount = 0
+        coordinator.registerScreen(
+            mode = AppViewMode.IDE,
+            isNativeViewHost = true,
+            onRequestFocus = { true },
+            onClearFocus = { ideCleared = true }
+        )
+        assertFalse(coordinator.transition(AppViewMode.IDE, AppViewMode.TERMINAL, isKeyboardOpen = true))
+        assertTrue(ideCleared)
+        assertFalse(coordinator.transition(AppViewMode.TERMINAL, AppViewMode.NOTES, isKeyboardOpen = true))
+
+        coordinator.registerScreen(
+            mode = AppViewMode.TERMINAL,
+            isNativeViewHost = true,
+            onRequestFocus = { terminalFocusCount++; true },
+            onClearFocus = {}
+        )
+        assertEquals(0, terminalFocusCount)
+    }
+}

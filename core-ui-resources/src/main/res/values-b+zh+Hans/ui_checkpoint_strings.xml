@@ -1,0 +1,43 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="checkpoint_restore_sheet_try_again">"再试一次"</string>
+    <string name="checkpoint_restore_sheet_what_goes_back">"什么回去"</string>
+    <string name="checkpoint_restore_sheet_restore_chat_files">"恢复聊天和文件"</string>
+    <string name="checkpoint_restore_sheet_restore_files">"恢复文件"</string>
+    <string name="checkpoint_restore_sheet_restore_chat">"恢复聊天"</string>
+    <string name="checkpoint_restore_sheet_undo_that_restore">"撤销该恢复"</string>
+    <string name="checkpoint_restore_sheet_go_back_to_before_this_message">"回到这条消息之前"</string>
+    <string name="checkpoint_restore_sheet_restore_this_checkpoint">"恢复这个检查点"</string>
+    <string name="checkpoint_restore_sheet_tap_a_file_to_see_exactly_what">"点击一个文件即可准确查看其中发生的变化。"</string>
+    <string name="checkpoint_restore_sheet_message">"• %1$s：“%2$s”（%3$s 消息 %4$s、%5$s）"</string>
+    <string name="checkpoint_restore_sheet_binary">"二进制文件"</string>
+    <string name="checkpoint_restore_sheet_a_binary_file_it_is_put_back">"二进制文件：按原样放回。"</string>
+    <string name="checkpoint_restore_sheet_more_lines">"… %1$s 更多行"</string>
+    <string name="checkpoint_restore_sheet_files_restored">"文件已恢复"</string>
+    <string name="checkpoint_restore_sheet_files_restored_with_problems">"文件已恢复，但有问题"</string>
+    <string name="checkpoint_restore_sheet_nothing_had_to_change">"没有什么需要改变的。"</string>
+    <string name="checkpoint_restore_sheet_the_chat_went_back_too_the_message">"聊天也回去了：消息出现在输入框中。"</string>
+    <string name="checkpoint_restore_sheet_undo_files">"撤销文件"</string>
+    <string name="checkpoint_restore_sheet_undo_restore">"撤销恢复"</string>
+    <string name="checkpoint_restore_sheet_undo_brings_the_files_back_the_chat">"撤销将文件恢复；聊天部分无法撤销。"</string>
+    <string name="project_checkpoints_screen_checkpoints_work_in_git_projects_only_a">"检查点仅在 git 项目中工作（已完成 git init 的文件夹）。项目内的嵌套仓库也会被保存。"</string>
+    <string name="project_checkpoints_screen_loading">"加载中…"</string>
+    <string name="project_checkpoints_screen_turn_checkpoints_on_above_then_start_a">"打开上面的检查点，然后在项目中开始聊天。"</string>
+    <string name="project_checkpoints_screen_no_project_has_checkpoints_yet_they_appear">"还没有项目有检查点。它们出现在项目中第一条消息之后。"</string>
+    <string name="project_checkpoints_screen_delete_all_checkpoints">"删除所有检查点吗？"</string>
+    <string name="project_checkpoints_screen_also_forget_my_answer_for_this_project">"也忘记了我对这个项目的回答"</string>
+    <string name="project_checkpoints_screen_run_git_init_in_this_folder_to">"在此文件夹中运行 git init 以启动检查点。"</string>
+    <string name="project_checkpoints_screen_history">"历史记录"</string>
+    <string name="project_checkpoints_screen_clean_old">"干净旧"</string>
+    <string name="project_checkpoints_screen_clean_old_checkpoints">"干净旧检查点"</string>
+    <string name="project_checkpoints_screen_delete_the_checkpoints_of_older_than">"删除 %1$s 中早于以下内容的检查点："</string>
+    <string name="project_checkpoints_screen_newer_checkpoints_stay_and_keep_working">"较新的检查点保留并继续工作。"</string>
+    <string name="project_checkpoints_screen_checkpoints">"%1$s 检查点· %2$s"</string>
+    <string name="project_checkpoints_screen_no_checkpoints_left">"没有剩下检查点了。"</string>
+    <string name="project_checkpoints_screen_before_a_restore">"恢复之前"</string>
+    <string name="project_checkpoints_screen_message">"留言"</string>
+    <string name="project_checkpoints_screen_keep_checkpoints_for">"保留检查点为 %1$s 吗？"</string>
+    <string name="project_checkpoints_screen_you_can_change_this_any_time_in">"你可以随时在“设置”→“项目检查点”中更改此设置。"</string>
+    <string name="project_checkpoints_screen_keep_checkpoints">"保留检查点"</string>
+    <string name="project_checkpoints_screen_not_for_this_project">"不适合这个项目"</string>
+</resources>

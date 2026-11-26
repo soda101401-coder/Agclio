@@ -1,0 +1,76 @@
+package ai.antigem.data.agent.acp
+
+import ai.antigem.data.agent.AgentConnection
+import ai.antigem.domain.model.Conversation
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.jsonObject
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Test
+
+class AcpChatControlsTest {
+    @Test
+    fun mapsNegotiatedModelsThinkingModeAndBooleanOptions() {
+        val state = state("""
+            {"configOptions":[
+              {"id":"engine","category":"model","currentValue":"m","options":[{"name":"Models","options":[{"value":"m","name":"Model M"}]}]},
+              {"id":"effort","name":"Thinking","currentValue":"high","options":[{"value":"high","name":"High"}]},
+              {"id":"fast","currentValue":false}
+            ],"modes":{"currentModeId":"plan","availableModes":[{"id":"plan","name":"Plan"}]}}
+        """)
+        val mapped = state.mapControls(connected = true)
+        assertEquals(AgentConnection.READY, mapped.controls.connection)
+        assertEquals("engine", mapped.modelOption)
+        assertEquals("Model M", mapped.controls.models.single().displayName)
+        assertEquals("m", mapped.controls.modelId)
+        assertEquals(listOf("effort", "fast", LEGACY_MODE), mapped.controls.options.map { it.id })
+        assertEquals(JsonPrimitive(true), mapped.values.getValue("fast").getValue("true"))
+    }
+
+    @Test
+    fun exposesLegacyModelsAndOnlyAdvertisedCommandsAndContext() {
+        val state = state(
+            """{"models":{"currentModelId":"old","availableModels":[{"modelId":"old","name":"Legacy"}]}}""",
+            listOf(
+                """{"params":{"update":{"sessionUpdate":"usage_update","used":16,"size":128}}}""",
+                """{"params":{"update":{"sessionUpdate":"available_commands_update","availableCommands":[{"name":"compact"}]}}}""",
+            ),
+        ).copy(busy = true, connecting = true)
+        val controls = state.mapControls(connected = false).controls
+        assertEquals(AgentConnection.CONNECTING, controls.connection)
+        assertEquals("old", controls.models.single().id)
+        assertEquals(16L, controls.context?.used)
+        assertEquals(128L, controls.context?.limit)
+        assertEquals("/compact", controls.commands.single().label)
+        assertNull(controls.approval)
+    }
+
+    @Test
+    fun mapsApprovalUsingClientIdentityRatherThanReusedWireId() {
+        val request = objectOf("""
+            {"id":1,"params":{"toolCall":{"title":"Read file"},"options":[
+              {"optionId":"allow","name":"Allow","kind":"allow_once"},
+              {"optionId":"deny","name":"Deny","kind":"reject_once"}
+            ]}}
+        """)
+        val approval = AcpChatBackend.Approval(request, CompletableDeferred(), id = "client-request")
+        val mapped = state("{}").copy(approvals = listOf(approval)).mapControls(true).controls.approval
+        assertEquals("client-request", mapped?.id)
+        assertEquals("deny", mapped?.denyId)
+        assertEquals(listOf("allow", "deny"), mapped?.choices?.map { it.id })
+    }
+
+    private fun state(setup: String, updates: List<String> = emptyList()) = AcpChatBackend.SessionState(
+        AcpChatBackend.Transcript(
+            Conversation(),
+            AcpProvider("test", "Test", listOf("test")),
+            setup = objectOf(setup),
+            updates = updates.map(::objectOf),
+        ),
+    )
+
+    private fun objectOf(json: String): JsonObject = Json.parseToJsonElement(json).jsonObject
+}

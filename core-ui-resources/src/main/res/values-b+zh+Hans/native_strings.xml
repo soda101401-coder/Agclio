@@ -1,0 +1,113 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="native_mini_app_installer">小程序安装器</string>
+    <string name="native_mini_app">小程序</string>
+    <string name="native_space_manager">AntiGem 存储空间管理</string>
+    <string name="native_unofficial_build">这是非官方构建，已停用使用情况统计。开发者请在 AntiGemApplication.kt 中设置自己的 TelemetryDeck 应用 ID 和 RELEASE_CERT_SHA256。</string>
+    <string name="native_could_not_open">无法打开 %1$s</string>
+    <string name="native_failed_to_open_url">无法打开网址：%1$s</string>
+    <string name="native_file_download_failed">下载失败</string>
+    <string name="native_file_no_matching_app">此设备上没有可以打开 %1$s 的应用</string>
+    <string name="native_file_nothing_to_share">没有可分享的文件</string>
+    <string name="native_file_could_not_share">无法分享</string>
+
+    <string name="crash_report_missing">未保存崩溃报告。</string>
+    <string name="crash_report_copied">已复制报告</string>
+    <string name="crash_report_copied_to_issue">已复制报告。如果 GitHub 议题中的报告不完整，请粘贴完整内容。</string>
+    <string name="crash_report_no_browser">找不到浏览器。已复制报告。</string>
+    <string name="crash_report_subject">AntiGem 崩溃报告</string>
+    <string name="crash_report_share">分享崩溃报告</string>
+    <string name="crash_report_no_share_target">没有可用于分享的应用</string>
+    <string name="crash_screen_title">AntiGem 意外停止</string>
+    <string name="crash_screen_body">应用出错，无法继续运行。你可以在 GitHub 上报告此问题，帮助开发者修复。</string>
+    <string name="crash_screen_report_on_github">在 GitHub 上报告</string>
+    <string name="crash_screen_restart">重启应用</string>
+    <string name="crash_screen_close">关闭</string>
+    <string name="crash_screen_report_review">报告包含错误详情、应用和 Android 的版本以及设备型号，也可能包含文件或文件夹名称。请检查后再发布。</string>
+    <string name="crash_screen_hide_details">隐藏详情</string>
+    <string name="crash_screen_show_details">显示详情</string>
+
+    <string name="notification_terminal_service">AntiGem 终端与执行服务</string>
+    <string name="notification_terminal_service_description">终端会话和后台执行</string>
+    <string name="notification_terminal_running">%1$s · %2$d 个任务正在运行</string>
+    <string name="notification_terminal_wake_lock">%1$s（已启用唤醒锁）</string>
+    <string name="notification_acquire_wake_lock">启用唤醒锁</string>
+    <string name="notification_release_wake_lock">解除唤醒锁</string>
+    <string name="notification_terminal_exit">退出</string>
+    <string name="notification_terminal_float">悬浮窗</string>
+    <string name="notification_wake_lock_activated">已启用唤醒锁，有效期为 1 小时</string>
+    <string name="notification_wake_lock_released">已解除唤醒锁</string>
+    <string name="notification_action_send">发送</string>
+    <string name="notification_action_talk">说话</string>
+    <string name="notification_action_stop">停止</string>
+    <string name="notification_voice_channel">Antigravity 语音通话</string>
+    <string name="notification_voice_channel_description">与 Antigravity 进行语音通话时显示</string>
+    <string name="notification_connecting">正在连接…</string>
+    <string name="notification_voice_reconnecting">正在重新连接…</string>
+    <string name="notification_voice_ending">正在结束通话…</string>
+    <string name="notification_voice_muted">已静音</string>
+    <string name="notification_voice_listening">正在聆听</string>
+    <string name="notification_voice_end">结束通话</string>
+    <string name="notification_voice_speaking">%1$s 正在说话</string>
+    <string name="notification_voice_title">%1$s · 语音通话</string>
+    <string name="notification_voice_mute">静音</string>
+    <string name="notification_voice_unmute">取消静音</string>
+
+    <string name="notification_app_updates_channel">应用更新</string>
+    <string name="notification_app_updates_channel_description">AntiGem 有可用的新版本时通知你</string>
+    <string name="notification_app_update_available">有可用更新：v%1$s</string>
+    <string name="notification_app_update_tap">点按更新 AntiGem</string>
+    <string name="notification_plugin_updates_channel">插件更新</string>
+    <string name="notification_plugin_updates_channel_description">已安装的插件在仓库中有新版本时通知你</string>
+    <string name="notification_plugin_update_title">插件更新：%1$s</string>
+    <string name="notification_plugin_update_message">%1$s · 可以在“设置 → 插件”中更新</string>
+    <string name="notification_plugin_update_source">%2$s 提供新版本（%1$s）。</string>
+    <string name="notification_plugin_update_instruction">\n请在“设置 → 插件”中更新。</string>
+    <string name="notification_storage_symlinks_ready">已在 ~/storage 中创建存储链接</string>
+    <string name="notification_storage_symlinks_failed">无法创建存储链接</string>
+    <string name="notification_termux_api_default_title">Termux 通知</string>
+    <string name="notification_termux_api_channel">Termux API 通知</string>
+    <string name="notification_terminal_open_link">打开链接</string>
+    <string name="notification_terminal_open_file">打开文件：%1$s</string>
+    <string name="notification_unreadable_file">找不到文件或无法读取：%1$s</string>
+    <string name="notification_activity_not_found">没有可处理此请求的应用</string>
+    <string name="notification_terminal_open_channel">Termux 打开请求</string>
+    <string name="notification_terminal_open_channel_description">来自终端的打开请求</string>
+    <string name="native_open_file_with">选择用于打开“%1$s”的应用</string>
+    <string name="native_share_file">分享 %1$s</string>
+    <string name="native_share_files">分享 %1$d 个文件</string>
+    <string name="notification_youtube_video">YouTube 视频</string>
+    <string name="notification_youtube_channel">YouTube 播放</string>
+    <string name="notification_youtube_channel_description">显示聊天视频的播放控件</string>
+    <string name="notification_youtube_button_close">关闭</string>
+    <string name="notification_youtube_button_pause">暂停</string>
+    <string name="notification_youtube_button_play">播放</string>
+    <string name="notification_mini_apps_channel">小程序</string>
+    <string name="notification_mini_apps_silent_channel">小程序（静音）</string>
+    <string name="notification_mini_apps_ongoing_channel">小程序（运行中）</string>
+    <string name="notification_mini_apps_ongoing_description">正在进行的计时、下载等任务</string>
+    <string name="notification_mini_app_channel_group">小程序：%1$s</string>
+    <string name="notification_mini_app_recipient_you">你</string>
+    <string name="notification_mini_apps_background_channel">小程序后台任务</string>
+    <string name="notification_mini_apps_background_title">小程序任务</string>
+
+    <string name="notification_browser_video">浏览器视频</string>
+
+    <string name="native_agy_toast_server_offline">服务器已离线。请启动服务器。</string>
+    <string name="native_agy_toast_server_starting">服务器正在启动，请稍候…</string>
+    <string name="native_agy_toast_security_token">正在获取安全令牌，请稍候…</string>
+    <string name="native_agy_toast_verifying_authentication">正在验证身份，请稍候…</string>
+    <string name="native_agy_toast_sign_in_to_send">请登录后发送消息。</string>
+    <string name="native_agy_toast_send_server_error">服务器出错。请查看服务器日志。</string>
+    <string name="native_agy_toast_cannot_send_message">暂时无法发送消息。</string>
+    <string name="native_agy_toast_quota_refreshed">已刷新配额和模型</string>
+    <string name="native_agy_toast_queued_send_failed">无法发送排队中的消息：%1$s</string>
+    <string name="native_agy_toast_queued_delete_failed">无法删除排队中的消息：%1$s</string>
+    <string name="native_agy_toast_queue_failed">无法将消息加入队列：%1$s</string>
+    <string name="native_agy_toast_hub_unreachable">刷新失败：无法连接 Antigravity Hub（%1$s）</string>
+    <string name="native_agy_toast_quota_refresh_failed">刷新失败：%1$s</string>
+
+    <plurals name="notification_terminal_sessions">
+        <item quantity="other">%1$d 个会话</item>
+    </plurals>
+</resources>

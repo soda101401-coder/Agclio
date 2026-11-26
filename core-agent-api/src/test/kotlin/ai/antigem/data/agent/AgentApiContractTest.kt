@@ -1,0 +1,34 @@
+package ai.antigem.data.agent
+
+import ai.antigem.domain.model.ChatAttachment
+import ai.antigem.domain.model.ChatMessage
+import ai.antigem.domain.model.Conversation
+import ai.antigem.domain.model.MessageRole
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class AgentApiContractTest {
+    @Test
+    fun chatSessionStore_updatesReactiveSlotsIndependently() {
+        val store = ChatSessionStore()
+        assertTrue(store.conversations.value.isEmpty())
+        assertNull(store.currentConversation.value)
+
+        val conv = Conversation(id = "c-1", title = "Test")
+        store.currentConversation.value = conv
+        store.attachments.value = listOf(ChatAttachment(id = "a-1", name = "demo.txt", path = "/tmp/demo.txt"))
+
+        assertEquals("c-1", store.currentConversation.value?.id)
+        assertEquals(1, store.attachments.value.size)
+    }
+
+    @Test
+    fun agentUiHooks_noOpDoesNotThrow() {
+        val hooks = AgentUiHooks.NoOp
+        hooks.onChatFocusChanged("c-1")
+        hooks.onPrewarmMessages(listOf(ChatMessage(id = "m-1", conversationId = "c-1", role = MessageRole.USER, content = "hi")))
+        hooks.onErrorMessage("ignored")
+    }
+}

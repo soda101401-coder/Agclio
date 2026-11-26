@@ -1,0 +1,54 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent" android:layout_height="wrap_content"
+    android:background="@drawable/run_notification_expanded"
+    android:orientation="vertical" android:padding="16dp">
+
+    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:gravity="center_vertical" android:orientation="horizontal">
+        <ImageView android:id="@+id/run_phase_icon"
+            android:layout_width="36dp" android:layout_height="36dp"
+            android:background="@drawable/run_notification_icon"
+            android:padding="7dp" android:importantForAccessibility="no" />
+        <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1"
+            android:layout_marginStart="12dp" android:orientation="vertical">
+            <TextView android:id="@+id/run_agent" android:layout_width="match_parent" android:layout_height="wrap_content"
+                android:ellipsize="end" android:maxLines="1" android:textColor="#FDFDFD" android:textSize="20sp"
+                android:fontFamily="sans-serif-medium" />
+            <TextView android:id="@+id/run_model" android:layout_width="match_parent" android:layout_height="wrap_content"
+                android:ellipsize="end" android:maxLines="1" android:textColor="#B8B8B8" android:textSize="13sp" />
+        </LinearLayout>
+        <Chronometer android:id="@+id/run_clock"
+            android:layout_width="wrap_content" android:layout_height="wrap_content"
+            android:layout_marginStart="8dp" android:textColor="#FDFDFD"
+            android:textSize="20sp" android:fontFamily="sans-serif-medium" />
+        <TextView android:id="@+id/run_elapsed"
+            android:layout_width="wrap_content" android:layout_height="wrap_content"
+            android:layout_marginStart="8dp" android:textColor="#FDFDFD"
+            android:textSize="20sp" android:fontFamily="sans-serif-medium" android:visibility="gone" />
+    </LinearLayout>
+
+    <TextView android:layout_width="match_parent" android:layout_height="1dp"
+        android:layout_marginTop="12dp" android:layout_marginBottom="12dp"
+        android:background="#4A4A4A" android:importantForAccessibility="no" />
+
+    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal">
+        <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:orientation="vertical">
+            <TextView android:layout_width="match_parent" android:layout_height="wrap_content"
+                android:text="@string/run_notification_current_phase" android:textColor="#B8B8B8" android:textSize="12sp" />
+            <TextView android:id="@+id/run_phase" android:layout_width="match_parent" android:layout_height="wrap_content"
+                android:textColor="#FDFDFD" android:textSize="19sp" android:fontFamily="sans-serif-medium" />
+        </LinearLayout>
+        <LinearLayout android:id="@+id/run_tool_metric" android:layout_width="0dp"
+            android:layout_height="wrap_content" android:layout_weight="1" android:orientation="vertical">
+            <TextView android:layout_width="match_parent" android:layout_height="wrap_content"
+                android:text="@string/run_notification_tool_calls" android:textColor="#B8B8B8" android:textSize="12sp" />
+            <TextView android:id="@+id/run_tools" android:layout_width="match_parent" android:layout_height="wrap_content"
+                android:textColor="#FDFDFD" android:textSize="19sp" android:fontFamily="sans-serif-medium" />
+        </LinearLayout>
+    </LinearLayout>
+
+    <TextView android:id="@+id/run_task" android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:layout_marginTop="10dp" android:ellipsize="end" android:maxLines="2"
+        android:textColor="#B8B8B8" android:textSize="13sp" />
+</LinearLayout>

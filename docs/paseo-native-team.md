@@ -1,0 +1,17 @@
+# Paseo Agent chat integration
+
+AntiGem uses its existing chat list, message timeline, composer, and chat actions for Paseo Agents. Each daemon Agent ID is the stable AntiGem conversation ID. Paseo owns Agent execution, parent/child relationships, persistence handles, permissions, and cancellation; AntiGem does not run a second scheduler.
+
+The client uses Paseo's session WebSocket protocol. Automatic discovery verifies the loopback endpoint against `config.json` and the live `paseo.pid` lock, then reads the owner-only `local-credential` from that same `PASEO_HOME`. The local credential stays in memory. Manual connections use the address and authentication mode configured in Paseo settings.
+
+When automatic mode needs a local daemon, AntiGem calls the Paseo CLI directly, including when the CLI is installed in a Paseo checkout. Paseo manages its runtime, configuration and daemon processes. Optional app-launch startup and on-demand startup use the same discovery and launch path. AntiGem reuses live daemons, respects the legacy launcher stop marker and recognized shutdown log events, and leaves daemon shutdown to Paseo. The bundled `paseo-team` remains available for existing terminal workflows.
+
+Connection diagnostics are available from the Paseo chat controls. The client retries a dropped connection a bounded number of times, re-reads the pid lock and local credential on every attempt, and syncs workspaces and the Agent directory without creating or resuming Agents. Returning to the foreground or pressing Sync starts a fresh discovery and sync. Existing Agent cancellation still requires the daemon's stop confirmation.
+
+Use **New Paseo Agent** in the chat drawer or header to create a daemon-backed chat. Select a workspace from the connected daemon or configure a default. Automatic discovery can also bind an existing Android project directory on first send or from the workspace picker. Manual connections use the daemon’s registered workspace IDs. Refresh reads the workspace directory without creating workspaces. Open an Agent in the regular chat list to continue its daemon conversation. Child Agents appear under their parent. The inline Paseo controls expose sync, create child, stop current Agent, stop its team, resume, and local-service diagnostics. Permission prompts use the official permission response contract.
+
+Stopping is confirmed by fetching the Agent snapshot after cancellation. The team stop walks children before the root, repeats directory synchronization, and reports any Agent that remains active or whose terminal state cannot be confirmed. On reconnect or app foreground, AntiGem restores the Agent directory, subscription, and open Agent timeline.
+
+Jarvis has been removed. Ordinary AntiGem provider chats retain their existing backends, while Paseo agents are managed only by the Paseo daemon and appear in AntiGem's shared chat interface. Old provider conversations remain in their existing history; no user task or chat data is cleared by this integration.
+
+Source contract reference: Paseo `0.17.0-beta.1` in `packages/protocol`, `packages/client`, and `packages/server` defines the session envelope, hello rejection/server-info handshake, local credential, pid lock, workspace descriptors, timeline, resume, permission, and cancellation messages. Static source validation does not replace device validation of Android app/Termux process identity, private-file permissions, runtime startup, workspace paths, provider availability, or background lifecycle behavior.

@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent" android:layout_height="48dp"
+    android:background="@drawable/run_notification_compact"
+    android:gravity="center_vertical" android:orientation="horizontal"
+    android:paddingStart="12dp" android:paddingEnd="12dp">
+
+    <ImageView android:id="@+id/run_phase_icon"
+        android:layout_width="28dp" android:layout_height="28dp"
+        android:background="@drawable/run_notification_icon"
+        android:padding="5dp" android:importantForAccessibility="no" />
+
+    <TextView android:id="@+id/run_agent"
+        android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1"
+        android:layout_marginStart="8dp" android:ellipsize="end" android:maxLines="1"
+        android:textColor="#FDFDFD" android:textSize="16sp" />
+
+    <TextView android:id="@+id/run_phase"
+        android:layout_width="wrap_content" android:layout_height="wrap_content"
+        android:layout_marginStart="4dp" android:ellipsize="end" android:maxLines="1"
+        android:textColor="#B8B8B8" android:textSize="12sp" />
+
+    <Chronometer android:id="@+id/run_clock"
+        android:layout_width="wrap_content" android:layout_height="wrap_content"
+        android:layout_marginStart="8dp" android:textColor="#FDFDFD"
+        android:fontFamily="sans-serif-medium" android:textSize="14sp" />
+
+    <TextView android:id="@+id/run_elapsed"
+        android:layout_width="wrap_content" android:layout_height="wrap_content"
+        android:layout_marginStart="8dp" android:textColor="#FDFDFD"
+        android:fontFamily="sans-serif-medium" android:textSize="14sp" android:visibility="gone" />
+</LinearLayout>

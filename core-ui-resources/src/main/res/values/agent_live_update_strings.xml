@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="agent_live_update_channel">Agent live updates</string>
+    <string name="agent_live_update_channel_description">Silent status of active agent tasks</string>
+    <string name="agent_live_update_title">AntiGem · Agents running</string>
+    <string name="agent_live_update_chip">%1$d run</string>
+    <plurals name="agent_live_update_count">
+        <item quantity="one">%1$d agent task running</item>
+        <item quantity="other">%1$d agent tasks running</item>
+    </plurals>
+</resources>

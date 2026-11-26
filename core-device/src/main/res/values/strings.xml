@@ -1,0 +1,46 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="native_device_admin_explanation">Enabling Device Admin protects AntiGem from accidental uninstallation so your Linux environment and coding projects are not lost.</string>
+    <string name="notification_adb_pairing_channel">ADB pairing</string>
+    <string name="notification_adb_pairing_channel_description">Enter the Wireless debugging pairing code without leaving Settings</string>
+    <string name="notification_adb_pairing_ready">Pairing service found</string>
+    <string name="notification_adb_pairing_ready_instruction">Enter the 6-digit Wi-Fi pairing code shown in Wireless debugging.</string>
+    <string name="notification_adb_pairing_in_progress">Pairing…</string>
+    <string name="notification_adb_pairing_target">Pairing with %1$s:%2$d</string>
+    <string name="notification_adb_pairing_failed">Pairing failed</string>
+    <string name="notification_adb_paired">Paired</string>
+    <string name="notification_adb_pairing_wait">Waiting for pairing code</string>
+    <string name="notification_adb_pairing_wait_instruction">Open Wireless debugging → Pair device with pairing code. Then enter the code here.</string>
+    <string name="notification_adb_enter_code">Enter pairing code</string>
+    <string name="notification_adb_enter_port_and_code">Enter port and code</string>
+    <string name="notification_adb_code_format">6-digit pairing code</string>
+    <string name="notification_adb_port_and_code_format">Port and code, e.g. 37123 482916</string>
+    <string name="notification_adb_connected">ADB connected</string>
+    <string name="notification_adb_result_paired">ADB paired</string>
+    <string name="notification_adb_connected_device">Connected to %1$s. Use adb in the terminal.</string>
+    <string name="notification_adb_connect_in_settings">Paired. Open AntiGem → Settings → ADB Connect to connect.</string>
+    <string name="notification_adb_pairing_discovery_failed">mDNS discovery failed</string>
+    <string name="notification_adb_pairing_bad_code">The pairing code has 6 digits.</string>
+    <string name="notification_adb_pairing_missing_port">Pairing port not found yet. Tap \"Pair device with pairing code\" in Wireless debugging, or type the port and code.</string>
+    <string name="notification_adb_no_response">No response from adb</string>
+    <string name="notification_adb_too_old_pairing">This adb is too old to pair over Wi-Fi (it needs adb 30 or newer; the Ubuntu chroot needs Ubuntu 24.04 or newer).</string>
+    <string name="notification_adb_pairing_try_again">%1$s. Check the code and try again.</string>
+    <string name="notification_adb_cancelled">Cancelled.</string>
+    <string name="notification_adb_disconnected">Disconnected.</string>
+    <string name="notification_adb_connecting_server">Connecting the server\'s adb to this phone…</string>
+    <string name="notification_adb_failed_to_connect">Could not connect</string>
+    <string name="notification_adb_finding_port">Looking for the Wireless debugging port…</string>
+    <string name="notification_adb_connect_failed">adb connect failed</string>
+    <string name="notification_adb_unavailable_port">Paired, but couldn\'t find the Wireless debugging port yet. Tap Connect.</string>
+    <string name="notification_adb_installing_server">Installing adb on the server…</string>
+    <string name="notification_adb_install_failed">Install failed</string>
+    <string name="notification_adb_installed">adb installed</string>
+    <string name="notification_adb_debugging_port_missing">Couldn\'t find the Wireless debugging port. Make sure Wireless debugging is on, or enter the port shown under \"IP address &amp; Port\".</string>
+    <string name="notification_adb_install_log">Install failed (exit %1$d). Check the log above, or run \"pkg upgrade\" in the terminal and try again.</string>
+    <string name="notification_adb_connecting_host">Connecting to %1$s:%2$d…</string>
+    <string name="notification_adb_connected_host">Connected to %1$s:%2$d</string>
+    <string name="notification_adb_disconnected_host">Disconnected %1$s</string>
+    <string name="notification_adb_exited">adb exited with code %1$d</string>
+    <string name="device_adb_action_stop">Stop</string>
+    <string name="device_adb_connecting">Connecting…</string>
+</resources>
