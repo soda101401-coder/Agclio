@@ -742,8 +742,7 @@ internal fun BoxScope.ChatUtilityDialogsHost(
         ai.antigem.ui.components.GitCloneDialog(
             onCloned = { clonedProj ->
                 onDismissGitClone()
-                IdeDaemonManager.setActiveProject(clonedProj)
-                viewModel.onProjectChanged(clonedProj.path)
+                viewModel.selectChatWorkspace(clonedProj)
             },
             onDismiss = { onDismissGitClone() }
         )
@@ -755,10 +754,8 @@ internal fun BoxScope.ChatUtilityDialogsHost(
             title = stringResource(R.string.main_ui_choose_the_chat_s_project_folder),
             confirmLabel = stringResource(R.string.main_ui_use_this_folder),
             onConfirmFolder = { folder ->
-                onDismissWorkspaceFolderBrowser()
                 val selectedProj = ProjectItem(File(folder).name.ifBlank { folder }, folder)
-                IdeDaemonManager.setActiveProject(selectedProj)
-                viewModel.onProjectChanged(selectedProj.path)
+                if (viewModel.selectChatWorkspace(selectedProj)) onDismissWorkspaceFolderBrowser()
             },
             onOpenedInIde = {
                 onDismissWorkspaceFolderBrowser()
@@ -909,11 +906,11 @@ internal fun ChatWorkspacePicker(
             }
         )
     }
-    val onSelect: (ProjectItem?) -> Unit = { proj ->
-        if (!isPaseoChat && isAgyChat) viewModel.agyBackend.setNewChatCloudProject(null)
-        IdeDaemonManager.setActiveProject(proj)
-        viewModel.onProjectChanged(proj?.path ?: "")
-    }
+    val acpSessions by viewModel.acpBackend.sessions.collectAsState()
+    val isAcp = currentConv?.acpProvider != null
+    val acpSession = currentConv?.id?.let { acpSessions[it] }
+    val editable = !isAcp || (acpSession != null && viewModel.acpBackend.canUpdateWorkspace(currentConv!!.id))
+    val onSelect: (ProjectItem?) -> Boolean = viewModel::selectChatWorkspace
     val createCloud = onOpenCloudCreate.takeIf { cloudAvailable }
     val manageCloud = onOpenCloudProjects.takeIf { cloudAvailable }
     val refresh: () -> Unit = { scope.launch { IdeDaemonManager.loadProjects(conversations) }; Unit }
@@ -923,6 +920,7 @@ internal fun ChatWorkspacePicker(
             onSelectProject = onSelect, onBrowseFolder = onOpenWorkspaceFolderBrowser,
             onCloneRepo = onOpenGitClone, onCreateCloud = createCloud, onManageWorkspaces = manageCloud,
             onRefresh = refresh, cloudSection = cloudPickerSection, cloudSelected = chatCloudId != null,
+            editable = editable, allowNoWorkspace = !isAcp,
             onDismiss = onDismissProjectPicker, inline = true
         )
     } else {
@@ -931,6 +929,7 @@ internal fun ChatWorkspacePicker(
             onSelectProject = onSelect, onBrowseFolder = onOpenWorkspaceFolderBrowser,
             onCloneRepo = onOpenGitClone, onCreateCloud = createCloud, onManageWorkspaces = manageCloud,
             onRefresh = refresh, cloudSection = cloudPickerSection, cloudSelected = chatCloudId != null,
+            editable = editable, allowNoWorkspace = !isAcp,
             onDismiss = onDismissProjectPicker
         )
     }

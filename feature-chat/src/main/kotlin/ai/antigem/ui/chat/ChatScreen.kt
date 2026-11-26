@@ -1526,8 +1526,7 @@ fun ChatScreen(
         onSetPaseoTurnBehavior = { paseoTurnBehavior = it },
         onSetExpandedToolRuns = { expandedToolRuns = it },
         onUserSentMessage = { userSentMessageTrigger++ },
-        onOpenChatTelemetry = { showChatTelemetryDialog = true },
-        onOpenProjectPicker = { showProjectPickerDialog = true }
+        onOpenChatTelemetry = { showChatTelemetryDialog = true }
     )
     CompositionLocalProvider(
         LocalFileLinkHandler provides fileLinkHandler,

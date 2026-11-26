@@ -526,6 +526,24 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
         if (currentConversation.value?.paseo == true) paseoBackend.setDraftProject(projectPath)
         else agyBackend.onProjectChanged(projectPath)
     }
+    /** Shared selection path for chat workspace controls; publish global project only after ACP accepts. */
+    fun selectChatWorkspace(project: ai.antigem.data.daemon.ProjectItem?): Boolean {
+        val conversation = store.currentConversation.value
+        if (conversation?.acpProvider != null) {
+            if (project == null || !acpBackend.updateWorkspace(conversation.id, project.path)) {
+                agentUiHooks.onErrorMessage("当前 ACP 会话的工作区已绑定，无法切换。")
+                return false
+            }
+        } else {
+            if (conversation?.paseo != true && (conversation == null || conversation.agent == AgentKind.AGY)) {
+                agyBackend.setNewChatCloudProject(null)
+            }
+            onProjectChanged(project?.path.orEmpty())
+        }
+        ai.antigem.data.daemon.IdeDaemonManager.setActiveProject(project)
+        return true
+    }
+
     fun onUserStartedTyping() {
         if (!isAcpActive && !isPaseoActive) agyBackend.onUserStartedTyping()
     }

@@ -214,8 +214,7 @@ internal class ChatComposerCallbacks(
     val onSetPaseoTurnBehavior: (String) -> Unit,
     val onSetExpandedToolRuns: (Set<String>) -> Unit,
     val onUserSentMessage: () -> Unit,
-    val onOpenChatTelemetry: () -> Unit = {},
-    val onOpenProjectPicker: () -> Unit = {}
+    val onOpenChatTelemetry: () -> Unit = {}
 )
 
 /**
@@ -241,7 +240,7 @@ internal fun ChatComposerArea(
     val focusManager = LocalFocusManager.current
     val keyboardController = LocalSoftwareKeyboardController.current
     var workspaceExpanded by remember { mutableStateOf(false) }
-    LaunchedEffect(state.activeConversationKey, state.isModelPopoverOpen, state.isAttachmentMenuOpen, state.isReadOnlyChat) {
+    LaunchedEffect(state.activeConversationKey, state.isModelPopoverOpen, state.isAttachmentMenuOpen, state.isReadOnlyChat, state.isActivelyRunning) {
         workspaceExpanded = false
     }
     BackHandler(enabled = workspaceExpanded) { workspaceExpanded = false }
@@ -644,6 +643,7 @@ internal fun ChatComposerArea(
                     isBackgroundActive = isBackgroundActive,
                     onSendMessage = { text ->
                         if (hasBackendControls && isActivelyRunning && (activeControls?.canSteer != true || attachments.isNotEmpty())) return@ChatInputBar
+                        workspaceExpanded = false
                         val appCmd = if (isClaudeChat && attachments.isEmpty()) claudeBackend.appCommand(text) else null
                         val codexCmd = if (isCodexChat && attachments.isEmpty()) codexBackend.appCommand(text) else null
                         if (codexCmd != null) {

@@ -344,12 +344,9 @@ internal fun ChatTopBar(
                         workspaces = recentWorkspaces,
                         selectedPath = currentWorkspacePath,
                         onSelectPath = { path ->
-                            showWorkspaceDropdown = false
-                            if (!isPaseoChat && activeAgent == ai.antigem.domain.model.AgentKind.AGY) {
-                                viewModel.agyBackend.setNewChatCloudProject(null)
+                            if (viewModel.selectChatWorkspace(ProjectItem(name = File(path).name.ifBlank { path }, path = path))) {
+                                showWorkspaceDropdown = false
                             }
-                            IdeDaemonManager.setActiveProject(ProjectItem(name = File(path).name.ifBlank { path }, path = path))
-                            viewModel.onProjectChanged(path)
                         },
                         onOpenFullPicker = {
                             showWorkspaceDropdown = false
@@ -511,6 +508,8 @@ internal fun ChatTopBar(
                                     .clickable {
                                         if (isPaseoChat && !paseoDraft) {
                                             onOpenPaseoWorkspaceDialog()
+                                        } else if (currentConv?.acpProvider != null) {
+                                            onOpenProjectPicker()
                                         } else if (recentWorkspaces.isNotEmpty()) {
                                             showWorkspaceDropdown = true
                                         } else {

@@ -56,7 +56,7 @@ import java.io.File
 fun ProjectPickerDialog(
     projects: List<ProjectItem>,
     activeProject: ProjectItem?,
-    onSelectProject: (ProjectItem?) -> Unit,
+    onSelectProject: (ProjectItem?) -> Boolean,
     onBrowseFolder: () -> Unit,
     onCloneRepo: (() -> Unit)? = null,
     onCreateCloud: (() -> Unit)? = null,
@@ -66,6 +66,8 @@ fun ProjectPickerDialog(
     cloudSection: (androidx.compose.foundation.lazy.LazyListScope.() -> Unit)? = null,
     /** A cloud project is picked: no local choice shows as selected. */
     cloudSelected: Boolean = false,
+    editable: Boolean = true,
+    allowNoWorkspace: Boolean = true,
     onDismiss: () -> Unit
 ) {
     Dialog(
@@ -89,7 +91,8 @@ fun ProjectPickerDialog(
                     projects = projects, activeProject = activeProject, onSelectProject = onSelectProject,
                     onBrowseFolder = onBrowseFolder, onCloneRepo = onCloneRepo, onCreateCloud = onCreateCloud,
                     onManageWorkspaces = onManageWorkspaces, onRefresh = onRefresh, cloudSection = cloudSection,
-                    cloudSelected = cloudSelected, onDismiss = onDismiss
+                    cloudSelected = cloudSelected, editable = editable,
+                    allowNoWorkspace = allowNoWorkspace, onDismiss = onDismiss
                 )
             }
         }
@@ -100,7 +103,7 @@ fun ProjectPickerDialog(
 fun ProjectPickerContent(
     projects: List<ProjectItem>,
     activeProject: ProjectItem?,
-    onSelectProject: (ProjectItem?) -> Unit,
+    onSelectProject: (ProjectItem?) -> Boolean,
     onBrowseFolder: () -> Unit,
     onCloneRepo: (() -> Unit)? = null,
     onCreateCloud: (() -> Unit)? = null,
@@ -110,13 +113,15 @@ fun ProjectPickerContent(
     cloudSection: (androidx.compose.foundation.lazy.LazyListScope.() -> Unit)? = null,
     /** A cloud project is picked: no local choice shows as selected. */
     cloudSelected: Boolean = false,
+    editable: Boolean = true,
+    allowNoWorkspace: Boolean = true,
     onDismiss: () -> Unit,
     inline: Boolean = false
 ) {
     val colors = MaterialTheme.colorScheme
     val actions = buildList<Triple<ImageVector, String, () -> Unit>> {
-        add(Triple(Icons.Outlined.FolderOpen, "打开文件夹", onBrowseFolder))
-        onCloneRepo?.let { add(Triple(Icons.Outlined.CloudDownload, stringResource(R.string.project_picker_bottom_sheet_use_git_repository), it)) }
+        if (editable) add(Triple(Icons.Outlined.FolderOpen, "打开文件夹", onBrowseFolder))
+        onCloneRepo?.takeIf { editable }?.let { add(Triple(Icons.Outlined.CloudDownload, stringResource(R.string.project_picker_bottom_sheet_use_git_repository), it)) }
         onCreateCloud?.let { add(Triple(Icons.Outlined.CloudUpload, stringResource(R.string.agy_cloud_ui_new_cloud_project), it)) }
         onManageWorkspaces?.let { add(Triple(Icons.Outlined.Settings, "管理工作区", it)) }
     }
@@ -137,6 +142,12 @@ fun ProjectPickerContent(
                     stringResource(R.string.accounts_ui_close), tint = colors.onSurfaceVariant)
             }
         }
+        if (!editable) {
+            Text("当前会话的工作区已绑定", style = MaterialTheme.typography.bodySmall,
+                color = colors.onSurfaceVariant, modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp))
+        }
+        val listedProjects = if (activeProject != null && projects.none { it.path == activeProject.path })
+            listOf(activeProject) + projects else projects
         LazyColumn(
             modifier = Modifier.weight(1f, fill = false).fillMaxWidth().selectableGroup(),
             contentPadding = PaddingValues(bottom = 4.dp)
@@ -147,33 +158,34 @@ fun ProjectPickerContent(
                         modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp))
                 }
             }
-            val count = projects.size + 1
-            item(key = "local_none") {
+            val offset = if (allowNoWorkspace) 1 else 0
+            val count = listedProjects.size + offset
+            if (allowNoWorkspace) item(key = "local_none") {
                 WorkspacePickerRow(
                     title = stringResource(R.string.project_picker_bottom_sheet_general_no_workspace),
                     description = null, icon = Icons.Outlined.Public,
-                    selected = !cloudSelected && activeProject?.path.isNullOrBlank(), index = 0, count = count
+                    selected = !cloudSelected && activeProject?.path.isNullOrBlank(), index = 0, count = count,
+                    enabled = editable
                 ) {
-                    onSelectProject(null)
-                    onDismiss()
+                    if (onSelectProject(null)) onDismiss()
                 }
             }
-            itemsIndexed(projects, key = { _, project -> project.path }) { index, project ->
+            itemsIndexed(listedProjects, key = { _, project -> project.path }) { index, project ->
                 WorkspacePickerRow(
                     title = project.name.ifBlank { File(project.path).name.ifBlank { project.path } },
                     description = null, icon = Icons.Outlined.Folder,
                     selected = !cloudSelected && activeProject?.path == project.path,
-                    index = index + 1, count = count
+                    index = index + offset, count = count, enabled = editable
                 ) {
-                    onSelectProject(project)
-                    onDismiss()
+                    if (onSelectProject(project)) onDismiss()
                 }
             }
             if (cloudSection != null) {
                 item(key = "cloud_spacer") { Spacer(Modifier.height(8.dp)) }
                 cloudSection.invoke(this)
             }
-            item(key = "workspace_actions") {
+        }
+        if (actions.isNotEmpty()) {
                 ai.antigem.ui.designsystem.DsHairlineDivider(Modifier.padding(vertical = 8.dp))
                 Column(Modifier.padding(horizontal = 4.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     actions.chunked(2).forEach { pair ->
@@ -202,7 +214,6 @@ fun ProjectPickerContent(
                         }
                     }
                 }
-            }
         }
     }
 }
@@ -215,6 +226,7 @@ fun WorkspacePickerRow(
     selected: Boolean,
     @Suppress("UNUSED_PARAMETER") index: Int,
     @Suppress("UNUSED_PARAMETER") count: Int,
+    enabled: Boolean = true,
     onClick: () -> Unit
 ) {
     val colors = MaterialTheme.colorScheme
@@ -229,7 +241,7 @@ fun WorkspacePickerRow(
         Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 1.dp)
             .pressScaleFeedback(interaction, pressedScale = 0.98f)
             .clip(RoundedCornerShape(16.dp)).background(fill)
-            .selectable(selected, role = Role.RadioButton, interactionSource = interaction, indication = null, onClick = {
+            .selectable(selected, enabled = enabled, role = Role.RadioButton, interactionSource = interaction, indication = null, onClick = {
                 if (!selected) haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                 onClick()
             })

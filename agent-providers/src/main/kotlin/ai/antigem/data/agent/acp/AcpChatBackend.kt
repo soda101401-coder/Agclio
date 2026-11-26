@@ -499,12 +499,23 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
     fun rename(id: String, title: String) = editConversation(id) { it.copy(title = title) }
     fun archive(id: String, archived: Boolean) = editConversation(id) { it.copy(archived = archived) }
 
-    fun updateWorkspace(id: String, workspace: String) {
+    /** A workspace is bound by session/new (or the provider's fixed directory). */
+    fun canUpdateWorkspace(id: String): Boolean =
+        stateOrNull(id)?.let {
+            !it.busy && !it.connecting && !it.connected &&
+                it.transcript.conversation.sessionId.isBlank() &&
+                it.transcript.provider.directory.isBlank() &&
+                executors[id]?.turn?.isActive != true
+        } == true
+
+    fun updateWorkspace(id: String, workspace: String): Boolean {
         val path = workspace.removePrefix("file://")
-        if (!path.startsWith("/")) return
-        if (stateOrNull(id)?.let { !it.busy && it.transcript.conversation.sessionId.isBlank() && it.transcript.provider.directory.isBlank() } == true) {
-            editConversation(id) { it.copy(workspaceUri = path) }
-        }
+        if (!path.startsWith("/")) return false
+        val current = stateOrNull(id) ?: return false
+        if (current.transcript.conversation.workspaceUri.removePrefix("file://") == path) return true
+        if (!canUpdateWorkspace(id)) return false
+        editConversation(id) { it.copy(workspaceUri = path) }
+        return stateOrNull(id)?.transcript?.conversation?.workspaceUri == path
     }
 
     fun disconnectProvider(providerId: String) {
