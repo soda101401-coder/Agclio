@@ -27,6 +27,26 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.text.font.FontWeight
+import ai.antigem.ui.designsystem.DsSlidingSelector
+import ai.antigem.ui.designsystem.DsSlidingSelectorStyle
+import ai.antigem.ui.designsystem.DsSegmentOption
+import ai.antigem.ui.components.ProviderBrandLogo
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.unit.dp
@@ -191,6 +211,8 @@ fun codexQuotaWindows(limits: ai.antigem.data.agent.codex.CodexRateLimits?): Lis
 fun CodexModelSheet(backend: CodexChatBackend, onOpenSettings: () -> Unit, onDismiss: () -> Unit) {
     val models by backend.availableModels.collectAsState()
     val selected by backend.selectedModelId.collectAsState()
+    val effort by backend.effort.collectAsState()
+    var expandedModelId by remember(selected) { mutableStateOf(selected) }
     val refreshing by backend.isRefreshingModels.collectAsState()
     val error by backend.modelsError.collectAsState()
     val limits by backend.rateLimits.collectAsState()
@@ -213,14 +235,35 @@ fun CodexModelSheet(backend: CodexChatBackend, onOpenSettings: () -> Unit, onDis
                 ModelChoiceGroupLabel(title, shown.size, first = true, windows = windows)
             }
             itemsIndexed(shown, key = { _, model -> "model:${model.id}" }, contentType = { _, _ -> "model" }) { index, model ->
+                val efforts = backend.effortsOf(model.id).distinct()
+                val expanded = efforts.isNotEmpty() && (expandedModelId == model.id || model.id == selected)
                 ModelChoiceRow(
                     model.displayName + if (model.isDefault) stringResource(R.string.codex_chat_ui_default_suffix) else "",
                     model.description, index, shown.size, model.id == selected,
                     onSelect = {
-                        backend.selectModel(model.id)
-                        onDismiss()
+                        if (efforts.isNotEmpty() && !expanded) {
+                            expandedModelId = model.id
+                        } else {
+                            backend.selectModel(model.id)
+                            onDismiss()
+                        }
                     },
-                    leading = { ai.antigem.ui.agents.AgentMark(AgentKind.CODEX, size = 24.dp) }
+                    expandable = efforts.isNotEmpty(),
+                    expanded = expanded,
+                    leading = { ProviderBrandLogo(providerId = "openai", size = 24.dp) },
+                    extra = if (expanded) {
+                        {
+                            CodexModelEffortSelector(
+                                efforts = efforts,
+                                selected = effort.takeIf { model.id == selected }.orEmpty(),
+                                onSelect = { next ->
+                                    backend.selectModel(model.id)
+                                    backend.selectEffort(next)
+                                },
+                                onSettled = onDismiss
+                            )
+                        }
+                    } else null
                 )
             }
         } else if (error == null) {
@@ -232,6 +275,57 @@ fun CodexModelSheet(backend: CodexChatBackend, onOpenSettings: () -> Unit, onDis
             ModelChoiceAction(stringResource(R.string.codex_chat_ui_codex_account_and_settings), Icons.Outlined.Settings) {
                 onDismiss()
                 onOpenSettings()
+            }
+        }
+    }
+}
+
+
+/** Model-specific native effort selector; preserve complete labels at normal font size. */
+@Composable
+private fun CodexModelEffortSelector(
+    efforts: List<String>,
+    selected: String,
+    onSelect: (String) -> Unit,
+    onSettled: () -> Unit
+) {
+    val options = remember(efforts) { efforts.map { DsSegmentOption(it, it.replaceFirstChar { c -> c.uppercase() }) } }
+    if (options.isEmpty()) return
+    val style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium)
+    val measurer = rememberTextMeasurer()
+    val density = LocalDensity.current
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        val inset = 3.dp
+        val spacing = 2.dp
+        val minWidths = options.map {
+            measurer.measure(AnnotatedString(it.label), style = style, maxLines = 1, softWrap = false).size.width +
+                with(density) { 5.dp.roundToPx() * 2 }
+        }
+        val available = with(density) {
+            (constraints.maxWidth - inset.roundToPx() * 2 - spacing.roundToPx() * (options.size - 1)).coerceAtLeast(0)
+        }
+        val scroll = minWidths.sum() > available
+        val equal = !scroll && (minWidths.maxOrNull() ?: 0) <= available / options.size
+        val baseWidths = if (equal) List(options.size) { 0 } else minWidths
+        val remainder = (available - baseWidths.sum()).coerceAtLeast(0)
+        val widths = options.mapIndexed { i, option ->
+            option.value to (baseWidths[i] + remainder / options.size + if (i < remainder % options.size) 1 else 0)
+        }.toMap()
+        DsSlidingSelector(
+            options = options,
+            selected = selected,
+            onSelect = onSelect,
+            onSelectionSettled = { onSettled() },
+            modifier = if (scroll) Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()) else Modifier.fillMaxWidth(),
+            style = DsSlidingSelectorStyle.HighContrast,
+            contentPadding = PaddingValues(inset),
+            itemSpacing = spacing,
+            itemContentPadding = PaddingValues(vertical = 6.dp),
+            minItemHeight = 36.dp,
+            textStyle = style
+        ) { option, _, contentColor ->
+            Box(Modifier.width(with(density) { widths.getValue(option.value).toDp() }), contentAlignment = Alignment.Center) {
+                Text(option.label, color = contentColor, style = style, maxLines = 1, softWrap = false)
             }
         }
     }

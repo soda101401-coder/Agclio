@@ -231,13 +231,14 @@ internal fun ChatComposerArea(
     chatInputFocusRequester: FocusRequester,
     fileLinkHandler: FileLinkHandler,
     state: ChatComposerUiState,
-    callbacks: ChatComposerCallbacks
+    callbacks: ChatComposerCallbacks,
+    composerWidthPx: Int,
+    onComposerWidthChanged: (Int) -> Unit
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val focusManager = LocalFocusManager.current
     val keyboardController = LocalSoftwareKeyboardController.current
-    var composerWidthPx by remember { mutableIntStateOf(0) }
     val claudeBackend = viewModel.claudeBackend
     val openCodeBackend = viewModel.openCodeBackend
     val codexBackend = viewModel.codexBackend
@@ -532,7 +533,7 @@ internal fun ChatComposerArea(
 
                 // Chat Input Bar with Bottom Model & Thinking Selector Pills (Claude Android Style)
                 if (!isReadOnlyChat) ChatInputBar(
-                    onComposerWidthChanged = { composerWidthPx = it },
+                    onComposerWidthChanged = onComposerWidthChanged,
                     showTopFade = !isAtBottom && messages.isNotEmpty(),
                     isAttachmentMenuOpen = state.isAttachmentMenuOpen,
                     contextState = if (state.showContextUsage) state.activeContextState else null,

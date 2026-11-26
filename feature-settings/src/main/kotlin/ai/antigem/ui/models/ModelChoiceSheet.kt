@@ -41,7 +41,6 @@ import androidx.compose.ui.unit.sp
 
 private val ModelCorner = 22.dp
 private val ModelInnerCorner = 4.dp
-private val ModelSheetCorner = 28.dp
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -55,17 +54,19 @@ internal fun ModelChoiceSheet(
     val colors = SettingsDesign.colors(isAppInDarkTheme(), MaterialTheme.colorScheme)
     var query by rememberSaveable { mutableStateOf("") }
     val noMatches = stringResource(R.string.model_choice_no_matches)
+    val composerWidth = ai.antigem.ui.components.LocalChatComposerWidth.current
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val scope = rememberCoroutineScope()
     MaterialTheme(colorScheme = colors) {
         ModalBottomSheet(
-            modifier = Modifier.padding(horizontal = SettingsDesign.PageGutter),
+            modifier = if (composerWidth != null) Modifier else Modifier.padding(horizontal = SettingsDesign.PageGutter),
+            sheetMaxWidth = composerWidth ?: 640.dp,
             onDismissRequest = onDismiss,
             sheetState = sheetState,
             containerColor = colors.background,
             contentColor = colors.onBackground,
             tonalElevation = 0.dp,
-            shape = RoundedCornerShape(ModelSheetCorner),
+            shape = RoundedCornerShape(ai.antigem.theme.AntiGemDesign.radii.composer),
             contentWindowInsets = { WindowInsets(0, 0, 0, 0) }
         ) {
             Column(

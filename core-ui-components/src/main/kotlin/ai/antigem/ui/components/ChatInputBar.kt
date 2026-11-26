@@ -57,6 +57,7 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
@@ -67,6 +68,9 @@ import ai.antigem.domain.model.ModelQuota
 import ai.antigem.domain.model.ThinkingPreference
 import ai.antigem.theme.*
 import java.io.File
+
+/** Measured composer surface width, provided to the chat's modal model picker. */
+val LocalChatComposerWidth = compositionLocalOf<Dp?> { null }
 
 /**
  * Claude Android style unified input bar:

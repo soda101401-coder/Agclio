@@ -1458,6 +1458,7 @@ fun ChatScreen(
         onHideScrollButton = { showScrollButton = false }
     )
     var showModelPopover by remember { mutableStateOf(false) }
+    var composerWidthPx by remember { mutableIntStateOf(0) }
     val composerUiState = ChatComposerUiState(
         currentConv = currentConv,
         messages = messages,
@@ -1654,7 +1655,9 @@ fun ChatScreen(
                     chatInputFocusRequester = chatInputFocusRequester,
                     fileLinkHandler = fileLinkHandler,
                     state = composerUiState,
-                    callbacks = composerCallbacks
+                    callbacks = composerCallbacks,
+                    composerWidthPx = composerWidthPx,
+                    onComposerWidthChanged = { composerWidthPx = it }
                 )
             }
         }
@@ -1681,46 +1684,51 @@ fun ChatScreen(
         }
     )
 
-    ChatModelAndThinkingSheetsHost(
-        currentConv = currentConv,
-        isClaudeChat = isClaudeChat,
-        isCodexChat = isCodexChat,
-        isOpenCodeChat = isOpenCodeChat,
-        isPaseoChat = isPaseoChat,
-        claudeBackend = claudeBackend,
-        claudeAccount = viewModel.claudeAccount,
-        codexBackend = codexBackend,
-        openCodeBackend = openCodeBackend,
-        paseoBackend = viewModel.paseoBackend,
-        selectedModelId = selectedModelId,
-        enabledModels = enabledModels,
-        quotas = quotas,
-        quotaSummary = quotaSummary.takeUnless { isAcpChat },
-        isRefreshingModels = isRefreshingModels,
-        thinkingPref = thinkingPref,
-        showModelSelector = showModelSelector,
-        showThinkingSelector = showThinkingSelector,
-        showPaseoApprovalSelector = showPaseoApprovalSelector,
-        onRefreshQuotas = { viewModel.refreshQuotas(force = true, showToastFeedback = true) },
-        onSelectModel = { modelId -> viewModel.selectModel(modelId) },
-        onSelectThinking = { pref -> viewModel.setThinkingPreference(pref) },
-        onOpenCodexSettings = { openCodexSettings = true; showSettingsDialog = true },
-        onOpenOpenCodeProviders = {
-            openCodeSettingsPage = ai.antigem.ui.opencode.OpenCodeSettingsPage.PROVIDERS
-            showSettingsDialog = true
-        },
-        onOpenPaseoSettings = {
-            requestedSettingsSection = ai.antigem.ui.settings.SettingsSection.PASEO
-            showSettingsDialog = true
-        },
-        onDismissModelSelector = { showModelSelector = false },
-        onDismissThinkingSelector = { showThinkingSelector = false },
-        onDismissPaseoSheets = {
-            showModelSelector = false
-            showThinkingSelector = false
-            showPaseoApprovalSelector = false
-        }
-    )
+    androidx.compose.runtime.CompositionLocalProvider(
+        ai.antigem.ui.components.LocalChatComposerWidth provides
+            composerWidthPx.takeIf { it > 0 }?.let { with(density) { it.toDp() } }
+    ) {
+        ChatModelAndThinkingSheetsHost(
+            currentConv = currentConv,
+            isClaudeChat = isClaudeChat,
+            isCodexChat = isCodexChat,
+            isOpenCodeChat = isOpenCodeChat,
+            isPaseoChat = isPaseoChat,
+            claudeBackend = claudeBackend,
+            claudeAccount = viewModel.claudeAccount,
+            codexBackend = codexBackend,
+            openCodeBackend = openCodeBackend,
+            paseoBackend = viewModel.paseoBackend,
+            selectedModelId = selectedModelId,
+            enabledModels = enabledModels,
+            quotas = quotas,
+            quotaSummary = quotaSummary.takeUnless { isAcpChat },
+            isRefreshingModels = isRefreshingModels,
+            thinkingPref = thinkingPref,
+            showModelSelector = showModelSelector,
+            showThinkingSelector = showThinkingSelector,
+            showPaseoApprovalSelector = showPaseoApprovalSelector,
+            onRefreshQuotas = { viewModel.refreshQuotas(force = true, showToastFeedback = true) },
+            onSelectModel = { modelId -> viewModel.selectModel(modelId) },
+            onSelectThinking = { pref -> viewModel.setThinkingPreference(pref) },
+            onOpenCodexSettings = { openCodexSettings = true; showSettingsDialog = true },
+            onOpenOpenCodeProviders = {
+                openCodeSettingsPage = ai.antigem.ui.opencode.OpenCodeSettingsPage.PROVIDERS
+                showSettingsDialog = true
+            },
+            onOpenPaseoSettings = {
+                requestedSettingsSection = ai.antigem.ui.settings.SettingsSection.PASEO
+                showSettingsDialog = true
+            },
+            onDismissModelSelector = { showModelSelector = false },
+            onDismissThinkingSelector = { showThinkingSelector = false },
+            onDismissPaseoSheets = {
+                showModelSelector = false
+                showThinkingSelector = false
+                showPaseoApprovalSelector = false
+            }
+        )
+    }
 
     // Settings Full-Screen Animated Overlay
     AnimatedVisibility(
