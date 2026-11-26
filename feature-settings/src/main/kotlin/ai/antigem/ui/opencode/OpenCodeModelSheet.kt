@@ -2,6 +2,9 @@ package ai.antigem.ui.opencode
 
 import ai.antigem.core.resources.R
 import ai.antigem.data.agent.opencode.OpenCodeChatBackend
+import ai.antigem.ui.components.ModelBrandLogo
+import ai.antigem.ui.components.BrandLogoTone
+import androidx.compose.ui.unit.dp
 import ai.antigem.ui.models.ModelChoiceAction
 import ai.antigem.ui.models.ModelChoiceGroupLabel
 import ai.antigem.ui.models.ModelChoiceMessage
@@ -42,6 +45,9 @@ fun OpenCodeModelSheet(backend: OpenCodeChatBackend, onOpenSettings: () -> Unit,
                     ModelChoiceRow(model.displayName, description, index, shown.size, model.id == selected, {
                         backend.selectModel(model.id)
                         onDismiss()
+                    }, leading = {
+                        ModelBrandLogo(modelId = model.id, displayName = model.displayName,
+                            size = 24.dp, tone = BrandLogoTone.BrandColor)
                     })
                 }
             }

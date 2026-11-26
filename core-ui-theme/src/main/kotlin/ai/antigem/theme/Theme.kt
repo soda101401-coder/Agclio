@@ -126,7 +126,6 @@ fun GeminiTheme(
         LocalAppBorders provides AppBorders(),
         LocalAppAlpha provides AppAlpha(),
         LocalAppElevation provides AppElevation(),
-        LocalAppSizes provides AppSizes(),
         LocalAppIconSizes provides AppIconSizes(),
         LocalAppTypographyTokens provides AppTypographyTokens(),
         LocalAppComponentSizes provides AppComponentSizes()

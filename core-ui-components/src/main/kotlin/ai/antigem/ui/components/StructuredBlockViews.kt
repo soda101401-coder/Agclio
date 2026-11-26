@@ -94,10 +94,10 @@ private fun formatCategoryCounts(counts: List<OperationSummaryCount>): String = 
 private fun ExecutionStateBadge(state: ExecutionState) {
     val (label, color) = when (state) {
         ExecutionState.QUEUED -> "排队中" to MaterialTheme.colorScheme.onSurfaceVariant
-        ExecutionState.RUNNING -> "运行中" to AppColors.info
+        ExecutionState.RUNNING -> "运行中" to MaterialTheme.colorScheme.onSurfaceVariant
         ExecutionState.WAITING_APPROVAL -> "待审批" to AppColors.warning
         ExecutionState.WAITING_INPUT -> "待回复" to AppColors.warning
-        ExecutionState.SUCCESS -> "已完成" to AppColors.success
+        ExecutionState.SUCCESS -> "已完成" to MaterialTheme.colorScheme.onSurface
         ExecutionState.FAILED -> "失败" to AppColors.danger
         ExecutionState.REJECTED -> "已拒绝" to AppColors.danger
         ExecutionState.TERMINATED -> "已终止" to AppColors.warning

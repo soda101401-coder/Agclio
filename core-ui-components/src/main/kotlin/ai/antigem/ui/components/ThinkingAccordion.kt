@@ -1,5 +1,7 @@
 package ai.antigem.ui.components
 
+import ai.antigem.theme.AppColors
+
 import ai.antigem.core.resources.R
 import androidx.compose.ui.res.stringResource
 import androidx.compose.animation.AnimatedVisibility
@@ -29,7 +31,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.text.style.TextOverflow
-import ai.antigem.theme.ClaudeTerracotta
 
 @Composable
 fun ThinkingAccordion(
@@ -104,7 +105,7 @@ fun ThinkingAccordion(
             Icon(
                 imageVector = Icons.Outlined.Psychology,
                 contentDescription = stringResource(R.string.claude_chat_controls_thinking),
-                tint = ClaudeTerracotta.copy(alpha = 0.85f),
+                tint = AppColors.primary.copy(alpha = 0.85f),
                 modifier = Modifier.size(15.dp)
             )
 
@@ -115,14 +116,14 @@ fun ThinkingAccordion(
                     modifier = Modifier
                         .size(6.dp)
                         .clip(CircleShape)
-                        .background(ClaudeTerracotta)
+                        .background(AppColors.primary)
                 )
                 Spacer(modifier = Modifier.width(5.dp))
                 Text(
                     text = stringResource(R.string.thinking_accordion_thinking),
                     fontSize = 12.5.sp,
                     fontWeight = FontWeight.Medium,
-                    color = ClaudeTerracotta
+                    color = AppColors.primary
                 )
             } else {
                 val title = if (durationMs != null && durationMs > 0) "思考了 ${formatDuration(durationMs)}" else "思考过程"
@@ -170,7 +171,7 @@ fun ThinkingAccordion(
                         .width(2.dp)
                         .fillMaxHeight()
                         .clip(RoundedCornerShape(1.dp))
-                        .background(ClaudeTerracotta.copy(alpha = 0.35f))
+                        .background(AppColors.primary.copy(alpha = 0.35f))
                 )
 
                 Spacer(modifier = Modifier.width(10.dp))
@@ -192,7 +193,7 @@ fun ThinkingAccordion(
                             fontSize = 11.5.sp,
                             fontFamily = FontFamily.Monospace,
                             fontWeight = FontWeight.Medium,
-                            color = ClaudeTerracotta.copy(alpha = 0.9f)
+                            color = AppColors.primary.copy(alpha = 0.9f)
                         )
                     }
                 }

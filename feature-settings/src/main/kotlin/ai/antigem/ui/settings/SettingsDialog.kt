@@ -33,9 +33,13 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -53,7 +57,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 
 enum class SettingsSection(
     val title: String,
@@ -62,6 +69,7 @@ enum class SettingsSection(
     @StringRes val subtitleRes: Int
 ) {
     MAIN("Settings & Preferences", "Configure your AntiGem experience", R.string.settings_section_main_title, R.string.settings_section_main_subtitle),
+    THEMES("Themes", "Light, dark and system theme", R.string.settings_section_themes_title, R.string.settings_section_themes_subtitle),
     APPEARANCE("Appearance", "Theme, colors and chat text size", R.string.settings_section_appearance_title, R.string.settings_section_appearance_subtitle),
     CHAT("Chat", "Messages, history, context, memory & commands", R.string.settings_section_chat_title, R.string.settings_section_chat_subtitle),
     NOTIFICATIONS("Notifications & Feedback", "Completion haptics and notification permissions", R.string.settings_section_notifications_title, R.string.settings_section_notifications_subtitle),
@@ -98,7 +106,6 @@ enum class SettingsSection(
     GLOBAL_CONTEXT("Global context", "What every chat is told about this app, and your own instructions", R.string.settings_section_global_context_title, R.string.settings_section_global_context_subtitle),
     AGENT_MEMORY("Agent memory & history", "Memories every agent keeps across chats, and past chats they can look up", R.string.settings_section_agent_memory_title, R.string.settings_section_agent_memory_subtitle),
     AGENT_HISTORY("Saved chats", "The chat history the agents can look up: read, edit or remove it", R.string.settings_section_agent_history_title, R.string.settings_section_agent_history_subtitle),
-    DIAGNOSTICS("Advanced & Diagnostics", "Network inspector, performance HUD & build info", R.string.settings_section_diagnostics_title, R.string.settings_section_diagnostics_subtitle),
     DEV_TOOLS("Developer Tools", "GitHub, ADB, automation, REA, Android dev & Termux:API", R.string.settings_section_dev_tools_title, R.string.settings_section_dev_tools_subtitle),
     GITHUB("GitHub", "Sign in with the GitHub CLI, your repositories and git credentials", R.string.settings_section_github_title, R.string.settings_section_github_subtitle),
     ADB_CONNECT("ADB Connect", "Connect the terminal's adb to this phone over Wireless debugging", R.string.settings_section_adb_connect_title, R.string.settings_section_adb_connect_subtitle),
@@ -254,42 +261,26 @@ fun SettingsDialog(
                     .navigationBarsPadding()
                     .windowInsetsPadding(WindowInsets.imeAnimationTarget)
             ) {
-                TopAppBar(
-                    title = {
-                        val isClaudePage = currentSection == SettingsSection.CLAUDE_PAGE && claude != null
-                        val isOpenCodePage = currentSection == SettingsSection.OPENCODE_PAGE && openCode != null
-                        val isCodexPage = currentSection == SettingsSection.CODEX_PAGE && codex != null
-                        Text(
-                            text = when {
-                                isClaudePage -> "Claude Code · ${stringResource(claudePage.titleRes)}"
-                                isOpenCodePage -> "OpenCode · ${stringResource(openCodePage.titleRes)}"
-                                isCodexPage -> "Codex · ${stringResource(codexPage.titleRes)}"
-                                else -> stringResource(currentSection.titleRes)
-                            },
-                            fontSize = 17.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.onSurface,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    },
-                    navigationIcon = {
-                        IconButton(onClick = {
-                            if (currentSection != SettingsSection.MAIN) {
-                                currentSection = currentSection.parent
-                            } else {
-                                onDismiss()
-                            }
-                        }) {
-                            Icon(
-                                imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                                contentDescription = stringResource(R.string.agent_approval_panel_back),
-                                tint = MaterialTheme.colorScheme.onSurface
-                            )
-                        }
-                    },
-                    colors = TopAppBarDefaults.topAppBarColors(
-                        containerColor = MaterialTheme.colorScheme.background
+                val isRoot = currentSection == SettingsSection.MAIN
+                val isClaudePage = currentSection == SettingsSection.CLAUDE_PAGE && claude != null
+                val isOpenCodePage = currentSection == SettingsSection.OPENCODE_PAGE && openCode != null
+                val isCodexPage = currentSection == SettingsSection.CODEX_PAGE && codex != null
+                val headerTitle = when {
+                    isClaudePage -> "Claude Code · ${stringResource(claudePage.titleRes)}"
+                    isOpenCodePage -> "OpenCode · ${stringResource(openCodePage.titleRes)}"
+                    isCodexPage -> "Codex · ${stringResource(codexPage.titleRes)}"
+                    else -> stringResource(currentSection.titleRes)
+                }
+                val hasOwnHeader = currentSection == SettingsSection.PROJECT_CHECKPOINTS ||
+                    (currentSection == SettingsSection.GITHUB && !chrootRunsPhone())
+                if (!hasOwnHeader) {
+                    SettingsTopBar(
+                        title = headerTitle,
+                        onBack = {
+                            if (isRoot) onDismiss()
+                            else currentSection = currentSection.parent
+                        },
+                        close = isRoot
                     )
                 }
 
@@ -349,6 +340,12 @@ fun SettingsDialog(
                         )
 
                         SettingsSection.PASEO -> if (paseo != null) PaseoSettingsScreen(paseo)
+
+                        SettingsSection.THEMES -> ThemesSettingsScreen(
+                            authPrefs = authPreferences,
+                            cardBg = cardBg,
+                            cardBorder = cardBorder
+                        )
 
                         SettingsSection.APPEARANCE -> AppearanceSettingsScreen(
                             authPrefs = authPreferences,

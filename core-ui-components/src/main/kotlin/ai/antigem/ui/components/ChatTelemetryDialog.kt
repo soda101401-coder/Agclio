@@ -41,7 +41,6 @@ import ai.antigem.domain.model.MetricSource
 import ai.antigem.domain.model.SessionUsageSummary
 import ai.antigem.domain.model.TurnUsageStats
 import ai.antigem.theme.AppColors
-import ai.antigem.theme.ClaudeTerracotta
 import java.text.NumberFormat
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -352,7 +351,7 @@ fun ChatTelemetryDialog(
                                 Text(
                                     text = stringResource(R.string.chat_screen_edit),
                                     fontSize = 13.sp,
-                                    color = ClaudeTerracotta,
+                                    color = AppColors.primary,
                                     fontWeight = FontWeight.Medium
                                 )
                             }

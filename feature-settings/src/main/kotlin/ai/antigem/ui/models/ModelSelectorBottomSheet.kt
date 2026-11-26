@@ -13,7 +13,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
-import ai.antigem.domain.model.AgentKind
 import ai.antigem.domain.model.AgyQuotaGroups
 import ai.antigem.domain.model.AiModel
 import ai.antigem.domain.model.ModelFamily
@@ -22,7 +21,8 @@ import ai.antigem.domain.model.ModelQuota
 import ai.antigem.domain.model.QuotaAgent
 import ai.antigem.domain.model.QuotaGroup
 import ai.antigem.domain.model.QuotaSummaryResponse
-import ai.antigem.ui.agents.AgentMark
+import ai.antigem.ui.components.ModelBrandLogo
+import ai.antigem.ui.components.BrandLogoTone
 import ai.antigem.ui.settings.SettingsSegments
 import ai.antigem.ui.components.AgyAccent
 import ai.antigem.ui.components.ClaudeAccent
@@ -108,9 +108,15 @@ fun ModelSelectorBottomSheet(
                         family.baseName, family.description, index, shown.size, active != null,
                         onSelect = { select((active ?: defaultVariant(variants)).model.id) },
                         enabled = !editing,
-                        leading = if (family.family == ModelFamily.CLAUDE) {
-                            { AgentMark(AgentKind.CLAUDE, size = 24.dp) }
-                        } else null,
+                        leading = {
+                            ModelBrandLogo(
+                                modelId = (active ?: defaultVariant(variants)).model.id,
+                                displayName = family.baseName,
+                                family = family.family,
+                                size = 24.dp,
+                                tone = BrandLogoTone.BrandColor
+                            )
+                        },
                         extra = if (editing || variants.size > 1) {
                             {
                                 if (editing) {
@@ -222,31 +228,41 @@ fun groupModelsByBaseName(models: List<AiModel>): List<SubGroupedModel> {
  */
 fun formatCleanCountdown(isoString: String?, rawCountdown: String? = null): String {
     if (!isoString.isNullOrBlank()) {
-        try {
-            val clean = isoString.substringBefore('.').substringBefore('Z')
-            val sdf = java.text.SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss", java.util.Locale.US).apply {
-                timeZone = java.util.TimeZone.getTimeZone("UTC")
-            }
-            val target = sdf.parse(clean)?.time
-            if (target != null) {
-                val diffMs = target - System.currentTimeMillis()
-                if (diffMs <= 0) return "可用"
-                val totalMins = diffMs / (1000 * 60)
-                val days = totalMins / (60 * 24)
-                val hours = (totalMins % (60 * 24)) / 60
-                val mins = totalMins % 60
-                return when {
-                    days > 0 && hours > 0 -> "${days} 天 ${hours} 小时"
-                    days > 0 -> "${days} 天"
-                    hours > 0 && mins > 0 -> "${hours} 小时 ${mins} 分"
-                    hours > 0 -> "${hours} 小时"
-                    else -> "${mins} 分"
-                }
-            }
-        } catch (_: Exception) {}
+        val target = runCatching { java.time.Instant.parse(isoString).toEpochMilli() }.getOrNull()
+            ?: runCatching {
+                val clean = isoString.substringBefore('.').substringBefore('Z')
+                java.text.SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss", java.util.Locale.US).apply {
+                    timeZone = java.util.TimeZone.getTimeZone("UTC")
+                }.parse(clean)?.time
+            }.getOrNull()
+        if (target != null) {
+            val diffMs = target - System.currentTimeMillis()
+            if (diffMs <= 0) return "可用"
+            return formatQuotaMinutes(diffMs / 60_000)
+        }
     }
-    if (!rawCountdown.isNullOrBlank()) {
-        return rawCountdown.removePrefix("Resets in ").removePrefix("Reset in ").removePrefix("• ").trim()
+    val raw = rawCountdown.orEmpty().trim().removePrefix("•").trim()
+        .replace(Regex("(?i)^resets?\\s+in\\s+"), "")
+        .removeSuffix("后重置").trim()
+    val match = Regex("(?i)^(?:(\\d+)\\s*(?:d(?:ays?)?|天)\\s*)?(?:(\\d+)\\s*(?:h(?:ours?|rs?)?|小时)\\s*)?(?:(\\d+)\\s*(?:m(?:in(?:ute)?s?)?|分钟|分)\\s*)?$").matchEntire(raw)
+    if (match != null && raw.isNotEmpty()) {
+        val days = match.groupValues[1].toLongOrNull() ?: 0L
+        val hours = match.groupValues[2].toLongOrNull() ?: 0L
+        val mins = match.groupValues[3].toLongOrNull() ?: 0L
+        return formatQuotaMinutes(days * 1440 + hours * 60 + mins)
     }
-    return ""
+    return raw
+}
+
+private fun formatQuotaMinutes(totalMins: Long): String {
+    val days = totalMins / 1440
+    val hours = totalMins % 1440 / 60
+    val mins = totalMins % 60
+    return when {
+        days > 0 && hours > 0 -> "$days 天 $hours 小时"
+        days > 0 -> "$days 天"
+        hours > 0 && mins > 0 -> "$hours 小时 $mins 分"
+        hours > 0 -> "$hours 小时"
+        else -> "$mins 分"
+    }
 }

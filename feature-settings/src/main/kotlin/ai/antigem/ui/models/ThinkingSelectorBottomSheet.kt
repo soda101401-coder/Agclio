@@ -1,5 +1,7 @@
 package ai.antigem.ui.models
 
+import ai.antigem.theme.AppColors
+
 import ai.antigem.core.resources.R
 import androidx.compose.ui.res.stringResource
 import androidx.compose.foundation.BorderStroke
@@ -28,7 +30,6 @@ import androidx.compose.ui.graphics.Color
 import ai.antigem.domain.model.ThinkingLevel
 import ai.antigem.domain.model.ThinkingPreference
 import ai.antigem.theme.ClaudeDarkSurface
-import ai.antigem.theme.ClaudeTerracotta
 import ai.antigem.ui.designsystem.dsGroupedCanvasColor
 import ai.antigem.ui.designsystem.dsGroupedCardColor
 import ai.antigem.ui.designsystem.dsHighContrastFill
@@ -66,7 +67,7 @@ fun ThinkingSelectorBottomSheet(
                 Icon(
                     imageVector = Icons.Outlined.Psychology,
                     contentDescription = null,
-                    tint = ClaudeTerracotta,
+                    tint = AppColors.primary,
                     modifier = Modifier.size(24.dp)
                 )
                 Spacer(modifier = Modifier.width(10.dp))

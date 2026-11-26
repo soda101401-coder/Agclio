@@ -11,6 +11,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.platform.LocalResources
 import ai.antigem.ui.components.bouncyVerticalScroll
 import ai.antigem.ui.components.ClaudeAccent
+import ai.antigem.ui.components.composerActiveBorderGlow
 import android.Manifest
 import android.content.ComponentName
 import android.content.Context
@@ -94,8 +95,30 @@ import ai.antigem.data.daemon.IdeApiClient
 
 
 /**
- * Settings → Appearance: unified theme mode, theme gallery, font scaling with live preview,
- * and minimal navigation/launcher compatibility preferences.
+ * Settings → Themes: self-contained slice backed directly by [AuthPreferences].
+ */
+@Composable
+internal fun ThemesSettingsScreen(
+    authPrefs: AuthPreferences,
+    cardBg: Color,
+    cardBorder: BorderStroke
+) {
+    val themeMode by authPrefs.themeMode.collectAsState(initial = authPrefs.getThemeModeSync())
+
+    ThemesSubScreen(
+        themeMode = themeMode,
+        cardBg = cardBg,
+        cardBorder = cardBorder,
+        onSetThemeMode = { mode ->
+            settingsWriteScope.launch { authPrefs.saveThemeMode(mode) }
+        }
+    )
+}
+
+/**
+ * Settings → Appearance: self-contained slice backed directly by [AuthPreferences].
+ * Consumers (ChatScreen, MainActivity floating switcher) subscribe independently to the
+ * same DataStore single source of truth so updates sync immediately across screens.
  */
 @Composable
 internal fun AppearanceSettingsScreen(
@@ -103,37 +126,120 @@ internal fun AppearanceSettingsScreen(
     cardBg: Color,
     cardBorder: BorderStroke
 ) {
-    val themeMode by authPrefs.themeMode.collectAsState(initial = authPrefs.getThemeModeSync())
+    val completedToolFoldMinimum by authPrefs.completedToolFoldMinimum.collectAsState(initial = 0)
     val chatFontScale by authPrefs.chatFontScale.collectAsState(initial = 1.0f)
+    val groupChatsByWorkspace by authPrefs.groupChatsByWorkspace.collectAsState(initial = false)
+    val floatingSwitcherOrientation by authPrefs.floatingSwitcherOrientation.collectAsState(initial = "VERTICAL")
+    val floatingSwitcherItems by authPrefs.floatingSwitcherItems.collectAsState(
+        initial = listOf("chat", "ide", "terminal", "browser", "notes", "files")
+    )
+    val floatingSwitcherAutoCollapseSec by authPrefs.floatingSwitcherAutoCollapseSec.collectAsState(initial = 0)
+    val chatHeaderItems by authPrefs.chatHeaderItems.collectAsState(initial = listOf("newchat"))
 
     AppearanceSubScreen(
         authPrefs = authPrefs,
-        themeMode = themeMode,
-        onSetThemeMode = { mode ->
-            settingsWriteScope.launch { authPrefs.saveThemeMode(mode) }
+        completedToolFoldMinimum = completedToolFoldMinimum,
+        onSetCompletedToolFoldMinimum = { minimum ->
+            settingsWriteScope.launch { authPrefs.saveCompletedToolFoldMinimum(minimum) }
         },
         chatFontScale = chatFontScale,
+        groupChatsByWorkspace = groupChatsByWorkspace,
+        floatingSwitcherOrientation = floatingSwitcherOrientation,
+        floatingSwitcherItems = floatingSwitcherItems,
+        floatingSwitcherAutoCollapseSec = floatingSwitcherAutoCollapseSec,
         cardBg = cardBg,
         cardBorder = cardBorder,
         onSetChatFontScale = { scale ->
             settingsWriteScope.launch { authPrefs.saveChatFontScale(scale) }
         },
+        onToggleGroupChatsByWorkspace = { enabled ->
+            settingsWriteScope.launch { authPrefs.saveGroupChatsByWorkspace(enabled) }
+        },
+        onSetFloatingSwitcherOrientation = { orientation ->
+            settingsWriteScope.launch { authPrefs.saveFloatingSwitcherOrientation(orientation) }
+        },
+        onSetFloatingSwitcherItems = { items ->
+            settingsWriteScope.launch { authPrefs.saveFloatingSwitcherItems(items) }
+        },
+        onSetFloatingSwitcherAutoCollapseSec = { sec ->
+            settingsWriteScope.launch { authPrefs.saveFloatingSwitcherAutoCollapseSec(sec) }
+        },
         onResetFloatingSwitcherPosition = {
             settingsWriteScope.launch { authPrefs.saveFloatingSwitcherPosition(0.95f, 0.50f) }
+        },
+        chatHeaderItems = chatHeaderItems,
+        onSetChatHeaderItems = { items ->
+            settingsWriteScope.launch { authPrefs.saveChatHeaderItems(items) }
         }
     )
 }
 
+// ==========================================
+// SUB-SCREEN: THEMES (light / dark mode, theme gallery)
+// ==========================================
+@Composable
+private fun ThemesSubScreen(
+    themeMode: String,
+    cardBg: Color,
+    cardBorder: BorderStroke,
+    onSetThemeMode: (String) -> Unit
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .bouncyVerticalScroll(rememberScrollState())
+            .padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        ai.antigem.ui.designsystem.DsSectionHeader(
+            title = stringResource(R.string.settings_dialog_color_theme),
+            subtitle = "仅保留深色、浅色与跟随系统自动切换"
+        )
+
+        val themes = listOf(
+            Triple("SYSTEM", stringResource(R.string.review_ui_theme_system), Icons.Outlined.BrightnessAuto),
+            Triple("LIGHT", stringResource(R.string.review_ui_theme_light), Icons.Outlined.LightMode),
+            Triple("DARK", stringResource(R.string.review_ui_theme_dark), Icons.Outlined.DarkMode)
+        )
+
+        ai.antigem.ui.designsystem.DsGroupedCard {
+            themes.forEachIndexed { idx, (mode, label, icon) ->
+                if (idx > 0) ai.antigem.ui.designsystem.DsInsetDivider()
+                val isSelected = themeMode.equals(mode, ignoreCase = true)
+                ai.antigem.ui.designsystem.DsChoiceRow(
+                    title = label,
+                    selected = isSelected,
+                    icon = icon,
+                    onClick = { onSetThemeMode(mode) }
+                )
+            }
+        }
+    }
+}
+
+// ==========================================
+// SUB-SCREEN 1: APPEARANCE
+// ==========================================
 @Composable
 private fun AppearanceSubScreen(
     authPrefs: AuthPreferences,
-    themeMode: String,
-    onSetThemeMode: (String) -> Unit,
+    completedToolFoldMinimum: Int,
+    onSetCompletedToolFoldMinimum: (Int) -> Unit,
     chatFontScale: Float,
+    groupChatsByWorkspace: Boolean,
+    floatingSwitcherOrientation: String,
+    floatingSwitcherItems: List<String>,
+    floatingSwitcherAutoCollapseSec: Int,
     cardBg: Color,
     cardBorder: BorderStroke,
     onSetChatFontScale: (Float) -> Unit,
-    onResetFloatingSwitcherPosition: () -> Unit
+    onToggleGroupChatsByWorkspace: (Boolean) -> Unit,
+    onSetFloatingSwitcherOrientation: (String) -> Unit,
+    onSetFloatingSwitcherItems: (List<String>) -> Unit,
+    onSetFloatingSwitcherAutoCollapseSec: (Int) -> Unit,
+    onResetFloatingSwitcherPosition: () -> Unit,
+    chatHeaderItems: List<String>,
+    onSetChatHeaderItems: (List<String>) -> Unit
 ) {
     Column(
         modifier = Modifier
@@ -142,75 +248,91 @@ private fun AppearanceSubScreen(
             .padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
-        // 1. Theme Mode & Gallery
-        Text(
-            text = stringResource(R.string.settings_dialog_color_theme),
-            fontSize = 14.sp,
-            fontWeight = FontWeight.Bold,
-            color = MaterialTheme.colorScheme.onSurface
+        // Chat top navigation style switch (Scheme 1 vs Scheme 2)
+        val navCtx = LocalContext.current
+        LaunchedEffect(navCtx) { ai.antigem.data.preferences.ChatNavStylePrefs.ensureInit(navCtx) }
+        val navStyle by ai.antigem.data.preferences.ChatNavStylePrefs.style.collectAsState()
+        ai.antigem.ui.designsystem.DsSectionHeader(
+            title = "顶部导航风格",
+            subtitle = "选择聊天页的 Agent 与工作区导航布局"
         )
-
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            val themes = listOf(
-                Triple("SYSTEM", stringResource(R.string.review_ui_theme_system), Icons.Outlined.BrightnessAuto),
-                Triple("LIGHT", stringResource(R.string.review_ui_theme_light), Icons.Outlined.LightMode),
-                Triple("DARK", stringResource(R.string.review_ui_theme_dark), Icons.Outlined.DarkMode)
-            )
-
-            themes.forEach { (mode, label, icon) ->
-                val isSelected = themeMode.equals(mode, ignoreCase = true)
-                Surface(
-                    modifier = Modifier
-                        .weight(1f)
-                        .clip(RoundedCornerShape(12.dp))
-                        .clickable { onSetThemeMode(mode) },
-                    shape = RoundedCornerShape(12.dp),
-                    color = if (isSelected) AppColors.primary.copy(alpha = 0.12f) else cardBg,
-                    border = BorderStroke(
-                        1.5.dp,
-                        if (isSelected) AppColors.primary else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.1f)
-                    )
-                ) {
-                    Column(
-                        modifier = Modifier.padding(vertical = 12.dp, horizontal = 8.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.Center
-                    ) {
-                        Icon(
-                            imageVector = icon,
-                            contentDescription = label,
-                            tint = if (isSelected) AppColors.primary else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f),
-                            modifier = Modifier.size(22.dp)
-                        )
-                        Spacer(modifier = Modifier.height(4.dp))
-                        Text(
-                            text = label,
-                            fontSize = 11.5.sp,
-                            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
-                            color = if (isSelected) AppColors.primary else MaterialTheme.colorScheme.onSurface
+        ai.antigem.ui.designsystem.DsGroupedCard {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 14.dp, vertical = 12.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                ai.antigem.ui.designsystem.DsPresetChip(
+                    label = "单行悬浮导航",
+                    selected = navStyle == ai.antigem.data.preferences.ChatNavStyle.FLOATING_DROPDOWN,
+                    onClick = {
+                        ai.antigem.data.preferences.ChatNavStylePrefs.setStyle(
+                            navCtx,
+                            ai.antigem.data.preferences.ChatNavStyle.FLOATING_DROPDOWN
                         )
                     }
-                }
+                )
+                ai.antigem.ui.designsystem.DsPresetChip(
+                    label = "折叠胶囊 + 底部工作区",
+                    selected = navStyle == ai.antigem.data.preferences.ChatNavStyle.COLLAPSIBLE_CAPSULE_BOTTOM_WORKSPACE,
+                    onClick = {
+                        ai.antigem.data.preferences.ChatNavStylePrefs.setStyle(
+                            navCtx,
+                            ai.antigem.data.preferences.ChatNavStyle.COLLAPSIBLE_CAPSULE_BOTTOM_WORKSPACE
+                        )
+                    }
+                )
             }
         }
 
-        ThemeGallery(cardBg = cardBg, themeMode = themeMode, onSetThemeMode = onSetThemeMode)
+        // Chat display verbosity (moved here from chat top bar for a cleaner header)
+        val displayPolicy by ai.antigem.data.preferences.ChatDisplayPrefs.policy.collectAsState()
+        ai.antigem.ui.designsystem.DsSectionHeader(
+            title = "消息显示模式",
+            subtitle = "控制对话中工具调用、思考过程等过程信息的展示密度"
+        )
+        ai.antigem.ui.designsystem.DsGroupedCard {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 14.dp, vertical = 12.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                listOf(
+                    ai.antigem.domain.model.ChatDisplayMode.CONCISE to "精简",
+                    ai.antigem.domain.model.ChatDisplayMode.STANDARD to "标准",
+                    ai.antigem.domain.model.ChatDisplayMode.DETAILED to "详细"
+                ).forEach { (mode, label) ->
+                    ai.antigem.ui.designsystem.DsPresetChip(
+                        label = label,
+                        selected = displayPolicy.mode == mode,
+                        onClick = { ai.antigem.data.preferences.ChatDisplayPrefs.setMode(mode) }
+                    )
+                }
+            }
+        }
+        ComposerGlowSettingsSection(cardBg = cardBg, cardBorder = cardBorder)
 
-        // 2. Font Scaling & Compact Live Preview
+        // Font Scaling Section
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Text(
-                text = stringResource(R.string.settings_dialog_chat_text_scaling, ((chatFontScale * 100).toInt()).toString()),
-                fontSize = 14.sp,
-                fontWeight = FontWeight.Bold,
-                color = MaterialTheme.colorScheme.onSurface
-            )
+            Column {
+                Text(
+                    text = stringResource(R.string.settings_dialog_chat_text_scaling, ((chatFontScale * 100).toInt()).toString()),
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+                Text(
+                    text = stringResource(R.string.settings_dialog_scales_messages_markdown_and_code_blocks),
+                    fontSize = 11.5.sp,
+                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f)
+                )
+            }
             if (chatFontScale != 1.0f) {
                 TextButton(
                     onClick = { onSetChatFontScale(1.0f) },
@@ -221,16 +343,8 @@ private fun AppearanceSubScreen(
             }
         }
 
-        Card(
-            modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(14.dp),
-            colors = CardDefaults.cardColors(containerColor = cardBg),
-            border = cardBorder
-        ) {
-            Column(
-                modifier = Modifier.padding(14.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
+        SettingsGroupCard(color = cardBg) {
+            Column(modifier = Modifier.padding(14.dp)) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically
@@ -252,8 +366,62 @@ private fun AppearanceSubScreen(
                     Text("A", fontSize = 20.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface)
                 }
 
-                HorizontalDivider(color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f))
+                Spacer(modifier = Modifier.height(8.dp))
 
+                val presets = listOf(0.85f to "Small", 1.00f to "Normal", 1.15f to "Medium", 1.30f to "Large", 1.50f to "Huge")
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    presets.forEach { (scale, label) ->
+                        val isSelected = kotlin.math.abs(chatFontScale - scale) < 0.04f
+                        Surface(
+                            modifier = Modifier
+                                .weight(1f)
+                                .clip(RoundedCornerShape(8.dp))
+                                .clickable { onSetChatFontScale(scale) },
+                            shape = RoundedCornerShape(8.dp),
+                            color = if (isSelected) AppColors.primary else MaterialTheme.colorScheme.surface,
+                            border = BorderStroke(1.dp, if (isSelected) AppColors.primary else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.15f))
+                        ) {
+                            Box(
+                                modifier = Modifier.padding(vertical = 6.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    text = label,
+                                    fontSize = 11.sp,
+                                    fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                                    color = if (isSelected) Color.White else MaterialTheme.colorScheme.onSurface
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // Live Chat Message Preview Box (Directly under Chat Text Scaling)
+        Text(
+            text = stringResource(R.string.settings_dialog_live_preview),
+            fontSize = 13.sp,
+            fontWeight = FontWeight.Bold,
+            color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.8f)
+        )
+
+        Surface(
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(14.dp),
+            color = cardBg,
+            border = cardBorder
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(14.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                // Simulated User message
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.End
@@ -263,7 +431,7 @@ private fun AppearanceSubScreen(
                         color = AppColors.primary.copy(alpha = 0.15f)
                     ) {
                         Text(
-                            text = "帮我看下这段代码的边界条件。",
+                            text = stringResource(R.string.settings_dialog_how_does_antigem_connect_to_agy_hub),
                             fontSize = (13 * chatFontScale).sp,
                             color = MaterialTheme.colorScheme.onSurface,
                             modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
@@ -271,6 +439,7 @@ private fun AppearanceSubScreen(
                     }
                 }
 
+                // Simulated Assistant reply
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.Start
@@ -280,28 +449,332 @@ private fun AppearanceSubScreen(
                         color = MaterialTheme.colorScheme.surface,
                         border = BorderStroke(1.dp, MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f))
                     ) {
-                        Text(
-                            text = "好的，我先检查参数校验与空值处理，再给出修改建议。",
-                            fontSize = (13 * chatFontScale).sp,
-                            lineHeight = (18 * chatFontScale).sp,
-                            color = MaterialTheme.colorScheme.onSurface,
-                            modifier = Modifier.padding(12.dp)
-                        )
+                        Column(modifier = Modifier.padding(12.dp)) {
+                            Text(
+                                text = stringResource(R.string.settings_dialog_antigem_connects_via_grpc_web_to_stream),
+                                fontSize = (13 * chatFontScale).sp,
+                                lineHeight = (18 * chatFontScale).sp,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                        }
                     }
                 }
             }
         }
 
-        // 3. Minimal Navigation Compatibility Action
-        OutlinedButton(
-            onClick = onResetFloatingSwitcherPosition,
-            modifier = Modifier.fillMaxWidth(),
+        SettingsNumberMenu(
+            title = "折叠已完成的工具步骤",
+            selected = completedToolFoldMinimum,
+            values = listOf(0) + (2..10),
+            label = { if (it == 0) "关闭" else "$it 步起" },
+            onSelect = onSetCompletedToolFoldMinimum
+        )
+
+        // Group Chats By Workspace Switch
+        Surface(
             shape = RoundedCornerShape(12.dp),
-            colors = ButtonDefaults.outlinedButtonColors(contentColor = AppColors.primary)
+            color = cardBg,
+            border = cardBorder,
+            modifier = Modifier.fillMaxWidth()
         ) {
-            Icon(Icons.Outlined.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
-            Spacer(modifier = Modifier.width(6.dp))
-            Text(stringResource(R.string.settings_dialog_reset_screen_position_to_right_center), fontSize = 12.5.sp)
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(16.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
+                    Text(
+                        text = stringResource(R.string.settings_dialog_group_chats_by_workspace),
+                        fontSize = 13.5.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    Spacer(modifier = Modifier.height(2.dp))
+                    Text(
+                        text = stringResource(R.string.settings_dialog_categorize_chat_history_in_drawer_under_workspace),
+                        fontSize = 11.5.sp,
+                        color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f)
+                    )
+                }
+                Switch(
+                    checked = groupChatsByWorkspace,
+                    onCheckedChange = onToggleGroupChatsByWorkspace,
+                    colors = SwitchDefaults.colors(
+                        checkedThumbColor = Color.White,
+                        checkedTrackColor = AppColors.primary
+                    )
+                )
+            }
+        }
+
+        // Chat Header Icons Card: shortcut buttons in the chat's top bar, next to the project
+        ChatHeaderIconsCard(
+            items = chatHeaderItems,
+            cardBg = cardBg,
+            cardBorder = cardBorder,
+            onSetItems = onSetChatHeaderItems
+        )
+
+        // Floating App Switcher Card
+        Surface(
+            shape = RoundedCornerShape(14.dp),
+            color = cardBg,
+            border = cardBorder,
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Column(modifier = Modifier.padding(16.dp)) {
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    Text(
+                        text = stringResource(R.string.settings_dialog_floating_app_switcher),
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    Spacer(modifier = Modifier.height(2.dp))
+                    Text(
+                        text = stringResource(R.string.settings_dialog_the_floating_pill_across_the_whole_app),
+                        fontSize = 11.5.sp,
+                        color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f)
+                    )
+                }
+
+                Spacer(modifier = Modifier.height(14.dp))
+                HorizontalDivider(color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f))
+                Spacer(modifier = Modifier.height(14.dp))
+
+                // Layout Orientation Selector
+                Text(
+                    text = stringResource(R.string.settings_dialog_layout_orientation),
+                    fontSize = 12.5.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+                Spacer(modifier = Modifier.height(6.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    val isVert = floatingSwitcherOrientation.equals("VERTICAL", ignoreCase = true)
+                    Surface(
+                        modifier = Modifier
+                            .weight(1f)
+                            .clip(RoundedCornerShape(10.dp))
+                            .clickable { onSetFloatingSwitcherOrientation("VERTICAL") },
+                        shape = RoundedCornerShape(10.dp),
+                        color = if (isVert) AppColors.primary.copy(alpha = 0.12f) else MaterialTheme.colorScheme.surface,
+                        border = BorderStroke(1.dp, if (isVert) AppColors.primary else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.1f))
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(vertical = 8.dp, horizontal = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.Center
+                        ) {
+                            Icon(Icons.Outlined.ExpandLess, contentDescription = null, tint = if (isVert) AppColors.primary else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f), modifier = Modifier.size(16.dp))
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(stringResource(R.string.settings_dialog_vertical), fontSize = 12.sp, fontWeight = if (isVert) FontWeight.Bold else FontWeight.Normal, color = if (isVert) AppColors.primary else MaterialTheme.colorScheme.onSurface)
+                        }
+                    }
+
+                    Surface(
+                        modifier = Modifier
+                            .weight(1f)
+                            .clip(RoundedCornerShape(10.dp))
+                            .clickable { onSetFloatingSwitcherOrientation("HORIZONTAL") },
+                        shape = RoundedCornerShape(10.dp),
+                        color = if (!isVert) AppColors.primary.copy(alpha = 0.12f) else MaterialTheme.colorScheme.surface,
+                        border = BorderStroke(1.dp, if (!isVert) AppColors.primary else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.1f))
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(vertical = 8.dp, horizontal = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.Center
+                        ) {
+                            Icon(Icons.Outlined.ChevronRight, contentDescription = null, tint = if (!isVert) AppColors.primary else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f), modifier = Modifier.size(16.dp))
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(stringResource(R.string.settings_dialog_horizontal), fontSize = 12.sp, fontWeight = if (!isVert) FontWeight.Bold else FontWeight.Normal, color = if (!isVert) AppColors.primary else MaterialTheme.colorScheme.onSurface)
+                        }
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(14.dp))
+
+                // Auto-Collapse Timeout Selector
+                Text(
+                    text = stringResource(R.string.settings_dialog_auto_collapse_timeout),
+                    fontSize = 12.5.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+                Spacer(modifier = Modifier.height(2.dp))
+                Text(
+                    text = stringResource(R.string.settings_dialog_automatically_collapses_into_a_small_arrow_handle),
+                    fontSize = 11.sp,
+                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.55f)
+                )
+                Spacer(modifier = Modifier.height(6.dp))
+                val timeouts = listOf(0 to stringResource(R.string.review_ui_never), 3 to "3s", 5 to "5s", 10 to "10s", 15 to "15s")
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    timeouts.forEach { (sec, label) ->
+                        val isSelected = floatingSwitcherAutoCollapseSec == sec
+                        Surface(
+                            modifier = Modifier
+                                .weight(1f)
+                                .clip(RoundedCornerShape(8.dp))
+                                .clickable { onSetFloatingSwitcherAutoCollapseSec(sec) },
+                            shape = RoundedCornerShape(8.dp),
+                            color = if (isSelected) AppColors.primary else MaterialTheme.colorScheme.surface,
+                            border = BorderStroke(1.dp, if (isSelected) AppColors.primary else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.15f))
+                        ) {
+                            Box(
+                                modifier = Modifier.padding(vertical = 6.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    text = label,
+                                    fontSize = 11.sp,
+                                    fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                                    color = if (isSelected) Color.White else MaterialTheme.colorScheme.onSurface
+                                )
+                            }
+                        }
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(14.dp))
+
+                // Customize Items Order & Visibility
+                Text(
+                    text = stringResource(R.string.settings_dialog_customize_icons_order),
+                    fontSize = 12.5.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+                Spacer(modifier = Modifier.height(6.dp))
+
+                val allAvailable = listOf("chat", "ide", "terminal", "browser", "notes", "files", "run")
+                val currentItems = floatingSwitcherItems.toMutableList()
+                val displayedList = currentItems + allAvailable.filterNot { currentItems.contains(it) }
+
+                displayedList.forEach { itemId ->
+                    val isEnabled = currentItems.contains(itemId)
+                    val itemLabel = when (itemId) {
+                        "chat" -> stringResource(R.string.review_ui_item_chat)
+                        "ide" -> stringResource(R.string.review_ui_item_ide)
+                        "terminal" -> stringResource(R.string.review_ui_item_terminal)
+                        "browser" -> stringResource(R.string.review_ui_item_browser)
+                        "notes" -> stringResource(R.string.review_ui_item_notes)
+                        "files" -> stringResource(R.string.review_ui_item_files)
+                        "run" -> stringResource(R.string.review_ui_item_run)
+                        else -> itemId
+                    }
+                    val itemIcon = when (itemId) {
+                        "chat" -> Icons.Outlined.ChatBubbleOutline
+                        "ide" -> Icons.Outlined.Code
+                        "terminal" -> Icons.Outlined.Terminal
+                        "browser" -> Icons.Outlined.Language
+                        "notes" -> Icons.Outlined.EditNote
+                        "files" -> Icons.Outlined.FolderOpen
+                        "run" -> Icons.Outlined.PlayCircle
+                        else -> Icons.Outlined.ChatBubbleOutline
+                    }
+
+                    Surface(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 3.dp),
+                        shape = RoundedCornerShape(8.dp),
+                        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.5f),
+                        border = BorderStroke(0.8.dp, MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f))
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 10.dp, vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Checkbox(
+                                    checked = isEnabled,
+                                    onCheckedChange = { checked ->
+                                        val updated = if (checked) {
+                                            currentItems + itemId
+                                        } else {
+                                            if (currentItems.size > 1) currentItems.filter { it != itemId } else currentItems
+                                        }
+                                        onSetFloatingSwitcherItems(updated)
+                                    },
+                                    colors = CheckboxDefaults.colors(checkedColor = AppColors.primary),
+                                    modifier = Modifier.size(24.dp)
+                                )
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Icon(itemIcon, contentDescription = null, tint = if (isEnabled) AppColors.primary else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.4f), modifier = Modifier.size(18.dp))
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text(
+                                    text = itemLabel,
+                                    fontSize = 12.sp,
+                                    color = if (isEnabled) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.45f)
+                                )
+                            }
+
+                            if (isEnabled) {
+                                val itemOrderIndex = currentItems.indexOf(itemId)
+                                Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                                    IconButton(
+                                        onClick = {
+                                            if (itemOrderIndex > 0) {
+                                                val copy = currentItems.toMutableList()
+                                                val temp = copy[itemOrderIndex]
+                                                copy[itemOrderIndex] = copy[itemOrderIndex - 1]
+                                                copy[itemOrderIndex - 1] = temp
+                                                onSetFloatingSwitcherItems(copy)
+                                            }
+                                        },
+                                        enabled = itemOrderIndex > 0,
+                                        modifier = Modifier.size(26.dp)
+                                    ) {
+                                        Icon(Icons.Outlined.ExpandLess, contentDescription = stringResource(R.string.settings_dialog_move_up), modifier = Modifier.size(16.dp))
+                                    }
+                                    IconButton(
+                                        onClick = {
+                                            if (itemOrderIndex < currentItems.size - 1) {
+                                                val copy = currentItems.toMutableList()
+                                                val temp = copy[itemOrderIndex]
+                                                copy[itemOrderIndex] = copy[itemOrderIndex + 1]
+                                                copy[itemOrderIndex + 1] = temp
+                                                onSetFloatingSwitcherItems(copy)
+                                            }
+                                        },
+                                        enabled = itemOrderIndex < currentItems.size - 1,
+                                        modifier = Modifier.size(26.dp)
+                                    ) {
+                                        Icon(Icons.Outlined.ExpandMore, contentDescription = stringResource(R.string.settings_dialog_move_down), modifier = Modifier.size(16.dp))
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(10.dp))
+
+                // Reset Position Button
+                OutlinedButton(
+                    onClick = onResetFloatingSwitcherPosition,
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(8.dp),
+                    colors = ButtonDefaults.outlinedButtonColors(contentColor = AppColors.primary)
+                ) {
+                    Icon(Icons.Outlined.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(stringResource(R.string.settings_dialog_reset_screen_position_to_right_center), fontSize = 12.sp)
+                }
+            }
         }
 
         // Standalone Terminal Launcher Icon & Style Settings (PackageManager as source of truth)
@@ -548,3 +1021,269 @@ private fun AppearanceSubScreen(
     }
 }
 
+
+/** Picks which shortcut icons the chat's top bar shows (none is fine) and their order, like the floating switcher. */
+@Composable
+private fun ChatHeaderIconsCard(
+    items: List<String>,
+    cardBg: Color,
+    cardBorder: BorderStroke,
+    onSetItems: (List<String>) -> Unit
+) {
+    Surface(
+        shape = RoundedCornerShape(14.dp),
+        color = cardBg,
+        border = cardBorder,
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Column(modifier = Modifier.padding(16.dp)) {
+            Text(
+                text = stringResource(R.string.settings_dialog_chat_header_icons),
+                fontSize = 14.sp,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.onSurface
+            )
+            Spacer(modifier = Modifier.height(2.dp))
+            Text(
+                text = stringResource(R.string.settings_dialog_shortcut_buttons_in_the_chat_s_top),
+                fontSize = 11.5.sp,
+                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f)
+            )
+
+            Spacer(modifier = Modifier.height(14.dp))
+            HorizontalDivider(color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f))
+            Spacer(modifier = Modifier.height(10.dp))
+
+            val allAvailable = listOf("newchat", "ide", "terminal", "browser", "notes", "files", "run")
+            val currentItems = items.filter { it in allAvailable }
+            val displayedList = currentItems + allAvailable.filterNot { currentItems.contains(it) }
+
+            displayedList.forEach { itemId ->
+                val isEnabled = currentItems.contains(itemId)
+                val itemLabel = when (itemId) {
+                    "newchat" -> stringResource(R.string.review_ui_item_new_chat)
+                    "ide" -> stringResource(R.string.review_ui_item_ide)
+                    "terminal" -> stringResource(R.string.review_ui_item_terminal)
+                    "browser" -> stringResource(R.string.review_ui_item_browser)
+                    "notes" -> stringResource(R.string.review_ui_item_notes)
+                    "files" -> stringResource(R.string.review_ui_item_files)
+                    "run" -> stringResource(R.string.review_ui_item_run)
+                    else -> itemId
+                }
+                val itemIcon = when (itemId) {
+                    "newchat" -> Icons.Outlined.AddComment
+                    "ide" -> Icons.Outlined.Code
+                    "terminal" -> Icons.Outlined.Terminal
+                    "browser" -> Icons.Outlined.Language
+                    "notes" -> Icons.Outlined.EditNote
+                    "files" -> Icons.Outlined.FolderOpen
+                    "run" -> Icons.Outlined.PlayCircle
+                    else -> Icons.Outlined.AddComment
+                }
+
+                Surface(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(vertical = 3.dp),
+                    shape = RoundedCornerShape(8.dp),
+                    color = MaterialTheme.colorScheme.surface.copy(alpha = 0.5f),
+                    border = BorderStroke(0.8.dp, MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f))
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 10.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Checkbox(
+                                checked = isEnabled,
+                                onCheckedChange = { checked ->
+                                    onSetItems(if (checked) currentItems + itemId else currentItems.filter { it != itemId })
+                                },
+                                colors = CheckboxDefaults.colors(checkedColor = AppColors.primary),
+                                modifier = Modifier.size(24.dp)
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Icon(itemIcon, contentDescription = null, tint = if (isEnabled) AppColors.primary else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.4f), modifier = Modifier.size(18.dp))
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(
+                                text = itemLabel,
+                                fontSize = 12.sp,
+                                color = if (isEnabled) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.45f)
+                            )
+                        }
+
+                        if (isEnabled) {
+                            val index = currentItems.indexOf(itemId)
+                            Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                                IconButton(
+                                    onClick = {
+                                        if (index > 0) {
+                                            val copy = currentItems.toMutableList()
+                                            copy[index] = copy[index - 1].also { copy[index - 1] = copy[index] }
+                                            onSetItems(copy)
+                                        }
+                                    },
+                                    enabled = index > 0,
+                                    modifier = Modifier.size(26.dp)
+                                ) {
+                                    Icon(Icons.Outlined.ExpandLess, contentDescription = stringResource(R.string.settings_dialog_move_up), modifier = Modifier.size(16.dp))
+                                }
+                                IconButton(
+                                    onClick = {
+                                        if (index < currentItems.size - 1) {
+                                            val copy = currentItems.toMutableList()
+                                            copy[index] = copy[index + 1].also { copy[index + 1] = copy[index] }
+                                            onSetItems(copy)
+                                        }
+                                    },
+                                    enabled = index < currentItems.size - 1,
+                                    modifier = Modifier.size(26.dp)
+                                ) {
+                                    Icon(Icons.Outlined.ExpandMore, contentDescription = stringResource(R.string.settings_dialog_move_down), modifier = Modifier.size(16.dp))
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+
+/**
+ * Settings → Appearance card for selecting the chat composer's active-run border glow palette.
+ * Shows a live preview pill and extensible preset chips (including multi-color blends & off).
+ */
+@Composable
+private fun ComposerGlowSettingsSection(
+    cardBg: Color,
+    cardBorder: BorderStroke
+) {
+    val context = LocalContext.current
+    val isDark = isAppInDarkTheme()
+    LaunchedEffect(context) {
+        ai.antigem.data.preferences.ComposerGlowPrefs.init(context)
+    }
+    val config by ai.antigem.data.preferences.ComposerGlowPrefs.config.collectAsState()
+
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text(
+            text = "输入框运行流光",
+            fontSize = 14.sp,
+            fontWeight = FontWeight.SemiBold,
+            color = MaterialTheme.colorScheme.onSurface
+        )
+        Text(
+            text = "仅在 Agent 运行或生成回复时点亮输入框边框，空闲时保持极简静态边框。",
+            fontSize = 12.sp,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        Surface(
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(14.dp),
+            color = cardBg,
+            border = cardBorder
+        ) {
+            Column(
+                modifier = Modifier.padding(12.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                // Live preview of the selected running glow border
+                Surface(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .composerActiveBorderGlow(
+                            active = config.isEnabled,
+                            config = config,
+                            cornerRadius = 16.dp,
+                            isDark = isDark
+                        ),
+                    shape = RoundedCornerShape(16.dp),
+                    color = MaterialTheme.colorScheme.background,
+                    border = if (config.isEnabled) null else BorderStroke(
+                        1.dp,
+                        MaterialTheme.colorScheme.onSurface.copy(alpha = 0.12f)
+                    )
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text(
+                            text = if (config.isEnabled) "运行中预览 · 流光已开启" else "运行中预览 · 已关闭",
+                            fontSize = 12.5.sp,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        val activeLabel = ai.antigem.data.preferences.ComposerGlowPrefs.presets
+                            .firstOrNull { it.id == config.presetId }?.label ?: "自定义"
+                        Text(
+                            text = activeLabel,
+                            fontSize = 11.5.sp,
+                            fontWeight = FontWeight.Medium,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                    }
+                }
+
+                // Preset palette chips
+                FlowRow(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    ai.antigem.data.preferences.ComposerGlowPrefs.presets.forEach { preset ->
+                        val selected = config.presetId == preset.id
+                        Surface(
+                            onClick = { ai.antigem.data.preferences.ComposerGlowPrefs.selectPreset(preset.id) },
+                            shape = RoundedCornerShape(12.dp),
+                            color = if (selected) MaterialTheme.colorScheme.onSurface.copy(alpha = 0.10f)
+                            else MaterialTheme.colorScheme.background,
+                            border = BorderStroke(
+                                width = if (selected) 1.5.dp else 1.dp,
+                                color = if (selected) MaterialTheme.colorScheme.onSurface.copy(alpha = 0.45f)
+                                else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.10f)
+                            )
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                if (preset.argbColors.size >= 2) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(14.dp)
+                                            .clip(CircleShape)
+                                            .background(
+                                                androidx.compose.ui.graphics.Brush.linearGradient(
+                                                    preset.argbColors.map { Color(it) }
+                                                )
+                                            )
+                                    )
+                                } else {
+                                    Icon(
+                                        imageVector = Icons.Outlined.Block,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.size(14.dp)
+                                    )
+                                }
+                                Text(
+                                    text = preset.label,
+                                    fontSize = 12.sp,
+                                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

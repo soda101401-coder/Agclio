@@ -1,5 +1,7 @@
 package ai.antigem.ui.drawer
 
+import ai.antigem.theme.AppColors
+
 import ai.antigem.core.resources.R
 import androidx.compose.ui.res.stringResource
 import android.content.Context
@@ -34,8 +36,6 @@ import coil.compose.AsyncImage
 import coil.request.ImageRequest
 import ai.antigem.domain.model.ArtifactSnapshot
 import ai.antigem.theme.AntiGemDesign
-import ai.antigem.theme.ClaudeTerracotta
-import ai.antigem.theme.GeminiBlue
 import ai.antigem.ui.designsystem.DsCircleIconButton
 import ai.antigem.ui.designsystem.DsHairlineDivider
 import ai.antigem.ui.designsystem.dsGroupedCanvasColor
@@ -79,13 +79,13 @@ fun ArtifactsDrawerContent(
                 modifier = Modifier
                     .size(36.dp)
                     .clip(CircleShape)
-                    .background(ClaudeTerracotta.copy(alpha = 0.15f)),
+                    .background(AppColors.primary.copy(alpha = 0.15f)),
                 contentAlignment = Alignment.Center
             ) {
                 Icon(
                     imageVector = Icons.Outlined.Layers,
                     contentDescription = null,
-                    tint = ClaudeTerracotta,
+                    tint = AppColors.primary,
                     modifier = Modifier.size(20.dp)
                 )
             }
@@ -103,14 +103,14 @@ fun ArtifactsDrawerContent(
                     Spacer(modifier = Modifier.width(8.dp))
                     Surface(
                         shape = RoundedCornerShape(10.dp),
-                        color = ClaudeTerracotta.copy(alpha = 0.18f),
-                        border = BorderStroke(0.8.dp, ClaudeTerracotta.copy(alpha = 0.35f))
+                        color = AppColors.primary.copy(alpha = 0.18f),
+                        border = BorderStroke(0.8.dp, AppColors.primary.copy(alpha = 0.35f))
                     ) {
                         Text(
                             text = "${artifacts.size}",
                             fontSize = 11.sp,
                             fontWeight = FontWeight.Bold,
-                            color = ClaudeTerracotta,
+                            color = AppColors.primary,
                             modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
                         )
                     }
@@ -281,8 +281,8 @@ private fun ArtifactCardItem(
                     }
                 } else {
                     val (icon, bgTint, iconTint) = when {
-                        isPlan -> Triple(Icons.Outlined.AutoAwesome, ClaudeTerracotta.copy(alpha = 0.16f), ClaudeTerracotta)
-                        isWalkthrough -> Triple(Icons.Outlined.Description, GeminiBlue.copy(alpha = 0.16f), GeminiBlue)
+                        isPlan -> Triple(Icons.Outlined.AutoAwesome, AppColors.primary.copy(alpha = 0.16f), AppColors.primary)
+                        isWalkthrough -> Triple(Icons.Outlined.Description, AppColors.info.copy(alpha = 0.16f), AppColors.info)
                         else -> Triple(Icons.AutoMirrored.Outlined.InsertDriveFile, ai.antigem.theme.AppColors.accentTeal.copy(alpha = 0.16f), ai.antigem.theme.AppColors.accentTeal)
                     }
                     Box(

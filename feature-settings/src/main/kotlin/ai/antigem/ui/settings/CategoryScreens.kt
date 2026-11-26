@@ -7,9 +7,6 @@ import ai.antigem.theme.AntiGemDesign
 import ai.antigem.theme.AppColors
 import ai.antigem.theme.QuotaGreen
 import ai.antigem.ui.components.bouncyVerticalScroll
-import ai.antigem.ui.designsystem.SettingsRowGroup
-import ai.antigem.ui.designsystem.SettingsRowItem
-import ai.antigem.ui.designsystem.SettingsRowList
 import android.content.Intent
 import android.provider.Settings
 import androidx.compose.foundation.layout.Arrangement

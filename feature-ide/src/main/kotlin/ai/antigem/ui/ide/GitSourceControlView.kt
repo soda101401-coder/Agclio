@@ -1,5 +1,7 @@
 package ai.antigem.ui.ide
 
+import ai.antigem.theme.AppColors
+
 import ai.antigem.core.resources.R
 import androidx.compose.ui.res.stringResource
 import android.widget.Toast
@@ -29,7 +31,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import ai.antigem.data.daemon.*
 import ai.antigem.theme.AntiGemDesign
-import ai.antigem.theme.ClaudeTerracotta
 import ai.antigem.ui.designsystem.DsPrimaryPillButton
 import ai.antigem.ui.designsystem.dsGroupedCardColor
 import ai.antigem.ui.designsystem.dsHighContrastFill
@@ -208,7 +209,7 @@ fun GitSourceControlView(
                                                 Icon(
                                                     imageVector = Icons.Default.Check,
                                                     contentDescription = null,
-                                                    tint = ClaudeTerracotta,
+                                                    tint = AppColors.primary,
                                                     modifier = Modifier.size(14.dp)
                                                 )
                                                 Spacer(modifier = Modifier.width(4.dp))
@@ -216,7 +217,7 @@ fun GitSourceControlView(
                                             Text(
                                                 text = b.name,
                                                 fontWeight = if (b.isCurrent) FontWeight.Bold else FontWeight.Normal,
-                                                color = if (b.isCurrent) ClaudeTerracotta else MaterialTheme.colorScheme.onSurface
+                                                color = if (b.isCurrent) AppColors.primary else MaterialTheme.colorScheme.onSurface
                                             )
                                         }
                                     },
@@ -269,14 +270,14 @@ fun GitSourceControlView(
                             Icon(
                                 imageVector = Icons.Default.CloudUpload,
                                 contentDescription = stringResource(R.string.git_source_control_view_push),
-                                tint = if (unpushedCount > 0) ClaudeTerracotta else MaterialTheme.colorScheme.onSurface,
+                                tint = if (unpushedCount > 0) AppColors.primary else MaterialTheme.colorScheme.onSurface,
                                 modifier = Modifier.size(16.dp)
                             )
                         }
                         if (unpushedCount > 0) {
                             Surface(
                                 shape = RoundedCornerShape(10.dp),
-                                color = ClaudeTerracotta,
+                                color = AppColors.primary,
                                 modifier = Modifier
                                     .align(Alignment.TopEnd)
                                     .offset(x = 2.dp, y = (-2).dp)
@@ -767,7 +768,7 @@ fun GitSourceControlView(
                 showConfigDialog = false
                 configPromptReason = null
             },
-            icon = { Icon(Icons.Default.Tune, contentDescription = null, tint = ClaudeTerracotta) },
+            icon = { Icon(Icons.Default.Tune, contentDescription = null, tint = AppColors.primary) },
             title = {
                 Text(
                     text = if (configPromptReason != null) stringResource(R.string.git_source_control_view_git_author_setup) else stringResource(R.string.git_source_control_view_git_configuration),
@@ -915,7 +916,7 @@ fun GitSourceControlView(
                         Checkbox(
                             checked = configIsGlobal,
                             onCheckedChange = { configIsGlobal = it },
-                            colors = CheckboxDefaults.colors(checkedColor = ClaudeTerracotta)
+                            colors = CheckboxDefaults.colors(checkedColor = AppColors.primary)
                         )
                         Spacer(modifier = Modifier.width(4.dp))
                         Column {
@@ -957,7 +958,7 @@ fun GitSourceControlView(
                             isOperating = false
                         }
                     },
-                    colors = ButtonDefaults.buttonColors(containerColor = ClaudeTerracotta)
+                    colors = ButtonDefaults.buttonColors(containerColor = AppColors.primary)
                 ) {
                     Text(if (configPromptReason != null) stringResource(R.string.git_source_control_view_save_continue) else stringResource(R.string.claude_providers_page_save))
                 }
@@ -1029,7 +1030,7 @@ fun GitSourceControlView(
                             fontSize = 13.5.sp,
                             lineHeight = 18.sp
                         ),
-                        cursorBrush = androidx.compose.ui.graphics.SolidColor(ClaudeTerracotta),
+                        cursorBrush = androidx.compose.ui.graphics.SolidColor(AppColors.primary),
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(horizontal = 12.dp, vertical = 10.dp),
@@ -1070,7 +1071,7 @@ fun GitSourceControlView(
                         showNewBranchDialog = false
                     }
                 ) {
-                    Text(stringResource(R.string.workspace_folder_browser_dialog_create), fontWeight = FontWeight.Bold, color = ClaudeTerracotta)
+                    Text(stringResource(R.string.workspace_folder_browser_dialog_create), fontWeight = FontWeight.Bold, color = AppColors.primary)
                 }
             },
             dismissButton = {
@@ -1102,7 +1103,7 @@ fun GitSourceControlView(
                             fontSize = 13.5.sp,
                             lineHeight = 18.sp
                         ),
-                        cursorBrush = androidx.compose.ui.graphics.SolidColor(ClaudeTerracotta),
+                        cursorBrush = androidx.compose.ui.graphics.SolidColor(AppColors.primary),
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(horizontal = 12.dp, vertical = 10.dp),
@@ -1140,7 +1141,7 @@ fun GitSourceControlView(
                         showStashDialog = false
                     }
                 ) {
-                    Text(stringResource(R.string.git_source_control_view_stash), fontWeight = FontWeight.Bold, color = ClaudeTerracotta)
+                    Text(stringResource(R.string.git_source_control_view_stash), fontWeight = FontWeight.Bold, color = AppColors.primary)
                 }
             },
             dismissButton = {
@@ -1272,7 +1273,7 @@ fun GitSourceControlView(
                             isOperating = false
                         }
                     },
-                    colors = ButtonDefaults.buttonColors(containerColor = ClaudeTerracotta)
+                    colors = ButtonDefaults.buttonColors(containerColor = AppColors.primary)
                 ) {
                     Text(stringResource(R.string.git_source_control_view_unstage_all))
                 }
@@ -1289,7 +1290,7 @@ fun GitSourceControlView(
     if (showPullDialog) {
         AlertDialog(
             onDismissRequest = { showPullDialog = false },
-            icon = { Icon(Icons.Default.CloudDownload, contentDescription = null, tint = ClaudeTerracotta) },
+            icon = { Icon(Icons.Default.CloudDownload, contentDescription = null, tint = AppColors.primary) },
             title = { Text(stringResource(R.string.git_source_control_view_git_pull), fontWeight = FontWeight.Bold) },
             text = { Text(stringResource(R.string.git_source_control_view_pull_latest_changes_from_the_remote_repository)) },
             confirmButton = {
@@ -1309,7 +1310,7 @@ fun GitSourceControlView(
                             isOperating = false
                         }
                     },
-                    colors = ButtonDefaults.buttonColors(containerColor = ClaudeTerracotta)
+                    colors = ButtonDefaults.buttonColors(containerColor = AppColors.primary)
                 ) {
                     Text(stringResource(R.string.git_source_control_view_pull))
                 }
@@ -1327,7 +1328,7 @@ fun GitSourceControlView(
         val unpushedCount = status?.unpushedCount ?: status?.ahead ?: 0
         AlertDialog(
             onDismissRequest = { showPushDialog = false },
-            icon = { Icon(Icons.Default.CloudUpload, contentDescription = null, tint = ClaudeTerracotta) },
+            icon = { Icon(Icons.Default.CloudUpload, contentDescription = null, tint = AppColors.primary) },
             title = { Text(stringResource(R.string.git_source_control_view_git_push), fontWeight = FontWeight.Bold) },
             text = {
                 Column {
@@ -1355,7 +1356,7 @@ fun GitSourceControlView(
                             isOperating = false
                         }
                     },
-                    colors = ButtonDefaults.buttonColors(containerColor = ClaudeTerracotta)
+                    colors = ButtonDefaults.buttonColors(containerColor = AppColors.primary)
                 ) {
                     Text(if (unpushedCount > 0) stringResource(R.string.git_source_control_view_push_2, unpushedCount.toString()) else stringResource(R.string.git_source_control_view_push))
                 }
@@ -1372,7 +1373,7 @@ fun GitSourceControlView(
     if (showCommitDialog) {
         AlertDialog(
             onDismissRequest = { showCommitDialog = false },
-            icon = { Icon(Icons.Default.CheckCircle, contentDescription = null, tint = ClaudeTerracotta) },
+            icon = { Icon(Icons.Default.CheckCircle, contentDescription = null, tint = AppColors.primary) },
             title = { Text(stringResource(R.string.git_source_control_view_confirm_commit), fontWeight = FontWeight.Bold) },
             text = {
                 Column {
@@ -1414,7 +1415,7 @@ fun GitSourceControlView(
                             isOperating = false
                         }
                     },
-                    colors = ButtonDefaults.buttonColors(containerColor = ClaudeTerracotta)
+                    colors = ButtonDefaults.buttonColors(containerColor = AppColors.primary)
                 ) {
                     Text(stringResource(R.string.git_source_control_view_commit))
                 }
@@ -1601,7 +1602,7 @@ private fun CommitLogRow(
                         fontFamily = FontFamily.Monospace,
                         fontSize = 10.5.sp,
                         fontWeight = FontWeight.Bold,
-                        color = ClaudeTerracotta,
+                        color = AppColors.primary,
                         modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.dp)
                     )
                 }
@@ -1673,7 +1674,7 @@ private fun CommitLogRow(
 
                 if (isLoadingDetails) {
                     Box(modifier = Modifier.fillMaxWidth().padding(8.dp), contentAlignment = Alignment.Center) {
-                        CircularProgressIndicator(modifier = Modifier.size(16.dp), color = ClaudeTerracotta, strokeWidth = 2.dp)
+                        CircularProgressIndicator(modifier = Modifier.size(16.dp), color = AppColors.primary, strokeWidth = 2.dp)
                     }
                 } else if (details != null) {
                     if (details.body.isNotBlank()) {

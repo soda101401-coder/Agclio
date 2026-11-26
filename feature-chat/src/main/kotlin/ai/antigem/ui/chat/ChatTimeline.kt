@@ -190,7 +190,6 @@ internal data class ChatTimelineUiState(
     val isAtTop: Boolean,
     val showScrollButton: Boolean,
     val showWorkingRow: Boolean,
-    val isForeground: Boolean,
     val scrollDirection: ScrollDirection
 )
 
@@ -784,7 +783,6 @@ internal fun ChatTimeline(
                                         is ChatFeedItem.StreamingMessage -> {
                                             MessageBubble(
                                                 message = feedItem.message,
-                                                showWaitingIndicator = state.isForeground && !showWorkingRow,
                                                 onApproveTool = { toolCall, msgId ->
                                                     viewModel.approveAndExecuteTerminalTool(toolCall, msgId)
                                                 },
@@ -806,7 +804,6 @@ internal fun ChatTimeline(
                                                 },
                                                 summarizingModelName = summarizingModelName,
                                                 pendingQueuedUserMessage = pendingQueuedUserMessage,
-                                                canRetry = !isReadOnlyChat,
                                                 onShowArtifacts = { callbacks.onOpenArtifactsDrawer() },
                                                 artifactsCount = artifacts.size
                                             )

@@ -36,13 +36,14 @@ fun ConnectionStatusBadge(
 ) {
     var showDialog by remember { mutableStateOf(false) }
 
+    val neutralColor = MaterialTheme.colorScheme.onSurfaceVariant
     val (dotColor, labelText) = when (state) {
-        BridgeConnectionState.CONNECTED_READY -> Pair(ai.antigem.theme.AppColors.success, "桥接就绪")
-        BridgeConnectionState.STREAMING -> Pair(ai.antigem.theme.AppColors.success, "正在生成…")
-        BridgeConnectionState.SPAWNING_INSTANCE -> Pair(ai.antigem.theme.AppColors.warning, "正在预热实例…")
-        BridgeConnectionState.CONNECTING -> Pair(ai.antigem.theme.AppColors.info, "正在连接…")
-        BridgeConnectionState.RECONNECTING -> Pair(ai.antigem.theme.AppColors.info, "正在重新连接…")
-        BridgeConnectionState.OFFLINE_ERROR -> Pair(ai.antigem.theme.AppColors.danger, "桥接离线")
+        BridgeConnectionState.CONNECTED_READY -> Pair(neutralColor, "桥接就绪")
+        BridgeConnectionState.STREAMING -> Pair(MaterialTheme.colorScheme.onSurface, "正在生成…")
+        BridgeConnectionState.SPAWNING_INSTANCE -> Pair(AppColors.warning, "正在预热实例…")
+        BridgeConnectionState.CONNECTING -> Pair(neutralColor, "正在连接…")
+        BridgeConnectionState.RECONNECTING -> Pair(neutralColor, "正在重新连接…")
+        BridgeConnectionState.OFFLINE_ERROR -> Pair(AppColors.danger, "桥接离线")
     }
 
     Box(

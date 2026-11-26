@@ -70,10 +70,6 @@ class MainActivity : ComponentActivity() {
         instanceRef = java.lang.ref.WeakReference(this)
         runStartupStep("GlobalContext") { ai.antigem.data.context.GlobalContext.init(this) }
         runStartupStep("AgentMemory") { ai.antigem.data.memory.AgentMemory.init(this) }
-        ai.antigem.data.remote.inspector.NetworkInspectorManager.isEnabled =
-            appAuthPrefs.getNetworkInspectorEnabledSync()
-        ai.antigem.data.remote.inspector.NetworkInspectorManager.isFloatingBubbleEnabled =
-            appAuthPrefs.getFloatingNetworkInspectorEnabledSync()
 
         try {
             android.webkit.WebView.enableSlowWholeDocumentDraw()
@@ -327,7 +323,6 @@ class MainActivity : ComponentActivity() {
                                 ) {
                                     ChatScreen(
                                         viewModel = chatViewModel,
-                                        isForeground = currentViewMode == AppViewMode.CHAT,
                                         onNavigateToIde = {
                                             navigateToRoute(AppRoute.Ide)
                                         },

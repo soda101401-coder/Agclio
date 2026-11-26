@@ -2,6 +2,8 @@
 <resources>
     <string name="settings_section_main_title">"Settings &amp; Preferences"</string>
     <string name="settings_section_main_subtitle">"Configure your AntiGem experience"</string>
+    <string name="settings_section_themes_title">"Themes"</string>
+    <string name="settings_section_themes_subtitle">"Light, dark and system theme"</string>
     <string name="settings_section_appearance_title">"Appearance"</string>
     <string name="settings_section_appearance_subtitle">"Theme, colors and chat text size"</string>
     <string name="settings_section_chat_title">"Chat"</string>

@@ -3,7 +3,6 @@ package ai.antigem.ui.components
 import ai.antigem.data.local.LocalPtySession
 import ai.antigem.domain.model.AgentKind
 import ai.antigem.theme.AppColors
-import ai.antigem.theme.ClaudeTerracotta
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -150,13 +149,13 @@ fun NativeCliTerminalDialog(
                         modifier = Modifier
                             .size(32.dp)
                             .clip(CircleShape)
-                            .background(ClaudeTerracotta.copy(alpha = 0.16f)),
+                            .background(AppColors.primary.copy(alpha = 0.16f)),
                         contentAlignment = Alignment.Center
                     ) {
                         Icon(
                             imageVector = Icons.Default.Warning,
                             contentDescription = null,
-                            tint = ClaudeTerracotta,
+                            tint = AppColors.primary,
                             modifier = Modifier.size(18.dp)
                         )
                     }
@@ -193,7 +192,7 @@ fun NativeCliTerminalDialog(
                                 attachSameSession = canResumeSameSession
                                 stage = HandoffStage.RUNNING_TERMINAL
                             },
-                            colors = ButtonDefaults.buttonColors(containerColor = ClaudeTerracotta),
+                            colors = ButtonDefaults.buttonColors(containerColor = AppColors.primary),
                             shape = RoundedCornerShape(10.dp),
                             modifier = Modifier.fillMaxWidth(),
                             contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp)
@@ -257,7 +256,7 @@ fun NativeCliTerminalDialog(
         }
         val isSameSessionMode = attachSameSession && canResumeSameSession
         val badgeText = if (isSameSessionMode) "同一会话衔接" else "共享工作区"
-        val badgeColor = if (isSameSessionMode) AppColors.success else ClaudeTerracotta
+        val badgeColor = if (isSameSessionMode) AppColors.success else AppColors.primary
         val displayDir = workingDir?.trim()?.takeIf { it.isNotEmpty() } ?: "默认工作区"
 
         Column(
@@ -329,9 +328,9 @@ fun NativeCliTerminalDialog(
                         Spacer(modifier = Modifier.weight(1f))
 
                         Surface(
-                            color = ClaudeTerracotta.copy(alpha = 0.18f),
+                            color = AppColors.primary.copy(alpha = 0.18f),
                             shape = RoundedCornerShape(8.dp),
-                            border = BorderStroke(0.5.dp, ClaudeTerracotta.copy(alpha = 0.5f)),
+                            border = BorderStroke(0.5.dp, AppColors.primary.copy(alpha = 0.5f)),
                             modifier = Modifier
                                 .clip(RoundedCornerShape(8.dp))
                                 .clickable { cleanupAndDismiss() }
@@ -344,12 +343,12 @@ fun NativeCliTerminalDialog(
                                 Icon(
                                     imageVector = Icons.AutoMirrored.Filled.ArrowBack,
                                     contentDescription = "返回统一聊天",
-                                    tint = ClaudeTerracotta,
+                                    tint = AppColors.primary,
                                     modifier = Modifier.size(14.dp)
                                 )
                                 Text(
                                     text = "返回统一聊天",
-                                    color = ClaudeTerracotta,
+                                    color = AppColors.primary,
                                     fontSize = 12.sp,
                                     fontWeight = FontWeight.SemiBold,
                                     maxLines = 1
@@ -425,7 +424,7 @@ fun NativeCliTerminalDialog(
                             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                                 Button(
                                     onClick = { launchAttempt++ },
-                                    colors = ButtonDefaults.buttonColors(containerColor = ClaudeTerracotta),
+                                    colors = ButtonDefaults.buttonColors(containerColor = AppColors.primary),
                                     shape = RoundedCornerShape(10.dp)
                                 ) {
                                     Icon(
@@ -453,7 +452,7 @@ fun NativeCliTerminalDialog(
                             contentAlignment = Alignment.Center
                         ) {
                             CircularProgressIndicator(
-                                color = ClaudeTerracotta,
+                                color = AppColors.primary,
                                 strokeWidth = 2.dp,
                                 modifier = Modifier.size(28.dp)
                             )

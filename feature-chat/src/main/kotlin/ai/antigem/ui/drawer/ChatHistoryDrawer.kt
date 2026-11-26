@@ -1,5 +1,7 @@
 package ai.antigem.ui.drawer
 
+import ai.antigem.theme.AppColors
+
 import ai.antigem.core.resources.R
 import ai.antigem.domain.model.AgentKind
 import androidx.compose.material.icons.filled.KeyboardDoubleArrowRight
@@ -90,8 +92,6 @@ import ai.antigem.domain.model.Conversation
 import androidx.compose.material.icons.outlined.Code
 import androidx.compose.material.icons.outlined.Description
 import ai.antigem.theme.AntiGemDesign
-import ai.antigem.theme.ClaudeTerracotta
-import ai.antigem.theme.GeminiBlue
 import ai.antigem.ui.designsystem.DsHairlineDivider
 import ai.antigem.ui.designsystem.DsSectionHeader
 import ai.antigem.ui.designsystem.dsGroupedCanvasColor
@@ -889,13 +889,13 @@ fun ChatHistoryDrawer(
                                             text = if (isExpanded) stringResource(R.string.chat_history_drawer_show_less) else stringResource(R.string.chat_history_drawer_show_more, (chats.size - 5).toString()),
                                             fontSize = 11.5.sp,
                                             fontWeight = FontWeight.Medium,
-                                            color = ClaudeTerracotta
+                                            color = AppColors.primary
                                         )
                                         Spacer(modifier = Modifier.width(2.dp))
                                         Icon(
                                             imageVector = if (isExpanded) Icons.Default.KeyboardArrowUp else Icons.Default.KeyboardArrowDown,
                                             contentDescription = null,
-                                            tint = ClaudeTerracotta,
+                                            tint = AppColors.primary,
                                             modifier = Modifier.size(14.dp)
                                         )
                                     }
@@ -1151,7 +1151,7 @@ private fun ChatHistoryItemRow(
                 Icon(
                     imageVector = Icons.AutoMirrored.Filled.CallSplit,
                     contentDescription = stringResource(R.string.chat_history_drawer_subagent),
-                    tint = if (isSelected) ClaudeTerracotta else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
+                    tint = if (isSelected) AppColors.primary else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
                     modifier = Modifier.size(15.dp)
                 )
                 if (statusDotColor != null) {
@@ -1169,7 +1169,7 @@ private fun ChatHistoryItemRow(
             Box(contentAlignment = Alignment.Center) {
                 if (conv.isCloud) {
                     Icon(Icons.Outlined.Cloud, stringResource(R.string.chat_history_drawer_cloud_chat),
-                        tint = GeminiBlue, modifier = Modifier.size(21.dp))
+                        tint = AppColors.info, modifier = Modifier.size(21.dp))
                 } else {
                     val label = conv.agent.label()
                     Box(Modifier.semantics { contentDescription = label }) {
@@ -1221,12 +1221,12 @@ private fun ChatHistoryItemRow(
                 if (subagents.isNotEmpty()) {
                     Surface(
                         shape = RoundedCornerShape(12.dp),
-                        color = if (isSubagentsExpanded) ClaudeTerracotta.copy(alpha = 0.15f) else MaterialTheme.colorScheme.surfaceVariant.copy(
+                        color = if (isSubagentsExpanded) AppColors.primary.copy(alpha = 0.15f) else MaterialTheme.colorScheme.surfaceVariant.copy(
                             alpha = 0.7f
                         ),
                         border = BorderStroke(
                             1.dp,
-                            if (isSubagentsExpanded) ClaudeTerracotta.copy(alpha = 0.4f) else Color.Transparent
+                            if (isSubagentsExpanded) AppColors.primary.copy(alpha = 0.4f) else Color.Transparent
                         ),
                         modifier = Modifier
                             .clip(RoundedCornerShape(12.dp))
@@ -1240,13 +1240,13 @@ private fun ChatHistoryItemRow(
                                 text = "${subagents.size}",
                                 fontSize = 10.sp,
                                 fontWeight = FontWeight.SemiBold,
-                                color = if (isSubagentsExpanded) ClaudeTerracotta else MaterialTheme.colorScheme.onSurfaceVariant
+                                color = if (isSubagentsExpanded) AppColors.primary else MaterialTheme.colorScheme.onSurfaceVariant
                             )
                             Spacer(modifier = Modifier.width(2.dp))
                             Icon(
                                 imageVector = if (isSubagentsExpanded) Icons.Default.KeyboardArrowUp else Icons.Default.KeyboardArrowDown,
                                 contentDescription = if (isSubagentsExpanded) stringResource(R.string.chat_history_drawer_collapse_subagents) else stringResource(R.string.chat_history_drawer_expand_subagents),
-                                tint = if (isSubagentsExpanded) ClaudeTerracotta else MaterialTheme.colorScheme.onSurfaceVariant,
+                                tint = if (isSubagentsExpanded) AppColors.primary else MaterialTheme.colorScheme.onSurfaceVariant,
                                 modifier = Modifier.size(13.dp)
                             )
                         }
@@ -1398,7 +1398,7 @@ private fun ChatHistoryItemRow(
                         Icon(
                             imageVector = Icons.AutoMirrored.Filled.CallSplit,
                             contentDescription = null,
-                            tint = ClaudeTerracotta,
+                            tint = AppColors.primary,
                             modifier = Modifier.size(18.dp)
                         )
                     },
@@ -1453,7 +1453,7 @@ private fun ChatHistoryItemRow(
                         Icon(
                             imageVector = Icons.Outlined.Description,
                             contentDescription = null,
-                            tint = GeminiBlue,
+                            tint = AppColors.info,
                             modifier = Modifier.size(18.dp)
                         )
                     },
@@ -1503,7 +1503,7 @@ private fun ChatHistoryItemRow(
                         Icon(
                             imageVector = Icons.Outlined.Share,
                             contentDescription = null,
-                            tint = ClaudeTerracotta,
+                            tint = AppColors.primary,
                             modifier = Modifier.size(18.dp)
                         )
                     },
@@ -1656,13 +1656,13 @@ fun SearchChatsDialog(
                             modifier = Modifier
                                 .size(34.dp)
                                 .clip(RoundedCornerShape(8.dp))
-                                .background(ClaudeTerracotta.copy(alpha = 0.15f)),
+                                .background(AppColors.primary.copy(alpha = 0.15f)),
                             contentAlignment = Alignment.Center
                         ) {
                             Icon(
                                 imageVector = Icons.Default.Search,
                                 contentDescription = null,
-                                tint = ClaudeTerracotta,
+                                tint = AppColors.primary,
                                 modifier = Modifier.size(18.dp)
                             )
                         }
@@ -1702,7 +1702,7 @@ fun SearchChatsDialog(
                     color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
                     border = BorderStroke(
                         1.5.dp,
-                        if (query.isNotBlank()) ClaudeTerracotta else MaterialTheme.colorScheme.outlineVariant.copy(
+                        if (query.isNotBlank()) AppColors.primary else MaterialTheme.colorScheme.outlineVariant.copy(
                             alpha = 0.3f
                         )
                     ),
@@ -1717,7 +1717,7 @@ fun SearchChatsDialog(
                         Icon(
                             imageVector = Icons.Default.Search,
                             contentDescription = null,
-                            tint = if (query.isNotBlank()) ClaudeTerracotta else MaterialTheme.colorScheme.onSurfaceVariant.copy(
+                            tint = if (query.isNotBlank()) AppColors.primary else MaterialTheme.colorScheme.onSurfaceVariant.copy(
                                 alpha = 0.6f
                             ),
                             modifier = Modifier.size(18.dp)
@@ -1732,7 +1732,7 @@ fun SearchChatsDialog(
                                 fontSize = 14.sp,
                                 lineHeight = 20.sp
                             ),
-                            cursorBrush = SolidColor(ClaudeTerracotta),
+                            cursorBrush = SolidColor(AppColors.primary),
                             modifier = Modifier.weight(1f),
                             decorationBox = { innerTextField ->
                                 if (query.isEmpty()) {
@@ -1776,12 +1776,12 @@ fun SearchChatsDialog(
                         val isSelected = selectedTimeFilter == timeLabel
                         Surface(
                             shape = RoundedCornerShape(8.dp),
-                            color = if (isSelected) ClaudeTerracotta.copy(alpha = 0.15f) else MaterialTheme.colorScheme.surfaceVariant.copy(
+                            color = if (isSelected) AppColors.primary.copy(alpha = 0.15f) else MaterialTheme.colorScheme.surfaceVariant.copy(
                                 alpha = 0.35f
                             ),
                             border = BorderStroke(
                                 1.dp,
-                                if (isSelected) ClaudeTerracotta else MaterialTheme.colorScheme.outlineVariant.copy(
+                                if (isSelected) AppColors.primary else MaterialTheme.colorScheme.outlineVariant.copy(
                                     alpha = 0.2f
                                 )
                             ),
@@ -1798,7 +1798,7 @@ fun SearchChatsDialog(
                                 }),
                                 fontSize = 11.5.sp,
                                 fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
-                                color = if (isSelected) ClaudeTerracotta else MaterialTheme.colorScheme.onSurface.copy(
+                                color = if (isSelected) AppColors.primary else MaterialTheme.colorScheme.onSurface.copy(
                                     alpha = 0.8f
                                 ),
                                 modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp)
@@ -1818,12 +1818,12 @@ fun SearchChatsDialog(
                             val isSelected = selectedWorkspaceFilter == wsName
                             Surface(
                                 shape = RoundedCornerShape(8.dp),
-                                color = if (isSelected) ClaudeTerracotta.copy(alpha = 0.15f) else MaterialTheme.colorScheme.surfaceVariant.copy(
+                                color = if (isSelected) AppColors.primary.copy(alpha = 0.15f) else MaterialTheme.colorScheme.surfaceVariant.copy(
                                     alpha = 0.35f
                                 ),
                                 border = BorderStroke(
                                     1.dp,
-                                    if (isSelected) ClaudeTerracotta else MaterialTheme.colorScheme.outlineVariant.copy(
+                                    if (isSelected) AppColors.primary else MaterialTheme.colorScheme.outlineVariant.copy(
                                         alpha = 0.2f
                                     )
                                 ),
@@ -1840,7 +1840,7 @@ fun SearchChatsDialog(
                                         Icon(
                                             imageVector = Icons.Default.Folder,
                                             contentDescription = null,
-                                            tint = if (isSelected) ClaudeTerracotta else MaterialTheme.colorScheme.onSurface.copy(
+                                            tint = if (isSelected) AppColors.primary else MaterialTheme.colorScheme.onSurface.copy(
                                                 alpha = 0.6f
                                             ),
                                             modifier = Modifier.size(12.dp)
@@ -1850,7 +1850,7 @@ fun SearchChatsDialog(
                                         text = if (wsName == "All") stringResource(R.string.skills_and_plugins_sub_screen_all) else wsName,
                                         fontSize = 11.5.sp,
                                         fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
-                                        color = if (isSelected) ClaudeTerracotta else MaterialTheme.colorScheme.onSurface.copy(
+                                        color = if (isSelected) AppColors.primary else MaterialTheme.colorScheme.onSurface.copy(
                                             alpha = 0.8f
                                         )
                                     )
@@ -1913,12 +1913,12 @@ fun SearchChatsDialog(
                             val isSelected = conv.id == currentConversationId
                             Surface(
                                 shape = RoundedCornerShape(10.dp),
-                                color = if (isSelected) ClaudeTerracotta.copy(alpha = 0.1f) else MaterialTheme.colorScheme.surfaceVariant.copy(
+                                color = if (isSelected) AppColors.primary.copy(alpha = 0.1f) else MaterialTheme.colorScheme.surfaceVariant.copy(
                                     alpha = 0.35f
                                 ),
                                 border = BorderStroke(
                                     1.dp,
-                                    if (isSelected) ClaudeTerracotta.copy(alpha = 0.4f) else MaterialTheme.colorScheme.outlineVariant.copy(
+                                    if (isSelected) AppColors.primary.copy(alpha = 0.4f) else MaterialTheme.colorScheme.outlineVariant.copy(
                                         alpha = 0.15f
                                     )
                                 ),
@@ -1944,7 +1944,7 @@ fun SearchChatsDialog(
                                             text = conv.title,
                                             fontSize = 13.5.sp,
                                             fontWeight = FontWeight.SemiBold,
-                                            color = if (isSelected) ClaudeTerracotta else MaterialTheme.colorScheme.onSurface,
+                                            color = if (isSelected) AppColors.primary else MaterialTheme.colorScheme.onSurface,
                                             maxLines = 1,
                                             overflow = TextOverflow.Ellipsis,
                                             modifier = Modifier.weight(1f)
@@ -2009,13 +2009,13 @@ fun SearchChatsDialog(
                                         if (conv.modelId.isNotBlank()) {
                                             Surface(
                                                 shape = RoundedCornerShape(4.dp),
-                                                color = ClaudeTerracotta.copy(alpha = 0.1f)
+                                                color = AppColors.primary.copy(alpha = 0.1f)
                                             ) {
                                                 Text(
                                                     text = conv.modelId.substringAfterLast('/'),
                                                     fontSize = 10.sp,
                                                     fontWeight = FontWeight.Medium,
-                                                    color = ClaudeTerracotta,
+                                                    color = AppColors.primary,
                                                     modifier = Modifier.padding(horizontal = 5.dp, vertical = 2.dp)
                                                 )
                                             }

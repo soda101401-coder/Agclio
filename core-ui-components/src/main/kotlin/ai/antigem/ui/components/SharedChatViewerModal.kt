@@ -137,8 +137,7 @@ fun SharedChatViewerModal(
                     ) {
                         items(data.messages, key = { it.id }) { msg ->
                             MessageBubble(
-                                message = msg,
-                                canRetry = false
+                                message = msg
                             )
                         }
                     }

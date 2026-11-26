@@ -140,7 +140,7 @@ fun AgentApprovalPanel(
         color = dsGroupedCardColor(),
         border = BorderStroke(
             AntiGemDesign.borders.hairline,
-            ai.antigem.theme.AppColors.warning.copy(alpha = if (isDark) 0.55f else 0.4f)
+            MaterialTheme.colorScheme.outlineVariant.copy(alpha = if (isDark) 0.55f else 0.35f)
         ),
         shadowElevation = if (isDark) 0.dp else 4.dp
     ) {

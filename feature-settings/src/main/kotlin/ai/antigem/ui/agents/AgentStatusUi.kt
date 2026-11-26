@@ -359,21 +359,26 @@ fun AgentMark(agent: AgentKind, modifier: Modifier = Modifier, size: Dp = 32.dp,
 /** One agent row: mark, name, state, detail and its action. */
 @Composable
 fun AgentStatusRow(entry: AgentStatusEntry, modifier: Modifier = Modifier, onActionDone: () -> Unit = {}) {
+    val statusTextColor = if (entry.isReady || entry.pending) {
+        MaterialTheme.colorScheme.onSurfaceVariant
+    } else {
+        entry.color
+    }
     Row(modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        AgentMark(entry.agent, size = 34.dp, statusColor = entry.color)
+        AgentMark(entry.agent, size = 34.dp, statusColor = if (entry.isReady) null else statusTextColor)
         Spacer(Modifier.width(10.dp))
         Column(Modifier.weight(1f)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(entry.agent.label(), fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface)
                 Spacer(Modifier.width(6.dp))
-                Text(entry.label, fontSize = 11.5.sp, fontWeight = FontWeight.Medium, color = entry.color, maxLines = 1)
+                Text(entry.label, fontSize = 11.5.sp, fontWeight = FontWeight.Medium, color = statusTextColor, maxLines = 1)
             }
             entry.detail?.let {
                 Text(
                     it,
                     fontSize = 11.5.sp,
                     lineHeight = 15.sp,
-                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 3,
                     overflow = TextOverflow.Ellipsis
                 )
@@ -381,7 +386,7 @@ fun AgentStatusRow(entry: AgentStatusEntry, modifier: Modifier = Modifier, onAct
         }
         entry.action?.let { action ->
             Spacer(Modifier.width(8.dp))
-            AgentActionPill(action.label, entry.agent.accent()) {
+            AgentActionPill(action.label, MaterialTheme.colorScheme.onSurface) {
                 action.onClick()
                 onActionDone()
             }
@@ -394,8 +399,8 @@ fun AgentActionPill(text: String, color: Color, onClick: () -> Unit) {
     Surface(
         onClick = onClick,
         shape = RoundedCornerShape(14.dp),
-        color = color.copy(alpha = 0.14f),
-        border = BorderStroke(1.dp, color.copy(alpha = 0.35f))
+        color = MaterialTheme.colorScheme.surfaceVariant,
+        border = BorderStroke(0.75.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f))
     ) {
         Text(
             text,
@@ -422,8 +427,11 @@ fun AgentStatusIndicator(
     val claude = entries.find { it.agent == AgentKind.CLAUDE }
     val openCode = entries.find { it.agent == AgentKind.OPENCODE }
     val codex = entries.find { it.agent == AgentKind.CODEX }
-    // one slice per enabled agent
-    val colors = listOfNotNull(agy, claude, openCode, codex).map { it.color }
+    val neutralColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.55f)
+    // Normal/ready states stay monochrome; semantic colors appear only for offline/attention states.
+    val colors = listOfNotNull(agy, claude, openCode, codex).map { entry ->
+        if (entry.isReady || entry.pending) neutralColor else entry.color
+    }
     Box(
         modifier = modifier.size(36.dp).clip(CircleShape).clickable { open = true },
         contentAlignment = Alignment.Center

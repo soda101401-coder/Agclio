@@ -1,5 +1,7 @@
 package ai.antigem.ui.ide
 
+import ai.antigem.theme.AppColors
+
 import ai.antigem.core.resources.R
 import androidx.compose.ui.res.stringResource
 import androidx.compose.animation.AnimatedVisibility
@@ -51,7 +53,6 @@ import ai.antigem.data.daemon.OpenTab
 import ai.antigem.data.daemon.ProjectItem
 import ai.antigem.data.daemon.IdeDaemonManager
 import ai.antigem.theme.AntiGemDesign
-import ai.antigem.theme.ClaudeTerracotta
 import ai.antigem.ui.components.LocalTerminalContent
 import ai.antigem.ui.designsystem.DsPresetChip
 import ai.antigem.ui.designsystem.DsPrimaryPillButton
@@ -80,7 +81,6 @@ import kotlinx.coroutines.delay
 
 import ai.antigem.data.daemon.TabDiskUpdateResult
 import androidx.compose.ui.draw.clip
-import ai.antigem.theme.GeminiBlue
 import ai.antigem.data.ide.RunConfigManager
 import ai.antigem.data.ide.RunConfiguration
 import ai.antigem.data.local.LocalTerminalManager
@@ -661,7 +661,7 @@ fun IdeScreen(
                                 verticalAlignment = Alignment.CenterVertically,
                                 modifier = Modifier
                                     .clip(RoundedCornerShape(AntiGemDesign.radii.md))
-                                    .background(if (isCustomMode) GeminiBlue.copy(alpha = 0.16f) else ai.antigem.theme.AppColors.success.copy(alpha = 0.14f))
+                                    .background(if (isCustomMode) AppColors.info.copy(alpha = 0.16f) else ai.antigem.theme.AppColors.success.copy(alpha = 0.14f))
                             ) {
                                 IconButton(
                                     onClick = {
@@ -697,7 +697,7 @@ fun IdeScreen(
                                         Icon(
                                             imageVector = Icons.Default.PlayArrow,
                                             contentDescription = if (isCustomMode) stringResource(R.string.ide_screen_run_profile, selectedProfileName.toString()) else stringResource(R.string.ide_screen_run_active_file),
-                                            tint = if (isCustomMode) GeminiBlue else ai.antigem.theme.AppColors.success,
+                                            tint = if (isCustomMode) AppColors.info else ai.antigem.theme.AppColors.success,
                                             modifier = Modifier.size(20.dp)
                                         )
                                         if (isCustomMode) {
@@ -706,7 +706,7 @@ fun IdeScreen(
                                                     .align(Alignment.TopEnd)
                                                     .size(6.dp)
                                                     .clip(CircleShape)
-                                                    .background(GeminiBlue)
+                                                    .background(AppColors.info)
                                             )
                                         }
                                     }
@@ -724,7 +724,7 @@ fun IdeScreen(
                                     Icon(
                                         imageVector = Icons.Default.ArrowDropDown,
                                         contentDescription = stringResource(R.string.ide_screen_run_configurations),
-                                        tint = if (isCustomMode) GeminiBlue else ai.antigem.theme.AppColors.success,
+                                        tint = if (isCustomMode) AppColors.info else ai.antigem.theme.AppColors.success,
                                         modifier = Modifier.size(18.dp)
                                     )
                                 }
@@ -836,7 +836,7 @@ fun IdeScreen(
                                                 Icon(
                                                     imageVector = Icons.Default.Tune,
                                                     contentDescription = null,
-                                                    tint = if (isSelected) GeminiBlue else MaterialTheme.colorScheme.onSurfaceVariant,
+                                                    tint = if (isSelected) AppColors.info else MaterialTheme.colorScheme.onSurfaceVariant,
                                                     modifier = Modifier.size(18.dp)
                                                 )
                                             },
@@ -845,7 +845,7 @@ fun IdeScreen(
                                                     Icon(
                                                         Icons.Default.Check,
                                                         contentDescription = stringResource(R.string.project_picker_bottom_sheet_selected),
-                                                        tint = GeminiBlue,
+                                                        tint = AppColors.info,
                                                         modifier = Modifier.size(16.dp)
                                                     )
                                                 }
@@ -1024,7 +1024,7 @@ fun IdeScreen(
                                         Icon(
                                             imageVector = Icons.Default.Difference,
                                             contentDescription = null,
-                                            tint = ClaudeTerracotta,
+                                            tint = AppColors.primary,
                                             modifier = Modifier.size(13.dp)
                                         )
                                         Spacer(modifier = Modifier.width(5.dp))
@@ -1040,7 +1040,7 @@ fun IdeScreen(
                                     Text(
                                         text = if (tab.isModified) "${tab.name} *" else tab.name,
                                         style = MaterialTheme.typography.bodySmall,
-                                        color = if (isSelected) (if (tab.isDiff) ClaudeTerracotta else if (tab.isReadOnly) ai.antigem.theme.AppColors.warning else MaterialTheme.colorScheme.onSurface) else (if (tab.isReadOnly) ai.antigem.theme.AppColors.editorMuted else ai.antigem.theme.AppColors.editorMuted),
+                                        color = if (isSelected) (if (tab.isDiff) AppColors.primary else if (tab.isReadOnly) ai.antigem.theme.AppColors.warning else MaterialTheme.colorScheme.onSurface) else (if (tab.isReadOnly) ai.antigem.theme.AppColors.editorMuted else ai.antigem.theme.AppColors.editorMuted),
                                         fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal
                                     )
                                     Spacer(modifier = Modifier.width(8.dp))
@@ -1534,7 +1534,7 @@ fun IdeScreen(
                     onDismissRequest = { tabToClose = null },
                     shape = RoundedCornerShape(AntiGemDesign.radii.popover),
                     containerColor = dsGroupedCardColor(),
-                    icon = { Icon(Icons.Default.Warning, contentDescription = null, tint = ClaudeTerracotta) },
+                    icon = { Icon(Icons.Default.Warning, contentDescription = null, tint = AppColors.primary) },
                     title = { Text(stringResource(R.string.ide_screen_unsaved_changes), fontWeight = FontWeight.Bold) },
                     text = { Text(stringResource(R.string.ide_screen_do_you_want_to_save_the_changes, closingTarget.name.toString())) },
                     confirmButton = {
@@ -1559,7 +1559,7 @@ fun IdeScreen(
                                     }
                                 }
                             },
-                            colors = ButtonDefaults.buttonColors(containerColor = ClaudeTerracotta)
+                            colors = ButtonDefaults.buttonColors(containerColor = AppColors.primary)
                         ) {
                             Text(stringResource(R.string.ide_screen_save_close))
                         }
@@ -1617,7 +1617,7 @@ fun IdeScreen(
                                     }
                                 }
                             },
-                            colors = ButtonDefaults.buttonColors(containerColor = ClaudeTerracotta)
+                            colors = ButtonDefaults.buttonColors(containerColor = AppColors.primary)
                         ) {
                             Text(stringResource(R.string.ide_screen_overwrite_disk_keep_mine))
                         }

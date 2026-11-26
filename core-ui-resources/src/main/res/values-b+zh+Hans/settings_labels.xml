@@ -2,6 +2,8 @@
 <resources>
     <string name="settings_section_main_title">"设置与偏好"</string>
     <string name="settings_section_main_subtitle">"自定义 AntiGem 的使用体验"</string>
+    <string name="settings_section_themes_title">"主题"</string>
+    <string name="settings_section_themes_subtitle">"深色、浅色与跟随系统切换"</string>
     <string name="settings_section_appearance_title">"外观"</string>
     <string name="settings_section_appearance_subtitle">"主题、配色与聊天字号"</string>
     <string name="settings_section_chat_title">"聊天"</string>

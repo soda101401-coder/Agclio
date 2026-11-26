@@ -5,9 +5,6 @@
 
 package ai.antigem.ui.settings
 
-import ai.antigem.ui.designsystem.SettingsRowGroup
-import ai.antigem.ui.designsystem.SettingsRowItem
-import ai.antigem.ui.designsystem.SettingsRowList
 
 import androidx.annotation.StringRes
 import ai.antigem.core.resources.R
@@ -119,7 +116,6 @@ internal fun MainSettingsMenuScreen(
     val isServerOnline by agyBackend.isServerOnline.collectAsState()
     val isBridgeOnline by agyBackend.isBridgeOnline.collectAsState()
     val useSshTerminal by authPrefs.useSshTerminal.collectAsState(initial = false)
-    val isFloatingDiagnosticsEnabled by authPrefs.isFloatingDiagnosticsEnabled.collectAsState(initial = false)
     val isLocalToolsInstalled by authPrefs.isLocalToolsInstalled.collectAsState(initial = false)
 
     MainSettingsMenu(
@@ -128,7 +124,6 @@ internal fun MainSettingsMenuScreen(
         isBridgeOnline = isBridgeOnline == true,
         useSshTerminal = useSshTerminal,
         mcpManager = mcpManager,
-        isFloatingDiagnosticsEnabled = isFloatingDiagnosticsEnabled,
         isLocalToolsInstalled = isLocalToolsInstalled,
         cardBg = cardBg,
         scrollState = scrollState,
@@ -217,7 +212,6 @@ private fun MainSettingsMenu(
     isBridgeOnline: Boolean,
     useSshTerminal: Boolean,
     mcpManager: ai.antigem.data.agent.agy.AgyMcpManager,
-    isFloatingDiagnosticsEnabled: Boolean = false,
     isLocalToolsInstalled: Boolean = false,
     cardBg: Color,
     scrollState: androidx.compose.foundation.ScrollState,
@@ -250,7 +244,8 @@ private fun MainSettingsMenu(
         cardBg = cardBg,
         groups = listOf(
             listOf(
-                row(SettingsSection.APPEARANCE, Icons.Outlined.Palette, c.accentPink, ai.antigem.theme.ThemeManager.current.name),
+                row(SettingsSection.THEMES, Icons.Outlined.Palette, c.accentPink, ai.antigem.theme.ThemeManager.current.name),
+                row(SettingsSection.APPEARANCE, Icons.Outlined.Tune, c.accentIndigo),
                 row(SettingsSection.CHAT, Icons.Outlined.ChatBubbleOutline, c.accentAlt),
                 row(SettingsSection.NOTIFICATIONS, Icons.Outlined.NotificationsNone, c.warning)
             ),
@@ -301,13 +296,6 @@ private fun MainSettingsMenu(
                 row(SettingsSection.DATA_SECURITY, Icons.Outlined.Security, c.success)
             ),
             listOf(
-                row(
-                    SettingsSection.DIAGNOSTICS,
-                    Icons.Outlined.Tune,
-                    c.success,
-                    if (isFloatingDiagnosticsEnabled) stringResource(R.string.settings_hud_on) else null,
-                    if (isFloatingDiagnosticsEnabled) QuotaGreen else null
-                ),
                 row(SettingsSection.ABOUT, Icons.Outlined.Info, c.accentAlt, "v${ai.antigem.data.preferences.AppBuildConfig.versionName}")
             )
         )
@@ -352,19 +340,39 @@ internal fun AgentProvidersMenu(
         claudeColor = state.dotColor
     }
 
-    fun agentRow(section: SettingsSection, icon: ImageVector, tint: Color, value: String? = null, valueColor: Color? = null) =
-        SettingsRowItem(
-            icon, tint, resources.getString(section.titleRes), value, valueColor
-        ) { onNavigate(section) }
+    fun agentRow(
+        section: SettingsSection,
+        icon: ImageVector,
+        tint: Color,
+        value: String? = null,
+        valueColor: Color? = null,
+        brandMark: ai.antigem.ui.components.BrandMarkSpec? = null
+    ) = SettingsRowItem(
+        icon, tint, resources.getString(section.titleRes), value, valueColor,
+        brandMark = brandMark,
+        useBrandTint = section != SettingsSection.PASEO
+    ) { onNavigate(section) }
 
     val rows = listOfNotNull(
-        if (agyOn) agentRow(SettingsSection.ANTIGRAVITY, Icons.Outlined.RocketLaunch, AppColors.info,
-            if (activeMcp > 0) "$activeMcp MCP" else null) else null,
-        if (claude != null && claudeOn) agentRow(SettingsSection.CLAUDE, Icons.Outlined.AutoAwesome, ClaudeAccent, claudeValue, claudeColor) else null,
-        if (openCode != null && openCodeOn) agentRow(SettingsSection.OPENCODE, Icons.Outlined.Code, ai.antigem.ui.components.OpenCodeAccent, openCodeState?.label,
-            if (openCodeState == ai.antigem.data.agent.opencode.OpenCodeState.READY) QuotaGreen else c.warning) else null,
-        if (codex != null && codexOn) agentRow(SettingsSection.CODEX, Icons.Outlined.Terminal, ai.antigem.ui.components.CodexAccent, codexState?.label,
-            if (codexState == ai.antigem.data.agent.codex.CodexState.READY) QuotaGreen else c.warning) else null,
+        if (agyOn) agentRow(
+            SettingsSection.ANTIGRAVITY, Icons.Outlined.RocketLaunch, AppColors.info,
+            if (activeMcp > 0) "$activeMcp MCP" else null,
+            brandMark = ai.antigem.ui.components.BrandMarks.forAgent(ai.antigem.domain.model.AgentKind.AGY)
+        ) else null,
+        if (claude != null && claudeOn) agentRow(
+            SettingsSection.CLAUDE, Icons.Outlined.AutoAwesome, ClaudeAccent, claudeValue, claudeColor,
+            brandMark = ai.antigem.ui.components.BrandMarks.forAgent(ai.antigem.domain.model.AgentKind.CLAUDE)
+        ) else null,
+        if (openCode != null && openCodeOn) agentRow(
+            SettingsSection.OPENCODE, Icons.Outlined.Code, ai.antigem.ui.components.OpenCodeAccent, openCodeState?.label,
+            if (openCodeState == ai.antigem.data.agent.opencode.OpenCodeState.READY) QuotaGreen else c.warning,
+            brandMark = ai.antigem.ui.components.BrandMarks.forAgent(ai.antigem.domain.model.AgentKind.OPENCODE)
+        ) else null,
+        if (codex != null && codexOn) agentRow(
+            SettingsSection.CODEX, Icons.Outlined.Terminal, ai.antigem.ui.components.CodexAccent, codexState?.label,
+            if (codexState == ai.antigem.data.agent.codex.CodexState.READY) QuotaGreen else c.warning,
+            brandMark = ai.antigem.ui.components.BrandMarks.forAgent(ai.antigem.domain.model.AgentKind.CODEX)
+        ) else null,
         if (paseo != null) agentRow(SettingsSection.PASEO, Icons.Outlined.Hub, c.accentTeal,
             paseo.diagnostic.collectAsState().value?.let { if (it.daemonOnline) "在线" else "离线" }) else null
     )
@@ -443,7 +451,14 @@ internal fun rememberGitHubRow(onNavigate: (SettingsSection) -> Unit): SettingsR
         gh.ghInstalled == true -> stringResource(R.string.settings_signed_out) to null
         else -> null to null
     }
-    return SettingsRowItem(Icons.Outlined.AccountTree, c.accentAlt, stringResource(SettingsSection.GITHUB.titleRes), value, color) {
+    return SettingsRowItem(
+        Icons.Outlined.AccountTree,
+        c.accentAlt,
+        stringResource(SettingsSection.GITHUB.titleRes),
+        value,
+        color,
+        brandMark = ai.antigem.ui.components.BrandMarks.forProvider("github", "GitHub")
+    ) {
         onNavigate(SettingsSection.GITHUB)
     }
 }
@@ -521,7 +536,7 @@ internal fun rememberDeviceToolRows(onNavigate: (SettingsSection) -> Unit): Devi
         adb = SettingsRowItem(
             Icons.Outlined.PhonelinkSetup, c.accentTeal, stringResource(SettingsSection.ADB_CONNECT.titleRes),
             when {
-                connected != null -> stringResource(R.string.network_inspector_dialog_connected)
+                connected != null -> stringResource(R.string.connection_status_connected)
                 adb.adbInstalled == false -> stringResource(R.string.android_dev_screen_not_installed)
                 else -> null
             },

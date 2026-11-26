@@ -1,7 +1,6 @@
 package ai.antigem.ui.settings.chroot
 
 import ai.antigem.theme.AppColors
-import ai.antigem.theme.ClaudeTerracotta
 import ai.antigem.ui.settings.SettingsSwitch
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -44,7 +43,7 @@ internal fun ChrootSection(
     title: String,
     subtitle: String? = null,
     icon: ImageVector? = null,
-    tint: Color = ClaudeTerracotta,
+    tint: Color = AppColors.primary,
     cardBg: Color = AppColors.card,
     border: BorderStroke = BorderStroke(1.dp, AppColors.border.copy(alpha = 0.6f)),
     content: @Composable ColumnScope.() -> Unit
@@ -86,7 +85,7 @@ internal fun ChrootRadioRow(
         verticalAlignment = Alignment.Top
     ) {
         RadioButton(selected = selected, onClick = onClick, enabled = enabled,
-            colors = RadioButtonDefaults.colors(selectedColor = ClaudeTerracotta))
+            colors = RadioButtonDefaults.colors(selectedColor = AppColors.primary))
         Column(Modifier.weight(1f).padding(top = 10.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(title, fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold,

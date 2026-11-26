@@ -2,11 +2,8 @@ package ai.antigem.ui.designsystem
 
 import ai.antigem.theme.pressScaleFeedback
 import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.runtime.remember
-import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.unit.Dp
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -57,32 +54,32 @@ import ai.antigem.theme.isAppInDarkTheme
  * 统一全应用的现代极简、高对比度、柔和分组卡片与悬浮式交互规范。
  */
 
-/** 分组设置页与二级页底层画布色（浅色柔和灰衬托纯白分组卡片；深色深邃炭黑）。 */
+/** 分组设置页与二级页底层画布色（Grok 校准：浅色 #F2F2F2，深色 #181818）。 */
 @Composable
 fun dsGroupedCanvasColor(): Color =
-    if (isAppInDarkTheme()) MaterialTheme.colorScheme.background
-    else Color(0xFFF4F4F5)
+    if (isAppInDarkTheme()) Color(0xFF181818)
+    else Color(0xFFF2F2F2)
 
-/** 柔和分组卡片内部表面色（浅色纯白；深色柔和深灰）。 */
+/** 柔和分组卡片内部表面色（Grok 校准：浅色 #FDFDFD，深色 #242424）。 */
 @Composable
 fun dsGroupedCardColor(): Color =
-    if (isAppInDarkTheme()) MaterialTheme.colorScheme.surfaceContainer
-    else Color.White
+    if (isAppInDarkTheme()) Color(0xFF242424)
+    else Color(0xFFFDFDFD)
 
-/** 高对比度主操作填充色（浅色近纯黑；深色近纯白）。 */
+/** 高对比度主操作填充色（Grok 校准：浅色 #000000，深色 #EFEFEF）。 */
 @Composable
 fun dsHighContrastFill(): Color =
-    if (isAppInDarkTheme()) Color(0xFFF5F5F7) else Color(0xFF111113)
+    if (isAppInDarkTheme()) Color(0xFFEFEFEF) else Color(0xFF000000)
 
-/** 高对比度主操作文字/图标色。 */
+/** 高对比度主操作文字/图标色（Grok 校准：浅色 #FDFDFD，深色 #181818）。 */
 @Composable
 fun dsOnHighContrastFill(): Color =
-    if (isAppInDarkTheme()) Color(0xFF111113) else Color.White
+    if (isAppInDarkTheme()) Color(0xFF181818) else Color(0xFFFDFDFD)
 
-/** 柔和选中高亮底色（对标 Grok 菜单选中态）。 */
+/** 柔和选中高亮底色（Grok 校准：浅色 #E8E8E8，深色 #2E2E2E）。 */
 @Composable
 fun dsSoftSelectedFill(): Color =
-    if (isAppInDarkTheme()) Color(0xFF27272A) else Color(0xFFEFEFF1)
+    if (isAppInDarkTheme()) Color(0xFF2E2E2E) else Color(0xFFE8E8E8)
 
 fun dsGroupedRowShape(
     index: Int,
@@ -537,36 +534,79 @@ fun DsPresetChip(
     }
 }
 
+/**
+ * Grok 式集中状态语义等级：常态信息使用 [NEUTRAL]，仅真实成功/警告/危险或错误使用语义色。
+ */
+enum class DsStatusTone {
+    NEUTRAL,
+    SUCCESS,
+    WARNING,
+    DANGER
+}
+
+@Composable
+fun dsStatusContentColor(tone: DsStatusTone): Color = when (tone) {
+    DsStatusTone.NEUTRAL -> MaterialTheme.colorScheme.onSurfaceVariant
+    DsStatusTone.SUCCESS -> AppColors.success
+    DsStatusTone.WARNING -> AppColors.warning
+    DsStatusTone.DANGER -> AppColors.danger
+}
+
+@Composable
+fun DsStatusPill(
+    label: String,
+    tone: DsStatusTone = DsStatusTone.NEUTRAL,
+    icon: ImageVector? = null,
+    modifier: Modifier = Modifier
+) {
+    val contentColor = dsStatusContentColor(tone)
+    val bgColor = dsSoftSelectedFill()
+    val borderColor = when (tone) {
+        DsStatusTone.NEUTRAL -> MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)
+        else -> contentColor.copy(alpha = 0.30f)
+    }
+    Surface(
+        modifier = modifier,
+        shape = RoundedCornerShape(AntiGemDesign.radii.pill),
+        color = bgColor,
+        border = BorderStroke(AntiGemDesign.borders.hairline, borderColor)
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = AntiGemDesign.spacing.sm, vertical = AntiGemDesign.spacing.xs),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(5.dp)
+        ) {
+            if (icon != null) {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = null,
+                    tint = contentColor,
+                    modifier = Modifier.size(13.dp)
+                )
+            }
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelMedium,
+                fontWeight = FontWeight.Medium,
+                color = contentColor
+            )
+        }
+    }
+}
+
 @Composable
 fun DsStatusPill(
     label: String,
     dotColor: Color,
     modifier: Modifier = Modifier
 ) {
-    Surface(
-        modifier = modifier,
-        shape = RoundedCornerShape(AntiGemDesign.radii.pill),
-        color = dotColor.copy(alpha = 0.12f),
-        border = BorderStroke(AntiGemDesign.borders.hairline, dotColor.copy(alpha = 0.28f))
-    ) {
-        Row(
-            modifier = Modifier.padding(horizontal = AntiGemDesign.spacing.sm, vertical = AntiGemDesign.spacing.xs),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp)
-        ) {
-            Box(
-                modifier = Modifier
-                    .size(7.dp)
-                    .clip(CircleShape)
-                    .background(dotColor)
-            )
-            Text(
-                text = label,
-                style = MaterialTheme.typography.labelMedium,
-                color = dotColor
-            )
-        }
+    val tone = when (dotColor) {
+        AppColors.danger -> DsStatusTone.DANGER
+        AppColors.warning -> DsStatusTone.WARNING
+        AppColors.success -> DsStatusTone.SUCCESS
+        else -> DsStatusTone.NEUTRAL
     }
+    DsStatusPill(label = label, tone = tone, modifier = modifier)
 }
 
 @Composable

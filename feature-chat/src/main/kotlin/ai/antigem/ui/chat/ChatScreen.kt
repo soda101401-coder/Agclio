@@ -1410,7 +1410,6 @@ fun ChatScreen(
         expandedToolRuns = expandedToolRuns,
         activeConversationKey = activeConversationKey,
         activeChatProject = activeChatProject,
-        selectedModelId = selectedModelId,
         agyHubUrl = agyHubUrl,
         enabledAgents = enabledAgents,
         newChatAgent = newChatAgent,
@@ -1960,7 +1959,7 @@ fun ChatScreen(
                             action.type == MessageActionType.EDIT -> stringResource(R.string.chat_screen_edit_delete)
                             else -> stringResource(R.string.chat_screen_regenerate)
                         },
-                        color = ClaudeTerracotta,
+                        color = AppColors.primary,
                         fontWeight = FontWeight.Bold
                     )
                 }

@@ -1,5 +1,7 @@
 package ai.antigem.ui.components
 
+import ai.antigem.theme.AppColors
+
 import ai.antigem.core.resources.R
 import androidx.compose.ui.res.stringResource
 import android.content.ClipData
@@ -54,8 +56,6 @@ import ai.antigem.data.remote.HubMediaResolver
 import kotlinx.coroutines.launch
 import ai.antigem.domain.model.ChatMessage
 import ai.antigem.domain.model.MessageRole
-import ai.antigem.theme.ClaudeTerracotta
-import ai.antigem.theme.GeminiBlue
 import androidx.compose.material.icons.rounded.HeadsetMic
 import kotlinx.coroutines.delay
 import java.text.NumberFormat
@@ -205,7 +205,7 @@ fun MessageBubble(
                             Icon(
                                 imageVector = Icons.Outlined.Edit,
                                 contentDescription = stringResource(R.string.message_bubble_edit_prompt),
-                                tint = ClaudeTerracotta,
+                                tint = AppColors.primary,
                                 modifier = Modifier.size(15.dp)
                             )
                         }
@@ -392,11 +392,11 @@ fun UserMessageBubble(
                         Icon(
                             imageVector = Icons.Rounded.HeadsetMic,
                             contentDescription = null,
-                            tint = GeminiBlue,
+                            tint = AppColors.info,
                             modifier = Modifier.size(13.dp)
                         )
                         Spacer(modifier = Modifier.width(4.dp))
-                        Text(stringResource(R.string.message_bubble_voice), fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = GeminiBlue)
+                        Text(stringResource(R.string.message_bubble_voice), fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = AppColors.info)
                     }
                 }
 
@@ -416,7 +416,7 @@ fun UserMessageBubble(
                         ranges.forEach {
                             addStyle(
                                 androidx.compose.ui.text.SpanStyle(
-                                    color = ClaudeTerracotta,
+                                    color = AppColors.primary,
                                     fontWeight = FontWeight.SemiBold
                                 ),
                                 it.first, it.last + 1
@@ -453,7 +453,7 @@ fun UserMessageBubble(
                                     text = if (isTextExpanded) stringResource(R.string.message_bubble_show_less) else stringResource(R.string.message_bubble_show_more_lines, lineCount.toString()),
                                     fontSize = 12.sp,
                                     fontWeight = FontWeight.SemiBold,
-                                    color = ClaudeTerracotta
+                                    color = AppColors.primary
                                 )
                             }
                         }
@@ -556,7 +556,7 @@ fun UserMessageBubble(
                     Icon(
                         imageVector = Icons.Outlined.Edit,
                         contentDescription = stringResource(R.string.message_bubble_undo_and_edit_prompt),
-                        tint = ClaudeTerracotta,
+                        tint = AppColors.primary,
                         modifier = Modifier.size(15.dp)
                     )
                 }
@@ -692,7 +692,7 @@ fun AssistantMessageFooter(
                     TextButton(onClick = {
                         confirmRetry = false
                         onRetry(message)
-                    }) { Text(stringResource(R.string.chat_screen_regenerate), color = ClaudeTerracotta, fontWeight = FontWeight.Bold) }
+                    }) { Text(stringResource(R.string.chat_screen_regenerate), color = AppColors.primary, fontWeight = FontWeight.Bold) }
                 },
                 dismissButton = { TextButton(onClick = { confirmRetry = false }) { Text(stringResource(R.string.accounts_ui_cancel)) } }
             )
@@ -715,7 +715,7 @@ fun AssistantMessageFooter(
                 Icon(
                     imageVector = Icons.Outlined.Layers,
                     contentDescription = stringResource(R.string.message_bubble_view_artifacts, artifactsCount.toString()),
-                    tint = ClaudeTerracotta,
+                    tint = AppColors.primary,
                     modifier = Modifier.size(16.dp)
                 )
             }
@@ -759,8 +759,8 @@ fun ModelTypingIndicator(
     Surface(
         modifier = modifier,
         shape = RoundedCornerShape(16.dp),
-        color = ClaudeTerracotta.copy(alpha = 0.08f),
-        border = BorderStroke(1.dp, ClaudeTerracotta.copy(alpha = 0.22f))
+        color = MaterialTheme.colorScheme.surfaceVariant,
+        border = BorderStroke(0.75.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f))
     ) {
         Box(
             modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp),
@@ -785,8 +785,8 @@ private fun WaitingDotsText(phrase: String) {
     Text(
         text = "$phrase$dots",
         fontSize = 12.5.sp,
-        fontWeight = FontWeight.SemiBold,
-        color = ClaudeTerracotta,
+        fontWeight = FontWeight.Medium,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
         letterSpacing = 0.2.sp
     )
 }
@@ -820,7 +820,7 @@ fun ContextSummaryCheckpointBanner(
             .clickable { expanded = !expanded },
         shape = RoundedCornerShape(12.dp),
         color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
-        border = BorderStroke(1.dp, ClaudeTerracotta.copy(alpha = 0.35f))
+        border = BorderStroke(1.dp, AppColors.primary.copy(alpha = 0.35f))
     ) {
         Column(modifier = Modifier.padding(12.dp)) {
             Row(
@@ -831,7 +831,7 @@ fun ContextSummaryCheckpointBanner(
                     text = stringResource(R.string.message_bubble_context_compacted_history_summarized),
                     fontSize = 12.5.sp,
                     fontWeight = FontWeight.SemiBold,
-                    color = ClaudeTerracotta,
+                    color = AppColors.primary,
                     modifier = Modifier.weight(1f)
                 )
                 Text(
@@ -1113,7 +1113,7 @@ private fun UserMessageDocumentItem(
             Icon(
                 imageVector = Icons.AutoMirrored.Outlined.InsertDriveFile,
                 contentDescription = null,
-                tint = ClaudeTerracotta,
+                tint = AppColors.primary,
                 modifier = Modifier.size(24.dp)
             )
             Spacer(modifier = Modifier.width(8.dp))

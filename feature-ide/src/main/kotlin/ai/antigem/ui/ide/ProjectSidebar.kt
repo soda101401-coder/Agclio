@@ -1,5 +1,7 @@
 package ai.antigem.ui.ide
 
+import ai.antigem.theme.AppColors
+
 import ai.antigem.core.resources.R
 import androidx.compose.ui.res.stringResource
 import androidx.compose.animation.AnimatedVisibility
@@ -37,7 +39,6 @@ import ai.antigem.data.daemon.IdeApiClient
 import ai.antigem.data.daemon.ProjectItem
 import ai.antigem.data.preferences.AuthPreferences
 import ai.antigem.theme.AntiGemDesign
-import ai.antigem.theme.ClaudeTerracotta
 import ai.antigem.ui.components.AppToastHelper
 import ai.antigem.ui.components.ChatToastType
 import ai.antigem.ui.designsystem.DsPrimaryPillButton
@@ -167,7 +168,7 @@ fun ProjectSidebar(
                                             Text(
                                                 text = proj.name,
                                                 fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
-                                                color = if (isSelected) ClaudeTerracotta else MaterialTheme.colorScheme.onSurface,
+                                                color = if (isSelected) AppColors.primary else MaterialTheme.colorScheme.onSurface,
                                                 maxLines = 1,
                                                 overflow = TextOverflow.Ellipsis
                                             )
@@ -771,7 +772,7 @@ fun FileTreeNodeItem(
                                 Icon(
                                     imageVector = Icons.Default.NoteAdd,
                                     contentDescription = null,
-                                    tint = ClaudeTerracotta,
+                                    tint = AppColors.primary,
                                     modifier = Modifier.size(18.dp)
                                 )
                             },
@@ -834,7 +835,7 @@ fun FileTreeNodeItem(
                                 Icon(
                                     imageVector = Icons.Outlined.Share,
                                     contentDescription = null,
-                                    tint = ClaudeTerracotta,
+                                    tint = AppColors.primary,
                                     modifier = Modifier.size(18.dp)
                                 )
                             },

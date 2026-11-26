@@ -1,5 +1,7 @@
 package ai.antigem.ui.components
 
+import ai.antigem.theme.AppColors
+
 import ai.antigem.core.resources.R
 import androidx.compose.ui.res.stringResource
 import android.annotation.SuppressLint
@@ -98,8 +100,6 @@ import coil.compose.AsyncImage
 import coil.decode.SvgDecoder
 import coil.request.ImageRequest
 import ai.antigem.data.remote.HubMediaResolver
-import ai.antigem.theme.ClaudeTerracotta
-import ai.antigem.theme.GeminiBlue
 import ai.antigem.theme.QuotaGreen
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -271,7 +271,7 @@ fun MarkdownBlockView(
                 Text(
                     text = if (block.indent == 0) "• " else "◦ ",
                     fontWeight = FontWeight.Bold,
-                    color = ClaudeTerracotta,
+                    color = AppColors.primary,
                     fontSize = 15.sp,
                     lineHeight = 24.sp,
                     style = TextStyle(
@@ -298,7 +298,7 @@ fun MarkdownBlockView(
                 Text(
                     text = "${block.number} ",
                     fontWeight = FontWeight.Bold,
-                    color = ClaudeTerracotta,
+                    color = AppColors.primary,
                     fontSize = 15.sp,
                     lineHeight = 24.sp,
                     style = TextStyle(
@@ -357,7 +357,7 @@ fun MarkdownBlockView(
                         modifier = Modifier
                             .fillMaxHeight()
                             .width(4.dp)
-                            .background(ClaudeTerracotta)
+                            .background(AppColors.primary)
                     )
                     Spacer(modifier = Modifier.width(10.dp))
                     FormattedInlineText(
@@ -744,7 +744,7 @@ fun MermaidDiagramView(
                 Icon(
                     imageVector = Icons.Outlined.AutoAwesome,
                     contentDescription = null,
-                    tint = ClaudeTerracotta,
+                    tint = AppColors.primary,
                     modifier = Modifier.size(15.dp)
                 )
                 Spacer(modifier = Modifier.width(6.dp))
@@ -752,7 +752,7 @@ fun MermaidDiagramView(
                     text = stringResource(R.string.markdown_content_mermaid_diagram),
                     fontSize = 11.5.sp,
                     fontWeight = FontWeight.Bold,
-                    color = ClaudeTerracotta,
+                    color = AppColors.primary,
                     letterSpacing = 0.5.sp
                 )
 
@@ -768,7 +768,7 @@ fun MermaidDiagramView(
                     Box(
                         modifier = Modifier
                             .clip(RoundedCornerShape(14.dp))
-                            .background(if (selectedTab == 0) ClaudeTerracotta else Color.Transparent)
+                            .background(if (selectedTab == 0) AppColors.primary else Color.Transparent)
                             .clickable { selectedTab = 0 }
                             .padding(horizontal = 8.dp, vertical = 3.dp)
                     ) {
@@ -783,7 +783,7 @@ fun MermaidDiagramView(
                     Box(
                         modifier = Modifier
                             .clip(RoundedCornerShape(14.dp))
-                            .background(if (selectedTab == 1) ClaudeTerracotta else Color.Transparent)
+                            .background(if (selectedTab == 1) AppColors.primary else Color.Transparent)
                             .clickable { selectedTab = 1 }
                             .padding(horizontal = 8.dp, vertical = 3.dp)
                     ) {
@@ -974,7 +974,7 @@ fun MermaidFullscreenDialog(
                         Box(
                             modifier = Modifier
                                 .clip(RoundedCornerShape(14.dp))
-                                .background(if (selectedTab == 0) ClaudeTerracotta else Color.Transparent)
+                                .background(if (selectedTab == 0) AppColors.primary else Color.Transparent)
                                 .clickable { selectedTab = 0 }
                                 .padding(horizontal = 10.dp, vertical = 4.dp)
                         ) {
@@ -989,7 +989,7 @@ fun MermaidFullscreenDialog(
                         Box(
                             modifier = Modifier
                                 .clip(RoundedCornerShape(14.dp))
-                                .background(if (selectedTab == 1) ClaudeTerracotta else Color.Transparent)
+                                .background(if (selectedTab == 1) AppColors.primary else Color.Transparent)
                                 .clickable { selectedTab = 1 }
                                 .padding(horizontal = 10.dp, vertical = 4.dp)
                         ) {
@@ -1323,7 +1323,7 @@ fun MarkdownDetailsView(
                 Icon(
                     imageVector = Icons.Default.ExpandMore,
                     contentDescription = if (isExpanded) stringResource(R.string.agent_tool_call_card_collapse) else stringResource(R.string.agent_tool_call_card_expand),
-                    tint = ClaudeTerracotta,
+                    tint = AppColors.primary,
                     modifier = Modifier
                         .size(20.dp)
                         .rotate(rotationAngle)
@@ -2467,10 +2467,10 @@ private fun buildRichAnnotatedString(
                 )
                 builder.pushStyle(
                     SpanStyle(
-                        color = ClaudeTerracotta,
+                        color = AppColors.primary,
                         fontWeight = FontWeight.SemiBold,
                         fontFamily = FontFamily.Monospace,
-                        background = ClaudeTerracotta.copy(alpha = 0.12f)
+                        background = AppColors.primary.copy(alpha = 0.12f)
                     )
                 )
                 builder.append(" $displayLabel ")
@@ -2480,7 +2480,7 @@ private fun buildRichAnnotatedString(
                 builder.pushLink(LinkAnnotation.Url(url = linkUrl))
                 builder.pushStyle(
                     SpanStyle(
-                        color = GeminiBlue,
+                        color = AppColors.info,
                         fontWeight = FontWeight.SemiBold,
                         textDecoration = TextDecoration.Underline
                     )
@@ -2538,10 +2538,10 @@ private fun buildRichAnnotatedString(
                 )
                 builder.pushStyle(
                     SpanStyle(
-                        color = ClaudeTerracotta,
+                        color = AppColors.primary,
                         fontWeight = FontWeight.SemiBold,
                         fontFamily = FontFamily.Monospace,
-                        background = ClaudeTerracotta.copy(alpha = 0.12f)
+                        background = AppColors.primary.copy(alpha = 0.12f)
                     )
                 )
                 builder.append(" $displayLabel ")
@@ -2551,7 +2551,7 @@ private fun buildRichAnnotatedString(
                 builder.pushLink(LinkAnnotation.Url(url = linkUrl))
                 builder.pushStyle(
                     SpanStyle(
-                        color = GeminiBlue,
+                        color = AppColors.info,
                         fontWeight = FontWeight.SemiBold,
                         textDecoration = TextDecoration.Underline
                     )
@@ -2598,10 +2598,10 @@ private fun buildRichAnnotatedString(
             )
             builder.pushStyle(
                 SpanStyle(
-                    color = ClaudeTerracotta,
+                    color = AppColors.primary,
                     fontWeight = FontWeight.SemiBold,
                     fontFamily = FontFamily.Monospace,
-                    background = ClaudeTerracotta.copy(alpha = 0.12f)
+                    background = AppColors.primary.copy(alpha = 0.12f)
                 )
             )
             builder.append(" $fileName ")
@@ -2646,7 +2646,7 @@ private fun buildRichAnnotatedString(
                         fontFamily = FontFamily.Monospace,
                         background = ai.antigem.theme.AppColors.warning.copy(alpha = 0.14f),
                         fontWeight = FontWeight.SemiBold,
-                        color = ClaudeTerracotta,
+                        color = AppColors.primary,
                         fontSize = 12.5.sp
                     )
                 )
@@ -2709,7 +2709,7 @@ private fun buildRichAnnotatedString(
                     SpanStyle(
                         fontFamily = FontFamily.Serif,
                         fontStyle = FontStyle.Italic,
-                        color = ClaudeTerracotta,
+                        color = AppColors.primary,
                         fontWeight = FontWeight.Medium
                     )
                 )

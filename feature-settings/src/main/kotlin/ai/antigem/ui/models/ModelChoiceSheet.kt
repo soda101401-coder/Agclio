@@ -21,7 +21,8 @@ import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.material.icons.outlined.CropSquare
+import ai.antigem.ui.components.ModelBrandLogo
+import ai.antigem.ui.components.BrandLogoTone
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -165,7 +166,7 @@ internal fun ModelChoiceRow(
             verticalAlignment = Alignment.CenterVertically
         ) {
             if (leading != null) leading()
-            else Icon(Icons.Outlined.CropSquare, null, Modifier.size(24.dp), tint = colors.onSurfaceVariant)
+            else ModelBrandLogo(modelId = title, displayName = title, size = 24.dp, tone = BrandLogoTone.BrandColor)
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                 Text(title, color = colors.onSurface, fontSize = 16.sp, lineHeight = 21.sp)
                 if (description.isNotBlank()) Text(

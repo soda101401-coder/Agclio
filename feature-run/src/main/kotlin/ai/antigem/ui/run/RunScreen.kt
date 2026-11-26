@@ -55,7 +55,6 @@ import ai.antigem.data.run.RunTemplateGroup
 import ai.antigem.data.run.RunTemplates
 import ai.antigem.theme.AntiGemDesign
 import ai.antigem.theme.AppColors
-import ai.antigem.theme.ClaudeTerracotta
 import ai.antigem.theme.isAppInDarkTheme
 import ai.antigem.ui.components.WorkspaceFolderBrowserDialog
 import ai.antigem.ui.designsystem.DsHairlineDivider
@@ -433,7 +432,7 @@ private fun CommandsView(
             verticalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.listItemGap)
         ) {
             if (loading) {
-                item { Box(Modifier.fillMaxWidth().padding(24.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator(Modifier.size(24.dp), strokeWidth = 2.dp, color = ClaudeTerracotta) } }
+                item { Box(Modifier.fillMaxWidth().padding(24.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator(Modifier.size(24.dp), strokeWidth = 2.dp, color = AppColors.primary) } }
             }
             when (filter) {
                 CommandFilter.PROJECT -> {
@@ -896,7 +895,7 @@ private fun RunsView(
 @Composable
 private fun StatusDot(status: RunStatus, modifier: Modifier = Modifier) {
     when (status) {
-        RunStatus.RUNNING -> CircularProgressIndicator(modifier, strokeWidth = 2.dp, color = ClaudeTerracotta)
+        RunStatus.RUNNING -> CircularProgressIndicator(modifier, strokeWidth = 2.dp, color = AppColors.primary)
         RunStatus.SUCCEEDED -> Icon(Icons.Filled.CheckCircle, stringResource(R.string.browser_screen_done), tint = AppColors.success, modifier = modifier)
         RunStatus.FAILED -> Icon(Icons.Filled.Error, stringResource(R.string.agent_tool_call_card_failed), tint = AppColors.danger, modifier = modifier)
         RunStatus.STOPPED -> Icon(Icons.Filled.StopCircle, stringResource(R.string.run_screen_stopped), tint = AppColors.editorMuted, modifier = modifier)
@@ -920,7 +919,7 @@ private fun statusLine(run: RunEntry): String {
 }
 
 private fun statusColor(status: RunStatus): Color = when (status) {
-    RunStatus.RUNNING -> ClaudeTerracotta
+    RunStatus.RUNNING -> AppColors.primary
     RunStatus.SUCCEEDED -> AppColors.success
     RunStatus.FAILED -> AppColors.danger
     RunStatus.STOPPED -> AppColors.editorMuted
@@ -938,7 +937,7 @@ private fun RunBubble(runs: List<RunEntry>, seen: Set<String>) {
     val target = runs.lastOrNull { it.status == RunStatus.RUNNING } ?: latestUnseen ?: runs.lastOrNull()
     val failed = running == 0 && runs.any { it.status == RunStatus.FAILED && RunPanel.key(it) !in seen }
     val ring = when {
-        running > 0 -> ClaudeTerracotta
+        running > 0 -> AppColors.primary
         failed -> AppColors.danger
         else -> AppColors.success
     }
@@ -968,8 +967,8 @@ private fun RunBubble(runs: List<RunEntry>, seen: Set<String>) {
                 Box(contentAlignment = Alignment.Center) {
                     when {
                         running > 0 -> {
-                            CircularProgressIndicator(Modifier.size(44.dp), strokeWidth = 2.5.dp, color = ClaudeTerracotta)
-                            Icon(Icons.Filled.PlayArrow, stringResource(R.string.run_screen_runs), tint = ClaudeTerracotta, modifier = Modifier.size(22.dp))
+                            CircularProgressIndicator(Modifier.size(44.dp), strokeWidth = 2.5.dp, color = AppColors.primary)
+                            Icon(Icons.Filled.PlayArrow, stringResource(R.string.run_screen_runs), tint = AppColors.primary, modifier = Modifier.size(22.dp))
                         }
                         failed -> Icon(Icons.Filled.Close, stringResource(R.string.run_screen_a_run_failed), tint = AppColors.danger, modifier = Modifier.size(26.dp))
                         else -> Icon(Icons.Filled.Check, stringResource(R.string.run_screen_runs_finished), tint = AppColors.success, modifier = Modifier.size(26.dp))
@@ -978,7 +977,7 @@ private fun RunBubble(runs: List<RunEntry>, seen: Set<String>) {
             }
             if (running > 1) {
                 Box(
-                    Modifier.align(Alignment.TopEnd).size(20.dp).clip(CircleShape).background(ClaudeTerracotta),
+                    Modifier.align(Alignment.TopEnd).size(20.dp).clip(CircleShape).background(AppColors.primary),
                     contentAlignment = Alignment.Center
                 ) { Text("$running", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = Color.White) }
             }

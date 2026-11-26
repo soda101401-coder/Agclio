@@ -1,15 +1,12 @@
 package ai.antigem.ui.settings
 
-import ai.antigem.theme.AppColors
 import ai.antigem.core.resources.R
 import ai.antigem.data.preferences.AuthPreferences
+import ai.antigem.theme.AppColors
 import ai.antigem.theme.QuotaGreen
 import ai.antigem.ui.components.bouncyVerticalScroll
-import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
+import ai.antigem.ui.designsystem.DsPrimaryPillButton
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -27,8 +24,6 @@ import androidx.compose.material.icons.filled.Terminal
 import androidx.compose.material.icons.outlined.Terminal
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -36,12 +31,8 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Slider
-import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
-import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -53,7 +44,6 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
@@ -70,8 +60,6 @@ import kotlinx.coroutines.launch
 @Composable
 internal fun TerminalSettingsScreen(
     authPrefs: AuthPreferences,
-    cardBg: Color,
-    cardBorder: BorderStroke,
     onOpenLocalTerminal: () -> Unit,
     /** Where agents run (the phone's runtime: install, switch, delete). */
     onOpenRuntime: () -> Unit = {}
@@ -143,78 +131,48 @@ internal fun TerminalSettingsScreen(
         modifier = Modifier
             .fillMaxSize()
             .bouncyVerticalScroll(rememberScrollState())
-            .padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp)
+            .padding(SettingsDesign.PageGutter),
+        verticalArrangement = Arrangement.spacedBy(SettingsDesign.GroupSpacing)
     ) {
-        // Mode Selector Card
-        Card(
-            modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(14.dp),
-            colors = CardDefaults.cardColors(containerColor = cardBg),
-            border = cardBorder
-        ) {
-            Column(modifier = Modifier.padding(16.dp)) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Icon(
-                        imageVector = Icons.Outlined.Terminal,
-                        contentDescription = null,
-                        tint = if (useSshTerminal) QuotaGreen else AppColors.primary,
-                        modifier = Modifier.size(22.dp)
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            SettingsSectionTitle(stringResource(R.string.settings_section_servers_title))
+            GroupedSettingsSurface(2, MaterialTheme.colorScheme.surface) { index ->
+                when (index) {
+                    0 -> SettingsDetailRow(
+                        title = stringResource(R.string.settings_section_servers_title),
+                        value = stringResource(
+                            if (remoteMode || useSshTerminal) R.string.settings_dialog_ssh_mode
+                            else R.string.settings_dialog_local_mode
+                        ),
+                        icon = Icons.Outlined.Terminal,
+                        onClick = onOpenRuntime
                     )
-                    Spacer(modifier = Modifier.width(10.dp))
-                    Column(modifier = Modifier.weight(1f)) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text(
-                                text = if (remoteMode) stringResource(R.string.settings_dialog_terminal_on_the_remote_server)
-                                else stringResource(R.string.settings_dialog_use_terminal_via_ssh),
-                                fontWeight = FontWeight.Bold,
-                                fontSize = 14.sp,
-                                color = MaterialTheme.colorScheme.onSurface
-                            )
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Surface(
-                                shape = RoundedCornerShape(4.dp),
-                                color = if (useSshTerminal) QuotaGreen.copy(alpha = 0.15f)
-                                else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.1f)
-                            ) {
-                                Text(
-                                    text = if (useSshTerminal || remoteMode) stringResource(R.string.settings_dialog_ssh_mode)
-                                    else stringResource(R.string.settings_dialog_local_mode),
-                                    fontSize = 10.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    color = if (useSshTerminal) QuotaGreen else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f),
-                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp)
-                                )
+                    else -> SettingsDetailRow(
+                        title = stringResource(
+                            if (remoteMode) R.string.settings_dialog_terminal_on_the_remote_server
+                            else R.string.settings_dialog_use_terminal_via_ssh
+                        ),
+                        description = stringResource(
+                            if (remoteMode) R.string.settings_dialog_runs_on_your_remote_server_over_ssh
+                            else R.string.settings_dialog_direct_ssh_to_termux_sshd_without_local
+                        ),
+                        trailing = if (remoteMode) null else {
+                            {
+                                SettingsSwitch(useSshTerminal, { enabled ->
+                                    settingsWriteScope.launch {
+                                        authPrefs.setUseSshTerminal(enabled)
+                                        if (enabled) authPrefs.setTerminalToolEnabled(true)
+                                    }
+                                })
                             }
                         }
-                        Text(
-                            text = if (remoteMode) stringResource(R.string.settings_dialog_runs_on_your_remote_server_over_ssh)
-                            else if (useSshTerminal) stringResource(R.string.settings_dialog_direct_ssh_to_termux_sshd_without_local)
-                            else stringResource(R.string.settings_dialog_built_in_chroot_rootfs_environment),
-                            fontSize = 11.5.sp,
-                            color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f)
-                        )
-                    }
-                    if (!remoteMode) Switch(
-                        checked = useSshTerminal,
-                        onCheckedChange = { enabled ->
-                            settingsWriteScope.launch {
-                                authPrefs.setUseSshTerminal(enabled)
-                                if (enabled) {
-                                    authPrefs.setTerminalToolEnabled(true)
-                                }
-                            }
-                        },
-                        colors = SwitchDefaults.colors(
-                            checkedThumbColor = Color.White,
-                            checkedTrackColor = QuotaGreen
-                        )
                     )
                 }
+            }
+        }
 
+        if (remoteMode || useSshTerminal) {
+            SettingsContentCard {
                 if (remoteMode) {
                     Spacer(modifier = Modifier.height(10.dp))
                     Text(
@@ -226,10 +184,6 @@ internal fun TerminalSettingsScreen(
                 }
 
                 if (useSshTerminal && !remoteMode) {
-                    Spacer(modifier = Modifier.height(14.dp))
-                    HorizontalDivider(thickness = 0.6.dp, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.1f))
-                    Spacer(modifier = Modifier.height(14.dp))
-
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         OutlinedTextField(
                             value = hostState,
@@ -368,130 +322,70 @@ internal fun TerminalSettingsScreen(
                         Spacer(modifier = Modifier.width(8.dp))
                         Text(stringResource(R.string.settings_dialog_save_ssh_settings), fontWeight = FontWeight.Bold, fontSize = 12.sp)
                     }
-                } else if (!remoteMode) {
-                    Spacer(modifier = Modifier.height(10.dp))
-                    Text(
-                        text = "终端标签页会在智能体运行的这台手机上打开 shell：AntiGem 的内置环境或 Ubuntu chroot，在「智能体运行在哪里」中选择（以及安装或删除）。",
-                        fontSize = 11.5.sp,
-                        color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f)
-                    )
-                    TextButton(onClick = onOpenRuntime) {
-                        Text(stringResource(R.string.settings_section_servers_title), color = AppColors.primary)
-                    }
                 }
             }
         }
 
-        // Terminal Appearance Customization Card
-        Text(
-            text = stringResource(R.string.settings_dialog_terminal_customization),
-            fontSize = 14.sp,
-            fontWeight = FontWeight.Bold,
-            color = MaterialTheme.colorScheme.onSurface
-        )
-
-        Card(
-            modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(14.dp),
-            colors = CardDefaults.cardColors(containerColor = cardBg),
-            border = cardBorder
-        ) {
-            Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                // Font Size
-                Row(
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            SettingsSectionTitle(stringResource(R.string.settings_dialog_terminal_customization))
+            SettingsContentCard {
+                Surface(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
+                    shape = RoundedCornerShape(14.dp),
+                    color = Color(0xFF181818),
+                    contentColor = Color(0xFFFDFDFD)
                 ) {
-                    Text(stringResource(R.string.settings_dialog_font_size), fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface)
-                    Text(stringResource(R.string.settings_dialog_pt, fontSizeState.toString()), fontSize = 12.sp, fontWeight = FontWeight.Bold, color = AppColors.primary)
+                    val cursor = when (cursorStyleState) {
+                        "BLOCK" -> "█"
+                        "UNDERLINE" -> "_"
+                        else -> "▏"
+                    }
+                    Text(
+                        "❯ pwd\n~/projects\n❯ $cursor",
+                        modifier = Modifier.padding(SettingsDesign.PageGutter),
+                        fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace,
+                        fontSize = fontSizeState.sp,
+                        lineHeight = (fontSizeState + 6).sp
+                    )
+                }
+                Spacer(Modifier.height(16.dp))
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                    Text(stringResource(R.string.settings_dialog_font_size), Modifier.weight(1f))
+                    Text("${fontSizeState} sp", color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 Slider(
-                    value = fontSizeState.toFloat(),
+                    value = fontSizeState.toFloat().coerceIn(10f, 24f),
                     onValueChange = {
                         isDraggingFontSlider = true
-                        fontSizeState = it.toInt()
-                        saveTerminalPreferences(fontSizeState, cursorStyleState, bufferSizeState, themeState)
+                        fontSizeState = kotlin.math.round(it).toInt()
                     },
                     onValueChangeFinished = {
-                        isDraggingFontSlider = false
                         saveTerminalPreferences(fontSizeState, cursorStyleState, bufferSizeState, themeState)
+                        isDraggingFontSlider = false
                     },
-                    valueRange = 10f..24f,
-                    steps = 14,
-                    colors = SliderDefaults.colors(thumbColor = AppColors.primary, activeTrackColor = AppColors.primary)
+                    valueRange = 10f..24f
                 )
-
-                // Cursor Style
-                Text(stringResource(R.string.settings_dialog_cursor_style), fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface)
-                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    val cursorOptions = listOf("BLOCK" to "方块 █", "UNDERLINE" to "下划线  ", "BAR" to "竖线 |")
-                    cursorOptions.forEach { (style, label) ->
-                        val isSel = cursorStyleState == style
-                        Surface(
-                            modifier = Modifier
-                                .weight(1f)
-                                .clip(RoundedCornerShape(8.dp))
-                                .clickable {
-                                    cursorStyleState = style
-                                    saveTerminalPreferences(fontSizeState, style, bufferSizeState, themeState)
-                                },
-                            shape = RoundedCornerShape(8.dp),
-                            color = if (isSel) AppColors.primary else MaterialTheme.colorScheme.surface,
-                            border = BorderStroke(1.dp, if (isSel) AppColors.primary else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.12f))
-                        ) {
-                            Box(modifier = Modifier.padding(vertical = 8.dp), contentAlignment = Alignment.Center) {
-                                Text(
-                                    text = label,
-                                    fontSize = 11.5.sp,
-                                    fontWeight = if (isSel) FontWeight.Bold else FontWeight.Medium,
-                                    color = if (isSel) Color.White else MaterialTheme.colorScheme.onSurface
-                                )
-                            }
-                        }
-                    }
+                HorizontalDivider()
+                Spacer(Modifier.height(12.dp))
+                Text(stringResource(R.string.settings_dialog_cursor_style))
+                SettingsSegments(
+                    listOf("BLOCK" to "方块 █", "UNDERLINE" to "下划线 _", "BAR" to "竖线 |"),
+                    cursorStyleState
+                ) { style ->
+                    cursorStyleState = style
+                    saveTerminalPreferences(fontSizeState, style, bufferSizeState, themeState)
                 }
+            }
+        }
 
-                // Buffer Size
-                Text(stringResource(R.string.settings_dialog_scrollback_buffer), fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface)
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    val buffers = listOf(
-                        1000 to "1k",
-                        5000 to "5k",
-                        10000 to "10k",
-                        20000 to "20k",
-                        50000 to "50k",
-                        100000 to "Unlimited"
-                    )
-                    buffers.forEach { (buf, label) ->
-                        val isSel = bufferSizeState == buf || (buf == 100000 && bufferSizeState >= 100000)
-                        Surface(
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(8.dp))
-                                .clickable {
-                                    bufferSizeState = buf
-                                    saveTerminalPreferences(fontSizeState, cursorStyleState, buf, themeState)
-                                },
-                            shape = RoundedCornerShape(8.dp),
-                            color = if (isSel) AppColors.primary else MaterialTheme.colorScheme.surface,
-                            border = BorderStroke(1.dp, if (isSel) AppColors.primary else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.12f))
-                        ) {
-                            Box(modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp), contentAlignment = Alignment.Center) {
-                                Text(
-                                    text = label,
-                                    fontSize = 11.5.sp,
-                                    fontWeight = if (isSel) FontWeight.Bold else FontWeight.Medium,
-                                    color = if (isSel) Color.White else MaterialTheme.colorScheme.onSurface
-                                )
-                            }
-                        }
-                    }
-                }
+        SettingsContentCard {
+            Text(stringResource(R.string.settings_dialog_scrollback_buffer))
+            SettingsSegments(
+                listOf(1000 to "1k", 5000 to "5k", 10000 to "10k", 20000 to "20k", 50000 to "50k", 100000 to "∞"),
+                bufferSizeState.coerceAtMost(100000)
+            ) { size ->
+                bufferSizeState = size
+                saveTerminalPreferences(fontSizeState, cursorStyleState, size, themeState)
             }
         }
     }

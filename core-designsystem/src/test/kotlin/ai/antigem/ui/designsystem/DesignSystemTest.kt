@@ -26,6 +26,28 @@ class DesignSystemTest {
     }
 
     @Test
+    fun slidingSelector_resolvesNearestEnabledAndDirectTapSkippingDisabled() {
+        val options = listOf(
+            DsSegmentOption("agy", "AGY", enabled = true),
+            DsSegmentOption("opencode", "OpenCode", enabled = false),
+            DsSegmentOption("codex", "Codex", enabled = true)
+        )
+        val bounds = mapOf(
+            "agy" to Rect(left = 0f, top = 0f, right = 60f, bottom = 36f),
+            "opencode" to Rect(left = 64f, top = 0f, right = 164f, bottom = 36f),
+            "codex" to Rect(left = 168f, top = 0f, right = 248f, bottom = 36f)
+        )
+        // Dragging over the disabled middle option snaps to the nearest enabled option
+        assertEquals("agy", nearestEnabledSegment(80f, options, bounds))
+        assertEquals("codex", nearestEnabledSegment(150f, options, bounds))
+        // Direct tap on the disabled option returns null (ignored)
+        assertEquals(null, segmentAtPoint(100f, options, bounds))
+        // Direct tap on an enabled option or gap resolves cleanly
+        assertEquals("agy", segmentAtPoint(25f, options, bounds))
+        assertEquals("codex", segmentAtPoint(166f, options, bounds))
+    }
+
+    @Test
     fun quotaLeftColor_mapsThresholdsConsistently() {
         assertEquals(QuotaGreen, quotaLeftColor(0.8f))
         assertEquals(QuotaAmber, quotaLeftColor(0.35f))

@@ -62,6 +62,7 @@ data class AppRadii(
 @Immutable
 data class AppComponentSizes(
     val touchTarget: Dp = 48.dp,
+    val listRow: Dp = 56.dp,
     val settingsRowMinHeight: Dp = 58.dp,
     val topBarCircleButton: Dp = 44.dp,
     val primaryPillHeight: Dp = 40.dp,
@@ -95,12 +96,6 @@ data class AppElevation(
     val raised: Dp = 3.dp,
     val floating: Dp = 6.dp,
     val modal: Dp = 12.dp
-)
-
-@Immutable
-data class AppSizes(
-    val touchTarget: Dp = 48.dp,
-    val listRow: Dp = 56.dp
 )
 
 @Immutable
@@ -165,7 +160,6 @@ val LocalAppRadii = staticCompositionLocalOf { AppRadii() }
 val LocalAppBorders = staticCompositionLocalOf { AppBorders() }
 val LocalAppAlpha = staticCompositionLocalOf { AppAlpha() }
 val LocalAppElevation = staticCompositionLocalOf { AppElevation() }
-val LocalAppSizes = staticCompositionLocalOf { AppSizes() }
 val LocalAppIconSizes = staticCompositionLocalOf { AppIconSizes() }
 val LocalAppTypographyTokens = staticCompositionLocalOf { AppTypographyTokens() }
 val LocalAppComponentSizes = staticCompositionLocalOf { AppComponentSizes() }
@@ -182,8 +176,6 @@ object AntiGemDesign {
         @Composable @ReadOnlyComposable get() = LocalAppAlpha.current
     val elevation: AppElevation
         @Composable @ReadOnlyComposable get() = LocalAppElevation.current
-    val sizes: AppSizes
-        @Composable @ReadOnlyComposable get() = LocalAppSizes.current
     val iconSizes: AppIconSizes
         @Composable @ReadOnlyComposable get() = LocalAppIconSizes.current
     val typography: AppTypographyTokens

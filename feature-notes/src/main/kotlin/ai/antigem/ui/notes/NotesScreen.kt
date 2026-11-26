@@ -1,5 +1,7 @@
 package ai.antigem.ui.notes
 
+import ai.antigem.theme.AppColors
+
 import ai.antigem.core.resources.R
 import androidx.compose.ui.res.stringResource
 import android.text.format.DateUtils
@@ -46,7 +48,6 @@ import ai.antigem.data.notes.NoteKind
 import ai.antigem.data.notes.NotesRepository
 import ai.antigem.data.notes.TodoItem
 import ai.antigem.theme.AntiGemDesign
-import ai.antigem.theme.ClaudeTerracotta
 import ai.antigem.theme.isAppInDarkTheme
 import ai.antigem.ui.designsystem.DsCircleIconButton
 import ai.antigem.ui.designsystem.DsHairlineDivider
@@ -376,7 +377,7 @@ private fun NoteCard(note: Note, onClick: () -> Unit) {
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f)
                 )
-                if (note.pinned) Icon(Icons.Outlined.PushPin, stringResource(R.string.notes_screen_pinned), tint = ClaudeTerracotta, modifier = Modifier.size(16.dp))
+                if (note.pinned) Icon(Icons.Outlined.PushPin, stringResource(R.string.notes_screen_pinned), tint = AppColors.primary, modifier = Modifier.size(16.dp))
             }
             if (note.kind == NoteKind.TODO) {
                 note.items.filter { it.text.isNotBlank() }.take(4).forEach { item ->
@@ -384,7 +385,7 @@ private fun NoteCard(note: Note, onClick: () -> Unit) {
                         Icon(
                             if (item.done) Icons.Outlined.CheckBox else Icons.Outlined.CheckBoxOutlineBlank,
                             null,
-                            tint = if (item.done) ClaudeTerracotta else muted,
+                            tint = if (item.done) AppColors.primary else muted,
                             modifier = Modifier.size(16.dp)
                         )
                         Spacer(Modifier.width(8.dp))
@@ -409,7 +410,7 @@ private fun NoteCard(note: Note, onClick: () -> Unit) {
                     Text(
                         stringResource(R.string.notes_screen_done, note.doneCount.toString(), note.items.size.toString()),
                         fontSize = 11.sp,
-                        color = if (note.doneCount == note.items.size) ClaudeTerracotta else muted.copy(alpha = 0.5f)
+                        color = if (note.doneCount == note.items.size) AppColors.primary else muted.copy(alpha = 0.5f)
                     )
                 }
             }
@@ -448,8 +449,8 @@ private fun NoteEditor(note: Note, onBack: () -> Unit, onDelete: () -> Unit) {
                 DsCircleIconButton(
                     icon = Icons.Outlined.PushPin,
                     contentDescription = if (note.pinned) stringResource(R.string.notes_screen_unpin) else stringResource(R.string.notes_screen_pin),
-                    contentColor = if (note.pinned) ClaudeTerracotta else MaterialTheme.colorScheme.onSurface,
-                    containerColor = if (note.pinned) ClaudeTerracotta.copy(alpha = 0.14f) else dsSoftSelectedFill(),
+                    contentColor = if (note.pinned) AppColors.primary else MaterialTheme.colorScheme.onSurface,
+                    containerColor = if (note.pinned) AppColors.primary.copy(alpha = 0.14f) else dsSoftSelectedFill(),
                     onClick = { NotesRepository.update(id) { it.copy(pinned = !it.pinned) } }
                 )
                 Box {
@@ -603,7 +604,7 @@ private fun TodoRow(
             onCheckedChange = { checked ->
                 NotesRepository.update(noteId) { n -> n.copy(items = n.items.map { if (it.id == item.id) it.copy(done = checked) else it }) }
             },
-            colors = CheckboxDefaults.colors(checkedColor = ClaudeTerracotta)
+            colors = CheckboxDefaults.colors(checkedColor = AppColors.primary)
         )
         SyncedField(
             key = item.id,
@@ -682,7 +683,7 @@ private fun PlainField(
         value = value,
         onValueChange = onValueChange,
         textStyle = textStyle.copy(color = onSurface.copy(alpha = textAlpha)),
-        cursorBrush = SolidColor(ClaudeTerracotta),
+        cursorBrush = SolidColor(AppColors.primary),
         singleLine = singleLine,
         keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences, imeAction = imeAction),
         keyboardActions = KeyboardActions(onNext = { onImeAction?.invoke() ?: defaultKeyboardAction(ImeAction.Next) }),

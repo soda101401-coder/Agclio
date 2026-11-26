@@ -123,7 +123,7 @@ fun ChatInputBar(
     val canSend = hasText || attachments.isNotEmpty()
     // attachments still being prepared or copied must be ready first (they go with the message)
     val attachmentsBusy = isUploadingAttachment || attachmentProgress.isNotEmpty()
-    val familyColor = if (selectedModel.family == ModelFamily.CLAUDE) ClaudeTerracotta else GeminiBlue
+    val familyColor = if (selectedModel.family == ModelFamily.CLAUDE) AppColors.primary else AppColors.info
     val fileLinkHandler = LocalFileLinkHandler.current
     var previewImageUrl by remember { mutableStateOf<String?>(null) }
 
@@ -210,14 +210,14 @@ fun ChatInputBar(
                         if (isTranscribingAudio) {
                             Surface(
                                 shape = RoundedCornerShape(10.dp),
-                                color = ClaudeTerracotta.copy(alpha = 0.12f),
-                                border = BorderStroke(1.dp, ClaudeTerracotta.copy(alpha = 0.4f)),
+                                color = AppColors.primary.copy(alpha = 0.12f),
+                                border = BorderStroke(1.dp, AppColors.primary.copy(alpha = 0.4f)),
                                 modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 4.dp)
                             ) {
                                 Row(modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                                    CircularProgressIndicator(modifier = Modifier.size(13.dp), strokeWidth = 2.dp, color = ClaudeTerracotta)
+                                    CircularProgressIndicator(modifier = Modifier.size(13.dp), strokeWidth = 2.dp, color = AppColors.primary)
                                     Spacer(modifier = Modifier.width(8.dp))
-                                    Text(stringResource(R.string.chat_input_bar_transcribing_audio_via_agy_hub), fontSize = 12.sp, color = ClaudeTerracotta, fontWeight = FontWeight.Medium)
+                                    Text(stringResource(R.string.chat_input_bar_transcribing_audio_via_agy_hub), fontSize = 12.sp, color = AppColors.primary, fontWeight = FontWeight.Medium)
                                 }
                             }
                         }
@@ -238,7 +238,7 @@ fun ChatInputBar(
                                 lineHeight = 22.sp,
                                 color = MaterialTheme.colorScheme.onSurface
                             ),
-                            cursorBrush = androidx.compose.ui.graphics.SolidColor(ClaudeTerracotta),
+                            cursorBrush = androidx.compose.ui.graphics.SolidColor(AppColors.primary),
                             lineLimits = TextFieldLineLimits.MultiLine(maxHeightInLines = 6),
                             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Default),
                             decorator = { innerTextField ->
@@ -284,7 +284,7 @@ fun ChatInputBar(
                                         CircularProgressIndicator(
                                             modifier = Modifier.size(14.dp),
                                             strokeWidth = 2.dp,
-                                            color = ClaudeTerracotta
+                                            color = AppColors.primary
                                         )
                                         Spacer(modifier = Modifier.width(6.dp))
                                         Text(
@@ -394,14 +394,14 @@ fun ChatInputBar(
                                                 Icon(
                                                     imageVector = Icons.Rounded.Mic,
                                                     contentDescription = null,
-                                                    tint = ClaudeTerracotta,
+                                                    tint = AppColors.primary,
                                                     modifier = Modifier.size(20.dp).padding(start = 4.dp)
                                                 )
                                             } else {
                                                 Icon(
                                                     imageVector = Icons.AutoMirrored.Outlined.InsertDriveFile,
                                                     contentDescription = null,
-                                                    tint = ClaudeTerracotta,
+                                                    tint = AppColors.primary,
                                                     modifier = Modifier.size(20.dp).padding(start = 4.dp)
                                                 )
                                             }
@@ -430,7 +430,7 @@ fun ChatInputBar(
                                                             .padding(top = 2.dp)
                                                             .height(3.dp)
                                                             .clip(RoundedCornerShape(2.dp)),
-                                                        color = ClaudeTerracotta
+                                                        color = AppColors.primary
                                                     )
                                                 } else if (att.reference && att.size > 0) {
                                                     Text(
@@ -549,7 +549,7 @@ fun ChatInputBar(
                             Icon(
                                 imageVector = Icons.Outlined.ImageNotSupported,
                                 contentDescription = null,
-                                tint = ClaudeTerracotta,
+                                tint = AppColors.primary,
                                 modifier = Modifier.size(14.dp)
                             )
                             Spacer(modifier = Modifier.width(6.dp))

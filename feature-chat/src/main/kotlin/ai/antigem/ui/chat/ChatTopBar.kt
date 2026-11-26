@@ -136,6 +136,8 @@ import kotlinx.coroutines.launch
 import ai.antigem.domain.model.Conversation
 import ai.antigem.ui.cloud.cloudProjectsSection
 import ai.antigem.ui.designsystem.DsCircleIconButton
+import ai.antigem.ui.designsystem.DsSegmentOption
+import ai.antigem.ui.designsystem.DsSlidingSelector
 import ai.antigem.ui.designsystem.dsGroupedCardColor
 
 
@@ -359,6 +361,18 @@ internal fun ChatTopBar(
 
                 if (navStyle == ai.antigem.data.preferences.ChatNavStyle.COLLAPSIBLE_CAPSULE_BOTTOM_WORKSPACE) {
                     // 方案二：顶部原地折叠胶囊导航 + 底部工作区
+                    val reducedMotion = AntiGemDesign.reducedMotion
+                    val agentOptions = remember(orderedAgents) {
+                        orderedAgents.map { agent ->
+                            val label = when (agent) {
+                                ai.antigem.domain.model.AgentKind.AGY -> "AGY"
+                                ai.antigem.domain.model.AgentKind.OPENCODE -> "OpenCode"
+                                ai.antigem.domain.model.AgentKind.CODEX -> "Codex"
+                                ai.antigem.domain.model.AgentKind.CLAUDE -> "Claude"
+                            }
+                            DsSegmentOption(value = agent, label = label)
+                        }
+                    }
                     Box(
                         modifier = Modifier.fillMaxWidth(),
                         contentAlignment = Alignment.Center
@@ -371,46 +385,46 @@ internal fun ChatTopBar(
                         ) {
                             AnimatedContent(
                                 targetState = capsuleExpanded && orderedAgents.size > 1 && !isPaseoChat,
-                                transitionSpec = { fadeIn(tween(150)) togetherWith fadeOut(tween(120)) },
+                                transitionSpec = {
+                                    val contentTransition = if (reducedMotion) {
+                                        EnterTransition.None togetherWith ExitTransition.None
+                                    } else {
+                                        (fadeIn(AppMotion.standardTween(AppMotion.Durations.FAST)) +
+                                            scaleIn(
+                                                initialScale = 0.96f,
+                                                animationSpec = AppMotion.Springs.snappy()
+                                            )) togetherWith
+                                            fadeOut(AppMotion.standardTween(AppMotion.Durations.MICRO))
+                                    }
+                                    contentTransition using SizeTransform(clip = false) { _, _ ->
+                                        if (reducedMotion) androidx.compose.animation.core.snap()
+                                        else AppMotion.Springs.snappy()
+                                    }
+                                },
                                 label = "nav_capsule_expand"
                             ) { expanded ->
                                 if (expanded) {
-                                    Row(
-                                        modifier = Modifier
-                                            .horizontalScroll(rememberScrollState())
-                                            .padding(horizontal = 6.dp, vertical = 4.dp),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(2.dp)
-                                    ) {
-                                        orderedAgents.forEach { agent ->
-                                            val isSelected = agent == activeAgent
-                                            val label = when (agent) {
-                                                ai.antigem.domain.model.AgentKind.AGY -> "AGY"
-                                                ai.antigem.domain.model.AgentKind.OPENCODE -> "OpenCode"
-                                                ai.antigem.domain.model.AgentKind.CODEX -> "Codex"
-                                                ai.antigem.domain.model.AgentKind.CLAUDE -> "Claude"
-                                            }
-                                            Surface(
-                                                shape = CircleShape,
-                                                color = if (isSelected) dsGroupedCardColor() else Color.Transparent,
-                                                modifier = Modifier
-                                                    .clip(CircleShape)
-                                                    .clickable {
-                                                        capsuleExpanded = false
-                                                        handlePickAgent(agent)
-                                                    }
-                                            ) {
-                                                Text(
-                                                    text = label,
-                                                    fontSize = 13.5.sp,
-                                                    fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
-                                                    color = if (isSelected) MaterialTheme.colorScheme.onSurface
-                                                    else MaterialTheme.colorScheme.onSurfaceVariant,
-                                                    modifier = Modifier.padding(horizontal = 11.dp, vertical = 6.dp)
-                                                )
-                                            }
-                                        }
-                                    }
+                                    DsSlidingSelector(
+                                        options = agentOptions,
+                                        selected = activeAgent,
+                                        onSelect = { agent -> handlePickAgent(agent) },
+                                        onSelectionSettled = { capsuleExpanded = false },
+                                        equalWidth = false,
+                                        shape = CircleShape,
+                                        indicatorCornerRadius = AntiGemDesign.radii.pill,
+                                        containerColor = Color.Transparent,
+                                        indicatorColor = dsGroupedCardColor(),
+                                        selectedContentColor = MaterialTheme.colorScheme.onSurface,
+                                        unselectedContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        contentPadding = PaddingValues(horizontal = 4.dp, vertical = 4.dp),
+                                        itemSpacing = 2.dp,
+                                        itemContentPadding = PaddingValues(horizontal = 11.dp, vertical = 6.dp),
+                                        minItemHeight = 0.dp,
+                                        textStyle = MaterialTheme.typography.labelMedium.copy(
+                                            fontSize = 13.5.sp,
+                                            fontWeight = FontWeight.SemiBold
+                                        )
+                                    )
                                 } else {
                                     Row(
                                         modifier = Modifier

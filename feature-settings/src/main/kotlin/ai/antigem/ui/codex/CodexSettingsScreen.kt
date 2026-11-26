@@ -1,8 +1,9 @@
 package ai.antigem.ui.codex
 
-import ai.antigem.ui.designsystem.SettingsRowList
+import ai.antigem.ui.settings.SettingsRowItem
+import ai.antigem.ui.settings.SettingsRowList
 
-import ai.antigem.ui.designsystem.SettingsRowItem
+
 
 import ai.antigem.core.resources.R
 import ai.antigem.ui.settings.SettingsContentCard

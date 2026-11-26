@@ -78,8 +78,7 @@ import ai.antigem.theme.QuotaGreen
 import ai.antigem.theme.QuotaRed
 import ai.antigem.ui.designsystem.DsHairlineDivider
 import ai.antigem.ui.designsystem.dsSoftSelectedFill
-import java.time.Duration
-import java.time.Instant
+import ai.antigem.ui.models.formatCleanCountdown
 import kotlin.math.roundToInt
 
 internal data class ComposerTierOption(
@@ -405,8 +404,7 @@ private fun CompactQuotaMeter(
         else -> QuotaRed
     }
     val resetText = remember(window.resetIso, window.countdown) {
-        formatQuotaResetCountdown(window.resetIso)
-            ?: window.countdown?.takeIf { it.isNotBlank() }?.let { "${it}后重置" }
+        formatCleanCountdown(window.resetIso, window.countdown)
     }
 
     Column(
@@ -446,7 +444,7 @@ private fun CompactQuotaMeter(
                     .background(barColor)
             )
         }
-        if (!resetText.isNullOrBlank()) {
+        if (resetText.isNotBlank()) {
             Text(
                 text = resetText,
                 fontSize = 12.sp,
@@ -456,22 +454,4 @@ private fun CompactQuotaMeter(
             )
         }
     }
-}
-
-private fun formatQuotaResetCountdown(resetIso: String?): String? {
-    if (resetIso.isNullOrBlank()) return null
-    return runCatching {
-        val target = Instant.parse(resetIso)
-        val diff = Duration.between(Instant.now(), target)
-        if (diff.isNegative || diff.isZero) return "即将重置"
-        val totalMinutes = diff.toMinutes()
-        val days = totalMinutes / (60 * 24)
-        val hours = (totalMinutes % (60 * 24)) / 60
-        val mins = totalMinutes % 60
-        when {
-            days > 0 -> "${days} 天 ${hours} 小时后重置"
-            hours > 0 -> "${hours} 小时 ${mins} 分后重置"
-            else -> "${mins.coerceAtLeast(1)} 分钟后重置"
-        }
-    }.getOrNull()
 }

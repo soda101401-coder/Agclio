@@ -166,11 +166,11 @@ fun AgentToolCallCard(
     }
 
     val actionColor = when {
-        isPendingApproval -> ai.antigem.theme.AppColors.warning
-        isRunning -> AppColors.primary
+        isPendingApproval -> AppColors.warning
+        isRunning -> MaterialTheme.colorScheme.onSurfaceVariant
         isSuccess -> MaterialTheme.colorScheme.onSurface
-        isTerminated || isFailed -> ai.antigem.theme.AppColors.danger
-        isRejected -> Color.Gray
+        isTerminated || isFailed -> AppColors.danger
+        isRejected -> MaterialTheme.colorScheme.onSurfaceVariant
         else -> MaterialTheme.colorScheme.onSurface
     }
 
@@ -182,11 +182,11 @@ fun AgentToolCallCard(
     )
 
     val dotColor = when {
-        isPendingApproval -> ai.antigem.theme.AppColors.warning
-        isRunning -> MaterialTheme.colorScheme.primary
-        isTerminated || isFailed -> ai.antigem.theme.AppColors.danger
+        isPendingApproval -> AppColors.warning
+        isRunning -> MaterialTheme.colorScheme.onSurface
+        isTerminated || isFailed -> AppColors.danger
         isRejected -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f)
-        else -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f)
+        else -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.55f)
     }
 
     Column(
