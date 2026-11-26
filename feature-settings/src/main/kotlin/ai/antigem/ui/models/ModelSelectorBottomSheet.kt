@@ -67,10 +67,11 @@ fun ModelSelectorBottomSheet(
         onDismiss = onDismiss,
         refreshing = isRefreshing,
         onRefresh = onRefresh,
+        modelCount = families.size,
         actions = {
             if (groups.size > 1) EditGroupsAction(editing, AppColors.primary) { editing = !editing }
         }
-    ) { query, noMatches ->
+    ) { query, noMatches, choose ->
         if (editing) item("edit") { EditGroupsBanner(AppColors.primary) { editing = false } }
 
         var first = true
@@ -97,8 +98,7 @@ fun ModelSelectorBottomSheet(
                     val active = variants.firstOrNull { it.model.id == selectedModelId }
                     val key = AgyQuotaGroups.modelKey(family.variants.first().model)
                     val select: (String) -> Unit = { id ->
-                        onSelectModel(id)
-                        onDismiss()
+                        choose { onSelectModel(id) }
                     }
                     ModelChoiceRow(
                         title = family.baseName,

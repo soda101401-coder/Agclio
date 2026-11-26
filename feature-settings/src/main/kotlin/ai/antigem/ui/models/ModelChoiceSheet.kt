@@ -4,6 +4,16 @@ import ai.antigem.core.resources.R
 import ai.antigem.domain.model.QuotaWindowUi
 import kotlinx.coroutines.launch
 import ai.antigem.theme.isAppInDarkTheme
+import ai.antigem.theme.AntiGemDesign
+import ai.antigem.theme.AppMotion
+import ai.antigem.theme.pressScaleFeedback
+import ai.antigem.ui.designsystem.dsSoftSelectedFill
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.material.icons.outlined.Search
+import androidx.compose.material.icons.outlined.Close
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
 import ai.antigem.ui.settings.SettingsDesign
 import ai.antigem.ui.settings.SettingsSearch
 import ai.antigem.ui.settings.SettingsTopBar
@@ -40,7 +50,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
 private val ModelCorner = 22.dp
-private val ModelInnerCorner = 4.dp
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -48,20 +57,41 @@ internal fun ModelChoiceSheet(
     onDismiss: () -> Unit,
     refreshing: Boolean,
     onRefresh: () -> Unit,
+    modelCount: Int,
     actions: @Composable RowScope.() -> Unit = {},
-    content: LazyListScope.(query: String, noMatches: String) -> Unit
+    content: LazyListScope.(query: String, noMatches: String, choose: (() -> Unit) -> Unit) -> Unit
 ) {
     val colors = SettingsDesign.colors(isAppInDarkTheme(), MaterialTheme.colorScheme)
     var query by rememberSaveable { mutableStateOf("") }
+    var searchOpen by rememberSaveable { mutableStateOf(false) }
+    val canSearch = modelCount > 15
+    LaunchedEffect(canSearch) {
+        if (!canSearch) {
+            searchOpen = false
+            query = ""
+        }
+    }
     val noMatches = stringResource(R.string.model_choice_no_matches)
     val composerWidth = ai.antigem.ui.components.LocalChatComposerWidth.current
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val scope = rememberCoroutineScope()
+    val dismiss by rememberUpdatedState(onDismiss)
+    var closing by remember { mutableStateOf(false) }
+    val choose: (() -> Unit) -> Unit = { applySelection ->
+        if (!closing) {
+            closing = true
+            applySelection()
+            scope.launch {
+                sheetState.hide()
+                if (!sheetState.isVisible) dismiss() else closing = false
+            }
+        }
+    }
     MaterialTheme(colorScheme = colors) {
         ModalBottomSheet(
             modifier = if (composerWidth != null) Modifier else Modifier.padding(horizontal = SettingsDesign.PageGutter),
             sheetMaxWidth = composerWidth ?: 640.dp,
-            onDismissRequest = onDismiss,
+            onDismissRequest = { if (!closing) dismiss() },
             sheetState = sheetState,
             containerColor = colors.background,
             contentColor = colors.onBackground,
@@ -78,15 +108,22 @@ internal fun ModelChoiceSheet(
             ) {
                 SettingsTopBar(
                     title = stringResource(R.string.main_ui_select_model),
-                    onBack = {
-                        scope.launch {
-                            sheetState.hide()
-                            if (!sheetState.isVisible) onDismiss()
-                        }
-                    }
+                    onBack = { choose {} }
                 ) {
                     actions()
-                    IconButton(onClick = onRefresh, enabled = !refreshing) {
+                    if (canSearch) {
+                        IconButton(onClick = {
+                            searchOpen = !searchOpen
+                            if (!searchOpen) query = ""
+                        }, enabled = !closing) {
+                            Icon(
+                                if (searchOpen) Icons.Outlined.Close else Icons.Outlined.Search,
+                                stringResource(R.string.open_code_model_sheet_search_models_or_providers),
+                                tint = colors.onSurfaceVariant
+                            )
+                        }
+                    }
+                    IconButton(onClick = onRefresh, enabled = !refreshing && !closing) {
                         if (refreshing) {
                             CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
                         } else {
@@ -95,17 +132,19 @@ internal fun ModelChoiceSheet(
                         }
                     }
                 }
-                SettingsSearch(
-                    query, { query = it },
-                    hint = stringResource(R.string.open_code_model_sheet_search_models_or_providers),
-                    modifier = Modifier.padding(bottom = 12.dp),
-                    focusedBorderColor = Color.Transparent
-                )
+                if (canSearch && searchOpen) {
+                    SettingsSearch(
+                        query, { query = it },
+                        hint = stringResource(R.string.open_code_model_sheet_search_models_or_providers),
+                        modifier = Modifier.padding(bottom = 12.dp),
+                        focusedBorderColor = Color.Transparent
+                    )
+                }
                 LazyColumn(
                     Modifier.fillMaxWidth().weight(1f).selectableGroup(),
                     contentPadding = PaddingValues(bottom = 16.dp)
                 ) {
-                    content(query.trim(), noMatches)
+                    content(if (canSearch && searchOpen) query.trim() else "", noMatches, choose)
                 }
             }
         }
@@ -133,21 +172,15 @@ internal fun ModelChoiceGroupLabel(
             Text(stringResource(R.string.main_ui_models, count), color = color, fontSize = 13.sp)
         }
         if (windows.isNotEmpty() || footer != null) {
-            Surface(
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(16.dp),
-                color = MaterialTheme.colorScheme.surface
+            Column(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 4.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                Column(
-                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    windows.forEach { QuotaMeter(it) }
-                    if (windows.isNotEmpty() && footer != null) {
-                        ai.antigem.ui.designsystem.DsHairlineDivider()
-                    }
-                    footer?.invoke()
+                windows.forEach { QuotaMeter(it) }
+                if (windows.isNotEmpty() && footer != null) {
+                    ai.antigem.ui.designsystem.DsHairlineDivider()
                 }
+                footer?.invoke()
             }
         }
     }
@@ -169,18 +202,40 @@ internal fun ModelChoiceRow(
     extra: (@Composable () -> Unit)? = null
 ) {
     val colors = MaterialTheme.colorScheme
-    val background = colors.surface
+    val interaction = remember { MutableInteractionSource() }
+    val haptic = LocalHapticFeedback.current
+    val reducedMotion = AntiGemDesign.reducedMotion
+    val selectedFill by animateColorAsState(
+        targetValue = if (selected) dsSoftSelectedFill() else Color.Transparent,
+        animationSpec = AppMotion.standardTween(AppMotion.Durations.FAST, reducedMotion),
+        label = "model_selection_fill"
+    )
+    // Zero inner radius and zero row gap preserve a continuous lazy-list group.
     Column(
         Modifier.fillMaxWidth()
-            .padding(bottom = if (index == count - 1) 0.dp else SettingsDesign.ItemSpacing)
-            .clip(SettingsDesign.groupShape(index, count, ModelCorner, ModelInnerCorner))
-            .background(background)
+            .clip(SettingsDesign.groupShape(index, count, ModelCorner, 0.dp))
+            .background(colors.surface)
+            .padding(top = if (index == 0) 4.dp else 0.dp, bottom = if (index == count - 1) 4.dp else 0.dp)
     ) {
         Row(
             Modifier.fillMaxWidth()
-                .selectable(selected, enabled = enabled, role = Role.RadioButton, onClick = onSelect)
+                .padding(horizontal = 4.dp, vertical = 1.dp)
+                .pressScaleFeedback(interaction, pressedScale = 0.98f)
+                .clip(RoundedCornerShape(16.dp))
+                .background(selectedFill)
+                .selectable(
+                    selected = selected,
+                    enabled = enabled,
+                    role = Role.RadioButton,
+                    interactionSource = interaction,
+                    indication = null,
+                    onClick = {
+                        if (!selected) haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        onSelect()
+                    }
+                )
                 .heightIn(min = if (description.isBlank()) 56.dp else 64.dp)
-                .padding(horizontal = SettingsDesign.PageGutter, vertical = 10.dp),
+                .padding(horizontal = 12.dp, vertical = 10.dp),
             horizontalArrangement = Arrangement.spacedBy(12.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {

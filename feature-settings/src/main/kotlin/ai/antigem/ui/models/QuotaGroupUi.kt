@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -80,7 +81,7 @@ fun QuotaMeter(window: QuotaWindowUi, modifier: Modifier = Modifier) {
             fontSize = 13.sp,
             fontWeight = FontWeight.Medium,
             color = muted,
-            modifier = Modifier.width(26.dp),
+            modifier = Modifier.widthIn(min = 26.dp),
             softWrap = false
         )
         Box(
@@ -103,7 +104,7 @@ fun QuotaMeter(window: QuotaWindowUi, modifier: Modifier = Modifier) {
             fontSize = 13.sp,
             fontFamily = FontFamily.Monospace,
             fontWeight = FontWeight.SemiBold,
-            color = if (window.remaining <= 0.5f) color else onSurface,
+            color = color,
             softWrap = false
         )
         if (time.isNotBlank()) {

@@ -313,6 +313,7 @@ fun ClaudeModelSheet(
     ModelChoiceSheet(
         onDismiss = onDismiss,
         refreshing = refreshingModels || refreshingUsage,
+        modelCount = rows.size + customSections.sumOf { it.models.size },
         onRefresh = {
             backend.refreshInfo(force = true)
             account.refreshUsage(force = true, recheckSignIn = true)
@@ -320,7 +321,7 @@ fun ClaudeModelSheet(
         actions = {
             if (planGroups.size > 1) EditGroupsAction(editingGroups, AppColors.primary) { editingGroups = !editingGroups }
         }
-    ) { query, noMatches ->
+    ) { query, noMatches, choose ->
         if (active != null) item("active") {
             ModelChoiceMessage(stringResource(R.string.claude_chat_controls_this_chat_is_running, active.toString()))
         }
@@ -351,7 +352,7 @@ fun ClaudeModelSheet(
                 itemsIndexed(shown, key = { _, model -> "native:${model.first}" }, contentType = { _, _ -> "model" }) { index, (value, name, desc) ->
                     ModelChoiceRow(
                         name, desc, index, shown.size, value == selected,
-                        onSelect = { backend.selectModel(value); onDismiss() },
+                        onSelect = { choose { backend.selectModel(value) } },
                         enabled = !editingGroups,
                         leading = { AgentMark(AgentKind.CLAUDE, size = 24.dp) },
                         extra = if (editingGroups) {
@@ -392,7 +393,7 @@ fun ClaudeModelSheet(
                     ModelChoiceRow(
                         model.name?.takeIf { it.isNotBlank() } ?: model.id,
                         description, index, shown.size, value == selected,
-                        onSelect = { backend.selectModel(value); onDismiss() },
+                        onSelect = { choose { backend.selectModel(value) } },
                         warning = ctxLabel == null
                     )
                 }

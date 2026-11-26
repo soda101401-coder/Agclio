@@ -28,7 +28,7 @@ fun OpenCodeModelSheet(backend: OpenCodeChatBackend, onOpenSettings: () -> Unit,
     val groups = remember(models) { models.groupBy { it.baseName.ifBlank { it.id.substringBefore('/') } } }
     LaunchedEffect(backend) { backend.refreshModels() }
 
-    ModelChoiceSheet(onDismiss, refreshing, { backend.refreshModels() }) { query, noMatches ->
+    ModelChoiceSheet(onDismiss, refreshing, { backend.refreshModels() }, modelCount = models.size) { query, noMatches, choose ->
         if (error != null) item("error") { ModelChoiceMessage(error.orEmpty(), error = true) }
         var first = true
         groups.forEach { (provider, modelsInGroup) ->
@@ -43,8 +43,7 @@ fun OpenCodeModelSheet(backend: OpenCodeChatBackend, onOpenSettings: () -> Unit,
                         (metadata + stringResource(R.string.codex_chat_ui_default_suffix)).trimStart(' ', '·')
                     } else metadata
                     ModelChoiceRow(model.displayName, description, index, shown.size, model.id == selected, {
-                        backend.selectModel(model.id)
-                        onDismiss()
+                        choose { backend.selectModel(model.id) }
                     }, leading = {
                         ModelBrandLogo(modelId = model.id, displayName = model.displayName,
                             size = 24.dp, tone = BrandLogoTone.BrandColor)

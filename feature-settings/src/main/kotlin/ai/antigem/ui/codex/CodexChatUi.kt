@@ -201,10 +201,10 @@ fun CodexModelSheet(backend: CodexChatBackend, onOpenSettings: () -> Unit, onDis
     }
     val windows = remember(limits) { codexQuotaWindows(limits) }
 
-    ModelChoiceSheet(onDismiss, refreshing, onRefresh = {
+    ModelChoiceSheet(onDismiss, refreshing, modelCount = models.size, onRefresh = {
         backend.refreshModels()
         scope.launch { backend.refreshRateLimits() }
-    }) { query, noMatches ->
+    }) { query, noMatches, choose ->
         if (error != null) item("error") { ModelChoiceMessage(error.orEmpty(), error = true) }
         val shown = models.filter { modelMatches(query, "Codex", it.displayName, it.id, it.description) }
         if (shown.isNotEmpty()) {
@@ -217,8 +217,7 @@ fun CodexModelSheet(backend: CodexChatBackend, onOpenSettings: () -> Unit, onDis
                     model.displayName + if (model.isDefault) stringResource(R.string.codex_chat_ui_default_suffix) else "",
                     model.description, index, shown.size, model.id == selected,
                     onSelect = {
-                        backend.selectModel(model.id)
-                        onDismiss()
+                        choose { backend.selectModel(model.id) }
                     },
                     leading = { ai.antigem.ui.components.ProviderBrandLogo(providerId = "openai", size = 24.dp) }
                 )
