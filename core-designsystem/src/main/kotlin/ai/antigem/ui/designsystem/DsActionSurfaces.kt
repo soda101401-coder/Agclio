@@ -25,6 +25,7 @@ import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntRect
 import androidx.compose.ui.unit.IntSize
@@ -84,10 +85,21 @@ fun DsActionItem(
 fun DsAnchoredPopup(
     expanded: Boolean,
     onDismissRequest: () -> Unit,
+    maxMenuWidth: Dp = 320.dp,
+    onClosed: (() -> Unit)? = null,
     content: @Composable ColumnScope.() -> Unit
 ) {
     val transition = remember { MutableTransitionState(false) }
     transition.targetState = expanded
+    val currentOnClosed by rememberUpdatedState(onClosed)
+    var wasOpened by remember { mutableStateOf(false) }
+    LaunchedEffect(expanded, transition.currentState, transition.isIdle) {
+        if (expanded) wasOpened = true
+        else if (wasOpened && transition.isIdle && !transition.currentState) {
+            wasOpened = false
+            currentOnClosed?.invoke()
+        }
+    }
     val reduced = AntiGemDesign.reducedMotion
     val density = LocalDensity.current
     val padding = AntiGemDesign.spacing.sm
@@ -134,7 +146,7 @@ fun DsAnchoredPopup(
                         val screenHeight = LocalConfiguration.current.screenHeightDp.dp
                         val screenWidth = LocalConfiguration.current.screenWidthDp.dp
                         val maxHeight = (screenHeight - padding * 2).coerceAtLeast(56.dp).coerceAtMost(440.dp)
-                        val maxWidth = (screenWidth - padding * 2).coerceAtLeast(56.dp).coerceAtMost(320.dp)
+                        val maxWidth = (screenWidth - padding * 2).coerceAtLeast(56.dp).coerceAtMost(maxMenuWidth.coerceAtLeast(56.dp))
                         Column(
                             Modifier.widthIn(min = minOf(200.dp, maxWidth), max = maxWidth)
                                 .heightIn(max = maxHeight).verticalScroll(rememberScrollState())

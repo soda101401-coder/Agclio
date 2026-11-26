@@ -93,7 +93,7 @@ import androidx.compose.material.icons.outlined.Code
 import androidx.compose.material.icons.outlined.Description
 import ai.antigem.theme.AntiGemDesign
 import ai.antigem.ui.designsystem.DsActionItem
-import ai.antigem.ui.designsystem.DsActionSheet
+import ai.antigem.ui.designsystem.DsAnchoredPopup
 import ai.antigem.ui.designsystem.DsHairlineDivider
 import ai.antigem.ui.designsystem.DsSectionHeader
 import ai.antigem.ui.designsystem.dsGroupedCanvasColor
@@ -1201,6 +1201,8 @@ private fun ChatHistoryItemRow(
     onTogglePin: (() -> Unit)? = null,
     claudeActions: ClaudeDrawerActions? = null
 ) {
+    var menuExpanded by remember(conv.id) { mutableStateOf(false) }
+    var pendingMenuAction by remember(conv.id) { mutableStateOf<(() -> Unit)?>(null) }
     val isSubagent = depth > 0
     val startPadding = if (isSubagent) (8 + (depth * 12)).dp else 0.dp
     val statusDotColor = when {
@@ -1219,7 +1221,7 @@ private fun ChatHistoryItemRow(
             )
             .clip(RoundedCornerShape(12.dp))
             .background(
-                if (isSelected) dsSoftSelectedFill()
+                if (isSelected || menuExpanded) dsSoftSelectedFill()
                 else Color.Transparent
             )
             .clickable {
@@ -1368,7 +1370,6 @@ private fun ChatHistoryItemRow(
             Spacer(modifier = Modifier.width(4.dp))
         }
 
-        var menuExpanded by remember { mutableStateOf(false) }
         var showRename by remember { mutableStateOf(false) }
         val isClaudeConv = conv.agent == ai.antigem.domain.model.AgentKind.CLAUDE
         // Claude Code and OpenCode chats: renamed, exported and shared through claudeActions (routed by agent)
@@ -1411,7 +1412,24 @@ private fun ChatHistoryItemRow(
                 )
             }
 
-            if (menuExpanded) DsActionSheet(onDismiss = { menuExpanded = false }) { dismissThen ->
+            DsAnchoredPopup(
+                expanded = menuExpanded,
+                onDismissRequest = { menuExpanded = false },
+                maxMenuWidth = 260.dp,
+                onClosed = {
+                    val action = pendingMenuAction
+                    pendingMenuAction = null
+                    action?.invoke()
+                }
+            ) {
+                val dismissThen: (() -> Unit) -> () -> Unit = { action ->
+                    {
+                        if (menuExpanded && pendingMenuAction == null) {
+                            pendingMenuAction = action
+                            menuExpanded = false
+                        }
+                    }
+                }
                 if (onTogglePin != null) {
                     DsActionItem(
                         text = { Text(if (isPinned) stringResource(R.string.upgrade_201_chat_unpin) else stringResource(R.string.upgrade_201_chat_pin_to_top)) },
@@ -1579,7 +1597,7 @@ private fun ChatHistoryItemRow(
                     },
                     leadingIcon = {
                         Icon(
-                            imageVector = Icons.Default.Delete,
+                            imageVector = Icons.Outlined.Delete,
                             contentDescription = null
                             )
                     },
