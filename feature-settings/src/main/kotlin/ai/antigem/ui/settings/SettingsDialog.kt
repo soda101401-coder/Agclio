@@ -35,6 +35,7 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.outlined.Hub
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -103,6 +104,9 @@ enum class SettingsSection(
     CODEX_PAGE("Codex", "Account & CLI, usage limits, permissions, MCP", R.string.settings_section_codex_title, R.string.settings_section_codex_subtitle),
     PASEO("Paseo", "Daemon connection, workspaces, providers, models and execution", R.string.settings_section_paseo_title, R.string.settings_section_paseo_subtitle),
     AGENTS("Agents", "Run Antigravity, Claude Code, OpenCode, Codex or several", R.string.settings_section_agents_title, R.string.settings_section_agents_subtitle),
+    AGENTS_ENABLE("启用与停用", "", R.string.settings_section_agents_title, R.string.settings_section_agents_subtitle),
+    AGENTS_ACP("ACP 管理", "", R.string.settings_section_agents_title, R.string.settings_section_agents_subtitle),
+    MODELS_PROVIDERS("模型与提供商", "", R.string.settings_section_agents_title, R.string.settings_section_agents_subtitle),
     GLOBAL_CONTEXT("Global context", "What every chat is told about this app, and your own instructions", R.string.settings_section_global_context_title, R.string.settings_section_global_context_subtitle),
     AGENT_MEMORY("Agent memory & history", "Memories every agent keeps across chats, and past chats they can look up", R.string.settings_section_agent_memory_title, R.string.settings_section_agent_memory_subtitle),
     AGENT_HISTORY("Saved chats", "The chat history the agents can look up: read, edit or remove it", R.string.settings_section_agent_history_title, R.string.settings_section_agent_history_subtitle),
@@ -121,7 +125,8 @@ enum class SettingsSection(
     val parent: SettingsSection get() = when (this) {
         STEM_RENDERING, SLASH_COMMANDS, GLOBAL_CONTEXT, AGENT_MEMORY -> CHAT
         AGENT_HISTORY -> AGENT_MEMORY
-        ANTIGRAVITY, CLAUDE, OPENCODE, CODEX, PASEO -> AGENTS
+        ANTIGRAVITY, CLAUDE, OPENCODE, CODEX, PASEO, AGENTS_ENABLE, AGENTS_ACP -> AGENTS
+        MODELS_PROVIDERS -> MAIN
         AGY_CLI, AGY_CLOUD, COMMANDS -> ANTIGRAVITY
         MCP, SKILLS_PLUGINS, WEBVIEW_EXTENSIONS -> EXTENSIONS
         CLAUDE_PAGE -> CLAUDE
@@ -269,6 +274,9 @@ fun SettingsDialog(
                     isClaudePage -> "Claude Code · ${stringResource(claudePage.titleRes)}"
                     isOpenCodePage -> "OpenCode · ${stringResource(openCodePage.titleRes)}"
                     isCodexPage -> "Codex · ${stringResource(codexPage.titleRes)}"
+                    currentSection == SettingsSection.AGENTS_ENABLE -> "启用与停用"
+                    currentSection == SettingsSection.AGENTS_ACP -> "ACP 管理"
+                    currentSection == SettingsSection.MODELS_PROVIDERS -> "模型与提供商"
                     else -> stringResource(currentSection.titleRes)
                 }
                 val hasOwnHeader = currentSection == SettingsSection.PROJECT_CHECKPOINTS ||
@@ -440,19 +448,61 @@ fun SettingsDialog(
 
                         SettingsSection.AGENTS -> ai.antigem.ui.agents.AgentsSettingsPage(
                             enabled = enabledAgents,
+                            onOpenAgent = { kind ->
+                                currentSection = when (kind) {
+                                    ai.antigem.domain.model.AgentKind.AGY -> SettingsSection.ANTIGRAVITY
+                                    ai.antigem.domain.model.AgentKind.CLAUDE -> SettingsSection.CLAUDE
+                                    ai.antigem.domain.model.AgentKind.OPENCODE -> SettingsSection.OPENCODE
+                                    ai.antigem.domain.model.AgentKind.CODEX -> SettingsSection.CODEX
+                                }
+                            },
+                            onOpenEnable = { currentSection = SettingsSection.AGENTS_ENABLE },
+                            onOpenAcp = { currentSection = SettingsSection.AGENTS_ACP },
+                            paseoRow = if (paseo != null) {
+                                val paseoConnected by paseo.connected.collectAsState()
+                                SettingsRowItem(
+                                    icon = Icons.Outlined.Hub,
+                                    tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.86f),
+                                    title = "Paseo",
+                                    value = if (paseoConnected) "已连接" else "未连接"
+                                ) { currentSection = SettingsSection.PASEO }
+                            } else null
+                        )
+
+                        SettingsSection.AGENTS_ENABLE -> ai.antigem.ui.agents.AgentsEnablePage(
+                            enabled = enabledAgents,
                             isApplying = isApplyingAgents,
-                            onApply = onApplyAgents,
-                            agentEntries = {
-                                AgentProvidersMenu(
-                                    enabledAgents = enabledAgents,
-                                    mcpManager = mcpManager,
-                                    claude = claude,
-                                    openCode = openCode,
-                                    codex = codex,
-                                    paseo = paseo,
-                                    cardBg = cardBg,
-                                    onNavigate = { currentSection = it }
-                                )
+                            onApply = onApplyAgents
+                        )
+
+                        SettingsSection.AGENTS_ACP -> Column(
+                            Modifier
+                                .fillMaxSize()
+                                .bouncyVerticalScroll(rememberScrollState())
+                                .padding(SettingsDesign.PageGutter)
+                        ) {
+                            ai.antigem.ui.agents.AcpSettings(enabledAgents)
+                        }
+
+                        SettingsSection.MODELS_PROVIDERS -> ModelsProvidersMenuScreen(
+                            enabledAgents = enabledAgents,
+                            claude = claude,
+                            openCode = openCode,
+                            codex = codex,
+                            paseo = paseo,
+                            cardBg = cardBg,
+                            onNavigateSection = { currentSection = it },
+                            onOpenClaudePage = { page ->
+                                claudePage = page
+                                currentSection = SettingsSection.CLAUDE_PAGE
+                            },
+                            onOpenOpenCodePage = { page ->
+                                openCodePage = page
+                                currentSection = SettingsSection.OPENCODE_PAGE
+                            },
+                            onOpenCodexPage = { page ->
+                                codexPage = page
+                                currentSection = SettingsSection.CODEX_PAGE
                             }
                         )
 

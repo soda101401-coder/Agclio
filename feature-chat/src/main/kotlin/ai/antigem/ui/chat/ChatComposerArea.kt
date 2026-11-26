@@ -187,7 +187,9 @@ internal data class ChatComposerUiState(
     val activeContextState: ai.antigem.domain.model.ContextWindowState = ai.antigem.domain.model.ContextWindowState.EMPTY,
     val activeSessionUsage: ai.antigem.domain.model.SessionUsageSummary = ai.antigem.domain.model.SessionUsageSummary.EMPTY,
     val isAttachmentMenuOpen: Boolean = false,
-    val isModelPopoverOpen: Boolean = false
+    val isModelPopoverOpen: Boolean = false,
+    val showModelQuota: Boolean = true,
+    val showContextUsage: Boolean = true
 )
 
 @Stable
@@ -531,7 +533,7 @@ internal fun ChatComposerArea(
                 if (!isReadOnlyChat) ChatInputBar(
                     showTopFade = !isAtBottom && messages.isNotEmpty(),
                     isAttachmentMenuOpen = state.isAttachmentMenuOpen,
-                    contextState = state.activeContextState,
+                    contextState = if (state.showContextUsage) state.activeContextState else null,
                     onOpenContextDetails = { callbacks.onOpenChatTelemetry() },
                     isOnline = if (hasBackendControls) activeControls?.canSend == true else if (isPaseoChat) paseoConnected else if (isCodexChat) codexState != ai.antigem.data.agent.codex.CodexState.OFFLINE && codexState != ai.antigem.data.agent.codex.CodexState.NOT_INSTALLED && codexState != ai.antigem.data.agent.codex.CodexState.DISABLED && codexState != ai.antigem.data.agent.codex.CodexState.OUTDATED
                         else if (isOpenCodeChat) !openCodeState.isBlocking else if (isClaudeChat) !claudeState.isBlocking else systemConnectionState.canSend,
@@ -551,7 +553,7 @@ internal fun ChatComposerArea(
                     } else if (agyNotInstalled) stringResource(R.string.upgrade_201_chat_antigravity_not_installed)
                     else stringResource(R.string.chat_screen_server_is_offline_start_the_server_to),
                     selectedModel = currentModel,
-                    quota = currentQuota,
+                    quota = if (state.showModelQuota) currentQuota else null,
                     showModelSelector = if (hasBackendControls) {
                         activeControls?.connection == ai.antigem.data.agent.AgentConnection.READY && activeControls.models.isNotEmpty()
                     } else true,

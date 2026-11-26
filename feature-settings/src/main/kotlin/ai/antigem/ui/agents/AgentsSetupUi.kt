@@ -3,35 +3,46 @@ package ai.antigem.ui.agents
 import ai.antigem.core.resources.R
 import androidx.compose.ui.res.stringResource
 import ai.antigem.ui.components.bouncyVerticalScroll
+import ai.antigem.ui.designsystem.dsGroupedCardColor
+import ai.antigem.ui.designsystem.dsHighContrastFill
+import ai.antigem.ui.designsystem.dsOnHighContrastFill
+import ai.antigem.ui.designsystem.dsSoftSelectedFill
+import ai.antigem.ui.settings.GroupedSettingsSurface
+import ai.antigem.ui.settings.SettingsDesign
+import ai.antigem.ui.settings.SettingsRowGroup
+import ai.antigem.ui.settings.SettingsRowItem
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Check
+import androidx.compose.material.icons.outlined.Checklist
+import androidx.compose.material.icons.outlined.Hub
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -165,47 +176,150 @@ fun AgentChoiceDialog(step: Int = 1, total: Int = 1, onConfirm: (Set<AgentKind>)
     }
 }
 
-/** Settings → Agents: change the selection; applying stops the local server and restarts the app with the new agents. */
+/** Settings → Agents: compact grouped list of agents, enable/disable entry, and ACP entry. */
 @Composable
 fun AgentsSettingsPage(
     enabled: Set<AgentKind>,
+    onOpenAgent: (AgentKind) -> Unit,
+    onOpenEnable: () -> Unit,
+    onOpenAcp: () -> Unit,
+    modifier: Modifier = Modifier,
+    paseoRow: SettingsRowItem? = null
+) {
+    val colors = MaterialTheme.colorScheme
+    val cardBg = dsGroupedCardColor()
+    val neutralTint = colors.onSurface.copy(alpha = 0.86f)
+    val agentRows = AGENT_OPTIONS.map { option ->
+        val isOn = option.agent in enabled
+        SettingsRowItem(
+            icon = Icons.Outlined.Hub,
+            tint = neutralTint,
+            title = option.title,
+            value = if (isOn) "已启用" else "未启用",
+            valueColor = if (isOn) colors.onSurfaceVariant else colors.onSurfaceVariant.copy(alpha = 0.7f),
+            brandMark = ai.antigem.ui.components.BrandMarks.forAgent(option.agent),
+            onClick = {
+                if (isOn) onOpenAgent(option.agent) else onOpenEnable()
+            }
+        )
+    }
+    val actionRows = buildList {
+        add(
+            SettingsRowItem(
+                icon = Icons.Outlined.Checklist,
+                tint = neutralTint,
+                title = "启用与停用",
+                onClick = onOpenEnable
+            )
+        )
+        add(
+            SettingsRowItem(
+                icon = Icons.Outlined.Hub,
+                tint = neutralTint,
+                title = "ACP 管理",
+                onClick = onOpenAcp
+            )
+        )
+        if (paseoRow != null) add(paseoRow)
+    }
+
+    Column(
+        modifier
+            .fillMaxSize()
+            .bouncyVerticalScroll(rememberScrollState())
+            .padding(horizontal = SettingsDesign.PageGutter, vertical = SettingsDesign.PageGutter),
+        verticalArrangement = Arrangement.spacedBy(SettingsDesign.GroupSpacing)
+    ) {
+        SettingsRowGroup(items = agentRows, cardBg = cardBg)
+        SettingsRowGroup(items = actionRows, cardBg = cardBg)
+    }
+}
+
+/** Settings → Agents → 启用与停用: grouped toggle list; Apply & Restart shown only after changes. */
+@Composable
+fun AgentsEnablePage(
+    enabled: Set<AgentKind>,
     isApplying: Boolean,
     onApply: (Set<AgentKind>) -> Unit,
-    modifier: Modifier = Modifier,
-    agentEntries: @Composable () -> Unit = {}
+    modifier: Modifier = Modifier
 ) {
     var selected by remember(enabled) { mutableStateOf(enabled) }
     var confirm by remember { mutableStateOf(false) }
-    Column(modifier.fillMaxSize().bouncyVerticalScroll(rememberScrollState()).padding(16.dp)) {
-        Text(
-            stringResource(R.string.agents_setup_ui_agents_you_turn_off_do_not_run),
-            fontSize = 12.5.sp,
-            lineHeight = 17.sp,
-            color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.65f)
-        )
-        Spacer(Modifier.height(14.dp))
-        AgentSelector(selected, { selected = it })
-        Spacer(Modifier.height(18.dp))
-        Button(
-            onClick = { confirm = true },
-            enabled = selected != enabled && !isApplying,
-            shape = RoundedCornerShape(14.dp),
-            contentPadding = PaddingValues(vertical = 12.dp),
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            if (isApplying) {
-                CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp, color = Color.White)
-                Spacer(Modifier.width(10.dp))
-                Text(stringResource(R.string.agents_setup_ui_restarting))
-            } else {
-                Text(if (selected == enabled) stringResource(R.string.agents_setup_ui_no_changes) else stringResource(R.string.agents_setup_ui_apply_and_restart_app), fontWeight = FontWeight.SemiBold)
+    val colors = MaterialTheme.colorScheme
+    val cardBg = dsGroupedCardColor()
+    val hasChanges = selected != enabled
+
+    Column(
+        modifier
+            .fillMaxSize()
+            .bouncyVerticalScroll(rememberScrollState())
+            .padding(horizontal = SettingsDesign.PageGutter, vertical = SettingsDesign.PageGutter),
+        verticalArrangement = Arrangement.spacedBy(SettingsDesign.GroupSpacing)
+    ) {
+        GroupedSettingsSurface(count = AGENT_OPTIONS.size, color = cardBg) { index ->
+            val option = AGENT_OPTIONS[index]
+            val isOn = option.agent in selected
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .defaultMinSize(minHeight = ai.antigem.theme.AntiGemDesign.sizes.settingsRowMinHeight)
+                    .clickable {
+                        val next = if (isOn) selected - option.agent else selected + option.agent
+                        if (next.isNotEmpty()) selected = next
+                    }
+                    .padding(horizontal = 16.dp, vertical = 12.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                AgentMark(option.agent, size = 24.dp)
+                Spacer(Modifier.width(14.dp))
+                Text(
+                    text = option.title,
+                    style = ai.antigem.theme.AntiGemDesign.typography.rowTitle,
+                    fontWeight = FontWeight.SemiBold,
+                    color = colors.onSurface,
+                    modifier = Modifier.weight(1f)
+                )
+                if (isOn) {
+                    Icon(
+                        imageVector = Icons.Outlined.Check,
+                        contentDescription = null,
+                        tint = colors.onSurface,
+                        modifier = Modifier.size(20.dp)
+                    )
+                }
             }
         }
-        Spacer(Modifier.height(20.dp))
-        AcpSettings(enabled)
-        Spacer(Modifier.height(20.dp))
-        agentEntries()
+
+        if (hasChanges || isApplying) {
+            Button(
+                onClick = { confirm = true },
+                enabled = hasChanges && !isApplying,
+                shape = RoundedCornerShape(14.dp),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = dsHighContrastFill(),
+                    contentColor = dsOnHighContrastFill()
+                ),
+                contentPadding = PaddingValues(vertical = 13.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                if (isApplying) {
+                    CircularProgressIndicator(
+                        Modifier.size(16.dp),
+                        strokeWidth = 2.dp,
+                        color = dsOnHighContrastFill()
+                    )
+                    Spacer(Modifier.width(10.dp))
+                    Text(stringResource(R.string.agents_setup_ui_restarting))
+                } else {
+                    Text(
+                        stringResource(R.string.agents_setup_ui_apply_and_restart_app),
+                        fontWeight = FontWeight.SemiBold
+                    )
+                }
+            }
+        }
     }
+
     if (confirm) {
         AlertDialog(
             onDismissRequest = { confirm = false },
@@ -217,10 +331,16 @@ fun AgentsSettingsPage(
                 )
             },
             confirmButton = {
-                Button(onClick = {
-                    confirm = false
-                    onApply(selected)
-                }) { Text(stringResource(R.string.agents_setup_ui_restart_app)) }
+                Button(
+                    onClick = {
+                        confirm = false
+                        onApply(selected)
+                    },
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = dsHighContrastFill(),
+                        contentColor = dsOnHighContrastFill()
+                    )
+                ) { Text(stringResource(R.string.agents_setup_ui_restart_app)) }
             },
             dismissButton = { TextButton(onClick = { confirm = false }) { Text(stringResource(R.string.accounts_ui_cancel)) } }
         )

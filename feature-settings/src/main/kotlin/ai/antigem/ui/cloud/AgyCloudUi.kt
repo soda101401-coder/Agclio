@@ -252,23 +252,26 @@ fun LazyListScope.cloudProjectsSection(
     projects: List<AgyCloud.CloudProject>,
     selectedId: String?,
     error: String?,
-    onSelect: (String) -> Unit,
-    onCreate: () -> Unit,
-    onManage: () -> Unit
+    onSelect: (String) -> Unit
 ) {
     item(key = "cloud_header") {
-        Row(Modifier.fillMaxWidth().padding(top = 2.dp), verticalAlignment = Alignment.CenterVertically) {
-            Icon(Icons.Outlined.Cloud, null, tint = AppColors.info, modifier = Modifier.size(16.dp))
-            Spacer(Modifier.width(6.dp))
-            Column(Modifier.weight(1f)) {
-                Text(stringResource(R.string.agy_cloud_ui_cloud), fontWeight = FontWeight.Bold, fontSize = 13.5.sp)
-                Text(stringResource(R.string.agy_cloud_ui_runs_in_google_cloud), fontSize = 11.sp, color = subtle(), lineHeight = 14.sp)
-            }
-            TextButton(onClick = onManage) { Text(stringResource(R.string.agy_cloud_ui_manage), fontSize = 12.5.sp) }
-        }
+        Text(
+            text = stringResource(R.string.agy_cloud_ui_cloud),
+            style = MaterialTheme.typography.labelMedium,
+            color = subtle(),
+            modifier = Modifier.padding(horizontal = 4.dp, vertical = 6.dp)
+        )
     }
     if (error != null && projects.isEmpty()) {
-        item(key = "cloud_error") { Text(error, fontSize = 11.5.sp, color = subtle(), lineHeight = 15.sp) }
+        item(key = "cloud_error") {
+            Text(
+                error,
+                fontSize = 12.sp,
+                color = subtle(),
+                lineHeight = 16.sp,
+                modifier = Modifier.padding(horizontal = 4.dp, vertical = 4.dp)
+            )
+        }
     }
     itemsIndexed(projects, key = { _, project -> "cloud_" + project.id }) { index, project ->
         WorkspacePickerRow(
@@ -279,16 +282,6 @@ fun LazyListScope.cloudProjectsSection(
             index = index,
             count = projects.size
         ) { onSelect(project.id) }
-    }
-    item(key = "cloud_new") {
-        DsPrimaryPillButton(
-            text = stringResource(R.string.agy_cloud_ui_new_cloud_project),
-            leadingIcon = Icons.Outlined.Add,
-            modifier = Modifier.fillMaxWidth().padding(top = 6.dp),
-            containerColor = dsGroupedCardColor(),
-            contentColor = MaterialTheme.colorScheme.onSurface,
-            onClick = onCreate
-        )
     }
 }
 

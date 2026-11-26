@@ -3,16 +3,23 @@ package ai.antigem.ui.settings
 import ai.antigem.core.resources.R
 import ai.antigem.data.agent.ChatCompletionMonitor
 import ai.antigem.data.preferences.AuthPreferences
+import ai.antigem.domain.model.ModelGroupPrefs
+import ai.antigem.domain.model.QuotaAgent
+import ai.antigem.domain.model.QuotaPillWindow
 import ai.antigem.theme.AntiGemDesign
 import ai.antigem.theme.AppColors
 import ai.antigem.theme.QuotaGreen
 import ai.antigem.ui.components.bouncyVerticalScroll
+import ai.antigem.ui.designsystem.dsSoftSelectedFill
 import android.content.Intent
 import android.provider.Settings
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -24,18 +31,22 @@ import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.Backup
 import androidx.compose.material.icons.outlined.Bolt
 import androidx.compose.material.icons.outlined.Cable
+import androidx.compose.material.icons.outlined.Code
 import androidx.compose.material.icons.outlined.Extension
 import androidx.compose.material.icons.outlined.History
 import androidx.compose.material.icons.outlined.Hub
 import androidx.compose.material.icons.outlined.Memory
 import androidx.compose.material.icons.outlined.NotificationsActive
 import androidx.compose.material.icons.outlined.Psychology
-import androidx.compose.material.icons.outlined.Science
 import androidx.compose.material.icons.outlined.Security
+import androidx.compose.material.icons.outlined.Storage
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -59,7 +70,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import kotlinx.coroutines.launch
 
-/** Settings → 聊天：消息显示、工具折叠、历史组织、全局上下文、记忆与快捷命令。 */
+/** Settings → 聊天：显示偏好、历史组织、全局上下文、记忆与扩展。 */
 @Composable
 internal fun ChatSettingsScreen(
     authPrefs: AuthPreferences,
@@ -67,90 +78,193 @@ internal fun ChatSettingsScreen(
     onNavigate: (SettingsSection) -> Unit
 ) {
     val context = LocalContext.current
+    remember { ModelGroupPrefs.init(context) }
+    val showModelQuota by authPrefs.showModelQuota.collectAsState(initial = true)
+    val showContextUsage by authPrefs.showContextUsage.collectAsState(initial = true)
+    val pillWindow by ModelGroupPrefs.pillWindow(QuotaAgent.AGY).collectAsState()
     val completedToolFoldMinimum by authPrefs.completedToolFoldMinimum.collectAsState(initial = 0)
     val groupChatsByWorkspace by authPrefs.groupChatsByWorkspace.collectAsState(initial = false)
     remember { ai.antigem.data.render.RenderBundle.init(context) }
     val stemInstalled by ai.antigem.data.render.RenderBundle.installed.collectAsState()
-    val c = AppColors
+    val colors = MaterialTheme.colorScheme
+    val neutralIcon = colors.onSurface.copy(alpha = 0.86f)
 
     Column(
         Modifier
             .fillMaxSize()
             .bouncyVerticalScroll(rememberScrollState())
-            .padding(AntiGemDesign.spacing.md),
-        verticalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.md)
+            .padding(horizontal = SettingsDesign.PageGutter, vertical = SettingsDesign.PageGutter),
+        verticalArrangement = Arrangement.spacedBy(SettingsDesign.GroupSpacing)
     ) {
-        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            SettingsNumberMenu(
-                title = "折叠已完成的工具步骤",
-                selected = completedToolFoldMinimum,
-                values = listOf(0) + (2..10),
-                label = { if (it == 0) "关闭" else "$it 步起" },
-                onSelect = { min -> settingsWriteScope.launch { authPrefs.saveCompletedToolFoldMinimum(min) } }
-            )
-
-            Surface(
-                shape = RoundedCornerShape(16.dp),
-                color = cardBg,
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 12.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Column(Modifier.weight(1f).padding(end = 12.dp)) {
-                        Text(
-                            text = stringResource(R.string.settings_dialog_group_chats_by_workspace),
-                            style = MaterialTheme.typography.bodyLarge,
-                            fontWeight = FontWeight.SemiBold,
-                            color = MaterialTheme.colorScheme.onSurface
-                        )
-                        Text(
-                            text = stringResource(R.string.settings_dialog_categorize_chat_history_in_drawer_under_workspace),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
+        ChatSectionLabel("显示")
+        GroupedSettingsSurface(count = 4, color = cardBg) { index ->
+            when (index) {
+                0 -> ChatSwitchRow(
+                    title = "显示模型额度",
+                    checked = showModelQuota,
+                    onCheckedChange = { enabled ->
+                        settingsWriteScope.launch { authPrefs.saveShowModelQuota(enabled) }
                     }
-                    Switch(
-                        checked = groupChatsByWorkspace,
-                        onCheckedChange = { enabled ->
-                            settingsWriteScope.launch { authPrefs.saveGroupChatsByWorkspace(enabled) }
-                        }
-                    )
-                }
+                )
+                1 -> ChatValueMenuRow(
+                    title = "额度显示周期",
+                    valueLabel = if (pillWindow == QuotaPillWindow.FIVE_HOUR) "5h" else "7d",
+                    options = listOf(QuotaPillWindow.FIVE_HOUR to "5h", QuotaPillWindow.WEEKLY to "7d"),
+                    onSelect = { win ->
+                        ModelGroupPrefs.setPillWindow(QuotaAgent.AGY, win)
+                        ModelGroupPrefs.setPillWindow(QuotaAgent.CLAUDE, win)
+                    }
+                )
+                2 -> ChatSwitchRow(
+                    title = "显示上下文用量",
+                    checked = showContextUsage,
+                    onCheckedChange = { enabled ->
+                        settingsWriteScope.launch { authPrefs.saveShowContextUsage(enabled) }
+                    }
+                )
+                else -> ChatValueMenuRow(
+                    title = "工具步骤自动折叠",
+                    valueLabel = if (completedToolFoldMinimum == 0) "关闭" else "${completedToolFoldMinimum} 步起",
+                    options = (listOf(0) + (2..10)).map { it to if (it == 0) "关闭" else "$it 步起" },
+                    onSelect = { min ->
+                        settingsWriteScope.launch { authPrefs.saveCompletedToolFoldMinimum(min) }
+                    }
+                )
             }
         }
 
+        ChatSectionLabel("历史记录")
+        GroupedSettingsSurface(count = 1, color = cardBg) {
+            ChatSwitchRow(
+                title = stringResource(R.string.settings_dialog_group_chats_by_workspace),
+                checked = groupChatsByWorkspace,
+                onCheckedChange = { enabled ->
+                    settingsWriteScope.launch { authPrefs.saveGroupChatsByWorkspace(enabled) }
+                }
+            )
+        }
+
+        ChatSectionLabel("上下文与扩展")
         SettingsRowGroup(
             items = listOf(
                 SettingsRowItem(
                     Icons.Outlined.Psychology,
-                    c.accentIndigo,
+                    neutralIcon,
                     stringResource(SettingsSection.GLOBAL_CONTEXT.titleRes)
                 ) { onNavigate(SettingsSection.GLOBAL_CONTEXT) },
                 SettingsRowItem(
-                    Icons.Outlined.Memory,
-                    c.accentTeal,
+                    Icons.Outlined.Storage,
+                    neutralIcon,
                     stringResource(SettingsSection.AGENT_MEMORY.titleRes)
                 ) { onNavigate(SettingsSection.AGENT_MEMORY) },
                 SettingsRowItem(
                     Icons.Outlined.Bolt,
-                    c.warning,
+                    neutralIcon,
                     stringResource(SettingsSection.SLASH_COMMANDS.titleRes)
                 ) { onNavigate(SettingsSection.SLASH_COMMANDS) },
                 SettingsRowItem(
-                    Icons.Outlined.Science,
-                    c.accentTeal,
-                    stringResource(SettingsSection.STEM_RENDERING.titleRes),
+                    Icons.Outlined.Code,
+                    neutralIcon,
+                    "内容渲染",
                     value = if (stemInstalled) stringResource(R.string.claude_settings_screen_installed) else null,
                     valueColor = if (stemInstalled) QuotaGreen else null
                 ) { onNavigate(SettingsSection.STEM_RENDERING) }
             ),
             cardBg = cardBg
         )
+    }
+}
+
+@Composable
+private fun ChatSectionLabel(text: String) {
+    Text(
+        text = text,
+        style = MaterialTheme.typography.labelMedium,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = Modifier.padding(horizontal = 4.dp)
+    )
+}
+
+@Composable
+private fun ChatSwitchRow(
+    title: String,
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit
+) {
+    val colors = MaterialTheme.colorScheme
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .defaultMinSize(minHeight = AntiGemDesign.sizes.settingsRowMinHeight)
+            .clickable { onCheckedChange(!checked) }
+            .padding(horizontal = 16.dp, vertical = 10.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(
+            text = title,
+            style = AntiGemDesign.typography.rowTitle,
+            fontWeight = FontWeight.Medium,
+            color = colors.onSurface,
+            modifier = Modifier.weight(1f).padding(end = 12.dp)
+        )
+        Switch(
+            checked = checked,
+            onCheckedChange = onCheckedChange,
+            colors = SwitchDefaults.colors(
+                checkedThumbColor = colors.surface,
+                checkedTrackColor = colors.onSurface,
+                uncheckedThumbColor = colors.surface,
+                uncheckedTrackColor = dsSoftSelectedFill(),
+                uncheckedBorderColor = Color.Transparent
+            )
+        )
+    }
+}
+
+@Composable
+private fun <T> ChatValueMenuRow(
+    title: String,
+    valueLabel: String,
+    options: List<Pair<T, String>>,
+    onSelect: (T) -> Unit
+) {
+    var open by remember { mutableStateOf(false) }
+    val colors = MaterialTheme.colorScheme
+    Box {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .defaultMinSize(minHeight = AntiGemDesign.sizes.settingsRowMinHeight)
+                .clickable { open = true }
+                .padding(horizontal = 16.dp, vertical = 12.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = title,
+                style = AntiGemDesign.typography.rowTitle,
+                fontWeight = FontWeight.Medium,
+                color = colors.onSurface,
+                modifier = Modifier.weight(1f).padding(end = 12.dp)
+            )
+            Text(
+                text = valueLabel,
+                style = AntiGemDesign.typography.rowSubtitle,
+                color = colors.onSurfaceVariant
+            )
+        }
+        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+            options.forEach { (value, label) ->
+                DropdownMenuItem(
+                    text = { Text(label) },
+                    onClick = {
+                        open = false
+                        onSelect(value)
+                    }
+                )
+            }
+        }
     }
 }
 

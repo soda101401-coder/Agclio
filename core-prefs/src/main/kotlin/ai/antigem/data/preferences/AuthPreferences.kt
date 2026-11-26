@@ -77,6 +77,8 @@ class AuthPreferences(context: Context) {
         val DEFAULT_APPROVAL_SCOPE = stringPreferencesKey("default_approval_scope")
         private val COMPLETED_TOOL_FOLD_MIN = androidx.datastore.preferences.core.intPreferencesKey("completed_tool_fold_min")
         val GROUP_CHATS_BY_WORKSPACE = androidx.datastore.preferences.core.booleanPreferencesKey("group_chats_by_workspace")
+        val SHOW_MODEL_QUOTA = androidx.datastore.preferences.core.booleanPreferencesKey("show_model_quota")
+        val SHOW_CONTEXT_USAGE = androidx.datastore.preferences.core.booleanPreferencesKey("show_context_usage")
         val IS_FLOATING_BUBBLE_ENABLED = androidx.datastore.preferences.core.booleanPreferencesKey("is_floating_bubble_enabled")
         val AUTO_SHOW_FLOATING_BUBBLE_ON_MINIMIZE = androidx.datastore.preferences.core.booleanPreferencesKey("auto_show_floating_bubble_on_minimize")
         val IS_FLOATING_SWITCHER_ENABLED = androidx.datastore.preferences.core.booleanPreferencesKey("is_floating_switcher_enabled")
@@ -361,6 +363,8 @@ class AuthPreferences(context: Context) {
     }
 
     val groupChatsByWorkspace: Flow<Boolean> = context.dataStore.data.map { it[GROUP_CHATS_BY_WORKSPACE] ?: false }
+    val showModelQuota: Flow<Boolean> = context.dataStore.data.map { it[SHOW_MODEL_QUOTA] ?: true }
+    val showContextUsage: Flow<Boolean> = context.dataStore.data.map { it[SHOW_CONTEXT_USAGE] ?: true }
 
     val preferredModelId: Flow<String?> = context.dataStore.data.map { it[PREFERRED_MODEL_ID] }
     val preferredModelKey: Flow<String?> = context.dataStore.data.map { it[PREFERRED_MODEL_KEY] }
@@ -908,6 +912,18 @@ class AuthPreferences(context: Context) {
     suspend fun saveGroupChatsByWorkspace(enabled: Boolean) {
         context.dataStore.edit { prefs ->
             prefs[GROUP_CHATS_BY_WORKSPACE] = enabled
+        }
+    }
+
+    suspend fun saveShowModelQuota(enabled: Boolean) {
+        context.dataStore.edit { prefs ->
+            prefs[SHOW_MODEL_QUOTA] = enabled
+        }
+    }
+
+    suspend fun saveShowContextUsage(enabled: Boolean) {
+        context.dataStore.edit { prefs ->
+            prefs[SHOW_CONTEXT_USAGE] = enabled
         }
     }
 

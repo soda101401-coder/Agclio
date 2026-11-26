@@ -216,7 +216,7 @@ fun EditGroupsAction(editing: Boolean, accent: Color, onToggle: () -> Unit) {
     }
 }
 
-/** Shown while editing groups, in place of the "Shown in chat" row. */
+/** Shown while editing groups. */
 @Composable
 fun EditGroupsBanner(accent: Color, modifier: Modifier = Modifier, onDone: () -> Unit) {
     Surface(
@@ -225,18 +225,16 @@ fun EditGroupsBanner(accent: Color, modifier: Modifier = Modifier, onDone: () ->
         color = ai.antigem.ui.designsystem.dsSoftSelectedFill(),
         border = BorderStroke(0.75.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
     ) {
-        Row(Modifier.padding(start = 12.dp, end = 4.dp, top = 8.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.padding(start = 12.dp, end = 4.dp, top = 6.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
             Icon(Icons.Outlined.Tune, null, tint = MaterialTheme.colorScheme.onSurface, modifier = Modifier.size(18.dp))
             Spacer(Modifier.width(10.dp))
-            Column(Modifier.weight(1f)) {
-                Text(stringResource(R.string.quota_group_ui_edit_quota_groups), fontSize = 13.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface)
-                Text(
-                    stringResource(R.string.quota_group_ui_pick_which_limit_each_model_counts_against),
-                    fontSize = 11.5.sp,
-                    lineHeight = 15.sp,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
+            Text(
+                stringResource(R.string.quota_group_ui_edit_quota_groups),
+                fontSize = 13.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = MaterialTheme.colorScheme.onSurface,
+                modifier = Modifier.weight(1f)
+            )
             TextButton(onClick = onDone) { Text(stringResource(R.string.browser_screen_done), color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.SemiBold) }
         }
     }
@@ -253,20 +251,21 @@ fun GroupMoveButton(
     onPick: (String?) -> Unit
 ) {
     var open by remember { mutableStateOf(false) }
-    val muted = MaterialTheme.colorScheme.onSurface
+    val onSurface = MaterialTheme.colorScheme.onSurface
+    val muted = MaterialTheme.colorScheme.onSurfaceVariant
     Box {
         Surface(
             onClick = { open = true },
             shape = RoundedCornerShape(8.dp),
-            color = accent.copy(alpha = 0.1f),
-            border = BorderStroke(1.dp, accent.copy(alpha = 0.28f))
+            color = ai.antigem.ui.designsystem.dsSoftSelectedFill(),
+            border = BorderStroke(0.75.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
         ) {
             Row(Modifier.padding(start = 8.dp, end = 4.dp, top = 5.dp, bottom = 5.dp), verticalAlignment = Alignment.CenterVertically) {
-                Icon(Icons.Outlined.SwapHoriz, null, tint = accent, modifier = Modifier.size(14.dp))
+                Icon(Icons.Outlined.SwapHoriz, null, tint = onSurface, modifier = Modifier.size(14.dp))
                 Spacer(Modifier.width(5.dp))
-                Text(current?.title ?: stringResource(R.string.quota_group_ui_no_group), fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold, color = accent, maxLines = 1)
-                if (isMoved) Text(stringResource(R.string.quota_group_ui_moved), fontSize = 10.5.sp, color = muted.copy(alpha = 0.5f))
-                Icon(Icons.Filled.ArrowDropDown, null, tint = accent, modifier = Modifier.size(18.dp))
+                Text(current?.title ?: stringResource(R.string.quota_group_ui_no_group), fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold, color = onSurface, maxLines = 1)
+                if (isMoved) Text(stringResource(R.string.quota_group_ui_moved), fontSize = 10.5.sp, color = muted)
+                Icon(Icons.Filled.ArrowDropDown, null, tint = onSurface, modifier = Modifier.size(18.dp))
             }
         }
         DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
@@ -274,23 +273,23 @@ fun GroupMoveButton(
                 text = {
                     Column {
                         Text(stringResource(R.string.quota_group_ui_automatic), fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
-                        Text(automatic?.title ?: stringResource(R.string.quota_group_ui_no_group), fontSize = 11.5.sp, color = muted.copy(alpha = 0.55f))
+                        Text(automatic?.title ?: stringResource(R.string.quota_group_ui_no_group), fontSize = 11.5.sp, color = muted)
                     }
                 },
-                leadingIcon = { CheckSlot(!isMoved, accent) },
+                leadingIcon = { CheckSlot(!isMoved, onSurface) },
                 onClick = { open = false; onPick(null) }
             )
-            HorizontalDivider(color = muted.copy(alpha = 0.08f))
+            HorizontalDivider(color = onSurface.copy(alpha = 0.08f))
             groups.forEach { g ->
                 DropdownMenuItem(
                     text = {
                         Column {
                             Text(g.title, fontSize = 14.sp)
                             val limits = g.headerWindows.joinToString(" · ") { "${it.label} ${quotaPercentText(it.remaining, it.oneDecimal)}" }
-                            if (limits.isNotBlank()) Text(limits, fontSize = 11.5.sp, color = muted.copy(alpha = 0.55f))
+                            if (limits.isNotBlank()) Text(limits, fontSize = 11.5.sp, color = muted)
                         }
                     },
-                    leadingIcon = { CheckSlot(isMoved && g.id == current?.id, accent) },
+                    leadingIcon = { CheckSlot(isMoved && g.id == current?.id, onSurface) },
                     onClick = { open = false; onPick(g.id) }
                 )
             }
@@ -308,12 +307,16 @@ private fun CheckSlot(on: Boolean, accent: Color) {
 /** "✓ Active" badge on the selected model. */
 @Composable
 fun ActiveModelBadge(accent: Color) {
+    val onSurface = MaterialTheme.colorScheme.onSurface
     Row(
-        Modifier.clip(RoundedCornerShape(6.dp)).background(accent.copy(alpha = 0.15f)).padding(horizontal = 7.dp, vertical = 3.dp),
+        Modifier
+            .clip(RoundedCornerShape(6.dp))
+            .background(ai.antigem.ui.designsystem.dsSoftSelectedFill())
+            .padding(horizontal = 7.dp, vertical = 3.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Icon(Icons.Filled.Check, null, tint = accent, modifier = Modifier.size(12.dp))
+        Icon(Icons.Filled.Check, null, tint = onSurface, modifier = Modifier.size(12.dp))
         Spacer(Modifier.width(3.dp))
-        Text(stringResource(R.string.project_picker_bottom_sheet_active), fontSize = 10.5.sp, fontWeight = FontWeight.Bold, color = accent)
+        Text(stringResource(R.string.project_picker_bottom_sheet_active), fontSize = 10.5.sp, fontWeight = FontWeight.SemiBold, color = onSurface)
     }
 }

@@ -267,6 +267,9 @@ private fun MainSettingsMenu(
                     codexOn -> "Codex"
                     else -> "Antigravity"
                 }),
+                SettingsRowItem(Icons.Outlined.Tune, c.accentIndigo, "模型与提供商") {
+                    onNavigate(SettingsSection.MODELS_PROVIDERS)
+                },
                 row(
                     SettingsSection.SERVERS,
                     Icons.Outlined.Dns,
@@ -302,82 +305,150 @@ private fun MainSettingsMenu(
     )
 }
 
-/** Agent 专属设置入口（仅在 Agent 设置页内按启用状态动态展示）。 */
+/** 统一模型与提供商管理入口：聚合各已启用智能体的真实模型、提供商、额度与默认配置页面。 */
 @Composable
-internal fun AgentProvidersMenu(
+internal fun ModelsProvidersMenuScreen(
     enabledAgents: Set<ai.antigem.domain.model.AgentKind>,
-    mcpManager: ai.antigem.data.agent.agy.AgyMcpManager,
     claude: ai.antigem.ui.claude.ClaudeSettingsDeps? = null,
     openCode: ai.antigem.data.agent.opencode.OpenCodeChatBackend? = null,
     codex: ai.antigem.data.agent.codex.CodexChatBackend? = null,
     paseo: ai.antigem.data.agent.paseo.PaseoChatBackend? = null,
     cardBg: Color,
-    onNavigate: (SettingsSection) -> Unit
+    onNavigateSection: (SettingsSection) -> Unit,
+    onOpenClaudePage: (ai.antigem.ui.claude.ClaudeSettingsPage) -> Unit,
+    onOpenOpenCodePage: (ai.antigem.ui.opencode.OpenCodeSettingsPage) -> Unit,
+    onOpenCodexPage: (ai.antigem.ui.codex.CodexSettingsPage) -> Unit
 ) {
-    val mcpServers by mcpManager.mcpServers.collectAsState()
+    val colors = MaterialTheme.colorScheme
+    val neutralTint = colors.onSurface.copy(alpha = 0.86f)
     val agyOn = ai.antigem.domain.model.AgentKind.AGY in enabledAgents
     val claudeOn = ai.antigem.domain.model.AgentKind.CLAUDE in enabledAgents
     val openCodeOn = ai.antigem.domain.model.AgentKind.OPENCODE in enabledAgents
-    val openCodeState = openCode?.state?.collectAsState()?.value
     val codexOn = ai.antigem.domain.model.AgentKind.CODEX in enabledAgents
-    val codexState = codex?.state?.collectAsState()?.value
-    val c = AppColors
-    val resources = LocalResources.current
-    val activeMcp = mcpServers.count { it.isEnabled }
 
-    var claudeValue: String? = null
-    var claudeColor: Color? = null
-    if (claude != null && claudeOn) {
-        val status by claude.account.status.collectAsState()
-        val state by claude.account.state.collectAsState()
-        LaunchedEffect(Unit) { if (status == null) claude.account.refreshStatus() }
-        claudeValue = when (state) {
-            ai.antigem.data.agent.claude.ClaudeStatus.READY ->
-                status?.auth?.subscriptionType?.let { ai.antigem.ui.agents.claudePlanLabel(it) } ?: stringResource(R.string.claude_settings_screen_signed_in)
-            ai.antigem.data.agent.claude.ClaudeStatus.SIGNED_OUT -> stringResource(R.string.settings_signed_out)
-            else -> state.label
+    val capabilityRows = buildList {
+        if (openCode != null && openCodeOn) {
+            add(
+                SettingsRowItem(
+                    icon = Icons.Outlined.Dns,
+                    tint = neutralTint,
+                    title = "提供商管理",
+                    value = "OpenCode"
+                ) { onOpenOpenCodePage(ai.antigem.ui.opencode.OpenCodeSettingsPage.PROVIDERS) }
+            )
         }
-        claudeColor = state.dotColor
+        if (claude != null && claudeOn) {
+            add(
+                SettingsRowItem(
+                    icon = Icons.Outlined.Tune,
+                    tint = neutralTint,
+                    title = "默认模型",
+                    value = "Claude Code"
+                ) { onOpenClaudePage(ai.antigem.ui.claude.ClaudeSettingsPage.DEFAULTS) }
+            )
+            add(
+                SettingsRowItem(
+                    icon = Icons.Outlined.Dns,
+                    tint = neutralTint,
+                    title = "自定义提供商",
+                    value = "Claude Code"
+                ) { onOpenClaudePage(ai.antigem.ui.claude.ClaudeSettingsPage.PROVIDERS) }
+            )
+        }
+        if (codex != null && codexOn) {
+            add(
+                SettingsRowItem(
+                    icon = Icons.Outlined.DataUsage,
+                    tint = neutralTint,
+                    title = "额度管理",
+                    value = "Codex"
+                ) { onOpenCodexPage(ai.antigem.ui.codex.CodexSettingsPage.USAGE) }
+            )
+        }
+        if (paseo != null) {
+            add(
+                SettingsRowItem(
+                    icon = Icons.Outlined.Hub,
+                    tint = neutralTint,
+                    title = "默认配置",
+                    value = "Paseo"
+                ) { onNavigateSection(SettingsSection.PASEO) }
+            )
+        }
+        if (agyOn) {
+            add(
+                SettingsRowItem(
+                    icon = Icons.Outlined.AccountCircle,
+                    tint = neutralTint,
+                    title = "账号与额度环境",
+                    value = "Antigravity"
+                ) { onNavigateSection(SettingsSection.AGY_CLI) }
+            )
+        }
     }
 
-    fun agentRow(
-        section: SettingsSection,
-        icon: ImageVector,
-        tint: Color,
-        value: String? = null,
-        valueColor: Color? = null,
-        brandMark: ai.antigem.ui.components.BrandMarkSpec? = null
-    ) = SettingsRowItem(
-        icon, tint, resources.getString(section.titleRes), value, valueColor,
-        brandMark = brandMark,
-        useBrandTint = section != SettingsSection.PASEO
-    ) { onNavigate(section) }
+    val agentRows = buildList {
+        if (agyOn) {
+            add(
+                SettingsRowItem(
+                    icon = Icons.Outlined.AutoAwesome,
+                    tint = neutralTint,
+                    title = "Antigravity",
+                    brandMark = ai.antigem.ui.components.BrandMarks.forAgent(ai.antigem.domain.model.AgentKind.AGY)
+                ) { onNavigateSection(SettingsSection.ANTIGRAVITY) }
+            )
+        }
+        if (claude != null && claudeOn) {
+            add(
+                SettingsRowItem(
+                    icon = Icons.Outlined.AutoAwesome,
+                    tint = neutralTint,
+                    title = "Claude Code",
+                    brandMark = ai.antigem.ui.components.BrandMarks.forAgent(ai.antigem.domain.model.AgentKind.CLAUDE)
+                ) { onNavigateSection(SettingsSection.CLAUDE) }
+            )
+        }
+        if (openCode != null && openCodeOn) {
+            add(
+                SettingsRowItem(
+                    icon = Icons.Outlined.Code,
+                    tint = neutralTint,
+                    title = "OpenCode",
+                    brandMark = ai.antigem.ui.components.BrandMarks.forAgent(ai.antigem.domain.model.AgentKind.OPENCODE)
+                ) { onNavigateSection(SettingsSection.OPENCODE) }
+            )
+        }
+        if (codex != null && codexOn) {
+            add(
+                SettingsRowItem(
+                    icon = Icons.Outlined.Terminal,
+                    tint = neutralTint,
+                    title = "Codex",
+                    brandMark = ai.antigem.ui.components.BrandMarks.forAgent(ai.antigem.domain.model.AgentKind.CODEX)
+                ) { onNavigateSection(SettingsSection.CODEX) }
+            )
+        }
+    }
 
-    val rows = listOfNotNull(
-        if (agyOn) agentRow(
-            SettingsSection.ANTIGRAVITY, Icons.Outlined.RocketLaunch, AppColors.info,
-            if (activeMcp > 0) "$activeMcp MCP" else null,
-            brandMark = ai.antigem.ui.components.BrandMarks.forAgent(ai.antigem.domain.model.AgentKind.AGY)
-        ) else null,
-        if (claude != null && claudeOn) agentRow(
-            SettingsSection.CLAUDE, Icons.Outlined.AutoAwesome, ClaudeAccent, claudeValue, claudeColor,
-            brandMark = ai.antigem.ui.components.BrandMarks.forAgent(ai.antigem.domain.model.AgentKind.CLAUDE)
-        ) else null,
-        if (openCode != null && openCodeOn) agentRow(
-            SettingsSection.OPENCODE, Icons.Outlined.Code, ai.antigem.ui.components.OpenCodeAccent, openCodeState?.label,
-            if (openCodeState == ai.antigem.data.agent.opencode.OpenCodeState.READY) QuotaGreen else c.warning,
-            brandMark = ai.antigem.ui.components.BrandMarks.forAgent(ai.antigem.domain.model.AgentKind.OPENCODE)
-        ) else null,
-        if (codex != null && codexOn) agentRow(
-            SettingsSection.CODEX, Icons.Outlined.Terminal, ai.antigem.ui.components.CodexAccent, codexState?.label,
-            if (codexState == ai.antigem.data.agent.codex.CodexState.READY) QuotaGreen else c.warning,
-            brandMark = ai.antigem.ui.components.BrandMarks.forAgent(ai.antigem.domain.model.AgentKind.CODEX)
-        ) else null,
-        if (paseo != null) agentRow(SettingsSection.PASEO, Icons.Outlined.Hub, c.accentTeal,
-            paseo.diagnostic.collectAsState().value?.let { if (it.daemonOnline) "在线" else "离线" }) else null
-    )
-    if (rows.isNotEmpty()) {
-        SettingsRowGroup(items = rows, cardBg = cardBg)
+    Column(
+        Modifier
+            .fillMaxSize()
+            .bouncyVerticalScroll(rememberScrollState())
+            .padding(horizontal = SettingsDesign.PageGutter, vertical = SettingsDesign.PageGutter),
+        verticalArrangement = Arrangement.spacedBy(SettingsDesign.GroupSpacing)
+    ) {
+        if (capabilityRows.isNotEmpty()) {
+            SettingsRowGroup(items = capabilityRows, cardBg = cardBg)
+        }
+        if (agentRows.isNotEmpty()) {
+            Text(
+                text = "智能体",
+                style = MaterialTheme.typography.labelMedium,
+                color = colors.onSurfaceVariant,
+                modifier = Modifier.padding(horizontal = 4.dp)
+            )
+            SettingsRowGroup(items = agentRows, cardBg = cardBg)
+        }
     }
 }
 

@@ -740,7 +740,8 @@ internal fun BoxScope.ChatUtilityDialogsHost(
         val cloudSelectedId by ai.antigem.data.agent.agy.AgyCloud.selectedProjectId.collectAsState()
         val cloudError by ai.antigem.data.agent.agy.AgyCloud.error.collectAsState()
         val chatCloudId = if (!isPaseoChat && isAgyChat) currentConv?.cloudProjectId ?: cloudSelectedId else null
-        val cloudPickerSection: (androidx.compose.foundation.lazy.LazyListScope.() -> Unit)? = if (isPaseoChat || !isAgyChat || !cloudEnabled) null else fun androidx.compose.foundation.lazy.LazyListScope.() {
+        val cloudAvailable = !isPaseoChat && isAgyChat && cloudEnabled
+        val cloudPickerSection: (androidx.compose.foundation.lazy.LazyListScope.() -> Unit)? = if (!cloudAvailable) null else fun androidx.compose.foundation.lazy.LazyListScope.() {
             cloudProjectsSection(
                 projects = cloudProjects,
                 selectedId = chatCloudId,
@@ -748,9 +749,7 @@ internal fun BoxScope.ChatUtilityDialogsHost(
                 onSelect = { id ->
                     viewModel.agyBackend.setNewChatCloudProject(id)
                     onDismissProjectPicker()
-                },
-                onCreate = { onDismissProjectPicker(); onOpenCloudCreate() },
-                onManage = { onDismissProjectPicker(); onOpenCloudProjects() }
+                }
             )
         }
         ProjectPickerDialog(
@@ -773,6 +772,18 @@ internal fun BoxScope.ChatUtilityDialogsHost(
                 onDismissProjectPicker()
                 onOpenGitClone()
             },
+            onCreateCloud = if (cloudAvailable) {
+                {
+                    onDismissProjectPicker()
+                    onOpenCloudCreate()
+                }
+            } else null,
+            onManageWorkspaces = if (cloudAvailable) {
+                {
+                    onDismissProjectPicker()
+                    onOpenCloudProjects()
+                }
+            } else null,
             onRefresh = {
                 scope.launch {
                     IdeDaemonManager.loadProjects(conversations)

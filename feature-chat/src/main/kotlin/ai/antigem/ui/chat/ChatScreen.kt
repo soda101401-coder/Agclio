@@ -312,6 +312,8 @@ fun ChatScreen(
     var showExitFromSettings by remember { mutableStateOf(false) }
     val agyHubUrl by viewModel.agyHubUrl.collectAsState(initial = AuthPreferences.currentHubUrl)
     val groupChatsByWorkspace by viewModel.groupChatsByWorkspace.collectAsState()
+    val showModelQuota by viewModel.authPreferences.showModelQuota.collectAsState(initial = true)
+    val showContextUsage by viewModel.authPreferences.showContextUsage.collectAsState(initial = true)
     val showArchivedChats by viewModel.showArchivedChats.collectAsState()
     val chatHeaderItems by viewModel.chatHeaderItems.collectAsState()
     val hasSeenTerminalLauncherOnboarding by viewModel.authPreferences.hasSeenTerminalLauncherOnboarding.collectAsState(initial = true)
@@ -1505,7 +1507,9 @@ fun ChatScreen(
         activeContextState = activeContextState,
         activeSessionUsage = activeSessionUsage,
         isAttachmentMenuOpen = showAttachmentSelector,
-        isModelPopoverOpen = showModelPopover
+        isModelPopoverOpen = showModelPopover,
+        showModelQuota = showModelQuota,
+        showContextUsage = showContextUsage
     )
     val composerCallbacks = ChatComposerCallbacks(
         openClaudeSetup = openClaudeSetup,

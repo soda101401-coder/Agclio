@@ -334,9 +334,6 @@ fun ClaudeModelSheet(
             ModelChoiceMessage(stringResource(R.string.claude_chat_controls_this_chat_is_running, active.toString()))
         }
         if (editingGroups) item("edit") { EditGroupsBanner(ClaudeAccent) { editingGroups = false } }
-        else if (planGroups.any { it.fiveHour != null }) item("pill-window") {
-            PillWindowRow(pillWindow, ClaudeAccent) { ModelGroupPrefs.setPillWindow(QuotaAgent.CLAUDE, it) }
-        }
 
         if (signedOut) item("signed-out") {
             ModelChoiceMessage(stringResource(R.string.claude_chat_controls_sign_in_to_claude_code_settings_claude))
