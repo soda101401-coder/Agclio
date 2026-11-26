@@ -1,5 +1,10 @@
 package ai.antigem.ui.agents
 
+import ai.antigem.ui.designsystem.DsGroupedCard
+import ai.antigem.ui.designsystem.DsSettingsRow
+import ai.antigem.ui.designsystem.DsExpandableContent
+import ai.antigem.theme.AntiGemDesign
+
 import ai.antigem.data.remote.AgyAccounts
 import ai.antigem.data.remote.AgyHubClient
 import ai.antigem.ui.components.AppToastHelper
@@ -67,6 +72,7 @@ fun AgyAccountsCard(
     val busy by AgyAccounts.busy.collectAsState()
     val subtle = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f)
     var ask by remember { mutableStateOf<AccountsAsk?>(null) }
+    var expanded by remember { mutableStateOf(false) }
     // Add account: once agy shows signed out, Google sign-in starts on its own
     var signInWhenSignedOut by remember { mutableStateOf(false) }
 
@@ -131,18 +137,17 @@ fun AgyAccountsCard(
         } else go()
     }
 
-    Surface(
-        shape = RoundedCornerShape(14.dp),
-        color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.05f),
-        modifier = modifier.fillMaxWidth()
-    ) {
+    DsGroupedCard(modifier = modifier.fillMaxWidth()) {
         Column(Modifier.padding(14.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(stringResource(R.string.upgrade_201_saved_accounts), fontWeight = FontWeight.Bold, fontSize = 14.sp, modifier = Modifier.weight(1f))
-                if (busy) CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
-            }
-            Spacer(Modifier.height(6.dp))
             val st = state
+            DsSettingsRow(
+                title = stringResource(R.string.upgrade_201_saved_accounts),
+                trailingText = st?.accounts?.size?.toString(),
+                showChevron = true, onClick = { expanded = !expanded }
+            )
+            DsExpandableContent(expanded = expanded) {
+            Column {
+            if (busy) CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
             when {
                 st == null && error != null -> {
                     Text(error.orEmpty(), fontSize = 12.5.sp, color = MaterialTheme.colorScheme.error)
@@ -154,10 +159,6 @@ fun AgyAccountsCard(
                     fontSize = 12.5.sp, color = subtle
                 )
                 else -> {
-                    Text(
-                        stringResource(R.string.upgrade_201_accounts_explanation),
-                        fontSize = 12.sp, color = subtle
-                    )
                     // signed in with a login that has no saved copy
                     if (st.current.signedIn && !st.current.saved) {
                         Spacer(Modifier.height(10.dp))
@@ -222,11 +223,14 @@ fun AgyAccountsCard(
                         Text(stringResource(R.string.upgrade_201_no_saved_accounts), fontSize = 12.5.sp, color = subtle)
                     }
                     Spacer(Modifier.height(10.dp))
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                        DsButton(text = stringResource(R.string.upgrade_201_add_account), enabled = !busy, kind = DsButtonKind.OUTLINE, onClick = { addAccount() })
-                        if (error != null) Text(error.orEmpty(), fontSize = 11.5.sp, color = MaterialTheme.colorScheme.error, maxLines = 2)
-                    }
+                    if (error != null) Text(error.orEmpty(), fontSize = 11.5.sp, color = MaterialTheme.colorScheme.error, maxLines = 2)
                 }
+            }
+            }
+            }
+            if (st?.supported == true) {
+                DsSettingsRow(title = stringResource(R.string.upgrade_201_add_account),
+                    showChevron = true, enabled = !busy, onClick = { addAccount() })
             }
         }
     }

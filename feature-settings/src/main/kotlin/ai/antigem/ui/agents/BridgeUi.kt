@@ -1,5 +1,12 @@
 package ai.antigem.ui.agents
 
+import ai.antigem.ui.designsystem.DsGroupedCard
+import ai.antigem.ui.designsystem.DsSettingsRow
+import ai.antigem.ui.designsystem.DsExpandableContent
+import ai.antigem.ui.designsystem.DsSectionHeader
+import ai.antigem.theme.AntiGemDesign
+import androidx.compose.material.icons.outlined.Terminal
+
 import ai.antigem.core.resources.R
 import androidx.compose.ui.res.stringResource
 import androidx.compose.foundation.layout.Arrangement
@@ -105,16 +112,13 @@ fun AgyCliCard(modifier: Modifier = Modifier) {
     val checking by BridgeInfo.checking.collectAsState()
     val remote = AuthPreferences.currentRemoteMode
     val subtle = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f)
+    var showDetails by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) { BridgeInfo.refreshAgyCli() }
 
-    Surface(
-        shape = RoundedCornerShape(14.dp),
-        color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.05f),
-        modifier = modifier.fillMaxWidth()
-    ) {
+    DsGroupedCard(modifier = modifier.fillMaxWidth()) {
         Column(Modifier.padding(14.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("Antigravity CLI（agy）", fontWeight = FontWeight.Bold, fontSize = 14.sp, modifier = Modifier.weight(1f))
+                Text("Antigravity CLI", style = AntiGemDesign.typography.rowTitle, modifier = Modifier.weight(1f))
                 if (checking) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
                 else DsIconButton(icon = Icons.Outlined.Refresh, label = stringResource(R.string.agent_sheet_ui_refresh), onClick = { BridgeInfo.refreshAgyCli() })
             }
@@ -123,15 +127,13 @@ fun AgyCliCard(modifier: Modifier = Modifier) {
                 error != null -> Text(error!!, fontSize = 12.sp, color = Color.Red)
                 cli == null -> Text(stringResource(R.string.bridge_ui_checking), fontSize = 12.5.sp, color = subtle)
                 cli!!.installed -> {
-                    Text(cli!!.version.ifBlank { stringResource(R.string.main_ui_installed_version_unknown) }, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-                    Text(cli!!.path, fontSize = 11.sp, fontFamily = FontFamily.Monospace, color = subtle)
+                    Text(cli!!.version.ifBlank { stringResource(R.string.main_ui_installed_version_unknown) }, style = AntiGemDesign.typography.rowSubtitle, color = Ok)
                 }
                 else -> {
                     Text(
                         stringResource(R.string.bridge_ui_agy_is_not_installed_on, (if (remote) stringResource(R.string.main_ui_the_server) else stringResource(R.string.main_ui_this_device)).toString()),
                         fontSize = 12.5.sp, color = Warn
                     )
-                    if (cli!!.path.isNotBlank()) Text(cli!!.path, fontSize = 11.sp, fontFamily = FontFamily.Monospace, color = subtle)
                 }
             }
             if (cli?.installed == false && error == null) {
@@ -176,12 +178,18 @@ fun AgyCliCard(modifier: Modifier = Modifier) {
                     )
                 }
             }
-            Spacer(Modifier.height(6.dp))
-            Text(
-                if (!remote && ai.antigem.data.preferences.AppBuildConfig.targetAbi == "x86_64") stringResource(R.string.upgrade_201_agy_x64_install_note)
-                else stringResource(R.string.main_ui_installed_with_google_s_official_installer_antigravity, if (remote) stringResource(R.string.main_ui_the_server) else stringResource(R.string.main_ui_this_device)),
-                fontSize = 11.sp, color = subtle
-            )
+            DsSettingsRow(title = stringResource(R.string.agclio_agent_cli_details), showChevron = true,
+                onClick = { showDetails = !showDetails })
+            DsExpandableContent(expanded = showDetails) {
+                Column(Modifier.fillMaxWidth().padding(AntiGemDesign.spacing.sm)) {
+                    cli?.path?.takeIf { it.isNotBlank() }?.let { Text(it, fontSize = 11.sp, fontFamily = FontFamily.Monospace, color = subtle) }
+                    Text(
+                        if (!remote && ai.antigem.data.preferences.AppBuildConfig.targetAbi == "x86_64") stringResource(R.string.upgrade_201_agy_x64_install_note)
+                        else stringResource(R.string.main_ui_installed_with_google_s_official_installer_antigravity, if (remote) stringResource(R.string.main_ui_the_server) else stringResource(R.string.main_ui_this_device)),
+                        style = AntiGemDesign.typography.rowSubtitle, color = subtle
+                    )
+                }
+            }
         }
     }
 }
@@ -197,13 +205,9 @@ fun AgyAccountCard(
 ) {
     val cli by BridgeInfo.agyCli.collectAsState()
     val subtle = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f)
-    Surface(
-        shape = RoundedCornerShape(14.dp),
-        color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.05f),
-        modifier = modifier.fillMaxWidth()
-    ) {
+    DsGroupedCard(modifier = modifier.fillMaxWidth()) {
         Column(Modifier.padding(14.dp)) {
-            Text(stringResource(R.string.claude_settings_screen_account), fontWeight = FontWeight.Bold, fontSize = 14.sp)
+            Text(stringResource(R.string.claude_settings_screen_account), style = AntiGemDesign.typography.rowTitle)
             Spacer(Modifier.height(6.dp))
             when {
                 entry == null -> Text(stringResource(R.string.bridge_ui_checking), fontSize = 12.5.sp, color = subtle)
@@ -219,7 +223,7 @@ fun AgyAccountCard(
                     DsButton(
                         text = stringResource(R.string.accounts_ui_sign_out),
                         onClick = onSignOut,
-                        kind = DsButtonKind.OUTLINE,
+                        kind = DsButtonKind.TEXT,
                         contentColor = MaterialTheme.colorScheme.error
                     )
                 }

@@ -57,6 +57,9 @@ import ai.antigem.ui.designsystem.DsHairlineDivider
 import ai.antigem.ui.designsystem.DsHintBanner
 import ai.antigem.ui.designsystem.DsPrimaryPillButton
 import ai.antigem.ui.designsystem.DsStatusTone
+import ai.antigem.ui.designsystem.DsSlidingSelector
+import ai.antigem.ui.designsystem.DsSlidingSelectorStyle
+import ai.antigem.ui.designsystem.DsSegmentOption
 import ai.antigem.ui.designsystem.DsTextField
 import ai.antigem.ui.designsystem.dsHighContrastFill
 import ai.antigem.ui.designsystem.dsOnHighContrastFill
@@ -139,11 +142,6 @@ internal fun AcpSettings(enabled: Set<AgentKind>) {
                         style = AntiGemDesign.typography.rowTitle,
                         color = MaterialTheme.colorScheme.onSurface,
                     )
-                    Text(
-                        text = "选择新会话使用原生通道或 ACP 协议执行",
-                        style = AntiGemDesign.typography.rowSubtitle,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
                 }
                 Spacer(Modifier.width(8.dp))
                 DsPrimaryPillButton(
@@ -192,36 +190,14 @@ internal fun AcpSettings(enabled: Set<AgentKind>) {
                                 modifier = Modifier.weight(1f),
                             )
                             Spacer(Modifier.width(8.dp))
-                            Row(
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(AntiGemDesign.radii.pill))
-                                    .background(dsSoftSelectedFill())
-                                    .horizontalScroll(rememberScrollState())
-                                    .padding(3.dp),
-                                horizontalArrangement = Arrangement.spacedBy(2.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                options.forEach { (id, label) ->
-                                    val isSelected = selected == id || (id.isEmpty() && options.none { it.first == selected })
-                                    Text(
-                                        text = label,
-                                        fontSize = 12.sp,
-                                        fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
-                                        color = if (isSelected) dsOnHighContrastFill()
-                                        else MaterialTheme.colorScheme.onSurfaceVariant,
-                                        maxLines = 1,
-                                        softWrap = false,
-                                        modifier = Modifier
-                                            .clip(RoundedCornerShape(AntiGemDesign.radii.pill))
-                                            .background(if (isSelected) dsHighContrastFill() else Color.Transparent)
-                                            .clickable {
-                                                preferences.select(agent, id)
-                                                selected = id
-                                            }
-                                            .padding(horizontal = 11.dp, vertical = 5.dp),
-                                    )
-                                }
-                            }
+                            DsSlidingSelector(
+                                options = options.map { (id, label) -> DsSegmentOption(id, label) },
+                                selected = selected.takeIf { value -> options.any { it.first == value } } ?: "",
+                                onSelect = { id -> preferences.select(agent, id); selected = id },
+                                style = DsSlidingSelectorStyle.HighContrast,
+                                modifier = Modifier.weight(1f),
+                                equalWidth = true
+                            )
                         }
 
                         if (selected == "acp" && builtIn != null && !builtInInstalled) {

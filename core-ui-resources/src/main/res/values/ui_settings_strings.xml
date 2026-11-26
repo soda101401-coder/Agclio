@@ -1012,4 +1012,24 @@
     <string name="agclio_chat_render_tikz_cost">TikZ may take longer to render and use more memory.</string>
     <string name="agclio_chat_render_prompt">Provide rendering rules to agents</string>
     <string name="agclio_chat_no_prompt">No content is sent.</string>
+    <string name="agclio_agent_acp">ACP management</string>
+    <string name="agclio_agent_pending">Pending restart</string>
+    <string name="agclio_agent_enabled">Enabled</string>
+    <string name="agclio_agent_disabled">Disabled</string>
+    <string name="agclio_agent_connected">Connected</string>
+    <string name="agclio_agent_disconnected">Disconnected</string>
+    <string name="agclio_agent_config_unavailable">Agent configuration unavailable</string>
+    <string name="agclio_agent_enable_first">Enable the agent and restart the app to configure it.</string>
+    <string name="agclio_notify_vibrate">Vibrate when a task finishes</string>
+    <string name="agclio_notify_permission">System notification permission</string>
+    <string name="agclio_agent_cli_details">CLI details</string>
+    <string name="agclio_agent_cloud_scope">Run Antigravity tasks on Google cloud, even when your phone is offline. Requires Google AI Pro or Ultra.</string>
+    <string name="agclio_agent_mcp_presets">Built-in presets</string>
+    <string name="agclio_agent_mcp_market">MCP store</string>
+    <string name="agclio_agent_github_skills">Add skills from GitHub</string>
+    <string name="agclio_agent_github_plugins">Install plugins from GitHub</string>
+    <string name="agclio_agent_skill_builtin">Built-in</string>
+    <string name="agclio_agent_skill_installed">Plugin</string>
+    <string name="agclio_agent_skill_workspace">Workspace</string>
+    <string name="agclio_agent_skill_global">Global</string>
 </resources>

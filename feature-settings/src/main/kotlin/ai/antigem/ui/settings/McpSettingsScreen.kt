@@ -5,6 +5,11 @@
 
 package ai.antigem.ui.settings
 
+import ai.antigem.ui.designsystem.DsSettingsGroup
+import ai.antigem.ui.designsystem.DsSettingsRow
+import ai.antigem.ui.designsystem.DsSectionHeader
+import ai.antigem.ui.designsystem.DsIconButton
+
 import ai.antigem.core.resources.R
 import ai.antigem.theme.AntiGemDesign
 import ai.antigem.theme.AppColors
@@ -245,6 +250,8 @@ private fun McpSubScreen(
     var showReaDialog by remember { mutableStateOf(false) }
     var showCascadeCatalogDialog by remember { mutableStateOf(false) }
     var showGuide by remember { mutableStateOf(false) }
+    var showPresets by remember { mutableStateOf(false) }
+    var expandedServers by remember { mutableStateOf(setOf<String>()) }
     var serverToEdit by remember { mutableStateOf<ai.antigem.domain.model.McpServerSpec?>(null) }
     var serverToDelete by remember { mutableStateOf<String?>(null) }
     var expandedTools by remember { mutableStateOf(setOf<String>()) }
@@ -282,164 +289,16 @@ private fun McpSubScreen(
                 )
             }
 
-            // Summary & actions card
-            DsGroupedCard(containerColor = cardBg) {
-                Column(
-                    modifier = Modifier.fillMaxWidth().padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        Box(
-                            modifier = Modifier.size(36.dp).clip(RoundedCornerShape(8.dp)).background(AppColors.primary.copy(alpha = 0.12f)),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Icon(Icons.Outlined.Extension, null, tint = AppColors.primary, modifier = Modifier.size(20.dp))
-                        }
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = stringResource(R.string.settings_dialog_model_context_protocol_mcp),
-                                fontSize = 15.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = MaterialTheme.colorScheme.onSurface
-                            )
-                            Text(
-                                text = stringResource(R.string.settings_dialog_global_config_gemini_config_mcp_config_json),
-                                fontSize = 11.sp,
-                                fontFamily = FontFamily.Monospace,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-                    }
-
-                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        val isRefreshingAll = isRefreshing && refreshingServerName == null
-                        DsButton(
-                            text = if (isRefreshingAll) stringResource(R.string.settings_dialog_testing_all) else stringResource(R.string.settings_dialog_test_refresh),
-                            kind = DsButtonKind.OUTLINE,
-                            enabled = !isRefreshing && !isLoading,
-                            loading = isRefreshingAll,
-                            leadingIcon = Icons.Default.Refresh,
-                            modifier = Modifier.weight(1f),
-                            minHeight = 40.dp,
-                            onClick = onRefreshAll
-                        )
-                        DsButton(
-                            text = stringResource(R.string.settings_dialog_add_server),
-                            leadingIcon = Icons.Default.Add,
-                            modifier = Modifier.weight(1f),
-                            minHeight = 40.dp,
-                            onClick = {
-                                serverToEdit = null
-                                showDialog = true
-                            }
-                        )
-                    }
-
-                    DsButton(
-                        text = stringResource(R.string.settings_dialog_browse_mcp_catalog_marketplace_1_click),
-                        kind = DsButtonKind.SECONDARY,
-                        leadingIcon = Icons.Outlined.Storefront,
-                        modifier = Modifier.fillMaxWidth(),
-                        minHeight = 40.dp,
-                        onClick = { showCascadeCatalogDialog = true }
-                    )
-                }
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Text(stringResource(R.string.settings_dialog_configured_servers, mcpServers.size.toString()),
+                    style = AntiGemDesign.typography.rowTitle, modifier = Modifier.weight(1f))
+                DsIconButton(icon = Icons.Default.Refresh,
+                    label = stringResource(R.string.settings_dialog_test_refresh),
+                    enabled = !isRefreshing && !isLoading, onClick = onRefreshAll)
+                DsIconButton(icon = Icons.Default.Add,
+                    label = stringResource(R.string.settings_dialog_add_server),
+                    onClick = { serverToEdit = null; showDialog = true })
             }
-
-            // Quick presets
-            Text(
-                text = stringResource(R.string.settings_dialog_quick_presets_templates),
-                fontSize = 12.5.sp,
-                fontWeight = FontWeight.SemiBold,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-
-            run {
-                val context = LocalContext.current
-                val deviceId = remember(context) {
-                    try {
-                        android.provider.Settings.Secure.getString(context.contentResolver, android.provider.Settings.Secure.ANDROID_ID) ?: ""
-                    } catch (_: Exception) { "" }
-                }
-                val extensionManager = remember { ai.antigem.ui.browser.BrowserExtensionManager.instance }
-                if (chooseWebViewExtension) WebViewExtensionMcpPicker(onDismiss = { chooseWebViewExtension = false }) { extension ->
-                    serverToEdit = ai.antigem.domain.model.McpServerSpec(
-                        serverName = extensionManager.mcpServerName(extension.id),
-                        serverUrl = extensionManager.mcpUrl(extension.id),
-                        headers = if (deviceId.isNotBlank()) mapOf("X-Device-Id" to deviceId) else emptyMap()
-                    )
-                    chooseWebViewExtension = false
-                    showDialog = true
-                }
-                val bridge = ai.antigem.data.remote.AndroidLocalBridgeServer
-                val local = "http://127.0.0.1:${bridge.DEFAULT_PORT}"
-                val deviceHeaders = if (deviceId.isNotBlank()) mapOf("X-Device-Id" to deviceId) else emptyMap()
-                fun localSpec(name: String, path: String) =
-                    ai.antigem.domain.model.McpServerSpec(serverName = name, serverUrl = "$local$path", headers = deviceHeaders)
-                fun existing(spec: ai.antigem.domain.model.McpServerSpec) = mcpServers.firstOrNull {
-                    it.name == spec.serverName || (bridge.isDeveloperMcpName(spec.serverName) && bridge.isDeveloperMcpName(it.name))
-                }
-                val presets = listOf(
-                    McpPreset("自定义插件 MCP", "选择一个已安装的插件", Icons.Outlined.Extension, AppColors.primary, null),
-                    McpPreset("插件开发者", "构建并测试 Agclio 插件", Icons.Outlined.DeveloperMode, AppColors.accentAlt,
-                        localSpec(bridge.DEVELOPER_MCP_NAME, "/extension_developer")),
-                    McpPreset("终端", "在终端中运行命令", Icons.Outlined.Terminal, QuotaGreen, localSpec("terminal_mcp", "/terminal")),
-                    McpPreset("Android", "点击、输入并读取这台手机", Icons.Outlined.PhoneAndroid, AppColors.accentTeal,
-                        localSpec(bridge.ANDROID_AUTOMATION_MCP_NAME, "/android")),
-                    McpPreset("笔记与待办", "读取并编辑你的笔记", Icons.Outlined.EditNote, AppColors.warning, localSpec(bridge.NOTES_MCP_NAME, "/notes")),
-                    McpPreset("主题", "创建并切换应用主题", Icons.Outlined.Palette, AppColors.accentAlt, localSpec(bridge.THEME_MCP_NAME, "/theme")),
-                    McpPreset("Stitch", "Google Stitch UI 设计 · API key", Icons.Outlined.Palette, AppColors.accentPink,
-                        ai.antigem.domain.model.McpServerSpec(serverName = "stitch", serverUrl = "https://stitch.googleapis.com/mcp", headers = mapOf("X-Goog-Api-Key" to ""))),
-                    McpPreset("REA", "逆向工程 · APK 与原生", Icons.Outlined.BugReport, AppColors.accentPink, null,
-                        onClick = { showReaDialog = true },
-                        added = mcpServers.any { it.spec?.serverUrl.isNullOrBlank() && ai.antigem.data.rea.ReaManager.isReaCommand(it.spec?.command) })
-                )
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    presets.chunked(2).forEach { row ->
-                        Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            row.forEach { p ->
-                                val found = p.spec?.let { existing(it) }
-                                McpPresetTile(p.name, p.subtitle, p.icon, p.accent, added = found != null || p.added, modifier = Modifier.weight(1f).fillMaxHeight()) {
-                                    if (p.onClick != null) {
-                                        p.onClick.invoke()
-                                    } else if (p.spec == null) {
-                                        chooseWebViewExtension = true
-                                    } else {
-                                        serverToEdit = found?.spec ?: p.spec
-                                        showDialog = true
-                                    }
-                                }
-                            }
-                            if (row.size == 1) Spacer(Modifier.weight(1f))
-                        }
-                    }
-                }
-            }
-
-            // Server list header
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    text = stringResource(R.string.settings_dialog_configured_servers, mcpServers.size.toString()),
-                    fontSize = 13.5.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.onSurface
-                )
-                if (mcpServers.isNotEmpty()) {
-                    val totalTools = mcpServers.sumOf { it.tools.size }
-                    Text(
-                        text = stringResource(R.string.settings_dialog_tools_available, totalTools.toString()),
-                        fontSize = 11.5.sp,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-            }
-
             // Empty / Error / Loading state
             if (mcpServers.isEmpty()) {
                 if (isLoading) {
@@ -470,7 +329,7 @@ private fun McpSubScreen(
                         DsEmptyState(
                             icon = Icons.Outlined.Extension,
                             title = stringResource(R.string.settings_dialog_no_mcp_servers_configured),
-                            subtitle = stringResource(R.string.settings_dialog_add_an_mcp_server_to_connect_sqlite)
+                            subtitle = null
                         )
                     }
                 }
@@ -478,6 +337,7 @@ private fun McpSubScreen(
 
             // Server Cards
             mcpServers.forEach { server ->
+                val detailsExpanded = server.name in expandedServers
                 val isExpanded = expandedTools.contains(server.name)
                 val isErrorExpanded = expandedErrors.contains(server.name)
                 val isSse = server.spec?.serverUrl?.isNotBlank() == true
@@ -511,35 +371,18 @@ private fun McpSubScreen(
                         modifier = Modifier.fillMaxWidth().padding(14.dp),
                         verticalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
-                        Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                            Box(
-                                modifier = Modifier
-                                    .size(32.dp)
-                                    .clip(RoundedCornerShape(8.dp))
-                                    .background(if (isSse) AppColors.info.copy(alpha = 0.12f) else AppColors.accentAlt.copy(alpha = 0.12f)),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Outlined.Extension,
-                                    contentDescription = null,
-                                    tint = if (isSse) AppColors.info else AppColors.accentAlt,
-                                    modifier = Modifier.size(18.dp)
-                                )
-                            }
-                            Spacer(modifier = Modifier.width(10.dp))
-                            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                Text(server.name, fontSize = 14.5.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface)
-                                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                                    DsStatusPill(label = if (isSse) "SSE" else stringResource(R.string.claude_settings_screen_stdio), tone = DsStatusTone.NEUTRAL)
-                                    DsStatusPill(label = statusLabel, tone = statusTone)
-                                }
-                            }
-                            DsSwitch(
-                                checked = server.isEnabled,
-                                onCheckedChange = { onToggleServer(server.name, it) }
-                            )
-                        }
-
+                        DsSettingsRow(title = server.name, icon = Icons.Outlined.Extension,
+                            trailing = {
+                                DsStatusPill(label = statusLabel, tone = statusTone)
+                                DsSwitch(server.isEnabled, { onToggleServer(server.name, it) })
+                            },
+                            showChevron = true,
+                            onClick = {
+                                expandedServers = if (detailsExpanded) expandedServers - server.name else expandedServers + server.name
+                            })
+                        DsExpandableContent(expanded = detailsExpanded) {
+                        Column(verticalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.sm)) {
+                            DsStatusPill(label = if (isSse) "SSE" else stringResource(R.string.claude_settings_screen_stdio), tone = DsStatusTone.NEUTRAL)
                         val cmdText = if (isSse) {
                             server.spec?.serverUrl ?: ""
                         } else {
@@ -645,9 +488,80 @@ private fun McpSubScreen(
                                 onClick = { serverToDelete = server.name }
                             )
                         }
+                        }
+                        }
                     }
                 }
             }
+
+            DsSettingsGroup(2, containerColor = cardBg) { index ->
+                if (index == 0) DsSettingsRow(title = stringResource(R.string.agclio_agent_mcp_market),
+                    icon = Icons.Outlined.Storefront, showChevron = true, onClick = { showCascadeCatalogDialog = true })
+                else DsSettingsRow(title = stringResource(R.string.agclio_agent_mcp_presets),
+                    icon = Icons.Outlined.Extension, showChevron = true, onClick = { showPresets = true })
+            }
+            run {
+                val context = LocalContext.current
+                val deviceId = remember(context) {
+                    try {
+                        android.provider.Settings.Secure.getString(context.contentResolver, android.provider.Settings.Secure.ANDROID_ID) ?: ""
+                    } catch (_: Exception) { "" }
+                }
+                val extensionManager = remember { ai.antigem.ui.browser.BrowserExtensionManager.instance }
+                if (chooseWebViewExtension) WebViewExtensionMcpPicker(onDismiss = { chooseWebViewExtension = false }) { extension ->
+                    serverToEdit = ai.antigem.domain.model.McpServerSpec(
+                        serverName = extensionManager.mcpServerName(extension.id),
+                        serverUrl = extensionManager.mcpUrl(extension.id),
+                        headers = if (deviceId.isNotBlank()) mapOf("X-Device-Id" to deviceId) else emptyMap()
+                    )
+                    chooseWebViewExtension = false
+                    showDialog = true
+                }
+                val bridge = ai.antigem.data.remote.AndroidLocalBridgeServer
+                val local = "http://127.0.0.1:${bridge.DEFAULT_PORT}"
+                val deviceHeaders = if (deviceId.isNotBlank()) mapOf("X-Device-Id" to deviceId) else emptyMap()
+                fun localSpec(name: String, path: String) =
+                    ai.antigem.domain.model.McpServerSpec(serverName = name, serverUrl = "$local$path", headers = deviceHeaders)
+                fun existing(spec: ai.antigem.domain.model.McpServerSpec) = mcpServers.firstOrNull {
+                    it.name == spec.serverName || (bridge.isDeveloperMcpName(spec.serverName) && bridge.isDeveloperMcpName(it.name))
+                }
+                val presets = listOf(
+                    McpPreset("自定义插件 MCP", "选择一个已安装的插件", Icons.Outlined.Extension, AppColors.primary, null),
+                    McpPreset("插件开发者", "构建并测试 Agclio 插件", Icons.Outlined.DeveloperMode, AppColors.accentAlt,
+                        localSpec(bridge.DEVELOPER_MCP_NAME, "/extension_developer")),
+                    McpPreset("终端", "在终端中运行命令", Icons.Outlined.Terminal, QuotaGreen, localSpec("terminal_mcp", "/terminal")),
+                    McpPreset("Android", "点击、输入并读取这台手机", Icons.Outlined.PhoneAndroid, AppColors.accentTeal,
+                        localSpec(bridge.ANDROID_AUTOMATION_MCP_NAME, "/android")),
+                    McpPreset("笔记与待办", "读取并编辑你的笔记", Icons.Outlined.EditNote, AppColors.warning, localSpec(bridge.NOTES_MCP_NAME, "/notes")),
+                    McpPreset("主题", "创建并切换应用主题", Icons.Outlined.Palette, AppColors.accentAlt, localSpec(bridge.THEME_MCP_NAME, "/theme")),
+                    McpPreset("Stitch", "Google Stitch UI 设计 · API key", Icons.Outlined.Palette, AppColors.accentPink,
+                        ai.antigem.domain.model.McpServerSpec(serverName = "stitch", serverUrl = "https://stitch.googleapis.com/mcp", headers = mapOf("X-Goog-Api-Key" to ""))),
+                    McpPreset("REA", "逆向工程 · APK 与原生", Icons.Outlined.BugReport, AppColors.accentPink, null,
+                        onClick = { showReaDialog = true },
+                        added = mcpServers.any { it.spec?.serverUrl.isNullOrBlank() && ai.antigem.data.rea.ReaManager.isReaCommand(it.spec?.command) })
+                )
+                if (showPresets) {
+                    FeatureGuideDialog(title = stringResource(R.string.agclio_agent_mcp_presets), onDismiss = { showPresets = false }) {
+                        DsSettingsGroup(presets.size) { index ->
+                            val p = presets[index]
+                            val found = p.spec?.let { existing(it) }
+                            DsSettingsRow(title = p.name, icon = p.icon,
+                                trailing = {
+                                    Icon(if (found != null || p.added) Icons.Default.Check else Icons.Default.Add,
+                                        contentDescription = null,
+                                        tint = if (found != null || p.added) QuotaGreen else MaterialTheme.colorScheme.onSurfaceVariant)
+                                },
+                                onClick = {
+                                    showPresets = false
+                                    if (p.onClick != null) p.onClick.invoke()
+                                    else if (p.spec == null) chooseWebViewExtension = true
+                                    else { serverToEdit = found?.spec ?: p.spec; showDialog = true }
+                                })
+                        }
+                    }
+                }
+            }
+
 
             FeatureGuideRow(
                 title = "MCP 使用指南",

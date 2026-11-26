@@ -51,6 +51,11 @@ import androidx.compose.material.icons.outlined.History
 import androidx.compose.material.icons.outlined.Hub
 import androidx.compose.material.icons.outlined.Memory
 import androidx.compose.material.icons.outlined.NotificationsActive
+import androidx.compose.material.icons.outlined.Vibration
+import androidx.compose.material.icons.outlined.Notifications
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.outlined.Psychology
 import androidx.compose.material.icons.outlined.Security
 import androidx.compose.material.icons.outlined.Storage
@@ -207,79 +212,37 @@ internal fun NotificationsSettingsScreen(cardBg: Color) {
     }
 
     Column(
-        Modifier
-            .fillMaxSize()
-            .bouncyVerticalScroll(rememberScrollState())
-            .padding(AntiGemDesign.spacing.md),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
+        Modifier.fillMaxSize().bouncyVerticalScroll(rememberScrollState())
+            .padding(horizontal = SettingsDesign.PageGutter, vertical = SettingsDesign.PageGutter),
+        verticalArrangement = Arrangement.spacedBy(SettingsDesign.GroupSpacing)
     ) {
-        Surface(
-            shape = RoundedCornerShape(16.dp),
-            color = cardBg,
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            Row(
-                Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Column(Modifier.weight(1f)) {
-                    Text(
-                        stringResource(R.string.agents_setup_ui_vibrate_when_a_chat_finishes),
-                        style = MaterialTheme.typography.bodyLarge,
-                        fontWeight = FontWeight.SemiBold
-                    )
-                    Text(
-                        stringResource(R.string.agents_setup_ui_one_light_buzz_when_a_chat_stops),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-                Spacer(Modifier.width(12.dp))
-                DsSwitch(
-                    checked = vibrateOnDone,
-                    onCheckedChange = { ChatCompletionMonitor.setVibrate(it) }
+        DsSettingsGroup(2, containerColor = cardBg) { index ->
+            if (index == 0) {
+                DsSettingsRow(
+                    title = stringResource(R.string.agclio_notify_vibrate),
+                    icon = Icons.Outlined.Vibration,
+                    trailing = { DsSwitch(vibrateOnDone, { ChatCompletionMonitor.setVibrate(it) }) }
                 )
-            }
-        }
-
-        Surface(
-            shape = RoundedCornerShape(16.dp),
-            color = cardBg,
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            Row(
-                Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                androidx.compose.material3.Icon(
-                    Icons.Outlined.NotificationsActive,
-                    contentDescription = null,
-                    tint = if (notificationsEnabled) QuotaGreen else AppColors.warning
-                )
-                Spacer(Modifier.width(12.dp))
-                Column(Modifier.weight(1f)) {
-                    Text(
-                        "系统通知权限",
-                        style = MaterialTheme.typography.bodyLarge,
-                        fontWeight = FontWeight.SemiBold
-                    )
-                    Text(
-                        if (notificationsEnabled) "已开启" else "未开启",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-                Spacer(Modifier.width(8.dp))
-                DsButton(
-                    text = if (notificationsEnabled) "系统设置" else "去开启",
+            } else {
+                DsSettingsRow(
+                    title = stringResource(R.string.agclio_notify_permission),
+                    icon = Icons.Outlined.Notifications,
+                    trailing = {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Box(Modifier.size(7.dp).background(
+                                if (notificationsEnabled) QuotaGreen else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f),
+                                CircleShape))
+                            Text(stringResource(if (notificationsEnabled) R.string.agclio_agent_enabled else R.string.agclio_agent_disabled),
+                                style = AntiGemDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                    },
+                    showChevron = true,
                     onClick = {
                         val intent = Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
                             .putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
                             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                         context.startActivity(intent)
-                    },
-                    kind = DsButtonKind.OUTLINE,
-                    minHeight = 36.dp
+                    }
                 )
             }
         }

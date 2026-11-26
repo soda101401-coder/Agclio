@@ -6,6 +6,13 @@ import ai.antigem.ui.components.bouncyVerticalScroll
 import ai.antigem.ui.designsystem.DsButton
 import ai.antigem.ui.designsystem.DsButtonKind
 import ai.antigem.ui.designsystem.DsCheckbox
+import ai.antigem.ui.designsystem.DsSettingsGroup
+import ai.antigem.ui.designsystem.DsSwitch
+import ai.antigem.theme.QuotaGreen
+import ai.antigem.theme.AntiGemDesign
+import ai.antigem.ui.components.AgentBrandLogo
+import ai.antigem.ui.components.BrandLogoTone
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import ai.antigem.ui.designsystem.DsConfirmDialog
 import ai.antigem.ui.designsystem.dsGroupedCardColor
 import ai.antigem.ui.settings.GroupedSettingsSurface
@@ -163,142 +170,84 @@ fun AgentChoiceDialog(step: Int = 1, total: Int = 1, onConfirm: (Set<AgentKind>)
     }
 }
 
-/** Settings → Agents: compact grouped list of agents, enable/disable entry, and ACP entry. */
+/** Settings → Agents: edit the enabled set and open configuration independently. */
 @Composable
 fun AgentsSettingsPage(
     enabled: Set<AgentKind>,
+    selected: Set<AgentKind>,
+    onSelectionChange: (Set<AgentKind>) -> Unit,
+    isApplying: Boolean,
+    onApply: (Set<AgentKind>) -> Unit,
     onOpenAgent: (AgentKind) -> Unit,
-    onOpenEnable: () -> Unit,
     onOpenAcp: () -> Unit,
     modifier: Modifier = Modifier,
     paseoRow: SettingsRowItem? = null
 ) {
-    val colors = MaterialTheme.colorScheme
-    val cardBg = dsGroupedCardColor()
-    val neutralTint = colors.onSurface.copy(alpha = 0.86f)
-    val agentRows = AGENT_OPTIONS.map { option ->
-        val isOn = option.agent in enabled
-        SettingsRowItem(
-            icon = Icons.Outlined.Hub,
-            tint = neutralTint,
-            title = option.title,
-            value = if (isOn) "已启用" else "未启用",
-            valueColor = if (isOn) colors.onSurfaceVariant else colors.onSurfaceVariant.copy(alpha = 0.7f),
-            brandMark = ai.antigem.ui.components.BrandMarks.forAgent(option.agent),
-            onClick = {
-                if (isOn) onOpenAgent(option.agent) else onOpenEnable()
-            }
-        )
-    }
-    val actionRows = buildList {
-        add(
-            SettingsRowItem(
-                icon = Icons.Outlined.Checklist,
-                tint = neutralTint,
-                title = "启用与停用",
-                onClick = onOpenEnable
-            )
-        )
-        add(
-            SettingsRowItem(
-                icon = Icons.Outlined.Hub,
-                tint = neutralTint,
-                title = "ACP 管理",
-                onClick = onOpenAcp
-            )
-        )
-        if (paseoRow != null) add(paseoRow)
-    }
-
-    Column(
-        modifier
-            .fillMaxSize()
-            .bouncyVerticalScroll(rememberScrollState())
-            .padding(horizontal = SettingsDesign.PageGutter, vertical = SettingsDesign.PageGutter),
-        verticalArrangement = Arrangement.spacedBy(SettingsDesign.GroupSpacing)
-    ) {
-        SettingsRowGroup(items = agentRows, cardBg = cardBg)
-        SettingsRowGroup(items = actionRows, cardBg = cardBg)
-    }
-}
-
-/** Settings → Agents → 启用与停用: grouped toggle list; Apply & Restart shown only after changes. */
-@Composable
-fun AgentsEnablePage(
-    enabled: Set<AgentKind>,
-    isApplying: Boolean,
-    onApply: (Set<AgentKind>) -> Unit,
-    modifier: Modifier = Modifier
-) {
-    var selected by remember(enabled) { mutableStateOf(enabled) }
     var confirm by remember { mutableStateOf(false) }
     val colors = MaterialTheme.colorScheme
     val cardBg = dsGroupedCardColor()
     val hasChanges = selected != enabled
-
-    Column(
-        modifier
-            .fillMaxSize()
-            .bouncyVerticalScroll(rememberScrollState())
-            .padding(horizontal = SettingsDesign.PageGutter, vertical = SettingsDesign.PageGutter),
-        verticalArrangement = Arrangement.spacedBy(SettingsDesign.GroupSpacing)
-    ) {
-        GroupedSettingsSurface(count = AGENT_OPTIONS.size, color = cardBg) { index ->
+    val actionRows = buildList {
+        add(SettingsRowItem(Icons.Outlined.Hub, colors.onSurface,
+            stringResource(R.string.agclio_agent_acp), onClick = onOpenAcp))
+        if (paseoRow != null) add(paseoRow)
+    }
+    Column(modifier.fillMaxSize()
+        .bouncyVerticalScroll(rememberScrollState())
+        .padding(horizontal = SettingsDesign.PageGutter, vertical = SettingsDesign.PageGutter),
+        verticalArrangement = Arrangement.spacedBy(SettingsDesign.GroupSpacing)) {
+        DsSettingsGroup(AGENT_OPTIONS.size, containerColor = cardBg) { index ->
             val option = AGENT_OPTIONS[index]
-            val isOn = option.agent in selected
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .defaultMinSize(minHeight = ai.antigem.theme.AntiGemDesign.sizes.settingsRowMinHeight)
-                    .clickable {
-                        val next = if (isOn) selected - option.agent else selected + option.agent
-                        if (next.isNotEmpty()) selected = next
+            val actual = option.agent in enabled
+            val checked = option.agent in selected
+            val pending = actual != checked
+            val stateColor = if (pending) ai.antigem.theme.AppColors.warning
+                else if (actual) QuotaGreen else colors.onSurfaceVariant.copy(alpha = 0.6f)
+            Row(Modifier.fillMaxWidth().defaultMinSize(minHeight = AntiGemDesign.sizes.settingsRowMinHeight)
+                .padding(horizontal = 16.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically) {
+                Row(Modifier.weight(1f).clickable(enabled = !isApplying) { onOpenAgent(option.agent) },
+                    verticalAlignment = Alignment.CenterVertically) {
+                    AgentBrandLogo(agent = option.agent, size = 24.dp, tone = BrandLogoTone.BrandColor)
+                    Spacer(Modifier.width(14.dp))
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(option.title, style = AntiGemDesign.typography.rowTitle, color = colors.onSurface)
+                            Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null,
+                                tint = colors.onSurfaceVariant, modifier = Modifier.size(16.dp))
+                        }
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Box(Modifier.size(6.dp).clip(androidx.compose.foundation.shape.CircleShape).background(stateColor))
+                            Spacer(Modifier.width(5.dp))
+                            Text(stringResource(if (pending) R.string.agclio_agent_pending
+                                else if (actual) R.string.agclio_agent_enabled else R.string.agclio_agent_disabled),
+                                style = AntiGemDesign.typography.rowSubtitle, color = stateColor)
+                        }
                     }
-                    .padding(horizontal = 16.dp, vertical = 12.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                AgentMark(option.agent, size = 24.dp)
-                Spacer(Modifier.width(14.dp))
-                Text(
-                    text = option.title,
-                    style = ai.antigem.theme.AntiGemDesign.typography.rowTitle,
-                    fontWeight = FontWeight.SemiBold,
-                    color = colors.onSurface,
-                    modifier = Modifier.weight(1f)
-                )
-                if (isOn) {
-                    Icon(
-                        imageVector = Icons.Outlined.Check,
-                        contentDescription = null,
-                        tint = colors.onSurface,
-                        modifier = Modifier.size(20.dp)
-                    )
                 }
+                DsSwitch(checked, { next ->
+                    val newSet = if (next) selected + option.agent else selected - option.agent
+                    if (newSet.isNotEmpty()) onSelectionChange(newSet)
+                }, enabled = !isApplying && (!checked || selected.size > 1))
             }
         }
-
+        SettingsRowGroup(items = actionRows, cardBg = cardBg)
         if (hasChanges || isApplying) {
             DsButton(
-                text = if (isApplying) stringResource(R.string.agents_setup_ui_restarting) else stringResource(R.string.agents_setup_ui_apply_and_restart_app),
+                text = stringResource(if (isApplying) R.string.agents_setup_ui_restarting else R.string.agents_setup_ui_apply_and_restart_app),
                 onClick = { confirm = true },
-                kind = DsButtonKind.PRIMARY,
-                enabled = hasChanges && !isApplying,
-                loading = isApplying,
-                modifier = Modifier.fillMaxWidth()
+                kind = DsButtonKind.PRIMARY, enabled = hasChanges && !isApplying,
+                loading = isApplying, modifier = Modifier.fillMaxWidth()
             )
         }
     }
-
     if (confirm) {
         DsConfirmDialog(
             title = stringResource(R.string.agents_setup_ui_restart_to_apply),
             message = stringResource(R.string.main_ui_the_local_server_stops_and_the_app),
             confirmLabel = stringResource(R.string.agents_setup_ui_restart_app),
             dismissLabel = stringResource(R.string.accounts_ui_cancel),
-            onConfirm = {
-                confirm = false
-                onApply(selected)
-            },
+            onConfirm = { confirm = false; onApply(selected) },
             onDismiss = { confirm = false }
         )
     }

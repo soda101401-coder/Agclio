@@ -39,6 +39,10 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.outlined.Hub
+import androidx.compose.material.icons.outlined.Dns
+import ai.antigem.theme.QuotaGreen
+import ai.antigem.ui.designsystem.DsEmptyState
+import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -226,6 +230,7 @@ fun SettingsDialog(
 
     // Hoisted so the main list keeps its position while a sub-section is open
     val mainMenuScrollState = rememberScrollState()
+    var selectedAgents by remember(enabledAgents) { mutableStateOf(enabledAgents) }
 
     // The existing parent contract determines the destinations; only committed Back changes it.
     val sectionStack = remember(currentSection, isActive) {
@@ -271,7 +276,7 @@ fun SettingsDialog(
                         isClaudePage -> "Claude Code · ${stringResource(claudePage.titleRes)}"
                         isOpenCodePage -> "OpenCode · ${stringResource(openCodePage.titleRes)}"
                         isCodexPage -> "Codex · ${stringResource(codexPage.titleRes)}"
-                        section == SettingsSection.AGENTS_ENABLE -> "启用与停用"
+                        section == SettingsSection.AGENTS_ENABLE -> stringResource(SettingsSection.AGENTS.titleRes)
                         section == SettingsSection.AGENTS_ACP -> "ACP 管理"
                         else -> stringResource(section.titleRes)
                     }
@@ -430,8 +435,12 @@ fun SettingsDialog(
                             cardBorder = cardBorder
                         )
 
-                        SettingsSection.AGENTS -> ai.antigem.ui.agents.AgentsSettingsPage(
+                        SettingsSection.AGENTS, SettingsSection.AGENTS_ENABLE -> ai.antigem.ui.agents.AgentsSettingsPage(
                             enabled = enabledAgents,
+                            selected = selectedAgents,
+                            onSelectionChange = { selectedAgents = it },
+                            isApplying = isApplyingAgents,
+                            onApply = onApplyAgents,
                             onOpenAgent = { kind ->
                                 currentSection = when (kind) {
                                     ai.antigem.domain.model.AgentKind.AGY -> SettingsSection.ANTIGRAVITY
@@ -440,23 +449,17 @@ fun SettingsDialog(
                                     ai.antigem.domain.model.AgentKind.CODEX -> SettingsSection.CODEX
                                 }
                             },
-                            onOpenEnable = { currentSection = SettingsSection.AGENTS_ENABLE },
                             onOpenAcp = { currentSection = SettingsSection.AGENTS_ACP },
                             paseoRow = if (paseo != null) {
                                 val paseoConnected by paseo.connected.collectAsState()
                                 SettingsRowItem(
-                                    icon = Icons.Outlined.Hub,
+                                    icon = Icons.Outlined.Dns,
                                     tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.86f),
                                     title = "Paseo",
-                                    value = if (paseoConnected) "已连接" else "未连接"
+                                    value = stringResource(if (paseoConnected) R.string.agclio_agent_connected else R.string.agclio_agent_disconnected),
+                                    valueColor = if (paseoConnected) QuotaGreen else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f)
                                 ) { currentSection = SettingsSection.PASEO }
                             } else null
-                        )
-
-                        SettingsSection.AGENTS_ENABLE -> ai.antigem.ui.agents.AgentsEnablePage(
-                            enabled = enabledAgents,
-                            isApplying = isApplyingAgents,
-                            onApply = onApplyAgents
                         )
 
                         SettingsSection.AGENTS_ACP -> Column(
@@ -499,6 +502,10 @@ fun SettingsDialog(
                                 claudePage = page
                                 currentSection = SettingsSection.CLAUDE_PAGE
                             }
+                        } else {
+                            DsEmptyState(icon = Icons.Outlined.Settings,
+                                title = stringResource(R.string.agclio_agent_config_unavailable),
+                                subtitle = stringResource(R.string.agclio_agent_enable_first))
                         }
 
                         SettingsSection.OPENCODE -> if (openCode != null) {
@@ -506,6 +513,10 @@ fun SettingsDialog(
                                 openCodePage = page
                                 currentSection = SettingsSection.OPENCODE_PAGE
                             }
+                        } else {
+                            DsEmptyState(icon = Icons.Outlined.Settings,
+                                title = stringResource(R.string.agclio_agent_config_unavailable),
+                                subtitle = stringResource(R.string.agclio_agent_enable_first))
                         }
 
                         SettingsSection.CODEX -> if (codex != null) {
@@ -513,6 +524,10 @@ fun SettingsDialog(
                                 codexPage = page
                                 currentSection = SettingsSection.CODEX_PAGE
                             }
+                        } else {
+                            DsEmptyState(icon = Icons.Outlined.Settings,
+                                title = stringResource(R.string.agclio_agent_config_unavailable),
+                                subtitle = stringResource(R.string.agclio_agent_enable_first))
                         }
 
                         SettingsSection.CODEX_PAGE -> if (codex != null) {

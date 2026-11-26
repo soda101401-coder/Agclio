@@ -1,5 +1,7 @@
 package ai.antigem.ui.settings
 
+import ai.antigem.theme.AntiGemDesign
+
 import ai.antigem.data.agent.paseo.PaseoAuthMode
 import ai.antigem.data.agent.paseo.PaseoChatBackend
 import ai.antigem.data.agent.paseo.PaseoConnectionMode
@@ -120,7 +122,7 @@ fun PaseoSettingsScreen(backend: PaseoChatBackend) {
             minItemHeight = 38.dp
         )
         Column(
-            Modifier.weight(1f).bouncyVerticalScroll(pageScroll).padding(16.dp),
+            Modifier.weight(1f).bouncyVerticalScroll(pageScroll).padding(SettingsDesign.PageGutter),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             error?.takeIf(String::isNotBlank)?.let {
@@ -521,8 +523,8 @@ private fun isValidWsEndpoint(endpoint: String): Boolean {
 private fun PaseoSection(title: String, subtitle: String, content: @Composable ColumnScope.() -> Unit) {
     DsGroupedCard {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-            Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(title, style = AntiGemDesign.typography.rowTitle)
+            if (subtitle.isNotBlank()) Text(subtitle, style = AntiGemDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.onSurfaceVariant)
             content()
         }
     }

@@ -1012,4 +1012,24 @@
     <string name="agclio_chat_render_tikz_cost">TikZ 首次渲染较慢，内存占用较高。</string>
     <string name="agclio_chat_render_prompt">向智能体提供渲染规则</string>
     <string name="agclio_chat_no_prompt">未发送任何内容。</string>
+    <string name="agclio_agent_acp">ACP 管理</string>
+    <string name="agclio_agent_pending">待生效</string>
+    <string name="agclio_agent_enabled">已启用</string>
+    <string name="agclio_agent_disabled">未启用</string>
+    <string name="agclio_agent_connected">已连接</string>
+    <string name="agclio_agent_disconnected">未连接</string>
+    <string name="agclio_agent_config_unavailable">智能体配置暂不可用</string>
+    <string name="agclio_agent_enable_first">启用智能体并重启应用后即可配置。</string>
+    <string name="agclio_notify_vibrate">任务结束时振动</string>
+    <string name="agclio_notify_permission">系统通知权限</string>
+    <string name="agclio_agent_cli_details">CLI 详情</string>
+    <string name="agclio_agent_cloud_scope">在 Google 云端运行 Antigravity 任务，手机离线后仍可继续执行。需要 Google AI Pro 或 Ultra。</string>
+    <string name="agclio_agent_mcp_presets">内置预设</string>
+    <string name="agclio_agent_mcp_market">MCP 商店</string>
+    <string name="agclio_agent_github_skills">从 GitHub 添加技能</string>
+    <string name="agclio_agent_github_plugins">从 GitHub 安装插件</string>
+    <string name="agclio_agent_skill_builtin">内置</string>
+    <string name="agclio_agent_skill_installed">插件</string>
+    <string name="agclio_agent_skill_workspace">工作区</string>
+    <string name="agclio_agent_skill_global">全局</string>
 </resources>

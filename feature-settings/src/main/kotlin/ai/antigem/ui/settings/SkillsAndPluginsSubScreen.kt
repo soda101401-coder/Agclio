@@ -1,5 +1,8 @@
 package ai.antigem.ui.settings
 
+import ai.antigem.ui.designsystem.DsSettingsRow
+import ai.antigem.ui.designsystem.DsSettingsGroup
+
 import ai.antigem.theme.AppColors
 import ai.antigem.core.resources.R
 import androidx.compose.ui.res.stringResource
@@ -156,10 +159,10 @@ fun SkillsAndPluginsSubScreen(
             // Tab Content
             when (selectedTab) {
                 0 -> Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    GitHubActionRow(
-                        "从 GitHub 添加技能", "从任意仓库挑选技能；可更新或移除你添加的那些",
-                        "从 GitHub", AppColors.primary
-                    ) { showSkillsFromGitHub = true }
+                    DsSettingsGroup(1) {
+                        DsSettingsRow(title = stringResource(R.string.agclio_agent_github_skills),
+                            icon = Icons.Outlined.Add, showChevron = true, onClick = { showSkillsFromGitHub = true })
+                    }
                     SkillsTabView(
                         skills = skills,
                         isLoading = isSkillsLoading,
@@ -170,10 +173,10 @@ fun SkillsAndPluginsSubScreen(
                     )
                 }
                 1 -> Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    GitHubActionRow(
-                        "从 GitHub 安装插件", "Antigravity 或 Claude Code 插件，使用 agy 自带的安装器",
-                        "从 GitHub", AppColors.primary
-                    ) { showPluginFromGitHub = true }
+                    DsSettingsGroup(1) {
+                        DsSettingsRow(title = stringResource(R.string.agclio_agent_github_plugins),
+                            icon = Icons.Outlined.Add, showChevron = true, onClick = { showPluginFromGitHub = true })
+                    }
                     InstalledPluginsTabView(
                         plugins = installedPlugins,
                         isLoading = isInstalledPluginsLoading,
@@ -312,134 +315,19 @@ private fun SkillItemCard(
     onClick: () -> Unit,
     shape: androidx.compose.ui.graphics.Shape
 ) {
-    val categoryColor = when (skill.discoveryCategory) {
-        "DISCOVERY_CATEGORY_BUILTIN" -> AppColors.primary
-        "DISCOVERY_CATEGORY_INSTALLED" -> AppColors.info
-        "DISCOVERY_CATEGORY_WORKSPACE" -> QuotaGreen
-        else -> ai.antigem.theme.AppColors.accentAlt
+    val category = when (skill.discoveryCategory) {
+        "DISCOVERY_CATEGORY_BUILTIN" -> stringResource(R.string.agclio_agent_skill_builtin)
+        "DISCOVERY_CATEGORY_INSTALLED" -> stringResource(R.string.agclio_agent_skill_installed)
+        "DISCOVERY_CATEGORY_WORKSPACE" -> stringResource(R.string.agclio_agent_skill_workspace)
+        else -> stringResource(R.string.agclio_agent_skill_global)
     }
-
-    val categoryBadgeText = when (skill.discoveryCategory) {
-        "DISCOVERY_CATEGORY_BUILTIN" -> "内置"
-        "DISCOVERY_CATEGORY_INSTALLED" -> "已安装插件"
-        "DISCOVERY_CATEGORY_WORKSPACE" -> "工作区"
-        else -> "全局"
-    }
-
-    Card(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clickable { onClick() },
-        shape = shape,
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(14.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    modifier = Modifier.weight(1f)
-                ) {
-                    if (!skill.logo.isNullOrBlank()) {
-                        AsyncImage(
-                            model = skill.logo,
-                            contentDescription = null,
-                            modifier = Modifier.size(22.dp)
-                        )
-                    } else {
-                        Icon(Icons.Outlined.AutoAwesome, contentDescription = null, tint = categoryColor, modifier = Modifier.size(18.dp))
-                    }
-
-                    Column(modifier = Modifier.weight(1f).padding(end = 6.dp)) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
-                        ) {
-                            Text(
-                                text = "/${skill.name}",
-                                fontSize = 14.5.sp,
-                                fontWeight = FontWeight.Bold,
-                                fontFamily = FontFamily.Monospace,
-                                color = MaterialTheme.colorScheme.onSurface,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.weight(1f, fill = false)
-                            )
-                            if (!skill.displayName.isNullOrBlank() && skill.displayName != skill.name) {
-                                Text(
-                                    text = "(${skill.displayName})",
-                                    fontSize = 12.sp,
-                                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f),
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            }
-                        }
-                        if (!skill.pluginName.isNullOrBlank()) {
-                            Text(
-                                text = stringResource(R.string.skills_and_plugins_sub_screen_from, skill.pluginName.toString()),
-                                fontSize = 11.sp,
-                                color = AppColors.info,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-                    }
-                }
-
-                Surface(
-                    shape = RoundedCornerShape(6.dp),
-                    color = categoryColor.copy(alpha = 0.12f),
-                    border = BorderStroke(1.dp, categoryColor.copy(alpha = 0.3f))
-                ) {
-                    Text(
-                        text = categoryBadgeText,
-                        fontSize = 10.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = categoryColor,
-                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
-                    )
-                }
-            }
-
-            Text(
-                text = skill.description.ifBlank { stringResource(R.string.settings_skills_default_description) },
-                fontSize = 12.5.sp,
-                lineHeight = 17.sp,
-                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.75f),
-                maxLines = 3,
-                overflow = TextOverflow.Ellipsis
-            )
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                Text(
-                    text = skill.path.ifBlank { skill.discoveredIn },
-                    fontSize = 10.5.sp,
-                    fontFamily = FontFamily.Monospace,
-                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.45f),
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f)
-                )
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(stringResource(R.string.skills_and_plugins_sub_screen_view_skill_md), fontSize = 11.sp, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Medium)
-                    Icon(Icons.Default.ChevronRight, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(16.dp))
-                }
-            }
-        }
+    Surface(shape = shape, color = dsGroupedCardColor()) {
+        DsSettingsRow(title = "/${skill.name}",
+            leading = {
+                if (!skill.logo.isNullOrBlank()) AsyncImage(model = skill.logo, contentDescription = null, modifier = Modifier.size(22.dp))
+                else Icon(Icons.Outlined.AutoAwesome, contentDescription = null, tint = MaterialTheme.colorScheme.onSurface, modifier = Modifier.size(22.dp))
+            },
+            trailingText = category, showChevron = true, onClick = onClick)
     }
 }
 

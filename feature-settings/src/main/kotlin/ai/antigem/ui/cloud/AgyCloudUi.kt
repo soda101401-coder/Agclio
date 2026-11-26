@@ -1,5 +1,10 @@
 package ai.antigem.ui.cloud
 
+import ai.antigem.ui.designsystem.DsSettingsGroup
+import ai.antigem.ui.designsystem.DsSettingsRow
+import ai.antigem.ui.designsystem.dsGroupedCanvasColor
+import ai.antigem.theme.AntiGemDesign
+
 import ai.antigem.theme.AppColors
 
 import ai.antigem.ui.designsystem.dsGroupedCardColor
@@ -148,89 +153,40 @@ fun AgyCloudSettingsCard(modifier: Modifier = Modifier) {
         }
     }
     dialogTab?.let { CloudProjectsDialog(initialTab = it, onStartChatIn = null, onDismiss = { dialogTab = null }) }
-    Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Surface(
-            shape = RoundedCornerShape(14.dp),
-            color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.05f),
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            Column(Modifier.padding(14.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(Icons.Outlined.Cloud, null, tint = AppColors.info, modifier = Modifier.size(20.dp))
-                    Spacer(Modifier.width(10.dp))
-                    Text(stringResource(R.string.agy_cloud_ui_cloud_agents), fontWeight = FontWeight.Bold, fontSize = 14.sp, modifier = Modifier.weight(1f))
-                    DsSwitch(checked = enabled, onCheckedChange = { AgyCloud.setEnabled(it) })
-                }
-                Spacer(Modifier.height(6.dp))
-                Text(
-                    "Antigravity 聊天可以在挂载你 GitHub 仓库的 Google 云端机器上运行（Antigravity 的 Remote " +
-                        "Agents），手机关机也能继续工作。需要在个人账号上开通 Google AI Pro 或 Ultra。",
-                    fontSize = 12.5.sp, color = subtle()
-                )
-                Spacer(Modifier.height(6.dp))
-                Text(
-                    if (enabled) "已开启：云项目会出现在 Antigravity 聊天的项目选择器中，云聊天会出现在 " +
-                        "聊天列表里。Antigravity 服务器启动约一分钟后即可用。"
-                    else stringResource(R.string.agy_cloud_ui_off_the_app_does_not_ask_the),
-                    fontSize = 12.5.sp, color = subtle()
-                )
-            }
+    Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.lg)) {
+        DsSettingsGroup(1) {
+            DsSettingsRow(title = stringResource(R.string.agy_cloud_ui_cloud_agents),
+                icon = Icons.Outlined.Cloud, trailing = { DsSwitch(enabled, { AgyCloud.setEnabled(it) }) })
         }
+        Text(stringResource(R.string.agclio_agent_cloud_scope),
+            style = AntiGemDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.onSurfaceVariant)
         if (enabled) {
-            Surface(
-                shape = RoundedCornerShape(14.dp),
-                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.05f),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Column {
-                    CloudSettingsRow(
-                        icon = Icons.Outlined.Cloud,
+            DsSettingsGroup(2) { index ->
+                if (index == 0) {
+                    DsSettingsRow(
                         title = stringResource(R.string.agy_cloud_ui_projects_and_repos),
-                        value = when {
+                        icon = Icons.Outlined.Cloud,
+                        trailingText = when {
                             loading && projects.isEmpty() -> stringResource(R.string.agy_cloud_ui_loading)
                             cloudError != null && projects.isEmpty() -> stringResource(R.string.agy_cloud_ui_not_ready)
                             projects.size == 1 -> stringResource(R.string.agy_cloud_ui_one_project)
                             else -> stringResource(R.string.agy_cloud_ui_n_projects, projects.size)
-                        },
-                        onClick = { dialogTab = 0 }
-                    )
-                    DsHairlineDivider(Modifier.padding(start = 48.dp))
-                    CloudSettingsRow(
-                        icon = Icons.Outlined.Link,
+                        }, showChevron = true, onClick = { dialogTab = 0 })
+                } else {
+                    DsSettingsRow(
                         title = stringResource(R.string.agy_cloud_ui_connections_row),
-                        value = when {
+                        icon = Icons.Outlined.Link,
+                        trailingText = when {
                             !githubChecked -> "…"
-                            github == null -> ""
+                            github == null -> null
                             github!!.connected -> stringResource(R.string.agy_cloud_ui_github_connected)
                             github!!.expired -> stringResource(R.string.agy_cloud_ui_github_expired)
                             else -> stringResource(R.string.agy_cloud_ui_github_not_connected)
-                        },
-                        onClick = { dialogTab = 1 }
-                    )
+                        }, showChevron = true, onClick = { dialogTab = 1 })
                 }
             }
-            cloudError?.let { Text(it, fontSize = 12.sp, color = MaterialTheme.colorScheme.error) }
+            cloudError?.let { Text(it, style = AntiGemDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.error) }
         }
-    }
-}
-
-@Composable
-private fun CloudSettingsRow(icon: androidx.compose.ui.graphics.vector.ImageVector, title: String, value: String, onClick: () -> Unit) {
-    Row(
-        Modifier.fillMaxWidth().clickable(onClick = onClick).heightIn(min = 52.dp).padding(horizontal = 14.dp, vertical = 10.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Icon(icon, null, tint = AppColors.info, modifier = Modifier.size(20.dp))
-        Spacer(Modifier.width(14.dp))
-        Text(title, fontSize = 14.5.sp, fontWeight = FontWeight.Medium, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
-        if (value.isNotBlank()) {
-            Spacer(Modifier.width(8.dp))
-            Text(value, fontSize = 12.5.sp, color = subtle(), maxLines = 1)
-        }
-        Icon(
-            Icons.AutoMirrored.Filled.KeyboardArrowRight, null, tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.35f),
-            modifier = Modifier.padding(start = 2.dp).size(20.dp)
-        )
     }
 }
 
@@ -314,7 +270,7 @@ fun CloudProjectsDialog(
     LaunchedEffect(Unit) { AgyCloud.refreshProjects() }
 
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-        Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+        Surface(Modifier.fillMaxSize(), color = dsGroupedCanvasColor()) {
             Column(Modifier.systemBarsPadding().padding(horizontal = 16.dp, vertical = 10.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Icon(Icons.Outlined.Cloud, null, tint = AppColors.info, modifier = Modifier.size(22.dp))
@@ -448,7 +404,7 @@ private fun ProjectCard(
     onDelete: () -> Unit
 ) {
     var menu by remember { mutableStateOf(false) }
-    Surface(shape = RoundedCornerShape(16.dp), color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f), modifier = Modifier.fillMaxWidth()) {
+    Surface(shape = RoundedCornerShape(16.dp), color = dsGroupedCardColor(), modifier = Modifier.fillMaxWidth()) {
         Column(Modifier.padding(14.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Icon(Icons.Outlined.Cloud, null, tint = AppColors.info, modifier = Modifier.size(18.dp))
@@ -614,7 +570,7 @@ private fun ConnectionsTab(modifier: Modifier) {
         if (plugins == null && error == null) CircularProgressIndicator(Modifier.padding(16.dp).size(22.dp), strokeWidth = 2.dp)
         LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp), contentPadding = androidx.compose.foundation.layout.PaddingValues(vertical = 8.dp)) {
             items(plugins.orEmpty(), key = { it.id }) { p ->
-                Surface(shape = RoundedCornerShape(14.dp), color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f), modifier = Modifier.fillMaxWidth()) {
+                Surface(shape = RoundedCornerShape(14.dp), color = dsGroupedCardColor(), modifier = Modifier.fillMaxWidth()) {
                     Row(Modifier.padding(horizontal = 14.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
                         Column(Modifier.weight(1f)) {
                             Text(p.name, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
