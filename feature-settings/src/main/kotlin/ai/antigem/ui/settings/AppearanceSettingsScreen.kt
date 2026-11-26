@@ -377,22 +377,15 @@ private fun AppearanceSubScreen(
                     )
                 }
                 2 -> AppearanceInlineControl(stringResource(R.string.agclio_ui_chat_font), "${(chatFontScale * 100).toInt()}%") {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text("A", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.5f))
-                        Spacer(modifier = Modifier.width(10.dp))
-                        DsSlider(
-                            value = chatFontScale,
-                            onValueChange = onSetChatFontScale,
-                            valueRange = 0.75f..1.60f,
-                            steps = 16,
-                            modifier = Modifier.weight(1f)
-                        )
-                        Spacer(modifier = Modifier.width(10.dp))
-                        Text("A", fontSize = 20.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface)
-                    }
+                    DsSlider(
+                        value = chatFontScale.coerceIn(0.75f, 1.60f),
+                        onValueChange = { value ->
+                            val scale = (kotlin.math.round(value * 20f) / 20f).coerceIn(0.75f, 1.60f)
+                            if (scale != chatFontScale) onSetChatFontScale(scale)
+                        },
+                        valueRange = 0.75f..1.60f,
+                        modifier = Modifier.fillMaxWidth()
+                    )
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                         DsButton(
                             text = stringResource(R.string.settings_dialog_live_preview),
