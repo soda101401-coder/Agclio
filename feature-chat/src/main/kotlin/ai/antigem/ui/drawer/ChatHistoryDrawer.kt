@@ -96,6 +96,8 @@ import ai.antigem.ui.designsystem.DsSectionHeader
 import ai.antigem.ui.designsystem.dsGroupedCanvasColor
 import ai.antigem.ui.designsystem.dsGroupedCardColor
 import ai.antigem.ui.designsystem.dsSoftSelectedFill
+import ai.antigem.ui.designsystem.dsHighContrastFill
+import ai.antigem.ui.designsystem.dsOnHighContrastFill
 import androidx.compose.material.icons.outlined.Share
 import ai.antigem.ui.components.ConversationExportHelper
 import ai.antigem.ui.components.ConversationShareHelper
@@ -563,10 +565,10 @@ fun ChatHistoryDrawer(
                 item("history-intro") {
                     Column {
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text("AntiGem", Modifier.weight(1f), style = MaterialTheme.typography.titleLarge,
+                            Text(stringResource(R.string.app_name), Modifier.weight(1f), style = MaterialTheme.typography.titleLarge,
                                 fontWeight = FontWeight.Bold)
                             HistoryCircleButton(Icons.Outlined.Person, stringResource(R.string.accounts_ui_accounts),
-                                colors.onSurface.copy(alpha = 0.07f), colors.onSurface, onAccounts)
+                                colors.surface, colors.onSurface, onAccounts)
                             Spacer(Modifier.width(4.dp))
                             HistoryCircleButton(Icons.Default.KeyboardDoubleArrowRight,
                                 stringResource(R.string.chat_history_drawer_back_to_conversation),
@@ -592,37 +594,47 @@ fun ChatHistoryDrawer(
                     }
                 }
                 stickyHeader(key = "history-filters") {
-                    Row(
-                        Modifier.fillMaxWidth().background(colors.background).padding(top = 6.dp, bottom = 3.dp),
-                        verticalAlignment = Alignment.CenterVertically
+                    Column(
+                        Modifier.fillMaxWidth().background(colors.background).padding(top = 6.dp, bottom = 8.dp),
+                        verticalArrangement = Arrangement.spacedBy(3.dp)
                     ) {
-                        Text(
-                            stringResource(if (showArchived) R.string.main_ui_show_archived_chats
-                                else if (teamsOnly) R.string.chat_history_drawer_team else R.string.chat_history_drawer_history_title),
-                            style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.SemiBold,
-                            color = colors.onSurfaceVariant,
-                            modifier = Modifier.weight(1f).padding(end = 8.dp),
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis
-                        )
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(
+                                stringResource(if (showArchived) R.string.main_ui_show_archived_chats
+                                    else if (teamsOnly) R.string.chat_history_drawer_team else R.string.chat_history_drawer_history_title),
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.SemiBold,
+                                color = colors.onSurface,
+                                modifier = Modifier.weight(1f),
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            DrawerFilter(
+                                stringResource(if (showArchived) R.string.main_ui_show_chats else R.string.main_ui_show_archived_chats),
+                                showArchived,
+                                {
+                                    teamsOnly = false
+                                    agentFilter = null
+                                    onToggleShowArchived(!showArchived)
+                                }
+                            ) {
+                                Icon(if (showArchived) Icons.Outlined.Unarchive else Icons.Outlined.Archive,
+                                    null, Modifier.size(19.dp),
+                                    tint = if (showArchived) dsOnHighContrastFill() else colors.onSurfaceVariant)
+                            }
+                        }
                         val allAgentsLabel = stringResource(R.string.settings_all_agents)
                         val filterAgents = remember(visibleAgents) { listOf(null) + visibleAgents }
                         val filterOptions = remember(filterAgents, allAgentsLabel) {
                             filterAgents.mapIndexed { index, agent ->
                                 val label = agent?.label() ?: allAgentsLabel
                                 ai.antigem.ui.designsystem.DsSegmentOption(
-                                    value = index,
-                                    label = label,
-                                    contentDescription = label
+                                    value = index, label = label, contentDescription = label
                                 )
                             }
                         }
-                        val selectedFilterIndex = if (showArchived || teamsOnly) {
-                            -1
-                        } else {
-                            filterAgents.indexOfFirst { it == agentFilter }
-                        }
+                        val selectedFilterIndex = if (showArchived || teamsOnly) -1
+                            else filterAgents.indexOfFirst { it == agentFilter }
                         ai.antigem.ui.designsystem.DsSlidingSelector(
                             options = filterOptions,
                             selected = selectedFilterIndex,
@@ -632,44 +644,26 @@ fun ChatHistoryDrawer(
                                 teamsOnly = false
                                 agentFilter = agent
                             },
-                            modifier = Modifier
-                                .weight(4f, fill = false)
-                                .horizontalScroll(rememberScrollState()),
-                            style = ai.antigem.ui.designsystem.DsSlidingSelectorStyle.Soft,
-                            equalWidth = false,
-                            indicatorColor = colors.surface,
-                            contentPadding = PaddingValues(2.dp),
+                            modifier = Modifier.fillMaxWidth(),
+                            style = ai.antigem.ui.designsystem.DsSlidingSelectorStyle.HighContrast,
+                            containerColor = colors.surface,
+                            equalWidth = true,
+                            contentPadding = PaddingValues(3.dp),
                             itemSpacing = 2.dp,
-                            itemContentPadding = PaddingValues(horizontal = 9.dp, vertical = 8.dp),
+                            itemContentPadding = PaddingValues(horizontal = 2.dp, vertical = 6.dp),
                             minItemHeight = 36.dp
                         ) { option, _, contentColor ->
                             val agent = filterAgents.getOrNull(option.value)
                             if (agent == null) {
-                                Icon(
-                                    Icons.Outlined.Layers,
-                                    contentDescription = null,
-                                    tint = contentColor,
-                                    modifier = Modifier.size(19.dp)
-                                )
+                                Icon(Icons.Outlined.Layers, null, Modifier.size(20.dp), tint = contentColor)
                             } else {
                                 AgentBrandLogo(
                                     agent = agent,
                                     size = 20.dp,
-                                    tone = BrandLogoTone.BrandColor
+                                    tone = BrandLogoTone.AdaptiveMonochrome,
+                                    tint = contentColor
                                 )
                             }
-                        }
-                        DrawerFilter(
-                            stringResource(if (showArchived) R.string.main_ui_show_chats else R.string.main_ui_show_archived_chats),
-                            showArchived,
-                            {
-                                teamsOnly = false
-                                agentFilter = null
-                                onToggleShowArchived(!showArchived)
-                            }
-                        ) {
-                            Icon(if (showArchived) Icons.Outlined.Unarchive else Icons.Outlined.Archive,
-                                null, Modifier.size(19.dp), tint = colors.onSurfaceVariant)
                         }
                     }
                 }
@@ -743,6 +737,32 @@ fun ChatHistoryDrawer(
                     if (!groupByWorkspace) {
                         val visibleTree =
                             buildVisibleChatTree(topLevelChats, subagentsByParent, expandedParentIds)
+                        // Keep pinned ordering and parent/subagent hierarchy; label contiguous date sections.
+                        val dateHeaders = mutableMapOf<String, String>()
+                        val dateFormat = android.text.format.DateFormat.getMediumDateFormat(context)
+                        val pinnedLabel = context.getString(R.string.upgrade_201_chat_pinned)
+                        var lastGroup: String? = null
+                        val now = System.currentTimeMillis()
+                        val yesterday = Calendar.getInstance().apply { add(Calendar.DAY_OF_YEAR, -1) }
+                        val yesterdayLabel = dateFormat.format(yesterday.time)
+                        visibleTree.forEach { item ->
+                            if (item.depth == 0) {
+                                val conv = item.conv
+                                val day = if (conv.updatedAt > 0L) dateFormat.format(Date(conv.updatedAt)) else ""
+                                val group = if (conv.id in pinnedIds) PINNED_GROUP else day
+                                if (group != lastGroup && group.isNotEmpty()) {
+                                    dateHeaders[conv.id] = when {
+                                        group == PINNED_GROUP -> pinnedLabel
+                                        android.text.format.DateUtils.isToday(conv.updatedAt) || day == yesterdayLabel ->
+                                            android.text.format.DateUtils.getRelativeTimeSpanString(
+                                                conv.updatedAt, now, android.text.format.DateUtils.DAY_IN_MILLIS
+                                            ).toString()
+                                        else -> day
+                                    }
+                                }
+                                lastGroup = group
+                            }
+                        }
                         items(visibleTree, key = { it.conv.id }) { item ->
                             val conv = item.conv
                             val isSelected = conv.id == currentConversationId
@@ -751,8 +771,17 @@ fun ChatHistoryDrawer(
                             val isScheduledOrBackground =
                                 systemConnectionState.isHubOnline && !isActivelyRunning && (conv.notFullyIdle || conv.hasActivity || activeInst != null)
 
+                            dateHeaders[conv.id]?.let { label ->
+                                Text(
+                                    label, modifier = Modifier.padding(start = 10.dp, top = 9.dp, bottom = 3.dp),
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = colors.onSurfaceVariant
+                                )
+                            }
                             ChatHistoryItemRow(
                                 conv = conv,
+                                showAgentLogo = agentFilter == null,
+                                showFullDate = item.depth > 0 || conv.id in pinnedIds,
                                 isSelected = isSelected,
                                 activeInst = activeInst,
                                 isActivelyRunning = isActivelyRunning,
@@ -870,6 +899,7 @@ fun ChatHistoryDrawer(
 
                                 ChatHistoryItemRow(
                                     conv = conv,
+                                    showAgentLogo = agentFilter == null,
                                     isSelected = isSelected,
                                     activeInst = activeInst,
                                     isActivelyRunning = isActivelyRunning,
@@ -963,7 +993,7 @@ fun ChatHistoryDrawer(
                 HistoryCircleButton(Icons.Outlined.Settings, stringResource(R.string.chat_history_drawer_settings),
                     colors.surface, colors.onSurface, onOpenSettings)
                 HistoryCircleButton(Icons.Outlined.Create, stringResource(R.string.main_ui_new_chat_title),
-                    colors.onSurface, colors.surface, onNewChat)
+                    dsHighContrastFill(), dsOnHighContrastFill(), onNewChat)
             }
             advancedQuery?.let { query ->
                 SearchChatsDialog(
@@ -1043,7 +1073,7 @@ private fun DrawerFilter(label: String, selected: Boolean, onClick: () -> Unit, 
         contentAlignment = Alignment.Center
     ) {
         Box(
-            Modifier.size(34.dp).background(if (selected) MaterialTheme.colorScheme.surface else Color.Transparent, CircleShape),
+            Modifier.size(34.dp).background(if (selected) dsHighContrastFill() else Color.Transparent, CircleShape),
             contentAlignment = Alignment.Center
         ) { icon() }
     }
@@ -1137,6 +1167,8 @@ private fun ChatHistoryItemRow(
     isScheduledOrBackground: Boolean,
     depth: Int = 0,
     displayName: String = conv.title,
+    showAgentLogo: Boolean = true,
+    showFullDate: Boolean = true,
     subagents: List<Conversation> = emptyList(),
     isSubagentsExpanded: Boolean = false,
     onToggleSubagents: (() -> Unit)? = null,
@@ -1166,63 +1198,37 @@ private fun ChatHistoryItemRow(
                 top = 1.dp,
                 bottom = 1.dp
             )
-            .clip(RoundedCornerShape(16.dp))
+            .clip(RoundedCornerShape(12.dp))
             .background(
-                if (isSelected) MaterialTheme.colorScheme.surface
+                if (isSelected) dsSoftSelectedFill()
                 else Color.Transparent
             )
             .clickable {
                 Log.d("CHAT_OPEN_DEBUG", "📂 [Drawer Row] User clicked: id=${conv.id}, title='${conv.title}'")
                 onSelectConversation(conv.id)
             }
-            .heightIn(min = if (isSubagent) 48.dp else 60.dp)
-            .padding(
-                horizontal = if (isSubagent) 10.dp else 12.dp,
-                vertical = 6.dp
-            ),
+            .heightIn(min = 48.dp)
+            .padding(horizontal = 10.dp, vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         if (isSubagent) {
-            Box(contentAlignment = Alignment.Center) {
-                Icon(
-                    imageVector = Icons.AutoMirrored.Filled.CallSplit,
-                    contentDescription = stringResource(R.string.chat_history_drawer_subagent),
-                    tint = if (isSelected) AppColors.primary else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
-                    modifier = Modifier.size(15.dp)
-                )
-                if (statusDotColor != null) {
-                    Box(
-                        modifier = Modifier
-                            .size(6.dp)
-                            .align(Alignment.TopEnd)
-                            .offset(x = 2.dp, y = (-2).dp)
-                            .background(statusDotColor, CircleShape)
-                    )
+            Icon(
+                Icons.AutoMirrored.Filled.CallSplit,
+                stringResource(R.string.chat_history_drawer_subagent),
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.size(15.dp)
+            )
+            Spacer(Modifier.width(8.dp))
+        } else if (conv.isCloud || showAgentLogo) {
+            if (conv.isCloud) {
+                Icon(Icons.Outlined.Cloud, stringResource(R.string.chat_history_drawer_cloud_chat),
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(18.dp))
+            } else {
+                Box(Modifier.semantics { contentDescription = conv.agent.label() }) {
+                    AgentBrandLogo(conv.agent, size = 18.dp, tone = BrandLogoTone.BrandColor)
                 }
             }
-            Spacer(modifier = Modifier.width(8.dp))
-        } else {
-            Box(contentAlignment = Alignment.Center) {
-                if (conv.isCloud) {
-                    Icon(Icons.Outlined.Cloud, stringResource(R.string.chat_history_drawer_cloud_chat),
-                        tint = AppColors.info, modifier = Modifier.size(21.dp))
-                } else {
-                    val label = conv.agent.label()
-                    Box(Modifier.semantics { contentDescription = label }) {
-                        AgentBrandLogo(conv.agent, size = 21.dp, tone = BrandLogoTone.BrandColor)
-                    }
-                }
-                if (statusDotColor != null) {
-                    Box(
-                        modifier = Modifier
-                            .size(7.dp)
-                            .align(Alignment.TopEnd)
-                            .offset(x = 2.dp, y = (-2).dp)
-                            .background(statusDotColor, CircleShape)
-                    )
-                }
-            }
-            Spacer(modifier = Modifier.width(8.dp))
+            Spacer(Modifier.width(8.dp))
         }
 
         Row(
@@ -1230,24 +1236,29 @@ private fun ChatHistoryItemRow(
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Column(Modifier.weight(1f).padding(end = 4.dp), verticalArrangement = Arrangement.spacedBy(1.dp)) {
-                Text(
-                    text = displayName,
-                    fontSize = if (isSubagent) 13.sp else 15.sp,
-                    fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis
-                )
-                if (conv.updatedAt > 0L) {
-                    val context = LocalContext.current
-                    val date = Date(conv.updatedAt)
-                    val time = if (android.text.format.DateUtils.isToday(conv.updatedAt)) {
-                        android.text.format.DateFormat.getTimeFormat(context).format(date)
-                    } else {
-                        android.text.format.DateFormat.getMediumDateFormat(context).format(date)
-                    }
-                    Text(time, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(
+                text = displayName,
+                modifier = Modifier.weight(1f).padding(end = 6.dp),
+                style = if (isSubagent) MaterialTheme.typography.bodySmall else MaterialTheme.typography.bodyMedium,
+                fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis
+            )
+            if (conv.updatedAt > 0L) {
+                val context = LocalContext.current
+                val date = Date(conv.updatedAt)
+                val time = if (!showFullDate || android.text.format.DateUtils.isToday(conv.updatedAt)) {
+                    android.text.format.DateFormat.getTimeFormat(context).format(date)
+                } else {
+                    android.text.format.DateFormat.getMediumDateFormat(context).format(date)
                 }
+                Text(
+                    time,
+                    modifier = Modifier.padding(end = 4.dp),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1
+                )
             }
 
             Row(
