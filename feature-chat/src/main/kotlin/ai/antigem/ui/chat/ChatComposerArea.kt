@@ -237,6 +237,7 @@ internal fun ChatComposerArea(
     val scope = rememberCoroutineScope()
     val focusManager = LocalFocusManager.current
     val keyboardController = LocalSoftwareKeyboardController.current
+    var composerWidthPx by remember { mutableIntStateOf(0) }
     val claudeBackend = viewModel.claudeBackend
     val openCodeBackend = viewModel.openCodeBackend
     val codexBackend = viewModel.codexBackend
@@ -531,6 +532,7 @@ internal fun ChatComposerArea(
 
                 // Chat Input Bar with Bottom Model & Thinking Selector Pills (Claude Android Style)
                 if (!isReadOnlyChat) ChatInputBar(
+                    onComposerWidthChanged = { composerWidthPx = it },
                     showTopFade = !isAtBottom && messages.isNotEmpty(),
                     isAttachmentMenuOpen = state.isAttachmentMenuOpen,
                     contextState = if (state.showContextUsage) state.activeContextState else null,
@@ -672,14 +674,22 @@ internal fun ChatComposerArea(
                 )
 
                 // Compact floating model, quota, reasoning-tier & execution-permission popover card
-                if (state.isModelPopoverOpen && !isReadOnlyChat && !isPaseoChat && !isClaudeChat) {
+                if (state.isModelPopoverOpen && !isReadOnlyChat && !isPaseoChat && !isClaudeChat && composerWidthPx > 0) {
                     val quotaWindows: List<ai.antigem.domain.model.QuotaWindowUi>
                     val workModes: List<ComposerTierOption>
                     val tierOptions: List<ComposerTierOption>
                     val permissionOptions: List<ComposerPermissionOption>
+                    var permissionTitle: String? = null
                     val onRefreshPopover: (() -> Unit)?
 
                     when {
+                        hasBackendControls && activeControls == null -> {
+                            quotaWindows = emptyList()
+                            workModes = emptyList()
+                            tierOptions = emptyList()
+                            permissionOptions = emptyList()
+                            onRefreshPopover = null
+                        }
                         hasBackendControls && activeControls != null -> {
                             val controls = activeControls
                             quotaWindows = buildList {
@@ -717,7 +727,7 @@ internal fun ChatComposerArea(
                                 }
                             }.orEmpty()
                             val modeControl = controls.options.firstOrNull { opt ->
-                                if (opt == workMode) return@firstOrNull false
+                                if (opt == workMode || opt == effortControl) return@firstOrNull false
                                 val id = opt.id.lowercase()
                                 val lbl = opt.label.lowercase()
                                 "mode" in id || "permission" in id || "approval" in id || "模式" in lbl || "权限" in lbl
@@ -732,17 +742,11 @@ internal fun ChatComposerArea(
                                     }
                                 )
                             }.orEmpty()
+                            permissionTitle = modeControl?.label
                             permissionOptions = modeControl?.choices?.map { c ->
-                                val label = when (c.id.lowercase()) {
-                                    "plan" -> "计划模式"
-                                    "accept-edits", "acceptedits", "accept_edits" -> "自动编辑"
-                                    "auto", "full-access", "full_access" -> "自动执行"
-                                    "default" -> "手动确认"
-                                    else -> c.label
-                                }
                                 ComposerPermissionOption(
                                     id = c.id,
-                                    label = label,
+                                    label = c.label,
                                     selected = c.id == modeControl.selectedId,
                                     onSelect = {
                                         if (c.id != modeControl.selectedId) viewModel.selectChatOption(modeControl.id, c.id)
@@ -916,10 +920,12 @@ internal fun ChatComposerArea(
 
                     ComposerModelCardPopover(
                         currentModel = currentModel,
+                        composerWidth = with(LocalDensity.current) { composerWidthPx.toDp() },
                         quotaWindows = quotaWindows,
                         workModes = workModes,
                         tierOptions = tierOptions,
                         permissionOptions = permissionOptions,
+                        permissionTitle = permissionTitle,
                         onRefresh = onRefreshPopover,
                         onOpenFullPicker = { callbacks.onOpenModelSelector() },
                         onDismiss = { callbacks.onSetModelPopoverOpen(false) },

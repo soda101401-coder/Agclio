@@ -394,12 +394,13 @@ fun DsFloatingPopover(
     modifier: Modifier = Modifier,
     contentPadding: PaddingValues = PaddingValues(8.dp),
     containerColor: Color? = null,
+    cornerRadius: Dp = AntiGemDesign.radii.popover,
     content: @Composable ColumnScope.() -> Unit
 ) {
     val isDark = isAppInDarkTheme()
     Surface(
         modifier = modifier,
-        shape = RoundedCornerShape(AntiGemDesign.radii.popover),
+        shape = RoundedCornerShape(cornerRadius),
         color = containerColor ?: MaterialTheme.colorScheme.surface.copy(alpha = if (isDark) 0.86f else 0.88f),
         border = BorderStroke(
             AntiGemDesign.borders.hairline,

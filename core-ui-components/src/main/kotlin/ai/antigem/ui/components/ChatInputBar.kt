@@ -45,6 +45,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
@@ -109,7 +110,8 @@ fun ChatInputBar(
     onOpenContextDetails: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
     composerControls: (@Composable (modelPicker: @Composable () -> Unit) -> Unit)? = null,
-    composerActions: (@Composable () -> Unit)? = null
+    composerActions: (@Composable () -> Unit)? = null,
+    onComposerWidthChanged: ((Int) -> Unit)? = null
 ) {
     val context = LocalContext.current
     val focusManager = LocalFocusManager.current
@@ -179,6 +181,9 @@ fun ChatInputBar(
             Surface(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .then(if (onComposerWidthChanged != null) Modifier.onSizeChanged {
+                        onComposerWidthChanged(it.width)
+                    } else Modifier)
                     .composerActiveBorderGlow(
                         active = showActiveGlow,
                         config = glowConfig,

@@ -16,7 +16,6 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -24,20 +23,16 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.outlined.Psychology
 import androidx.compose.material.icons.outlined.Shield
-import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -52,6 +47,7 @@ import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
@@ -79,7 +75,6 @@ import ai.antigem.ui.designsystem.DsHairlineDivider
 import ai.antigem.ui.designsystem.DsSegmentOption
 import ai.antigem.ui.designsystem.DsSlidingSelector
 import ai.antigem.ui.designsystem.DsSlidingSelectorStyle
-import ai.antigem.ui.designsystem.dsSoftSelectedFill
 import ai.antigem.ui.models.formatCleanCountdown
 import kotlin.math.roundToInt
 
@@ -102,15 +97,16 @@ private enum class PopoverExit { DISMISS, OPEN_PICKER }
 @Composable
 internal fun ComposerModelCardPopover(
     currentModel: AiModel,
+    composerWidth: Dp,
     quotaWindows: List<QuotaWindowUi>,
     workModes: List<ComposerTierOption>,
     tierOptions: List<ComposerTierOption>,
     permissionOptions: List<ComposerPermissionOption>,
+    permissionTitle: String? = null,
     onRefresh: (() -> Unit)? = null,
     onOpenFullPicker: () -> Unit,
     onDismiss: () -> Unit,
 ) {
-    var showingPermissions by remember { mutableStateOf(false) }
     var exit by remember { mutableStateOf<PopoverExit?>(null) }
     val reducedMotion = AntiGemDesign.reducedMotion
     val visibility = remember { Animatable(if (reducedMotion) 1f else 0f) }
@@ -133,7 +129,7 @@ internal fun ComposerModelCardPopover(
     Dialog(
         onDismissRequest = {
             if (exit == null) {
-                if (showingPermissions) showingPermissions = false else exit = PopoverExit.DISMISS
+                exit = PopoverExit.DISMISS
             }
         },
         properties = DialogProperties(usePlatformDefaultWidth = false)
@@ -154,78 +150,74 @@ internal fun ComposerModelCardPopover(
             }
             onDispose { }
         }
-        // Full-width dialog constraints on phones; keep the card bounded and centered on wider screens.
+        // The measured composer surface is the source of truth for the card width.
         Box(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp),
+            modifier = Modifier.fillMaxWidth(),
             contentAlignment = Alignment.Center
         ) {
             DsFloatingPopover(
-                modifier = Modifier.widthIn(max = 480.dp).fillMaxWidth()
+                modifier = Modifier.width(composerWidth)
                     .graphicsLayer {
                         val progress = visibility.value
                         alpha = progress
                         translationY = if (reducedMotion) 0f else 8.dp.toPx() * (1f - progress)
                     },
                 contentPadding = PaddingValues(0.dp),
-                containerColor = MaterialTheme.colorScheme.surface
+                containerColor = MaterialTheme.colorScheme.surface,
+                cornerRadius = AntiGemDesign.radii.composer
             ) {
                 Column(
                     Modifier.fillMaxWidth().heightIn(max = 520.dp).verticalScroll(rememberScrollState()).padding(horizontal = 8.dp, vertical = 12.dp)
                 ) {
-                    if (showingPermissions) {
-                        SubChoicePopoverPage(
-                            title = stringResource(R.string.chat_controls_permission),
-                            options = permissionOptions.map { Triple(it.id, it.label, it.selected) },
-                            onBack = { showingPermissions = false },
-                            onSelect = { id ->
-                                permissionOptions.firstOrNull { it.id == id }?.onSelect?.invoke()
-                                showingPermissions = false
-                            }
+                    Row(
+                        Modifier.fillMaxWidth().padding(horizontal = 8.dp).clip(RoundedCornerShape(14.dp)).clickable {
+                            if (exit == null) exit = PopoverExit.OPEN_PICKER
+                        }.heightIn(min = 48.dp).padding(vertical = 6.dp),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        ModelBrandLogo(
+                            modelId = currentModel.id, displayName = currentModel.displayName, family = currentModel.family,
+                            size = 28.dp, tone = BrandLogoTone.BrandColor
                         )
-                    } else {
-                        Row(
-                            Modifier.fillMaxWidth().padding(horizontal = 8.dp).clip(RoundedCornerShape(14.dp)).clickable {
-                                if (exit == null) exit = PopoverExit.OPEN_PICKER
-                            }.heightIn(min = 48.dp).padding(vertical = 6.dp),
-                            horizontalArrangement = Arrangement.spacedBy(12.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            ModelBrandLogo(
-                                modelId = currentModel.id, displayName = currentModel.displayName, family = currentModel.family,
-                                size = 28.dp, tone = BrandLogoTone.BrandColor
-                            )
-                            Text(
-                                currentModel.displayName, modifier = Modifier.weight(1f),
-                                style = MaterialTheme.typography.titleLarge,
-                                fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis
-                            )
-                            Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
-                        }
+                        Text(
+                            currentModel.displayName, modifier = Modifier.weight(1f),
+                            style = MaterialTheme.typography.titleLarge,
+                            fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis
+                        )
+                        Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
 
-                        if (quotaWindows.isNotEmpty()) {
-                            DsHairlineDivider()
-                            Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 10.dp),
-                                horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                                quotaWindows.take(2).forEach { CompactQuotaMeter(it, Modifier.weight(1f)) }
-                                if (onRefresh != null) IconButton(onClick = onRefresh, modifier = Modifier.size(40.dp)) {
-                                    Icon(Icons.Rounded.Refresh, "刷新额度", Modifier.size(18.dp))
-                                }
+                    if (quotaWindows.isNotEmpty()) {
+                        DsHairlineDivider()
+                        Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 10.dp),
+                            horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                            quotaWindows.take(2).forEach { CompactQuotaMeter(it, Modifier.weight(1f)) }
+                            if (onRefresh != null) IconButton(onClick = onRefresh, modifier = Modifier.size(40.dp)) {
+                                Icon(Icons.Rounded.Refresh, "刷新额度", Modifier.size(18.dp))
                             }
                         }
-                        if (workModes.isNotEmpty()) {
-                            DsHairlineDivider()
-                            ControlOptions(Icons.Outlined.Lightbulb, stringResource(R.string.chat_controls_work_mode), workModes, track = true)
-                        }
-                        if (tierOptions.isNotEmpty()) {
-                            DsHairlineDivider()
-                            ControlOptions(Icons.Outlined.Psychology, "推理档位", tierOptions, track = false)
-                        }
-                        if (permissionOptions.isNotEmpty()) {
-                            DsHairlineDivider()
-                            FooterNavigationRow(Icons.Outlined.Shield, stringResource(R.string.chat_controls_permission),
-                                permissionOptions.firstOrNull { it.selected }?.label ?: "默认",
-                                onClick = { showingPermissions = true })
-                        }
+                    }
+                    if (workModes.isNotEmpty()) {
+                        DsHairlineDivider()
+                        ControlOptions(Icons.Outlined.Lightbulb, stringResource(R.string.chat_controls_work_mode), workModes, track = true)
+                    }
+                    if (tierOptions.isNotEmpty()) {
+                        DsHairlineDivider()
+                        ControlOptions(Icons.Outlined.Psychology, "推理档位", tierOptions, track = false)
+                    }
+                    if (permissionOptions.isNotEmpty()) {
+                        DsHairlineDivider()
+                        ControlOptions(
+                            icon = Icons.Outlined.Shield,
+                            title = permissionTitle?.takeIf { it.isNotBlank() }
+                                ?: stringResource(R.string.chat_controls_permission),
+                            options = permissionOptions.map { option ->
+                                ComposerTierOption(option.id, option.label, option.selected, option.onSelect)
+                            },
+                            track = false,
+                            compactPermissionLabels = true
+                        )
                     }
                 }
             }
@@ -234,7 +226,13 @@ internal fun ComposerModelCardPopover(
 }
 
 @Composable
-private fun ControlOptions(icon: ImageVector, title: String, options: List<ComposerTierOption>, track: Boolean) {
+private fun ControlOptions(
+    icon: ImageVector,
+    title: String,
+    options: List<ComposerTierOption>,
+    track: Boolean,
+    compactPermissionLabels: Boolean = false
+) {
     val colors = MaterialTheme.colorScheme
     BoxWithConstraints(Modifier.fillMaxWidth().padding(vertical = if (track) 8.dp else 10.dp)) {
         val compact = track && maxWidth >= 276.dp && LocalDensity.current.fontScale <= 1.3f
@@ -247,33 +245,44 @@ private fun ControlOptions(icon: ImageVector, title: String, options: List<Compo
         if (compact) {
             Row(Modifier.padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Box(Modifier.weight(1f)) { label() }
-                ControlSelector(options, Modifier.width(144.dp))
+                ControlSelector(options, Modifier.width(144.dp), compactPermissionLabels)
             }
         } else {
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Box(Modifier.padding(horizontal = 8.dp)) { label() }
-                ControlSelector(options, Modifier.fillMaxWidth())
+                ControlSelector(options, Modifier.fillMaxWidth(), compactPermissionLabels)
             }
         }
     }
 }
 
 @Composable
-private fun ControlSelector(options: List<ComposerTierOption>, modifier: Modifier) {
+private fun ControlSelector(
+    options: List<ComposerTierOption>,
+    modifier: Modifier,
+    compactPermissionLabels: Boolean = false
+) {
     if (options.isEmpty()) return
-    val segmentOptions = remember(options) {
-        options.mapIndexed { index, option -> DsSegmentOption(value = index, label = option.label) }
+    val selectedId = options.firstOrNull { it.selected }?.id
+    val shortLabels = options.map { option ->
+        if (compactPermissionLabels) compactPermissionLabel(option.label) else option.label
     }
-    val selectedIndex = options.indexOfFirst { it.selected }
+    // If abbreviated labels collide, preserve their original, distinguishable labels.
+    val labels = if (shortLabels.distinct().size == shortLabels.size) shortLabels else options.map { it.label }
+    val segmentOptions = remember(options, labels) {
+        options.mapIndexed { index, option ->
+            DsSegmentOption(value = option.id, label = labels[index], contentDescription = option.label)
+        }
+    }
     val textStyle = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium)
     val textMeasurer = rememberTextMeasurer()
     val density = LocalDensity.current
     BoxWithConstraints(modifier) {
         val inset = 3.dp
         val spacing = 2.dp
-        val textWidths = options.map { option ->
+        val textWidths = labels.map { label ->
             textMeasurer.measure(
-                text = AnnotatedString(option.label), style = textStyle, maxLines = 1, softWrap = false
+                text = AnnotatedString(label), style = textStyle, maxLines = 1, softWrap = false
             ).size.width
         }
         // Allocate in pixels so measured labels, rounded padding and segment widths fit exactly.
@@ -296,11 +305,12 @@ private fun ControlSelector(options: List<ComposerTierOption>, modifier: Modifie
                 base + remaining / options.size + if (index < remaining % options.size) 1 else 0
             }
         }
+        val widthsById = options.mapIndexed { index, option -> option.id to widths[index] }.toMap()
         DsSlidingSelector(
             options = segmentOptions,
-            selected = selectedIndex,
-            onSelect = { index ->
-                options.getOrNull(index)?.let { option ->
+            selected = selectedId.orEmpty(),
+            onSelect = { id ->
+                options.firstOrNull { it.id == id }?.let { option ->
                     if (!option.selected) option.onSelect()
                 }
             },
@@ -314,7 +324,7 @@ private fun ControlSelector(options: List<ComposerTierOption>, modifier: Modifie
             textStyle = textStyle
         ) { option, _, contentColor ->
             Box(
-                modifier = Modifier.width(with(density) { widths[option.value].toDp() }),
+                modifier = Modifier.width(with(density) { widthsById.getValue(option.value).toDp() }),
                 contentAlignment = Alignment.Center
             ) {
                 Text(
@@ -329,123 +339,12 @@ private fun ControlSelector(options: List<ComposerTierOption>, modifier: Modifie
     }
 }
 
-@Composable
-private fun SubChoicePopoverPage(
-    title: String,
-    options: List<Triple<String, String, Boolean>>,
-    onBack: () -> Unit,
-    onSelect: (String) -> Unit,
-) {
-    Column(modifier = Modifier.fillMaxWidth()) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(bottom = 8.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            IconButton(
-                onClick = onBack,
-                modifier = Modifier.size(34.dp)
-            ) {
-                Icon(
-                    imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
-                    contentDescription = "返回",
-                    tint = MaterialTheme.colorScheme.onSurface,
-                    modifier = Modifier.size(20.dp)
-                )
-            }
-            Spacer(Modifier.width(4.dp))
-            Text(
-                text = title,
-                fontSize = 17.sp,
-                fontWeight = FontWeight.Bold,
-                color = MaterialTheme.colorScheme.onSurface
-            )
-        }
-        DsHairlineDivider()
-        Spacer(Modifier.height(8.dp))
-        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            options.forEach { (id, label, selected) ->
-                Surface(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(14.dp))
-                        .clickable { onSelect(id) },
-                    shape = RoundedCornerShape(14.dp),
-                    color = if (selected) dsSoftSelectedFill() else Color.Transparent
-                ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 14.dp, vertical = 13.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            text = label,
-                            fontSize = 15.5.sp,
-                            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
-                            color = MaterialTheme.colorScheme.onSurface,
-                            modifier = Modifier.weight(1f)
-                        )
-                        if (selected) {
-                            Icon(
-                                imageVector = Icons.Rounded.Check,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.onSurface,
-                                modifier = Modifier.size(19.dp)
-                            )
-                        }
-                    }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun FooterNavigationRow(
-    icon: androidx.compose.ui.graphics.vector.ImageVector,
-    title: String,
-    value: String,
-    onClick: () -> Unit,
-) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(14.dp))
-            .clickable(onClick = onClick)
-            .padding(horizontal = 8.dp, vertical = 12.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Icon(
-            imageVector = icon,
-            contentDescription = null,
-            tint = MaterialTheme.colorScheme.onSurface,
-            modifier = Modifier.size(20.dp)
-        )
-        Spacer(Modifier.width(12.dp))
-        Text(
-            text = title,
-            fontSize = 15.5.sp,
-            fontWeight = FontWeight.SemiBold,
-            color = MaterialTheme.colorScheme.onSurface,
-            modifier = Modifier.weight(1f)
-        )
-        Text(
-            text = value,
-            fontSize = 14.5.sp,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis
-        )
-        Spacer(Modifier.width(4.dp))
-        Icon(
-            imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
-            contentDescription = null,
-            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.size(20.dp)
-        )
-    }
+private fun compactPermissionLabel(label: String): String = when (label) {
+    "手动确认" -> "手动"
+    "自动执行" -> "自动"
+    "默认权限" -> "默认"
+    "计划模式" -> "计划"
+    else -> label
 }
 
 @Composable
