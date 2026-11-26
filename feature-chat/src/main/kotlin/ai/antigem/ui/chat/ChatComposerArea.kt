@@ -712,7 +712,6 @@ internal fun ChatComposerArea(
                     val tierOptions: List<ComposerTierOption>
                     val permissionOptions: List<ComposerPermissionOption>
                     var permissionTitle: String? = null
-                    val onRefreshPopover: (() -> Unit)?
 
                     when {
                         hasBackendControls && activeControls == null -> {
@@ -720,7 +719,6 @@ internal fun ChatComposerArea(
                             workModes = emptyList()
                             tierOptions = emptyList()
                             permissionOptions = emptyList()
-                            onRefreshPopover = null
                         }
                         hasBackendControls && activeControls != null -> {
                             val controls = activeControls
@@ -785,7 +783,7 @@ internal fun ChatComposerArea(
                                     }
                                 )
                             }.orEmpty()
-                            onRefreshPopover = { viewModel.refreshChatControlQuota() }
+                            LaunchedEffect(controls.conversationId) { viewModel.refreshChatControlQuota() }
                         }
                         isCodexChat -> {
                             val codexModels by codexBackend.availableModels.collectAsState()
@@ -815,9 +813,11 @@ internal fun ChatComposerArea(
                             }
                             permissionOptions = ai.antigem.data.agent.codex.CodexPreferences.MODES.map { m ->
                                 val label = when (m) {
-                                    ai.antigem.data.agent.codex.CodexPreferences.MODE_FULL -> "自动执行"
-                                    ai.antigem.data.agent.codex.CodexPreferences.MODE_AUTO -> "自动编辑"
-                                    else -> "手动确认"
+                                    ai.antigem.data.agent.codex.CodexPreferences.MODE_READ_ONLY -> "只读"
+                                    ai.antigem.data.agent.codex.CodexPreferences.MODE_ASK -> "手动"
+                                    ai.antigem.data.agent.codex.CodexPreferences.MODE_AUTO -> "自动"
+                                    ai.antigem.data.agent.codex.CodexPreferences.MODE_FULL -> "完全授权"
+                                    else -> m
                                 }
                                 ComposerPermissionOption(
                                     id = m,
@@ -825,10 +825,6 @@ internal fun ChatComposerArea(
                                     selected = m == mode,
                                     onSelect = { codexBackend.setPermissionMode(m) }
                                 )
-                            }
-                            onRefreshPopover = {
-                                codexBackend.refreshModels()
-                                scope.launch { codexBackend.refreshRateLimits() }
                             }
                         }
                         isOpenCodeChat -> {
@@ -874,7 +870,6 @@ internal fun ChatComposerArea(
                                     onSelect = { openCodeBackend.setPermissionMode(m) }
                                 )
                             }
-                            onRefreshPopover = { openCodeBackend.refreshModels() }
                         }
                         else -> {
                             // Native Antigravity (AGY)
@@ -894,8 +889,15 @@ internal fun ChatComposerArea(
                             val agyGroups = remember(quotaSummary) {
                                 ai.antigem.domain.model.AgyQuotaGroups.groups(quotaSummary)
                             }
-                            val activeGroup = remember(agyGroups, currentModel) {
-                                agyGroups.firstOrNull { g -> g.headerWindows.isNotEmpty() }
+                            remember(context) { ai.antigem.domain.model.ModelGroupPrefs.init(context) }
+                            val overrides by ai.antigem.domain.model.ModelGroupPrefs
+                                .overrides(ai.antigem.domain.model.QuotaAgent.AGY).collectAsState()
+                            // Use the same family key and user overrides as the full model picker.
+                            val quotaModel = activeFamily?.variants?.firstOrNull()?.model
+                                ?: agyModels.firstOrNull { it.id == selectedModelId }
+                                ?: currentModel
+                            val activeGroup = remember(agyGroups, quotaModel, overrides) {
+                                ai.antigem.domain.model.AgyQuotaGroups.groupOf(quotaModel, agyGroups, overrides)
                             }
                             quotaWindows = remember(activeGroup, currentQuota) {
                                 val list = activeGroup?.headerWindows.orEmpty().toMutableList()
@@ -946,7 +948,7 @@ internal fun ChatComposerArea(
                                     onSelect = { viewModel.securityManager.setCommandAutoExecutionPolicy(id) }
                                 )
                             }
-                            onRefreshPopover = { viewModel.refreshQuotas(force = true, showToastFeedback = false) }
+                            LaunchedEffect(Unit) { viewModel.refreshQuotas(force = true, showToastFeedback = false) }
                         }
                     }
 
@@ -958,7 +960,6 @@ internal fun ChatComposerArea(
                         tierOptions = tierOptions,
                         permissionOptions = permissionOptions,
                         permissionTitle = permissionTitle,
-                        onRefresh = onRefreshPopover,
                         onOpenFullPicker = { callbacks.onOpenModelSelector() },
                         onDismiss = { callbacks.onSetModelPopoverOpen(false) },
                     )

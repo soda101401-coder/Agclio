@@ -29,9 +29,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.outlined.Psychology
 import androidx.compose.material.icons.outlined.Shield
-import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -103,7 +101,6 @@ internal fun ComposerModelCardPopover(
     tierOptions: List<ComposerTierOption>,
     permissionOptions: List<ComposerPermissionOption>,
     permissionTitle: String? = null,
-    onRefresh: (() -> Unit)? = null,
     onOpenFullPicker: () -> Unit,
     onDismiss: () -> Unit,
 ) {
@@ -170,34 +167,34 @@ internal fun ComposerModelCardPopover(
                 Column(
                     Modifier.fillMaxWidth().heightIn(max = 520.dp).verticalScroll(rememberScrollState()).padding(horizontal = 8.dp, vertical = 12.dp)
                 ) {
+                    if (quotaWindows.isNotEmpty()) {
+                        Row(
+                            Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 10.dp),
+                            horizontalArrangement = Arrangement.spacedBy(24.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            quotaWindows.take(2).forEach { CompactQuotaMeter(it, Modifier.weight(1f)) }
+                        }
+                        DsHairlineDivider()
+                    }
                     Row(
-                        Modifier.fillMaxWidth().padding(horizontal = 8.dp).clip(RoundedCornerShape(14.dp)).clickable {
-                            if (exit == null) exit = PopoverExit.OPEN_PICKER
-                        }.heightIn(min = 48.dp).padding(vertical = 6.dp),
+                        Modifier.fillMaxWidth().padding(horizontal = 8.dp)
+                            .clip(RoundedCornerShape(14.dp)).clickable {
+                                if (exit == null) exit = PopoverExit.OPEN_PICKER
+                            }.heightIn(min = 48.dp).padding(vertical = 8.dp),
                         horizontalArrangement = Arrangement.spacedBy(12.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         ModelBrandLogo(
                             modelId = currentModel.id, displayName = currentModel.displayName, family = currentModel.family,
-                            size = 28.dp, tone = BrandLogoTone.BrandColor
+                            size = 24.dp, tone = BrandLogoTone.BrandColor
                         )
                         Text(
                             currentModel.displayName, modifier = Modifier.weight(1f),
-                            style = MaterialTheme.typography.titleLarge,
-                            fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Medium, maxLines = 2, overflow = TextOverflow.Ellipsis
                         )
                         Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
-
-                    if (quotaWindows.isNotEmpty()) {
-                        DsHairlineDivider()
-                        Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 10.dp),
-                            horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                            quotaWindows.take(2).forEach { CompactQuotaMeter(it, Modifier.weight(1f)) }
-                            if (onRefresh != null) IconButton(onClick = onRefresh, modifier = Modifier.size(40.dp)) {
-                                Icon(Icons.Rounded.Refresh, "刷新额度", Modifier.size(18.dp))
-                            }
-                        }
                     }
                     if (workModes.isNotEmpty()) {
                         DsHairlineDivider()
@@ -261,7 +258,7 @@ private fun ControlOptions(
                 ControlSelector(options, Modifier.width(compactWidth), compactPermissionLabels)
             }
         } else {
-            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Box(Modifier.padding(horizontal = 8.dp)) { label() }
                 ControlSelector(options, Modifier.fillMaxWidth(), compactPermissionLabels)
             }
@@ -292,7 +289,7 @@ private fun ControlSelector(
     val density = LocalDensity.current
     BoxWithConstraints(modifier) {
         val inset = 3.dp
-        val spacing = 2.dp
+        val spacing = 1.dp
         val textWidths = labels.map { label ->
             textMeasurer.measure(
                 text = AnnotatedString(label), style = textStyle, maxLines = 1, softWrap = false
@@ -377,7 +374,7 @@ private fun CompactQuotaMeter(
 
     Column(
         modifier = modifier,
-        verticalArrangement = Arrangement.spacedBy(5.dp)
+        verticalArrangement = Arrangement.spacedBy(6.dp)
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -417,7 +414,7 @@ private fun CompactQuotaMeter(
                 text = resetText,
                 fontSize = 12.sp,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1,
+                maxLines = 2,
                 overflow = TextOverflow.Ellipsis
             )
         }
