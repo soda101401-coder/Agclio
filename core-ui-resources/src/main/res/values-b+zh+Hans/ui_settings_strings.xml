@@ -938,4 +938,12 @@
     <string name="agclio_ui_screenshot_protected">受保护页面无法截图。</string>
     <string name="agclio_ui_available">可用</string>
     <string name="agclio_ui_unavailable">不可用</string>
+    <string name="agclio_ui_glow_yellow">黄色</string>
+    <string name="agclio_ui_glow_blue">蓝色</string>
+    <string name="agclio_ui_glow_green">绿色</string>
+    <string name="agclio_ui_glow_purple">紫色</string>
+    <string name="agclio_ui_glow_pink">粉色</string>
+    <string name="agclio_ui_glow_orange">橙色</string>
+    <string name="agclio_ui_glow_cyan">青色</string>
+    <string name="agclio_ui_glow_multi">彩色</string>
 </resources>

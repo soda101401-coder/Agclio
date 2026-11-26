@@ -301,7 +301,6 @@ private fun AppearanceSubScreen(
     val displayPolicy by ai.antigem.data.preferences.ChatDisplayPrefs.policy.collectAsState()
     LaunchedEffect(navCtx) { ai.antigem.data.preferences.ComposerGlowPrefs.init(navCtx) }
     val glow by ai.antigem.data.preferences.ComposerGlowPrefs.config.collectAsState()
-    val glowLabel = ai.antigem.data.preferences.ComposerGlowPrefs.presets.firstOrNull { it.id == glow.presetId }?.label ?: stringResource(R.string.agclio_ui_custom)
     var opened by rememberSaveable { mutableStateOf<String?>(null) }
     fun toggle(id: String) { opened = if (opened == id) null else id }
     val context = LocalContext.current
@@ -378,49 +377,21 @@ private fun AppearanceSubScreen(
                     )
                 }
                 2 -> AppearanceInlineControl(stringResource(R.string.agclio_ui_chat_font), "${(chatFontScale * 100).toInt()}%") {
-                    Column {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text("A", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.5f))
-                            Spacer(modifier = Modifier.width(10.dp))
-                            DsSlider(
-                                value = chatFontScale,
-                                onValueChange = onSetChatFontScale,
-                                valueRange = 0.75f..1.60f,
-                                steps = 16,
-                                modifier = Modifier.weight(1f)
-                            )
-                            Spacer(modifier = Modifier.width(10.dp))
-                            Text("A", fontSize = 20.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface)
-                        }
-
-                        Spacer(modifier = Modifier.height(8.dp))
-
-                        val presets = listOf(
-                                ai.antigem.ui.designsystem.DsSegmentOption(0.85f, stringResource(R.string.agclio_ui_font_small)),
-                                ai.antigem.ui.designsystem.DsSegmentOption(1.00f, stringResource(R.string.agclio_ui_display_standard)),
-                                ai.antigem.ui.designsystem.DsSegmentOption(1.15f, stringResource(R.string.agclio_ui_font_medium)),
-                                ai.antigem.ui.designsystem.DsSegmentOption(1.30f, stringResource(R.string.agclio_ui_font_large)),
-                                ai.antigem.ui.designsystem.DsSegmentOption(1.50f, stringResource(R.string.agclio_ui_font_huge))
-                            )
-                        val activePresetScale = presets.firstOrNull { kotlin.math.abs(chatFontScale - it.value) < 0.04f }?.value ?: -1f
-                        ai.antigem.ui.designsystem.DsSlidingSelector(
-                            style = ai.antigem.ui.designsystem.DsSlidingSelectorStyle.HighContrast,
-                            options = presets,
-                            selected = activePresetScale,
-                            onSelect = onSetChatFontScale,
-                            equalWidth = true,
-                            contentPadding = PaddingValues(3.dp),
-                            itemSpacing = 2.dp,
-                            itemContentPadding = PaddingValues(horizontal = 4.dp, vertical = 7.dp),
-                            minItemHeight = 34.dp,
-                            textStyle = MaterialTheme.typography.labelSmall.copy(
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.SemiBold
-                            )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text("A", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.5f))
+                        Spacer(modifier = Modifier.width(10.dp))
+                        DsSlider(
+                            value = chatFontScale,
+                            onValueChange = onSetChatFontScale,
+                            valueRange = 0.75f..1.60f,
+                            steps = 16,
+                            modifier = Modifier.weight(1f)
                         )
+                        Spacer(modifier = Modifier.width(10.dp))
+                        Text("A", fontSize = 20.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface)
                     }
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                         DsButton(
@@ -455,7 +426,7 @@ private fun AppearanceSubScreen(
         DsSectionHeader(stringResource(R.string.agclio_ui_chat))
         DsSettingsGroup(3, containerColor = cardBg) { index ->
             when (index) {
-                0 -> AppearanceDetailRow(stringResource(R.string.agclio_ui_running_glow), glowLabel, opened == "glow", { toggle("glow") }) {
+                0 -> AppearanceInlineControl(stringResource(R.string.agclio_ui_running_glow)) {
                     ComposerGlowSettingsSection(glow)
                 }
                 1 -> DsSettingsRow(stringResource(R.string.settings_dialog_group_chats_by_workspace),
@@ -660,92 +631,65 @@ private fun AppearanceShortcutList(items: List<String>, onSetItems: (List<String
 @Composable
 private fun ComposerGlowSettingsSection(config: ai.antigem.data.preferences.ComposerGlowConfig) {
     val isDark = isAppInDarkTheme()
-    Column(verticalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.md)) {
-        // Live preview of the selected running glow border
+    val prefs = ai.antigem.data.preferences.ComposerGlowPrefs
+    var previewPreset by remember { mutableStateOf<String?>(null) }
+    val previewConfig = previewPreset?.let { config.copy(presetId = it) } ?: config
+    val options = prefs.presets.associate { palette ->
+        val label = when (palette.id) {
+            prefs.PRESET_YELLOW -> stringResource(R.string.agclio_ui_glow_yellow)
+            prefs.PRESET_BLUE_AURA -> stringResource(R.string.agclio_ui_glow_blue)
+            prefs.PRESET_EMERALD -> stringResource(R.string.agclio_ui_glow_green)
+            prefs.PRESET_VIOLET -> stringResource(R.string.agclio_ui_glow_purple)
+            prefs.PRESET_PINK -> stringResource(R.string.agclio_ui_glow_pink)
+            prefs.PRESET_TERRACOTTA -> stringResource(R.string.agclio_ui_glow_orange)
+            prefs.PRESET_OCEAN -> stringResource(R.string.agclio_ui_glow_cyan)
+            prefs.PRESET_AURORA -> stringResource(R.string.agclio_ui_glow_multi)
+            else -> stringResource(R.string.agclio_ui_off)
+        }
+        palette.id to DsSegmentOption(palette.id, label)
+    }
+    Column(verticalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.sm)) {
         Surface(
-            modifier = Modifier
-                .fillMaxWidth()
-                .composerActiveBorderGlow(
-                    active = config.isEnabled,
-                    config = config,
-                    cornerRadius = 16.dp,
-                    isDark = isDark
-                ),
+            modifier = Modifier.fillMaxWidth().composerActiveBorderGlow(
+                active = previewConfig.isEnabled, config = previewConfig,
+                cornerRadius = 16.dp, isDark = isDark
+            ),
             shape = RoundedCornerShape(16.dp),
             color = MaterialTheme.colorScheme.background,
-            border = if (config.isEnabled) null else BorderStroke(
-                1.dp,
-                MaterialTheme.colorScheme.onSurface.copy(alpha = 0.12f)
+            border = if (previewConfig.isEnabled) null else BorderStroke(
+                AntiGemDesign.borders.hairline,
+                MaterialTheme.colorScheme.outlineVariant
             )
         ) {
-            Row(
-                modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
+            Row(Modifier.fillMaxWidth().padding(AntiGemDesign.spacing.md),
+                verticalAlignment = Alignment.CenterVertically) {
                 Text(
-                    text = if (config.isEnabled) stringResource(R.string.agclio_ui_glow_preview) else stringResource(R.string.agclio_ui_glow_preview_off),
-                    fontSize = 12.5.sp,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                    if (previewConfig.isEnabled) stringResource(R.string.agclio_ui_glow_preview)
+                    else stringResource(R.string.agclio_ui_glow_preview_off),
+                    style = AntiGemDesign.typography.rowSubtitle, modifier = Modifier.weight(1f)
                 )
-                val activeLabel = ai.antigem.data.preferences.ComposerGlowPrefs.presets
-                    .firstOrNull { it.id == config.presetId }?.label ?: stringResource(R.string.agclio_ui_custom)
-                Text(
-                    text = activeLabel,
-                    fontSize = 11.5.sp,
-                    fontWeight = FontWeight.Medium,
-                    color = MaterialTheme.colorScheme.onSurface
-                )
+                Text(options[previewConfig.presetId]?.label ?: stringResource(R.string.agclio_ui_custom),
+                    style = AntiGemDesign.typography.rowSubtitle)
             }
         }
-
-        // Preset palette chips
-        FlowRow(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            ai.antigem.data.preferences.ComposerGlowPrefs.presets.forEach { preset ->
-                val selected = config.presetId == preset.id
-                Surface(
-                    onClick = { ai.antigem.data.preferences.ComposerGlowPrefs.selectPreset(preset.id) },
-                    shape = RoundedCornerShape(12.dp),
-                    color = if (selected) dsHighContrastFill() else MaterialTheme.colorScheme.surfaceVariant,
-                    contentColor = if (selected) dsOnHighContrastFill() else MaterialTheme.colorScheme.onSurface
-                ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        if (preset.argbColors.size >= 2) {
-                            Box(
-                                modifier = Modifier
-                                    .size(14.dp)
-                                    .clip(CircleShape)
-                                    .background(
-                                        androidx.compose.ui.graphics.Brush.linearGradient(
-                                            preset.argbColors.map { Color(it) }
-                                        )
-                                    )
-                            )
-                        } else {
-                            Icon(
-                                imageVector = Icons.Outlined.Block,
-                                contentDescription = null,
-                                tint = if (selected) dsOnHighContrastFill() else MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.size(14.dp)
-                            )
-                        }
-                        Text(
-                            text = preset.label,
-                            fontSize = 12.sp,
-                            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
-                            color = if (selected) dsOnHighContrastFill() else MaterialTheme.colorScheme.onSurface
-                        )
-                    }
-                }
-            }
+        val rows = listOf(
+            listOf(prefs.PRESET_YELLOW, prefs.PRESET_BLUE_AURA, prefs.PRESET_EMERALD, prefs.PRESET_VIOLET, prefs.PRESET_PINK),
+            listOf(prefs.PRESET_TERRACOTTA, prefs.PRESET_OCEAN, prefs.PRESET_AURORA, prefs.PRESET_OFF)
+        )
+        rows.forEach { ids ->
+            ai.antigem.ui.designsystem.DsSlidingSelector(
+                options = ids.mapNotNull(options::get),
+                selected = config.presetId,
+                onSelect = prefs::selectPreset,
+                style = ai.antigem.ui.designsystem.DsSlidingSelectorStyle.HighContrast,
+                equalWidth = true,
+                contentPadding = PaddingValues(AntiGemDesign.spacing.xs),
+                itemSpacing = AntiGemDesign.spacing.xxs,
+                itemContentPadding = PaddingValues(horizontal = 2.dp, vertical = 7.dp),
+                minItemHeight = AntiGemDesign.sizes.touchTarget,
+                textStyle = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                onPreviewChange = { previewPreset = it }
+            )
         }
     }
 }

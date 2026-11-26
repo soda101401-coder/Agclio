@@ -143,6 +143,7 @@ fun <T> DsSlidingSelector(
     minItemHeight: Dp = 0.dp,
     textStyle: TextStyle = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
     onSelectionSettled: ((T) -> Unit)? = null,
+    onPreviewChange: ((T?) -> Unit)? = null,
     itemContent: (@Composable (option: DsSegmentOption<T>, isHighlighted: Boolean, contentColor: Color) -> Unit)? = null
 ) {
     val optionKeys = remember(options) { options.map { it.value } }
@@ -173,6 +174,8 @@ fun <T> DsSlidingSelector(
     var dragging by remember { mutableStateOf(false) }
     var dragX by remember { mutableFloatStateOf(Float.NaN) }
     var previewValue by remember { mutableStateOf<T?>(null) }
+    val currentPreviewChange by rememberUpdatedState(onPreviewChange)
+    LaunchedEffect(previewValue) { currentPreviewChange?.invoke(previewValue) }
     var pendingSettleTarget by remember { mutableStateOf<T?>(null) }
     var commitNonce by remember { mutableIntStateOf(0) }
 

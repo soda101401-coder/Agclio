@@ -55,12 +55,14 @@ object ComposerGlowPrefs {
     const val PRESET_OCEAN = "ocean_cyan"
     const val PRESET_EMERALD = "emerald_mint"
     const val PRESET_VIOLET = "violet_prism"
+    const val PRESET_YELLOW = "yellow"
+    const val PRESET_PINK = "pink"
     const val PRESET_CUSTOM = "custom"
     const val PRESET_OFF = "off"
 
     val defaultPalette = ComposerGlowPalette(
         id = PRESET_BLUE_AURA,
-        label = "蔚蓝流光",
+        label = "蓝色",
         argbColors = listOf(0xFF2563EBL, 0xFF38BDF8L, 0xFF60A5FAL, 0xFF818CF8L)
     )
 
@@ -68,28 +70,38 @@ object ComposerGlowPrefs {
         defaultPalette,
         ComposerGlowPalette(
             id = PRESET_AURORA,
-            label = "极光多色",
+            label = "彩色",
             argbColors = listOf(0xFF38BDF8L, 0xFF818CF8L, 0xFFC084FCL, 0xFF2DD4BFL)
         ),
         ComposerGlowPalette(
             id = PRESET_TERRACOTTA,
-            label = "暖陶琥珀",
+            label = "橙色",
             argbColors = listOf(0xFFD97757L, 0xFFF2A66EL, 0xFFE88D67L, 0xFFC25B3CL)
         ),
         ComposerGlowPalette(
             id = PRESET_OCEAN,
-            label = "深海青蓝",
+            label = "青色",
             argbColors = listOf(0xFF0EA5E9L, 0xFF38BDF8L, 0xFF2DD4BFL, 0xFF2563EBL)
         ),
         ComposerGlowPalette(
             id = PRESET_EMERALD,
-            label = "翡翠青绿",
+            label = "绿色",
             argbColors = listOf(0xFF10B981L, 0xFF34D399L, 0xFF14B8A6L, 0xFF059669L)
         ),
         ComposerGlowPalette(
             id = PRESET_VIOLET,
-            label = "紫罗兰棱镜",
+            label = "紫色",
             argbColors = listOf(0xFF8B5CF6L, 0xFFA78BFAL, 0xFFEC4899L, 0xFF6366F1L)
+        ),
+        ComposerGlowPalette(
+            id = PRESET_YELLOW,
+            label = "黄色",
+            argbColors = listOf(0xFFFACC15L, 0xFFFDE047L, 0xFFEAB308L, 0xFFFBBF24L)
+        ),
+        ComposerGlowPalette(
+            id = PRESET_PINK,
+            label = "粉色",
+            argbColors = listOf(0xFFEC4899L, 0xFFF472B6L, 0xFFF9A8D4L, 0xFFDB2777L)
         ),
         ComposerGlowPalette(
             id = PRESET_OFF,

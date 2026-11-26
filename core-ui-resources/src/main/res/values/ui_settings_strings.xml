@@ -938,4 +938,12 @@
     <string name="agclio_ui_screenshot_protected">Protected screens cannot be captured.</string>
     <string name="agclio_ui_available">Available</string>
     <string name="agclio_ui_unavailable">Unavailable</string>
+    <string name="agclio_ui_glow_yellow">Yellow</string>
+    <string name="agclio_ui_glow_blue">Blue</string>
+    <string name="agclio_ui_glow_green">Green</string>
+    <string name="agclio_ui_glow_purple">Purple</string>
+    <string name="agclio_ui_glow_pink">Pink</string>
+    <string name="agclio_ui_glow_orange">Orange</string>
+    <string name="agclio_ui_glow_cyan">Cyan</string>
+    <string name="agclio_ui_glow_multi">Multi</string>
 </resources>
