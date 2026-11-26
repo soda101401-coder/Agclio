@@ -257,33 +257,6 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
     val artifacts = agyBackend.artifacts
     val pendingApprovals = routed(agyBackend.pendingApprovals, agyBackend.pendingApprovals, agyBackend.pendingApprovals, agyBackend.pendingApprovals, acp = { emptyList() })
     val isStreaming = routed(agyBackend.isStreaming, claudeBackend.isStreaming, openCodeBackend.isStreaming, codexBackend.isStreaming, paseoBackend.isStreaming, acp = { it.generating })
-    val activeRunState = routed(
-        agyBackend.runState,
-        claudeBackend.runState,
-        openCodeBackend.runState,
-        codexBackend.runState,
-        ai.antigem.data.agent.EmptyAgentTelemetry.runState,
-        acp = { session ->
-            val conv = session.transcript.conversation
-            when {
-                session.approval != null -> ai.antigem.domain.model.AgentRunSnapshot(
-                    conversationId = conv.id,
-                    agent = conv.agent,
-                    phase = ai.antigem.domain.model.AgentRunPhase.WAITING_APPROVAL,
-                    label = "等待 ACP 权限审批",
-                    updatedAtMs = System.currentTimeMillis()
-                )
-                session.generating -> ai.antigem.domain.model.AgentRunSnapshot(
-                    conversationId = conv.id,
-                    agent = conv.agent,
-                    phase = ai.antigem.domain.model.AgentRunPhase.GENERATING,
-                    label = "ACP 执行中",
-                    updatedAtMs = System.currentTimeMillis()
-                )
-                else -> ai.antigem.domain.model.AgentRunSnapshot.IDLE
-            }
-        }
-    )
     val activeContextState = routed(
         agyBackend.contextState,
         claudeBackend.contextState,
@@ -306,38 +279,24 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
 
     override val activeRunStates: StateFlow<Map<String, ai.antigem.domain.model.AgentRunSnapshot>> =
         combine(
-            agyBackend.runState,
-            claudeBackend.runState,
-            openCodeBackend.runState,
-            codexBackend.runState,
-            acpBackend.sessions
-        ) { agy, claude, openCode, codex, acpSessions ->
+            combine(agyBackend.runState, claudeBackend.runState, openCodeBackend.runState, codexBackend.runState) { agy, claude, openCode, codex ->
+                listOf(agy, claude, openCode, codex)
+            },
+            acpBackend.sessions,
+            paseoBackend.runStates,
+        ) { native, acpSessions, paseo ->
             buildMap {
-                listOf(agy, claude, openCode, codex).forEach { snap ->
-                    if (snap.conversationId.isNotBlank()) put(snap.conversationId, snap)
+                native.forEach { snapshot ->
+                    if (snapshot.conversationId.isNotBlank()) put(snapshot.conversationId, snapshot)
                 }
-                acpSessions.values.forEach { session ->
-                    val conv = session.transcript.conversation
-                    if (session.generating || session.approval != null) {
-                        val phase = if (session.approval != null) {
-                            ai.antigem.domain.model.AgentRunPhase.WAITING_APPROVAL
-                        } else {
-                            ai.antigem.domain.model.AgentRunPhase.GENERATING
-                        }
-                        put(
-                            conv.id,
-                            ai.antigem.domain.model.AgentRunSnapshot(
-                                conversationId = conv.id,
-                                agent = conv.agent,
-                                phase = phase,
-                                label = if (session.approval != null) "等待 ACP 权限审批" else "ACP 执行中",
-                                updatedAtMs = System.currentTimeMillis()
-                            )
-                        )
-                    }
-                }
+                acpSessions.forEach { (id, session) -> put(id, session.runSnapshot()) }
+                putAll(paseo)
             }
         }.stateIn(viewModelScope, SharingStarted.Eagerly, emptyMap())
+
+    val activeRunState = combine(store.currentConversation, activeRunStates) { conversation, snapshots ->
+        conversation?.id?.let(snapshots::get) ?: ai.antigem.domain.model.AgentRunSnapshot.IDLE
+    }.stateIn(viewModelScope, SharingStarted.Eagerly, ai.antigem.domain.model.AgentRunSnapshot.IDLE)
 
     val chatDisplayPolicy: StateFlow<ai.antigem.domain.model.ChatDisplayPolicy>
         get() = ai.antigem.data.preferences.ChatDisplayPrefs.policy

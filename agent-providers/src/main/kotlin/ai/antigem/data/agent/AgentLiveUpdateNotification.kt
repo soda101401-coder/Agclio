@@ -163,7 +163,7 @@ internal object AgentLiveUpdateNotification {
         agent: AgentKind,
         modelName: String?,
         taskTitle: String?,
-        failed: Boolean
+        phase: AgentRunPhase
     ) {
         if (lastCount > 1) return
         val elapsedMs = if (startedAt > 0L) (System.currentTimeMillis() - startedAt).coerceAtLeast(0L) else 0L
@@ -175,7 +175,6 @@ internal object AgentLiveUpdateNotification {
         runCatching {
             val manager = app.getSystemService(NotificationManager::class.java) ?: return
             if (!manager.areNotificationsEnabled()) return
-            val phase = if (failed) AgentRunPhase.FAILED else AgentRunPhase.COMPLETED
             val phaseLabel = shortPhaseLabel(phase)
             val totalSec = elapsedMs / 1000L
             val elapsedText = String.format(java.util.Locale.getDefault(), "%02d:%02d", totalSec / 60L, totalSec % 60L)
@@ -205,7 +204,7 @@ internal object AgentLiveUpdateNotification {
                 .setOnlyAlertOnce(true)
                 .setVisibility(Notification.VISIBILITY_PRIVATE)
                 .setShowWhen(false)
-                .setTimeoutAfter(if (failed) 25_000L else 10_000L)
+                .setTimeoutAfter(if (phase == AgentRunPhase.FAILED) 25_000L else 10_000L)
                 .setStyle(metricStyle)
                 .apply {
                     if (!modelName.isNullOrBlank()) setSubText(modelName)
@@ -368,6 +367,7 @@ internal object AgentLiveUpdateNotification {
         AgentRunPhase.RETRYING, AgentRunPhase.RATE_LIMITED, AgentRunPhase.RECONNECTING -> "重试中"
         AgentRunPhase.COMPLETED -> "已完成"
         AgentRunPhase.FAILED -> "执行失败"
+        AgentRunPhase.CANCELED, AgentRunPhase.INTERRUPTED -> phase.defaultLabel()
         else -> "运行中"
     }
 

@@ -6,12 +6,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.expandVertically
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
-import androidx.compose.animation.slideInHorizontally
-import androidx.compose.animation.slideOutHorizontally
-import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -134,6 +129,7 @@ fun AgentQuestionPanel(
     }
 
     val isDark = isAppInDarkTheme()
+    val reducedMotion = ai.antigem.theme.LocalReducedMotion.current
     Surface(
         modifier = modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 6.dp),
         shape = RoundedCornerShape(AntiGemDesign.radii.cardGroup),
@@ -189,9 +185,7 @@ fun AgentQuestionPanel(
             AnimatedContent(
                 targetState = page,
                 transitionSpec = {
-                    val forward = targetState > initialState
-                    (slideInHorizontally { if (forward) it / 3 else -it / 3 } + fadeIn()) togetherWith
-                        (slideOutHorizontally { if (forward) -it / 3 else it / 3 } + fadeOut())
+                    ai.antigem.theme.AppMotion.Transitions.horizontalPush(targetState > initialState, reducedMotion)
                 },
                 label = "question_page"
             ) { index ->

@@ -1,13 +1,12 @@
 package ai.antigem.ui.agents
 
 import ai.antigem.theme.AppColors
+import ai.antigem.theme.AppMotion
+import ai.antigem.theme.LocalReducedMotion
 import ai.antigem.core.resources.R
 import androidx.compose.ui.res.stringResource
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.spring
-import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
@@ -121,10 +120,15 @@ fun AgentApprovalPanel(
 ) {
     val item = items.firstOrNull() ?: return
     val pulseScale = remember { Animatable(1f) }
-    LaunchedEffect(item.key) {
-        pulseScale.snapTo(0.985f)
-        pulseScale.animateTo(1.015f, tween(130))
-        pulseScale.animateTo(1f, spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessMediumLow))
+    val reducedMotion = LocalReducedMotion.current
+    LaunchedEffect(item.key, reducedMotion) {
+        if (reducedMotion) {
+            pulseScale.snapTo(1f)
+        } else {
+            pulseScale.snapTo(0.985f)
+            pulseScale.animateTo(1.015f, AppMotion.standardTween(AppMotion.Durations.MICRO))
+            pulseScale.animateTo(1f, AppMotion.Springs.gentle())
+        }
     }
     val isDark = isAppInDarkTheme()
     Surface(
@@ -144,7 +148,10 @@ fun AgentApprovalPanel(
         ),
         shadowElevation = if (isDark) 0.dp else 4.dp
     ) {
-        AnimatedContent(targetState = item, contentKey = { it.key }, transitionSpec = { fadeIn(tween(180)) togetherWith fadeOut(tween(140)) }, label = "approval") { current ->
+        AnimatedContent(targetState = item, contentKey = { it.key }, transitionSpec = {
+            fadeIn(AppMotion.standardTween(AppMotion.Durations.FAST, reducedMotion)) togetherWith
+                fadeOut(AppMotion.standardTween(AppMotion.Durations.MICRO, reducedMotion))
+        }, label = "approval") { current ->
             key(current.key) {
                 ApprovalBody(current, count = items.size, onAllowAll = onAllowAll, onDenyAll = onDenyAll)
             }

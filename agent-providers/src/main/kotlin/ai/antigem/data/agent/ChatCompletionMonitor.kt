@@ -112,7 +112,7 @@ object ChatCompletionMonitor {
                 // the same signal the sidebar's running dot uses, unified with backend activeRunStates
                 val convBusy = (c.isRunning && (hubOnline || c.agent != AgentKind.AGY)) ||
                     (c.agent == AgentKind.AGY && hubOnline && c.notFullyIdle)
-                val busy = convBusy || (snapshot?.isActive == true)
+                val busy = if (snapshot != null && snapshot.phase != AgentRunPhase.IDLE) snapshot.isActive else convBusy
 
                 if (snapshot != null && (snapshot.isActive || snapshot.phase != AgentRunPhase.IDLE)) {
                     mergedStates[c.id] = snapshot
@@ -142,14 +142,18 @@ object ChatCompletionMonitor {
                             onFinished(c)
                             val remaining = activeSnapshotsForLiveUpdate()
                             if (remaining.isEmpty()) {
-                                val failed = c.runStatus.contains("FAIL", ignoreCase = true) ||
-                                    c.runStatus.contains("ERROR", ignoreCase = true)
+                                val phase = snapshot?.phase?.takeIf { it.isTerminal }
+                                    ?: if (c.runStatus.contains("FAIL", ignoreCase = true) || c.runStatus.contains("ERROR", ignoreCase = true)) {
+                                        AgentRunPhase.FAILED
+                                    } else {
+                                        AgentRunPhase.COMPLETED
+                                    }
                                 AgentLiveUpdateNotification.showFinished(
                                     app = app,
                                     agent = c.agent,
                                     modelName = modelById[c.id],
                                     taskTitle = titleById[c.id],
-                                    failed = failed
+                                    phase = phase
                                 )
                             } else {
                                 AgentLiveUpdateNotification.update(app, remaining, titleById.toMap(), modelById.toMap())

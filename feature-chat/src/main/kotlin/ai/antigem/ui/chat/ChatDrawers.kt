@@ -166,10 +166,12 @@ internal fun ChatHistoryDrawerHost(
     val claudeBackend = viewModel.claudeBackend
     val openCodeBackend = viewModel.openCodeBackend
     val codexBackend = viewModel.codexBackend
+    val runStates by viewModel.activeRunStates.collectAsState()
             ChatHistoryDrawer(
                 conversations = conversations,
                 enabledAgents = enabledAgents,
                 currentConversationId = currentConv?.id,
+                runStates = runStates,
                 activeInstances = activeInstances,
                 isLoading = isConversationsLoading,
                 hasReceivedInitialSync = hasReceivedInitialSync,

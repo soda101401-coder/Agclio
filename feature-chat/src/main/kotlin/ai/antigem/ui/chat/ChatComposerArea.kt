@@ -86,6 +86,9 @@ import ai.antigem.data.daemon.ProjectItem
 import ai.antigem.data.daemon.IdeDaemonManager
 import ai.antigem.domain.model.AiModel
 import ai.antigem.domain.model.ChatMessage
+import ai.antigem.domain.model.AgentKind
+import ai.antigem.domain.model.AgentRunPhase
+import ai.antigem.domain.model.AgentRunSnapshot
 import ai.antigem.domain.model.MessageRole
 import ai.antigem.domain.model.ToolType
 import ai.antigem.theme.*
@@ -449,35 +452,44 @@ internal fun ChatComposerArea(
                     }
                 }
 
-                // Active execution status above the composer (hidden once completed/idle; no persistent "已完成" pill)
                 if (!isReadOnlyChat) {
-                    val runSnap = state.activeRunState
-                    if (runSnap.isActive) {
+                    val conversationId = currentConv?.id
+                    val runSnapshot = state.activeRunState.takeIf { it.conversationId == conversationId }
+                    val fallbackPhase = when {
+                        approvalItems.isNotEmpty() || (isPaseoChat && paseoPermission != null) -> AgentRunPhase.WAITING_APPROVAL
+                        pendingQuestion != null -> AgentRunPhase.WAITING_INPUT
+                        isActivelyRunning || isBackgroundActive -> {
+                            val last = messages.lastOrNull()
+                            if (last?.role == MessageRole.ASSISTANT && last.isStreaming &&
+                                !last.thoughtText.isNullOrEmpty() && last.content.isBlank()
+                            ) AgentRunPhase.THINKING else AgentRunPhase.GENERATING
+                        }
+                        else -> AgentRunPhase.IDLE
+                    }
+                    val snapshot = runSnapshot?.takeUnless { it.phase == AgentRunPhase.IDLE }
+                        ?: AgentRunSnapshot(
+                            conversationId = conversationId.orEmpty(),
+                            agent = currentConv?.agent ?: AgentKind.AGY,
+                            phase = fallbackPhase,
+                        )
+                    var sawActive by remember(conversationId) { mutableStateOf(false) }
+                    var showTerminal by remember(conversationId) { mutableStateOf(false) }
+                    LaunchedEffect(conversationId, snapshot.phase) {
+                        showTerminal = snapshot.phase.isTerminal && sawActive
+                        sawActive = snapshot.isActive
+                        if (showTerminal) {
+                            delay(2_000L)
+                            showTerminal = false
+                        }
+                    }
+                    if (snapshot.isActive || (snapshot.phase.isTerminal && (sawActive || showTerminal))) {
                         Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(start = 12.dp, end = 12.dp, top = 4.dp),
+                            modifier = Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, top = 4.dp),
                             contentAlignment = Alignment.CenterStart
                         ) {
                             ai.antigem.ui.components.TurnStatusPill(
-                                snapshot = runSnap,
-                                onClick = { callbacks.onOpenChatTelemetry() }
-                            )
-                        }
-                    } else if (runSnap.phase == ai.antigem.domain.model.AgentRunPhase.IDLE) {
-                        val needsApproval = approvalItems.isNotEmpty() || (isPaseoChat && paseoPermission != null)
-                        val needsAttention = needsApproval || pendingQuestion != null
-                        if (isActivelyRunning || isBackgroundActive || needsAttention) {
-                            val isCurrentlyThinking = messages.lastOrNull()?.let {
-                                it.role == MessageRole.ASSISTANT && it.isStreaming && !it.thoughtText.isNullOrEmpty() && it.content.isBlank()
-                            } == true
-                            ai.antigem.ui.components.ChatTurnStatusPillHost(
-                                conversationId = currentConv?.id,
-                                isWorking = isActivelyRunning || isBackgroundActive,
-                                isThinking = isCurrentlyThinking,
-                                isBackgroundActive = isBackgroundActive && !isActivelyRunning,
-                                needsAttention = needsAttention,
-                                attentionLabel = if (needsApproval) "等待确认" else "等待回复"
+                                snapshot = snapshot,
+                                onClick = callbacks.onOpenChatTelemetry
                             )
                         }
                     }
