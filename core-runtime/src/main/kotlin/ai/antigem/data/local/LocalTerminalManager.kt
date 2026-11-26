@@ -250,7 +250,9 @@ class LocalPtySession(
 
                 val isLoginShell = shellBinary != "/system/bin/sh"
                 val processName = (if (isLoginShell) "-" else "") + File(shellBinary).name
-                val cwd = if (File(workingDirectory).exists()) workingDirectory else home.absolutePath
+                val requestedDirectory = File(workingDirectory)
+                val cwd = requestedDirectory.takeIf { it.isAbsolute && it.isDirectory && it.canExecute() }?.absolutePath
+                    ?: home.absolutePath
                 val shellArgs = if (!initialCommand.isNullOrBlank()) {
                     if (execShellAfterCommand) {
                         arrayOf(processName, "-c", "$initialCommand; exec $shellBinary")
