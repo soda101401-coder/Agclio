@@ -110,8 +110,8 @@ fun ChatInputBar(
     onOpenContextDetails: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
     composerControls: (@Composable (modelPicker: @Composable () -> Unit) -> Unit)? = null,
-    composerActions: (@Composable () -> Unit)? = null,
-    onComposerWidthChanged: ((Int) -> Unit)? = null
+    onComposerWidthChanged: ((Int) -> Unit)? = null,
+    composerActions: (@Composable () -> Unit)? = null
 ) {
     val context = LocalContext.current
     val focusManager = LocalFocusManager.current

@@ -234,8 +234,20 @@ private fun ControlOptions(
     compactPermissionLabels: Boolean = false
 ) {
     val colors = MaterialTheme.colorScheme
+    val density = LocalDensity.current
+    val textMeasurer = rememberTextMeasurer()
+    val optionStyle = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium)
     BoxWithConstraints(Modifier.fillMaxWidth().padding(vertical = if (track) 8.dp else 10.dp)) {
-        val compact = track && maxWidth >= 276.dp && LocalDensity.current.fontScale <= 1.3f
+        val compactWidth = if (track && options.size <= 2) {
+            val textWidth = options.sumOf { option ->
+                textMeasurer.measure(
+                    AnnotatedString(option.label), style = optionStyle, maxLines = 1, softWrap = false
+                ).size.width
+            }
+            maxOf(144.dp, with(density) { textWidth.toDp() } + 10.dp * options.size + 10.dp)
+        } else 0.dp
+        // Keep simple work modes inline; larger or longer model-specific sets get a full-width track.
+        val compact = compactWidth > 0.dp && maxWidth >= compactWidth + 132.dp && density.fontScale <= 1.3f
         val label: @Composable () -> Unit = {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                 Icon(icon, null, Modifier.size(20.dp), tint = colors.onSurfaceVariant)
@@ -245,7 +257,7 @@ private fun ControlOptions(
         if (compact) {
             Row(Modifier.padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Box(Modifier.weight(1f)) { label() }
-                ControlSelector(options, Modifier.width(144.dp), compactPermissionLabels)
+                ControlSelector(options, Modifier.width(compactWidth), compactPermissionLabels)
             }
         } else {
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
