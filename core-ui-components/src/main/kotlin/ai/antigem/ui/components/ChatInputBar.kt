@@ -58,7 +58,6 @@ import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import ai.antigem.domain.model.AiModel
 import ai.antigem.domain.model.ChatAttachment
-import ai.antigem.domain.model.ModelFamily
 import ai.antigem.domain.model.ModelQuota
 import ai.antigem.theme.*
 import java.io.File
@@ -119,7 +118,6 @@ fun ChatInputBar(
     val canSend = hasText || attachments.isNotEmpty()
     // attachments still being prepared or copied must be ready first (they go with the message)
     val attachmentsBusy = isUploadingAttachment || attachmentProgress.isNotEmpty()
-    val familyColor = if (selectedModel.family == ModelFamily.CLAUDE) AppColors.primary else AppColors.info
     val fileLinkHandler = LocalFileLinkHandler.current
     var previewImageUrl by remember { mutableStateOf<String?>(null) }
 
@@ -137,6 +135,9 @@ fun ChatInputBar(
         label = "composer_top_fade"
     )
     val bgColor = MaterialTheme.colorScheme.background
+    val composerFill = MaterialTheme.colorScheme.surface
+    val composerControlFill = MaterialTheme.colorScheme.surfaceVariant
+    val composerInk = MaterialTheme.colorScheme.onSurface
 
     Column(modifier = modifier.fillMaxWidth()) {
         if (fadeHeight > 0.dp) {
@@ -187,7 +188,7 @@ fun ChatInputBar(
                         isDark = isDark
                     ),
                 shape = RoundedCornerShape(composerRadius),
-                color = MaterialTheme.colorScheme.surface,
+                color = composerFill,
                 shadowElevation = if (isDark) 0.dp else 3.dp,
                 tonalElevation = 0.dp,
                 border = if (showActiveGlow) null else BorderStroke(
@@ -237,7 +238,7 @@ fun ChatInputBar(
                                 lineHeight = 22.sp,
                                 color = MaterialTheme.colorScheme.onSurface
                             ),
-                            cursorBrush = androidx.compose.ui.graphics.SolidColor(AppColors.primary),
+                            cursorBrush = androidx.compose.ui.graphics.SolidColor(composerInk),
                             lineLimits = TextFieldLineLimits.MultiLine(maxHeightInLines = 6),
                             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Default),
                             decorator = { innerTextField ->
@@ -468,7 +469,7 @@ fun ChatInputBar(
                                 onOpenModelSelector()
                             },
                             shape = RoundedCornerShape(AntiGemDesign.radii.pill),
-                            color = MaterialTheme.colorScheme.surfaceVariant,
+                            color = composerControlFill,
                             border = BorderStroke(
                                 AntiGemDesign.borders.hairline,
                                 MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)
@@ -572,7 +573,6 @@ fun ChatInputBar(
                     val actionBtnSize = AntiGemDesign.sizes.composerActionButton
                     val highContrastBg = dsHighContrastFill()
                     val highContrastFg = dsOnHighContrastFill()
-                    val softNeutralBg = MaterialTheme.colorScheme.surfaceVariant
                     val plusRotation by animateFloatAsState(
                         targetValue = if (isAttachmentMenuOpen) 45f else 0f,
                         animationSpec = AppMotion.Springs.snappy(AntiGemDesign.reducedMotion),
@@ -593,7 +593,7 @@ fun ChatInputBar(
                         Surface(
                             onClick = onAttachClick,
                             shape = CircleShape,
-                            color = if (isAttachmentMenuOpen) highContrastBg else softNeutralBg,
+                            color = if (isAttachmentMenuOpen) highContrastBg else composerControlFill,
                             modifier = Modifier.size(actionBtnSize)
                         ) {
                             Box(contentAlignment = Alignment.Center) {

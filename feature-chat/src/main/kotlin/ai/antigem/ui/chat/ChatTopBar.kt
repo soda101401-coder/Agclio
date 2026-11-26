@@ -368,7 +368,7 @@ internal fun ChatTopBar(
                                 ai.antigem.domain.model.AgentKind.CODEX -> "Codex"
                                 ai.antigem.domain.model.AgentKind.CLAUDE -> "Claude"
                             }
-                            DsSegmentOption(value = agent, label = label)
+                            DsSegmentOption(value = agent, label = label, contentDescription = if (agent == ai.antigem.domain.model.AgentKind.CLAUDE) "Claude Code" else if (agent == ai.antigem.domain.model.AgentKind.AGY) "Antigravity" else label)
                         }
                     }
                     val capsuleTextStyle = MaterialTheme.typography.labelMedium.copy(
@@ -380,13 +380,28 @@ internal fun ChatTopBar(
                         modifier = Modifier.fillMaxWidth(),
                         contentAlignment = Alignment.Center
                     ) {
-                        val labelWidth = agentOptions.sumOf { option ->
+                        // Measure each enabled label, rather than allocating four fixed-size cells.
+                        // Shrink padding first; only very narrow floating windows use brand marks.
+                        val inset = 4.dp
+                        val itemGap = 2.dp
+                        val count = agentOptions.size
+                        val available = with(capsuleDensity) {
+                            (constraints.maxWidth - 2 * inset.roundToPx() -
+                                itemGap.roundToPx() * (count - 1).coerceAtLeast(0)).coerceAtLeast(0)
+                        }
+                        val measured = agentOptions.map { option ->
                             capsuleMeasurer.measure(AnnotatedString(option.label), style = capsuleTextStyle,
                                 maxLines = 1, softWrap = false).size.width
                         }
-                        val inlineWidth = with(capsuleDensity) { labelWidth.toDp() } +
-                            22.dp * agentOptions.size + 2.dp * (agentOptions.size - 1).coerceAtLeast(0) + 10.dp
-                        val fitsInline = inlineWidth <= maxWidth
+                        val compactPadding = with(capsuleDensity) { 4.dp.roundToPx() * 2 }
+                        val preferredPadding = with(capsuleDensity) { 11.dp.roundToPx() * 2 }
+                        val showLabels = measured.sum() + compactPadding * count <= available
+                        val minWidths = if (showLabels) measured.map { it + compactPadding }
+                            else List(count) { with(capsuleDensity) { 24.dp.roundToPx() } }
+                        val preferredWidths = if (showLabels) measured.map { it + preferredPadding }
+                            else List(count) { with(capsuleDensity) { 36.dp.roundToPx() } }
+                        val widths = allocateAgentCapsuleWidths(available, minWidths, preferredWidths)
+                        val widthsByAgent = agentOptions.mapIndexed { index, option -> option.value to widths[index] }.toMap()
                         Surface(
                             shape = CircleShape,
                             color = circleBtnBg,
@@ -394,7 +409,7 @@ internal fun ChatTopBar(
                             shadowElevation = 0.dp
                         ) {
                             AnimatedContent(
-                                targetState = capsuleExpanded && fitsInline && orderedAgents.size > 1 && !isPaseoChat,
+                                targetState = capsuleExpanded && orderedAgents.size > 1 && !isPaseoChat,
                                 transitionSpec = {
                                     val contentTransition = if (reducedMotion) {
                                         EnterTransition.None togetherWith ExitTransition.None
@@ -427,21 +442,30 @@ internal fun ChatTopBar(
                                         unselectedContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
                                         contentPadding = PaddingValues(horizontal = 4.dp, vertical = 4.dp),
                                         itemSpacing = 2.dp,
-                                        itemContentPadding = PaddingValues(horizontal = 11.dp, vertical = 6.dp),
-                                        minItemHeight = 0.dp,
-                                        textStyle = MaterialTheme.typography.labelMedium.copy(
-                                            fontSize = 13.5.sp,
-                                            fontWeight = FontWeight.SemiBold
-                                        )
-                                    )
+                                        itemContentPadding = PaddingValues(vertical = 6.dp),
+                                        minItemHeight = 32.dp,
+                                        textStyle = capsuleTextStyle
+                                    ) { option, _, contentColor ->
+                                        Box(
+                                            Modifier.width(with(capsuleDensity) { widthsByAgent.getValue(option.value).toDp() }),
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            if (showLabels) {
+                                                Text(option.label, style = capsuleTextStyle, color = contentColor,
+                                                    maxLines = 1, softWrap = false)
+                                            } else {
+                                                ai.antigem.ui.components.AgentBrandLogo(agent = option.value, size = 18.dp,
+                                                    tone = ai.antigem.ui.components.BrandLogoTone.BrandColor)
+                                            }
+                                        }
+                                    }
                                 } else {
                                     Row(
                                         modifier = Modifier
                                             .clip(CircleShape)
                                             .clickable {
                                                 if (!isPaseoChat && orderedAgents.size > 1) {
-                                                    if (fitsInline) capsuleExpanded = true
-                                                    else showAgentDropdown = true
+                                                    capsuleExpanded = true
                                                 } else if (showStatusDot) {
                                                     statusMenuOpen = true
                                                 }
@@ -639,6 +663,31 @@ internal fun ChatTopBar(
                 containerColor = MaterialTheme.colorScheme.background
             )
         )
+}
+
+/** Fit all enabled agents into the measured header. Keep natural widths when space permits. */
+internal fun allocateAgentCapsuleWidths(available: Int, minimum: List<Int>, preferred: List<Int>): List<Int> {
+    if (minimum.isEmpty()) return emptyList()
+    require(minimum.size == preferred.size)
+    val budget = available.coerceAtLeast(0)
+    if (preferred.sum() <= budget) return preferred
+    if (minimum.sum() > budget) {
+        return List(minimum.size) { index -> budget / minimum.size + if (index < budget % minimum.size) 1 else 0 }
+    }
+    val extra = budget - minimum.sum()
+    val room = preferred.zip(minimum) { p, m -> p - m }
+    val totalRoom = room.sum()
+    if (totalRoom <= 0) return minimum
+    val allocated = minimum.mapIndexed { index, width -> width + (extra.toLong() * room[index] / totalRoom).toInt() }.toMutableList()
+    var remaining = budget - allocated.sum()
+    for (index in allocated.indices) {
+        if (remaining == 0) break
+        if (allocated[index] < preferred[index]) {
+            allocated[index]++
+            remaining--
+        }
+    }
+    return allocated
 }
 
 /**
