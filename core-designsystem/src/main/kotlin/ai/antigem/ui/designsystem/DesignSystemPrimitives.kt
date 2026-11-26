@@ -340,32 +340,11 @@ fun DsPrimaryPillButton(
     containerColor: Color = dsHighContrastFill(),
     contentColor: Color = dsOnHighContrastFill()
 ) {
-    val bg = if (enabled) containerColor else containerColor.copy(alpha = 0.35f)
-    val fg = if (enabled) contentColor else contentColor.copy(alpha = 0.65f)
-    Surface(
-        onClick = onClick,
-        enabled = enabled,
-        shape = RoundedCornerShape(AntiGemDesign.radii.pill),
-        color = bg,
-        modifier = modifier.defaultMinSize(minHeight = AntiGemDesign.sizes.primaryPillHeight)
-    ) {
-        Row(
-            modifier = Modifier.padding(horizontal = 18.dp, vertical = 9.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp)
-        ) {
-            if (leadingIcon != null) {
-                Icon(leadingIcon, contentDescription = null, tint = fg, modifier = Modifier.size(17.dp))
-            }
-            Text(
-                text = text,
-                fontSize = 14.sp,
-                fontWeight = FontWeight.SemiBold,
-                color = fg,
-                maxLines = 1
-            )
-        }
-    }
+    DsButton(
+        text = text, onClick = onClick, modifier = modifier, enabled = enabled,
+        leadingIcon = leadingIcon, containerColor = containerColor, contentColor = contentColor,
+        minHeight = AntiGemDesign.sizes.primaryPillHeight
+    )
 }
 
 /** 统一二级页与设置页顶栏（左侧关闭/返回 + 21sp 粗标题 + 右侧主操作插槽）。 */

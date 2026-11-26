@@ -50,14 +50,15 @@ fun DsToastNotice(toast: ChatToast, modifier: Modifier = Modifier) {
 fun DsProgress(
     progress: Float,
     modifier: Modifier = Modifier,
-    label: String? = null
+    label: String? = null,
+    tone: DsStatusTone = DsStatusTone.NEUTRAL
 ) {
     Column(modifier, verticalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.sm)) {
         if (label != null) Text(label, style = AntiGemDesign.typography.rowSubtitle)
         LinearProgressIndicator(
             progress = { progress.coerceIn(0f, 1f) },
             modifier = Modifier.fillMaxWidth(),
-            color = dsHighContrastFill(),
+            color = if (tone == DsStatusTone.NEUTRAL) dsHighContrastFill() else dsStatusContentColor(tone),
             trackColor = dsSoftSelectedFill()
         )
     }

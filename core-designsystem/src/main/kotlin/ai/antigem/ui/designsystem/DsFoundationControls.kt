@@ -3,12 +3,9 @@ package ai.antigem.ui.designsystem
 import ai.antigem.theme.AntiGemDesign
 import ai.antigem.theme.isAppInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
@@ -19,8 +16,6 @@ import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Visibility
 import androidx.compose.material.icons.outlined.VisibilityOff
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CheckboxDefaults
 import androidx.compose.material3.Icon
@@ -45,8 +40,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.lerp
-import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
@@ -84,51 +77,11 @@ fun DsConfirmDialog(
             }
         } else null,
         confirmButton = {
-            val cancelColors = ButtonDefaults.buttonColors(
-                containerColor = dsSoftSelectedFill(),
-                contentColor = colors.onSurface
+            DsActionPair(
+                secondaryLabel = dismissLabel, primaryLabel = confirmLabel,
+                onSecondary = onDismiss, onPrimary = onConfirm,
+                primaryEnabled = confirmEnabled, destructive = destructive
             )
-            val confirmColors = ButtonDefaults.buttonColors(
-                containerColor = if (destructive) colors.error else dsHighContrastFill(),
-                contentColor = if (destructive) colors.onError else dsOnHighContrastFill()
-            )
-            BoxWithConstraints(Modifier.fillMaxWidth()) {
-                val gap = AntiGemDesign.spacing.sm
-                val density = LocalDensity.current
-                val measurer = rememberTextMeasurer()
-                val labelStyle = MaterialTheme.typography.labelLarge
-                // Native Button's default horizontal content padding is 24dp on each side.
-                val labelSpace = with(density) { ((maxWidth - gap) / 2 - AntiGemDesign.spacing.xxl * 2).roundToPx() }
-                val required = maxOf(
-                    measurer.measure(dismissLabel, style = labelStyle, maxLines = 1, softWrap = false).size.width,
-                    measurer.measure(confirmLabel, style = labelStyle, maxLines = 1, softWrap = false).size.width
-                )
-                val horizontal = labelSpace >= required
-                val cancel: @Composable (Modifier) -> Unit = { modifier ->
-                    Button(
-                        onClick = onDismiss, modifier = modifier.heightIn(min = AntiGemDesign.sizes.touchTarget),
-                        shape = CircleShape, colors = cancelColors
-                    ) { Text(dismissLabel) }
-                }
-                val confirm: @Composable (Modifier) -> Unit = { modifier ->
-                    Button(
-                        onClick = onConfirm, enabled = confirmEnabled,
-                        modifier = modifier.heightIn(min = AntiGemDesign.sizes.touchTarget),
-                        shape = CircleShape, colors = confirmColors
-                    ) { Text(confirmLabel) }
-                }
-                if (horizontal) {
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(gap)) {
-                        cancel(Modifier.weight(1f))
-                        confirm(Modifier.weight(1f))
-                    }
-                } else {
-                    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(gap)) {
-                        cancel(Modifier.fillMaxWidth())
-                        confirm(Modifier.fillMaxWidth())
-                    }
-                }
-            }
         }
     )
 }
