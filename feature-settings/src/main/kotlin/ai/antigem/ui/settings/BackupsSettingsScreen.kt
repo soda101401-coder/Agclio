@@ -18,6 +18,9 @@ import ai.antigem.ui.designsystem.DsIconButton
 import ai.antigem.ui.designsystem.DsLoadingRow
 import ai.antigem.ui.designsystem.DsPasswordField
 import ai.antigem.ui.designsystem.DsTextField
+import ai.antigem.ui.designsystem.DsSettingsGroup
+import ai.antigem.ui.designsystem.DsSettingsRow
+import ai.antigem.ui.designsystem.DsSectionHeader
 import android.Manifest
 import android.content.ComponentName
 import android.content.Context
@@ -355,120 +358,70 @@ private fun BackupsSubScreen(
     }
 
     Column(
-        modifier = Modifier
-            .fillMaxSize()
+        modifier = Modifier.fillMaxSize()
             .bouncyVerticalScroll(rememberScrollState())
-            .padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
+            .padding(horizontal = AntiGemDesign.spacing.screenHorizontal, vertical = AntiGemDesign.spacing.md),
+        verticalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.lg)
     ) {
-        // Server running: backups and restores need it stopped first
-        if (isAnyServerRunning) {
-            Surface(
-                shape = RoundedCornerShape(14.dp),
-                color = ai.antigem.theme.AppColors.warning.copy(alpha = 0.08f),
-                border = BorderStroke(1.dp, ai.antigem.theme.AppColors.warning.copy(alpha = 0.25f)),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Row(
-                    modifier = Modifier.padding(14.dp),
-                    verticalAlignment = Alignment.Top,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    Icon(
-                        imageVector = Icons.Outlined.Info,
-                        contentDescription = null,
-                        tint = ai.antigem.theme.AppColors.warning,
-                        modifier = Modifier.size(20.dp)
-                    )
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = stringResource(R.string.settings_dialog_server_is_running),
-                            fontSize = 14.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            color = MaterialTheme.colorScheme.onSurface
-                        )
-                        Spacer(modifier = Modifier.height(2.dp))
-                        Text(
-                            text = stringResource(R.string.settings_dialog_stop_it_before_backing_up_or_restoring),
-                            fontSize = 12.sp,
-                            color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f),
-                            lineHeight = 17.sp
-                        )
-                        Spacer(modifier = Modifier.height(10.dp))
-                        DsButton(
-                            text = stringResource(R.string.settings_dialog_stop_server),
-                            onClick = onStopServer,
-                            kind = DsButtonKind.OUTLINE,
-                            leadingIcon = Icons.Default.Stop,
-                            minHeight = 36.dp
-                        )
+        DsSettingsGroup(1, containerColor = cardBg) {
+            DsSettingsRow(
+                title = stringResource(if (isAnyServerRunning) R.string.agclio_ui_backup_server_running
+                    else R.string.agclio_ui_backup_server_stopped),
+                leading = {
+                    Box(Modifier.size(8.dp).background(
+                        if (isAnyServerRunning) QuotaGreen else MaterialTheme.colorScheme.onSurfaceVariant,
+                        CircleShape
+                    ))
+                },
+                trailing = {
+                    if (isAnyServerRunning) {
+                        DsButton(text = stringResource(R.string.agclio_ui_backup_stop),
+                            onClick = onStopServer, kind = DsButtonKind.SECONDARY)
                     }
                 }
+            )
+        }
+
+        DsSectionHeader(stringResource(R.string.settings_backup_section))
+        DsSettingsGroup(2, containerColor = cardBg) { index ->
+            when (index) {
+                0 -> DsSettingsRow(
+                    title = stringResource(R.string.settings_backup_linux_title),
+                    subtitle = stringResource(R.string.agclio_ui_backup_linux_summary),
+                    icon = Icons.Outlined.Inventory2,
+                    showChevron = true,
+                    onClick = {
+                        if (isAnyServerRunning) {
+                            showServerRunningAlert = context.getString(R.string.settings_backup_rootfs_action)
+                        } else {
+                            envBackupIncludeSecrets = false
+                            showEnvBackupDialog = true
+                        }
+                    }
+                )
+                1 -> DsSettingsRow(
+                    title = stringResource(R.string.settings_backup_chats_title),
+                    subtitle = stringResource(R.string.agclio_ui_backup_agy_summary),
+                    icon = Icons.Outlined.Chat,
+                    showChevron = true,
+                    onClick = {
+                        if (isAnyServerRunning) {
+                            showServerRunningAlert = context.getString(R.string.settings_backup_chats_action)
+                        } else {
+                            showBackupChatsPasswordDialog = true
+                        }
+                    }
+                )
             }
         }
 
-        BackupSectionLabel(stringResource(R.string.settings_backup_section))
-
-        BackupActionCard(
-            icon = Icons.Outlined.Inventory2,
-            title = stringResource(R.string.settings_backup_linux_title),
-            subtitle = stringResource(R.string.settings_backup_linux_subtitle),
-            description = stringResource(R.string.settings_backup_linux_desc),
-            savesTo = "Download/Antigem/backups/bootrapz_<time>.zip",
-            cardBg = cardBg,
-            cardBorder = cardBorder
-        ) {
-            BackupPrimaryButton(
-                text = stringResource(R.string.settings_dialog_back_up_environment),
-                icon = Icons.Outlined.Archive,
-                onClick = {
-                    if (isAnyServerRunning) {
-                        showServerRunningAlert = context.getString(R.string.settings_backup_rootfs_action)
-                    } else {
-                        envBackupIncludeSecrets = false
-                        showEnvBackupDialog = true
-                    }
-                }
-            )
-        }
-
-        BackupActionCard(
-            icon = Icons.Outlined.Chat,
-            title = stringResource(R.string.settings_backup_chats_title),
-            subtitle = stringResource(R.string.settings_backup_chats_subtitle),
-            description = stringResource(R.string.settings_backup_chats_desc),
-            savesTo = "Download/Antigem/backups/agy_chats_backup_<time>.zip",
-            note = stringResource(R.string.settings_backup_chats_warning),
-            cardBg = cardBg,
-            cardBorder = cardBorder
-        ) {
-            BackupPrimaryButton(
-                text = stringResource(R.string.settings_dialog_back_up_chats),
-                icon = Icons.Outlined.CloudUpload,
-                onClick = {
-                    if (isAnyServerRunning) {
-                        showServerRunningAlert = context.getString(R.string.settings_backup_chats_action)
-                    } else {
-                        showBackupChatsPasswordDialog = true
-                    }
-                }
-            )
-        }
-
-        Spacer(modifier = Modifier.height(4.dp))
-        BackupSectionLabel(stringResource(R.string.settings_restore_section))
-
-        BackupActionCard(
-            icon = Icons.Outlined.SettingsBackupRestore,
-            title = stringResource(R.string.settings_backup_chats_title),
-            subtitle = stringResource(R.string.settings_restore_chats_subtitle),
-            description = stringResource(R.string.settings_restore_chats_desc),
-            cardBg = cardBg,
-            cardBorder = cardBorder
-        ) {
-            BackupSecondaryButton(
-                text = stringResource(R.string.settings_dialog_restore_chats),
+        DsSectionHeader(stringResource(R.string.settings_restore_section))
+        DsSettingsGroup(1, containerColor = cardBg) {
+            DsSettingsRow(
+                title = stringResource(R.string.settings_backup_chats_title),
+                subtitle = stringResource(R.string.agclio_ui_backup_agy_summary),
                 icon = Icons.Outlined.SettingsBackupRestore,
+                showChevron = true,
                 onClick = {
                     if (isAnyServerRunning) {
                         showServerRunningAlert = context.getString(R.string.settings_restore_chats_action)
@@ -479,20 +432,12 @@ private fun BackupsSubScreen(
             )
         }
 
-        Spacer(modifier = Modifier.height(4.dp))
-        BackupSectionLabel(stringResource(R.string.agy_cloud_ui_projects))
-
-        BackupActionCard(
-            icon = Icons.Outlined.Workspaces,
-            title = stringResource(R.string.settings_projects_backup_title),
-            subtitle = stringResource(R.string.settings_projects_backup_subtitle),
-            description = stringResource(R.string.settings_projects_backup_desc),
-            cardBg = cardBg,
-            cardBorder = cardBorder
-        ) {
-            BackupSecondaryButton(
-                text = stringResource(R.string.settings_manage_projects),
-                icon = Icons.Outlined.FolderZip,
+        DsSectionHeader(stringResource(R.string.agy_cloud_ui_projects))
+        DsSettingsGroup(1, containerColor = cardBg) {
+            DsSettingsRow(
+                title = stringResource(R.string.agclio_ui_backup_projects),
+                icon = Icons.Outlined.Workspaces,
+                showChevron = true,
                 onClick = { showProjectsBackupRestoreDialog = true }
             )
         }
@@ -538,7 +483,7 @@ private fun BackupsSubScreen(
                 backupChatsPassword = ""
             }
         ) {
-            BackupNote("不要把此文件分享给别人：拿到它的人就能以你的身份登录。")
+            BackupNote(stringResource(R.string.agclio_ui_backup_credential_warning))
             DsPasswordField(
                 value = backupChatsPassword,
                 onValueChange = { backupChatsPassword = it },
@@ -667,18 +612,6 @@ private fun BackupsSubScreen(
     }
 }
 
-@Composable
-private fun BackupSectionLabel(text: String) {
-    Text(
-        text = text.uppercase(),
-        fontSize = 11.5.sp,
-        fontWeight = FontWeight.SemiBold,
-        letterSpacing = 0.8.sp,
-        color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.5f),
-        modifier = Modifier.padding(start = 4.dp, top = 4.dp)
-    )
-}
-
 /** Small neutral note row (lock icon + text) used for the "keep this file private" hint. */
 @Composable
 private fun BackupNote(text: String) {
@@ -704,121 +637,6 @@ private fun BackupNote(text: String) {
             color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.75f)
         )
     }
-}
-
-/** One backup / restore action: neutral icon tile, title, short description, optional save path and note, then its button. */
-@Composable
-private fun BackupActionCard(
-    icon: androidx.compose.ui.graphics.vector.ImageVector,
-    title: String,
-    subtitle: String,
-    description: String,
-    cardBg: Color,
-    cardBorder: BorderStroke,
-    savesTo: String? = null,
-    note: String? = null,
-    action: @Composable () -> Unit
-) {
-    Surface(
-        modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(16.dp),
-        color = cardBg,
-        border = cardBorder
-    ) {
-        Column(modifier = Modifier.padding(16.dp)) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                Box(
-                    modifier = Modifier
-                        .size(40.dp)
-                        .clip(RoundedCornerShape(12.dp))
-                        .background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.06f)),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(
-                        imageVector = icon,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.8f),
-                        modifier = Modifier.size(20.dp)
-                    )
-                }
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = title,
-                        fontSize = 15.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = MaterialTheme.colorScheme.onSurface
-                    )
-                    Text(
-                        text = subtitle,
-                        fontSize = 12.sp,
-                        color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.55f)
-                    )
-                }
-            }
-
-            Spacer(modifier = Modifier.height(12.dp))
-            Text(
-                text = description,
-                fontSize = 13.sp,
-                lineHeight = 19.sp,
-                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.72f)
-            )
-
-            if (savesTo != null) {
-                Spacer(modifier = Modifier.height(10.dp))
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(
-                        Icons.Outlined.Folder,
-                        contentDescription = null,
-                        modifier = Modifier.size(14.dp),
-                        tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.45f)
-                    )
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text(
-                        text = savesTo,
-                        fontSize = 11.5.sp,
-                        fontFamily = FontFamily.Monospace,
-                        color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.55f),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-            }
-
-            if (note != null) {
-                Spacer(modifier = Modifier.height(10.dp))
-                BackupNote(note)
-            }
-
-            Spacer(modifier = Modifier.height(14.dp))
-            action()
-        }
-    }
-}
-
-@Composable
-private fun BackupPrimaryButton(text: String, icon: androidx.compose.ui.graphics.vector.ImageVector, onClick: () -> Unit) {
-    DsButton(
-        text = text,
-        onClick = onClick,
-        modifier = Modifier.fillMaxWidth(),
-        kind = DsButtonKind.PRIMARY,
-        leadingIcon = icon
-    )
-}
-
-@Composable
-private fun BackupSecondaryButton(text: String, icon: androidx.compose.ui.graphics.vector.ImageVector, onClick: () -> Unit) {
-    DsButton(
-        text = text,
-        onClick = onClick,
-        modifier = Modifier.fillMaxWidth(),
-        kind = DsButtonKind.OUTLINE,
-        leadingIcon = icon
-    )
 }
 
 data class ProjectBackupManifestItem(
