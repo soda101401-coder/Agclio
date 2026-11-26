@@ -74,8 +74,7 @@ fun dsOnHighContrastFill(): Color =
 
 /** 柔和选中高亮底色。 */
 @Composable
-fun dsSoftSelectedFill(): Color =
-    if (isAppInDarkTheme()) Color(0xFF383838) else Color(0xFFE8E8E8)
+fun dsSoftSelectedFill(): Color = AppColors.selectedSurface
 
 fun dsGroupedRowShape(
     index: Int,

@@ -32,7 +32,6 @@ import androidx.compose.material.icons.filled.Clear
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.Button
-import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -80,8 +79,6 @@ object SettingsDesign {
         inside: androidx.compose.ui.unit.Dp = SmallCorner
     ): RoundedCornerShape = dsGroupedRowShape(index, count, outside, inside)
 
-    // Settings and model pickers inherit the active palette instead of overriding its surface levels.
-    fun colors(@Suppress("UNUSED_PARAMETER") dark: Boolean, base: ColorScheme): ColorScheme = base
 }
 
 @Composable

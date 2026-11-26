@@ -3,7 +3,6 @@ package ai.antigem.ui.models
 import ai.antigem.core.resources.R
 import ai.antigem.domain.model.QuotaWindowUi
 import kotlinx.coroutines.launch
-import ai.antigem.theme.isAppInDarkTheme
 import ai.antigem.theme.AntiGemDesign
 import ai.antigem.theme.AppMotion
 import ai.antigem.theme.pressScaleFeedback
@@ -42,7 +41,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
@@ -61,7 +59,7 @@ internal fun ModelChoiceSheet(
     actions: @Composable RowScope.() -> Unit = {},
     content: LazyListScope.(query: String, noMatches: String, choose: (() -> Unit) -> Unit) -> Unit
 ) {
-    val colors = SettingsDesign.colors(isAppInDarkTheme(), MaterialTheme.colorScheme)
+    val colors = MaterialTheme.colorScheme
     var query by rememberSaveable { mutableStateOf("") }
     var searchOpen by rememberSaveable { mutableStateOf(false) }
     val canSearch = modelCount > 15
@@ -87,65 +85,63 @@ internal fun ModelChoiceSheet(
             }
         }
     }
-    MaterialTheme(colorScheme = colors) {
-        ModalBottomSheet(
-            modifier = if (composerWidth != null) Modifier else Modifier.padding(horizontal = SettingsDesign.PageGutter),
-            sheetMaxWidth = composerWidth ?: 640.dp,
-            onDismissRequest = { if (!closing) dismiss() },
-            sheetState = sheetState,
-            containerColor = colors.background,
-            contentColor = colors.onBackground,
-            tonalElevation = 0.dp,
-            shape = RoundedCornerShape(ai.antigem.theme.AntiGemDesign.radii.composer),
-            contentWindowInsets = { WindowInsets(0, 0, 0, 0) }
+    ModalBottomSheet(
+        modifier = if (composerWidth != null) Modifier else Modifier.padding(horizontal = SettingsDesign.PageGutter),
+        sheetMaxWidth = composerWidth ?: 640.dp,
+        onDismissRequest = { if (!closing) dismiss() },
+        sheetState = sheetState,
+        containerColor = colors.background,
+        contentColor = colors.onBackground,
+        tonalElevation = 0.dp,
+        shape = RoundedCornerShape(ai.antigem.theme.AntiGemDesign.radii.composer),
+        contentWindowInsets = { WindowInsets(0, 0, 0, 0) }
+    ) {
+        Column(
+            Modifier.fillMaxWidth()
+                .fillMaxHeight(0.86f)
+                .navigationBarsPadding()
+                .imePadding()
+                .padding(horizontal = SettingsDesign.PageGutter)
         ) {
-            Column(
-                Modifier.fillMaxWidth()
-                    .fillMaxHeight(0.86f)
-                    .navigationBarsPadding()
-                    .imePadding()
-                    .padding(horizontal = SettingsDesign.PageGutter)
+            SettingsTopBar(
+                title = stringResource(R.string.main_ui_select_model),
+                onBack = { choose {} }
             ) {
-                SettingsTopBar(
-                    title = stringResource(R.string.main_ui_select_model),
-                    onBack = { choose {} }
-                ) {
-                    actions()
-                    if (canSearch) {
-                        IconButton(onClick = {
-                            searchOpen = !searchOpen
-                            if (!searchOpen) query = ""
-                        }, enabled = !closing) {
-                            Icon(
-                                if (searchOpen) Icons.Outlined.Close else Icons.Outlined.Search,
-                                stringResource(R.string.open_code_model_sheet_search_models_or_providers),
-                                tint = colors.onSurfaceVariant
-                            )
-                        }
-                    }
-                    IconButton(onClick = onRefresh, enabled = !refreshing && !closing) {
-                        if (refreshing) {
-                            CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
-                        } else {
-                            Icon(Icons.Outlined.Refresh, stringResource(R.string.agent_sheet_ui_refresh),
-                                tint = colors.onSurfaceVariant)
-                        }
+                actions()
+                if (canSearch) {
+                    IconButton(onClick = {
+                        searchOpen = !searchOpen
+                        if (!searchOpen) query = ""
+                    }, enabled = !closing) {
+                        Icon(
+                            if (searchOpen) Icons.Outlined.Close else Icons.Outlined.Search,
+                            stringResource(R.string.open_code_model_sheet_search_models_or_providers),
+                            tint = colors.onSurfaceVariant
+                        )
                     }
                 }
-                if (canSearch && searchOpen) {
-                    SettingsSearch(
-                        query, { query = it },
-                        hint = stringResource(R.string.open_code_model_sheet_search_models_or_providers),
-                        modifier = Modifier.padding(bottom = 12.dp),
-                        focusedBorderColor = Color.Transparent
-                    )
+                IconButton(onClick = onRefresh, enabled = !refreshing && !closing) {
+                    if (refreshing) {
+                        CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
+                    } else {
+                        Icon(Icons.Outlined.Refresh, stringResource(R.string.agent_sheet_ui_refresh),
+                            tint = colors.onSurfaceVariant)
+                    }
                 }
-                LazyColumn(
-                    Modifier.fillMaxWidth().weight(1f).selectableGroup(),
-                    contentPadding = PaddingValues(bottom = 16.dp)
-                ) {
-                    content(if (canSearch && searchOpen) query.trim() else "", noMatches, choose)
-                }
+            }
+            if (canSearch && searchOpen) {
+                SettingsSearch(
+                    query, { query = it },
+                    hint = stringResource(R.string.open_code_model_sheet_search_models_or_providers),
+                    modifier = Modifier.padding(bottom = 12.dp),
+                    focusedBorderColor = Color.Transparent
+                )
+            }
+            LazyColumn(
+                Modifier.fillMaxWidth().weight(1f).selectableGroup(),
+                contentPadding = PaddingValues(bottom = 16.dp)
+            ) {
+                content(if (canSearch && searchOpen) query.trim() else "", noMatches, choose)
             }
         }
     }

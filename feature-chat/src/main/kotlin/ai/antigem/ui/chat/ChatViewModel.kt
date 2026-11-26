@@ -109,7 +109,8 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
     }.stateIn(viewModelScope, SharingStarted.Eagerly, null)
 
     @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
-    val activeChatQuota = store.currentConversation.map { it?.id }.distinctUntilChanged().flatMapLatest { id ->
+    // Subscribe when the ACP session actually exists, not just when its conversation id changes.
+    val activeChatQuota = activeAcp.map { it?.transcript?.conversation?.id }.distinctUntilChanged().flatMapLatest { id ->
         if (id == null) flowOf(null) else backendRegistry.controlBackend(id)?.quotas(id) ?: flowOf(null)
     }.stateIn(viewModelScope, SharingStarted.Eagerly, null)
 

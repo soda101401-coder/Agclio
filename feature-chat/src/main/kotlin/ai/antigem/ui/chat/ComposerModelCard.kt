@@ -62,16 +62,14 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalDensity
 import ai.antigem.theme.AntiGemDesign
 import ai.antigem.theme.AppMotion
-import ai.antigem.theme.QuotaAmber
-import ai.antigem.theme.QuotaGreen
-import ai.antigem.theme.QuotaRed
 import ai.antigem.ui.designsystem.DsFloatingPopover
 import ai.antigem.ui.designsystem.DsHairlineDivider
 import ai.antigem.ui.designsystem.DsSegmentOption
 import ai.antigem.ui.designsystem.DsSlidingSelector
 import ai.antigem.ui.designsystem.DsSlidingSelectorStyle
 import ai.antigem.ui.models.formatCleanCountdown
-import kotlin.math.roundToInt
+import ai.antigem.domain.model.quotaPercentText
+import ai.antigem.ui.models.quotaLeftColor
 
 internal data class ComposerTierOption(
     val id: String,
@@ -94,6 +92,9 @@ internal fun ComposerModelCardPopover(
     currentModel: AiModel,
     composerWidth: Dp,
     quotaWindows: List<QuotaWindowUi>,
+    quotaSections: List<Pair<String, List<QuotaWindowUi>>> = emptyList(),
+    quotaLoading: Boolean = false,
+    quotaError: String? = null,
     workModes: List<ComposerTierOption>,
     tierOptions: List<ComposerTierOption>,
     permissionOptions: List<ComposerPermissionOption>,
@@ -155,13 +156,37 @@ internal fun ComposerModelCardPopover(
                 Column(
                     Modifier.fillMaxWidth().heightIn(max = 520.dp).verticalScroll(rememberScrollState()).padding(horizontal = 8.dp, vertical = 12.dp)
                 ) {
-                    if (quotaWindows.isNotEmpty()) {
-                        Row(
+                    val sections = quotaSections.ifEmpty {
+                        if (quotaWindows.isEmpty()) emptyList() else listOf("" to quotaWindows)
+                    }
+                    if (sections.isNotEmpty() || quotaLoading || !quotaError.isNullOrBlank()) {
+                        Column(
                             Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 10.dp),
-                            horizontalArrangement = Arrangement.spacedBy(24.dp),
-                            verticalAlignment = Alignment.CenterVertically
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
-                            quotaWindows.take(2).forEach { CompactQuotaMeter(it, Modifier.weight(1f)) }
+                            sections.forEach { (title, windows) ->
+                                if (title.isNotBlank()) {
+                                    Text(title, style = MaterialTheme.typography.labelMedium,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                }
+                                windows.chunked(2).forEach { pair ->
+                                    Row(
+                                        Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.spacedBy(24.dp),
+                                        verticalAlignment = Alignment.Top
+                                    ) {
+                                        pair.forEach { CompactQuotaMeter(it, Modifier.weight(1f)) }
+                                    }
+                                }
+                            }
+                            if (quotaLoading || !quotaError.isNullOrBlank()) {
+                                Text(
+                                    if (quotaLoading) "正在更新额度…" else quotaError.orEmpty(),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = if (quotaLoading) MaterialTheme.colorScheme.onSurfaceVariant
+                                        else MaterialTheme.colorScheme.error
+                                )
+                            }
                         }
                         DsHairlineDivider()
                     }
@@ -350,12 +375,8 @@ private fun CompactQuotaMeter(
     window: QuotaWindowUi,
     modifier: Modifier = Modifier
 ) {
-    val pct = (window.remaining * 100f).roundToInt().coerceIn(0, 100)
-    val barColor = when {
-        window.remaining > 0.5f -> QuotaGreen
-        window.remaining > 0.2f -> QuotaAmber
-        else -> QuotaRed
-    }
+    val pct = quotaPercentText(window.remaining, window.oneDecimal)
+    val barColor = quotaLeftColor(window.remaining)
     val resetText = remember(window.resetIso, window.countdown) {
         formatCleanCountdown(window.resetIso, window.countdown)
     }
@@ -376,7 +397,7 @@ private fun CompactQuotaMeter(
                 maxLines = 1
             )
             Text(
-                text = "$pct%",
+                text = pct,
                 fontSize = 13.sp,
                 fontWeight = FontWeight.Medium,
                 color = barColor

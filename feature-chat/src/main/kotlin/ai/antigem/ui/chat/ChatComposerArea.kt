@@ -710,6 +710,7 @@ internal fun ChatComposerArea(
                 // Compact floating model, quota, reasoning-tier & execution-permission popover card
                 if (state.isModelPopoverOpen && !isReadOnlyChat && !isPaseoChat && !isClaudeChat && composerWidthPx > 0) {
                     val quotaWindows: List<ai.antigem.domain.model.QuotaWindowUi>
+                    var quotaSections: List<Pair<String, List<ai.antigem.domain.model.QuotaWindowUi>>> = emptyList()
                     val workModes: List<ComposerTierOption>
                     val tierOptions: List<ComposerTierOption>
                     val permissionOptions: List<ComposerPermissionOption>
@@ -724,26 +725,19 @@ internal fun ChatComposerArea(
                         }
                         hasBackendControls && activeControls != null -> {
                             val controls = activeControls
-                            quotaWindows = buildList {
-                                currentQuota?.remainingFraction?.let { frac ->
-                                    add(
-                                        ai.antigem.domain.model.QuotaWindowUi(
-                                            label = "5 小时",
-                                            remaining = frac,
-                                            resetIso = currentQuota.resetTime,
-                                            countdown = currentQuota.resetCountdown
-                                        )
+                            // ACP reports account quota groups, not a native ModelQuota per model.
+                            // Retain the server group names rather than guessing which group a model belongs to.
+                            quotaWindows = emptyList()
+                            quotaSections = chatControlQuota?.groups.orEmpty().mapNotNull { group ->
+                                val windows = group.windows.filter { it.remaining.isFinite() }.map { window ->
+                                    ai.antigem.domain.model.QuotaWindowUi(
+                                        label = window.label,
+                                        remaining = window.remaining,
+                                        resetIso = window.resetIso,
+                                        oneDecimal = true
                                     )
                                 }
-                                currentQuota?.weeklyRemainingFraction?.let { frac ->
-                                    add(
-                                        ai.antigem.domain.model.QuotaWindowUi(
-                                            label = "7 天",
-                                            remaining = frac,
-                                            countdown = currentQuota.weeklyResetCountdown
-                                        )
-                                    )
-                                }
+                                windows.takeIf { it.isNotEmpty() }?.let { group.label to it }
                             }
                             val effortControl = controls.options.firstOrNull { opt ->
                                 val id = opt.id.lowercase()
@@ -958,6 +952,9 @@ internal fun ChatComposerArea(
                         currentModel = currentModel,
                         composerWidth = with(LocalDensity.current) { composerWidthPx.toDp() },
                         quotaWindows = quotaWindows,
+                        quotaSections = quotaSections,
+                        quotaLoading = hasBackendControls && chatControlQuota?.loading == true,
+                        quotaError = chatControlQuota?.error.takeIf { hasBackendControls },
                         workModes = workModes,
                         tierOptions = tierOptions,
                         permissionOptions = permissionOptions,

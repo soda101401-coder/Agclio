@@ -57,16 +57,13 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.ui.text.font.FontFamily
 import ai.antigem.domain.model.quotaPercentText
-import ai.antigem.theme.QuotaAmber
-import ai.antigem.theme.QuotaGreen
-import ai.antigem.theme.QuotaRed
 import ai.antigem.ui.designsystem.DsSegmentedSelector
 
 /** "5h  ▬▬▬▬▬▭  86%  4小时16分": clean flat quota bar row inside a consolidated card. */
 @Composable
 fun QuotaMeter(window: QuotaWindowUi, modifier: Modifier = Modifier) {
     val pctText = quotaPercentText(window.remaining, window.oneDecimal)
-    val color = if (window.remaining > 0.5f) QuotaGreen else quotaIndicatorColor(window.remaining)
+    val color = quotaLeftColor(window.remaining)
     val fill by animateFloatAsState(window.remaining.coerceIn(0f, 1f), label = "quota_meter")
     val time = formatCleanCountdown(window.resetIso, window.countdown)
     val onSurface = MaterialTheme.colorScheme.onSurface
