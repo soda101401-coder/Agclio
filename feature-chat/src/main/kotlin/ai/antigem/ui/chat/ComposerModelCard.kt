@@ -156,7 +156,7 @@ internal fun ComposerModelCardPopover(
         }
         // Full-width dialog constraints on phones; keep the card bounded and centered on wider screens.
         Box(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp),
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp),
             contentAlignment = Alignment.Center
         ) {
             DsFloatingPopover(
@@ -170,7 +170,7 @@ internal fun ComposerModelCardPopover(
                 containerColor = MaterialTheme.colorScheme.surface
             ) {
                 Column(
-                    Modifier.fillMaxWidth().heightIn(max = 520.dp).verticalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 12.dp)
+                    Modifier.fillMaxWidth().heightIn(max = 520.dp).verticalScroll(rememberScrollState()).padding(horizontal = 8.dp, vertical = 12.dp)
                 ) {
                     if (showingPermissions) {
                         SubChoicePopoverPage(
@@ -184,7 +184,7 @@ internal fun ComposerModelCardPopover(
                         )
                     } else {
                         Row(
-                            Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).clickable {
+                            Modifier.fillMaxWidth().padding(horizontal = 8.dp).clip(RoundedCornerShape(14.dp)).clickable {
                                 if (exit == null) exit = PopoverExit.OPEN_PICKER
                             }.heightIn(min = 48.dp).padding(vertical = 6.dp),
                             horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -204,7 +204,7 @@ internal fun ComposerModelCardPopover(
 
                         if (quotaWindows.isNotEmpty()) {
                             DsHairlineDivider()
-                            Row(Modifier.fillMaxWidth().padding(vertical = 10.dp),
+                            Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 10.dp),
                                 horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
                                 quotaWindows.take(2).forEach { CompactQuotaMeter(it, Modifier.weight(1f)) }
                                 if (onRefresh != null) IconButton(onClick = onRefresh, modifier = Modifier.size(40.dp)) {
@@ -237,7 +237,7 @@ internal fun ComposerModelCardPopover(
 private fun ControlOptions(icon: ImageVector, title: String, options: List<ComposerTierOption>, track: Boolean) {
     val colors = MaterialTheme.colorScheme
     BoxWithConstraints(Modifier.fillMaxWidth().padding(vertical = if (track) 8.dp else 10.dp)) {
-        val compact = track && maxWidth >= 260.dp && LocalDensity.current.fontScale <= 1.3f
+        val compact = track && maxWidth >= 276.dp && LocalDensity.current.fontScale <= 1.3f
         val label: @Composable () -> Unit = {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                 Icon(icon, null, Modifier.size(20.dp), tint = colors.onSurfaceVariant)
@@ -245,21 +245,21 @@ private fun ControlOptions(icon: ImageVector, title: String, options: List<Compo
             }
         }
         if (compact) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(Modifier.padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Box(Modifier.weight(1f)) { label() }
-                ControlSelector(options, track, Modifier.width(144.dp))
+                ControlSelector(options, Modifier.width(144.dp))
             }
         } else {
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                label()
-                ControlSelector(options, track, Modifier.fillMaxWidth())
+                Box(Modifier.padding(horizontal = 8.dp)) { label() }
+                ControlSelector(options, Modifier.fillMaxWidth())
             }
         }
     }
 }
 
 @Composable
-private fun ControlSelector(options: List<ComposerTierOption>, track: Boolean, modifier: Modifier) {
+private fun ControlSelector(options: List<ComposerTierOption>, modifier: Modifier) {
     if (options.isEmpty()) return
     val segmentOptions = remember(options) {
         options.mapIndexed { index, option -> DsSegmentOption(value = index, label = option.label) }
@@ -269,26 +269,32 @@ private fun ControlSelector(options: List<ComposerTierOption>, track: Boolean, m
     val textMeasurer = rememberTextMeasurer()
     val density = LocalDensity.current
     BoxWithConstraints(modifier) {
-        val inset = if (track) 3.dp else 0.dp
+        val inset = 3.dp
         val spacing = 2.dp
         val textWidths = options.map { option ->
-            with(density) {
-                textMeasurer.measure(
-                    text = AnnotatedString(option.label), style = textStyle, maxLines = 1, softWrap = false
-                ).size.width.toDp()
-            }
+            textMeasurer.measure(
+                text = AnnotatedString(option.label), style = textStyle, maxLines = 1, softWrap = false
+            ).size.width
         }
-        val available = (maxWidth - inset * 2 - spacing * (options.size - 1)).coerceAtLeast(0.dp)
-        val totalText = textWidths.fold(0.dp) { sum, width -> sum + width }
-        // Prefer a single fully visible row; keep full labels and allow scrolling only if needed.
-        val scroll = totalText + 10.dp * options.size > available
-        val widestLabel = textWidths.maxOrNull() ?: 0.dp
-        val equalWidth = !scroll &&
-            widestLabel + 10.dp <= available / options.size.toFloat()
-        val padding = when {
-            scroll -> 8.dp
-            equalWidth -> 5.dp
-            else -> ((available - totalText) / (2f * options.size) - 1.dp).coerceIn(4.dp, 12.dp)
+        // Allocate in pixels so measured labels, rounded padding and segment widths fit exactly.
+        val available = with(density) {
+            (constraints.maxWidth - 2 * inset.roundToPx() -
+                spacing.roundToPx() * (options.size - 1)).coerceAtLeast(0)
+        }
+        val minPadding = with(density) { 5.dp.roundToPx() * 2 }
+        val minWidths = textWidths.map { it + minPadding }
+        val scroll = minWidths.sum() > available
+        val equalWidth = !scroll && (minWidths.maxOrNull() ?: 0) <= available / options.size
+        val widths = if (scroll) {
+            // Small-screen / large-font fallback: preserve full text and a single row.
+            val scrollPadding = with(density) { 8.dp.roundToPx() * 2 }
+            textWidths.map { it + scrollPadding }
+        } else {
+            val baseWidths = if (equalWidth) List(options.size) { 0 } else minWidths
+            val remaining = available - baseWidths.sum()
+            baseWidths.mapIndexed { index, base ->
+                base + remaining / options.size + if (index < remaining % options.size) 1 else 0
+            }
         }
         DsSlidingSelector(
             options = segmentOptions,
@@ -300,14 +306,26 @@ private fun ControlSelector(options: List<ComposerTierOption>, track: Boolean, m
             },
             modifier = if (scroll) Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()) else Modifier.fillMaxWidth(),
             style = DsSlidingSelectorStyle.HighContrast,
-            containerColor = if (track) MaterialTheme.colorScheme.surfaceVariant else Color.Transparent,
-            equalWidth = equalWidth,
+            equalWidth = false,
             contentPadding = PaddingValues(inset),
             itemSpacing = spacing,
-            itemContentPadding = PaddingValues(horizontal = padding, vertical = 6.dp),
+            itemContentPadding = PaddingValues(vertical = 6.dp),
             minItemHeight = 36.dp,
             textStyle = textStyle
-        )
+        ) { option, _, contentColor ->
+            Box(
+                modifier = Modifier.width(with(density) { widths[option.value].toDp() }),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    text = option.label,
+                    style = textStyle,
+                    color = contentColor,
+                    maxLines = 1,
+                    softWrap = false
+                )
+            }
+        }
     }
 }
 
