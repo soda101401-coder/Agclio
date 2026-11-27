@@ -387,11 +387,8 @@ func main() {
 	// Agent memory: memory files and chat history the agents read (~/.antigem/memory), shared by every agent
 	mux.Handle("/api/memory/", memory.NewManager(cfg.HomeDir))
 
-	// Custom AntiGem plugins on disk: list, install (ZIP or GitHub repository), update, remove, export
-	pluginMgr := plugins.NewManager(cfg.HomeDir)
-	mux.Handle("/api/custom-plugins/", pluginMgr)
-
 	// Each agent's own skills folder (add from GitHub, update, remove) and Antigravity plugins from GitHub
+	pluginMgr := plugins.NewManager(cfg.HomeDir)
 	mux.Handle("/api/agent-skills/", plugins.NewAgentSkills(pluginMgr, cfg.HomeDir, func() string {
 		if hubMgr != nil {
 			if p := hubMgr.GetAgyBin(); p != "" {

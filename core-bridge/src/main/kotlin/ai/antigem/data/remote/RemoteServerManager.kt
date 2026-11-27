@@ -36,7 +36,7 @@ import java.security.MessageDigest
  *  - starts/stops/restarts the bridge inside a tmux session (it survives the SSH connection),
  *  - reads the bridge log,
  *  - opens reverse port forwards so the agents on the server can reach the MCP servers that live in this app
- *    (browser, Android, notes, ...): `127.0.0.1:<port>` on the server is the phone's MCP server.
+ *    (terminal, Android, notes, theme): `127.0.0.1:<port>` on the server is the phone's MCP server.
  *
  * It reports through [LocalServerManager.status] so every existing status badge and button keeps working.
  */
@@ -235,7 +235,7 @@ object RemoteServerManager {
         val active = mutableListOf<String>()
         syncLocalForwards(s, active)
 
-        // reverse: the agents/plugin host on the server reach the phone's MCP server (browser, Android, notes ...)
+        // reverse: the agents on the server reach the phone's MCP server (terminal, Android, notes, theme)
         val remotePort = DataUiBridge.localBridgeDefaultPort()
         val localPort = DataUiBridge.localBridgeBoundPort()
         try { s.delPortForwardingR("127.0.0.1", remotePort) } catch (_: Exception) {}

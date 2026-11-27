@@ -89,7 +89,6 @@ class MainActivity : ComponentActivity() {
         runStartupStep("resetTerminalLauncherOnce") { resetTerminalLauncherOnce() }
         runStartupStep("AndroidLocalBridgeServer") { ai.antigem.data.remote.AndroidLocalBridgeServer.instance.start(this) }
         runStartupStep("ChatCompletionMonitor") { ai.antigem.data.agent.ChatCompletionMonitor.start(application, chatViewModel) }
-        runStartupStep("MemorySync") { ai.antigem.data.memory.MemorySync.start(chatViewModel) }
         if (!openChatRunIntent(intent)) handleIncomingFileIntent(intent)
 
         // Register the task-level fallback before Compose registers its screen handlers.
@@ -174,8 +173,10 @@ class MainActivity : ComponentActivity() {
             val updateManager = remember { ai.antigem.data.updater.AppUpdateManager(this@MainActivity) }
 
             LaunchedEffect(Unit) {
-                updateManager.checkForUpdates().onSuccess { info ->
-                    pendingUpdateInfo = info
+                if (ai.antigem.data.updater.UpdateCheckWorker.intervalHours(this@MainActivity) > 0) {
+                    updateManager.checkForUpdates().onSuccess { info ->
+                        pendingUpdateInfo = info
+                    }
                 }
             }
 
