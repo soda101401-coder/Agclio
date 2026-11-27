@@ -116,6 +116,7 @@ fun DsCard(
         modifier = modifier.fillMaxWidth(),
         shape = RoundedCornerShape(cornerRadius),
         color = containerColor,
+        contentColor = dsReadableForeground(containerColor, MaterialTheme.colorScheme.onSurface),
         border = BorderStroke(AntiGemDesign.borders.hairline, borderColor),
         tonalElevation = AntiGemDesign.elevation.flat,
         shadowElevation = if (isAppInDarkTheme()) 0.dp else 1.dp
@@ -142,6 +143,7 @@ fun DsGroupedCard(
         modifier = modifier.fillMaxWidth(),
         shape = RoundedCornerShape(AntiGemDesign.radii.cardGroup),
         color = containerColor,
+        contentColor = dsReadableForeground(containerColor, MaterialTheme.colorScheme.onSurface),
         border = if (isDark) BorderStroke(AntiGemDesign.borders.hairline, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)) else null,
         tonalElevation = 0.dp,
         shadowElevation = if (isDark) 0.dp else 0.5.dp
@@ -543,8 +545,12 @@ fun DsChoiceRow(
         animationSpec = AppMotion.standardTween(AppMotion.Durations.FAST, AntiGemDesign.reducedMotion),
         label = "choice_selection"
     )
-    val titleColor = if (enabled) MaterialTheme.colorScheme.onSurface
-    else MaterialTheme.colorScheme.onSurface.copy(alpha = AntiGemDesign.alpha.disabled)
+    val scheme = MaterialTheme.colorScheme
+    val minimum = if (enabled) 4.5f else 3f
+    val titleColor = dsReadableForeground(bg, if (enabled) scheme.onSurface
+        else scheme.onSurface.copy(alpha = AntiGemDesign.alpha.disabled), minimum)
+    val subtitleColor = dsReadableForeground(bg, scheme.onSurfaceVariant, minimum)
+    val iconColor = dsReadableForeground(bg, if (selected) scheme.onSurface else scheme.onSurfaceVariant, 3f)
 
     Row(
         modifier = modifier
@@ -563,7 +569,7 @@ fun DsChoiceRow(
             Icon(
                 imageVector = icon,
                 contentDescription = null,
-                tint = if (selected) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
+                tint = iconColor,
                 modifier = Modifier.size(20.dp)
             )
             Spacer(Modifier.width(AntiGemDesign.spacing.md))
@@ -572,22 +578,22 @@ fun DsChoiceRow(
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 Text(
                     text = title,
-                    fontSize = 15.sp,
+                    style = AntiGemDesign.typography.rowTitle,
                     fontWeight = titleFontWeight,
                     color = titleColor,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
                 if (!badge.isNullOrBlank()) {
+                    val badgeFill = dsSoftSelectedFill()
                     Surface(
-                        shape = RoundedCornerShape(999.dp),
-                        color = dsSoftSelectedFill()
+                        shape = RoundedCornerShape(AntiGemDesign.radii.pill),
+                        color = badgeFill
                     ) {
                         Text(
                             text = badge,
-                            fontSize = 10.5.sp,
-                            fontWeight = FontWeight.Medium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            style = MaterialTheme.typography.labelMedium,
+                            color = dsReadableForeground(badgeFill, scheme.onSurfaceVariant),
                             modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
                         )
                     }
@@ -596,8 +602,8 @@ fun DsChoiceRow(
             if (!subtitle.isNullOrBlank()) {
                 Text(
                     text = subtitle,
-                    fontSize = 12.5.sp,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    style = AntiGemDesign.typography.rowSubtitle,
+                    color = subtitleColor,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis
                 )
@@ -625,11 +631,14 @@ fun DsPresetChip(
         animationSpec = AppMotion.standardTween(AppMotion.Durations.FAST, AntiGemDesign.reducedMotion),
         label = "preset_selection"
     )
+    val content = dsReadableForeground(fill, MaterialTheme.colorScheme.onSurface)
+    val iconTint = dsReadableForeground(fill, MaterialTheme.colorScheme.onSurfaceVariant, 3f)
     Surface(
         onClick = onClick,
         interactionSource = interaction,
         shape = RoundedCornerShape(AntiGemDesign.radii.pill),
         color = fill,
+        contentColor = content,
         border = BorderStroke(
             width = if (selected) AntiGemDesign.borders.thin else AntiGemDesign.borders.hairline,
             color = if (selected) MaterialTheme.colorScheme.onSurface.copy(alpha = 0.25f)
@@ -643,13 +652,13 @@ fun DsPresetChip(
             horizontalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.xs)
         ) {
             if (leadingIcon != null) {
-                Icon(leadingIcon, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                Icon(leadingIcon, contentDescription = null, tint = iconTint,
                     modifier = Modifier.size(AntiGemDesign.iconSizes.sm))
             }
             Text(
                 text = label,
                 style = AntiGemDesign.typography.sectionTitle.copy(fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium),
-                color = MaterialTheme.colorScheme.onSurface
+                color = content
             )
         }
     }

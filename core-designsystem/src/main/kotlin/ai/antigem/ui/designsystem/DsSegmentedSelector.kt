@@ -51,6 +51,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.luminance
@@ -370,7 +371,9 @@ fun <T> DsSlidingSelector(
                         }
                     }
                 }
-                val itemFill = if (isHighlighted) indicatorColor else containerColor
+                val itemFill = if (!isHighlighted) containerColor
+                    else if (containerColor.alpha == 1f) indicatorColor.compositeOver(containerColor)
+                    else indicatorColor
                 val preferred = if (isHighlighted) selectedContentColor else unselectedContentColor
                 val resolvedColor = dsReadableForeground(
                     itemFill,

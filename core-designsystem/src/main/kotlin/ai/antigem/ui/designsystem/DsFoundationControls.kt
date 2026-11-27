@@ -113,10 +113,16 @@ fun dsTextFieldColors(containerColor: Color = dsGroupedCanvasColor()): TextField
     val errorFill = lerp(containerColor, colors.errorContainer, AntiGemDesign.alpha.emphasisBorder)
     val text = dsReadableForeground(containerColor, colors.onSurface)
     val hint = dsReadableForeground(containerColor, colors.onSurfaceVariant)
+    val disabledFill = dsDisabledActionFill(containerColor, colors.surface, AntiGemDesign.alpha.secondaryText)
+    val disabledText = dsReadableForeground(disabledFill, colors.onSurfaceVariant.copy(alpha = AntiGemDesign.alpha.disabled), 3f)
     return OutlinedTextFieldDefaults.colors(
         focusedContainerColor = containerColor,
         unfocusedContainerColor = containerColor,
-        disabledContainerColor = containerColor.copy(alpha = AntiGemDesign.alpha.secondaryText),
+        disabledContainerColor = disabledFill,
+        disabledTextColor = disabledText,
+        disabledPlaceholderColor = disabledText,
+        disabledLeadingIconColor = disabledText,
+        disabledTrailingIconColor = disabledText,
         errorContainerColor = errorFill,
         focusedTextColor = text,
         unfocusedTextColor = text,
@@ -124,6 +130,8 @@ fun dsTextFieldColors(containerColor: Color = dsGroupedCanvasColor()): TextField
         focusedPlaceholderColor = hint,
         unfocusedPlaceholderColor = hint,
         errorPlaceholderColor = dsReadableForeground(errorFill, colors.onSurfaceVariant),
+        errorLeadingIconColor = dsReadableForeground(errorFill, colors.onSurfaceVariant, 3f),
+        errorTrailingIconColor = dsReadableForeground(errorFill, colors.error, 3f),
         focusedLeadingIconColor = dsReadableForeground(containerColor, colors.onSurfaceVariant, 3f),
         unfocusedLeadingIconColor = dsReadableForeground(containerColor, colors.onSurfaceVariant, 3f),
         focusedTrailingIconColor = dsReadableForeground(containerColor, colors.onSurfaceVariant, 3f),
