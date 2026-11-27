@@ -1,5 +1,7 @@
 package ai.antigem.ui.chat
 
+import ai.antigem.ui.designsystem.DsRoundedIcons
+
 import ai.antigem.data.agent.paseo.PaseoConnectionMode
 import ai.antigem.core.resources.R
 import androidx.compose.ui.res.stringResource
@@ -1878,7 +1880,7 @@ fun ChatScreen(
                             }
                             .padding(horizontal = 6.dp, vertical = 6.dp)
                     ) {
-                        Icon(androidx.compose.material.icons.Icons.Outlined.History, null, tint = ai.antigem.theme.AppColors.info, modifier = Modifier.size(18.dp))
+                        Icon(androidx.compose.material.icons.DsRoundedIcons.History, null, tint = ai.antigem.theme.AppColors.info, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(8.dp))
                         Text(stringResource(R.string.chat_screen_put_files_back_too_use_this_message), fontSize = 13.5.sp, color = ai.antigem.theme.AppColors.info)
                     }

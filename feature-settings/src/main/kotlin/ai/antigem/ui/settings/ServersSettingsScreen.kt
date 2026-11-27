@@ -1,5 +1,7 @@
 package ai.antigem.ui.settings
 
+import ai.antigem.ui.designsystem.DsRoundedIcons
+
 import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.Download
 import androidx.compose.material.icons.outlined.Folder
@@ -437,7 +439,7 @@ internal fun ServersSubScreen(
         SettingsEditor(title = stringResource(R.string.agclio_ui_saved_profiles),
             onBack = { showProfileMenu = false }, onSave = { showProfileMenu = false }) {
             if (list.isEmpty()) {
-                DsEmptyState(icon = Icons.Outlined.Folder, title = "暂无配置")
+                DsEmptyState(icon = DsRoundedIcons.Folder, title = "暂无配置")
             } else {
                 DsSettingsGroup(list.size, containerColor = cardBg) { index ->
                     val o = list[index]
@@ -445,11 +447,11 @@ internal fun ServersSubScreen(
                     val type = if (r && o.optBoolean("tunnel")) "SSH 隧道" else if (r) "远程服务器"
                         else if (o.optBoolean("phoneChroot")) "Ubuntu chroot" else "Agclio"
                     DsSettingsRow(title = o.optString("name"), subtitle = type,
-                        icon = if (r) Icons.Outlined.Dns else Icons.Outlined.Terminal,
+                        icon = if (r) DsRoundedIcons.Server else DsRoundedIcons.Terminal,
                         trailing = {
-                            DsIconButton(icon = Icons.Outlined.Edit, label = "更新配置", enabled = r == remote,
+                            DsIconButton(icon = DsRoundedIcons.Edit, label = "更新配置", enabled = r == remote,
                                 onClick = { profileToUpdate = o })
-                            DsIconButton(icon = Icons.Outlined.DeleteOutline, label = "删除配置",
+                            DsIconButton(icon = DsRoundedIcons.Delete, label = "删除配置",
                                 tint = MaterialTheme.colorScheme.error,
                                 onClick = { profileToDelete = r to o.optString("name") })
                         },
@@ -580,8 +582,8 @@ internal fun ServersSubScreen(
                             "tunnel" -> selectMode(true, true)
                         }
                     }),
-                    icon = if (target == "phone" || target == "chroot") Icons.Outlined.Terminal else Icons.Outlined.Dns,
-                    trailing = { if (checked) Icon(Icons.Outlined.Check, null, tint = MaterialTheme.colorScheme.onSurface) else Spacer(Modifier.size(24.dp)) })
+                    icon = if (target == "phone" || target == "chroot") DsRoundedIcons.Terminal else DsRoundedIcons.Server,
+                    trailing = { if (checked) Icon(DsRoundedIcons.Check, null, tint = MaterialTheme.colorScheme.onSurface) else Spacer(Modifier.size(24.dp)) })
             }
         }
         DsSectionHeader("当前环境")
@@ -616,10 +618,10 @@ internal fun ServersSubScreen(
         val profileCount = remember(profileTick) { authPrefs.listProfiles(true).size + authPrefs.listProfiles(false).size }
         DsSettingsGroup(2, containerColor = cardBg) { index ->
             when (index) {
-                0 -> DsSettingsRow(stringResource(R.string.agclio_ui_saved_profiles), icon = Icons.Outlined.Folder, enabled = !applying,
+                0 -> DsSettingsRow(stringResource(R.string.agclio_ui_saved_profiles), icon = DsRoundedIcons.Folder, enabled = !applying,
                     trailingText = profileCount.toString(), showChevron = true,
                     onClick = { profileTick++; showProfileMenu = true })
-                1 -> DsSettingsRow(stringResource(R.string.servers_settings_screen_save_as_profile), icon = Icons.Default.Save, enabled = !applying,
+                1 -> DsSettingsRow(stringResource(R.string.servers_settings_screen_save_as_profile), icon = DsRoundedIcons.Save, enabled = !applying,
                     showChevron = true,
                     onClick = { profileName = loadedProfile?.takeIf { it.first == remote }?.second.orEmpty(); profileWithSecrets = false; showSaveProfile = true })
             }
@@ -640,7 +642,7 @@ internal fun ServersSubScreen(
         DsButton(
             text = "应用并重启",
             enabled = !applying, loading = applying,
-            leadingIcon = Icons.Default.Save,
+            leadingIcon = DsRoundedIcons.Save,
             modifier = Modifier.fillMaxWidth(),
             minHeight = 48.dp,
             onClick = {
@@ -908,7 +910,7 @@ internal fun ServersSubScreen(
             DsGroupedCard(containerColor = cardBg) {
                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(Icons.Outlined.Terminal, null, tint = subtle, modifier = Modifier.size(22.dp))
+                        Icon(DsRoundedIcons.Terminal, null, tint = subtle, modifier = Modifier.size(22.dp))
                         Spacer(Modifier.width(10.dp))
                         Column(Modifier.weight(1f)) {
                             Text(stringResource(R.string.servers_settings_screen_ssh_access), fontSize = 14.5.sp, fontWeight = FontWeight.Bold)
@@ -1067,7 +1069,7 @@ internal fun ServersSubScreen(
             DsGroupedCard(containerColor = cardBg) {
                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(Icons.Outlined.Security, null, tint = subtle, modifier = Modifier.size(22.dp))
+                        Icon(DsRoundedIcons.Security, null, tint = subtle, modifier = Modifier.size(22.dp))
                         Spacer(Modifier.width(10.dp))
                         Column(Modifier.weight(1f)) {
                             Text(stringResource(R.string.servers_settings_screen_proxy_access_header_second_layer), fontSize = 14.5.sp, fontWeight = FontWeight.Bold)
@@ -1103,7 +1105,7 @@ internal fun ServersSubScreen(
                             text = stringResource(R.string.servers_settings_screen_copy_nginx_rule),
                             kind = DsButtonKind.OUTLINE,
                             enabled = edgeValue.isNotBlank(),
-                            leadingIcon = Icons.Outlined.ContentCopy,
+                            leadingIcon = DsRoundedIcons.Copy,
                             modifier = Modifier.weight(1f),
                             minHeight = AntiGemDesign.sizes.touchTarget,
                             onClick = {
@@ -1126,7 +1128,7 @@ internal fun ServersSubScreen(
         DsGroupedCard(containerColor = cardBg) {
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(Icons.Outlined.Security, null, tint = subtle, modifier = Modifier.size(22.dp))
+                    Icon(DsRoundedIcons.Security, null, tint = subtle, modifier = Modifier.size(22.dp))
                     Spacer(Modifier.width(10.dp))
                     Column(Modifier.weight(1f)) {
                         Text(stringResource(R.string.servers_settings_screen_security_token_header_obfuscation), fontSize = 14.5.sp, fontWeight = FontWeight.Bold)
@@ -1163,7 +1165,7 @@ internal fun ServersSubScreen(
                     DsButton(
                         text = stringResource(R.string.servers_settings_screen_copy_header),
                         kind = DsButtonKind.OUTLINE,
-                        leadingIcon = Icons.Outlined.ContentCopy,
+                        leadingIcon = DsRoundedIcons.Copy,
                         modifier = Modifier.weight(1f),
                         minHeight = AntiGemDesign.sizes.touchTarget,
                         onClick = {
@@ -1243,13 +1245,13 @@ private fun RuntimeFormCard(content: @Composable () -> Unit) {
 }
 
 private enum class RuntimePage(val title: String, val icon: androidx.compose.ui.graphics.vector.ImageVector) {
-    CONNECTION("服务连接", Icons.Outlined.Dns),
-    PATHS("智能体路径", Icons.Outlined.Terminal),
-    BRIDGE_EXPORT("IDE 桥", Icons.Outlined.Download),
+    CONNECTION("服务连接", DsRoundedIcons.Runtime),
+    PATHS("智能体路径", DsRoundedIcons.Terminal),
+    BRIDGE_EXPORT("IDE 桥", DsRoundedIcons.Download),
     SSH("SSH 配置", Icons.Outlined.VpnKey),
-    PROXY("代理访问头", Icons.Outlined.Security),
+    PROXY("代理访问头", DsRoundedIcons.Security),
     FORWARDS("端口转发", Icons.Outlined.SettingsEthernet),
-    SECURITY("安全设置", Icons.Outlined.Security),
+    SECURITY("安全设置", DsRoundedIcons.Security),
     UBUNTU("Ubuntu 管理", Icons.Outlined.Storage)
 }
 
@@ -1257,7 +1259,7 @@ private enum class RuntimePage(val title: String, val icon: androidx.compose.ui.
 private fun RuntimePathField(title: String, value: String, default: String, onChange: (String) -> Unit) {
     var editing by remember { mutableStateOf(false) }
     var draft by remember { mutableStateOf("") }
-    DsSettingsRow(title = title, icon = Icons.Outlined.Terminal,
+    DsSettingsRow(title = title, icon = DsRoundedIcons.Terminal,
         trailingText = if (value.isBlank() || value == default) "默认" else "自定义",
         showChevron = true, onClick = { draft = value; editing = true })
     if (editing) DsConfirmDialog(title = title,
@@ -1299,10 +1301,10 @@ private fun PortForwardsCard(cardBg: Color, subtle: Color, reservedPorts: Set<In
     }
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         Text("转发规则（${list.size}）", style = AntiGemDesign.typography.rowTitle, modifier = Modifier.weight(1f))
-        DsIconButton(icon = Icons.Outlined.Add, label = "添加转发", onClick = { edit(-1) })
+        DsIconButton(icon = DsRoundedIcons.Add, label = "添加转发", onClick = { edit(-1) })
     }
     Hint("修改立即生效。")
-    if (list.isEmpty()) DsEmptyState(icon = Icons.Outlined.Dns, title = "暂无端口转发")
+    if (list.isEmpty()) DsEmptyState(icon = DsRoundedIcons.Server, title = "暂无端口转发")
     else DsSettingsGroup(list.size, containerColor = cardBg) { index ->
         val f = list[index]
         val active = live && tunnels.any { it.startsWith("phone 127.0.0.1:${f.localPort} ") }
@@ -1351,7 +1353,7 @@ private fun PortForwardsCard(cardBg: Color, subtle: Color, reservedPorts: Set<In
             }
             error?.let { DsHintBanner(text = it, tone = DsStatusTone.DANGER) }
             list.getOrNull(index)?.let { item ->
-                DsSettingsRow(title = "复制地址", icon = Icons.Outlined.ContentCopy, onClick = {
+                DsSettingsRow(title = "复制地址", icon = DsRoundedIcons.Copy, onClick = {
                     val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? android.content.ClipboardManager
                     cm?.setPrimaryClip(android.content.ClipData.newPlainText("Forwarded address", "http://127.0.0.1:${item.localPort}"))
                     Toast.makeText(context, "已复制地址", Toast.LENGTH_SHORT).show()

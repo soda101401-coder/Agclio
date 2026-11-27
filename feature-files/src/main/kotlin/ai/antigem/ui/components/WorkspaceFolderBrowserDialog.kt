@@ -1,5 +1,7 @@
 package ai.antigem.ui.components
 
+import ai.antigem.ui.designsystem.DsRoundedIcons
+
 import ai.antigem.theme.AppColors
 import ai.antigem.core.resources.R
 import androidx.compose.ui.res.stringResource
@@ -133,14 +135,14 @@ fun WorkspaceFolderBrowserDialog(
                     }
 
                     DsIconButton(
-                        icon = Icons.Outlined.Refresh,
+                        icon = DsRoundedIcons.Refresh,
                         label = stringResource(R.string.agent_sheet_ui_refresh),
                         onClick = { loadDir(currentPath) },
                         enabled = !isLoading
                     )
 
                     DsIconButton(
-                        icon = Icons.Default.CreateNewFolder,
+                        icon = DsRoundedIcons.FolderAdd,
                         label = stringResource(R.string.workspace_folder_browser_dialog_new_folder),
                         onClick = {
                             newFolderName = ""
@@ -195,7 +197,7 @@ fun WorkspaceFolderBrowserDialog(
                                 contentAlignment = Alignment.Center
                             ) {
                                 DsEmptyState(
-                                    icon = Icons.Outlined.FolderOpen,
+                                    icon = DsRoundedIcons.FolderOpen,
                                     title = stringResource(R.string.workspace_folder_browser_dialog_no_subfolders_found_you_can_select_this)
                                 )
                             }

@@ -16,6 +16,7 @@ import ai.antigem.ui.designsystem.DsGroupedCard
 import ai.antigem.ui.designsystem.DsSettingsRow
 
 import ai.antigem.ui.designsystem.DsSettingsGroup
+import ai.antigem.ui.designsystem.DsRoundedIcons
 
 import android.Manifest
 import android.content.ComponentName
@@ -383,7 +384,7 @@ private fun CommandsSubScreen(
                         )
                     } else {
                         Icon(
-                            imageVector = Icons.Default.Refresh,
+                            imageVector = DsRoundedIcons.Refresh,
                             contentDescription = stringResource(R.string.agent_sheet_ui_refresh),
                             tint = AppColors.primary,
                             modifier = Modifier.size(20.dp)
@@ -438,7 +439,7 @@ private fun CommandsSubScreen(
                             text = stringResource(R.string.settings_dialog_retry_connection),
                             onClick = onRefreshSecurityAndProjects,
                             kind = DsButtonKind.PRIMARY,
-                            leadingIcon = Icons.Default.Refresh
+                            leadingIcon = DsRoundedIcons.Refresh
                         )
                     }
                 }
@@ -496,7 +497,7 @@ private fun CommandsSubScreen(
                     )
                 } else {
                     Icon(
-                        imageVector = Icons.Default.Refresh,
+                        imageVector = DsRoundedIcons.Refresh,
                         contentDescription = stringResource(R.string.agent_sheet_ui_refresh),
                         tint = AppColors.primary,
                         modifier = Modifier.size(20.dp)
@@ -885,7 +886,7 @@ private fun CommandsSubScreen(
                     text = stringResource(R.string.settings_dialog_add_rule),
                     onClick = { showAddRuleDialog = true },
                     kind = DsButtonKind.PRIMARY,
-                    leadingIcon = Icons.Default.Add,
+                    leadingIcon = DsRoundedIcons.Add,
                     minHeight = 36.dp
                 )
             }
@@ -994,7 +995,7 @@ private fun CommandsSubScreen(
                                     modifier = Modifier.size(28.dp)
                                 ) {
                                     Icon(
-                                        imageVector = Icons.Default.DeleteOutline,
+                                        imageVector = DsRoundedIcons.Delete,
                                         contentDescription = stringResource(R.string.settings_dialog_delete_rule),
                                         tint = MaterialTheme.colorScheme.error.copy(alpha = 0.7f),
                                         modifier = Modifier.size(18.dp)

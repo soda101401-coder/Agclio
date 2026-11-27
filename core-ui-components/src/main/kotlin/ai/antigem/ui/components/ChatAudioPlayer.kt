@@ -1,5 +1,7 @@
 package ai.antigem.ui.components
 
+import ai.antigem.ui.designsystem.DsRoundedIcons
+
 import ai.antigem.theme.AppColors
 import ai.antigem.core.resources.R
 import androidx.compose.ui.res.stringResource
@@ -263,7 +265,7 @@ fun ChatAudioPlayer(
                             label = "playPauseIcon"
                         ) { playing ->
                             Icon(
-                                imageVector = if (playing) Icons.Default.Pause else Icons.Default.PlayArrow,
+                                imageVector = if (playing) Icons.Default.Pause else DsRoundedIcons.Play,
                                 contentDescription = if (playing) stringResource(R.string.chat_audio_player_pause) else stringResource(R.string.chat_audio_player_play),
                                 tint = Color.White,
                                 modifier = Modifier.size(20.dp)
@@ -284,7 +286,7 @@ fun ChatAudioPlayer(
                 ) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Icon(
-                            imageVector = Icons.Rounded.Mic,
+                            imageVector = DsRoundedIcons.Mic,
                             contentDescription = null,
                             tint = AppColors.primary,
                             modifier = Modifier.size(13.dp)

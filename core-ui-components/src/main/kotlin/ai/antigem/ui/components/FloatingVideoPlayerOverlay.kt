@@ -1,5 +1,7 @@
 package ai.antigem.ui.components
 
+import ai.antigem.ui.designsystem.DsRoundedIcons
+
 import ai.antigem.theme.AppColors
 import ai.antigem.core.resources.R
 import ai.antigem.ui.designsystem.DsButton
@@ -128,7 +130,7 @@ fun FloatingVideoPlayerOverlay(
 
                         // Central Play/Pause badge
                         Icon(
-                            imageVector = if (activeState.isPlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow,
+                            imageVector = if (activeState.isPlaying) Icons.Filled.Pause else DsRoundedIcons.Play,
                             contentDescription = if (activeState.isPlaying) stringResource(R.string.chat_audio_player_pause) else stringResource(R.string.chat_audio_player_play),
                             tint = Color.White,
                             modifier = Modifier.size(22.dp)
@@ -182,7 +184,7 @@ fun FloatingVideoPlayerOverlay(
                                     )
                                 } else {
                                     Icon(
-                                        imageVector = Icons.Filled.PlayArrow,
+                                        imageVector = DsRoundedIcons.Play,
                                         contentDescription = null,
                                         tint = Color(0xFFFF0000),
                                         modifier = Modifier.size(16.dp)
@@ -218,7 +220,7 @@ fun FloatingVideoPlayerOverlay(
                             ) {
                                 // Collapse Button
                                 DsIconButton(
-                                    icon = Icons.Filled.ExpandLess,
+                                    icon = DsRoundedIcons.Up,
                                     label = stringResource(R.string.agent_tool_call_card_collapse),
                                     onClick = { isExpanded = false },
                                     tint = contentColor.copy(alpha = 0.6f),
@@ -277,7 +279,7 @@ fun FloatingVideoPlayerOverlay(
                                 modifier = Modifier.size(34.dp)
                             ) {
                                 Icon(
-                                    imageVector = if (activeState.isPlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow,
+                                    imageVector = if (activeState.isPlaying) Icons.Filled.Pause else DsRoundedIcons.Play,
                                     contentDescription = if (activeState.isPlaying) stringResource(R.string.chat_audio_player_pause) else stringResource(R.string.chat_audio_player_play),
                                     tint = Color.White,
                                     modifier = Modifier.size(18.dp)

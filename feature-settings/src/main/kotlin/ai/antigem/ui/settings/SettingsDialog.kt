@@ -1,5 +1,7 @@
 package ai.antigem.ui.settings
 
+import ai.antigem.ui.designsystem.DsRoundedIcons
+
 import ai.antigem.theme.AppColors
 import ai.antigem.core.resources.R
 import ai.antigem.data.agent.agy.AgyChatBackend
@@ -465,7 +467,7 @@ fun SettingsDialog(
                             paseoRow = if (paseo != null) {
                                 val paseoConnected by paseo.connected.collectAsState()
                                 SettingsRowItem(
-                                    icon = Icons.Outlined.Dns,
+                                    icon = DsRoundedIcons.Server,
                                     tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.86f),
                                     title = "Paseo",
                                     value = stringResource(if (paseoConnected) R.string.agclio_agent_connected else R.string.agclio_agent_disconnected),
@@ -515,7 +517,7 @@ fun SettingsDialog(
                                 currentSection = SettingsSection.CLAUDE_PAGE
                             }
                         } else {
-                            DsEmptyState(icon = Icons.Outlined.Settings,
+                            DsEmptyState(icon = DsRoundedIcons.Settings,
                                 title = stringResource(R.string.agclio_agent_config_unavailable),
                                 subtitle = stringResource(R.string.agclio_agent_enable_first))
                         }
@@ -526,7 +528,7 @@ fun SettingsDialog(
                                 currentSection = SettingsSection.OPENCODE_PAGE
                             }
                         } else {
-                            DsEmptyState(icon = Icons.Outlined.Settings,
+                            DsEmptyState(icon = DsRoundedIcons.Settings,
                                 title = stringResource(R.string.agclio_agent_config_unavailable),
                                 subtitle = stringResource(R.string.agclio_agent_enable_first))
                         }
@@ -537,7 +539,7 @@ fun SettingsDialog(
                                 currentSection = SettingsSection.CODEX_PAGE
                             }
                         } else {
-                            DsEmptyState(icon = Icons.Outlined.Settings,
+                            DsEmptyState(icon = DsRoundedIcons.Settings,
                                 title = stringResource(R.string.agclio_agent_config_unavailable),
                                 subtitle = stringResource(R.string.agclio_agent_enable_first))
                         }

@@ -1,5 +1,7 @@
 package ai.antigem.ui.updater
 
+import ai.antigem.ui.designsystem.DsRoundedIcons
+
 import ai.antigem.core.resources.R
 import androidx.compose.ui.res.stringResource
 import androidx.compose.foundation.BorderStroke
@@ -146,7 +148,7 @@ fun AppUpdateDialog(
                             fontFamily = FontFamily.Monospace
                         )
                         Icon(
-                            imageVector = Icons.AutoMirrored.Rounded.ArrowForward,
+                            imageVector = DsRoundedIcons.Forward,
                             contentDescription = null,
                             tint = primaryColor,
                             modifier = Modifier
@@ -382,7 +384,7 @@ fun AppUpdateDialog(
                         colors = ButtonDefaults.textButtonColors(contentColor = primaryColor)
                     ) {
                         Icon(
-                            imageVector = Icons.AutoMirrored.Rounded.OpenInNew,
+                            imageVector = DsRoundedIcons.External,
                             contentDescription = "GitHub",
                             modifier = Modifier.size(14.dp)
                         )
@@ -440,7 +442,7 @@ fun AppUpdateDialog(
                                 else -> "更新"
                             }
                             Icon(
-                                imageVector = if (downloadState is DownloadState.Completed) Icons.Rounded.InstallMobile else Icons.Rounded.Download,
+                                imageVector = if (downloadState is DownloadState.Completed) Icons.Rounded.InstallMobile else DsRoundedIcons.Download,
                                 contentDescription = null,
                                 modifier = Modifier.size(15.dp)
                             )

@@ -1,5 +1,7 @@
 package ai.antigem.ui.drawer
 
+import ai.antigem.ui.designsystem.DsRoundedIcons
+
 import ai.antigem.theme.AppColors
 
 import ai.antigem.core.resources.R
@@ -86,7 +88,7 @@ fun ArtifactsDrawerContent(
                 contentAlignment = Alignment.Center
             ) {
                 Icon(
-                    imageVector = Icons.Outlined.Layers,
+                    imageVector = DsRoundedIcons.Runtime,
                     contentDescription = null,
                     tint = AppColors.primary,
                     modifier = Modifier.size(20.dp)
@@ -126,7 +128,7 @@ fun ArtifactsDrawerContent(
             }
 
             DsCircleIconButton(
-                icon = Icons.Default.Close,
+                icon = DsRoundedIcons.Close,
                 contentDescription = stringResource(R.string.accounts_ui_close),
                 onClick = onClose,
                 size = 36.dp,
@@ -263,9 +265,9 @@ private fun ArtifactCardItem(
                     }
                 } else {
                     val (icon, bgTint, iconTint) = when {
-                        isPlan -> Triple(Icons.Outlined.AutoAwesome, AppColors.primary.copy(alpha = 0.16f), AppColors.primary)
-                        isWalkthrough -> Triple(Icons.Outlined.Description, AppColors.info.copy(alpha = 0.16f), AppColors.info)
-                        else -> Triple(Icons.AutoMirrored.Outlined.InsertDriveFile, ai.antigem.theme.AppColors.accentTeal.copy(alpha = 0.16f), ai.antigem.theme.AppColors.accentTeal)
+                        isPlan -> Triple(DsRoundedIcons.Agent, AppColors.primary.copy(alpha = 0.16f), AppColors.primary)
+                        isWalkthrough -> Triple(DsRoundedIcons.File, AppColors.info.copy(alpha = 0.16f), AppColors.info)
+                        else -> Triple(DsRoundedIcons.File, ai.antigem.theme.AppColors.accentTeal.copy(alpha = 0.16f), ai.antigem.theme.AppColors.accentTeal)
                     }
                     Box(
                         modifier = Modifier

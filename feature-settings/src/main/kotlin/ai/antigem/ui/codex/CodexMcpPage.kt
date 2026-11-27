@@ -1,5 +1,7 @@
 package ai.antigem.ui.codex
 
+import ai.antigem.ui.designsystem.DsRoundedIcons
+
 import ai.antigem.ui.designsystem.DsLoadingRow
 import ai.antigem.ui.designsystem.DsGroupedCard
 import ai.antigem.ui.designsystem.DsStatusTone
@@ -128,17 +130,17 @@ fun CodexMcpPage(backend: CodexChatBackend, onOpenRea: () -> Unit = {}, onOpenRe
     val bridge = ai.antigem.data.remote.AndroidLocalBridgeServer
     fun local(name: String, path: String) = McpDraft(name = name, url = "http://127.0.0.1:${bridge.DEFAULT_PORT}$path", headers = lines(deviceHeaders))
     val presets = listOf(
-        CodexMcpPreset("自定义插件 MCP", "选一个已安装的插件", Icons.Outlined.Extension, AppColors.primary, null),
+        CodexMcpPreset("自定义插件 MCP", "选一个已安装的插件", DsRoundedIcons.Extensions, AppColors.primary, null),
         CodexMcpPreset("插件开发", "构建并测试 Agclio 插件", Icons.Outlined.DeveloperMode, AppColors.accentAlt, local(bridge.DEVELOPER_MCP_NAME, "/extension_developer")),
-        CodexMcpPreset("终端", "在终端里执行命令", Icons.Outlined.Terminal, QuotaGreen, local("terminal_mcp", "/terminal")),
-        CodexMcpPreset("Android", "点按、输入并读取这台手机", Icons.Outlined.PhoneAndroid, ai.antigem.theme.AppColors.accentTeal, local(bridge.ANDROID_AUTOMATION_MCP_NAME, "/android")),
+        CodexMcpPreset("终端", "在终端里执行命令", DsRoundedIcons.Terminal, QuotaGreen, local("terminal_mcp", "/terminal")),
+        CodexMcpPreset("Android", "点按、输入并读取这台手机", DsRoundedIcons.Device, ai.antigem.theme.AppColors.accentTeal, local(bridge.ANDROID_AUTOMATION_MCP_NAME, "/android")),
         CodexMcpPreset("笔记与待办", "读取并编辑你的笔记", Icons.Outlined.EditNote, ai.antigem.theme.AppColors.warning, local(bridge.NOTES_MCP_NAME, "/notes")),
         CodexMcpPreset("主题", "创建并切换应用主题", Icons.Outlined.Palette, ai.antigem.theme.AppColors.accentAlt, local(bridge.THEME_MCP_NAME, "/theme")),
         CodexMcpPreset("Stitch", "Google Stitch UI 设计 · API 密钥", Icons.Outlined.Palette, ai.antigem.theme.AppColors.accentPink,
             McpDraft(name = "stitch", url = "https://stitch.googleapis.com/mcp", headers = "X-Goog-Api-Key: ")),
         // REA runs in the terminal's proot-distro Ubuntu; its tile picks the tool groups
         CodexMcpPreset("REA", "逆向工程 · APK 与原生", Icons.Outlined.BugReport, ai.antigem.theme.AppColors.accentPink, null),
-        CodexMcpPreset("自定义服务", "任何远程（HTTP）或本地（命令）服务", Icons.Outlined.Add, AppColors.primary, McpDraft())
+        CodexMcpPreset("自定义服务", "任何远程（HTTP）或本地（命令）服务", DsRoundedIcons.Add, AppColors.primary, McpDraft())
     ).filterNotNull()
     // REA servers: local servers running the rea-mcp launcher (name → env)
     val reaServers = servers.mapNotNull { srv ->
@@ -178,7 +180,7 @@ fun CodexMcpPage(backend: CodexChatBackend, onOpenRea: () -> Unit = {}, onOpenRe
             error?.let { DsHintBanner(text = it, tone = DsStatusTone.DANGER, modifier = Modifier.padding(SettingsDesign.PageGutter)) }
             when {
                 servers.isEmpty() && loading -> DsLoadingRow(label = "正在加载 MCP 服务器…", modifier = Modifier.padding(SettingsDesign.PageGutter))
-                servers.isEmpty() && error == null -> DsEmptyState(icon = Icons.Outlined.Hub, title = "暂无 MCP 服务器")
+                servers.isEmpty() && error == null -> DsEmptyState(icon = DsRoundedIcons.Mcp, title = "暂无 MCP 服务器")
             }
             servers.forEachIndexed { i, srv ->
                 if (i > 0) DsHairlineDivider()
@@ -193,7 +195,7 @@ fun CodexMcpPage(backend: CodexChatBackend, onOpenRea: () -> Unit = {}, onOpenRe
                 }
                 val c = srv.config
                 DsSettingsRow(
-                    title = srv.name, leading = { Icon(Icons.Outlined.Hub, contentDescription = null, tint = color) }, subtitle = label.orEmpty(),
+                    title = srv.name, leading = { Icon(DsRoundedIcons.Mcp, contentDescription = null, tint = color) }, subtitle = label.orEmpty(),
                     trailing = { Row(verticalAlignment = Alignment.CenterVertically) {
                         DsButton(
                         text = stringResource(R.string.chat_screen_edit),
@@ -213,7 +215,7 @@ fun CodexMcpPage(backend: CodexChatBackend, onOpenRea: () -> Unit = {}, onOpenRe
                         }
                     )
                     DsIconButton(
-                        icon = Icons.Outlined.Delete,
+                        icon = DsRoundedIcons.Delete,
                         label = stringResource(R.string.browser_screen_remove),
                         tint = MaterialTheme.colorScheme.error,
                         onClick = {

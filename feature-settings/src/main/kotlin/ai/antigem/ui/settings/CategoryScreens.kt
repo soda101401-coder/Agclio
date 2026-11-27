@@ -1,5 +1,7 @@
 package ai.antigem.ui.settings
 
+import ai.antigem.ui.designsystem.DsRoundedIcons
+
 import ai.antigem.ui.designsystem.DsSettingsGroup
 import ai.antigem.ui.designsystem.DsSettingsRow
 import ai.antigem.ui.designsystem.DsSectionHeader
@@ -175,16 +177,16 @@ internal fun ChatSettingsScreen(
         DsSettingsGroup(4, containerColor = cardBg) { index ->
             when (index) {
                 0 -> DsSettingsRow(stringResource(SettingsSection.GLOBAL_CONTEXT.titleRes),
-                    icon = Icons.Outlined.Psychology, showChevron = true,
+                    icon = DsRoundedIcons.Context, showChevron = true,
                     onClick = { onNavigate(SettingsSection.GLOBAL_CONTEXT) })
                 1 -> DsSettingsRow(stringResource(SettingsSection.AGENT_MEMORY.titleRes),
-                    icon = Icons.Outlined.Storage, showChevron = true,
+                    icon = DsRoundedIcons.Memory, showChevron = true,
                     onClick = { onNavigate(SettingsSection.AGENT_MEMORY) })
                 2 -> DsSettingsRow(stringResource(SettingsSection.SLASH_COMMANDS.titleRes),
                     icon = Icons.Outlined.Bolt, showChevron = true,
                     onClick = { onNavigate(SettingsSection.SLASH_COMMANDS) })
                 3 -> DsSettingsRow(stringResource(SettingsSection.STEM_RENDERING.titleRes),
-                    icon = Icons.Outlined.Code, showChevron = true,
+                    icon = DsRoundedIcons.Code, showChevron = true,
                     trailingText = if (stemInstalled) stringResource(R.string.claude_settings_screen_installed) else null,
                     onClick = { onNavigate(SettingsSection.STEM_RENDERING) })
             }
@@ -226,7 +228,7 @@ internal fun NotificationsSettingsScreen(cardBg: Color) {
             } else {
                 DsSettingsRow(
                     title = stringResource(R.string.agclio_notify_permission),
-                    icon = Icons.Outlined.Notifications,
+                    icon = DsRoundedIcons.Notifications,
                     trailing = {
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                             Box(Modifier.size(7.dp).background(
@@ -275,19 +277,19 @@ internal fun ExtensionsMenuScreen(
         SettingsRowGroup(
             items = listOf(
                 SettingsRowItem(
-                    Icons.Outlined.Extension,
+                    DsRoundedIcons.Extensions,
                     c.accentAlt,
                     stringResource(SettingsSection.WEBVIEW_EXTENSIONS.titleRes)
                 ) { onNavigate(SettingsSection.WEBVIEW_EXTENSIONS) },
                 SettingsRowItem(
-                    Icons.Outlined.Hub,
+                    DsRoundedIcons.Mcp,
                     c.info,
                     stringResource(SettingsSection.MCP.titleRes),
                     value = mcpValue,
                     valueColor = mcpColor
                 ) { onNavigate(SettingsSection.MCP) },
                 SettingsRowItem(
-                    Icons.Outlined.AutoAwesome,
+                    DsRoundedIcons.Skills,
                     c.accentPink,
                     stringResource(SettingsSection.SKILLS_PLUGINS.titleRes)
                 ) { onNavigate(SettingsSection.SKILLS_PLUGINS) }
@@ -361,7 +363,7 @@ internal fun DataAndSecurityMenuScreen(
                     ) { onNavigate(SettingsSection.BACKUPS) }
                 } else null,
                 SettingsRowItem(
-                    Icons.Outlined.History,
+                    DsRoundedIcons.History,
                     c.info,
                     stringResource(SettingsSection.PROJECT_CHECKPOINTS.titleRes),
                     value = when (checkpointSettings?.mode) {
@@ -373,7 +375,7 @@ internal fun DataAndSecurityMenuScreen(
                     valueColor = if (checkpointSettings?.isOn == true) QuotaGreen else null
                 ) { onNavigate(SettingsSection.PROJECT_CHECKPOINTS) },
                 SettingsRowItem(
-                    Icons.Outlined.Security,
+                    DsRoundedIcons.Security,
                     c.success,
                     stringResource(SettingsSection.DATA_PROTECTION.titleRes)
                 ) { onNavigate(SettingsSection.DATA_PROTECTION) }

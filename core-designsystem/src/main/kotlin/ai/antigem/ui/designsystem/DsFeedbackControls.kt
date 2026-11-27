@@ -40,7 +40,7 @@ fun DsToastNotice(toast: ChatToast, modifier: Modifier = Modifier) {
     val icon = when (toast.type) {
         ChatToastType.SUCCESS -> Icons.Outlined.CheckCircle
         ChatToastType.ERROR -> Icons.Outlined.ErrorOutline
-        ChatToastType.INFO -> Icons.Outlined.Info
+        ChatToastType.INFO -> DsRoundedIcons.About
     }
     DsHintBanner(text = toast.message, icon = icon, modifier = modifier, tone = tone)
 }
@@ -171,7 +171,7 @@ fun DsDisclosureHeader(
             Text(summary, style = AntiGemDesign.typography.rowSubtitle, color = colors.onSurfaceVariant,
                 maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
-        Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, contentDescription = null,
+        Icon(DsRoundedIcons.Right, contentDescription = null,
             tint = colors.onSurfaceVariant, modifier = Modifier.size(AntiGemDesign.iconSizes.md).rotate(rotation))
     }
 }

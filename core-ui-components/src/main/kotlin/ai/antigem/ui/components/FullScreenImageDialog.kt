@@ -1,5 +1,7 @@
 package ai.antigem.ui.components
 
+import ai.antigem.ui.designsystem.DsRoundedIcons
+
 import ai.antigem.core.resources.R
 import ai.antigem.ui.designsystem.DsIconButton
 import ai.antigem.ui.designsystem.DsIconKind
@@ -194,7 +196,7 @@ fun FullScreenImageDialog(
 
                 if (scale != 1f) {
                     DsIconButton(
-                        icon = Icons.Default.Refresh,
+                        icon = DsRoundedIcons.Refresh,
                         label = stringResource(R.string.full_screen_image_dialog_reset_zoom),
                         onClick = {
                             scale = 1f

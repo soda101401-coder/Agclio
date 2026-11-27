@@ -1,5 +1,7 @@
 package ai.antigem.ui.agents
 
+import ai.antigem.ui.designsystem.DsRoundedIcons
+
 import android.app.Application
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -304,7 +306,7 @@ internal fun AcpSettings(enabled: Set<AgentKind>) {
                 DsButton(
                     text = "ACP 官方目录",
                     kind = DsButtonKind.TEXT,
-                    leadingIcon = Icons.Outlined.OpenInNew,
+                    leadingIcon = DsRoundedIcons.External,
                     onClick = { runCatching { uriHandler.openUri("https://agentclientprotocol.com") } }
                 )
             }

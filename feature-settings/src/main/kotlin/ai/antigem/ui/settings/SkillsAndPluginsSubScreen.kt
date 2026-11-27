@@ -1,5 +1,7 @@
 package ai.antigem.ui.settings
 
+import ai.antigem.ui.designsystem.DsRoundedIcons
+
 import ai.antigem.ui.designsystem.DsExpandableContent
 import ai.antigem.ui.designsystem.DsSlidingSelectorStyle
 import ai.antigem.theme.AntiGemDesign
@@ -124,8 +126,8 @@ fun SkillsAndPluginsSubScreen(
 
             // Top Navigation Tabs
             val navTabs = listOf(
-                Triple(0, stringResource(R.string.skills_and_plugins_sub_screen_skills, skills.size.toString()), Icons.Outlined.Psychology),
-                Triple(1, stringResource(R.string.skills_and_plugins_sub_screen_plugins, installedPlugins.size.toString()), Icons.Outlined.Extension),
+                Triple(0, stringResource(R.string.skills_and_plugins_sub_screen_skills, skills.size.toString()), DsRoundedIcons.Skills),
+                Triple(1, stringResource(R.string.skills_and_plugins_sub_screen_plugins, installedPlugins.size.toString()), DsRoundedIcons.Extensions),
                 Triple(2, stringResource(R.string.skills_and_plugins_sub_screen_store), Icons.Outlined.Storefront)
             )
             val navIcons = remember(navTabs) { navTabs.associate { it.first to it.third } }
@@ -166,8 +168,8 @@ fun SkillsAndPluginsSubScreen(
                 0 -> Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     DsSettingsGroup(2) { index ->
                         if (index == 0) DsSettingsRow(title = stringResource(R.string.agclio_agent_github_skills),
-                            icon = Icons.Outlined.Add, showChevron = true, onClick = { showSkillsFromGitHub = true })
-                        else DsSettingsRow(title = "本地技能", icon = Icons.Outlined.Folder,
+                            icon = DsRoundedIcons.Add, showChevron = true, onClick = { showSkillsFromGitHub = true })
+                        else DsSettingsRow(title = "本地技能", icon = DsRoundedIcons.Folder,
                             showChevron = true, onClick = { showLocalSkills = true })
                     }
                     SkillsTabView(
@@ -181,7 +183,7 @@ fun SkillsAndPluginsSubScreen(
                 1 -> Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     DsSettingsGroup(1) {
                         DsSettingsRow(title = stringResource(R.string.agclio_agent_github_plugins),
-                            icon = Icons.Outlined.Add, showChevron = true, onClick = { showPluginFromGitHub = true })
+                            icon = DsRoundedIcons.Add, showChevron = true, onClick = { showPluginFromGitHub = true })
                     }
                     InstalledPluginsTabView(
                         plugins = installedPlugins,
@@ -330,7 +332,7 @@ private fun SkillItemCard(
         DsSettingsRow(title = "/${skill.name}",
             leading = {
                 if (!skill.logo.isNullOrBlank()) AsyncImage(model = skill.logo, contentDescription = null, modifier = Modifier.size(22.dp))
-                else Icon(Icons.Outlined.AutoAwesome, contentDescription = null, tint = MaterialTheme.colorScheme.onSurface, modifier = Modifier.size(22.dp))
+                else Icon(DsRoundedIcons.Skills, contentDescription = null, tint = MaterialTheme.colorScheme.onSurface, modifier = Modifier.size(22.dp))
             },
             trailingText = category, showChevron = true, onClick = onClick)
     }
@@ -366,7 +368,7 @@ private fun InstalledPluginsTabView(
                 if (isLoading) {
                     CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp, color = AppColors.info)
                 } else {
-                    Icon(Icons.Default.Refresh, contentDescription = stringResource(R.string.agent_sheet_ui_refresh), modifier = Modifier.size(18.dp))
+                    Icon(DsRoundedIcons.Refresh, contentDescription = stringResource(R.string.agent_sheet_ui_refresh), modifier = Modifier.size(18.dp))
                 }
             }
         }
@@ -459,7 +461,7 @@ private fun InstalledPluginCard(
                             .background(AppColors.info.copy(alpha = 0.12f)),
                         contentAlignment = Alignment.Center
                     ) {
-                        Icon(Icons.Outlined.Extension, contentDescription = null, tint = AppColors.info, modifier = Modifier.size(20.dp))
+                        Icon(DsRoundedIcons.Extensions, contentDescription = null, tint = AppColors.info, modifier = Modifier.size(20.dp))
                     }
                 }
 
@@ -529,7 +531,7 @@ private fun InstalledPluginCard(
                         )
                     } else {
                         Icon(
-                            Icons.Outlined.Delete,
+                            DsRoundedIcons.Delete,
                             contentDescription = stringResource(R.string.skills_and_plugins_sub_screen_delete_plugin_2),
                             tint = MaterialTheme.colorScheme.error.copy(alpha = 0.8f),
                             modifier = Modifier.size(18.dp)
@@ -562,7 +564,7 @@ private fun InstalledPluginCard(
                             AssistChip(
                                 onClick = { onSkillClick(s.name) },
                                 label = { Text("/${s.name}", fontSize = 11.sp, fontFamily = FontFamily.Monospace) },
-                                leadingIcon = { Icon(Icons.Outlined.AutoAwesome, contentDescription = null, modifier = Modifier.size(12.dp)) },
+                                leadingIcon = { Icon(DsRoundedIcons.Skills, contentDescription = null, modifier = Modifier.size(12.dp)) },
                                 shape = RoundedCornerShape(6.dp)
                             )
                         }
@@ -605,7 +607,7 @@ private fun GooglePluginsStoreTabView(
                 if (isLoading) {
                     CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp, color = AppColors.info)
                 } else {
-                    Icon(Icons.Default.Refresh, contentDescription = stringResource(R.string.agent_sheet_ui_refresh), modifier = Modifier.size(18.dp))
+                    Icon(DsRoundedIcons.Refresh, contentDescription = stringResource(R.string.agent_sheet_ui_refresh), modifier = Modifier.size(18.dp))
                 }
             }
         }
@@ -715,7 +717,7 @@ private fun GoogleCatalogPluginCard(
                     DsStatusPill(
                         label = stringResource(R.string.claude_settings_screen_installed),
                         tone = DsStatusTone.SUCCESS,
-                        icon = Icons.Default.Check
+                        icon = DsRoundedIcons.Check
                     )
                 } else {
                     DsButton(
@@ -724,7 +726,7 @@ private fun GoogleCatalogPluginCard(
                         kind = DsButtonKind.PRIMARY,
                         enabled = !isInstalling,
                         loading = isInstalling,
-                        leadingIcon = Icons.Default.Download,
+                        leadingIcon = DsRoundedIcons.Download,
                         minHeight = 32.dp
                     )
                 }
@@ -774,7 +776,7 @@ fun SkillDetailMarkdownDialog(
         }
         if (skill.content.isNotBlank()) SettingsContentCard {
             MarkdownContent(content = skill.content)
-        } else DsEmptyState(icon = Icons.Outlined.Description,
+        } else DsEmptyState(icon = DsRoundedIcons.File,
             title = stringResource(R.string.skills_and_plugins_sub_screen_no_markdown_content_found_in_skill_md))
     }
 }

@@ -1,5 +1,7 @@
 package ai.antigem.ui.settings.chroot
 
+import ai.antigem.ui.designsystem.DsRoundedIcons
+
 import ai.antigem.theme.AntiGemDesign
 import ai.antigem.ui.designsystem.DsSettingsGroup
 import ai.antigem.ui.designsystem.DsSettingsRow
@@ -138,7 +140,7 @@ fun ChrootRuntimeCard(
             !ai.antigem.data.preferences.AppBuildConfig.hasChroot -> "获取 chroot 版本"
             installs.isEmpty() -> "安装或查找 Ubuntu"
             else -> "添加 Ubuntu 环境"
-        }, icon = Icons.Outlined.Add, showChevron = true, onClick = { showSetup = true })
+        }, icon = DsRoundedIcons.Add, showChevron = true, onClick = { showSetup = true })
     }
 }
 
@@ -160,7 +162,7 @@ fun TermuxRuntimeCard(
         "Agclio",
         if (installed) stringResource(R.string.agclio_ui_runtime_installed)
         else stringResource(R.string.agclio_ui_runtime_not_installed),
-        Icons.Outlined.Terminal, AppColors.accentIndigo, cardBg, cardBorder
+        DsRoundedIcons.Terminal, AppColors.accentIndigo, cardBg, cardBorder
     ) {
         if (!installed) {
             DsButton(text = "安装 Agclio 的环境", onClick = onInstall)
@@ -330,7 +332,7 @@ fun ChrootManageScreen(
                 if (isActiveRuntime) {
                     DsHintBanner(
                         text = "它正在使用中：桥接和智能体会停止，手机将切回 Agclio 内置环境，删除完成后应用会重启。",
-                        icon = Icons.Outlined.Info,
+                        icon = DsRoundedIcons.About,
                         tone = DsStatusTone.WARNING
                     )
                 }
@@ -380,7 +382,7 @@ fun ChrootManageScreen(
         ChrootSection(
             install.name,
             "${install.os} · ${install.arch} · 用户 ${install.user}" + if (install.uid >= 0) "（uid ${install.uid}）" else "",
-            Icons.Outlined.Memory, stateColor, cardBg, cardBorder
+            DsRoundedIcons.Memory, stateColor, cardBg, cardBorder
         ) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(stateText, fontSize = 15.sp, fontWeight = FontWeight.Bold, color = stateColor, modifier = Modifier.weight(1f, fill = false))
@@ -433,7 +435,7 @@ fun ChrootManageScreen(
                     DsButton(
                         text = "启动",
                         enabled = busy == null,
-                        leadingIcon = Icons.Outlined.PlayArrow,
+                        leadingIcon = DsRoundedIcons.Play,
                         minHeight = 38.dp,
                         onClick = {
                             action("启动") {
@@ -488,7 +490,7 @@ fun ChrootManageScreen(
                     text = "删除此 Ubuntu…",
                     enabled = busy == null,
                     kind = DsButtonKind.DANGER,
-                    leadingIcon = Icons.Outlined.Delete,
+                    leadingIcon = DsRoundedIcons.Delete,
                     minHeight = 38.dp,
                     onClick = { deleteText = ""; confirmDelete = true }
                 )
@@ -507,7 +509,7 @@ fun ChrootManageScreen(
         ChrootSection(
             "挂载",
             "当前已挂载目录" + (s?.let { if (it.holderPid != null) "（私有命名空间）" else if (it.mounts.isNotEmpty()) "（Android 命名空间）" else "" } ?: ""),
-            Icons.Outlined.ViewList, AppColors.accentIndigo, cardBg, cardBorder
+            DsRoundedIcons.List, AppColors.accentIndigo, cardBg, cardBorder
         ) {
             val mounts = s?.mounts.orEmpty()
             if (mounts.isEmpty()) Text("没有挂载任何内容。", fontSize = 12.5.sp, color = AppColors.textSecondary)
@@ -632,7 +634,7 @@ fun ChrootManageScreen(
         }
 
         // ---------------- processes
-        ChrootSection("进程", "当前有 $procs 个进程在运行", Icons.Outlined.Memory, AppColors.accentTeal, cardBg, cardBorder) {
+        ChrootSection("进程", "当前有 $procs 个进程在运行", DsRoundedIcons.Memory, AppColors.accentTeal, cardBg, cardBorder) {
             DsDisclosureHeader(
                 title = "查看运行中进程",
                 summary = "$procs",
@@ -679,7 +681,7 @@ fun ChrootManageScreen(
                 }
             )
         }
-        ChrootSection("关于此手机", null, Icons.Outlined.Info, AppColors.textSecondary, cardBg, cardBorder) {
+        ChrootSection("关于此手机", null, DsRoundedIcons.About, AppColors.textSecondary, cardBg, cardBorder) {
             val p = probe
             ChrootKeyValue("Root", p?.rootManager ?: "…")
             ChrootKeyValue("挂载工具", p?.let { if (it.canPrivateNs) "unshare + nsenter (${it.busybox ?: "toybox"})" else "不支持 unshare/nsenter" } ?: "…")
@@ -732,7 +734,7 @@ private fun ChrootConfigSection(install: ChrootInstall, conf: ChrootConfig, card
     val inApp = ChrootManager.isInAppStorage(context, install.path)
     val dnsList = dns.split(',', ' ').map { it.trim() }.filter { it.isNotEmpty() }
 
-    ChrootSection("设置", "保存到 rootfs（.antigem/chroot.conf）；挂载会在 chroot 下次启动时生效", Icons.Outlined.Settings, AppColors.primary, cardBg, cardBorder) {
+    ChrootSection("设置", "保存到 rootfs（.antigem/chroot.conf）；挂载会在 chroot 下次启动时生效", DsRoundedIcons.Settings, AppColors.primary, cardBg, cardBorder) {
         ChrootSwitchRow("将手机存储挂载到 /sdcard", null, sdcard) { sdcard = it }
         if (sdcard) ChrootSwitchRow("只读 /sdcard", "chroot 中的程序无法修改或删除手机上的文件", sdcardRo) { sdcardRo = it }
         if (sdcard) ChrootSwitchRow(
@@ -835,7 +837,7 @@ private fun ChrootUserSection(install: ChrootInstall, cardBg: Color, cardBorder:
     ChrootSection(
         "用户 ${install.user}",
         "它的 uid 就是 Agclio 自己的（${android.os.Process.myUid()}），因此它与 App 共享的文件同时属于两者",
-        Icons.Outlined.Person, AppColors.accentPink, cardBg, cardBorder
+        DsRoundedIcons.Account, AppColors.accentPink, cardBg, cardBorder
     ) {
         DsPasswordField(
             value = password,
@@ -895,7 +897,7 @@ fun TermuxOnlyNotice(title: String, cardBg: Color, cardBorder: BorderStroke, not
         ChrootSection(
             "$title 依赖 Agclio 的内置环境",
             "此手机当前运行的是 Ubuntu chroot。$title 仍使用 Agclio 内置环境的工具，因此暂时在此处不可用。",
-            Icons.Outlined.Info, AppColors.warning, cardBg, cardBorder
+            DsRoundedIcons.About, AppColors.warning, cardBg, cardBorder
         ) {
             if (note != null) ChrootNote(note, AppColors.info)
             Spacer(Modifier.height(8.dp))

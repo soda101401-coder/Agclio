@@ -1,5 +1,7 @@
 package ai.antigem.ui.cloud
 
+import ai.antigem.ui.designsystem.DsRoundedIcons
+
 import ai.antigem.ui.settings.SettingsSegments
 import ai.antigem.ui.settings.SettingsDesign
 import ai.antigem.ui.settings.AgentSettingAction
@@ -161,7 +163,7 @@ fun AgyCloudSettingsCard(modifier: Modifier = Modifier) {
     Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.lg)) {
         DsSettingsGroup(1) {
             DsSettingsRow(title = stringResource(R.string.agy_cloud_ui_cloud_agents),
-                icon = Icons.Outlined.Cloud, trailing = { DsSwitch(enabled, { AgyCloud.setEnabled(it) }) })
+                icon = DsRoundedIcons.Cloud, trailing = { DsSwitch(enabled, { AgyCloud.setEnabled(it) }) })
         }
         Text(stringResource(R.string.agclio_agent_cloud_scope),
             style = AntiGemDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -170,7 +172,7 @@ fun AgyCloudSettingsCard(modifier: Modifier = Modifier) {
                 if (index == 0) {
                     DsSettingsRow(
                         title = stringResource(R.string.agy_cloud_ui_projects_and_repos),
-                        icon = Icons.Outlined.Cloud,
+                        icon = DsRoundedIcons.Cloud,
                         trailingText = when {
                             loading && projects.isEmpty() -> stringResource(R.string.agy_cloud_ui_loading)
                             cloudError != null && projects.isEmpty() -> stringResource(R.string.agy_cloud_ui_not_ready)
@@ -180,7 +182,7 @@ fun AgyCloudSettingsCard(modifier: Modifier = Modifier) {
                 } else {
                     DsSettingsRow(
                         title = stringResource(R.string.agy_cloud_ui_connections_row),
-                        icon = Icons.Outlined.Link,
+                        icon = DsRoundedIcons.Link,
                         trailingText = when {
                             !githubChecked -> "…"
                             github == null -> null
@@ -238,7 +240,7 @@ fun LazyListScope.cloudProjectsSection(
         WorkspacePickerRow(
             title = project.name,
             description = repoSummary(project),
-            icon = Icons.Outlined.Cloud,
+            icon = DsRoundedIcons.Cloud,
             selected = project.id == selectedId,
             index = index,
             count = projects.size
@@ -278,13 +280,13 @@ fun CloudProjectsDialog(
         Surface(Modifier.fillMaxSize(), color = dsGroupedCanvasColor()) {
             Column(Modifier.systemBarsPadding().padding(horizontal = SettingsDesign.PageGutter, vertical = 10.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(Icons.Outlined.Cloud, null, tint = AppColors.info, modifier = Modifier.size(22.dp))
+                    Icon(DsRoundedIcons.Cloud, null, tint = AppColors.info, modifier = Modifier.size(22.dp))
                     Spacer(Modifier.width(8.dp))
                     Column(Modifier.weight(1f)) {
                         Text(stringResource(R.string.agy_cloud_ui_cloud_agents), fontWeight = FontWeight.Bold, fontSize = 17.sp)
                         Text(stringResource(R.string.agy_cloud_ui_antigravity_remote_agents_google_ai_pro_ultra), fontSize = 11.5.sp, color = subtle())
                     }
-                    DsIconButton(icon = Icons.Outlined.Close, label = stringResource(R.string.accounts_ui_close), onClick = onDismiss)
+                    DsIconButton(icon = DsRoundedIcons.Close, label = stringResource(R.string.accounts_ui_close), onClick = onDismiss)
                 }
                 SettingsSegments(listOf(0 to stringResource(R.string.agy_cloud_ui_projects),
                     1 to stringResource(R.string.agy_cloud_ui_connections)), tab, { tab = it })
@@ -298,16 +300,16 @@ fun CloudProjectsDialog(
                             text = stringResource(R.string.agy_cloud_ui_new_cloud_project),
                             onClick = { editor = EditorTarget.New },
                             kind = DsButtonKind.PRIMARY,
-                            leadingIcon = Icons.Outlined.Add
+                            leadingIcon = DsRoundedIcons.Add
                         )
                         Spacer(Modifier.weight(1f))
                         if (loading) CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
-                        else DsIconButton(icon = Icons.Outlined.Refresh, label = stringResource(R.string.agent_sheet_ui_refresh), onClick = { scope.launch { AgyCloud.refreshProjects() } })
+                        else DsIconButton(icon = DsRoundedIcons.Refresh, label = stringResource(R.string.agent_sheet_ui_refresh), onClick = { scope.launch { AgyCloud.refreshProjects() } })
                     }
                     if (error != null) Text(error!!, fontSize = 12.sp, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(vertical = 6.dp))
                     LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(10.dp), contentPadding = androidx.compose.foundation.layout.PaddingValues(vertical = 8.dp)) {
                         if (projects.isEmpty() && !loading && error == null) item {
-                            DsEmptyState(icon = Icons.Outlined.Cloud, title = "暂无云项目")
+                            DsEmptyState(icon = DsRoundedIcons.Cloud, title = "暂无云项目")
                         }
                         items(projects, key = { it.id }) { p ->
                             ProjectCard(
@@ -406,11 +408,11 @@ private fun ProjectCard(
     Surface(shape = RoundedCornerShape(16.dp), color = dsGroupedCardColor(), modifier = Modifier.fillMaxWidth()) {
         Column(Modifier.padding(14.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(Icons.Outlined.Cloud, null, tint = AppColors.info, modifier = Modifier.size(18.dp))
+                Icon(DsRoundedIcons.Cloud, null, tint = AppColors.info, modifier = Modifier.size(18.dp))
                 Spacer(Modifier.width(8.dp))
                 Text(p.name, fontWeight = FontWeight.Bold, fontSize = 15.sp, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Box {
-                    DsIconButton(icon = Icons.Outlined.MoreVert, label = stringResource(R.string.text_selection_more), iconSize = 18.dp, modifier = Modifier.size(32.dp), onClick = { menu = true })
+                    DsIconButton(icon = DsRoundedIcons.More, label = stringResource(R.string.text_selection_more), iconSize = 18.dp, modifier = Modifier.size(32.dp), onClick = { menu = true })
                     DsAnchoredPopup(expanded = menu, onDismissRequest = { menu = false }) {
                         DsActionItem(text = { Text(stringResource(R.string.agy_cloud_ui_rename)) }, onClick = { menu = false; onRename() })
                         DsActionItem(text = { Text(stringResource(R.string.browser_screen_delete)) }, destructive = true, onClick = { menu = false; onDelete() })
@@ -421,14 +423,14 @@ private fun ProjectCard(
             if (p.repos.isEmpty()) Text(stringResource(R.string.agy_cloud_ui_no_repos_the_agent_starts_in_an), fontSize = 12.sp, color = subtle())
             p.repos.forEach { r ->
                 Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(vertical = 1.dp)) {
-                    if (r.is_private) Icon(Icons.Outlined.Lock, stringResource(R.string.agy_cloud_ui_private), tint = subtle(), modifier = Modifier.size(12.dp))
+                    if (r.is_private) Icon(DsRoundedIcons.Lock, stringResource(R.string.agy_cloud_ui_private), tint = subtle(), modifier = Modifier.size(12.dp))
                     Spacer(Modifier.width(4.dp))
                     Text(r.display_name.ifBlank { r.resource_id }, fontSize = 12.5.sp, fontFamily = FontFamily.Monospace)
                 }
             }
             Spacer(Modifier.height(10.dp))
-            if (onNewChat != null) AgentSettingAction(stringResource(R.string.agy_cloud_ui_new_chat_here), Icons.Outlined.Add, onClick = onNewChat)
-            AgentSettingAction(stringResource(R.string.agy_cloud_ui_repos), Icons.Outlined.Cloud, onClick = onRepos)
+            if (onNewChat != null) AgentSettingAction(stringResource(R.string.agy_cloud_ui_new_chat_here), DsRoundedIcons.Add, onClick = onNewChat)
+            AgentSettingAction(stringResource(R.string.agy_cloud_ui_repos), DsRoundedIcons.Cloud, onClick = onRepos)
         }
     }
 }
@@ -495,7 +497,7 @@ private fun CloudProjectEditor(
             }
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(stringResource(R.string.agy_cloud_ui_github_repos), fontWeight = FontWeight.SemiBold, fontSize = 14.sp, modifier = Modifier.weight(1f))
-                DsIconButton(icon = Icons.Outlined.Refresh, label = stringResource(R.string.browser_screen_reload), iconSize = 18.dp, modifier = Modifier.size(30.dp), onClick = { reload++ })
+                DsIconButton(icon = DsRoundedIcons.Refresh, label = stringResource(R.string.browser_screen_reload), iconSize = 18.dp, modifier = Modifier.size(30.dp), onClick = { reload++ })
             }
             when {
                 notConnected -> {
@@ -561,7 +563,7 @@ private fun ConnectionsTab(modifier: Modifier) {
                 stringResource(R.string.agy_cloud_ui_connect_opens_antigravity_s_page_for_it),
                 fontSize = 12.sp, color = subtle(), lineHeight = 16.sp, modifier = Modifier.weight(1f)
             )
-            DsIconButton(icon = Icons.Outlined.Refresh, label = stringResource(R.string.agent_sheet_ui_refresh), onClick = { reload++ })
+            DsIconButton(icon = DsRoundedIcons.Refresh, label = stringResource(R.string.agent_sheet_ui_refresh), onClick = { reload++ })
         }
         if (error != null) Text(error!!, fontSize = 12.5.sp, color = MaterialTheme.colorScheme.error)
         if (plugins == null && error == null) CircularProgressIndicator(Modifier.padding(16.dp).size(22.dp), strokeWidth = 2.dp)
@@ -621,12 +623,12 @@ fun CloudChatStrip(projectName: String?, onProject: () -> Unit, onPreview: () ->
             Modifier.weight(1f).clip(RoundedCornerShape(50)).clickable(onClick = onProject).padding(horizontal = 6.dp, vertical = 4.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Icon(Icons.Outlined.Cloud, null, tint = AppColors.info, modifier = Modifier.size(15.dp))
+            Icon(DsRoundedIcons.Cloud, null, tint = AppColors.info, modifier = Modifier.size(15.dp))
             Spacer(Modifier.width(5.dp))
             Text(projectName ?: stringResource(R.string.agy_cloud_ui_cloud), fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold, color = AppColors.info, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
-        StripChip(Icons.Outlined.Visibility, "预览", onPreview)
-        StripChip(Icons.Outlined.Terminal, "运行", onRunCommand)
+        StripChip(DsRoundedIcons.Eye, "预览", onPreview)
+        StripChip(DsRoundedIcons.Terminal, "运行", onRunCommand)
     }
 }
 

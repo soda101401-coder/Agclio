@@ -1,5 +1,7 @@
 package ai.antigem.ui.claude
 
+import ai.antigem.ui.designsystem.DsRoundedIcons
+
 import ai.antigem.theme.AppColors
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -136,7 +138,7 @@ fun PickerOption(
             if (selected) {
                 Spacer(Modifier.width(8.dp))
                 Icon(
-                    imageVector = Icons.Rounded.Check,
+                    imageVector = DsRoundedIcons.Check,
                     contentDescription = null,
                     tint = MaterialTheme.colorScheme.onSurface,
                     modifier = Modifier.size(20.dp)
@@ -175,7 +177,7 @@ fun ClaudePermissionModeSheet(
         }
         note?.let {
             Row(Modifier.padding(top = 4.dp, start = 4.dp, end = 4.dp), verticalAlignment = Alignment.Top) {
-                Icon(Icons.Outlined.Info, null, tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.45f), modifier = Modifier.size(15.dp))
+                Icon(DsRoundedIcons.About, null, tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.45f), modifier = Modifier.size(15.dp))
                 Spacer(Modifier.width(6.dp))
                 Text(it, fontSize = 11.5.sp, lineHeight = 15.sp, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.55f))
             }

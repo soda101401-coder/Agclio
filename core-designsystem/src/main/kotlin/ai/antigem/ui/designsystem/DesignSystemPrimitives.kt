@@ -217,9 +217,11 @@ fun DsSettingsRow(
         !enabled -> MaterialTheme.colorScheme.onSurface.copy(alpha = AntiGemDesign.alpha.disabled)
         else -> MaterialTheme.colorScheme.onSurface
     }
+    val roundedIcon = icon != null && DsRoundedIcons.contains(icon)
     val iconTint = when {
         destructive -> AppColors.danger
         !enabled -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = AntiGemDesign.alpha.disabled)
+        roundedIcon -> DsRoundedIcons.foreground()
         else -> MaterialTheme.colorScheme.onSurface.copy(alpha = 0.86f)
     }
     Row(
@@ -238,7 +240,7 @@ fun DsSettingsRow(
                 imageVector = icon,
                 contentDescription = null,
                 tint = iconTint,
-                modifier = Modifier.size(22.dp)
+                modifier = Modifier.size(if (roundedIcon) DsRoundedIcons.settingsSize else 22.dp)
             )
             Spacer(Modifier.width(14.dp))
         }
@@ -282,7 +284,7 @@ fun DsSettingsRow(
             )
             Spacer(Modifier.width(4.dp))
             Icon(
-                imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+                imageVector = DsRoundedIcons.Right,
                 contentDescription = null,
                 tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.65f),
                 modifier = Modifier.size(20.dp).rotate(rotation)

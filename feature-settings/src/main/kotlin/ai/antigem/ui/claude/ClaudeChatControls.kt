@@ -1,5 +1,7 @@
 package ai.antigem.ui.claude
 
+import ai.antigem.ui.designsystem.DsRoundedIcons
+
 import ai.antigem.theme.AppColors
 import ai.antigem.core.resources.R
 import ai.antigem.ui.agents.AgentMark
@@ -386,7 +388,7 @@ fun ReadOnlySubagentNote(agentType: String?, modifier: Modifier = Modifier) {
         color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)
     ) {
         Row(Modifier.padding(horizontal = 14.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-            Icon(Icons.Outlined.AccountTree, null, tint = AppColors.primary, modifier = Modifier.size(16.dp))
+            Icon(DsRoundedIcons.Branch, null, tint = AppColors.primary, modifier = Modifier.size(16.dp))
             Spacer(Modifier.width(8.dp))
             Text(
                 text = (agentType?.takeIf { it.isNotBlank() }?.let { "$it 子智能体" } ?: "子智能体") +
@@ -468,7 +470,7 @@ private fun SubagentsMenuHeader(total: Int, running: Int) {
     val green = ai.antigem.theme.AppColors.success
     val muted = MaterialTheme.colorScheme.onSurface
     Row(Modifier.fillMaxWidth().padding(start = 14.dp, end = 12.dp, top = 6.dp, bottom = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-        Icon(Icons.AutoMirrored.Filled.CallSplit, null, tint = AppColors.primary, modifier = Modifier.size(16.dp))
+        Icon(DsRoundedIcons.Branch, null, tint = AppColors.primary, modifier = Modifier.size(16.dp))
         Spacer(Modifier.width(8.dp))
         Text(stringResource(R.string.claude_chat_controls_subagents), fontSize = 14.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface)
         Spacer(Modifier.width(6.dp))
@@ -526,7 +528,7 @@ private fun SubagentTreeRow(row: SubagentTreeItem, onClick: () -> Unit) {
                 contentAlignment = Alignment.Center
             ) {
                 Icon(
-                    if (nested) Icons.AutoMirrored.Filled.CallSplit else Icons.Outlined.SmartToy, null,
+                    if (nested) DsRoundedIcons.Branch else DsRoundedIcons.Agent, null,
                     tint = if (nested) MaterialTheme.colorScheme.onSurfaceVariant else AppColors.primary,
                     modifier = Modifier.size(16.dp)
                 )
@@ -560,14 +562,14 @@ private fun SubagentTreeRow(row: SubagentTreeItem, onClick: () -> Unit) {
                 )
                 if (row.children > 0) {
                     Spacer(Modifier.width(6.dp))
-                    Icon(Icons.AutoMirrored.Filled.CallSplit, null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(11.dp))
+                    Icon(DsRoundedIcons.Branch, null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(11.dp))
                     Text("${row.children}", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
         }
         Spacer(Modifier.width(8.dp))
         Text(subagentAge(a.updatedAt), fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f))
-        Icon(Icons.Outlined.ChevronRight, null, tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f), modifier = Modifier.size(18.dp))
+        Icon(DsRoundedIcons.Right, null, tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f), modifier = Modifier.size(18.dp))
     }
 }
 

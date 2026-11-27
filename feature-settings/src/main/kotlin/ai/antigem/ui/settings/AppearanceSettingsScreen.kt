@@ -5,6 +5,8 @@
 
 package ai.antigem.ui.settings
 
+import ai.antigem.ui.designsystem.DsRoundedIcons
+
 import ai.antigem.data.preferences.ChatInlineAccent
 import ai.antigem.data.preferences.ChatDisplayPrefs
 import androidx.compose.ui.semantics.Role
@@ -380,7 +382,7 @@ private fun AppearanceSubScreen(
                             horizontalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
                             Icon(
-                                imageVector = if (option.value == "VERTICAL") Icons.Outlined.ExpandLess else Icons.Outlined.ChevronRight,
+                                imageVector = if (option.value == "VERTICAL") DsRoundedIcons.Up else DsRoundedIcons.Right,
                                 contentDescription = null,
                                 tint = contentColor,
                                 modifier = Modifier.size(16.dp)
@@ -411,7 +413,7 @@ private fun AppearanceSubScreen(
                 2 -> AppearanceDetailRow(stringResource(R.string.agclio_ui_icon_order), stringResource(R.string.agclio_ui_item_count, floatingSwitcherItems.size), opened == "floatingIcons", { toggle("floatingIcons") }) {
                     AppearanceShortcutList(floatingSwitcherItems, onSetFloatingSwitcherItems, floating = true)
                 }
-                3 -> DsSettingsRow(stringResource(R.string.agclio_ui_reset_floating_position), icon = Icons.Outlined.Refresh, onClick = onResetFloatingSwitcherPosition)
+                3 -> DsSettingsRow(stringResource(R.string.agclio_ui_reset_floating_position), icon = DsRoundedIcons.Refresh, onClick = onResetFloatingSwitcherPosition)
             }
         }
 
@@ -461,7 +463,7 @@ private fun AppearanceDetailRow(
 ) {
     Column(Modifier.fillMaxWidth()) {
         DsSettingsRow(title, trailingText = value, onClick = onToggle, trailing = {
-            Icon(if (expanded) Icons.Outlined.ExpandLess else Icons.Outlined.ExpandMore,
+            Icon(if (expanded) DsRoundedIcons.Up else DsRoundedIcons.Down,
                 contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
         })
         DsExpandableContent(expanded) {
@@ -507,12 +509,12 @@ private fun AppearanceShortcutList(items: List<String>, onSetItems: (List<String
         }
         val icon = when (id) {
             "newchat" -> Icons.Outlined.AddComment
-            "ide" -> Icons.Outlined.Code
-            "terminal" -> Icons.Outlined.Terminal
+            "ide" -> DsRoundedIcons.Code
+            "terminal" -> DsRoundedIcons.Terminal
             "notes" -> Icons.Outlined.EditNote
-            "files" -> Icons.Outlined.FolderOpen
+            "files" -> DsRoundedIcons.FolderOpen
             "run" -> Icons.Outlined.PlayCircle
-            else -> Icons.Outlined.ChatBubbleOutline
+            else -> DsRoundedIcons.Chat
         }
         val order = current.indexOf(id)
         val contentColor = MaterialTheme.colorScheme.onSurface
@@ -547,14 +549,14 @@ private fun AppearanceShortcutList(items: List<String>, onSetItems: (List<String
                     val canMoveUp = order > 0
                     val canMoveDown = order < current.lastIndex
                     DsIconButton(
-                        icon = Icons.Outlined.ExpandLess,
+                        icon = DsRoundedIcons.Up,
                         label = stringResource(R.string.settings_dialog_move_up),
                         onClick = { move(order, order - 1) },
                         enabled = canMoveUp,
                         tint = if (canMoveUp) moveTint else disabledMoveTint
                     )
                     DsIconButton(
-                        icon = Icons.Outlined.ExpandMore,
+                        icon = DsRoundedIcons.Down,
                         label = stringResource(R.string.settings_dialog_move_down),
                         onClick = { move(order, order + 1) },
                         enabled = canMoveDown,

@@ -1,5 +1,7 @@
 package ai.antigem.ui.opencode
 
+import ai.antigem.ui.designsystem.DsRoundedIcons
+
 import ai.antigem.core.resources.R
 import androidx.compose.ui.res.stringResource
 import androidx.compose.material.icons.Icons
@@ -54,15 +56,15 @@ fun openCodeApprovalItems(pending: List<OpenCodeTranscript.Permission>, backend:
     }
 
 private fun permissionTitle(action: String): Pair<ImageVector, String> = when (action) {
-    "shell", "bash" -> Icons.Outlined.Terminal to "要执行命令吗？"
+    "shell", "bash" -> DsRoundedIcons.Terminal to "要执行命令吗？"
     "edit" -> Icons.Outlined.EditNote to "要修改文件吗？"
     "write" -> Icons.AutoMirrored.Outlined.NoteAdd to "要创建文件吗？"
     "webfetch" -> Icons.Outlined.Language to "要抓取网页吗？"
     "websearch" -> Icons.Outlined.TravelExplore to "要搜索网页吗？"
-    "read", "list", "glob", "grep" -> Icons.Outlined.FolderOpen to "要读取吗？"
-    "external_directory" -> Icons.Outlined.FolderOpen to "要在项目外操作吗？"
-    "skill" -> Icons.Outlined.Extension to "要使用技能吗？"
-    else -> Icons.Outlined.Shield to "允许 $action？"
+    "read", "list", "glob", "grep" -> DsRoundedIcons.FolderOpen to "要读取吗？"
+    "external_directory" -> DsRoundedIcons.FolderOpen to "要在项目外操作吗？"
+    "skill" -> DsRoundedIcons.Extensions to "要使用技能吗？"
+    else -> DsRoundedIcons.Security to "允许 $action？"
 }
 
 @Composable

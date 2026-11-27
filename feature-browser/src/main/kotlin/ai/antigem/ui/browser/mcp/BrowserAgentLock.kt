@@ -1,5 +1,7 @@
 package ai.antigem.ui.browser.mcp
 
+import ai.antigem.ui.designsystem.DsRoundedIcons
+
 import android.content.Context
 import android.net.Uri
 import android.os.SystemClock
@@ -251,7 +253,7 @@ fun BrowserAgentLockOverlay(onUnlock: () -> Unit, modifier: Modifier = Modifier)
         ) {
             Icon(Icons.Filled.DragIndicator, contentDescription = androidx.compose.ui.res.stringResource(ai.antigem.core.resources.R.string.browser_agent_lock_drag), tint = Color.White.copy(alpha = 0.55f), modifier = Modifier.size(18.dp))
             Spacer(Modifier.width(2.dp))
-            Icon(Icons.Outlined.Lock, contentDescription = null, tint = Color.White, modifier = Modifier.size(14.dp))
+            Icon(DsRoundedIcons.Lock, contentDescription = null, tint = Color.White, modifier = Modifier.size(14.dp))
             Spacer(Modifier.width(6.dp))
             Text(androidx.compose.ui.res.stringResource(ai.antigem.core.resources.R.string.browser_agent_lock_ai_controls_tab), color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Medium)
             Spacer(Modifier.width(2.dp))

@@ -1,5 +1,7 @@
 package ai.antigem.ui.components
 
+import ai.antigem.ui.designsystem.DsRoundedIcons
+
 import ai.antigem.core.resources.R
 import ai.antigem.ui.designsystem.DsButton
 import ai.antigem.ui.designsystem.DsButtonKind
@@ -187,12 +189,12 @@ fun MemoryChipView(body: String, complete: Boolean, modifier: Modifier = Modifie
                         text = stringResource(R.string.browser_screen_undo),
                         onClick = { confirmUndo = true },
                         kind = DsButtonKind.TEXT,
-                        leadingIcon = Icons.AutoMirrored.Outlined.Undo,
+                        leadingIcon = DsRoundedIcons.Undo,
                         minHeight = 36.dp
                     )
                 }
                 Icon(
-                    if (expanded) Icons.Filled.KeyboardArrowUp else Icons.Filled.KeyboardArrowDown,
+                    if (expanded) DsRoundedIcons.Up else DsRoundedIcons.Down,
                     contentDescription = if (expanded) stringResource(R.string.memory_chip_hide_what_was_written) else stringResource(R.string.memory_chip_show_what_was_written),
                     tint = muted,
                     modifier = Modifier.padding(end = 6.dp).size(20.dp)

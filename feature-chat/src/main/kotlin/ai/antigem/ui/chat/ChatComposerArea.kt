@@ -5,6 +5,8 @@
 
 package ai.antigem.ui.chat
 
+import ai.antigem.ui.designsystem.DsRoundedIcons
+
 import ai.antigem.core.resources.R
 import androidx.compose.ui.res.stringResource
 import ai.antigem.ui.components.ChatToastType
@@ -501,12 +503,12 @@ internal fun ChatComposerArea(
                                                 horizontalArrangement = Arrangement.spacedBy(5.dp),
                                                 verticalAlignment = Alignment.CenterVertically
                                             ) {
-                                                Icon(Icons.Outlined.Folder, null, Modifier.size(14.dp),
+                                                Icon(DsRoundedIcons.Folder, null, Modifier.size(14.dp),
                                                     tint = MaterialTheme.colorScheme.onSurfaceVariant)
                                                 Text(bottomWorkspaceName, fontSize = 13.sp, fontWeight = FontWeight.Medium,
                                                     color = MaterialTheme.colorScheme.onSurface, maxLines = 1,
                                                     overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = panelWidth * 0.65f))
-                                                Icon(Icons.Outlined.KeyboardArrowUp, null, Modifier.size(15.dp),
+                                                Icon(DsRoundedIcons.Up, null, Modifier.size(15.dp),
                                                     tint = MaterialTheme.colorScheme.onSurfaceVariant)
                                             }
                                         }

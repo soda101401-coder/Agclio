@@ -1,5 +1,7 @@
 package ai.antigem.ui.agents
 
+import ai.antigem.ui.designsystem.DsRoundedIcons
+
 import ai.antigem.theme.AppColors
 import ai.antigem.theme.AntiGemDesign
 import ai.antigem.core.resources.R
@@ -509,8 +511,8 @@ fun AgentStatusMenu(
         DsHairlineDivider(Modifier.padding(top = 12.dp))
         DsActionItem(
             text = { Text(stringResource(R.string.agent_status_ui_server_logs)) },
-            leadingIcon = { Icon(Icons.Outlined.Terminal, null, modifier = Modifier.size(18.dp)) },
-            trailingIcon = { Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(18.dp)) },
+            leadingIcon = { Icon(DsRoundedIcons.Terminal, null, modifier = Modifier.size(18.dp)) },
+            trailingIcon = { Icon(DsRoundedIcons.Right, null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(18.dp)) },
             onClick = {
                 onDismiss()
                 onOpenServerLogs()

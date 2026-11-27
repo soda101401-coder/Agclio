@@ -1,5 +1,7 @@
 package ai.antigem.ui.components
 
+import ai.antigem.ui.designsystem.DsRoundedIcons
+
 import ai.antigem.theme.AppColors
 
 import ai.antigem.core.resources.R
@@ -188,7 +190,7 @@ fun MessageBubble(
                             modifier = Modifier.size(28.dp)
                         ) {
                             Icon(
-                                imageVector = Icons.Outlined.ContentCopy,
+                                imageVector = DsRoundedIcons.Copy,
                                 contentDescription = stringResource(R.string.copy_text),
                                 tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.5f),
                                 modifier = Modifier.size(15.dp)
@@ -206,7 +208,7 @@ fun MessageBubble(
                             modifier = Modifier.size(28.dp)
                         ) {
                             Icon(
-                                imageVector = Icons.Outlined.Edit,
+                                imageVector = DsRoundedIcons.Edit,
                                 contentDescription = stringResource(R.string.message_bubble_edit_prompt),
                                 tint = AppColors.primary,
                                 modifier = Modifier.size(15.dp)
@@ -224,7 +226,7 @@ fun MessageBubble(
                             modifier = Modifier.size(28.dp)
                         ) {
                             Icon(
-                                imageVector = Icons.Outlined.Refresh,
+                                imageVector = DsRoundedIcons.Refresh,
                                 contentDescription = stringResource(R.string.message_bubble_retry_prompt),
                                 tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.5f),
                                 modifier = Modifier.size(16.dp)
@@ -486,7 +488,7 @@ fun UserMessageBubble(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Icon(
-                    imageVector = Icons.Outlined.History,
+                    imageVector = DsRoundedIcons.History,
                     contentDescription = null,
                     tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.45f),
                     modifier = Modifier.size(12.dp)
@@ -530,7 +532,7 @@ fun UserMessageBubble(
                 // The full prompt as sent, hidden parts included
                 Spacer(modifier = Modifier.width(4.dp))
                 DsIconButton(
-                    icon = Icons.Outlined.Visibility,
+                    icon = DsRoundedIcons.Eye,
                     label = stringResource(R.string.message_bubble_view_full_prompt),
                     onClick = {
                         showFullPrompt = true
@@ -559,7 +561,7 @@ fun UserMessageBubble(
                 if (checkpoint != null && onRestoreCheckpoint != null) {
                     Spacer(modifier = Modifier.width(4.dp))
                     DsIconButton(
-                        icon = Icons.Outlined.History,
+                        icon = DsRoundedIcons.History,
                         label = stringResource(R.string.message_bubble_restore_to_before_this_message),
                         onClick = {
                             onRestoreCheckpoint(message)
@@ -650,7 +652,7 @@ fun AssistantMessageFooter(
         // a mistaken tap must not replace the reply: ask first
         var confirmRetry by remember { mutableStateOf(false) }
         if (canRetry) DsIconButton(
-            icon = Icons.Outlined.Refresh,
+            icon = DsRoundedIcons.Refresh,
             label = stringResource(R.string.message_bubble_regenerate_response),
             onClick = { confirmRetry = true },
             tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.4f),
@@ -686,7 +688,7 @@ fun AssistantMessageFooter(
         if (onShowArtifacts != null && artifactsCount > 0) {
             Spacer(modifier = Modifier.width(4.dp))
             DsIconButton(
-                icon = Icons.Outlined.Layers,
+                icon = DsRoundedIcons.Runtime,
                 label = stringResource(R.string.message_bubble_view_artifacts, artifactsCount.toString()),
                 onClick = onShowArtifacts,
                 tint = AppColors.primary,
@@ -1085,7 +1087,7 @@ private fun UserMessageDocumentItem(
             verticalAlignment = Alignment.CenterVertically
         ) {
             Icon(
-                imageVector = Icons.AutoMirrored.Outlined.InsertDriveFile,
+                imageVector = DsRoundedIcons.File,
                 contentDescription = null,
                 tint = AppColors.primary,
                 modifier = Modifier.size(24.dp)

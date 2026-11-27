@@ -1,5 +1,7 @@
 package ai.antigem.ui.components
 
+import ai.antigem.ui.designsystem.DsRoundedIcons
+
 import ai.antigem.core.resources.R
 import ai.antigem.ui.designsystem.DsHairlineDivider
 import ai.antigem.ui.designsystem.DsIconButton
@@ -264,7 +266,7 @@ fun CodeBlock(
                     ) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Icon(
-                                imageVector = Icons.Outlined.Code,
+                                imageVector = DsRoundedIcons.Code,
                                 contentDescription = null,
                                 tint = if (selectedTab == 0) Color.White else AppColors.codeText.copy(alpha = 0.6f),
                                 modifier = Modifier.size(13.dp)
@@ -289,7 +291,7 @@ fun CodeBlock(
                     ) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Icon(
-                                imageVector = Icons.Filled.PlayArrow,
+                                imageVector = DsRoundedIcons.Play,
                                 contentDescription = null,
                                 tint = if (selectedTab == 1) Color.White else AppColors.codeText.copy(alpha = 0.6f),
                                 modifier = Modifier.size(13.dp)
@@ -310,7 +312,7 @@ fun CodeBlock(
                 // In Preview Mode: Reload button
                 if (selectedTab == 1) {
                     DsIconButton(
-                        icon = Icons.Default.Refresh,
+                        icon = DsRoundedIcons.Refresh,
                         label = stringResource(R.string.code_block_reload_preview),
                         onClick = { reloadKey++ },
                         tint = AppColors.codeText.copy(alpha = 0.7f),
@@ -322,7 +324,7 @@ fun CodeBlock(
 
             // Fullscreen Button (always present for all code blocks and preview modes)
             DsIconButton(
-                icon = Icons.Outlined.OpenInFull,
+                icon = DsRoundedIcons.Fullscreen,
                 label = stringResource(R.string.code_block_fullscreen),
                 onClick = { isFullscreen = true },
                 tint = AppColors.codeText.copy(alpha = 0.7f),
@@ -333,7 +335,7 @@ fun CodeBlock(
             // Expand / Collapse toggle for long code
             if (isLongCode && selectedTab == 0) {
                 DsIconButton(
-                    icon = if (isExpanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
+                    icon = if (isExpanded) DsRoundedIcons.Up else DsRoundedIcons.Down,
                     label = if (isExpanded) stringResource(R.string.code_block_collapse_code_block) else stringResource(R.string.code_block_expand_full_height),
                     onClick = { toggleExpand() },
                     tint = if (isExpanded) AppColors.primary else AppColors.codeText.copy(alpha = 0.7f),
@@ -344,7 +346,7 @@ fun CodeBlock(
 
             // Copy Button
             DsIconButton(
-                icon = if (isCopied) Icons.Default.Check else DsIconKind.Copy.vector,
+                icon = if (isCopied) DsRoundedIcons.Check else DsIconKind.Copy.vector,
                 label = if (isCopied) stringResource(R.string.code_block_copied) else stringResource(R.string.code_block_copy_code),
                 onClick = {
                     val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
@@ -361,7 +363,7 @@ fun CodeBlock(
             // Run Button (shell code only): edit the command, then run it in a terminal over the chat
             if (isShellCode) {
                 DsIconButton(
-                    icon = Icons.Filled.PlayArrow,
+                    icon = DsRoundedIcons.Play,
                     label = stringResource(R.string.chat_command_run_dialog_run_in_terminal),
                     onClick = { showRunDialog = true },
                     tint = AppColors.primary,
@@ -455,7 +457,7 @@ fun CodeBlock(
                         )
                         Spacer(modifier = Modifier.width(4.dp))
                         Icon(
-                            imageVector = if (isExpanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
+                            imageVector = if (isExpanded) DsRoundedIcons.Up else DsRoundedIcons.Down,
                             contentDescription = null,
                             tint = AppColors.primary,
                             modifier = Modifier.size(14.dp)
@@ -553,7 +555,7 @@ fun CodeBlock(
 
                                 if (selectedTab == 1) {
                                     DsIconButton(
-                                        icon = Icons.Default.Refresh,
+                                        icon = DsRoundedIcons.Refresh,
                                         label = stringResource(R.string.browser_screen_reload),
                                         onClick = { reloadKey++ }
                                     )
@@ -569,7 +571,7 @@ fun CodeBlock(
                             }
 
                             DsIconButton(
-                                icon = if (modalCopied) Icons.Default.Check else DsIconKind.Copy.vector,
+                                icon = if (modalCopied) DsRoundedIcons.Check else DsIconKind.Copy.vector,
                                 label = stringResource(R.string.code_block_copy_code),
                                 onClick = {
                                     val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager

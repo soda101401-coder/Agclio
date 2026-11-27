@@ -2,6 +2,7 @@ package ai.antigem.ui.settings
 
 import ai.antigem.ui.designsystem.DsSettingsRow
 import ai.antigem.ui.designsystem.DsSettingsGroup
+import ai.antigem.ui.designsystem.DsRoundedIcons
 
 import ai.antigem.core.resources.R
 import ai.antigem.data.adb.AdbConnectManager
@@ -259,7 +260,7 @@ private fun AndroidDevFeatureGuideDialog(state: AndroidDevManager.State, onDismi
                 Hint("adev 会在当前目录自动配置 Java、Android SDK、Gradle、Flutter 和 Node.js 路径。adev-new 支持 compose、flutter 和 rn 模板。")
                 DsHintBanner(
                     text = "路径约束：项目请放在 Termux / Ubuntu 主目录（例如 ~/${AndroidDevManager.PROJECTS_DIR}），不要放在共享存储（/sdcard），否则文件权限与符号链接会导致 Gradle / Flutter 构建失败。",
-                    icon = Icons.Outlined.Info,
+                    icon = DsRoundedIcons.About,
                     tone = DsStatusTone.WARNING
                 )
             }
@@ -481,7 +482,7 @@ private fun SkillCard(state: AndroidDevManager.State, busy: Boolean, cardBg: Col
             DsButton(
                 text = if (state.pluginInstalled) stringResource(R.string.android_dev_screen_update_skill) else stringResource(R.string.android_dev_screen_install_skill),
                 enabled = !busy,
-                leadingIcon = Icons.Outlined.Extension,
+                leadingIcon = DsRoundedIcons.Extensions,
                 onClick = AndroidDevManager::installSkillPlugin
             )
             DsButton(
@@ -573,7 +574,7 @@ private fun DevCopyLine(text: String, mono: Boolean = false) {
             if (mono) Mono(text) else Text(text, fontSize = 12.5.sp, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.85f))
         }
         DsIconButton(
-            icon = Icons.Outlined.ContentCopy,
+            icon = DsRoundedIcons.Copy,
             label = stringResource(R.string.copy_text),
             onClick = { clipboard.setText(AnnotatedString(text)) }
         )

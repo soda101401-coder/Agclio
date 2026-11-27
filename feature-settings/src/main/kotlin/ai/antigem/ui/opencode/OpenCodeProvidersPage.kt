@@ -1,5 +1,7 @@
 package ai.antigem.ui.opencode
 
+import ai.antigem.ui.designsystem.DsRoundedIcons
+
 import ai.antigem.theme.AntiGemDesign
 import ai.antigem.ui.settings.SettingsDesign
 import ai.antigem.ui.designsystem.DsSlidingSelectorStyle
@@ -117,7 +119,7 @@ private fun toast(msg: String, ok: Boolean = true) = AppToastHelper.showToast(ms
 
 private fun methodIcon(m: OpenCodeAuth.Method): ImageVector = when {
     m.isKey -> Icons.Outlined.Key
-    m.isExternal -> Icons.Outlined.Link
+    m.isExternal -> DsRoundedIcons.Link
     m.looksLikeDeviceCode -> Icons.Outlined.Devices
     else -> Icons.Outlined.OpenInBrowser
 }
@@ -163,7 +165,7 @@ fun OpenCodeProvidersPage(backend: OpenCodeChatBackend) {
                 )
             }
             if (loading) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp, color = AppColors.primary)
-            else DsIconButton(icon = Icons.Outlined.Refresh, label = stringResource(R.string.agent_sheet_ui_refresh), onClick = { scope.launch { reload() } })
+            else DsIconButton(icon = DsRoundedIcons.Refresh, label = stringResource(R.string.agent_sheet_ui_refresh), onClick = { scope.launch { reload() } })
         }
         error?.let { Text(it, fontSize = 11.5.sp, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(top = 4.dp)) }
 
@@ -268,7 +270,7 @@ fun OpenCodeProvidersPage(backend: OpenCodeChatBackend) {
             onClick = { showAll = true },
             kind = DsButtonKind.PRIMARY,
             enabled = integrations.isNotEmpty(),
-            leadingIcon = Icons.Outlined.Search,
+            leadingIcon = DsRoundedIcons.Search,
             modifier = Modifier.fillMaxWidth()
         )
     }
@@ -319,7 +321,7 @@ private fun ModelsCard(backend: OpenCodeChatBackend) {
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Icon(
-                    if (open) Icons.Outlined.KeyboardArrowDown else Icons.AutoMirrored.Outlined.KeyboardArrowRight, null,
+                    if (open) DsRoundedIcons.Down else DsRoundedIcons.Right, null,
                     tint = dim, modifier = Modifier.size(18.dp)
                 )
                 Spacer(Modifier.width(6.dp))
@@ -523,7 +525,7 @@ private fun ProviderSignInSheet(backend: OpenCodeChatBackend, integ: OpenCodeAut
                                 Text(code, fontSize = 26.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace, letterSpacing = 2.sp,
                                     modifier = Modifier.weight(1f), textAlign = TextAlign.Center)
                                 DsIconButton(
-                                    icon = Icons.Outlined.ContentCopy,
+                                    icon = DsRoundedIcons.Copy,
                                     label = stringResource(R.string.code_block_copy_code),
                                     tint = AppColors.primary,
                                     onClick = {
@@ -541,7 +543,7 @@ private fun ProviderSignInSheet(backend: OpenCodeChatBackend, integ: OpenCodeAut
                     DsButton(
                         text = if (code != null) stringResource(R.string.open_code_providers_page_copy_code_open_sign_in_page) else stringResource(R.string.codex_settings_screen_open_sign_in_page),
                         kind = DsButtonKind.PRIMARY,
-                        leadingIcon = Icons.AutoMirrored.Outlined.OpenInNew,
+                        leadingIcon = DsRoundedIcons.External,
                         modifier = Modifier.fillMaxWidth(),
                         onClick = {
                             if (code != null) (context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager).setPrimaryClip(ClipData.newPlainText("Code", code))

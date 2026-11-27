@@ -1,5 +1,7 @@
 package ai.antigem.ui.ide
 
+import ai.antigem.ui.designsystem.DsRoundedIcons
+
 import ai.antigem.theme.AppColors
 import ai.antigem.core.resources.R
 import androidx.compose.ui.res.stringResource
@@ -160,7 +162,7 @@ fun UnifiedDiffViewer(
                     modifier = Modifier.size(30.dp)
                 ) {
                     Icon(
-                        imageVector = Icons.Default.Edit,
+                        imageVector = DsRoundedIcons.Edit,
                         contentDescription = stringResource(R.string.unified_diff_viewer_open_current_file_editable),
                         tint = ai.antigem.theme.AppColors.success,
                         modifier = Modifier.size(17.dp)
@@ -173,7 +175,7 @@ fun UnifiedDiffViewer(
                     modifier = Modifier.size(30.dp)
                 ) {
                     Icon(
-                        imageVector = Icons.Default.History,
+                        imageVector = DsRoundedIcons.History,
                         contentDescription = stringResource(R.string.unified_diff_viewer_open_revision_file_read_only),
                         tint = AppColors.primary,
                         modifier = Modifier.size(18.dp)
@@ -186,7 +188,7 @@ fun UnifiedDiffViewer(
                     modifier = Modifier.size(30.dp)
                 ) {
                     Icon(
-                        imageVector = Icons.Default.Close,
+                        imageVector = DsRoundedIcons.Close,
                         contentDescription = stringResource(R.string.unified_diff_viewer_close_diff),
                         tint = ai.antigem.theme.AppColors.editorMuted,
                         modifier = Modifier.size(18.dp)

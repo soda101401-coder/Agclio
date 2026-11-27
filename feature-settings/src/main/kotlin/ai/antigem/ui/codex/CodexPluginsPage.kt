@@ -1,5 +1,7 @@
 package ai.antigem.ui.codex
 
+import ai.antigem.ui.designsystem.DsRoundedIcons
+
 import ai.antigem.theme.AntiGemDesign
 import ai.antigem.ui.settings.SettingsDesign
 import ai.antigem.ui.designsystem.DsSlidingSelectorStyle
@@ -355,12 +357,12 @@ fun CodexPluginsPage(backend: CodexChatBackend) {
                                             Text(m.title, style = AntiGemDesign.typography.rowTitle)
                                             Hint("${m.plugins.size} 个插件" + (if (builtIn) " · Codex 内置" else "") + (if (m.title != m.name) " · ${m.name}" else ""))
                                         }
-                                        Icon(if (open) Icons.Outlined.ExpandLess else Icons.Outlined.ExpandMore, if (open) stringResource(R.string.claude_settings_screen_hide_plugins) else stringResource(R.string.claude_settings_screen_show_plugins))
+                                        Icon(if (open) DsRoundedIcons.Up else DsRoundedIcons.Down, if (open) stringResource(R.string.claude_settings_screen_hide_plugins) else stringResource(R.string.claude_settings_screen_show_plugins))
                                     }
                                     if (op != null) Progress(op)
                                     else {
                                         DsIconButton(
-                                            icon = Icons.Outlined.Refresh,
+                                            icon = DsRoundedIcons.Refresh,
                                             label = stringResource(R.string.codex_plugins_page_update_catalog),
                                             onClick = {
                                                 run("m:" + m.name, "update", "marketplace/upgrade", buildJsonObject { put("marketplaceName", m.name) }) { res ->
@@ -370,7 +372,7 @@ fun CodexPluginsPage(backend: CodexChatBackend) {
                                             }
                                         )
                                         if (!builtIn) DsIconButton(
-                                            icon = Icons.Outlined.Delete,
+                                            icon = DsRoundedIcons.Delete,
                                             label = stringResource(R.string.browser_screen_remove),
                                             tint = QuotaRed.copy(alpha = 0.8f),
                                             onClick = {

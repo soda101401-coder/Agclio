@@ -1,5 +1,7 @@
 package ai.antigem.ui.components
 
+import ai.antigem.ui.designsystem.DsRoundedIcons
+
 import ai.antigem.theme.AntiGemDesign
 import ai.antigem.theme.AppColors
 import ai.antigem.core.resources.R
@@ -131,7 +133,7 @@ fun ActiveContextSummaryCard(
                 )
 
                 Icon(
-                    imageVector = if (isExpanded) Icons.Default.KeyboardArrowUp else Icons.Default.KeyboardArrowDown,
+                    imageVector = if (isExpanded) DsRoundedIcons.Up else DsRoundedIcons.Down,
                     contentDescription = null,
                     tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.5f),
                     modifier = Modifier.size(20.dp)
@@ -265,7 +267,7 @@ fun ContextSummarizeAlertBanner(
                     text = stringResource(R.string.context_summary_card_summarize),
                     onClick = onSummarizeNow,
                     kind = DsButtonKind.PRIMARY,
-                    leadingIcon = Icons.Outlined.AutoAwesome,
+                    leadingIcon = DsRoundedIcons.Agent,
                     minHeight = 36.dp
                 )
             }

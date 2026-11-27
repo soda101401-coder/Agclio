@@ -1,5 +1,7 @@
 package ai.antigem.ui.ide
 
+import ai.antigem.ui.designsystem.DsRoundedIcons
+
 import ai.antigem.theme.AppColors
 
 import ai.antigem.core.resources.R
@@ -176,7 +178,7 @@ fun GitSourceControlView(
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Icon(
-                                    imageVector = Icons.Default.AltRoute,
+                                    imageVector = DsRoundedIcons.Branch,
                                     contentDescription = null,
                                     tint = MaterialTheme.colorScheme.onSurface,
                                     modifier = Modifier.size(14.dp)
@@ -191,7 +193,7 @@ fun GitSourceControlView(
                                     overflow = TextOverflow.Ellipsis
                                 )
                                 Icon(
-                                    imageVector = Icons.Default.ArrowDropDown,
+                                    imageVector = DsRoundedIcons.Down,
                                     contentDescription = null,
                                     tint = MaterialTheme.colorScheme.onSurfaceVariant,
                                     modifier = Modifier.size(16.dp)
@@ -354,7 +356,7 @@ fun GitSourceControlView(
                     },
                     modifier = Modifier.size(28.dp)
                 ) {
-                    Icon(imageVector = Icons.Outlined.Settings, contentDescription = stringResource(R.string.git_source_control_view_git_config), modifier = Modifier.size(16.dp))
+                    Icon(imageVector = DsRoundedIcons.Settings, contentDescription = stringResource(R.string.git_source_control_view_git_config), modifier = Modifier.size(16.dp))
                 }
 
                 // Refresh Button
@@ -362,7 +364,7 @@ fun GitSourceControlView(
                     onClick = { refreshGitData() },
                     modifier = Modifier.size(28.dp)
                 ) {
-                    Icon(imageVector = Icons.Default.Refresh, contentDescription = stringResource(R.string.agent_sheet_ui_refresh), modifier = Modifier.size(16.dp))
+                    Icon(imageVector = DsRoundedIcons.Refresh, contentDescription = stringResource(R.string.agent_sheet_ui_refresh), modifier = Modifier.size(16.dp))
                 }
             }
         }
@@ -472,7 +474,7 @@ fun GitSourceControlView(
                 },
                 enabled = !isOperating && (status?.hasChanges == true || commitMessage.isNotBlank()),
                 loading = isOperating,
-                leadingIcon = Icons.Default.Check,
+                leadingIcon = DsRoundedIcons.Check,
                 minHeight = 38.dp,
                 modifier = Modifier.fillMaxWidth()
             )
@@ -499,7 +501,7 @@ fun GitSourceControlView(
                                     onClick = { showUnstageAllDialog = true },
                                     modifier = Modifier.size(24.dp)
                                 ) {
-                                    Icon(imageVector = Icons.Default.Remove, contentDescription = stringResource(R.string.git_source_control_view_unstage_all), modifier = Modifier.size(14.dp))
+                                    Icon(imageVector = DsRoundedIcons.Remove, contentDescription = stringResource(R.string.git_source_control_view_unstage_all), modifier = Modifier.size(14.dp))
                                 }
                             }
                         )
@@ -517,7 +519,7 @@ fun GitSourceControlView(
                                         refreshGitData()
                                     }
                                 },
-                                actionIcon = Icons.Default.Remove,
+                                actionIcon = DsRoundedIcons.Remove,
                                 actionDesc = "Unstage"
                             )
                         }
@@ -539,7 +541,7 @@ fun GitSourceControlView(
                                         onClick = { showDiscardAllDialog = true },
                                         modifier = Modifier.size(24.dp)
                                     ) {
-                                        Icon(imageVector = Icons.Default.Undo, contentDescription = stringResource(R.string.git_source_control_view_discard_all), modifier = Modifier.size(13.dp), tint = ai.antigem.theme.AppColors.danger)
+                                        Icon(imageVector = DsRoundedIcons.Undo, contentDescription = stringResource(R.string.git_source_control_view_discard_all), modifier = Modifier.size(13.dp), tint = ai.antigem.theme.AppColors.danger)
                                     }
                                     IconButton(
                                         onClick = {
@@ -551,7 +553,7 @@ fun GitSourceControlView(
                                         },
                                         modifier = Modifier.size(24.dp)
                                     ) {
-                                        Icon(imageVector = Icons.Default.Add, contentDescription = stringResource(R.string.git_source_control_view_stage_all), modifier = Modifier.size(14.dp), tint = ai.antigem.theme.AppColors.success)
+                                        Icon(imageVector = DsRoundedIcons.Add, contentDescription = stringResource(R.string.git_source_control_view_stage_all), modifier = Modifier.size(14.dp), tint = ai.antigem.theme.AppColors.success)
                                     }
                                 }
                             }
@@ -570,7 +572,7 @@ fun GitSourceControlView(
                                         refreshGitData()
                                     }
                                 },
-                                actionIcon = Icons.Default.Add,
+                                actionIcon = DsRoundedIcons.Add,
                                 actionDesc = "Stage",
                                 onDiscard = {
                                     pendingDiscardFile = file.path
@@ -595,7 +597,7 @@ fun GitSourceControlView(
                                         onClick = { showDiscardAllUntrackedDialog = true },
                                         modifier = Modifier.size(24.dp)
                                     ) {
-                                        Icon(imageVector = Icons.Default.Undo, contentDescription = stringResource(R.string.git_source_control_view_discard_all_untracked), modifier = Modifier.size(13.dp), tint = ai.antigem.theme.AppColors.danger)
+                                        Icon(imageVector = DsRoundedIcons.Undo, contentDescription = stringResource(R.string.git_source_control_view_discard_all_untracked), modifier = Modifier.size(13.dp), tint = ai.antigem.theme.AppColors.danger)
                                     }
                                     IconButton(
                                         onClick = {
@@ -607,7 +609,7 @@ fun GitSourceControlView(
                                         },
                                         modifier = Modifier.size(24.dp)
                                     ) {
-                                        Icon(imageVector = Icons.Default.Add, contentDescription = stringResource(R.string.git_source_control_view_stage_all_untracked), modifier = Modifier.size(14.dp), tint = ai.antigem.theme.AppColors.success)
+                                        Icon(imageVector = DsRoundedIcons.Add, contentDescription = stringResource(R.string.git_source_control_view_stage_all_untracked), modifier = Modifier.size(14.dp), tint = ai.antigem.theme.AppColors.success)
                                     }
                                 }
                             }
@@ -626,7 +628,7 @@ fun GitSourceControlView(
                                         refreshGitData()
                                     }
                                 },
-                                actionIcon = Icons.Default.Add,
+                                actionIcon = DsRoundedIcons.Add,
                                 actionDesc = "Stage",
                                 onDiscard = {
                                     pendingDiscardFile = file.path
@@ -759,7 +761,7 @@ fun GitSourceControlView(
                 if (configPromptReason != null) {
                     DsHintBanner(
                         text = configPromptReason!!,
-                        icon = Icons.Default.Info,
+                        icon = DsRoundedIcons.About,
                         tone = DsStatusTone.WARNING
                     )
                 }
@@ -808,7 +810,7 @@ fun GitSourceControlView(
                                     else -> if (configPullRebase.isNotBlank()) configPullRebase else "合并 / 默认（false）"
                                 }
                                 Text(label, fontSize = 13.sp)
-                                Icon(Icons.Default.ArrowDropDown, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Icon(DsRoundedIcons.Down, contentDescription = null, modifier = Modifier.size(18.dp))
                             }
                         }
 
@@ -1278,7 +1280,7 @@ private fun GitFileRow(
                 modifier = Modifier.size(24.dp)
             ) {
                 Icon(
-                    imageVector = Icons.Default.Undo,
+                    imageVector = DsRoundedIcons.Undo,
                     contentDescription = stringResource(R.string.git_source_control_view_discard),
                     tint = ai.antigem.theme.AppColors.danger,
                     modifier = Modifier.size(13.dp)
@@ -1364,7 +1366,7 @@ private fun CommitLogRow(
                 )
                 Spacer(modifier = Modifier.width(4.dp))
                 Icon(
-                    imageVector = if (isExpanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
+                    imageVector = if (isExpanded) DsRoundedIcons.Up else DsRoundedIcons.Down,
                     contentDescription = null,
                     modifier = Modifier.size(14.dp),
                     tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f)

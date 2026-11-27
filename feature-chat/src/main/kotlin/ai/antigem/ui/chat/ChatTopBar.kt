@@ -5,6 +5,8 @@
 
 package ai.antigem.ui.chat
 
+import ai.antigem.ui.designsystem.DsRoundedIcons
+
 import ai.antigem.data.agent.paseo.PaseoConnectionMode
 import ai.antigem.core.resources.R
 import androidx.compose.ui.res.stringResource
@@ -489,7 +491,7 @@ internal fun ChatTopBar(
                                         )
                                         if (orderedAgents.size > 1) {
                                             Icon(
-                                                imageVector = Icons.Rounded.Code,
+                                                imageVector = DsRoundedIcons.Code,
                                                 contentDescription = null,
                                                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
                                                 modifier = Modifier.size(14.dp)
@@ -531,7 +533,7 @@ internal fun ChatTopBar(
                             if (orderedAgents.isNotEmpty()) {
                                 Spacer(Modifier.width(2.dp))
                                 Icon(
-                                    imageVector = Icons.Rounded.KeyboardArrowDown,
+                                    imageVector = DsRoundedIcons.Down,
                                     contentDescription = null,
                                     tint = MaterialTheme.colorScheme.onSurfaceVariant,
                                     modifier = Modifier.size(17.dp)
@@ -557,7 +559,7 @@ internal fun ChatTopBar(
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Icon(
-                                    imageVector = Icons.Outlined.Folder,
+                                    imageVector = DsRoundedIcons.Folder,
                                     contentDescription = null,
                                     tint = MaterialTheme.colorScheme.onSurfaceVariant,
                                     modifier = Modifier.size(13.dp)
@@ -572,7 +574,7 @@ internal fun ChatTopBar(
                                     overflow = TextOverflow.Ellipsis
                                 )
                                 Icon(
-                                    imageVector = Icons.Rounded.KeyboardArrowDown,
+                                    imageVector = DsRoundedIcons.Down,
                                     contentDescription = stringResource(R.string.chat_screen_choose_project),
                                     modifier = Modifier.size(14.dp),
                                     tint = MaterialTheme.colorScheme.onSurfaceVariant
@@ -591,7 +593,7 @@ internal fun ChatTopBar(
             },
             navigationIcon = {
                 DsCircleIconButton(
-                    icon = if (conversationBackStack.isNotEmpty()) Icons.AutoMirrored.Filled.ArrowBack else Icons.Default.Menu,
+                    icon = if (conversationBackStack.isNotEmpty()) DsRoundedIcons.Back else DsRoundedIcons.Menu,
                     contentDescription = if (conversationBackStack.isNotEmpty()) {
                         stringResource(R.string.agent_approval_panel_back)
                     } else {
@@ -630,7 +632,7 @@ internal fun ChatTopBar(
                     // Floating window controls
                     if (isInFloatingWindow) {
                         DsCircleIconButton(
-                            icon = Icons.Default.Remove,
+                            icon = DsRoundedIcons.Remove,
                             contentDescription = stringResource(R.string.chat_screen_minimize_to_bubble),
                             onClick = onMinimizeWindow,
                             size = 40.dp,
@@ -638,7 +640,7 @@ internal fun ChatTopBar(
                             contentColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.8f)
                         )
                         DsCircleIconButton(
-                            icon = Icons.AutoMirrored.Outlined.OpenInNew,
+                            icon = DsRoundedIcons.External,
                             contentDescription = stringResource(R.string.chat_screen_open_full_screen),
                             onClick = onOpenFullScreen,
                             size = 40.dp,
@@ -853,7 +855,7 @@ private fun TopBarWorkspaceDropdownPopover(
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Icon(
-                                    imageVector = Icons.Outlined.Folder,
+                                    imageVector = DsRoundedIcons.Folder,
                                     contentDescription = null,
                                     tint = MaterialTheme.colorScheme.onSurface,
                                     modifier = Modifier.size(19.dp)
@@ -893,7 +895,7 @@ private fun TopBarWorkspaceDropdownPopover(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Icon(
-                                imageVector = Icons.Outlined.FolderOpen,
+                                imageVector = DsRoundedIcons.FolderOpen,
                                 contentDescription = null,
                                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
                                 modifier = Modifier.size(18.dp)

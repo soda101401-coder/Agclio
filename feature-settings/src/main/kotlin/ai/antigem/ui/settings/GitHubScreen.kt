@@ -1,5 +1,7 @@
 package ai.antigem.ui.settings
 
+import ai.antigem.ui.designsystem.DsRoundedIcons
+
 import ai.antigem.core.resources.R
 import androidx.activity.compose.BackHandler
 import androidx.compose.ui.res.stringResource
@@ -82,7 +84,7 @@ fun GitHubScreen(cardBg: Color, cardBorder: BorderStroke, onBack: () -> Unit, on
         ) {
             if (state.refreshing) CircularProgressIndicator(Modifier.padding(horizontal = 12.dp).size(22.dp), strokeWidth = 2.dp)
             else DsIconButton(
-                icon = Icons.Outlined.Refresh,
+                icon = DsRoundedIcons.Refresh,
                 label = stringResource(R.string.agent_sheet_ui_refresh),
                 onClick = { GitHubManager.refresh() }
             )
@@ -153,7 +155,7 @@ private fun GitHubStatusCard(state: GitHubManager.State, cardBg: Color) {
             val context = LocalContext.current
             SettingsDetailRow(
                 stringResource(R.string.git_hub_screen_open_profile),
-                icon = Icons.Outlined.OpenInNew,
+                icon = DsRoundedIcons.External,
                 onClick = { openUrl(context, account.htmlUrl) }
             )
         } else {
@@ -165,9 +167,9 @@ private fun GitHubStatusCard(state: GitHubManager.State, cardBg: Color) {
                     )
                 } else {
                     val (icon, tint) = when {
-                        state.ghInstalled == false -> Icons.Outlined.Download to Amber
-                        state.signedIn -> Icons.Outlined.AccountCircle to QuotaGreen
-                        else -> Icons.Outlined.AccountTree to onSurfaceDim
+                        state.ghInstalled == false -> DsRoundedIcons.Download to Amber
+                        state.signedIn -> DsRoundedIcons.Account to QuotaGreen
+                        else -> DsRoundedIcons.Branch to onSurfaceDim
                     }
                     Box(Modifier.size(52.dp).clip(RoundedCornerShape(12.dp)).background(tint.copy(alpha = 0.12f)), contentAlignment = Alignment.Center) {
                         Icon(icon, null, tint = tint, modifier = Modifier.size(28.dp))
@@ -228,7 +230,8 @@ private fun InstallCard(state: GitHubManager.State, cardBg: Color, cardBorder: B
             DsButton(
                 text = stringResource(R.string.git_hub_screen_install_gh),
                 onClick = GitHubManager::installGh,
-                kind = DsButtonKind.PRIMARY
+                kind = DsButtonKind.PRIMARY,
+                leadingIcon = DsRoundedIcons.Download
             )
         } else {
             DsLoadingRow(label = state.installLog.lastOrNull { !it.startsWith("$") } ?: stringResource(R.string.claude_login_dialog_starting))
@@ -492,7 +495,7 @@ private fun ReposCard(state: GitHubManager.State, cardBg: Color, onClone: (Strin
                 Text(if (state.reposLoaded) stringResource(R.string.github_screen_repositories_count, state.repos.size) else stringResource(R.string.github_screen_repositories), fontSize = 14.5.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
                 if (state.reposLoading) CircularProgressIndicator(Modifier.padding(8.dp).size(18.dp), strokeWidth = 2.dp)
                 else DsIconButton(
-                    icon = Icons.Outlined.Refresh,
+                    icon = DsRoundedIcons.Refresh,
                     label = stringResource(R.string.git_hub_screen_reload_repositories),
                     onClick = GitHubManager::loadRepos,
                     iconSize = 20.dp
@@ -539,7 +542,7 @@ private fun RepoRow(repo: GitHubManager.Repo, ownLogin: String?, onClone: () -> 
     Box {
         Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).clickable { menu = true }.padding(vertical = 6.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                Icon(if (repo.isPrivate) Icons.Outlined.Lock else Icons.Outlined.Book, null, tint = dim, modifier = Modifier.size(15.dp))
+                Icon(if (repo.isPrivate) DsRoundedIcons.Lock else Icons.Outlined.Book, null, tint = dim, modifier = Modifier.size(15.dp))
                 Text(
                     if (repo.owner.equals(ownLogin, true)) repo.name else repo.fullName,
                     fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false)
@@ -565,7 +568,7 @@ private fun RepoRow(repo: GitHubManager.Repo, ownLogin: String?, onClone: () -> 
             )
             DsActionItem(
                 text = { Text(stringResource(R.string.git_hub_screen_copy_clone_url)) },
-                leadingIcon = { Icon(Icons.Outlined.ContentCopy, null) },
+                leadingIcon = { Icon(DsRoundedIcons.Copy, null) },
                 onClick = { menu = false; clipboard.setText(AnnotatedString(repo.cloneUrl)) }
             )
         }

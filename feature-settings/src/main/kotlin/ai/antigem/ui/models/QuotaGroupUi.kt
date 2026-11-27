@@ -1,5 +1,7 @@
 package ai.antigem.ui.models
 
+import ai.antigem.ui.designsystem.DsRoundedIcons
+
 import ai.antigem.core.resources.R
 import androidx.compose.ui.res.stringResource
 import androidx.compose.animation.animateColorAsState
@@ -204,7 +206,7 @@ fun EditGroupsAction(editing: Boolean, accent: Color, onToggle: () -> Unit) {
     val bg by animateColorAsState(if (editing) ai.antigem.ui.designsystem.dsSoftSelectedFill() else Color.Transparent, label = "edit_groups_bg")
     Box(Modifier.size(38.dp).clip(CircleShape).background(bg), contentAlignment = Alignment.Center) {
         DsIconButton(
-            icon = if (editing) Icons.Filled.Check else Icons.Outlined.Edit,
+            icon = if (editing) DsRoundedIcons.Check else DsRoundedIcons.Edit,
             label = if (editing) stringResource(R.string.quota_group_ui_done_editing_groups) else stringResource(R.string.quota_group_ui_edit_quota_groups),
             tint = MaterialTheme.colorScheme.onSurfaceVariant,
             iconSize = 18.dp,
@@ -218,7 +220,7 @@ fun EditGroupsAction(editing: Boolean, accent: Color, onToggle: () -> Unit) {
 fun EditGroupsBanner(accent: Color, modifier: Modifier = Modifier, onDone: () -> Unit) {
     DsHintBanner(
         text = stringResource(R.string.quota_group_ui_edit_quota_groups),
-        icon = Icons.Outlined.Tune,
+        icon = DsRoundedIcons.Appearance,
         actionLabel = stringResource(R.string.browser_screen_done),
         onAction = onDone,
         modifier = modifier.padding(top = 10.dp)
@@ -250,7 +252,7 @@ fun GroupMoveButton(
                 Spacer(Modifier.width(5.dp))
                 Text(current?.title ?: stringResource(R.string.quota_group_ui_no_group), fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold, color = onSurface, maxLines = 1)
                 if (isMoved) Text(stringResource(R.string.quota_group_ui_moved), fontSize = 10.5.sp, color = muted)
-                Icon(Icons.Filled.ArrowDropDown, null, tint = onSurface, modifier = Modifier.size(18.dp))
+                Icon(DsRoundedIcons.Down, null, tint = onSurface, modifier = Modifier.size(18.dp))
             }
         }
         DsAnchoredPopup(expanded = open, onDismissRequest = { open = false }) {
@@ -285,7 +287,7 @@ fun GroupMoveButton(
 @Composable
 private fun CheckSlot(on: Boolean, accent: Color) {
     Box(Modifier.size(18.dp), contentAlignment = Alignment.Center) {
-        if (on) Icon(Icons.Filled.Check, null, tint = accent, modifier = Modifier.size(18.dp))
+        if (on) Icon(DsRoundedIcons.Check, null, tint = accent, modifier = Modifier.size(18.dp))
     }
 }
 
@@ -300,7 +302,7 @@ fun ActiveModelBadge(accent: Color) {
             .padding(horizontal = 7.dp, vertical = 3.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Icon(Icons.Filled.Check, null, tint = onSurface, modifier = Modifier.size(12.dp))
+        Icon(DsRoundedIcons.Check, null, tint = onSurface, modifier = Modifier.size(12.dp))
         Spacer(Modifier.width(3.dp))
         Text(stringResource(R.string.project_picker_bottom_sheet_active), fontSize = 10.5.sp, fontWeight = FontWeight.SemiBold, color = onSurface)
     }

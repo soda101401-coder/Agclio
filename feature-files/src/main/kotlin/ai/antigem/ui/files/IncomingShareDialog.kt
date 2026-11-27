@@ -1,5 +1,7 @@
 package ai.antigem.ui.files
 
+import ai.antigem.ui.designsystem.DsRoundedIcons
+
 import ai.antigem.core.resources.R
 import androidx.compose.ui.res.stringResource
 import androidx.compose.foundation.BorderStroke
@@ -229,18 +231,18 @@ fun IncomingShareDialog(
                         when {
                             k.isTextual -> {
                                 if (single.size > MAX_EDITOR_TEXT) {
-                                    ShareOption(Icons.Outlined.Code, "在代码编辑器中打开", "对编辑器来说太大了（${FileKinds.formatSize(single.size)}）", enabled = false) {}
+                                    ShareOption(DsRoundedIcons.Code, "在代码编辑器中打开", "对编辑器来说太大了（${FileKinds.formatSize(single.size)}）", enabled = false) {}
                                 } else {
-                                    ShareOption(Icons.Outlined.Code, "在代码编辑器中打开", "先编辑，稍后再保存到任意位置", recommended = true) { onOpenInEditor(single); onDismiss() }
+                                    ShareOption(DsRoundedIcons.Code, "在代码编辑器中打开", "先编辑，稍后再保存到任意位置", recommended = true) { onOpenInEditor(single); onDismiss() }
                                 }
                                 if (k == FileKind.MARKDOWN && single.uri != null) {
-                                    ShareOption(Icons.Outlined.Visibility, "预览", "渲染后的 Markdown") { onPreviewMarkdown(single); onDismiss() }
+                                    ShareOption(DsRoundedIcons.Eye, "预览", "渲染后的 Markdown") { onPreviewMarkdown(single); onDismiss() }
                                 }
                             }
-                            k == FileKind.IMAGE -> ShareOption(Icons.Outlined.Image, "在 IDE 中查看", "可缩放的图片查看器") {
+                            k == FileKind.IMAGE -> ShareOption(DsRoundedIcons.Image, "在 IDE 中查看", "可缩放的图片查看器") {
                                 if (single.size > MAX_EDITOR_TEXT) step = ShareStep.ConfirmBinary else { onOpenInEditor(single); onDismiss() }
                             }
-                            else -> ShareOption(Icons.Outlined.Code, "在代码编辑器中打开", "不是文本文件：可能无法正常工作", warn = true) { step = ShareStep.ConfirmBinary }
+                            else -> ShareOption(DsRoundedIcons.Code, "在代码编辑器中打开", "不是文本文件：可能无法正常工作", warn = true) { step = ShareStep.ConfirmBinary }
                         }
                     }
                     ShareOption(

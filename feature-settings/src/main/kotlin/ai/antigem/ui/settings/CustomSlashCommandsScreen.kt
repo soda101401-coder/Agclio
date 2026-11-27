@@ -1,5 +1,7 @@
 package ai.antigem.ui.settings
 
+import ai.antigem.ui.designsystem.DsRoundedIcons
+
 import ai.antigem.ui.designsystem.DsSettingsGroup
 import ai.antigem.ui.designsystem.DsSettingsRow
 import ai.antigem.ui.designsystem.DsSectionHeader
@@ -49,17 +51,17 @@ fun CustomSlashCommandsScreen() {
         DsSettingsGroup(1) {
             DsSettingsRow(
                 title = stringResource(R.string.custom_slash_commands_screen_restore_defaults),
-                icon = Icons.Outlined.Refresh, showChevron = true,
+                icon = DsRoundedIcons.Refresh, showChevron = true,
                 onClick = { confirmRestore = true }
             )
         }
         Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
             DsSectionHeader(stringResource(R.string.agclio_chat_commands), modifier = Modifier.weight(1f))
             DsButton(text = stringResource(R.string.custom_slash_commands_screen_add_command),
-                onClick = { creating = true }, kind = DsButtonKind.TEXT, leadingIcon = Icons.Outlined.Add)
+                onClick = { creating = true }, kind = DsButtonKind.TEXT, leadingIcon = DsRoundedIcons.Add)
         }
         if (CustomSlashCommands.commands.isEmpty()) {
-            DsEmptyState(icon = Icons.Outlined.Terminal,
+            DsEmptyState(icon = DsRoundedIcons.Terminal,
                 title = stringResource(R.string.custom_slash_commands_screen_no_custom_commands_yet))
         } else {
             DsSettingsGroup(CustomSlashCommands.commands.size) { index ->
@@ -67,7 +69,7 @@ fun CustomSlashCommandsScreen() {
                 DsSettingsRow(
                     title = "/${command.name}",
                     subtitle = command.description.takeIf { it.isNotBlank() },
-                    icon = Icons.Outlined.Terminal,
+                    icon = DsRoundedIcons.Terminal,
                     trailingText = if (CustomSlashCommands.isDefault(command.name))
                         stringResource(R.string.custom_slash_commands_screen_built_in) else null,
                     showChevron = true,

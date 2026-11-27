@@ -1,5 +1,7 @@
 package ai.antigem.ui.files
 
+import ai.antigem.ui.designsystem.DsRoundedIcons
+
 import ai.antigem.ui.designsystem.DsSlidingSelectorStyle
 import ai.antigem.ui.designsystem.DsSegmentOption
 import ai.antigem.ui.designsystem.DsSlidingSelector
@@ -64,18 +66,18 @@ import kotlinx.coroutines.launch
 // ---------------- places ----------------
 
 private fun rootIcon(kind: String): ImageVector = when (kind) {
-    "home" -> Icons.Outlined.Home
+    "home" -> DsRoundedIcons.Home
     "projects" -> Icons.Outlined.FolderSpecial
-    "storage" -> Icons.Outlined.PhoneAndroid
-    "downloads" -> Icons.Outlined.Download
-    "documents" -> Icons.Outlined.Description
+    "storage" -> DsRoundedIcons.Device
+    "downloads" -> DsRoundedIcons.Download
+    "documents" -> DsRoundedIcons.File
     "camera" -> Icons.Outlined.PhotoCamera
-    "pictures" -> Icons.Outlined.Image
+    "pictures" -> DsRoundedIcons.Image
     "movies" -> Icons.Outlined.Movie
     "music" -> Icons.Outlined.MusicNote
     "sdcard" -> Icons.Outlined.SdCard
     "root" -> Icons.Outlined.Storage
-    else -> Icons.Outlined.Folder
+    else -> DsRoundedIcons.Folder
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -110,7 +112,7 @@ internal fun PlacesSheet(
             if (rec.isNotEmpty()) {
                 item { SectionLabel("最近") }
                 items(rec, key = { "h$it" }) { p ->
-                    PlaceRow(Icons.Outlined.History, p.trimEnd('/').substringAfterLast('/').ifBlank { p }, p, currentPath == p) { onPick(p) }
+                    PlaceRow(DsRoundedIcons.History, p.trimEnd('/').substringAfterLast('/').ifBlank { p }, p, currentPath == p) { onPick(p) }
                 }
             }
         }
@@ -209,31 +211,31 @@ internal fun EntryActionsSheet(
             }
             Spacer(Modifier.height(12.dp))
             Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.SpaceEvenly) {
-                QuickAction(if (entry.isDir) Icons.Outlined.FolderOpen else Icons.AutoMirrored.Outlined.OpenInNew, "打开", onClick = onOpen)
-                if (!entry.isDir) QuickAction(Icons.Outlined.Share, stringResource(R.string.workspace_file_share), onClick = onShare)
-                QuickAction(Icons.Outlined.ContentCopy, "复制", onClick = onCopy)
-                QuickAction(Icons.Outlined.ContentCut, "剪切", onClick = onCut)
+                QuickAction(if (entry.isDir) DsRoundedIcons.FolderOpen else DsRoundedIcons.External, "打开", onClick = onOpen)
+                if (!entry.isDir) QuickAction(DsRoundedIcons.Share, stringResource(R.string.workspace_file_share), onClick = onShare)
+                QuickAction(DsRoundedIcons.Copy, "复制", onClick = onCopy)
+                QuickAction(DsRoundedIcons.Cut, "剪切", onClick = onCut)
                 QuickAction(Icons.Outlined.DriveFileRenameOutline, "重命名", onClick = onRename)
-                QuickAction(Icons.Outlined.Delete, "删除", tint = MaterialTheme.colorScheme.error, onClick = onDelete)
+                QuickAction(DsRoundedIcons.Delete, "删除", tint = MaterialTheme.colorScheme.error, onClick = onDelete)
             }
             DsHairlineDivider(Modifier.padding(vertical = 8.dp))
             if (entry.isDir) {
-                if (caps.openFolderInIde) SheetRow(Icons.Outlined.Code, stringResource(R.string.explorer_dialogs_open_folder_in_ide), "把它作为当前项目", tint = MaterialTheme.colorScheme.primary, onClick = onOpenFolderInIde)
+                if (caps.openFolderInIde) SheetRow(DsRoundedIcons.Code, stringResource(R.string.explorer_dialogs_open_folder_in_ide), "把它作为当前项目", tint = MaterialTheme.colorScheme.primary, onClick = onOpenFolderInIde)
             } else {
                 SheetRow(Icons.Outlined.Apps, stringResource(R.string.file_link_handler_open_with), "选择编辑器或其他应用", onClick = onOpenWith)
-                if (caps.ide) SheetRow(Icons.Outlined.Code, stringResource(R.string.explorer_dialogs_open_in_code_editor), if (entry.kind.isTextual || entry.kind == FileKind.IMAGE) null else "不是文本文件：可能无法正确显示", onClick = onOpenInIde)
+                if (caps.ide) SheetRow(DsRoundedIcons.Code, stringResource(R.string.explorer_dialogs_open_in_code_editor), if (entry.kind.isTextual || entry.kind == FileKind.IMAGE) null else "不是文本文件：可能无法正确显示", onClick = onOpenInIde)
             }
             if (!entry.isDir && FileKinds.isBrowsableArchive(entry.name)) SheetRow(Icons.Outlined.Inventory2, stringResource(R.string.explorer_dialogs_view_contents), onClick = onViewArchive)
             if (!entry.isDir && FileKinds.isExtractable(entry.name)) {
-                SheetRow(Icons.Outlined.Unarchive, stringResource(R.string.explorer_dialogs_extract_here), "解压到旁边的同名新文件夹", onClick = onExtractHere)
+                SheetRow(DsRoundedIcons.Unarchive, stringResource(R.string.explorer_dialogs_extract_here), "解压到旁边的同名新文件夹", onClick = onExtractHere)
                 SheetRow(Icons.Outlined.DriveFolderUpload, stringResource(R.string.explorer_dialogs_extract_to), onClick = onExtractTo)
             }
             SheetRow(Icons.Outlined.FolderZip, stringResource(R.string.explorer_dialogs_compress_to_zip), onClick = onCompress)
-            SheetRow(Icons.Outlined.FileCopy, stringResource(R.string.explorer_dialogs_copy_to), onClick = onCopyTo)
+            SheetRow(DsRoundedIcons.Copy, stringResource(R.string.explorer_dialogs_copy_to), onClick = onCopyTo)
             SheetRow(Icons.AutoMirrored.Outlined.DriveFileMove, stringResource(R.string.explorer_dialogs_move_to), onClick = onMoveTo)
             SheetRow(Icons.Outlined.ControlPointDuplicate, stringResource(R.string.explorer_dialogs_duplicate), onClick = onDuplicate)
-            SheetRow(Icons.Outlined.Link, stringResource(R.string.explorer_dialogs_copy_path), entry.path, onClick = onCopyPath)
-            SheetRow(Icons.Outlined.Info, stringResource(R.string.explorer_dialogs_details), onClick = onDetails)
+            SheetRow(DsRoundedIcons.Link, stringResource(R.string.explorer_dialogs_copy_path), entry.path, onClick = onCopyPath)
+            SheetRow(DsRoundedIcons.About, stringResource(R.string.explorer_dialogs_details), onClick = onDetails)
         }
     }
 }
@@ -248,10 +250,10 @@ private fun openOptionsFor(entry: ExplorerEntry, ideAvailable: Boolean, contentI
     val k = entry.kind
     val textual = contentIsText ?: k.isTextual
     val ide = if (!ideAvailable) null else when {
-        textual -> OpenOption(OpenChoice.IDE, Icons.Outlined.Code, stringResource(R.string.workspace_file_editor), stringResource(R.string.workspace_file_edit_in_ide), recommended = true)
+        textual -> OpenOption(OpenChoice.IDE, DsRoundedIcons.Code, stringResource(R.string.workspace_file_editor), stringResource(R.string.workspace_file_edit_in_ide), recommended = true)
         // pictures and videos have AntiGem's own viewer and player
         k == FileKind.IMAGE || k == FileKind.VIDEO -> null
-        else -> OpenOption(OpenChoice.IDE, Icons.Outlined.Code, stringResource(R.string.workspace_file_editor), stringResource(R.string.workspace_file_non_text_warning), recommended = false, warn = true)
+        else -> OpenOption(OpenChoice.IDE, DsRoundedIcons.Code, stringResource(R.string.workspace_file_editor), stringResource(R.string.workspace_file_non_text_warning), recommended = false, warn = true)
     }
     val external = OpenOption(
         OpenChoice.EXTERNAL,
@@ -261,7 +263,7 @@ private fun openOptionsFor(entry: ExplorerEntry, ideAvailable: Boolean, contentI
             FileKind.IMAGE -> Icons.Outlined.PhotoLibrary
             FileKind.PDF -> Icons.Outlined.PictureAsPdf
             FileKind.APK -> Icons.Outlined.InstallMobile
-            else -> Icons.AutoMirrored.Outlined.OpenInNew
+            else -> DsRoundedIcons.External
         },
         when (k) {
             FileKind.VIDEO -> stringResource(R.string.workspace_file_video_player)
@@ -277,14 +279,14 @@ private fun openOptionsFor(entry: ExplorerEntry, ideAvailable: Boolean, contentI
     )
     val preview = when {
         !allowPreview -> null
-        k == FileKind.MARKDOWN -> OpenOption(OpenChoice.PREVIEW, Icons.Outlined.Visibility, stringResource(R.string.workspace_file_preview), stringResource(R.string.workspace_file_rendered_markdown), recommended = false)
+        k == FileKind.MARKDOWN -> OpenOption(OpenChoice.PREVIEW, DsRoundedIcons.Eye, stringResource(R.string.workspace_file_preview), stringResource(R.string.workspace_file_rendered_markdown), recommended = false)
         k == FileKind.VIDEO -> OpenOption(OpenChoice.PREVIEW, Icons.Outlined.SmartDisplay, stringResource(R.string.workspace_file_play_antigem), stringResource(R.string.workspace_file_player_features), recommended = true)
-        k == FileKind.IMAGE && !textual -> OpenOption(OpenChoice.PREVIEW, Icons.Outlined.Image, stringResource(R.string.workspace_file_view_antigem), stringResource(R.string.workspace_file_viewer_features), recommended = true)
+        k == FileKind.IMAGE && !textual -> OpenOption(OpenChoice.PREVIEW, DsRoundedIcons.Image, stringResource(R.string.workspace_file_view_antigem), stringResource(R.string.workspace_file_viewer_features), recommended = true)
         FileKinds.isBrowsableArchive(entry.name) -> OpenOption(OpenChoice.PREVIEW, Icons.Outlined.Inventory2, stringResource(R.string.workspace_file_view_contents), stringResource(R.string.workspace_file_preview_archive), recommended = k == FileKind.ARCHIVE)
         else -> null
     }
     // sending the file to another app is always offered, last
-    val share = OpenOption(OpenChoice.SHARE, Icons.Outlined.Share, stringResource(R.string.workspace_file_share), stringResource(R.string.workspace_file_share_app), recommended = false)
+    val share = OpenOption(OpenChoice.SHARE, DsRoundedIcons.Share, stringResource(R.string.workspace_file_share), stringResource(R.string.workspace_file_share_app), recommended = false)
     val list = listOfNotNull(ide, preview, external, share)
     // exactly one recommendation, and it goes first
     val rec = list.firstOrNull { it.recommended } ?: list.first()
@@ -488,7 +490,7 @@ internal fun CreateSheet(allowProject: Boolean, onFolder: () -> Unit, onFile: ()
     DsBottomSheet(onDismiss = onDismiss) {
         Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp).padding(bottom = 28.dp)) {
             Text(stringResource(R.string.workspace_folder_browser_dialog_create), fontSize = 20.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(start = 10.dp, bottom = 8.dp))
-            SheetRow(Icons.Outlined.CreateNewFolder, stringResource(R.string.explorer_dialogs_folder), tint = MaterialTheme.colorScheme.primary, onClick = onFolder)
+            SheetRow(DsRoundedIcons.FolderAdd, stringResource(R.string.explorer_dialogs_folder), tint = MaterialTheme.colorScheme.primary, onClick = onFolder)
             SheetRow(Icons.Outlined.NoteAdd, stringResource(R.string.explorer_dialogs_file), "空文件，任意扩展名", tint = MaterialTheme.colorScheme.primary, onClick = onFile)
             if (allowProject) SheetRow(Icons.Outlined.RocketLaunch, stringResource(R.string.explorer_dialogs_project_from_template), "Python、Node.js、Web、Kotlin、C++…", tint = MaterialTheme.colorScheme.primary, onClick = onProject)
         }
@@ -598,7 +600,7 @@ private fun DetailRow(label: String, value: String, mono: Boolean = false, onCop
         Text(label, fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.width(104.dp))
         Text(value, fontSize = 13.5.sp, fontFamily = if (mono) FontFamily.Monospace else null, modifier = Modifier.weight(1f))
         if (onCopy != null) {
-            Icon(Icons.Outlined.ContentCopy, stringResource(R.string.explorer_dialogs_copy_path), tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(18.dp).clickable(onClick = onCopy))
+            Icon(DsRoundedIcons.Copy, stringResource(R.string.explorer_dialogs_copy_path), tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(18.dp).clickable(onClick = onCopy))
         }
     }
 }
@@ -691,7 +693,7 @@ internal fun ArchiveSheet(entry: ExplorerEntry, onExtractHere: () -> Unit, onExt
                     DsButton(
                         text = stringResource(R.string.explorer_dialogs_extract_here),
                         onClick = onExtractHere,
-                        leadingIcon = Icons.Outlined.Unarchive,
+                        leadingIcon = DsRoundedIcons.Unarchive,
                         modifier = Modifier.weight(1f)
                     )
                     DsButton(
@@ -709,7 +711,7 @@ internal fun ArchiveSheet(entry: ExplorerEntry, onExtractHere: () -> Unit, onExt
                         val depth = a.name.trimEnd('/').count { it == '/' }
                         Spacer(Modifier.width((depth * 12).coerceAtMost(72).dp))
                         Icon(
-                            if (a.isDir) Icons.Outlined.Folder else FileKinds.icon(FileKinds.of(a.name), a.name),
+                            if (a.isDir) DsRoundedIcons.Folder else FileKinds.icon(FileKinds.of(a.name), a.name),
                             null,
                             tint = if (a.isDir) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.size(18.dp)
@@ -752,8 +754,8 @@ internal fun ViewOptionsContent(
                 leadingIcon = { Icon(when (sort) {
                     SortBy.NAME -> Icons.Outlined.SortByAlpha
                     SortBy.DATE -> Icons.Outlined.Schedule
-                    SortBy.SIZE -> Icons.Outlined.Sort
-                    SortBy.TYPE -> Icons.Outlined.Description
+                    SortBy.SIZE -> DsRoundedIcons.Sort
+                    SortBy.TYPE -> DsRoundedIcons.File
                 }, contentDescription = null) },
                 selected = settings.sortBy == sort,
                 onClick = { onChange { it.copy(sortBy = sort) } }
@@ -791,13 +793,13 @@ internal fun ViewOptionsContent(
         )
         DsActionItem(
             text = { Text(stringResource(R.string.workspace_file_show_hidden)) },
-            leadingIcon = { Icon(Icons.Outlined.Visibility, contentDescription = null) },
+            leadingIcon = { Icon(DsRoundedIcons.Eye, contentDescription = null) },
             trailingIcon = { DsCheckbox(checked = settings.showHidden, onCheckedChange = null) },
             onClick = { onChange { it.copy(showHidden = !it.showHidden) } }
         )
         DsActionItem(
             text = { Text(stringResource(R.string.workspace_file_thumbnails)) },
-            leadingIcon = { Icon(Icons.Outlined.Image, contentDescription = null) },
+            leadingIcon = { Icon(DsRoundedIcons.Image, contentDescription = null) },
             trailingIcon = { DsCheckbox(checked = settings.thumbnails, onCheckedChange = null) },
             onClick = { onChange { it.copy(thumbnails = !it.thumbnails) } }
         )

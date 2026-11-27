@@ -7,6 +7,7 @@ import ai.antigem.ui.designsystem.DsSettingsRow
 import ai.antigem.ui.designsystem.DsSettingsGroup
 
 import ai.antigem.ui.designsystem.DsPageFrame
+import ai.antigem.ui.designsystem.DsRoundedIcons
 
 import ai.antigem.theme.AppColors
 import ai.antigem.core.resources.R

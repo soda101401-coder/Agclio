@@ -1,5 +1,7 @@
 package ai.antigem.ui.onboarding
 
+import ai.antigem.ui.designsystem.DsRoundedIcons
+
 import ai.antigem.theme.AntiGemDesign
 import ai.antigem.theme.AppColors
 import ai.antigem.ui.designsystem.DsRadioButton
@@ -91,7 +93,7 @@ fun TerminalLauncherOnboardingDialog(
         step = step,
         total = total,
         accent = AppColors.primary,
-        icon = { Icon(Icons.Default.Terminal, contentDescription = null, tint = AppColors.primary, modifier = Modifier.size(36.dp)) },
+        icon = { Icon(DsRoundedIcons.Terminal, contentDescription = null, tint = AppColors.primary, modifier = Modifier.size(36.dp)) },
         title = stringResource(R.string.main_ui_terminal_app_setup),
         subtitle = stringResource(R.string.main_ui_choose_how_you_want_to_open_the),
         primaryLabel = stringResource(R.string.git_source_control_view_save_continue),

@@ -1,5 +1,7 @@
 package ai.antigem.ui.components
 
+import ai.antigem.ui.designsystem.DsRoundedIcons
+
 import ai.antigem.theme.AppColors
 import ai.antigem.core.resources.R
 import androidx.compose.ui.res.stringResource
@@ -132,8 +134,8 @@ fun StemBlockView(kind: StemKind, code: String, modifier: Modifier = Modifier) {
                 if (kind == StemKind.MATTER && selectedTab == 0) {
                     StemIconButton(Icons.Outlined.RestartAlt, "重新开始") { restartKey++ }
                 }
-                StemIconButton(if (isCopied) Icons.Default.Check else Icons.Outlined.ContentCopy, "复制", if (isCopied) QuotaGreen else null) { copy() }
-                StemIconButton(Icons.Outlined.OpenInFull, "展开") { isFullscreen = true }
+                StemIconButton(if (isCopied) DsRoundedIcons.Check else DsRoundedIcons.Copy, "复制", if (isCopied) QuotaGreen else null) { copy() }
+                StemIconButton(DsRoundedIcons.Fullscreen, "展开") { isFullscreen = true }
             }
             HorizontalDivider(thickness = 0.5.dp, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f))
             if (selectedTab == 0) {
@@ -620,13 +622,13 @@ private fun StemFullscreenDialog(kind: StemKind, code: String, html: String?, on
                     Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface).padding(horizontal = 12.dp, vertical = 8.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    IconButton(onClick = onDismiss, modifier = Modifier.size(36.dp)) { Icon(Icons.Default.Close, stringResource(R.string.accounts_ui_close)) }
+                    IconButton(onClick = onDismiss, modifier = Modifier.size(36.dp)) { Icon(DsRoundedIcons.Close, stringResource(R.string.accounts_ui_close)) }
                     Spacer(Modifier.width(6.dp))
                     Text(kind.component.title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
                     StemTabs(selectedTab) { selectedTab = it }
                     Spacer(Modifier.width(4.dp))
                     if (selectedTab == 0) StemIconButton(Icons.Outlined.RestartAlt, "重新加载") { restartKey++ }
-                    StemIconButton(Icons.Outlined.ContentCopy, "复制") { onCopy() }
+                    StemIconButton(DsRoundedIcons.Copy, "复制") { onCopy() }
                 }
                 HorizontalDivider(thickness = 0.5.dp, color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.3f))
                 if (selectedTab == 0) {

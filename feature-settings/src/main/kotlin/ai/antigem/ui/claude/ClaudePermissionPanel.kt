@@ -1,5 +1,7 @@
 package ai.antigem.ui.claude
 
+import ai.antigem.ui.designsystem.DsRoundedIcons
+
 import android.content.Context
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.NoteAdd
@@ -67,15 +69,15 @@ fun claudeApprovalItems(context: Context, pending: List<ClaudeTranscript.Pending
     }
 
 private fun toolTitle(context: Context, name: String): Pair<ImageVector, String> = when {
-    name == "Bash" -> Icons.Outlined.Terminal to context.getString(R.string.claude_permission_panel_run_command)
+    name == "Bash" -> DsRoundedIcons.Terminal to context.getString(R.string.claude_permission_panel_run_command)
     name == "Write" -> Icons.AutoMirrored.Outlined.NoteAdd to context.getString(R.string.claude_permission_panel_create_file)
     name == "Edit" || name == "MultiEdit" -> Icons.Outlined.EditNote to context.getString(R.string.claude_permission_panel_edit_file)
     name == "NotebookEdit" -> Icons.Outlined.EditNote to context.getString(R.string.claude_permission_panel_edit_notebook)
     name == "WebFetch" -> Icons.Outlined.Language to context.getString(R.string.claude_permission_panel_fetch_web_page)
     name == "WebSearch" -> Icons.Outlined.TravelExplore to context.getString(R.string.claude_permission_panel_search_web)
-    name == "Read" || name == "Glob" || name == "Grep" || name == "LS" -> Icons.Outlined.FolderOpen to context.getString(R.string.claude_permission_panel_read_outside_project)
-    name.startsWith("mcp__") -> Icons.Outlined.Extension to context.getString(R.string.claude_permission_panel_use_tool, name.substringAfterLast("__"))
-    else -> Icons.Outlined.Shield to context.getString(R.string.claude_permission_panel_allow_tool, name)
+    name == "Read" || name == "Glob" || name == "Grep" || name == "LS" -> DsRoundedIcons.FolderOpen to context.getString(R.string.claude_permission_panel_read_outside_project)
+    name.startsWith("mcp__") -> DsRoundedIcons.Extensions to context.getString(R.string.claude_permission_panel_use_tool, name.substringAfterLast("__"))
+    else -> DsRoundedIcons.Security to context.getString(R.string.claude_permission_panel_allow_tool, name)
 }
 
 private fun toolTarget(name: String, input: JsonObject, blockedPath: String?): String? = when (name) {

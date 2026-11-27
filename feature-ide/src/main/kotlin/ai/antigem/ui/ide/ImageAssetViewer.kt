@@ -1,5 +1,7 @@
 package ai.antigem.ui.ide
 
+import ai.antigem.ui.designsystem.DsRoundedIcons
+
 import ai.antigem.core.resources.R
 import androidx.compose.ui.res.stringResource
 import android.graphics.BitmapFactory
@@ -214,7 +216,7 @@ fun ImageAssetViewer(
                 // Info Section
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Icon(
-                        imageVector = Icons.Default.Image,
+                        imageVector = DsRoundedIcons.Image,
                         contentDescription = null,
                         tint = MaterialTheme.colorScheme.primary,
                         modifier = Modifier.size(18.dp)
@@ -255,7 +257,7 @@ fun ImageAssetViewer(
                         modifier = Modifier.size(32.dp)
                     )
                     DsIconButton(
-                        icon = Icons.Default.ZoomOut,
+                        icon = DsRoundedIcons.ZoomOut,
                         label = stringResource(R.string.markdown_content_zoom_out),
                         onClick = { scale = (scale - 0.25f).coerceAtLeast(0.25f) },
                         tint = Color.LightGray,
@@ -278,7 +280,7 @@ fun ImageAssetViewer(
                         )
                     }
                     DsIconButton(
-                        icon = Icons.Default.ZoomIn,
+                        icon = DsRoundedIcons.ZoomIn,
                         label = stringResource(R.string.markdown_content_zoom_in),
                         onClick = { scale = (scale + 0.25f).coerceAtMost(10f) },
                         tint = Color.LightGray,
@@ -288,7 +290,7 @@ fun ImageAssetViewer(
                     if (isSvg && onToggleXmlSource != null) {
                         Spacer(modifier = Modifier.width(4.dp))
                         DsIconButton(
-                            icon = Icons.Default.Code,
+                            icon = DsRoundedIcons.Code,
                             label = stringResource(R.string.image_asset_viewer_view_svg_xml_source),
                             onClick = onToggleXmlSource,
                             tint = MaterialTheme.colorScheme.primary,

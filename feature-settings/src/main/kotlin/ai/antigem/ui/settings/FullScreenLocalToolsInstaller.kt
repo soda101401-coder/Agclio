@@ -1,5 +1,7 @@
 package ai.antigem.ui.settings
 
+import ai.antigem.ui.designsystem.DsRoundedIcons
+
 import ai.antigem.core.resources.R
 import ai.antigem.data.local.BootstrapSource
 import ai.antigem.data.local.InstallMode
@@ -197,7 +199,7 @@ fun FullScreenLocalToolsInstaller(
                                 1 -> stringResource(R.string.settings_install_minimal)
                                 else -> if (selectedFileUri != null) stringResource(R.string.settings_install_zip) else stringResource(R.string.settings_choose_zip)
                             },
-                            icon = Icons.Default.Download,
+                            icon = DsRoundedIcons.Download,
                             onClick = { installSelected(fallbackToAuto = false) }
                         )
                         SecondaryButton(stringResource(R.string.settings_skip_for_now), onClick = onSkip)
@@ -206,7 +208,7 @@ fun FullScreenLocalToolsInstaller(
                     is LocalInstallerState.AwaitingConfirmation -> {
                         PrimaryButton(
                             text = stringResource(R.string.settings_confirm_install),
-                            icon = Icons.Default.Download,
+                            icon = DsRoundedIcons.Download,
                             onClick = {
                                 LocalEnvironmentManager.launchInstall(context, authPreferences, BootstrapSource.DirectUrl(state.packageInfo.url))
                             }
@@ -221,19 +223,19 @@ fun FullScreenLocalToolsInstaller(
                     is LocalInstallerState.Configuring,
                     is LocalInstallerState.Verifying -> SecondaryButton(stringResource(R.string.settings_continue_background), onClick = onSkip)
 
-                    is LocalInstallerState.Success -> PrimaryButton(stringResource(R.string.settings_start_using), Icons.Default.Check, onComplete)
+                    is LocalInstallerState.Success -> PrimaryButton(stringResource(R.string.settings_start_using), DsRoundedIcons.Check, onComplete)
 
                     is LocalInstallerState.Error -> {
                         val failedMirror = lastMirror
                         if (failedMirror != null) {
                             MirrorChooser(selected = selectedMirror, onSelect = { selectedMirror = it })
                             if (selectedMirror == failedMirror) {
-                                PrimaryButton(stringResource(R.string.settings_retry_mirror, selectedMirror.label), Icons.Default.Refresh) { installFull() }
+                                PrimaryButton(stringResource(R.string.settings_retry_mirror, selectedMirror.label), DsRoundedIcons.Refresh) { installFull() }
                             } else {
-                                PrimaryButton(stringResource(R.string.settings_download_mirror, selectedMirror.label), Icons.Default.Download) { installFull() }
+                                PrimaryButton(stringResource(R.string.settings_download_mirror, selectedMirror.label), DsRoundedIcons.Download) { installFull() }
                             }
                         } else {
-                            PrimaryButton(stringResource(R.string.checkpoint_restore_sheet_try_again), Icons.Default.Refresh) { installSelected(fallbackToAuto = true) }
+                            PrimaryButton(stringResource(R.string.checkpoint_restore_sheet_try_again), DsRoundedIcons.Refresh) { installSelected(fallbackToAuto = true) }
                         }
                         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                             SecondaryButton(stringResource(R.string.settings_change_source), Modifier.weight(1f)) { LocalEnvironmentManager.resetState() }
@@ -331,9 +333,9 @@ fun FullScreenLocalToolsInstaller(
 @Composable
 private fun InstallerHero(state: LocalInstallerState, mirrorChoice: Boolean = false) {
     val (icon, tint) = when (state) {
-        is LocalInstallerState.Success -> Icons.Default.Check to QuotaGreen
+        is LocalInstallerState.Success -> DsRoundedIcons.Check to QuotaGreen
         is LocalInstallerState.Error -> Icons.Default.ErrorOutline to AppColors.danger
-        else -> Icons.Outlined.Terminal to AppColors.primary
+        else -> DsRoundedIcons.Terminal to AppColors.primary
     }
     val animatedTint by animateColorAsState(tint, label = "heroTint")
     Box(
@@ -432,7 +434,7 @@ private fun SourcePicker(
             onClick = onOpenChroot
         )
         SourceOption(
-            icon = Icons.Outlined.FolderOpen,
+            icon = DsRoundedIcons.FolderOpen,
             title = stringResource(R.string.settings_zip_environment),
             tag = null,
             description = stringResource(R.string.settings_zip_environment_desc),
@@ -507,7 +509,7 @@ private fun MirrorChooser(selected: RootfsMirror, onSelect: (RootfsMirror) -> Un
                         modifier = Modifier.weight(1f)
                     )
                     DsIconButton(
-                        icon = Icons.Outlined.OpenInNew,
+                        icon = DsRoundedIcons.External,
                         label = stringResource(R.string.full_screen_local_tools_installer_open_the_download_page, mirror.label.toString()),
                         iconSize = 16.dp,
                         onClick = { runCatching { uriHandler.openUri(LocalEnvironmentManager.rootfsPage(mirror)) } }
@@ -576,7 +578,7 @@ private fun SourceOption(
                     contentAlignment = Alignment.Center
                 ) {
                     if (selected) {
-                        Icon(Icons.Default.Check, contentDescription = stringResource(R.string.project_picker_bottom_sheet_selected), tint = Color.White, modifier = Modifier.size(14.dp))
+                        Icon(DsRoundedIcons.Check, contentDescription = stringResource(R.string.project_picker_bottom_sheet_selected), tint = Color.White, modifier = Modifier.size(14.dp))
                     }
                 }
             }
@@ -652,7 +654,7 @@ private fun StepRow(
                 contentAlignment = Alignment.Center
             ) {
                 when {
-                    done -> Icon(Icons.Default.Check, contentDescription = null, tint = Color.White, modifier = Modifier.size(15.dp))
+                    done -> Icon(DsRoundedIcons.Check, contentDescription = null, tint = Color.White, modifier = Modifier.size(15.dp))
                     current -> CircularProgressIndicator(color = Color.White, strokeWidth = 2.dp, modifier = Modifier.size(14.dp))
                     else -> Text("${index + 1}", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = AppColors.textSecondary)
                 }
@@ -742,7 +744,7 @@ private fun DeviceInfoLine() {
         horizontalArrangement = Arrangement.Center,
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Icon(Icons.Outlined.Memory, contentDescription = null, tint = AppColors.textSecondary, modifier = Modifier.size(14.dp))
+        Icon(DsRoundedIcons.Memory, contentDescription = null, tint = AppColors.textSecondary, modifier = Modifier.size(14.dp))
         Spacer(modifier = Modifier.width(6.dp))
         Text(hw.arch, fontSize = 12.sp, fontFamily = FontFamily.Monospace, color = AppColors.textSecondary)
         listOfNotNull(va, atomics).forEach { (label, color) ->

@@ -1,5 +1,7 @@
 package ai.antigem.ui.components
 
+import ai.antigem.ui.designsystem.DsRoundedIcons
+
 
 import androidx.compose.material.icons.filled.PlayArrow
 import ai.antigem.theme.AppColors
@@ -36,7 +38,7 @@ fun DrawerEngineWarmingUpView(
     modifier: Modifier = Modifier
 ) {
     ai.antigem.ui.designsystem.DsEmptyState(
-        icon = Icons.Outlined.SmartToy,
+        icon = DsRoundedIcons.Agent,
         title = stringResource(R.string.conversation_loading_skeleton_waking_up_antigravity),
         subtitle = stringResource(R.string.conversation_loading_skeleton_your_chats_will_appear_as_soon_as),
         modifier = modifier

@@ -1,5 +1,7 @@
 package ai.antigem.ui.settings
 
+import ai.antigem.ui.designsystem.DsRoundedIcons
+
 import ai.antigem.ui.designsystem.DsTextField
 import ai.antigem.ui.designsystem.DsHintBanner
 import ai.antigem.ui.designsystem.DsStatusTone
@@ -578,7 +580,7 @@ internal fun ReaServerDialog(
                     DsHintBanner(text = stringResource(R.string.rea_screen_rea_is_not_installed_yet_set_it), tone = DsStatusTone.WARNING)
                     if (onOpenRea != null) DsSettingsGroup(1) {
                         DsSettingsRow(title = stringResource(R.string.rea_groups_screen_open_rea_setup),
-                            icon = Icons.Outlined.Settings, showChevron = true, onClick = onOpenRea)
+                            icon = DsRoundedIcons.Settings, showChevron = true, onClick = onOpenRea)
                     }
                 }
                 if (ai.antigem.data.preferences.AuthPreferences.currentRemoteMode) {
@@ -720,7 +722,7 @@ private fun CopyLine(text: String, mono: Boolean = false) {
         Box(Modifier.weight(1f)) {
             if (mono) Mono(text) else Text(text, fontSize = 12.5.sp, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.8f))
         }
-        IconButton(onClick = { clipboard.setText(AnnotatedString(text)) }) { Icon(Icons.Outlined.ContentCopy, stringResource(R.string.copy_text), Modifier.size(18.dp)) }
+        IconButton(onClick = { clipboard.setText(AnnotatedString(text)) }) { Icon(DsRoundedIcons.Copy, stringResource(R.string.copy_text), Modifier.size(18.dp)) }
     }
 }
 

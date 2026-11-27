@@ -1,10 +1,8 @@
 package ai.antigem.ui.files
 
+import ai.antigem.ui.designsystem.DsRoundedIcons
+
 import ai.antigem.ui.designsystem.DsSelectionCheck
-import androidx.compose.ui.graphics.vector.PathParser
-import androidx.compose.ui.graphics.StrokeJoin
-import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.SolidColor
 import ai.antigem.core.resources.R
 import androidx.compose.ui.res.stringResource
 import androidx.compose.animation.AnimatedVisibility
@@ -92,20 +90,9 @@ internal fun entrySubtitle(e: ExplorerEntry): String = if (e.isDir) {
 
 // ---------------- icon tile / thumbnail ----------------
 
-// Approved rounded, hollow folder silhouette. Shared by list, grid and folder confirmation.
-internal val ExplorerFolderVector: ImageVector by lazy {
-    ImageVector.Builder(name = "ExplorerFolder", defaultWidth = 30.dp, defaultHeight = 28.dp,
-        viewportWidth = 30f, viewportHeight = 28f)
-        .addPath(
-            pathData = PathParser().parsePathString("M3.5 9V7.5Q3.5 4.5 6.5 4.5H10Q11.2 4.5 12.1 5.7L13.3 7.2Q13.8 7.8 15 7.8H23.5Q26.5 7.8 26.5 10.8V20.5Q26.5 23.5 23.5 23.5H6.5Q3.5 23.5 3.5 20.5Z").toNodes(),
-            fill = null, stroke = SolidColor(Color.Black), strokeLineWidth = 2f,
-            strokeLineCap = StrokeCap.Round, strokeLineJoin = StrokeJoin.Round
-        ).build()
-}
-
 @Composable
 internal fun ExplorerFolderIcon(size: Dp, modifier: Modifier = Modifier) {
-    Icon(ExplorerFolderVector, contentDescription = null,
+    Icon(DsIconKind.Folder.vector, contentDescription = null,
         tint = if (isAppInDarkTheme()) Color.White else Color.Black,
         modifier = modifier.size(size))
 }
@@ -161,7 +148,7 @@ internal fun EntryIcon(entry: ExplorerEntry, size: Dp, thumbnails: Boolean, corn
                     .background(MaterialTheme.colorScheme.surface),
                 contentAlignment = Alignment.Center
             ) {
-                Icon(Icons.Outlined.Link, contentDescription = stringResource(R.string.explorer_components_link), tint = tint, modifier = Modifier.size(size * 0.26f))
+                Icon(DsRoundedIcons.Link, contentDescription = stringResource(R.string.explorer_components_link), tint = tint, modifier = Modifier.size(size * 0.26f))
             }
         }
     }
@@ -308,8 +295,8 @@ internal fun crumbsFor(path: String, home: String): List<Crumb> {
     val clean = path.trimEnd('/').ifBlank { "/" }
     val storage = listOf("/storage/emulated/0", "/sdcard").firstOrNull { clean == it || clean.startsWith("$it/") }
     val (root, rootPath) = when {
-        home.isNotBlank() && (clean == home || clean.startsWith("$home/")) -> Crumb("主目录", home, Icons.Outlined.Home) to home
-        storage != null -> Crumb("内部存储", storage, Icons.Outlined.PhoneAndroid) to storage
+        home.isNotBlank() && (clean == home || clean.startsWith("$home/")) -> Crumb("主目录", home, DsRoundedIcons.Home) to home
+        storage != null -> Crumb("内部存储", storage, DsRoundedIcons.Device) to storage
         else -> Crumb("根目录", "/", Icons.Outlined.Storage) to "/"
     }
     val rest = clean.removePrefix(rootPath).trim('/').split('/').filter { it.isNotBlank() }
@@ -378,7 +365,7 @@ internal fun BreadcrumbBar(
                     }
                     if (!last) {
                         Icon(
-                            Icons.AutoMirrored.Outlined.KeyboardArrowRight,
+                            DsRoundedIcons.Right,
                             null,
                             modifier = Modifier.size(16.dp),
                             tint = MaterialTheme.colorScheme.outline

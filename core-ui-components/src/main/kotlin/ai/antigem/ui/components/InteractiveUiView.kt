@@ -1,5 +1,7 @@
 package ai.antigem.ui.components
 
+import ai.antigem.ui.designsystem.DsRoundedIcons
+
 import ai.antigem.theme.AppColors
 import ai.antigem.core.resources.R
 import androidx.compose.ui.res.stringResource
@@ -210,7 +212,7 @@ fun InteractiveUiView(
                         modifier = Modifier.size(28.dp)
                     ) {
                         Icon(
-                            imageVector = Icons.Default.Refresh,
+                            imageVector = DsRoundedIcons.Refresh,
                             contentDescription = stringResource(R.string.interactive_ui_view_restart_app),
                             tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f),
                             modifier = Modifier.size(15.dp)
@@ -223,7 +225,7 @@ fun InteractiveUiView(
                         modifier = Modifier.size(28.dp)
                     ) {
                         Icon(
-                            imageVector = Icons.Default.Fullscreen,
+                            imageVector = DsRoundedIcons.Fullscreen,
                             contentDescription = stringResource(R.string.interactive_ui_view_open_fullscreen),
                             tint = AppColors.primary,
                             modifier = Modifier.size(18.dp)
@@ -334,14 +336,14 @@ fun InteractiveUiView(
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             IconButton(onClick = { reloadKey++ }) {
                                 Icon(
-                                    imageVector = Icons.Default.Refresh,
+                                    imageVector = DsRoundedIcons.Refresh,
                                     contentDescription = stringResource(R.string.interactive_ui_view_restart_app),
                                     tint = MaterialTheme.colorScheme.onSurface
                                 )
                             }
                             IconButton(onClick = { isFullscreen = false }) {
                                 Icon(
-                                    imageVector = Icons.Default.FullscreenExit,
+                                    imageVector = DsRoundedIcons.FullscreenExit,
                                     contentDescription = stringResource(R.string.interactive_ui_view_exit_fullscreen),
                                     tint = AppColors.primary
                                 )

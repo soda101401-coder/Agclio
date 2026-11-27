@@ -1,5 +1,7 @@
 package ai.antigem.ui.ide
 
+import ai.antigem.ui.designsystem.DsRoundedIcons
+
 import ai.antigem.theme.AppColors
 import ai.antigem.core.resources.R
 import androidx.compose.ui.res.stringResource
@@ -210,7 +212,7 @@ fun IdeExecutionRunnerSheet(
                         modifier = Modifier.size(32.dp)
                     ) {
                         Icon(
-                            imageVector = Icons.Default.Refresh,
+                            imageVector = DsRoundedIcons.Refresh,
                             contentDescription = stringResource(R.string.codex_settings_screen_restart),
                             tint = Color.LightGray,
                             modifier = Modifier.size(18.dp)
@@ -229,7 +231,7 @@ fun IdeExecutionRunnerSheet(
                         modifier = Modifier.size(32.dp)
                     ) {
                         Icon(
-                            imageVector = Icons.Default.Stop,
+                            imageVector = DsRoundedIcons.Stop,
                             contentDescription = stringResource(R.string.chat_input_bar_stop),
                             tint = if (!isExited) ai.antigem.theme.AppColors.danger else Color.DarkGray,
                             modifier = Modifier.size(18.dp)
@@ -260,7 +262,7 @@ fun IdeExecutionRunnerSheet(
                         modifier = Modifier.size(32.dp)
                     ) {
                         Icon(
-                            imageVector = Icons.Default.Close,
+                            imageVector = DsRoundedIcons.Close,
                             contentDescription = stringResource(R.string.accounts_ui_close),
                             tint = Color.LightGray,
                             modifier = Modifier.size(19.dp)

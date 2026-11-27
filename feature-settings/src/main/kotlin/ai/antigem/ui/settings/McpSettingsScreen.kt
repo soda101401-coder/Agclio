@@ -5,6 +5,8 @@
 
 package ai.antigem.ui.settings
 
+import ai.antigem.ui.designsystem.DsRoundedIcons
+
 import androidx.compose.material.icons.outlined.Hub
 import ai.antigem.ui.designsystem.DsSettingsGroup
 import ai.antigem.ui.designsystem.DsSettingsRow
@@ -285,10 +287,10 @@ private fun McpSubScreen(
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Text(stringResource(R.string.settings_dialog_configured_servers, mcpServers.size.toString()),
                     style = AntiGemDesign.typography.rowTitle, modifier = Modifier.weight(1f))
-                DsIconButton(icon = Icons.Default.Refresh,
+                DsIconButton(icon = DsRoundedIcons.Refresh,
                     label = stringResource(R.string.settings_dialog_test_refresh),
                     enabled = !isRefreshing && !isLoading, onClick = onRefreshAll)
-                DsIconButton(icon = Icons.Default.Add,
+                DsIconButton(icon = DsRoundedIcons.Add,
                     label = stringResource(R.string.settings_dialog_add_server),
                     onClick = { serverToEdit = null; showDialog = true })
             }
@@ -312,7 +314,7 @@ private fun McpSubScreen(
                             DsButton(
                                 text = stringResource(R.string.settings_dialog_retry_connection),
                                 kind = DsButtonKind.OUTLINE,
-                                leadingIcon = Icons.Default.Refresh,
+                                leadingIcon = DsRoundedIcons.Refresh,
                                 onClick = onRefreshAll
                             )
                         }
@@ -320,7 +322,7 @@ private fun McpSubScreen(
                 } else {
                     DsGroupedCard(containerColor = cardBg) {
                         DsEmptyState(
-                            icon = Icons.Outlined.Hub,
+                            icon = DsRoundedIcons.Mcp,
                             title = stringResource(R.string.settings_dialog_no_mcp_servers_configured),
                             subtitle = null
                         )
@@ -361,7 +363,7 @@ private fun McpSubScreen(
 
                 DsGroupedCard(containerColor = cardBg) {
                     Column(Modifier.fillMaxWidth()) {
-                        DsSettingsRow(title = server.name, icon = Icons.Outlined.Hub,
+                        DsSettingsRow(title = server.name, icon = DsRoundedIcons.Mcp,
                             subtitle = statusLabel,
                             trailing = { DsSwitch(server.isEnabled, { onToggleServer(server.name, it) }) },
                             expanded = detailsExpanded,
@@ -455,14 +457,14 @@ private fun McpSubScreen(
                                 kind = DsButtonKind.TEXT,
                                 enabled = !isRefreshing && !isLoading,
                                 loading = isThisRefreshing,
-                                leadingIcon = Icons.Default.Refresh,
+                                leadingIcon = DsRoundedIcons.Refresh,
                                 minHeight = 34.dp,
                                 onClick = { onRefreshServer(server.name) }
                             )
                             DsButton(
                                 text = stringResource(R.string.chat_screen_edit),
                                 kind = DsButtonKind.TEXT,
-                                leadingIcon = Icons.Default.Edit,
+                                leadingIcon = DsRoundedIcons.Edit,
                                 minHeight = 34.dp,
                                 onClick = {
                                     serverToEdit = server.spec ?: ai.antigem.domain.model.McpServerSpec(serverName = server.name)
@@ -473,7 +475,7 @@ private fun McpSubScreen(
                                 text = stringResource(R.string.browser_screen_remove),
                                 kind = DsButtonKind.TEXT,
                                 contentColor = MaterialTheme.colorScheme.error,
-                                leadingIcon = Icons.Default.Delete,
+                                leadingIcon = DsRoundedIcons.Delete,
                                 minHeight = 34.dp,
                                 onClick = { serverToDelete = server.name }
                             )
@@ -488,7 +490,7 @@ private fun McpSubScreen(
                 if (index == 0) DsSettingsRow(title = stringResource(R.string.agclio_agent_mcp_market),
                     icon = Icons.Outlined.Storefront, showChevron = true, onClick = { showCascadeCatalogDialog = true })
                 else DsSettingsRow(title = stringResource(R.string.agclio_agent_mcp_presets),
-                    icon = Icons.Outlined.Extension, showChevron = true, onClick = { showPresets = true })
+                    icon = DsRoundedIcons.Extensions, showChevron = true, onClick = { showPresets = true })
             }
             run {
                 val context = LocalContext.current
@@ -516,11 +518,11 @@ private fun McpSubScreen(
                     it.name == spec.serverName || (bridge.isDeveloperMcpName(spec.serverName) && bridge.isDeveloperMcpName(it.name))
                 }
                 val presets = listOf(
-                    McpPreset("自定义插件 MCP", "选择一个已安装的插件", Icons.Outlined.Extension, AppColors.primary, null),
+                    McpPreset("自定义插件 MCP", "选择一个已安装的插件", DsRoundedIcons.Extensions, AppColors.primary, null),
                     McpPreset("插件开发者", "构建并测试 Agclio 插件", Icons.Outlined.DeveloperMode, AppColors.accentAlt,
                         localSpec(bridge.DEVELOPER_MCP_NAME, "/extension_developer")),
-                    McpPreset("终端", "在终端中运行命令", Icons.Outlined.Terminal, QuotaGreen, localSpec("terminal_mcp", "/terminal")),
-                    McpPreset("Android", "点击、输入并读取这台手机", Icons.Outlined.PhoneAndroid, AppColors.accentTeal,
+                    McpPreset("终端", "在终端中运行命令", DsRoundedIcons.Terminal, QuotaGreen, localSpec("terminal_mcp", "/terminal")),
+                    McpPreset("Android", "点击、输入并读取这台手机", DsRoundedIcons.Device, AppColors.accentTeal,
                         localSpec(bridge.ANDROID_AUTOMATION_MCP_NAME, "/android")),
                     McpPreset("笔记与待办", "读取并编辑你的笔记", Icons.Outlined.EditNote, AppColors.warning, localSpec(bridge.NOTES_MCP_NAME, "/notes")),
                     McpPreset("主题", "创建并切换应用主题", Icons.Outlined.Palette, AppColors.accentAlt, localSpec(bridge.THEME_MCP_NAME, "/theme")),
@@ -538,7 +540,7 @@ private fun McpSubScreen(
                             DsSettingsRow(title = p.name, icon = p.icon,
                                 trailing = {
                                     if (found != null || p.added) ai.antigem.ui.designsystem.DsSelectionCheck()
-                                    else Icon(Icons.Default.Add, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    else Icon(DsRoundedIcons.Add, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
                                 },
                                 onClick = {
                                     showPresets = false

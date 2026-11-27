@@ -1,5 +1,7 @@
 package ai.antigem.ui.settings
 
+import ai.antigem.ui.designsystem.DsRoundedIcons
+
 import ai.antigem.ui.designsystem.DsSettingsGroup
 import ai.antigem.ui.designsystem.DsSwitch
 import ai.antigem.ui.designsystem.DsSectionHeader
@@ -66,7 +68,7 @@ fun GlobalContextEntryRow(onClick: () -> Unit, modifier: Modifier = Modifier) {
                 (if (builtInOn) "on" else "off").toString(),
                 own.toString()
             ),
-            icon = Icons.Outlined.Psychology,
+            icon = DsRoundedIcons.Context,
             showChevron = true,
             onClick = onClick
         )
@@ -103,7 +105,7 @@ fun GlobalContextScreen() {
                 1 -> Column {
                     DsSettingsRow(
                         title = stringResource(R.string.agclio_chat_view_prompt),
-                        icon = Icons.Outlined.Description,
+                        icon = DsRoundedIcons.File,
                         showChevron = true,
                         onClick = { showBuiltIn = !showBuiltIn }
                     )
@@ -127,10 +129,10 @@ fun GlobalContextScreen() {
             DsSectionHeader(stringResource(R.string.agclio_chat_custom_context), modifier = Modifier.weight(1f))
             DsButton(text = stringResource(R.string.browser_screen_add),
                 onClick = { editing = GlobalContext.Entry(title = "", text = "") },
-                kind = DsButtonKind.TEXT, leadingIcon = Icons.Outlined.Add)
+                kind = DsButtonKind.TEXT, leadingIcon = DsRoundedIcons.Add)
         }
         if (entries.isEmpty()) {
-            DsEmptyState(icon = Icons.Outlined.Description, title = stringResource(R.string.agclio_chat_no_context))
+            DsEmptyState(icon = DsRoundedIcons.Context, title = stringResource(R.string.agclio_chat_no_context))
         } else {
             DsSettingsGroup(entries.size) { index ->
                 val e = entries[index]

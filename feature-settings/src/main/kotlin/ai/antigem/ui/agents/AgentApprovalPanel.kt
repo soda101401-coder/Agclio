@@ -1,5 +1,7 @@
 package ai.antigem.ui.agents
 
+import ai.antigem.ui.designsystem.DsRoundedIcons
+
 import ai.antigem.theme.AppColors
 import ai.antigem.core.resources.R
 import androidx.compose.ui.res.stringResource
@@ -220,7 +222,7 @@ private fun ApprovalBody(item: ApprovalItem, count: Int, onAllowAll: (() -> Unit
                             onClick = { alwaysMenu = true },
                             kind = DsButtonKind.OUTLINE,
                             enabled = !submitted,
-                            leadingIcon = Icons.Outlined.ExpandMore,
+                            leadingIcon = DsRoundedIcons.Down,
                             modifier = Modifier.fillMaxWidth()
                         )
                         DsAnchoredPopup(expanded = alwaysMenu, onDismissRequest = { alwaysMenu = false }) {
@@ -264,7 +266,7 @@ private fun ApprovalBody(item: ApprovalItem, count: Int, onAllowAll: (() -> Unit
             ) {
                 Box {
                     DsIconButton(
-                        icon = Icons.Outlined.MoreVert,
+                        icon = DsRoundedIcons.More,
                         label = stringResource(R.string.text_selection_more),
                         onClick = { overflow = true },
                         enabled = !submitted

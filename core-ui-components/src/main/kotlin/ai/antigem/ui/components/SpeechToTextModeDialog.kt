@@ -1,5 +1,7 @@
 package ai.antigem.ui.components
 
+import ai.antigem.ui.designsystem.DsRoundedIcons
+
 import ai.antigem.theme.AntiGemDesign
 import ai.antigem.theme.AppColors
 import ai.antigem.core.resources.R
@@ -95,7 +97,7 @@ fun SpeechToTextModeDialog(
                 SpeechModeOptionCard(
                     title = stringResource(R.string.speech_mode_live_dictation_title),
                     subtitle = stringResource(R.string.speech_mode_live_dictation_subtitle),
-                    icon = Icons.Rounded.Mic,
+                    icon = DsRoundedIcons.Mic,
                     accentColor = AppColors.info,
                     onClick = onSelectLiveDictation
                 )

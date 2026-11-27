@@ -1,5 +1,7 @@
 package ai.antigem.ui.cloud
 
+import ai.antigem.ui.designsystem.DsRoundedIcons
+
 import ai.antigem.theme.AppColors
 import ai.antigem.core.resources.R
 import androidx.compose.ui.res.stringResource
@@ -187,8 +189,8 @@ fun CloudPreviewDialog(conversationId: String, suggestedPorts: List<Int>, initia
         Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
             Column(Modifier.systemBarsPadding()) {
                 Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                    DsIconButton(icon = Icons.Outlined.Close, label = stringResource(R.string.accounts_ui_close), onClick = onDismiss)
-                    Icon(Icons.Outlined.Cloud, null, tint = AppColors.info, modifier = Modifier.size(18.dp))
+                    DsIconButton(icon = DsRoundedIcons.Close, label = stringResource(R.string.accounts_ui_close), onClick = onDismiss)
+                    Icon(DsRoundedIcons.Cloud, null, tint = AppColors.info, modifier = Modifier.size(18.dp))
                     Spacer(Modifier.width(6.dp))
                     Text(stringResource(R.string.cloud_preview_preview), fontSize = 16.sp, modifier = Modifier.weight(1f))
                     // the same page in the system browser (served on this phone through the hub)
@@ -200,7 +202,7 @@ fun CloudPreviewDialog(conversationId: String, suggestedPorts: List<Int>, initia
                             uriHandler.openUri(ai.antigem.data.agent.agy.CloudPreviewServer.urlFor(conversationId, port) + p)
                         }
                     )
-                    DsIconButton(icon = Icons.Outlined.Refresh, label = stringResource(R.string.browser_screen_reload), onClick = { reloadKey++; open() })
+                    DsIconButton(icon = DsRoundedIcons.Refresh, label = stringResource(R.string.browser_screen_reload), onClick = { reloadKey++; open() })
                 }
                 Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     DsTextField(

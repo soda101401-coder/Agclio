@@ -192,7 +192,7 @@ fun <T> DsAnchoredChoiceRow(
             Text(title, modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
             Text(options.firstOrNull { it.value == selected }?.label.orEmpty(),
                 color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
-            Icon(Icons.Default.KeyboardArrowDown, contentDescription = null,
+            Icon(DsRoundedIcons.Down, contentDescription = null,
                 tint = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         DsAnchoredPopup(expanded, onDismissRequest = { expanded = false }, fitContent = true) {

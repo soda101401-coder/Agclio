@@ -1,5 +1,7 @@
 package ai.antigem.ui.run
 
+import ai.antigem.ui.designsystem.DsRoundedIcons
+
 import ai.antigem.core.resources.R
 import androidx.compose.ui.res.stringResource
 import android.content.Context
@@ -327,12 +329,12 @@ private fun PanelHeader(
         verticalAlignment = Alignment.CenterVertically
     ) {
         IconButton(onClick = onClose) {
-            Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.agent_approval_panel_back), tint = MaterialTheme.colorScheme.onSurface)
+            Icon(DsRoundedIcons.Back, stringResource(R.string.agent_approval_panel_back), tint = MaterialTheme.colorScheme.onSurface)
         }
         Box(
             Modifier.size(34.dp).clip(RoundedCornerShape(AntiGemDesign.radii.sm)).background(dsSoftSelectedFill()),
             contentAlignment = Alignment.Center
-        ) { Icon(Icons.Filled.PlayArrow, null, tint = AppColors.success, modifier = Modifier.size(20.dp)) }
+        ) { Icon(DsRoundedIcons.Play, null, tint = AppColors.success, modifier = Modifier.size(20.dp)) }
         Spacer(Modifier.width(10.dp))
         Text(
             stringResource(R.string.agy_cloud_ui_run),
@@ -510,7 +512,7 @@ private fun CommandsView(
         ) {
             DsPrimaryPillButton(
                 text = stringResource(R.string.run_screen_new_command),
-                leadingIcon = Icons.Filled.Add,
+                leadingIcon = DsRoundedIcons.Add,
                 onClick = onNew
             )
         }
@@ -545,7 +547,7 @@ private fun FolderRow(
                         .background(dsSoftSelectedFill()),
                     contentAlignment = Alignment.Center
                 ) {
-                    Icon(Icons.Outlined.FolderOpen, null, tint = MaterialTheme.colorScheme.onSurface, modifier = Modifier.size(19.dp))
+                    Icon(DsRoundedIcons.FolderOpen, null, tint = MaterialTheme.colorScheme.onSurface, modifier = Modifier.size(19.dp))
                 }
                 Spacer(Modifier.width(12.dp))
                 Column(Modifier.weight(1f)) {
@@ -614,7 +616,7 @@ private fun CommandRow(
         Row(Modifier.padding(start = 10.dp, end = 4.dp, top = 10.dp, bottom = 10.dp), verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = onRun) {
                 Box(Modifier.size(36.dp).clip(CircleShape).background(AppColors.success.copy(alpha = 0.14f)), contentAlignment = Alignment.Center) {
-                    Icon(Icons.Filled.PlayArrow, stringResource(R.string.run_screen_run, name.toString()), tint = AppColors.success, modifier = Modifier.size(20.dp))
+                    Icon(DsRoundedIcons.Play, stringResource(R.string.run_screen_run, name.toString()), tint = AppColors.success, modifier = Modifier.size(20.dp))
                 }
             }
             Column(Modifier.weight(1f).padding(horizontal = 6.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -625,8 +627,8 @@ private fun CommandRow(
                 }
             }
             Box {
-                IconButton(onClick = { menu = true }) { Icon(Icons.Filled.MoreVert, stringResource(R.string.text_selection_more), tint = MaterialTheme.colorScheme.onSurfaceVariant) }
-                DsAnchoredPopup(expanded = menu, onDismissRequest = { menu = false }) {
+                IconButton(onClick = { menu = true }) { Icon(DsRoundedIcons.More, stringResource(R.string.text_selection_more), tint = MaterialTheme.colorScheme.onSurfaceVariant) }
+                DsAnchoredPopup(expanded = menu, onDismissRequest = { menu = false }, maxMenuWidth = 220.dp) {
                     DsActionItem(leadingIcon = { DsIcon(DsIconKind.Edit) }, text = { Text(stringResource(R.string.chat_screen_edit)) }, onClick = { menu = false; onEdit() })
                     DsActionItem(leadingIcon = { DsIcon(DsIconKind.Copy) }, text = { Text(stringResource(R.string.explorer_dialogs_duplicate)) }, onClick = { menu = false; onDuplicate() })
                     DsActionItem(leadingIcon = { DsIcon(DsIconKind.Delete, tint = MaterialTheme.colorScheme.error) }, text = { Text(stringResource(R.string.browser_screen_delete)) }, destructive = true, onClick = { menu = false; confirmDelete = true })
@@ -660,7 +662,7 @@ private fun TemplateRow(t: RunTemplate, onRun: () -> Unit, onAdd: (() -> Unit)?)
         Row(Modifier.padding(start = 10.dp, end = 4.dp, top = 10.dp, bottom = 10.dp), verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = onRun) {
                 Box(Modifier.size(36.dp).clip(CircleShape).background(AppColors.success.copy(alpha = 0.14f)), contentAlignment = Alignment.Center) {
-                    Icon(Icons.Filled.PlayArrow, stringResource(R.string.run_screen_run, t.name.toString()), tint = AppColors.success, modifier = Modifier.size(20.dp))
+                    Icon(DsRoundedIcons.Play, stringResource(R.string.run_screen_run, t.name.toString()), tint = AppColors.success, modifier = Modifier.size(20.dp))
                 }
             }
             Column(Modifier.weight(1f).padding(horizontal = 6.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -699,7 +701,7 @@ private fun Banner(text: String, color: Color) {
 @Composable
 private fun EmptyHint(text: String) {
     DsEmptyState(
-        icon = Icons.Outlined.Terminal,
+        icon = DsRoundedIcons.Terminal,
         title = text
     )
 }
@@ -793,7 +795,7 @@ private fun RunsView(
     if (selected == null) {
         Box(Modifier.fillMaxSize().navigationBarsPadding(), contentAlignment = Alignment.Center) {
             DsEmptyState(
-                icon = Icons.Outlined.Terminal,
+                icon = DsRoundedIcons.Terminal,
                 title = stringResource(R.string.run_screen_nothing_running),
                 actionLabel = stringResource(R.string.run_screen_show_commands),
                 onAction = onBackToCommands
@@ -831,7 +833,7 @@ private fun RunsView(
                             modifier = Modifier.widthIn(max = 160.dp)
                         )
                         IconButton(onClick = { RunManager.remove(run.id) }, modifier = Modifier.size(30.dp)) {
-                            Icon(Icons.Filled.Close, if (run.status == RunStatus.RUNNING) stringResource(R.string.run_screen_stop_and_close) else stringResource(R.string.accounts_ui_close), tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(15.dp))
+                            Icon(DsRoundedIcons.Close, if (run.status == RunStatus.RUNNING) stringResource(R.string.run_screen_stop_and_close) else stringResource(R.string.accounts_ui_close), tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(15.dp))
                         }
                     }
                 }
@@ -860,7 +862,7 @@ private fun RunsView(
                     modifier = Modifier.padding(horizontal = 4.dp)
                 ) {
                     Row(Modifier.padding(horizontal = 10.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Icon(Icons.Filled.Stop, null, tint = AppColors.danger, modifier = Modifier.size(16.dp))
+                        Icon(DsRoundedIcons.Stop, null, tint = AppColors.danger, modifier = Modifier.size(16.dp))
                         Spacer(Modifier.width(4.dp))
                         Text(stringResource(R.string.chat_input_bar_stop), fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold, color = AppColors.danger)
                     }
@@ -871,7 +873,7 @@ private fun RunsView(
                 }
             }
             IconButton(onClick = { RunManager.restart(context, selected.id) }) {
-                Icon(Icons.Filled.Refresh, stringResource(R.string.run_screen_run_again), tint = MaterialTheme.colorScheme.onSurface)
+                Icon(DsRoundedIcons.Refresh, stringResource(R.string.run_screen_run_again), tint = MaterialTheme.colorScheme.onSurface)
             }
         }
         if (selected.status == RunStatus.FAILED) {
@@ -980,9 +982,9 @@ private fun RunBubble(runs: List<RunEntry>, seen: Set<String>) {
                     when {
                         running > 0 -> {
                             CircularProgressIndicator(Modifier.size(44.dp), strokeWidth = 2.5.dp, color = AppColors.primary)
-                            Icon(Icons.Filled.PlayArrow, stringResource(R.string.run_screen_runs), tint = AppColors.primary, modifier = Modifier.size(22.dp))
+                            Icon(DsRoundedIcons.Play, stringResource(R.string.run_screen_runs), tint = AppColors.primary, modifier = Modifier.size(22.dp))
                         }
-                        failed -> Icon(Icons.Filled.Close, stringResource(R.string.run_screen_a_run_failed), tint = AppColors.danger, modifier = Modifier.size(26.dp))
+                        failed -> Icon(DsRoundedIcons.Close, stringResource(R.string.run_screen_a_run_failed), tint = AppColors.danger, modifier = Modifier.size(26.dp))
                         else -> Icon(Icons.Filled.Check, stringResource(R.string.run_screen_runs_finished), tint = AppColors.success, modifier = Modifier.size(26.dp))
                     }
                 }

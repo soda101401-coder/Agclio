@@ -1,5 +1,7 @@
 package ai.antigem.ui.components
 
+import ai.antigem.ui.designsystem.DsRoundedIcons
+
 import ai.antigem.theme.AntiGemDesign
 import ai.antigem.theme.AppColors
 import ai.antigem.core.resources.R
@@ -108,7 +110,7 @@ fun SharedChatViewerModal(
                     contentAlignment = Alignment.Center
                 ) {
                     DsEmptyState(
-                        icon = Icons.Outlined.ChatBubbleOutline,
+                        icon = DsRoundedIcons.Chat,
                         title = stringResource(R.string.shared_chat_viewer_modal_no_messages_found_in_this_trajectory)
                     )
                 }
@@ -164,7 +166,7 @@ fun SharedChatLoadingDialog(
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(
-                        imageVector = Icons.Outlined.ChatBubbleOutline,
+                        imageVector = DsRoundedIcons.Chat,
                         contentDescription = null,
                         tint = AppColors.primary,
                         modifier = Modifier.size(26.dp)

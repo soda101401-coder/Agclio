@@ -5,6 +5,9 @@
 
 package ai.antigem.ui.settings
 
+import ai.antigem.ui.designsystem.DsRoundedIcons
+
+import ai.antigem.ui.designsystem.DsIconKind
 import android.Manifest
 import android.content.ComponentName
 import android.content.Context
@@ -247,13 +250,13 @@ private fun MainSettingsMenu(
         cardBg = cardBg,
         groups = listOf(
             listOf(
-                row(SettingsSection.THEMES, Icons.Outlined.Palette, c.accentPink, ai.antigem.theme.ThemeManager.current.name),
-                row(SettingsSection.APPEARANCE, Icons.Outlined.Tune, c.accentIndigo),
-                row(SettingsSection.CHAT, Icons.Outlined.ChatBubbleOutline, c.accentAlt),
-                row(SettingsSection.NOTIFICATIONS, Icons.Outlined.NotificationsNone, c.warning)
+                row(SettingsSection.THEMES, DsIconKind.Theme.vector, c.accentPink, ai.antigem.theme.ThemeManager.current.name),
+                row(SettingsSection.APPEARANCE, DsIconKind.Appearance.vector, c.accentIndigo),
+                row(SettingsSection.CHAT, DsIconKind.Chat.vector, c.accentAlt),
+                row(SettingsSection.NOTIFICATIONS, DsIconKind.Notifications.vector, c.warning)
             ),
             listOf(
-                row(SettingsSection.AGENTS, Icons.Outlined.SmartToy, MaterialTheme.colorScheme.primary, when {
+                row(SettingsSection.AGENTS, DsIconKind.Agent.vector, MaterialTheme.colorScheme.primary, when {
                     enabledAgents.size == ai.antigem.domain.model.AgentKind.entries.size -> stringResource(R.string.settings_all_agents)
                     enabledAgents.size >= 3 -> stringResource(R.string.settings_agent_count, enabledAgents.size)
                     enabledAgents.size == 2 -> ai.antigem.domain.model.AgentKind.entries.filter { it in enabledAgents }
@@ -272,7 +275,7 @@ private fun MainSettingsMenu(
                 }),
                 row(
                     SettingsSection.SERVERS,
-                    Icons.Outlined.Dns,
+                    DsIconKind.Runtime.vector,
                     c.info,
                     when {
                         ai.antigem.data.preferences.AuthPreferences.currentRemoteMode -> "Server"
@@ -283,23 +286,23 @@ private fun MainSettingsMenu(
                 ),
                 row(
                     SettingsSection.EXTENSIONS,
-                    Icons.Outlined.Extension,
+                    DsIconKind.Extensions.vector,
                     c.accentAlt,
                     if (activeMcp > 0) "$activeMcp MCP" else null
                 ),
                 row(
                     SettingsSection.TERMINAL,
-                    Icons.Outlined.Terminal,
+                    DsIconKind.Terminal.vector,
                     c.accentIndigo,
                     if (useSshTerminal || ai.antigem.data.preferences.AuthPreferences.currentRemoteMode) "SSH" else stringResource(R.string.settings_local)
                 )
             ),
             listOf(
-                row(SettingsSection.DEV_TOOLS, Icons.Outlined.Build, c.accentTeal),
-                row(SettingsSection.DATA_SECURITY, Icons.Outlined.Security, c.success)
+                row(SettingsSection.DEV_TOOLS, DsIconKind.Code.vector, c.accentTeal),
+                row(SettingsSection.DATA_SECURITY, DsIconKind.Security.vector, c.success)
             ),
             listOf(
-                row(SettingsSection.ABOUT, Icons.Outlined.Info, c.accentAlt, "v${ai.antigem.data.preferences.AppBuildConfig.versionName}")
+                row(SettingsSection.ABOUT, DsIconKind.About.vector, c.accentAlt, "v${ai.antigem.data.preferences.AppBuildConfig.versionName}")
             )
         )
     )
@@ -345,15 +348,15 @@ internal fun AntigravitySettingsMenu(
         cardBg = cardBg,
         groups = listOf(
             listOf(
-                SettingsRowItem(Icons.Outlined.Terminal, AppColors.info, stringResource(SettingsSection.AGY_CLI.titleRes), cliValue, cliColor) { onNavigate(SettingsSection.AGY_CLI) },
-                SettingsRowItem(Icons.Outlined.Cloud, AppColors.info, stringResource(SettingsSection.AGY_CLOUD.titleRes),
+                SettingsRowItem(DsRoundedIcons.Terminal, AppColors.info, stringResource(SettingsSection.AGY_CLI.titleRes), cliValue, cliColor) { onNavigate(SettingsSection.AGY_CLI) },
+                SettingsRowItem(DsRoundedIcons.Cloud, AppColors.info, stringResource(SettingsSection.AGY_CLOUD.titleRes),
                     if (cloudOn) stringResource(R.string.settings_on) else stringResource(R.string.settings_off), if (cloudOn) QuotaGreen else null) { onNavigate(SettingsSection.AGY_CLOUD) }
             ),
             listOf(
-                SettingsRowItem(Icons.Outlined.Hub, AppColors.info, stringResource(SettingsSection.MCP.titleRes), mcpValue, mcpColor) { onNavigate(SettingsSection.MCP) },
-                SettingsRowItem(Icons.Outlined.AutoAwesome, c.accentAlt, stringResource(SettingsSection.SKILLS_PLUGINS.titleRes),
+                SettingsRowItem(DsRoundedIcons.Mcp, AppColors.info, stringResource(SettingsSection.MCP.titleRes), mcpValue, mcpColor) { onNavigate(SettingsSection.MCP) },
+                SettingsRowItem(DsRoundedIcons.Skills, c.accentAlt, stringResource(SettingsSection.SKILLS_PLUGINS.titleRes),
                     stringResource(R.string.settings_skill_plugin_count, allSkills.size, installedPlugins.size)) { onNavigate(SettingsSection.SKILLS_PLUGINS) },
-                SettingsRowItem(Icons.Outlined.Security, c.warning, stringResource(SettingsSection.COMMANDS.titleRes), policyValue, policyColor) { onNavigate(SettingsSection.COMMANDS) }
+                SettingsRowItem(DsRoundedIcons.Security, c.warning, stringResource(SettingsSection.COMMANDS.titleRes), policyValue, policyColor) { onNavigate(SettingsSection.COMMANDS) }
             )
         )
     )
@@ -376,7 +379,7 @@ internal fun rememberGitHubRow(onNavigate: (SettingsSection) -> Unit): SettingsR
         else -> null to null
     }
     return SettingsRowItem(
-        Icons.Outlined.AccountTree,
+        DsRoundedIcons.Branch,
         c.accentAlt,
         stringResource(SettingsSection.GITHUB.titleRes),
         value,

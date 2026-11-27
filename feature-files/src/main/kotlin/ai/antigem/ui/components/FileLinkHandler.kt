@@ -1,5 +1,7 @@
 package ai.antigem.ui.components
 
+import ai.antigem.ui.designsystem.DsRoundedIcons
+
 import ai.antigem.theme.AppColors
 import ai.antigem.core.resources.R
 import ai.antigem.ui.designsystem.DsButton
@@ -210,7 +212,7 @@ fun FileDetailsDialog(
                 Toast.makeText(context, "路径已复制到剪贴板", Toast.LENGTH_SHORT).show()
             },
             kind = DsButtonKind.OUTLINE,
-            leadingIcon = Icons.Outlined.ContentCopy,
+            leadingIcon = DsRoundedIcons.Copy,
             modifier = Modifier.fillMaxWidth()
         )
     }

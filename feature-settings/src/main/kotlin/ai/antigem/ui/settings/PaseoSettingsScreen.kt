@@ -1,5 +1,7 @@
 package ai.antigem.ui.settings
 
+import ai.antigem.ui.designsystem.DsRoundedIcons
+
 import androidx.compose.material3.Icon
 import androidx.compose.material.icons.outlined.Link
 import androidx.compose.material.icons.outlined.Delete
@@ -118,7 +120,7 @@ fun PaseoSettingsScreen(backend: PaseoChatBackend) {
             DsSettingsRow(
                 title = "Paseo",
                 subtitle = saved.endpoint.takeIf { it.isNotBlank() },
-                icon = Icons.Outlined.Hub,
+                icon = DsRoundedIcons.Hub,
                 trailing = {
                     DsStatusPill(if (connected) "已连接" else "未连接",
                         tone = if (connected) DsStatusTone.SUCCESS else DsStatusTone.NEUTRAL)
@@ -133,9 +135,9 @@ fun PaseoSettingsScreen(backend: PaseoChatBackend) {
             DsSettingsRow(
                 title = item.label,
                 icon = when (item) {
-                    PaseoSettingsPage.CONNECTION -> Icons.Outlined.Link
-                    PaseoSettingsPage.MODELS -> Icons.Outlined.Settings
-                    PaseoSettingsPage.DIAGNOSTICS -> Icons.Outlined.Info
+                    PaseoSettingsPage.CONNECTION -> DsRoundedIcons.Link
+                    PaseoSettingsPage.MODELS -> DsRoundedIcons.Model
+                    PaseoSettingsPage.DIAGNOSTICS -> DsRoundedIcons.About
                 },
                 showChevron = true,
                 onClick = { page = item }
@@ -156,14 +158,14 @@ fun PaseoSettingsScreen(backend: PaseoChatBackend) {
                     DsSettingsRow(
                         title = if (saved.mode == PaseoConnectionMode.AUTO) "本机自动发现" else "手动 Host",
                         subtitle = saved.endpoint,
-                        icon = Icons.Outlined.Link,
+                        icon = DsRoundedIcons.Link,
                         trailing = {
                             DsStatusPill(if (connected) "已连接" else "未连接",
                                 tone = if (connected) DsStatusTone.SUCCESS else DsStatusTone.NEUTRAL)
                         }
                     )
                     DsHairlineDivider()
-                    DsSettingsRow(title = "编辑连接", icon = Icons.Outlined.Edit, showChevron = true, onClick = {
+                    DsSettingsRow(title = "编辑连接", icon = DsRoundedIcons.Edit, showChevron = true, onClick = {
                         mode = saved.mode
                         endpoint = saved.endpoint
                         auth = saved.authMode
@@ -173,9 +175,9 @@ fun PaseoSettingsScreen(backend: PaseoChatBackend) {
                         showLocalEditor = true
                     })
                     DsHairlineDivider()
-                    DsSettingsRow(title = "测试连接", icon = Icons.Outlined.Info, onClick = backend::testConnection)
+                    DsSettingsRow(title = "测试连接", icon = DsRoundedIcons.About, onClick = backend::testConnection)
                     DsHairlineDivider()
-                    DsSettingsRow(title = "重新连接", icon = Icons.Outlined.Refresh, onClick = backend::reconnect)
+                    DsSettingsRow(title = "重新连接", icon = DsRoundedIcons.Refresh, onClick = backend::reconnect)
                 }
                 connectionTest?.let { result ->
                     DsHintBanner(text = result.message, tone = when (result.success) {
@@ -187,7 +189,7 @@ fun PaseoSettingsScreen(backend: PaseoChatBackend) {
 
                 DsSectionHeader("远程 Hosts")
                 if (hosts.isEmpty()) {
-                    DsEmptyState(icon = Icons.Outlined.Hub, title = "暂无远程 Host")
+                    DsEmptyState(icon = DsRoundedIcons.Hub, title = "暂无远程 Host")
                 } else {
                     DsGroupedCard {
                         hosts.forEachIndexed { index, host ->
@@ -201,7 +203,7 @@ fun PaseoSettingsScreen(backend: PaseoChatBackend) {
                                     expandedHosts = if (expanded) expandedHosts - host.registrationId else expandedHosts + host.registrationId
                                 },
                                 summary = if (isSelected) "当前 · ${host.status}" else host.status,
-                                leading = { Icon(Icons.Outlined.Hub, contentDescription = null) }
+                                leading = { Icon(DsRoundedIcons.Hub, contentDescription = null) }
                             )
                             DsExpandableContent(expanded = expanded) {
                                 Column(Modifier.padding(horizontal = AntiGemDesign.spacing.md, vertical = AntiGemDesign.spacing.sm),
@@ -211,7 +213,7 @@ fun PaseoSettingsScreen(backend: PaseoChatBackend) {
                                 }
                                 DsSettingsRow(
                                     title = if (isSelected) "当前 Host" else "切换 Host",
-                                    icon = Icons.Outlined.Hub,
+                                    icon = DsRoundedIcons.Hub,
                                     trailing = if (isSelected) { { DsSelectionCheck() } } else null,
                                     enabled = !isSelected,
                                     onClick = {
@@ -219,14 +221,14 @@ fun PaseoSettingsScreen(backend: PaseoChatBackend) {
                                         backend.refreshHosts()
                                     }
                                 )
-                                DsSettingsRow(title = "编辑", icon = Icons.Outlined.Edit, showChevron = true, onClick = {
+                                DsSettingsRow(title = "编辑", icon = DsRoundedIcons.Edit, showChevron = true, onClick = {
                                     editingHostId = host.registrationId
                                     hostLabel = host.label.orEmpty()
                                     hostConnection = host.targetDescription
                                     hostFormError = null
                                     showHostDialog = true
                                 })
-                                DsSettingsRow(title = "删除", icon = Icons.Outlined.Delete, destructive = true, onClick = {
+                                DsSettingsRow(title = "删除", icon = DsRoundedIcons.Delete, destructive = true, onClick = {
                                     hostToDelete = host.registrationId to (host.label ?: host.targetDescription)
                                 })
                             }
@@ -234,14 +236,14 @@ fun PaseoSettingsScreen(backend: PaseoChatBackend) {
                     }
                 }
                 DsSettingsGroup(2) { index ->
-                    if (index == 0) DsSettingsRow(title = "添加 Host", icon = Icons.Outlined.Add, showChevron = true, onClick = {
+                    if (index == 0) DsSettingsRow(title = "添加 Host", icon = DsRoundedIcons.Add, showChevron = true, onClick = {
                         editingHostId = null
                         hostLabel = ""
                         hostConnection = ""
                         hostFormError = null
                         showHostDialog = true
                     })
-                    else DsSettingsRow(title = "刷新 Hosts", icon = Icons.Outlined.Refresh, onClick = backend::refreshHosts)
+                    else DsSettingsRow(title = "刷新 Hosts", icon = DsRoundedIcons.Refresh, onClick = backend::refreshHosts)
                 }
 
                 DsSectionHeader("启动策略")
@@ -267,7 +269,7 @@ fun PaseoSettingsScreen(backend: PaseoChatBackend) {
                 DsSectionHeader("连接与能力诊断")
                 SettingsContentCard {
                     if (diagnostic == null) {
-                        DsEmptyState(icon = Icons.Outlined.Info, title = "暂无诊断信息")
+                        DsEmptyState(icon = DsRoundedIcons.About, title = "暂无诊断信息")
                     } else {
                     Text("模式：${diagnostic?.mode ?: mode} · 地址：${diagnostic?.endpoint ?: endpoint}", style = MaterialTheme.typography.bodyMedium)
                     Text(

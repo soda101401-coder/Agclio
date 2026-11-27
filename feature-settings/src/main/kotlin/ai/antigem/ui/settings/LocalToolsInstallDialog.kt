@@ -1,5 +1,7 @@
 package ai.antigem.ui.settings
 
+import ai.antigem.ui.designsystem.DsRoundedIcons
+
 import ai.antigem.core.resources.R
 import ai.antigem.data.local.BootstrapSource
 import ai.antigem.data.local.InstallMode
@@ -162,7 +164,7 @@ fun LocalToolsInstallDialog(
                         imageVector = when (installerState) {
                             is LocalInstallerState.Success -> Icons.Default.CheckCircle
                             is LocalInstallerState.Error -> Icons.Default.ErrorOutline
-                            else -> Icons.Outlined.Terminal
+                            else -> DsRoundedIcons.Terminal
                         },
                         contentDescription = null,
                         tint = when (installerState) {
@@ -215,7 +217,7 @@ fun LocalToolsInstallDialog(
                         verticalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
                         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
-                            Icon(Icons.Outlined.Memory, null, modifier = Modifier.size(15.dp), tint = AppColors.primary)
+                            Icon(DsRoundedIcons.Memory, null, modifier = Modifier.size(15.dp), tint = AppColors.primary)
                             Spacer(modifier = Modifier.width(6.dp))
                             Text(
                                 text = stringResource(R.string.local_tools_install_dialog_device_hardware_capabilities),
@@ -350,7 +352,7 @@ fun LocalToolsInstallDialog(
                                         Text("Ubuntu chroot（root）", fontSize = 13.5.sp, fontWeight = FontWeight.Bold)
                                         Text("给已 root 手机（Magisk / KernelSU / APatch）用的真正 Ubuntu：会打开它自己的设置页", fontSize = 11.5.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                     }
-                                    Icon(Icons.Default.ChevronRight, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    Icon(DsRoundedIcons.Right, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
                                 }
                             }
 
@@ -375,7 +377,7 @@ fun LocalToolsInstallDialog(
                                         DsButton(
                                             text = if (selectedFileUri != null) stringResource(R.string.local_tools_install_dialog_change_selected_zip) else stringResource(R.string.local_tools_install_dialog_browse_select_zip_file),
                                             kind = DsButtonKind.OUTLINE,
-                                            leadingIcon = Icons.Outlined.FolderOpen,
+                                            leadingIcon = DsRoundedIcons.FolderOpen,
                                             modifier = Modifier.fillMaxWidth(),
                                             minHeight = 38.dp,
                                             onClick = { zipPickerLauncher.launch("*/*") }
@@ -603,7 +605,7 @@ fun LocalToolsInstallDialog(
                                     1 -> stringResource(R.string.local_tools_install_dialog_download_base_termux_33mb)
                                     else -> if (selectedFileUri != null) stringResource(R.string.local_tools_install_dialog_install_local_zip) else stringResource(R.string.local_tools_install_dialog_choose_zip)
                                 },
-                                leadingIcon = Icons.Default.Download,
+                                leadingIcon = DsRoundedIcons.Download,
                                 modifier = Modifier.weight(1f),
                                 onClick = {
                                     when (selectedSourceType) {
@@ -633,7 +635,7 @@ fun LocalToolsInstallDialog(
                         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                             DsButton(
                                 text = stringResource(R.string.local_tools_install_dialog_confirm_download),
-                                leadingIcon = Icons.Default.Download,
+                                leadingIcon = DsRoundedIcons.Download,
                                 modifier = Modifier.weight(1f),
                                 onClick = {
                                     LocalEnvironmentManager.launchInstall(context, authPreferences, BootstrapSource.DirectUrl(state.packageInfo.url))
@@ -659,7 +661,7 @@ fun LocalToolsInstallDialog(
                     is LocalInstallerState.Success -> {
                         DsButton(
                             text = stringResource(R.string.browser_screen_done),
-                            leadingIcon = Icons.Default.Check,
+                            leadingIcon = DsRoundedIcons.Check,
                             modifier = Modifier.fillMaxWidth(),
                             onClick = onDismiss
                         )
@@ -670,7 +672,7 @@ fun LocalToolsInstallDialog(
                             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                                 DsButton(
                                     text = stringResource(R.string.chat_screen_retry),
-                                    leadingIcon = Icons.Default.Refresh,
+                                    leadingIcon = DsRoundedIcons.Refresh,
                                     modifier = Modifier.weight(1f),
                                     onClick = {
                                         when (selectedSourceType) {
@@ -695,7 +697,7 @@ fun LocalToolsInstallDialog(
                                 DsButton(
                                     text = stringResource(R.string.browser_screen_clear_all_2),
                                     kind = DsButtonKind.DANGER,
-                                    leadingIcon = Icons.Outlined.Delete,
+                                    leadingIcon = DsRoundedIcons.Delete,
                                     modifier = Modifier.weight(1f),
                                     onClick = {
                                         LocalEnvironmentManager.launchReset(context)

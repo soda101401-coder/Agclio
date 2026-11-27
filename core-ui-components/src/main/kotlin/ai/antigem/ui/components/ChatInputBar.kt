@@ -1,5 +1,7 @@
 package ai.antigem.ui.components
 
+import ai.antigem.ui.designsystem.DsRoundedIcons
+
 import ai.antigem.core.resources.R
 import androidx.compose.ui.res.stringResource
 import android.content.Intent
@@ -392,14 +394,14 @@ fun ChatInputBar(
                                                 }
                                             } else if (att.isAudio) {
                                                 Icon(
-                                                    imageVector = Icons.Rounded.Mic,
+                                                    imageVector = DsRoundedIcons.Mic,
                                                     contentDescription = null,
                                                     tint = AppColors.primary,
                                                     modifier = Modifier.size(20.dp).padding(start = 4.dp)
                                                 )
                                             } else {
                                                 Icon(
-                                                    imageVector = Icons.AutoMirrored.Outlined.InsertDriveFile,
+                                                    imageVector = DsRoundedIcons.File,
                                                     contentDescription = null,
                                                     tint = AppColors.primary,
                                                     modifier = Modifier.size(20.dp).padding(start = 4.dp)
@@ -449,7 +451,7 @@ fun ChatInputBar(
                                             modifier = Modifier.size(24.dp).padding(end = 4.dp)
                                         ) {
                                             Icon(
-                                                imageVector = Icons.Outlined.Close,
+                                                imageVector = DsRoundedIcons.Close,
                                                 contentDescription = stringResource(R.string.browser_screen_remove),
                                                 tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f),
                                                 modifier = Modifier.size(13.dp)
@@ -533,7 +535,7 @@ fun ChatInputBar(
 
                                 Spacer(modifier = Modifier.width(2.dp))
                                 Icon(
-                                    imageVector = Icons.Default.KeyboardArrowDown,
+                                    imageVector = DsRoundedIcons.Down,
                                     contentDescription = stringResource(R.string.chat_input_bar_switch_model),
                                     tint = MaterialTheme.colorScheme.onSurfaceVariant,
                                     modifier = Modifier.size(13.dp)
@@ -598,7 +600,7 @@ fun ChatInputBar(
                         ) {
                             Box(contentAlignment = Alignment.Center) {
                                 Icon(
-                                    imageVector = Icons.Outlined.Add,
+                                    imageVector = DsRoundedIcons.Add,
                                     contentDescription = stringResource(R.string.chat_input_bar_add_attachments),
                                     tint = if (isAttachmentMenuOpen) highContrastFg else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.85f),
                                     modifier = Modifier
@@ -626,7 +628,7 @@ fun ChatInputBar(
                             ) {
                                 Box(contentAlignment = Alignment.Center) {
                                     Icon(
-                                        Icons.Default.Stop,
+                                        DsRoundedIcons.Stop,
                                         contentDescription = stringResource(R.string.chat_input_bar_stop),
                                         tint = highContrastFg,
                                         modifier = Modifier.size(18.dp)
@@ -669,7 +671,7 @@ fun ChatInputBar(
                             ) {
                                 Box(contentAlignment = Alignment.Center) {
                                     Icon(
-                                        Icons.Default.ArrowUpward,
+                                        DsRoundedIcons.Send,
                                         contentDescription = stringResource(R.string.chat_input_bar_send),
                                         tint = sendIconTint,
                                         modifier = Modifier.size(19.dp)

@@ -1,5 +1,7 @@
 package ai.antigem.ui.components
 
+import ai.antigem.ui.designsystem.DsRoundedIcons
+
 import android.view.Gravity
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
@@ -111,7 +113,7 @@ fun AttachmentSelectorBottomSheet(
                 title = "图库",
                 selected = false,
                 titleFontWeight = FontWeight.SemiBold,
-                icon = Icons.Outlined.Image,
+                icon = DsRoundedIcons.Image,
                 enabled = afterClose == null,
                 onClick = { close { onPickImage() } }
             )
@@ -119,7 +121,7 @@ fun AttachmentSelectorBottomSheet(
                 title = "文件",
                 selected = false,
                 titleFontWeight = FontWeight.SemiBold,
-                icon = Icons.Outlined.Description,
+                icon = DsRoundedIcons.File,
                 enabled = afterClose == null,
                 onClick = { close { onPickFile() } }
             )
@@ -127,7 +129,7 @@ fun AttachmentSelectorBottomSheet(
                 title = "工作区",
                 selected = false,
                 titleFontWeight = FontWeight.SemiBold,
-                icon = Icons.Outlined.Folder,
+                icon = DsRoundedIcons.Folder,
                 enabled = afterClose == null,
                 onClick = { close { (onOpenWorkspace ?: onPickFromFiles).invoke() } }
             )
@@ -141,7 +143,7 @@ fun AttachmentSelectorBottomSheet(
                     title = "技能",
                     selected = false,
                 titleFontWeight = FontWeight.SemiBold,
-                    icon = Icons.Outlined.AutoAwesome,
+                    icon = DsRoundedIcons.Skills,
                     enabled = afterClose == null,
                     onClick = { close { onOpenSkills() } }
                 )
@@ -152,7 +154,7 @@ fun AttachmentSelectorBottomSheet(
                     title = "MCP",
                     selected = false,
                 titleFontWeight = FontWeight.SemiBold,
-                    icon = Icons.Outlined.Hub,
+                    icon = DsRoundedIcons.Mcp,
                     enabled = afterClose == null,
                     onClick = { close { onOpenMcp() } }
                 )
