@@ -538,7 +538,9 @@ fun IdeScreen(
                         // Save Button
                         if (activeTab != null && !activeTab.isReadOnly && (!isImageFile || (isSvgFile && showSvgSource))) {
                             val isExternal = activeTab.isExternal || activeTab.path.startsWith("content://") || activeTab.path.startsWith("android.resource://")
-                            IconButton(
+                            DsIconButton(
+                                icon = DsRoundedIcons.Save,
+                                label = if (isExternal) stringResource(R.string.ide_screen_save_as) else stringResource(R.string.ide_screen_save_file),
                                 onClick = {
                                     if (isExternal) {
                                         // Externally opened file has no location on the daemon server filesystem yet -> prompt where to save
@@ -572,15 +574,10 @@ fun IdeScreen(
                                     }
                                 },
                                 enabled = activeTab.isModified || isExternal,
-                                modifier = Modifier.size(36.dp)
-                            ) {
-                                Icon(
-                                    imageVector = DsRoundedIcons.Save,
-                                    contentDescription = if (isExternal) stringResource(R.string.ide_screen_save_as) else stringResource(R.string.ide_screen_save_file),
-                                    tint = if (activeTab.isModified || isExternal) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.35f),
-                                    modifier = Modifier.size(20.dp)
-                                )
-                            }
+                                modifier = Modifier.size(36.dp),
+                                tint = if (activeTab.isModified || isExternal) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.35f),
+                                iconSize = 20.dp
+                            )
                         }
 
                         // Run Action Split Button & Dropdown Menu
@@ -643,22 +640,19 @@ fun IdeScreen(
                                     }
                                 }
 
-                                IconButton(
+                                DsIconButton(
+                                    icon = DsRoundedIcons.Down,
+                                    label = stringResource(R.string.ide_screen_run_configurations),
                                     onClick = {
                                         refreshRunConfigurations()
                                         showRunMenu = true
                                     },
                                     modifier = Modifier
                                         .size(22.dp)
-                                        .padding(end = 4.dp)
-                                ) {
-                                    Icon(
-                                        imageVector = DsRoundedIcons.Down,
-                                        contentDescription = stringResource(R.string.ide_screen_run_configurations),
-                                        tint = if (isCustomMode) AppColors.info else ai.antigem.theme.AppColors.success,
-                                        modifier = Modifier.size(18.dp)
-                                    )
-                                }
+                                        .padding(end = 4.dp),
+                                    tint = if (isCustomMode) AppColors.info else ai.antigem.theme.AppColors.success,
+                                    iconSize = 18.dp
+                                )
                             }
 
                             DsAnchoredPopup(
@@ -1053,22 +1047,19 @@ fun IdeScreen(
                                         }
                                     )
                                     if (findQuery.isNotEmpty()) {
-                                        IconButton(
+                                        DsIconButton(
+                                            icon = DsRoundedIcons.Close,
+                                            label = stringResource(R.string.custom_system_prompt_dialog_clear),
                                             onClick = {
                                                 findQuery = ""
                                                 currentEditorView?.stopSearch()
                                                 searchMatchCount = 0
                                                 currentMatchIndex = -1
                                             },
-                                            modifier = Modifier.size(24.dp)
-                                        ) {
-                                            Icon(
-                                                imageVector = DsRoundedIcons.Close,
-                                                contentDescription = stringResource(R.string.custom_system_prompt_dialog_clear),
-                                                tint = AppColors.editorMuted,
-                                                modifier = Modifier.size(14.dp)
-                                            )
-                                        }
+                                            modifier = Modifier.size(24.dp),
+                                            tint = AppColors.editorMuted,
+                                            iconSize = 14.dp
+                                        )
                                     }
                                 }
                             }
@@ -1129,7 +1120,9 @@ fun IdeScreen(
                             }
 
                             // Close Find Bar
-                            IconButton(
+                            DsIconButton(
+                                icon = DsRoundedIcons.Close,
+                                label = stringResource(R.string.ide_screen_close_find),
                                 onClick = {
                                     showFindBar = false
                                     findQuery = ""
@@ -1138,15 +1131,10 @@ fun IdeScreen(
                                     currentMatchIndex = -1
                                     keyboardController?.hide()
                                 },
-                                modifier = Modifier.size(32.dp)
-                            ) {
-                                Icon(
-                                    imageVector = DsRoundedIcons.Close,
-                                    contentDescription = stringResource(R.string.ide_screen_close_find),
-                                    tint = AppColors.editorMuted,
-                                    modifier = Modifier.size(16.dp)
-                                )
-                            }
+                                modifier = Modifier.size(32.dp),
+                                tint = AppColors.editorMuted,
+                                iconSize = 16.dp
+                            )
                         }
                     }
                 }
