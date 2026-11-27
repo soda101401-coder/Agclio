@@ -8,4 +8,5 @@
     <string name="shared_tools_scope">Experimental: independent ARM64 glibc Linux sessions using Crest only. Termux, PRoot, Alpine and existing Agent defaults are unchanged.</string>
     <string name="shared_tools_languages">Languages &amp; runtimes</string>
     <string name="shared_tools_commands">Command-line tools</string>
+    <string name="shared_tools_build">Build tools</string>
 </resources>

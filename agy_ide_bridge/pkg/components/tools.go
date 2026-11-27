@@ -84,6 +84,10 @@ type githubSource struct {
  repo, pattern string
 }
 var githubSources = map[string]githubSource{
+ "cmake":{"Kitware/CMake", "^cmake-[0-9.]+-linux-aarch64\\.tar\\.gz$"},
+ "ninja":{"ninja-build/ninja", "^ninja-linux-aarch64\\.zip$"},
+ "gradle":{"gradle/gradle-distributions", "^gradle-[0-9.]+-bin\\.zip$"},
+ "uv":{"astral-sh/uv", "^uv-aarch64-unknown-linux-gnu\\.tar\\.gz$"},
  "bun":{"oven-sh/bun", "^bun-linux-aarch64\\.zip$"},
  "python":{"astral-sh/python-build-standalone", "^cpython-3\\.12\\.[0-9]+\\+[0-9]+-aarch64-unknown-linux-gnu-install_only_stripped\\.tar\\.gz$"},
  "java":{"adoptium/temurin21-binaries", "^OpenJDK21U-jdk_aarch64_linux_hotspot_[0-9._]+\\.tar\\.gz$"},
@@ -112,7 +116,7 @@ func githubTool(ctx context.Context,name string)(toolRelease,error){
  for _,a:=range release.Assets{
   sha:=strings.TrimPrefix(a.Digest,"sha256:")
   if !re.MatchString(a.Name)||a.Digest!="sha256:"+sha||!checksum.MatchString(sha)||
-    !strings.HasPrefix(a.URL,"https://github.com/"+source.repo+"/releases/download/"){continue}
+    !strings.HasPrefix(strings.ToLower(a.URL),"https://github.com/"+strings.ToLower(source.repo)+"/releases/download/"){continue}
   version:=release.Tag
   prefix:=strings.TrimSuffix(a.Name,".tar.gz")
   switch name{
@@ -121,7 +125,8 @@ func githubTool(ctx context.Context,name string)(toolRelease,error){
    prefix="python"
   case "java":prefix=release.Tag
   case "bun":prefix="bun-linux-aarch64"
-  case "jq":prefix=""
+  case "jq","ninja":prefix=""
+  case "gradle":prefix=strings.TrimSuffix(a.Name,"-bin.zip")
   }
   if !segment.MatchString(version){return toolRelease{},fmt.Errorf("invalid version")}
   return toolRelease{version,a.URL,sha,prefix},nil
@@ -133,28 +138,65 @@ func githubTool(ctx context.Context,name string)(toolRelease,error){
 // Preserve complete SDK/runtime archives; normalize standalone commands to bin/.
 func extractTool(ctx context.Context,name string,rel toolRelease,archive,stage string)error{
  switch name{
- case "bun":
+ case "bun","ninja":
   z,err:=zip.OpenReader(archive);if err!=nil{return err};defer z.Close()
+  expected:=name
+  if name=="bun"{expected=rel.prefix+"/bun"}
   for _,f:=range z.File{
-   if f.Name!=rel.prefix+"/bun"||!f.Mode().IsRegular(){continue}
+   if f.Name!=expected||!f.Mode().IsRegular(){continue}
    if f.UncompressedSize64>uint64(maxToolExpanded){return fmt.Errorf("zip exceeds limit")}
    in,err:=f.Open();if err!=nil{return err}
    defer in.Close()
    return writeToolBinary(in,stage,name)
   }
-  return fmt.Errorf("missing bun executable")
+  return fmt.Errorf("missing %s executable",name)
+ case "gradle":
+  return unpackGradle(ctx,archive,stage,rel.prefix)
  case "jq":
   f,err:=os.Open(archive);if err!=nil{return err};defer f.Close()
   return writeToolBinary(f,stage,name)
  default:
   if err:=unpackTool(ctx,archive,stage,rel.prefix);err!=nil{return err}
-  if name=="rg"||name=="fd"{
+  if name=="rg"||name=="fd"||name=="uv"{
    bin:=filepath.Join(stage,"bin")
    if err:=os.MkdirAll(bin,0700);err!=nil{return err}
-   return os.Rename(filepath.Join(stage,name),filepath.Join(bin,name))
+   commands:=[]string{name}
+   if name=="uv"{commands=append(commands,"uvx")}
+   for _,command:=range commands{
+    if err:=os.Rename(filepath.Join(stage,command),filepath.Join(bin,command));err!=nil{return err}
+   }
   }
   return nil
  }
+}
+// Gradle's architecture-independent binary distribution retains its lib/bin
+// structure. Reject links and traversal rather than unpacking arbitrary ZIPs.
+func unpackGradle(ctx context.Context,archive,stage,prefix string)error{
+ z,err:=zip.OpenReader(archive);if err!=nil{return err};defer z.Close()
+ if len(z.File)>200000{return fmt.Errorf("archive entry limit")}
+ seen:=map[string]bool{};var total uint64
+ for _,f:=range z.File{
+  if err:=ctx.Err();err!=nil{return err}
+  name:=strings.TrimSuffix(f.Name,"/")
+  if name==prefix&&f.FileInfo().IsDir(){continue}
+  if !strings.HasPrefix(name,prefix+"/")||strings.Contains(name,"\\"){return fmt.Errorf("invalid Gradle path")}
+  rel:=strings.TrimPrefix(name,prefix+"/")
+  if rel==""||rel=="."||path.Clean(rel)!=rel||path.IsAbs(rel)||rel==".."||strings.HasPrefix(rel,"../")||seen[rel]||rel==".agclio-source-sha256"{return fmt.Errorf("invalid Gradle entry")}
+  seen[rel]=true;dest:=filepath.Join(stage,filepath.FromSlash(rel))
+  if f.FileInfo().IsDir(){if err=os.MkdirAll(dest,0700);err!=nil{return err};continue}
+  if !f.Mode().IsRegular()||f.UncompressedSize64>uint64(maxToolExpanded)-total{return fmt.Errorf("invalid Gradle file")}
+  total+=f.UncompressedSize64
+  if err=os.MkdirAll(filepath.Dir(dest),0700);err!=nil{return err}
+  in,err:=f.Open();if err!=nil{return err}
+  mode:=os.FileMode(0600);if f.Mode().Perm()&0111!=0||rel=="bin/gradle"{mode=0700}
+  out,err:=os.OpenFile(dest,os.O_CREATE|os.O_EXCL|os.O_WRONLY,mode)
+  if err!=nil{in.Close();return err}
+  n,copyErr:=io.Copy(out,io.LimitReader(in,int64(f.UncompressedSize64)+1))
+  closeErr:=out.Close();in.Close()
+  if copyErr!=nil{return copyErr};if closeErr!=nil{return closeErr}
+  if uint64(n)!=f.UncompressedSize64{return fmt.Errorf("invalid Gradle file size")}
+ }
+ return nil
 }
 func writeToolBinary(in io.Reader,stage,name string)error{
  dir:=filepath.Join(stage,"bin");if err:=os.MkdirAll(dir,0700);err!=nil{return err}

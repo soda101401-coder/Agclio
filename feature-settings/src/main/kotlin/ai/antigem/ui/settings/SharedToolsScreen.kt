@@ -7,6 +7,9 @@ import ai.antigem.ui.designsystem.DsRoundedIcons
 import ai.antigem.ui.designsystem.DsSettingsGroup
 import ai.antigem.ui.designsystem.DsSettingsRow
 import ai.antigem.ui.designsystem.DsSectionHeader
+import ai.antigem.ui.components.bouncyVerticalScroll
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.padding
@@ -25,12 +28,13 @@ import androidx.compose.ui.unit.dp
 internal fun SharedToolsScreen(cardBg: Color) {
     val context = LocalContext.current
     val states by SharedTools.states.collectAsState()
-    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+    Column(Modifier.fillMaxSize().bouncyVerticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Text(stringResource(R.string.shared_tools_description), style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant)
         val groups = listOf(
-            R.string.shared_tools_languages to listOf(SharedTool.NODE, SharedTool.PYTHON, SharedTool.BUN, SharedTool.GO, SharedTool.JAVA),
-            R.string.shared_tools_commands to listOf(SharedTool.RIPGREP, SharedTool.JQ, SharedTool.FD)
+            R.string.shared_tools_languages to listOf(SharedTool.NODE, SharedTool.PYTHON, SharedTool.BUN, SharedTool.GO, SharedTool.JAVA, SharedTool.UV),
+            R.string.shared_tools_commands to listOf(SharedTool.RIPGREP, SharedTool.JQ, SharedTool.FD),
+            R.string.shared_tools_build to listOf(SharedTool.GRADLE, SharedTool.CMAKE, SharedTool.NINJA)
         )
         groups.forEach { (label, tools) ->
             DsSectionHeader(stringResource(label))

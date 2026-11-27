@@ -17,7 +17,11 @@ enum class SharedTool(val id: String, val title: String, val source: String, val
     JAVA("java", "Java 21 / JDK", "Eclipse Adoptium"),
     RIPGREP("rg", "ripgrep", "BurntSushi/ripgrep"),
     JQ("jq", "jq", "jqlang/jq"),
-    FD("fd", "fd", "sharkdp/fd")
+    FD("fd", "fd", "sharkdp/fd"),
+    UV("uv", "uv / uvx", "astral-sh/uv"),
+    CMAKE("cmake", "CMake", "Kitware/CMake"),
+    NINJA("ninja", "Ninja", "ninja-build/ninja"),
+    GRADLE("gradle", "Gradle", "Gradle")
 }
 
 data class SharedToolState(val running: Boolean = false, val message: String = "", val failed: Boolean = false)
