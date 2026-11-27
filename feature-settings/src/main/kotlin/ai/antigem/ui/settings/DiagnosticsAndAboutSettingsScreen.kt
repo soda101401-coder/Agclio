@@ -122,7 +122,7 @@ internal fun AboutSubScreen(
             when (index) {
                 0 -> DsSettingsRow(buildTitle, icon = Icons.Outlined.Info, showChevron = true, onClick = { showBuild = true })
                 1 -> DsSettingsRow(stringResource(R.string.settings_dialog_github_repository), icon = Icons.Outlined.Code, showChevron = true, onClick = { openUrl(PROJECT_URL) })
-                2 -> DsSettingsRow(stringResource(R.string.settings_dialog_release_changelogs), icon = Icons.Outlined.History, showChevron = true, onClick = { openUrl("$PROJECT_URL/releases") })
+                2 -> DsSettingsRow(stringResource(R.string.settings_dialog_release_changelogs), icon = DsRoundedIcons.History, showChevron = true, onClick = { openUrl("$PROJECT_URL/releases") })
                 else -> DsSettingsRow(licenseTitle, icon = Icons.Outlined.Description, showChevron = true, onClick = { showLicense = true })
             }
         }

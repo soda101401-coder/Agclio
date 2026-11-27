@@ -840,7 +840,7 @@ fun LocalTerminalContent(
                                         modifier = Modifier.size(32.dp)
                                     ) {
                                         Icon(
-                                            imageVector = Icons.Default.Close,
+                                            imageVector = DsRoundedIcons.Close,
                                             contentDescription = stringResource(R.string.floating_terminal_inspector_close_tab),
                                             tint = MaterialTheme.colorScheme.onSurfaceVariant,
                                             modifier = Modifier.size(16.dp)

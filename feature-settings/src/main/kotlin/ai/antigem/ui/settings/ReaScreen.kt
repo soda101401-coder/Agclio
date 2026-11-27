@@ -135,10 +135,10 @@ fun ReaScreen(
         }
 
         DevToolMenu(listOf(
-            DevToolEntry("安装文件", Icons.Outlined.Download, state.filesUpdate?.let { "可更新" } ?: state.filesVersion?.let { "v$it" }, state.filesReady && state.filesUpdate == null) { page = "安装文件" },
+            DevToolEntry("安装文件", DsRoundedIcons.Download, state.filesUpdate?.let { "可更新" } ?: state.filesVersion?.let { "v$it" }, state.filesReady && state.filesUpdate == null) { page = "安装文件" },
             DevToolEntry("组件管理", Icons.Outlined.Build, "${state.installed.size}/${Component.entries.size}", reaReady) { page = "组件管理" },
             DevToolEntry("工具分组", Icons.Outlined.Category, state.groups.size.toString(), enabled = state.groups.isNotEmpty() || state.filesReady, onClick = onOpenGroups),
-            DevToolEntry("技能与插件", Icons.Outlined.Extension) { page = "技能与插件" },
+            DevToolEntry("技能与插件", DsRoundedIcons.Extensions) { page = "技能与插件" },
             DevToolEntry("环境诊断", Icons.Outlined.HealthAndSafety) { page = "环境诊断" },
             DevToolEntry("设备连接", Icons.Outlined.PhonelinkSetup, if (adb.connectedDevice != null) "已连接" else "未连接", adb.connectedDevice != null, onClick = onOpenAdbConnect)
         ), cardBg)
@@ -406,7 +406,7 @@ private fun SkillPluginCard(
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             DsButton(
                 text = stringResource(if (state.pluginInstalled) R.string.android_dev_screen_update_skill else R.string.android_dev_screen_install_skill),
-                enabled = !busy, onClick = ReaManager::installSkillPlugin, leadingIcon = Icons.Outlined.Extension
+                enabled = !busy, onClick = ReaManager::installSkillPlugin, leadingIcon = DsRoundedIcons.Extensions
             )
             DsButton(text = stringResource(R.string.android_dev_screen_plugins), kind = DsButtonKind.TEXT, onClick = onOpenPlugins)
         }

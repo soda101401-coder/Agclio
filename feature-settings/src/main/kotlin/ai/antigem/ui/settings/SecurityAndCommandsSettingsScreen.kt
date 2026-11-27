@@ -224,7 +224,7 @@ internal fun DataProtectionSubScreen(
     ) {
         DsSettingsGroup(2, containerColor = cardBg) { index ->
             when (index) {
-                0 -> DsSettingsRow(adminTitle, icon = Icons.Outlined.Security,
+                0 -> DsSettingsRow(adminTitle, icon = DsRoundedIcons.Security,
                     subtitle = stringResource(R.string.agclio_protection_uninstall_summary),
                     trailing = { Text(adminStatus, style = AntiGemDesign.typography.rowSubtitle,
                         color = if (isAdminActive) QuotaGreen else MaterialTheme.colorScheme.onSurfaceVariant) },
@@ -247,7 +247,7 @@ internal fun DataProtectionSubScreen(
     }
     if (showAdmin) SettingsSubPage(title = adminTitle, onBack = { showAdmin = false; showHelp = false; activationError = null }) {
         DsSettingsGroup(1, containerColor = cardBg) {
-            DsSettingsRow(adminTitle, icon = Icons.Outlined.Security,
+            DsSettingsRow(adminTitle, icon = DsRoundedIcons.Security,
                 subtitle = stringResource(R.string.agclio_protection_admin_required),
                 trailing = { Text(adminStatus, style = AntiGemDesign.typography.rowSubtitle,
                     color = if (isAdminActive) QuotaGreen else MaterialTheme.colorScheme.onSurfaceVariant) })

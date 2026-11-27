@@ -125,7 +125,7 @@ fun AndroidDevScreen(
         }, cardBg)
         SettingsSectionTitle("工具链")
         DevToolMenu(listOf(
-            DevToolEntry("安装与更新", Icons.Outlined.Download, state.filesUpdate?.let { "可更新" } ?: state.filesVersion?.let { "v$it" }) { page = "安装与更新" },
+            DevToolEntry("安装与更新", DsRoundedIcons.Download, state.filesUpdate?.let { "可更新" } ?: state.filesVersion?.let { "v$it" }) { page = "安装与更新" },
             DevToolEntry("组件管理", Icons.Outlined.Build, "${state.installed.size}/${Component.entries.size}") { page = "组件管理" },
             DevToolEntry("测试构建", Icons.Outlined.PlayArrow, state.testApks.size.takeIf { it > 0 }?.toString()) { page = "测试构建" },
             DevToolEntry("环境诊断", Icons.Outlined.HealthAndSafety) { page = "环境诊断" },

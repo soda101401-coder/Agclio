@@ -230,8 +230,7 @@ private fun InstallCard(state: GitHubManager.State, cardBg: Color, cardBorder: B
             DsButton(
                 text = stringResource(R.string.git_hub_screen_install_gh),
                 onClick = GitHubManager::installGh,
-                kind = DsButtonKind.PRIMARY,
-                leadingIcon = DsRoundedIcons.Download
+                kind = DsButtonKind.PRIMARY
             )
         } else {
             DsLoadingRow(label = state.installLog.lastOrNull { !it.startsWith("$") } ?: stringResource(R.string.claude_login_dialog_starting))

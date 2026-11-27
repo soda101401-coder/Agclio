@@ -346,7 +346,7 @@ private fun StatusCard(state: AdbConnectManager.State, cardBg: Color, cardBorder
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(title, style = AntiGemDesign.typography.rowSubtitle, color = tint)
                     if (state.refreshing) CircularProgressIndicator(Modifier.padding(8.dp).size(18.dp), strokeWidth = 2.dp)
-                    else DsIconButton(icon = Icons.Outlined.Refresh, label = stringResource(R.string.agent_sheet_ui_refresh),
+                    else DsIconButton(icon = DsRoundedIcons.Refresh, label = stringResource(R.string.agent_sheet_ui_refresh),
                         onClick = { AdbConnectManager.refreshAndConnect() })
                 }
             })
