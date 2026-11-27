@@ -99,7 +99,7 @@ jobs:
 
       # Do not mask failures: the APK is a build artifact, not proof of regression-test success.
       - name: Run Debug Unit Tests
-        run: ./gradlew :app:testDebugUnitTest -PrustRuntimeJniDir="$RUNNER_TEMP/agclio-rust-jni"
+        run: ./gradlew :core-runtime:testDebugUnitTest :app:testDebugUnitTest -PrustRuntimeJniDir="$RUNNER_TEMP/agclio-rust-jni"
 
       - name: Upload Test Evidence
         if: always()
@@ -108,6 +108,7 @@ jobs:
           name: unit-tests-arm64
           path: |
             app/build/test-results/testDebugUnitTest/
+            core-runtime/build/test-results/testDebugUnitTest/
             app/build/reports/tests/testDebugUnitTest/
           if-no-files-found: warn
           retention-days: 7
