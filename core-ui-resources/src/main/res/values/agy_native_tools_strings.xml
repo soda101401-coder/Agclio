@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="agy_native_tools_title">Native tools</string>
+    <string name="agy_native_tools_profile">Native agent profile</string>
+    <string name="agy_native_tools_unknown">Not checked</string>
+    <string name="agy_native_tools_not_saved">Not saved</string>
+    <string name="agy_native_tools_discovered">Discovered by AGY</string>
+    <string name="agy_native_tools_not_discovered">Saved · not discovered by AGY</string>
+    <string name="agy_native_tools_failure">Unable to read or verify the installed AGY CLI and profile. Refresh after checking the runtime and CLI version.</string>
+    <string name="agy_native_tools_allowlist">Documented tool allowlist</string>
+    <string name="agy_native_tools_retained">Always retained by AGY</string>
+    <string name="agy_native_tools_read">Read files</string>
+    <string name="agy_native_tools_search">Search contents</string>
+    <string name="agy_native_tools_find">Find files</string>
+    <string name="agy_native_tools_edit">Edit file contents</string>
+    <string name="agy_native_tools_shell">Run commands</string>
+    <string name="agy_native_tools_mcp">Inherit MCP</string>
+    <string name="agy_native_tools_customizations">Inherit skills, rules and hooks</string>
+    <string name="agy_native_tools_copy_command">Copy launch command</string>
+    <string name="agy_native_tools_agents">Native agent discovery</string>
+    <string name="agy_native_tools_scope">This creates a separate native AGY profile in the selected local runtime. Select it with /agents or the copied CLI command. The default Agent and existing conversations are unchanged. Tool execution still follows native permissions. This is a documented subset, not an exhaustive tool list.</string>
+</resources>

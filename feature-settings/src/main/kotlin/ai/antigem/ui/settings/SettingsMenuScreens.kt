@@ -195,11 +195,20 @@ internal fun AgyCliSettingsRoute(
     agyStatus: ai.antigem.ui.agents.AgentStatusEntry?
 ) {
     val agyAuth by agyBackend.agyAuthInfo.collectAsState()
+    var showNativeTools by remember { mutableStateOf(false) }
     Column(
         Modifier.fillMaxSize().bouncyVerticalScroll(rememberScrollState()).padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         ai.antigem.ui.agents.AgyCliCard()
+        ai.antigem.ui.designsystem.DsSettingsGroup(1) {
+            ai.antigem.ui.designsystem.DsSettingsRow(
+                title = stringResource(R.string.agy_native_tools_title),
+                icon = DsRoundedIcons.Settings,
+                showChevron = true,
+                onClick = { showNativeTools = true }
+            )
+        }
         ai.antigem.ui.agents.AgyAccountCard(
             agyStatus,
             agyAuth,
@@ -208,6 +217,7 @@ internal fun AgyCliSettingsRoute(
         )
         ai.antigem.ui.agents.AgyAccountsCard(agyStatus, agyAuth)
     }
+    if (showNativeTools) AgyNativeToolsPage { showNativeTools = false }
 }
 
 /**
