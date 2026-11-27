@@ -174,7 +174,7 @@ private fun ThemesSubScreen(
         val themes = listOf(
             Triple("SYSTEM", stringResource(R.string.review_ui_theme_system), Icons.Outlined.BrightnessAuto),
             Triple("LIGHT", stringResource(R.string.review_ui_theme_light), Icons.Outlined.LightMode),
-            Triple("DARK", stringResource(R.string.review_ui_theme_dark), Icons.Outlined.DarkMode)
+            Triple("DARK", stringResource(R.string.review_ui_theme_dark), DsRoundedIcons.Theme)
         )
         val themeOptions = remember(themes) {
             themes.map { (mode, label, _) ->
