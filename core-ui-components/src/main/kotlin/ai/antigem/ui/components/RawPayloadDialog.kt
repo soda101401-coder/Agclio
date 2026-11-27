@@ -4,6 +4,7 @@ import ai.antigem.theme.AntiGemDesign
 import ai.antigem.theme.AppColors
 import ai.antigem.core.resources.R
 import ai.antigem.ui.designsystem.DsButton
+import ai.antigem.ui.designsystem.DsPresetChip
 import ai.antigem.ui.designsystem.DsButtonKind
 import ai.antigem.ui.designsystem.DsIconKind
 import androidx.compose.ui.res.stringResource
@@ -62,9 +63,9 @@ fun RawPayloadDialog(
 
     Dialog(onDismissRequest = onDismiss) {
         Surface(
-            shape = RoundedCornerShape(16.dp),
-            color = ai.antigem.theme.AppColors.editorBg,
-            border = BorderStroke(1.dp, Color.White.copy(alpha = 0.15f)),
+            shape = RoundedCornerShape(AntiGemDesign.radii.sheet),
+            color = MaterialTheme.colorScheme.surface,
+            border = BorderStroke(AntiGemDesign.borders.hairline, MaterialTheme.colorScheme.outlineVariant),
             modifier = Modifier
                 .fillMaxWidth(0.98f)
                 .fillMaxHeight(0.86f)
@@ -96,30 +97,16 @@ fun RawPayloadDialog(
                             text = stringResource(R.string.raw_payload_dialog_raw_request_payload),
                             fontSize = 16.sp,
                             fontWeight = FontWeight.Bold,
-                            color = Color.White
+                            color = MaterialTheme.colorScheme.onSurface
                         )
                     }
 
                     // Wrap Lines Toggle Button
-                    FilterChip(
+                    DsPresetChip(
+                        label = if (wrapLines) stringResource(R.string.raw_payload_dialog_wrap_on) else stringResource(R.string.raw_payload_dialog_wrap_off),
                         selected = wrapLines,
                         onClick = { wrapLines = !wrapLines },
-                        label = { Text(if (wrapLines) stringResource(R.string.raw_payload_dialog_wrap_on) else stringResource(R.string.raw_payload_dialog_wrap_off), fontSize = 11.5.sp) },
-                        leadingIcon = {
-                            Icon(
-                                imageVector = Icons.AutoMirrored.Outlined.WrapText,
-                                contentDescription = stringResource(R.string.raw_payload_dialog_toggle_wrap),
-                                modifier = Modifier.size(14.dp)
-                            )
-                        },
-                        colors = FilterChipDefaults.filterChipColors(
-                            selectedContainerColor = AppColors.primary.copy(alpha = 0.25f),
-                            selectedLabelColor = Color.White,
-                            selectedLeadingIconColor = AppColors.primary,
-                            containerColor = ai.antigem.theme.AppColors.editorPanel,
-                            labelColor = Color.White.copy(alpha = 0.7f)
-                        ),
-                        border = BorderStroke(1.dp, if (wrapLines) AppColors.primary.copy(alpha = 0.6f) else Color.White.copy(alpha = 0.1f))
+                        leadingIcon = Icons.AutoMirrored.Outlined.WrapText
                     )
                 }
 
@@ -127,7 +114,7 @@ fun RawPayloadDialog(
                 Text(
                     text = stringResource(R.string.raw_payload_dialog_formatted_json_payload_transmitted_to_google_cloudcode),
                     fontSize = 11.5.sp,
-                    color = Color.White.copy(alpha = 0.6f)
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
 
                 Spacer(modifier = Modifier.height(10.dp))
