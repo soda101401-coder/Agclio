@@ -1008,7 +1008,11 @@ $builtInCase            |    *)
 
                         httpClient.newCall(request).execute().use { response ->
                             if (!response.isSuccessful) {
-                                val errorMsg = appContext.getString(R.string.notification_rootfs_download_http_error, response.code)
+                                val errorMsg = if (response.code == 404) {
+                                    "Agclio 在线运行环境暂不可用（HTTP 404，仓库可能处于私有或未发布状态）。请使用「从 ZIP 文件安装」导入本地运行环境包。"
+                                } else {
+                                    appContext.getString(R.string.notification_rootfs_download_http_error, response.code)
+                                }
                                 updateInstallNotification(appContext, appContext.getString(R.string.notification_rootfs_failed), errorMsg, -2, ongoing = false, force = true)
                                 _installerState.value = LocalInstallerState.Error(errorMessage = errorMsg, canRetry = true)
                                 return@withContext false

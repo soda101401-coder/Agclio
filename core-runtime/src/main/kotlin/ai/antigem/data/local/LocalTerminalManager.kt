@@ -644,13 +644,12 @@ class LocalPtySession(
             sessionField.isAccessible = true
             val sshOutput = object : com.termux.terminal.TerminalOutput() {
                 override fun write(data: ByteArray, offset: Int, count: Int) {
-                    val preview =
-                        String(data.copyOfRange(offset, offset + count), Charsets.ISO_8859_1).replace("\n", "\\n")
-                            .replace("\r", "\\r")
-                    Log.d(TAG, "[$id] Emulator Output: count=$count -> \"$preview\"")
                     if (!tmuxParser.isControlModeActive) {
                         sendRawToSsh(data, offset, count)
                     } else {
+                        val preview =
+                            String(data.copyOfRange(offset, offset + count), Charsets.ISO_8859_1).replace("\n", "\\n")
+                                .replace("\r", "\\r")
                         val isMouseSequence = count >= 3 && data[offset] == 0x1B.toByte() && data[offset + 1] == '['.code.toByte() &&
                                 (data[offset + 2] == '<'.code.toByte() || data[offset + 2] == 'M'.code.toByte())
                         val isDaReply = (data.any { it == 'c'.code.toByte() } && preview.contains("64;1;2")) ||
@@ -1270,14 +1269,12 @@ object LocalTerminalManager {
                         "tmux set-option -t $TMUX_SESSION_NAME set-titles off 2>/dev/null; " +
                         "tmux set-option -t $TMUX_SESSION_NAME mouse on 2>/dev/null; " +
                         "tmux list-windows -t $TMUX_SESSION_NAME -F \"#{window_index}|#{window_name}|#{pane_current_path}|#{pane_id}|#{window_id}\" 2>/dev/null || echo \"\""
-                Log.d(TAG, "[Probe] Executing: $probeCmd")
                 val channel = session.openChannel("exec") as ChannelExec
                 channel.setCommand(probeCmd)
                 val input = channel.inputStream
                 channel.connect(4000)
                 val output = input.bufferedReader().readText()
                 channel.disconnect()
-                Log.d(TAG, "[Probe] Raw output:\n$output")
 
                 val list = mutableListOf<TmuxWindowInfo>()
                 output.lines().forEach { line ->
@@ -1295,7 +1292,6 @@ object LocalTerminalManager {
                     }
                 }
                 list.sortBy { it.index }
-                Log.d(TAG, "[Probe] Discovered windows parsed: $list")
                 return@withContext list
             } finally {
                 session.disconnect()
@@ -1341,14 +1337,12 @@ object LocalTerminalManager {
                         "else " +
                         "tmux new-window -d -t $TMUX_SESSION_NAME $dirArg-P -F \"#{window_index}|#{window_name}|#{pane_current_path}|#{pane_id}|#{window_id}\"; " +
                         "fi"
-                Log.d(TAG, "[Manager] Pre-creating window: $cmd")
                 val channel = session.openChannel("exec") as ChannelExec
                 channel.setCommand(cmd)
                 val input = channel.inputStream
                 channel.connect(4000)
                 val output = input.bufferedReader().readText().trim()
                 channel.disconnect()
-                Log.d(TAG, "[Manager] Created window output: $output")
                 val validLine = output.lines().lastOrNull { it.contains("|") }
                 if (validLine != null) {
                     val parts = validLine.split("|")

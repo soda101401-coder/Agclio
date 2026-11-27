@@ -1,4 +1,5 @@
-// Package runlog copies everything the bridge prints into one log file per start.
+// Package runlog copies bridge console output into a diagnostic log file when explicitly enabled
+// via --diagnostic-log or AGCLIO_DIAGNOSTIC_LOG=1 (disabled by default).
 package runlog
 
 import (

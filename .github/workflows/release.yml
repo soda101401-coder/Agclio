@@ -1,4 +1,4 @@
-name: Publish zh-CN ARM64 APK
+name: Publish Agclio ARM64 APK
 
 on:
   workflow_dispatch:
@@ -7,12 +7,12 @@ permissions:
   contents: write
 
 concurrency:
-  group: zh-cn-apk-release
+  group: agclio-apk-release
   cancel-in-progress: false
 
 jobs:
   release:
-    if: startsWith(github.ref, 'refs/heads/release/zh-cn-')
+    if: github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/heads/release/')
     runs-on: ubuntu-latest
 
     steps:
@@ -21,9 +21,9 @@ jobs:
           # In-app release notes are generated from version.json history.
           fetch-depth: 0
 
-      - name: Verify release candidate is based on the current zh-cn
+      - name: Verify release candidate is based on the current main
         run: |
-          git fetch --no-tags origin refs/heads/zh-cn
+          git fetch --no-tags origin refs/heads/main
           git merge-base --is-ancestor FETCH_HEAD "$GITHUB_SHA"
 
       - name: Read APK release metadata
@@ -38,11 +38,13 @@ jobs:
           code = version["version_code"]
           if not re.fullmatch(r"[0-9]+(?:\.[0-9]+)+", name):
               raise SystemExit("Invalid APK version_name")
-          if not re.fullmatch(rf"v{re.escape(name)}-zh-cn\.[1-9][0-9]*", tag):
-              raise SystemExit("Invalid zh-cn APK release_tag")
+          if not re.fullmatch(rf"v{re.escape(name)}(?:-(?:zh-cn|agclio)\.[1-9][0-9]*)?", tag):
+              raise SystemExit(f"Invalid Agclio APK release_tag: {tag}")
           current = json.loads(subprocess.check_output(["git", "show", "FETCH_HEAD:version.json"]))
-          if type(code) is not int or code <= current["version_code"]:
-              raise SystemExit("Release candidate must advance the zh-cn APK version_code")
+          if type(code) is not int or code < current["version_code"]:
+              raise SystemExit("Release candidate version_code must not regress below main")
+          if os.environ.get("GITHUB_REF", "").startswith("refs/heads/release/") and code <= current["version_code"]:
+              raise SystemExit("Release branch candidate must advance version_code above main")
           with open(os.environ["GITHUB_OUTPUT"], "a") as output:
               print(f"tag={tag}\nname={name}\ncode={code}", file=output)
           changelog = version["changelog"]
@@ -68,6 +70,30 @@ jobs:
           yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
           "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-36" "platforms;android-37.1" "build-tools;36.0.0"
 
+      - name: Build and test Rust execution core
+        run: |
+          set -euo pipefail
+          rustup toolchain install 1.92.0 --profile minimal --target aarch64-linux-android
+          export RUSTUP_TOOLCHAIN=1.92.0
+          cargo build --locked --manifest-path native/runtime-core/Cargo.toml
+          python3 native/runtime-core/smoke.py native/runtime-core/target/debug/agclio-runtime-core
+          sdkmanager="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          "$sdkmanager" "ndk;28.2.13676358"
+          export ANDROID_NDK_HOME="$ANDROID_HOME/ndk/28.2.13676358"
+          rustc --version
+          bash native/runtime-core/build-android.sh "$RUNNER_TEMP/agclio-rust-jni"
+
+      - name: Build pinned Crest-Chroot launcher
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y gcc-aarch64-linux-gnu
+          crest="$RUNNER_TEMP/crest-chroot"
+          git init "$crest"
+          git -C "$crest" fetch --depth=1 https://github.com/Crest-IDE/Crest-Chroot.git 1ccad611c9c5156e3cdefcb3e2a569a01672fe47
+          git -C "$crest" checkout --detach FETCH_HEAD
+          bash scripts/build-crest-executor.sh "$crest" "$PWD/app/build/crest"
+
       - uses: gradle/actions/setup-gradle@v4
 
       - name: Build and verify the signed ARM64 APK
@@ -92,14 +118,17 @@ jobs:
           keystore_cert=$(keytool -exportcert -keystore "$ANTIGEM_KEYSTORE" \
             -storepass:env RELEASE_KEYSTORE_PASSWORD -alias "$RELEASE_KEY_ALIAS" | sha256sum)
           [[ "${keystore_cert%% *}" == "$EXPECTED_CERT" ]] || {
-            echo "::error::Signing key does not match the installed AntiGem CN release certificate"
+            echo "::error::Signing key does not match the installed Agclio release certificate"
             exit 1
           }
-          ./gradlew :app:assembleRelease
+          ./gradlew :app:assembleRelease -PrustRuntimeJniDir="$RUNNER_TEMP/agclio-rust-jni"
 
           mkdir -p output
           apk="output/AntiGem-v$APK_VERSION-zh-CN-arm64.apk"
           cp app/build/outputs/apk/release/antiGem-release.apk "$apk"
+          unzip -p "$apk" lib/arm64-v8a/libcrest_chroot.so | cmp - app/build/crest/jniLibs/arm64-v8a/libcrest_chroot.so
+          python3 native/runtime-core/verify_elf.py \
+            "$RUNNER_TEMP/agclio-rust-jni/arm64-v8a/libagclio_runtime_core.so" "$apk"
           tools="$ANDROID_HOME/build-tools/36.0.0"
           cert_info=$("$tools/apksigner" verify --print-certs "$apk")
           actual_cert=$(sed -n 's/^Signer #1 certificate SHA-256 digest: //p' <<< "$cert_info")
@@ -107,7 +136,7 @@ jobs:
           badging=$("$tools/aapt2" dump badging "$apk")
           grep -Fq "package: name='ai.antigcn' versionCode='$APK_CODE' versionName='$APK_VERSION'" <<< "$badging"
           grep -Fxq "native-code: 'arm64-v8a'" <<< "$badging"
-          zip -j "output/AntiGem-$RELEASE_TAG-mapping.zip" app/build/outputs/mapping/release/mapping.txt
+          zip -j "output/Agclio-$RELEASE_TAG-mapping.zip" app/build/outputs/mapping/release/mapping.txt
 
       - name: Publish APK release
         env:
@@ -122,10 +151,10 @@ jobs:
             exit 1
           fi
           apk="output/AntiGem-v$APK_VERSION-zh-CN-arm64.apk"
-          gh release create "$RELEASE_TAG" "$apk" "output/AntiGem-$RELEASE_TAG-mapping.zip" \
+          gh release create "$RELEASE_TAG" "$apk" "output/Agclio-$RELEASE_TAG-mapping.zip" \
             --target "$GITHUB_SHA" --draft --title "$RELEASE_TAG" --notes-file "$RUNNER_TEMP/apk-release-notes.md"
-          gh release view "$RELEASE_TAG" --json isDraft,targetCommitish,assets > "$RUNNER_TEMP/antigem-draft.json"
-          python3 - "$RUNNER_TEMP/antigem-draft.json" "$apk" <<'PY'
+          gh release view "$RELEASE_TAG" --json isDraft,targetCommitish,assets > "$RUNNER_TEMP/agclio-draft.json"
+          python3 - "$RUNNER_TEMP/agclio-draft.json" "$apk" <<'PY'
           import json, os, sys
           from pathlib import Path
           metadata = json.loads(Path(sys.argv[1]).read_text())

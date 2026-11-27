@@ -2,11 +2,9 @@ package main
 
 import (
 	"bufio"
-	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
-	"io"
 	"log"
 	"net"
 	"net/http"
@@ -59,15 +57,15 @@ Flags:
   --no-opencode             Disable OpenCode (no /api/opencode endpoints, never runs the opencode CLI)
   --no-codex                Disable Codex (no /api/codex endpoints, never runs the codex CLI)
   -d, --dir <path>          Custom workspace directory
+  --diagnostic-log          Enable file-based diagnostic logging to ~/logs (off by default)
   -h, --help                Show help documentation`)
 }
 
-// statusRecorder intercepts HTTP status code and response body for logging and error reporting
+// statusRecorder tracks HTTP status code without buffering response bodies.
 type statusRecorder struct {
 	http.ResponseWriter
-	statusCode   int
-	responseBody bytes.Buffer
-	wroteHeader  bool
+	statusCode  int
+	wroteHeader bool
 }
 
 func (r *statusRecorder) WriteHeader(code int) {
@@ -91,9 +89,6 @@ func (r *statusRecorder) Unwrap() http.ResponseWriter { return r.ResponseWriter 
 func (r *statusRecorder) Write(b []byte) (int, error) {
 	if !r.wroteHeader {
 		r.WriteHeader(http.StatusOK)
-	}
-	if r.responseBody.Len() < 4096 {
-		r.responseBody.Write(b)
 	}
 	return r.ResponseWriter.Write(b)
 }
@@ -152,6 +147,7 @@ func main() {
 	var noCodex bool
 	var forceStart bool
 	var skipHub bool
+	var diagnosticLog = os.Getenv("AGCLIO_DIAGNOSTIC_LOG") == "1" || strings.EqualFold(os.Getenv("AGCLIO_DIAGNOSTIC_LOG"), "true")
 	var cliToken string
 	var tzOffsetSec int
 	var tzName string
@@ -254,6 +250,8 @@ func main() {
 				cfg.WorkspaceDir = os.Args[i+1]
 				i++
 			}
+		case arg == "--diagnostic-log":
+			diagnosticLog = true
 		case arg == "-h" || arg == "--help":
 			printUsage()
 			os.Exit(0)
@@ -299,7 +297,6 @@ func main() {
 	}
 
 	secToken := security.ResolveToken(cliToken)
-	framedHeader := security.BuildFramedHeader(secToken)
 
 	resolvedAgyBin, err := hub.ResolveAgyBinaryInteractive(customAgyBin, forceStart || skipHub)
 	if customAgyBin != "" && err != nil {
@@ -313,12 +310,15 @@ func main() {
 		fmt.Printf(" \033[31m[!] AGY Discovery Warning:\033[0m %v\n", err)
 	}
 
-	// everything printed from here on also goes to ~/logs/agy-ide-bridge_<date>_<time>.log (one file per start)
-	runLogFile := runlog.Start(cfg.HomeDir)
+	// Diagnostic file logging is disabled by default; only enabled when explicitly requested.
+	var runLogFile *runlog.RunLog
+	if diagnosticLog {
+		runLogFile = runlog.Start(cfg.HomeDir)
+	}
 
-	// Stylized Banner
+	// Stylized Banner (never print Security Token or Framed Header)
 	fmt.Println("\033[1;36m============================================================\033[0m")
-	fmt.Println("\033[1;32m  ⚡ antiGem Go IDE Server & AGY Hub Supervisor\033[0m")
+	fmt.Println("\033[1;32m  ⚡ Agclio Go IDE Server & AGY Hub Supervisor\033[0m")
 	fmt.Println("\033[1;36m============================================================\033[0m")
 	fmt.Printf("  \033[1m• IDE Server Port:\033[0m  http://%s:%s\n", cfg.Bind, cfg.Port)
 	fmt.Printf("  \033[1m• Projects Dir:\033[0m     %s\n", cfg.ProjectsBaseDir)
@@ -326,11 +326,9 @@ func main() {
 	if resolvedAgyBin != "" {
 		fmt.Printf("  \033[1m• AGY Binary:\033[0m       %s\n", resolvedAgyBin)
 	}
-	fmt.Printf("  \033[1;33m• Security Token:\033[0m   %s\n", secToken)
-	fmt.Printf("  \033[1;36m• Framed Header:\033[0m    %s\n", framedHeader)
 	fmt.Printf("  \033[1m• Local Time:\033[0m       %s\n", time.Now().Format("2006-01-02 15:04:05 MST"))
 	if runLogFile != nil {
-		fmt.Printf("  \033[1m• Log File:\033[0m         %s\n", runLogFile.Path)
+		fmt.Printf("  \033[1m• Diagnostic Log:\033[0m   %s\n", runLogFile.Path)
 	}
 	fmt.Println("\033[1;36m============================================================\033[0m")
 
@@ -548,36 +546,22 @@ func main() {
 		security.AuthMiddleware(secToken, mux).ServeHTTP(w, r)
 	})
 
-	// Global Panic Recovery & Error Logging Middleware:
-	// 1. Prevents any API handler panic or crash from bringing down the Go server
-	// 2. Formats and prints truncated request payload, query params, and error details to stdout/log stream
+	// Global Panic Recovery Middleware:
+	// Prevents any API handler panic from crashing the Go server without reading request bodies
+	// or buffering/logging sensitive payloads, query strings, tokens, or responses.
 	recoveryHandler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		// Bypass recorder for WebSocket upgrade requests so Gorilla websocket can hijack directly
 		if strings.ToLower(r.Header.Get("Upgrade")) == "websocket" || r.URL.Path == "/ws" {
 			defer func() {
 				if p := recover(); p != nil {
-					log.Printf("\033[1;31m[WS CRASH / PANIC RECOVERED] %s: %v\033[0m\n", r.URL.Path, p)
-					debug.PrintStack()
+					log.Printf("[WS PANIC RECOVERED] %s\n", r.URL.Path)
+					if diagnosticLog {
+						debug.PrintStack()
+					}
 				}
 			}()
 			corsHandler.ServeHTTP(w, r)
 			return
-		}
-
-		var reqPayload string
-		// raw uploads (Files screen) can be gigabytes: never read them into memory for logging
-		if r.Body != nil && !strings.HasPrefix(r.Header.Get("Content-Type"), "multipart/form-data") &&
-			!strings.HasPrefix(r.Header.Get("Content-Type"), "application/octet-stream") {
-			bodyBytes, err := io.ReadAll(r.Body)
-			if err == nil && len(bodyBytes) > 0 {
-				r.Body = io.NopCloser(bytes.NewReader(bodyBytes))
-				trimmed := strings.TrimSpace(string(bodyBytes))
-				if len(trimmed) > 300 {
-					reqPayload = trimmed[:300] + "... (truncated)"
-				} else {
-					reqPayload = trimmed
-				}
-			}
 		}
 
 		rec := &statusRecorder{
@@ -589,18 +573,7 @@ func main() {
 			if p := recover(); p != nil {
 				rawStack := debug.Stack()
 				reason, codeLoc := formatHumanCrash(p, rawStack)
-
-				log.Printf("\033[1;31m═══════════════════════════════════════════════════════════════\033[0m\n")
-				log.Printf("\033[1;31m[API CRASH RECOVERED SAFELY] %s %s\033[0m\n", r.Method, r.URL.Path)
-				if r.URL.RawQuery != "" {
-					log.Printf("  \033[1;33m• Query:\033[0m    %s\n", r.URL.RawQuery)
-				}
-				if reqPayload != "" {
-					log.Printf("  \033[1;33m• Payload:\033[0m  %s\n", reqPayload)
-				}
-				log.Printf("  \033[1;31m• Reason:\033[0m   %s\n", reason)
-				log.Printf("  \033[1;36m• Code Line:\033[0m %s\n", codeLoc)
-				log.Printf("\033[1;31m═══════════════════════════════════════════════════════════════\033[0m\n")
+				log.Printf("[API PANIC RECOVERED] %s %s (%s @ %s)\n", r.Method, r.URL.Path, reason, codeLoc)
 
 				w.Header().Set("Content-Type", "application/json")
 				w.WriteHeader(http.StatusInternalServerError)
@@ -614,24 +587,8 @@ func main() {
 
 		corsHandler.ServeHTTP(rec, r)
 
-		// Log API errors (status >= 400 or response payload containing "error" / "success":false)
-		respStr := rec.responseBody.String()
-		isErrorResp := rec.statusCode >= 400 || (strings.Contains(respStr, `"error"`) && strings.Contains(respStr, `"success":false`))
-		if isErrorResp {
-			log.Printf("\033[1;33m[API ERROR %d] %s %s\033[0m\n", rec.statusCode, r.Method, r.URL.Path)
-			if r.URL.RawQuery != "" {
-				log.Printf("  \033[33m• Query:\033[0m   %s\n", r.URL.RawQuery)
-			}
-			if reqPayload != "" {
-				log.Printf("  \033[33m• Payload:\033[0m %s\n", reqPayload)
-			}
-			if len(respStr) > 0 {
-				respSnippet := strings.TrimSpace(respStr)
-				if len(respSnippet) > 300 {
-					respSnippet = respSnippet[:300] + "... (truncated)"
-				}
-				log.Printf("  \033[31m• Error Response:\033[0m %s\n", respSnippet)
-			}
+		if diagnosticLog && rec.statusCode >= 400 {
+			log.Printf("[API ERROR %d] %s %s\n", rec.statusCode, r.Method, r.URL.Path)
 		}
 	})
 

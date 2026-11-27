@@ -11,15 +11,9 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 
 /**
- * Settings → Agents → Agent memory: memories the agents keep across chats, and a cleaned copy of every chat they can
- * look up. The IDE bridge keeps both next to the agents (~/.antigem/memory, its pkg/memory), so it works the same with
- * the bridge on this phone or on a server. Off by default; when on, it can still be off for single agents.
- *
- * - A chat's first message (and, after Claude compacted a chat, its next one) carries the memory text the bridge
- *   builds: the "always" memories in full, the [listLimit] most relevant others by file name, how many more there
- *   are, where the past chats are, and how to save a memory (an ```antigem-memory block in the reply).
- * - After every turn [MemorySync] sends the chat to the bridge, which applies new memory blocks and rewrites the chat's
- *   history file.
+ * Legacy agent memory preferences and migration bridge (~/.antigem/memory).
+ * Automatic memory injection and post-turn [MemorySync] are paused pending the independent Memory Core;
+ * existing memory files and saved chats remain intact for viewing, editing, and future migration.
  */
 object AgentMemory {
     const val DEFAULT_LIST_LIMIT = 10
