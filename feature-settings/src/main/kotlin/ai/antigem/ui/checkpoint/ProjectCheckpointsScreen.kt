@@ -1,5 +1,7 @@
 package ai.antigem.ui.checkpoint
 
+import ai.antigem.ui.designsystem.DsRoundedIcons
+
 import ai.antigem.core.resources.R
 import ai.antigem.ui.settings.GroupedSettingsSurface
 import ai.antigem.ui.settings.SettingsDetailRow
@@ -124,7 +126,7 @@ fun ProjectCheckpointsScreen(onBack: () -> Unit) {
                         verticalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
                         Surface(shape = RoundedCornerShape(18.dp), color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f)) {
-                            Icon(Icons.Outlined.History, null, Modifier.padding(14.dp).size(28.dp))
+                            Icon(DsRoundedIcons.History, null, Modifier.padding(14.dp).size(28.dp))
                         }
                         Text(stringResource(R.string.settings_checkpoint_restore_title), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
                         Text(stringResource(R.string.workspace_checkpoint_intro), style = MaterialTheme.typography.bodyMedium,
@@ -196,7 +198,7 @@ fun ProjectCheckpointsScreen(onBack: () -> Unit) {
                         GroupedSettingsSurface(1, MaterialTheme.colorScheme.surface) {
                             SettingsDetailRow(
                                 stringResource(R.string.settings_checkpoint_manage),
-                                icon = Icons.Outlined.Folder, onClick = { managing = true }
+                                icon = DsRoundedIcons.Folder, onClick = { managing = true }
                             )
                         }
                     }
@@ -237,7 +239,7 @@ fun ProjectCheckpointsScreen(onBack: () -> Unit) {
                                 "这些副本保存在与桥接服务同一台机器上（~/.antigem_bridge/checkpoints），也就是项目所在的机器。"
                             ).forEach { t ->
                                 Row(verticalAlignment = Alignment.Top) {
-                                    Icon(Icons.Outlined.Info, null, tint = muted, modifier = Modifier.size(14.dp).padding(top = 2.dp))
+                                    Icon(DsRoundedIcons.About, null, tint = muted, modifier = Modifier.size(14.dp).padding(top = 2.dp))
                                     Spacer(Modifier.width(8.dp))
                                     Text(t, fontSize = 12.sp, lineHeight = 16.sp)
                                 }
@@ -328,7 +330,7 @@ private fun ProjectCard(
     Column(Modifier.padding(start = 14.dp, end = 10.dp, top = 12.dp, bottom = 6.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.size(36.dp).clip(RoundedCornerShape(10.dp)).background(color.copy(alpha = 0.13f)), contentAlignment = Alignment.Center) {
-                Icon(Icons.Outlined.Folder, null, tint = color, modifier = Modifier.size(19.dp))
+                Icon(DsRoundedIcons.Folder, null, tint = color, modifier = Modifier.size(19.dp))
             }
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
@@ -356,9 +358,9 @@ private fun ProjectCard(
         }
         if (p.hasData) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                DsButton(text = stringResource(R.string.project_checkpoints_screen_history), onClick = onHistory, kind = DsButtonKind.TEXT, leadingIcon = Icons.Outlined.History)
+                DsButton(text = stringResource(R.string.project_checkpoints_screen_history), onClick = onHistory, kind = DsButtonKind.TEXT, leadingIcon = DsRoundedIcons.History)
                 DsButton(text = stringResource(R.string.project_checkpoints_screen_clean_old), onClick = onClean, kind = DsButtonKind.TEXT, leadingIcon = Icons.Outlined.CleaningServices)
-                DsButton(text = stringResource(R.string.browser_screen_delete_all), onClick = onDeleteAll, kind = DsButtonKind.TEXT, leadingIcon = Icons.Outlined.DeleteOutline, contentColor = AppColors.danger)
+                DsButton(text = stringResource(R.string.browser_screen_delete_all), onClick = onDeleteAll, kind = DsButtonKind.TEXT, leadingIcon = DsRoundedIcons.Delete, contentColor = AppColors.danger)
             }
         } else Spacer(Modifier.height(6.dp))
     }
@@ -402,13 +404,13 @@ private fun CheckpointHistory(project: CheckpointProjectInfo, onBack: () -> Unit
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
     Column(Modifier.fillMaxSize()) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-            DsIconButton(icon = Icons.AutoMirrored.Outlined.ArrowBack, label = stringResource(R.string.agent_approval_panel_back), onClick = onBack)
+            DsIconButton(icon = DsRoundedIcons.Back, label = stringResource(R.string.agent_approval_panel_back), onClick = onBack)
             Column(Modifier.weight(1f)) {
                 Text(project.name, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text(stringResource(R.string.project_checkpoints_screen_checkpoints, (items?.size ?: project.count).toString(), (formatBytes(project.sizeBytes)).toString()), fontSize = 12.sp, color = muted)
             }
             DsIconButton(icon = Icons.Outlined.CleaningServices, label = stringResource(R.string.project_checkpoints_screen_clean_old), onClick = onClean)
-            DsIconButton(icon = Icons.Outlined.DeleteOutline, label = stringResource(R.string.browser_screen_delete_all), tint = AppColors.danger, onClick = onDeleteAll)
+            DsIconButton(icon = DsRoundedIcons.Delete, label = stringResource(R.string.browser_screen_delete_all), tint = AppColors.danger, onClick = onDeleteAll)
         }
         error?.let { Box(Modifier.padding(16.dp)) { Notice(Icons.Outlined.WarningAmber, AppColors.danger, it) } }
         val list = items
@@ -442,7 +444,7 @@ private fun HistoryRow(cp: CheckpointSummary, onClick: () -> Unit) {
     Surface(onClick = onClick, shape = RoundedCornerShape(14.dp), color = MaterialTheme.colorScheme.surfaceContainerLow, modifier = Modifier.fillMaxWidth()) {
         Row(Modifier.padding(horizontal = 12.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.size(34.dp).clip(RoundedCornerShape(10.dp)).background(color.copy(alpha = 0.13f)), contentAlignment = Alignment.Center) {
-                Icon(if (cp.isPreRestore) Icons.AutoMirrored.Outlined.Undo else Icons.Outlined.History, null, tint = color, modifier = Modifier.size(18.dp))
+                Icon(if (cp.isPreRestore) DsRoundedIcons.Undo else DsRoundedIcons.History, null, tint = color, modifier = Modifier.size(18.dp))
             }
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {

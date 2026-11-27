@@ -1,5 +1,7 @@
 package ai.antigem.ui.agents
 
+import ai.antigem.ui.designsystem.DsRoundedIcons
+
 import ai.antigem.ui.settings.AgentSettingAction
 import ai.antigem.ui.settings.AgentCliPath
 import ai.antigem.ui.settings.AgentModeSetting
@@ -129,7 +131,7 @@ fun AgyCliCard(modifier: Modifier = Modifier) {
                 Spacer(Modifier.width(12.dp))
                 Text("Antigravity CLI", style = AntiGemDesign.typography.rowTitle, modifier = Modifier.weight(1f))
                 if (checking) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
-                else DsIconButton(icon = Icons.Outlined.Refresh, label = stringResource(R.string.agent_sheet_ui_refresh), onClick = { BridgeInfo.refreshAgyCli() })
+                else DsIconButton(icon = DsRoundedIcons.Refresh, label = stringResource(R.string.agent_sheet_ui_refresh), onClick = { BridgeInfo.refreshAgyCli() })
             }
             val running = job?.running == true
             when {
@@ -159,7 +161,7 @@ fun AgyCliCard(modifier: Modifier = Modifier) {
                 val context = LocalContext.current
                 val updatedTo by BridgeInfo.agyUpdatedTo.collectAsState()
                 Spacer(Modifier.height(8.dp))
-                AgentSettingAction(stringResource(R.string.bridge_ui_check_for_updates), Icons.Outlined.Download,
+                AgentSettingAction(stringResource(R.string.bridge_ui_check_for_updates), DsRoundedIcons.Download,
                     enabled = !running, busy = running) { BridgeInfo.updateAgy(context) }
                 // a newer agy was installed: the server was restarted so the hub runs it
                 updatedTo?.let {

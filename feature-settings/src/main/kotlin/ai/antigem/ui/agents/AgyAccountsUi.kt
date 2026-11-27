@@ -1,5 +1,7 @@
 package ai.antigem.ui.agents
 
+import ai.antigem.ui.designsystem.DsRoundedIcons
+
 import ai.antigem.ui.designsystem.DsGroupedCard
 import ai.antigem.ui.designsystem.DsSettingsRow
 import ai.antigem.ui.designsystem.DsExpandableContent
@@ -201,7 +203,7 @@ fun AgyAccountsCard(
                                 DsButton(text = stringResource(R.string.upgrade_201_switch), enabled = !busy, kind = DsButtonKind.TEXT, onClick = { switchTo(acc) })
                             }
                             DsIconButton(
-                                icon = Icons.Outlined.Delete,
+                                icon = DsRoundedIcons.Delete,
                                 label = stringResource(R.string.upgrade_201_delete_saved_copy_label),
                                 enabled = !busy,
                                 tint = subtle,

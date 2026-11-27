@@ -1,5 +1,7 @@
 package ai.antigem.ui.agents
 
+import ai.antigem.ui.designsystem.DsRoundedIcons
+
 import ai.antigem.core.resources.R
 import androidx.compose.ui.res.stringResource
 import android.content.Intent
@@ -178,7 +180,7 @@ fun AccountsDialog(
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(stringResource(R.string.accounts_ui_accounts), style = AntiGemDesign.typography.pageTitle, modifier = Modifier.weight(1f))
                     DsCircleIconButton(
-                        icon = Icons.Outlined.Close,
+                        icon = DsRoundedIcons.Close,
                         contentDescription = stringResource(R.string.accounts_ui_close),
                         onClick = onDismiss,
                         size = 36.dp,
@@ -206,7 +208,7 @@ fun AccountsDialog(
                         when {
                             entry.isReady -> {
                                 if (agyAuth.upgradeSubscriptionUri.isNotBlank()) {
-                                    SectionButton(agyAuth.upgradeSubscriptionText.ifBlank { stringResource(R.string.main_ui_manage_plan) }, Icons.AutoMirrored.Outlined.OpenInNew) {
+                                    SectionButton(agyAuth.upgradeSubscriptionText.ifBlank { stringResource(R.string.main_ui_manage_plan) }, DsRoundedIcons.External) {
                                         runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(agyAuth.upgradeSubscriptionUri))) }
                                     }
                                 }
@@ -226,7 +228,7 @@ fun AccountsDialog(
                                 }
                             }
                         }
-                        SectionButton(stringResource(R.string.accounts_ui_agy_settings), Icons.Outlined.Settings) {
+                        SectionButton(stringResource(R.string.accounts_ui_agy_settings), DsRoundedIcons.Settings) {
                             onAgySettings()
                             onDismiss()
                         }
@@ -258,7 +260,7 @@ fun AccountsDialog(
                                 }
                             }
                         }
-                        SectionButton(stringResource(R.string.accounts_ui_claude_settings), Icons.Outlined.Settings) {
+                        SectionButton(stringResource(R.string.accounts_ui_claude_settings), DsRoundedIcons.Settings) {
                             onClaudeSettings()
                             onDismiss()
                         }
@@ -305,7 +307,7 @@ private fun CodexAccountSection(
                 }
             }
         }
-        SectionButton(stringResource(R.string.accounts_ui_codex_settings), Icons.Outlined.Settings) {
+        SectionButton(stringResource(R.string.accounts_ui_codex_settings), DsRoundedIcons.Settings) {
             onSettings()
             onDismiss()
         }
@@ -327,7 +329,7 @@ private fun OpenCodeAccountSection(entry: AgentStatusEntry, facts: List<String>,
                 onDismiss()
             }
         }
-        SectionButton(if (entry.isReady) stringResource(R.string.accounts_ui_providers_settings) else stringResource(R.string.accounts_ui_opencode_settings), Icons.Outlined.Settings) {
+        SectionButton(if (entry.isReady) stringResource(R.string.accounts_ui_providers_settings) else stringResource(R.string.accounts_ui_opencode_settings), DsRoundedIcons.Settings) {
             onSettings()
             onDismiss()
         }

@@ -1,5 +1,7 @@
 package ai.antigem.ui.checkpoint
 
+import ai.antigem.ui.designsystem.DsRoundedIcons
+
 import ai.antigem.core.resources.R
 import androidx.compose.ui.res.stringResource
 import androidx.compose.animation.AnimatedVisibility
@@ -156,9 +158,9 @@ fun CheckpointRestoreSheet(
                                     color = accent,
                                     selected = m == mode,
                                     icon = when (m) {
-                                        RestoreMode.CHAT_AND_FILES -> Icons.Outlined.History
+                                        RestoreMode.CHAT_AND_FILES -> DsRoundedIcons.History
                                         RestoreMode.FILES -> Icons.Outlined.FolderCopy
-                                        RestoreMode.CHAT -> Icons.Outlined.ChatBubbleOutline
+                                        RestoreMode.CHAT -> DsRoundedIcons.Chat
                                     },
                                     onClick = { mode = m }
                                 )
@@ -224,7 +226,7 @@ private fun SheetHeader(cp: CheckpointSummary, fromChat: Boolean) {
     val color = MaterialTheme.colorScheme.primary
     Row(verticalAlignment = Alignment.CenterVertically) {
         Box(Modifier.size(42.dp).clip(RoundedCornerShape(13.dp)).background(color.copy(alpha = 0.14f)), contentAlignment = Alignment.Center) {
-            Icon(Icons.Outlined.History, null, tint = color, modifier = Modifier.size(22.dp))
+            Icon(DsRoundedIcons.History, null, tint = color, modifier = Modifier.size(22.dp))
         }
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
@@ -270,7 +272,7 @@ internal fun Notice(icon: ImageVector, color: Color, text: String) {
 private fun PreviewBody(projectPath: String, cp: CheckpointSummary, pv: CheckpointPreview, files: Boolean) {
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
     if (!files) {
-        Notice(Icons.Outlined.Info, AppColors.info,
+        Notice(DsRoundedIcons.About, AppColors.info,
             "文件保持当前状态" + if (pv.files.isNotEmpty()) "（有 ${pv.files.size} 个与这个检查点不同）。" else "。")
         return
     }
@@ -278,7 +280,7 @@ private fun PreviewBody(projectPath: String, cp: CheckpointSummary, pv: Checkpoi
         Notice(Icons.Outlined.CheckCircle, AppColors.success, "文件没有变化：项目文件已经和这个时间点一致。")
     } else {
         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            if (pv.modified > 0) CountChip(Icons.Outlined.Edit, AppColors.warning, "${pv.modified} 个已修改")
+            if (pv.modified > 0) CountChip(DsRoundedIcons.Edit, AppColors.warning, "${pv.modified} 个已修改")
             if (pv.recreated > 0) CountChip(Icons.Outlined.AddCircleOutline, AppColors.success, "${pv.recreated} 个将恢复")
             if (pv.deleted > 0) CountChip(Icons.Outlined.RemoveCircleOutline, AppColors.danger, "${pv.deleted} 个被删除")
         }
@@ -317,7 +319,7 @@ private fun PreviewBody(projectPath: String, cp: CheckpointSummary, pv: Checkpoi
     pv.warnings.firstOrNull { it.kind == "outside" }?.let {
         Spacer(Modifier.height(10.dp))
         Row(verticalAlignment = Alignment.Top) {
-            Icon(Icons.Outlined.Info, null, tint = muted, modifier = Modifier.size(14.dp).padding(top = 2.dp))
+            Icon(DsRoundedIcons.About, null, tint = muted, modifier = Modifier.size(14.dp).padding(top = 2.dp))
             Spacer(Modifier.width(6.dp))
             Text(it.text, fontSize = 11.5.sp, lineHeight = 15.sp, color = muted)
         }
@@ -344,7 +346,7 @@ private fun FileRow(projectPath: String, checkpointId: String, f: CheckpointFile
     val (icon, color, label) = when (f.change) {
         "deleted" -> Triple(Icons.Outlined.RemoveCircleOutline, AppColors.danger, "已删除")
         "recreated" -> Triple(Icons.Outlined.AddCircleOutline, AppColors.success, "将恢复")
-        else -> Triple(Icons.Outlined.Edit, AppColors.warning, "已修改")
+        else -> Triple(DsRoundedIcons.Edit, AppColors.warning, "已修改")
     }
     LaunchedEffect(open) {
         if (open && diff == null && !f.binary) {
@@ -373,7 +375,7 @@ private fun FileRow(projectPath: String, checkpointId: String, f: CheckpointFile
                 if (f.removed > 0) Text("−${f.removed}", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = AppColors.danger, fontFamily = FontFamily.Monospace)
             }
             Spacer(Modifier.width(6.dp))
-            Icon(if (open) Icons.Outlined.ExpandLess else Icons.Outlined.ExpandMore, null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(18.dp))
+            Icon(if (open) DsRoundedIcons.Up else DsRoundedIcons.Down, null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(18.dp))
         }
         DsExpandableContent(expanded = open) {
             Column(Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, bottom = 10.dp)) {

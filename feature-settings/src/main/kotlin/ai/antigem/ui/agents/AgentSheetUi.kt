@@ -1,5 +1,7 @@
 package ai.antigem.ui.agents
 
+import ai.antigem.ui.designsystem.DsRoundedIcons
+
 import ai.antigem.core.resources.R
 import androidx.compose.ui.res.stringResource
 import androidx.compose.animation.core.LinearEasing
@@ -64,7 +66,7 @@ fun AgentSheetHeader(
                     .animateFloat(0f, 360f, infiniteRepeatable(tween(800, easing = LinearEasing), RepeatMode.Restart), label = "sheet_refresh_angle").value
             } else 0f
             DsIconButton(
-                icon = Icons.Outlined.Refresh,
+                icon = DsRoundedIcons.Refresh,
                 label = stringResource(R.string.agent_sheet_ui_refresh),
                 onClick = onRefresh,
                 enabled = !refreshing,

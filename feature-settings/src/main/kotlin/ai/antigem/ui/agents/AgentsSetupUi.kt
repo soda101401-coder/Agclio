@@ -1,5 +1,7 @@
 package ai.antigem.ui.agents
 
+import ai.antigem.ui.designsystem.DsRoundedIcons
+
 import ai.antigem.core.resources.R
 import androidx.compose.ui.res.stringResource
 import ai.antigem.ui.components.bouncyVerticalScroll
@@ -188,7 +190,7 @@ fun AgentsSettingsPage(
     val cardBg = dsGroupedCardColor()
     val hasChanges = selected != enabled
     val actionRows = buildList {
-        add(SettingsRowItem(Icons.Outlined.Hub, colors.onSurface,
+        add(SettingsRowItem(DsRoundedIcons.Hub, colors.onSurface,
             stringResource(R.string.agclio_agent_acp), onClick = onOpenAcp))
         if (paseoRow != null) add(paseoRow)
     }
@@ -213,7 +215,7 @@ fun AgentsSettingsPage(
                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Text(option.title, style = AntiGemDesign.typography.rowTitle, color = colors.onSurface)
-                            Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null,
+                            Icon(DsRoundedIcons.Right, contentDescription = null,
                                 tint = colors.onSurfaceVariant, modifier = Modifier.size(16.dp))
                         }
                         Row(verticalAlignment = Alignment.CenterVertically) {

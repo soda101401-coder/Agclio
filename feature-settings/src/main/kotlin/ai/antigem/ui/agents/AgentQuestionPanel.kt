@@ -1,5 +1,7 @@
 package ai.antigem.ui.agents
 
+import ai.antigem.ui.designsystem.DsRoundedIcons
+
 import ai.antigem.theme.AppColors
 import ai.antigem.core.resources.R
 import androidx.compose.ui.res.stringResource
@@ -219,7 +221,7 @@ fun AgentQuestionPanel(
                 Spacer(Modifier.weight(1f))
             }
             DsIconButton(
-                icon = Icons.Outlined.Close,
+                icon = DsRoundedIcons.Close,
                 label = stringResource(R.string.agent_question_panel_dismiss_question),
                 onClick = onCancel,
                 enabled = !submitted
