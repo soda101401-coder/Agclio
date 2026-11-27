@@ -67,11 +67,11 @@ import kotlinx.coroutines.launch
 
 private fun rootIcon(kind: String): ImageVector = when (kind) {
     "home" -> DsRoundedIcons.Home
-    "projects" -> Icons.Outlined.FolderSpecial
+    "projects" -> DsRoundedIcons.Folder
     "storage" -> DsRoundedIcons.Device
     "downloads" -> DsRoundedIcons.Download
     "documents" -> DsRoundedIcons.File
-    "camera" -> Icons.Outlined.PhotoCamera
+    "camera" -> DsRoundedIcons.Camera
     "pictures" -> DsRoundedIcons.Image
     "movies" -> Icons.Outlined.Movie
     "music" -> Icons.Outlined.MusicNote
@@ -105,7 +105,7 @@ internal fun PlacesSheet(
             if (projects.isNotEmpty()) {
                 item { SectionLabel("项目") }
                 items(projects.take(10), key = { "p" + it.path }) { p ->
-                    PlaceRow(Icons.Outlined.FolderSpecial, p.name, p.path, currentPath == p.path) { onPick(p.path) }
+                    PlaceRow(DsRoundedIcons.Folder, p.name, p.path, currentPath == p.path) { onPick(p.path) }
                 }
             }
             val rec = recent.filter { r -> roots.none { it.path == r } && projects.none { it.path == r } }
@@ -215,7 +215,7 @@ internal fun EntryActionsSheet(
                 if (!entry.isDir) QuickAction(DsRoundedIcons.Share, stringResource(R.string.workspace_file_share), onClick = onShare)
                 QuickAction(DsRoundedIcons.Copy, "复制", onClick = onCopy)
                 QuickAction(DsRoundedIcons.Cut, "剪切", onClick = onCut)
-                QuickAction(Icons.Outlined.DriveFileRenameOutline, "重命名", onClick = onRename)
+                QuickAction(DsRoundedIcons.Edit, "重命名", onClick = onRename)
                 QuickAction(DsRoundedIcons.Delete, "删除", tint = MaterialTheme.colorScheme.error, onClick = onDelete)
             }
             DsHairlineDivider(Modifier.padding(vertical = 8.dp))
@@ -233,7 +233,7 @@ internal fun EntryActionsSheet(
             SheetRow(Icons.Outlined.FolderZip, stringResource(R.string.explorer_dialogs_compress_to_zip), onClick = onCompress)
             SheetRow(DsRoundedIcons.Copy, stringResource(R.string.explorer_dialogs_copy_to), onClick = onCopyTo)
             SheetRow(Icons.AutoMirrored.Outlined.DriveFileMove, stringResource(R.string.explorer_dialogs_move_to), onClick = onMoveTo)
-            SheetRow(Icons.Outlined.ControlPointDuplicate, stringResource(R.string.explorer_dialogs_duplicate), onClick = onDuplicate)
+            SheetRow(DsRoundedIcons.Copy, stringResource(R.string.explorer_dialogs_duplicate), onClick = onDuplicate)
             SheetRow(DsRoundedIcons.Link, stringResource(R.string.explorer_dialogs_copy_path), entry.path, onClick = onCopyPath)
             SheetRow(DsRoundedIcons.About, stringResource(R.string.explorer_dialogs_details), onClick = onDetails)
         }
@@ -260,7 +260,7 @@ private fun openOptionsFor(entry: ExplorerEntry, ideAvailable: Boolean, contentI
         when (k) {
             FileKind.VIDEO -> Icons.Outlined.PlayCircle
             FileKind.AUDIO -> Icons.Outlined.MusicNote
-            FileKind.IMAGE -> Icons.Outlined.PhotoLibrary
+            FileKind.IMAGE -> DsRoundedIcons.Image
             FileKind.PDF -> Icons.Outlined.PictureAsPdf
             FileKind.APK -> Icons.Outlined.InstallMobile
             else -> DsRoundedIcons.External
@@ -624,7 +624,7 @@ internal fun ConflictDialog(names: List<String>, move: Boolean, onChoose: (Confl
                 if (names.size > 1) Text(names.take(5).joinToString("\n") + if (names.size > 5) "\n…" else "", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Text(stringResource(if (move) R.string.workspace_file_conflict_move else R.string.workspace_file_conflict_copy), fontSize = 14.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    ChoiceButton(Icons.Outlined.ControlPointDuplicate, stringResource(R.string.workspace_file_keep_both), stringResource(R.string.workspace_file_rename_conflict)) { onChoose(ConflictPolicy.RENAME) }
+                    ChoiceButton(DsRoundedIcons.Copy, stringResource(R.string.workspace_file_keep_both), stringResource(R.string.workspace_file_rename_conflict)) { onChoose(ConflictPolicy.RENAME) }
                     ChoiceButton(Icons.Outlined.SkipNext, stringResource(R.string.workspace_file_skip), stringResource(R.string.workspace_file_skip_conflict)) { onChoose(ConflictPolicy.SKIP) }
                     ChoiceButton(Icons.Outlined.SwapHoriz, stringResource(R.string.workspace_file_replace), stringResource(R.string.workspace_file_replace_conflict), danger = true) { onChoose(ConflictPolicy.OVERWRITE) }
                 }
