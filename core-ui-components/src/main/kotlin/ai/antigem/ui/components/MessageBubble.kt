@@ -186,13 +186,13 @@ fun MessageBubble(
                                 AppToastHelper.showToast(context.getString(R.string.message_bubble_copied_prompt), ChatToastType.SUCCESS)
                                 showUserActions = false
                             },
-                            modifier = Modifier.size(28.dp)
+                            modifier = Modifier.size(32.dp)
                         ) {
                             Icon(
                                 imageVector = DsRoundedIcons.Copy,
                                 contentDescription = stringResource(R.string.copy_text),
                                 tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.5f),
-                                modifier = Modifier.size(15.dp)
+                                modifier = Modifier.size(19.dp)
                             )
                         }
 
@@ -204,13 +204,13 @@ fun MessageBubble(
                                 onEdit(message)
                                 showUserActions = false
                             },
-                            modifier = Modifier.size(28.dp)
+                            modifier = Modifier.size(32.dp)
                         ) {
                             Icon(
                                 imageVector = DsRoundedIcons.Edit,
                                 contentDescription = stringResource(R.string.message_bubble_edit_prompt),
                                 tint = AppColors.primary,
-                                modifier = Modifier.size(15.dp)
+                                modifier = Modifier.size(19.dp)
                             )
                         }
 
@@ -222,13 +222,13 @@ fun MessageBubble(
                                 onRetry(message)
                                 showUserActions = false
                             },
-                            modifier = Modifier.size(28.dp)
+                            modifier = Modifier.size(32.dp)
                         ) {
                             Icon(
                                 imageVector = DsRoundedIcons.Refresh,
                                 contentDescription = stringResource(R.string.message_bubble_retry_prompt),
                                 tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.5f),
-                                modifier = Modifier.size(16.dp)
+                                modifier = Modifier.size(19.dp)
                             )
                         }
 
@@ -240,13 +240,13 @@ fun MessageBubble(
                                     onViewRawPayload?.invoke(payloadToShow)
                                     showUserActions = false
                                 },
-                                modifier = Modifier.size(28.dp)
+                                modifier = Modifier.size(32.dp)
                             ) {
                                 Icon(
                                     imageVector = Icons.Outlined.DataObject,
                                     contentDescription = stringResource(R.string.message_bubble_view_raw_request_payload),
                                     tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    modifier = Modifier.size(16.dp)
+                                    modifier = Modifier.size(19.dp)
                                 )
                             }
                         }
@@ -524,8 +524,8 @@ fun UserMessageBubble(
                         showUserActions = false
                     },
                     tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.5f),
-                    iconSize = 15.dp,
-                    modifier = Modifier.size(28.dp)
+                    iconSize = 19.dp,
+                    modifier = Modifier.size(32.dp)
                 )
 
                 // The full prompt as sent, hidden parts included
@@ -538,8 +538,8 @@ fun UserMessageBubble(
                         showUserActions = false
                     },
                     tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.5f),
-                    iconSize = 16.dp,
-                    modifier = Modifier.size(28.dp)
+                    iconSize = 19.dp,
+                    modifier = Modifier.size(32.dp)
                 )
 
                 // Edit Prompt
@@ -552,8 +552,8 @@ fun UserMessageBubble(
                         showUserActions = false
                     },
                     tint = AppColors.primary,
-                    iconSize = 15.dp,
-                    modifier = Modifier.size(28.dp)
+                    iconSize = 19.dp,
+                    modifier = Modifier.size(32.dp)
                 )
 
                 // Go back to the project checkpoint saved before this message
@@ -567,8 +567,8 @@ fun UserMessageBubble(
                             showUserActions = false
                         },
                         tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        iconSize = 16.dp,
-                        modifier = Modifier.size(28.dp)
+                        iconSize = 19.dp,
+                        modifier = Modifier.size(32.dp)
                     )
                 }
 
@@ -583,8 +583,8 @@ fun UserMessageBubble(
                             showUserActions = false
                         },
                         tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        iconSize = 16.dp,
-                        modifier = Modifier.size(28.dp)
+                        iconSize = 19.dp,
+                        modifier = Modifier.size(32.dp)
                     )
                 }
             }
@@ -626,8 +626,8 @@ fun AssistantMessageFooter(
                 AppToastHelper.showToast(context.getString(R.string.message_bubble_copied_response), ChatToastType.SUCCESS)
             },
             tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.4f),
-            iconSize = 15.dp,
-            modifier = Modifier.size(28.dp)
+            iconSize = 19.dp,
+            modifier = Modifier.size(32.dp)
         )
 
         Spacer(modifier = Modifier.width(4.dp))
@@ -639,8 +639,8 @@ fun AssistantMessageFooter(
             label = stringResource(R.string.message_bubble_select_text),
             onClick = { showSelectText = true },
             tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.4f),
-            iconSize = 16.dp,
-            modifier = Modifier.size(28.dp)
+            iconSize = 19.dp,
+            modifier = Modifier.size(32.dp)
         )
         if (showSelectText) {
             SelectTextSheet(content = message.content) { showSelectText = false }
@@ -655,8 +655,8 @@ fun AssistantMessageFooter(
             label = stringResource(R.string.message_bubble_regenerate_response),
             onClick = { confirmRetry = true },
             tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.4f),
-            iconSize = 16.dp,
-            modifier = Modifier.size(28.dp)
+            iconSize = 19.dp,
+            modifier = Modifier.size(32.dp)
         )
         if (confirmRetry) {
             DsConfirmDialog(
@@ -679,8 +679,8 @@ fun AssistantMessageFooter(
                 label = stringResource(R.string.message_bubble_view_raw_request_payload),
                 onClick = viewPayload,
                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                iconSize = 16.dp,
-                modifier = Modifier.size(28.dp)
+                iconSize = 19.dp,
+                modifier = Modifier.size(32.dp)
             )
         }
 
@@ -691,8 +691,8 @@ fun AssistantMessageFooter(
                 label = stringResource(R.string.message_bubble_view_artifacts, artifactsCount.toString()),
                 onClick = onShowArtifacts,
                 tint = AppColors.primary,
-                iconSize = 16.dp,
-                modifier = Modifier.size(28.dp)
+                iconSize = 19.dp,
+                modifier = Modifier.size(32.dp)
             )
         }
         if (usage != null) {
