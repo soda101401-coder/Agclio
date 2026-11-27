@@ -266,11 +266,6 @@ dependencies {
   // HTML Parser & Web Content Scraper (Free Web Search & Webpage Reader)
   implementation("org.jsoup:jsoup:1.18.3")
 
-  // Sora Editor (Industry standard Android Code Editor)
-  implementation("io.github.Rosemoe.sora-editor:editor:0.23.6")
-  implementation("io.github.Rosemoe.sora-editor:language-textmate:0.23.6")
-  implementation("io.github.Rosemoe.sora-editor:language-java:0.23.6")
-
   // Archive and Compression Utilities (Supports tar, xz, ar, deb extraction)
   implementation("org.apache.commons:commons-compress:1.26.1")
   implementation("org.tukaani:xz:1.9")
