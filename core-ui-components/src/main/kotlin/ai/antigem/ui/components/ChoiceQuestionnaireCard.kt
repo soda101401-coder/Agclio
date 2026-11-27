@@ -7,6 +7,7 @@ import ai.antigem.theme.AppColors
 import ai.antigem.core.resources.R
 import ai.antigem.ui.designsystem.DsActionPair
 import ai.antigem.ui.designsystem.DsButton
+import ai.antigem.ui.designsystem.DsStateTextField
 import ai.antigem.ui.designsystem.DsButtonKind
 import ai.antigem.ui.designsystem.DsCheckbox
 import ai.antigem.ui.designsystem.DsGroupedCard
@@ -446,28 +447,12 @@ private fun QuestionBlockView(
                         .fillMaxWidth()
                         .padding(start = 28.dp, top = 4.dp, bottom = 4.dp)
                 ) {
-                    OutlinedTextField(
+                    DsStateTextField(
                         state = customTextState,
-                        placeholder = {
-                            Text(
-                                text = stringResource(R.string.choice_questionnaire_card_type_your_custom_answer_here),
-                                fontSize = 12.sp,
-                                color = ai.antigem.theme.AppColors.textSecondary
-                            )
-                        },
-                        textStyle = androidx.compose.ui.text.TextStyle(
-                            fontSize = 12.5.sp,
-                            color = ai.antigem.theme.AppColors.onBackground
-                        ),
+                        placeholder = stringResource(R.string.choice_questionnaire_card_type_your_custom_answer_here),
+                        textStyle = MaterialTheme.typography.bodySmall,
                         modifier = Modifier.fillMaxWidth(),
-                        lineLimits = androidx.compose.foundation.text.input.TextFieldLineLimits.MultiLine(maxHeightInLines = 3),
-                        shape = RoundedCornerShape(8.dp),
-                        colors = OutlinedTextFieldDefaults.colors(
-                            focusedBorderColor = AppColors.primary,
-                            unfocusedBorderColor = ai.antigem.theme.AppColors.border,
-                            focusedContainerColor = ai.antigem.theme.AppColors.fill,
-                            unfocusedContainerColor = ai.antigem.theme.AppColors.fill
-                        )
+                        maxLines = 3
                     )
                 }
             }
