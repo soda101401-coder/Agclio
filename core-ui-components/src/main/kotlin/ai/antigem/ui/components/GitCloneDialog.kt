@@ -1,5 +1,7 @@
 package ai.antigem.ui.components
 
+import ai.antigem.ui.designsystem.DsRoundedIcons
+
 import ai.antigem.theme.AntiGemDesign
 import ai.antigem.theme.AppColors
 import ai.antigem.core.resources.R
@@ -202,7 +204,7 @@ fun GitCloneDialog(
                             ) {
                                 Icon(Icons.Outlined.CloudDownload, contentDescription = null, tint = AppColors.primary, modifier = Modifier.size(20.dp))
                             }
-                            isRunning -> Icon(Icons.Default.Terminal, contentDescription = null, tint = AppColors.info, modifier = Modifier.size(22.dp))
+                            isRunning -> Icon(DsRoundedIcons.Terminal, contentDescription = null, tint = AppColors.info, modifier = Modifier.size(22.dp))
                             exitCode == 0 -> Icon(Icons.Default.CheckCircle, contentDescription = null, tint = QuotaGreen, modifier = Modifier.size(22.dp))
                             else -> Icon(Icons.Default.Error, contentDescription = null, tint = Color.Red, modifier = Modifier.size(22.dp))
                         }
@@ -348,7 +350,7 @@ fun GitCloneDialog(
                                     logs.add("🛑 Clone cancelled by user.")
                                 },
                                 kind = DsButtonKind.DANGER,
-                                leadingIcon = Icons.Default.Stop
+                                leadingIcon = DsRoundedIcons.Stop
                             )
                         }
                     } else if (exitCode != 0) {

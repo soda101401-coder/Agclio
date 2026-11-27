@@ -1,5 +1,7 @@
 package ai.antigem.ui.components
 
+import ai.antigem.ui.designsystem.DsRoundedIcons
+
 import ai.antigem.core.resources.R
 import androidx.compose.ui.res.stringResource
 import androidx.compose.animation.AnimatedVisibility
@@ -124,7 +126,7 @@ private fun QueuedRow(msg: QueuedMessage, onSendNow: (String) -> Unit, onDelete:
         }
         if (msg.canSendNow) {
             DsIconButton(
-                icon = Icons.Rounded.ArrowUpward,
+                icon = DsRoundedIcons.Send,
                 label = stringResource(R.string.queued_messages_card_send_now, (msg.text.take(60))),
                 onClick = { onSendNow(msg.id) },
                 tint = AppColors.onBackground,

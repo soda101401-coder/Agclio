@@ -1,5 +1,7 @@
 package ai.antigem.ui.components
 
+import ai.antigem.ui.designsystem.DsRoundedIcons
+
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.BorderStroke
@@ -243,7 +245,7 @@ fun SubagentActivityCard(
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(
-                        imageVector = Icons.Outlined.Hub,
+                        imageVector = DsRoundedIcons.Hub,
                         contentDescription = null,
                         tint = AppColors.accentAlt,
                         modifier = Modifier.size(16.dp)
@@ -315,7 +317,7 @@ fun SubagentActivityCard(
                         text = "查看子对话",
                         onClick = { onOpenChild(childId) },
                         kind = DsButtonKind.TEXT,
-                        leadingIcon = Icons.Outlined.OpenInNew,
+                        leadingIcon = DsRoundedIcons.External,
                         contentColor = AppColors.accentAlt
                     )
                 }
@@ -470,7 +472,7 @@ fun ArtifactDeliveryCard(
             enabled = canOpen,
             leading = {
                 Icon(
-                    imageVector = Icons.Outlined.Description,
+                    imageVector = DsRoundedIcons.File,
                     contentDescription = null,
                     tint = AppColors.primary,
                     modifier = Modifier.size(18.dp)
@@ -479,7 +481,7 @@ fun ArtifactDeliveryCard(
             trailing = if (canOpen) {
                 {
                     Icon(
-                        imageVector = Icons.Outlined.OpenInNew,
+                        imageVector = DsRoundedIcons.External,
                         contentDescription = "打开产物",
                         tint = AppColors.primary,
                         modifier = Modifier.size(18.dp)
@@ -578,7 +580,7 @@ fun RawEventFallbackCard(
                 onToggle = { expanded = !expanded },
                 leading = {
                     Icon(
-                        imageVector = Icons.Outlined.Code,
+                        imageVector = DsRoundedIcons.Code,
                         contentDescription = null,
                         tint = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.size(15.dp)
@@ -673,7 +675,7 @@ fun TurnExecutionSummaryCard(
                     )
                 } else {
                     Icon(
-                        imageVector = if (stepCount > 0) Icons.Outlined.CheckCircle else Icons.Outlined.AutoAwesome,
+                        imageVector = if (stepCount > 0) Icons.Outlined.CheckCircle else DsRoundedIcons.Agent,
                         contentDescription = null,
                         tint = AppColors.success,
                         modifier = Modifier.size(15.dp)

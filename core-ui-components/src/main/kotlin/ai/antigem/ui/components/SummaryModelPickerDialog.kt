@@ -1,5 +1,7 @@
 package ai.antigem.ui.components
 
+import ai.antigem.ui.designsystem.DsRoundedIcons
+
 import ai.antigem.theme.AntiGemDesign
 import ai.antigem.theme.AppColors
 import ai.antigem.core.resources.R
@@ -67,7 +69,7 @@ fun SummaryModelPickerDialog(
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Icon(
-                        imageVector = Icons.Outlined.AutoAwesome,
+                        imageVector = DsRoundedIcons.Agent,
                         contentDescription = null,
                         tint = AppColors.primary,
                         modifier = Modifier.size(20.dp)
