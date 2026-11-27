@@ -192,9 +192,9 @@ fun ProjectSidebar(
                                             icon = DsRoundedIcons.Close,
                                             label = stringResource(R.string.project_sidebar_remove_project),
                                             onClick = { onRemoveProject(proj) },
-                                            modifier = Modifier.size(24.dp),
+                                            modifier = Modifier.size(32.dp),
                                             tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f),
-                                            iconSize = 14.dp
+                                            iconSize = DsRoundedIcons.fileTreeSize
                                         )
                                     }
                                 } else null,
@@ -341,9 +341,9 @@ fun ProjectSidebar(
                                 showCreateFileDialog = rootPath
                             }
                         },
-                        modifier = Modifier.size(26.dp),
+                        modifier = Modifier.size(32.dp),
                         tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        iconSize = 15.dp
+                        iconSize = DsRoundedIcons.fileTreeSize
                     )
                     DsIconButton(
                         icon = DsRoundedIcons.FolderAdd,
@@ -355,9 +355,9 @@ fun ProjectSidebar(
                                 showCreateFileDialog = rootPath
                             }
                         },
-                        modifier = Modifier.size(26.dp),
+                        modifier = Modifier.size(32.dp),
                         tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        iconSize = 15.dp
+                        iconSize = DsRoundedIcons.fileTreeSize
                     )
                     DsIconButton(
                         icon = DsRoundedIcons.Terminal,
@@ -366,25 +366,25 @@ fun ProjectSidebar(
                             val rootPath = activeProject?.path ?: ""
                             onOpenTerminal(rootPath)
                         },
-                        modifier = Modifier.size(26.dp),
+                        modifier = Modifier.size(32.dp),
                         tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        iconSize = 15.dp
+                        iconSize = DsRoundedIcons.fileTreeSize
                     )
                     DsIconButton(
                         icon = DsRoundedIcons.FolderOpen,
                         label = stringResource(R.string.project_sidebar_file_manager),
                         onClick = onOpenFileManager,
-                        modifier = Modifier.size(26.dp),
+                        modifier = Modifier.size(32.dp),
                         tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        iconSize = 15.dp
+                        iconSize = DsRoundedIcons.fileTreeSize
                     )
                     DsIconButton(
                         icon = DsRoundedIcons.Refresh,
                         label = stringResource(R.string.agent_sheet_ui_refresh),
                         onClick = onRefreshTree,
-                        modifier = Modifier.size(26.dp),
+                        modifier = Modifier.size(32.dp),
                         tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        iconSize = 15.dp
+                        iconSize = DsRoundedIcons.fileTreeSize
                     )
                 }
             }
@@ -627,9 +627,9 @@ fun FileTreeNodeItem(
                     icon = DsRoundedIcons.More,
                     label = stringResource(R.string.chat_history_drawer_options),
                     onClick = { menuExpanded = true },
-                    modifier = Modifier.size(24.dp),
+                    modifier = Modifier.size(32.dp),
                     tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                    iconSize = 14.dp
+                    iconSize = DsRoundedIcons.fileTreeSize
                 )
 
                 DsAnchoredPopup(
