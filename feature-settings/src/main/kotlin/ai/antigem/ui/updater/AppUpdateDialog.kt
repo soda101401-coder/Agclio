@@ -1,6 +1,9 @@
 package ai.antigem.ui.updater
 
 import ai.antigem.ui.designsystem.DsRoundedIcons
+import ai.antigem.ui.designsystem.DsButton
+import ai.antigem.ui.designsystem.DsButtonKind
+import ai.antigem.ui.designsystem.DsIconButton
 
 import ai.antigem.core.resources.R
 import androidx.compose.ui.res.stringResource
@@ -38,8 +41,7 @@ import androidx.compose.ui.window.DialogProperties
 import ai.antigem.data.updater.AppUpdateInfo
 import ai.antigem.data.updater.AppUpdateManager
 import ai.antigem.data.updater.DownloadState
-import ai.antigem.theme.QuotaGreen
-import ai.antigem.theme.QuotaRed
+import ai.antigem.theme.AppColors
 import kotlinx.coroutines.launch
 import java.io.File
 import java.util.Locale
@@ -121,7 +123,7 @@ fun AppUpdateDialog(
                         )
                         Text(
                             text = if (updateInfo.isCritical) stringResource(R.string.app_update_dialog_critical_release) else stringResource(R.string.app_update_dialog_release_update),
-                            color = if (updateInfo.isCritical) QuotaRed else primaryColor,
+                            color = if (updateInfo.isCritical) AppColors.danger else primaryColor,
                             fontSize = 12.sp,
                             fontWeight = FontWeight.Medium
                         )
@@ -315,20 +317,20 @@ fun AppUpdateDialog(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .clip(RoundedCornerShape(8.dp))
-                                .background(QuotaGreen.copy(alpha = 0.12f))
-                                .border(1.dp, QuotaGreen.copy(alpha = 0.25f), RoundedCornerShape(8.dp))
+                                .background(AppColors.success.copy(alpha = 0.12f))
+                                .border(1.dp, AppColors.success.copy(alpha = 0.25f), RoundedCornerShape(8.dp))
                                 .padding(8.dp)
                         ) {
                             Icon(
                                 imageVector = Icons.Rounded.CheckCircle,
                                 contentDescription = null,
-                                tint = QuotaGreen,
+                                tint = AppColors.success,
                                 modifier = Modifier.size(16.dp)
                             )
                             Spacer(modifier = Modifier.width(6.dp))
                             Text(
                                 text = stringResource(R.string.app_update_dialog_downloaded_launching_installer),
-                                color = QuotaGreen,
+                                color = AppColors.success,
                                 fontSize = 12.sp
                             )
                         }
@@ -340,20 +342,20 @@ fun AppUpdateDialog(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .clip(RoundedCornerShape(8.dp))
-                                .background(QuotaRed.copy(alpha = 0.12f))
-                                .border(1.dp, QuotaRed.copy(alpha = 0.25f), RoundedCornerShape(8.dp))
+                                .background(AppColors.danger.copy(alpha = 0.12f))
+                                .border(1.dp, AppColors.danger.copy(alpha = 0.25f), RoundedCornerShape(8.dp))
                                 .padding(8.dp)
                         ) {
                             Icon(
                                 imageVector = Icons.Rounded.ErrorOutline,
                                 contentDescription = null,
-                                tint = QuotaRed,
+                                tint = AppColors.danger,
                                 modifier = Modifier.size(16.dp)
                             )
                             Spacer(modifier = Modifier.width(6.dp))
                             Text(
                                 text = stringResource(R.string.app_update_dialog_download_failed, state.message.toString()),
-                                color = QuotaRed,
+                                color = AppColors.danger,
                                 fontSize = 11.5.sp,
                                 maxLines = 2
                             )
@@ -370,7 +372,9 @@ fun AppUpdateDialog(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     // Visit GitHub Repository
-                    TextButton(
+                    DsIconButton(
+                        icon = DsRoundedIcons.External,
+                        label = "GitHub",
                         onClick = {
                             val intent = android.content.Intent(
                                 android.content.Intent.ACTION_VIEW,
@@ -380,33 +384,29 @@ fun AppUpdateDialog(
                             }
                             context.startActivity(intent)
                         },
-                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
-                        colors = ButtonDefaults.textButtonColors(contentColor = primaryColor)
-                    ) {
-                        Icon(
-                            imageVector = DsRoundedIcons.External,
-                            contentDescription = "GitHub",
-                            modifier = Modifier.size(14.dp)
-                        )
-                        Spacer(modifier = Modifier.width(4.dp))
-                        Text("GitHub", fontSize = 12.5.sp, fontWeight = FontWeight.Medium)
-                    }
+                        tint = primaryColor
+                    )
 
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
                         if (!updateInfo.isCritical && downloadState !is DownloadState.Downloading) {
-                            TextButton(
+                            DsButton(
+                                text = stringResource(R.string.bridge_ui_later),
                                 onClick = onDismiss,
-                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
-                                colors = ButtonDefaults.textButtonColors(contentColor = onSurfaceVariantColor)
-                            ) {
-                                Text(stringResource(R.string.bridge_ui_later), fontSize = 13.sp)
-                            }
+                                kind = DsButtonKind.TEXT,
+                                contentColor = onSurfaceVariantColor
+                            )
                         }
 
-                        Button(
+                        DsButton(
+                            text = when (downloadState) {
+                                is DownloadState.Downloading -> stringResource(R.string.app_update_dialog_downloading)
+                                is DownloadState.Completed -> "安装"
+                                is DownloadState.Error -> stringResource(R.string.chat_screen_retry)
+                                else -> stringResource(R.string.claude_settings_screen_update)
+                            },
                             onClick = {
                                 if (downloadState is DownloadState.Completed) {
                                     val file = (downloadState as DownloadState.Completed).file
@@ -427,33 +427,9 @@ fun AppUpdateDialog(
                                 }
                             },
                             enabled = downloadState !is DownloadState.Downloading,
-                            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = primaryColor,
-                                contentColor = Color.White
-                            ),
-                            shape = RoundedCornerShape(10.dp),
-                            modifier = Modifier.height(38.dp)
-                        ) {
-                            val btnText = when (downloadState) {
-                                is DownloadState.Downloading -> "下载中…"
-                                is DownloadState.Completed -> "安装"
-                                is DownloadState.Error -> "重试"
-                                else -> "更新"
-                            }
-                            Icon(
-                                imageVector = if (downloadState is DownloadState.Completed) Icons.Rounded.InstallMobile else DsRoundedIcons.Download,
-                                contentDescription = null,
-                                modifier = Modifier.size(15.dp)
-                            )
-                            Spacer(modifier = Modifier.width(5.dp))
-                            Text(
-                                text = btnText,
-                                fontWeight = FontWeight.SemiBold,
-                                fontSize = 13.sp,
-                                maxLines = 1
-                            )
-                        }
+                            loading = downloadState is DownloadState.Downloading,
+                            leadingIcon = if (downloadState is DownloadState.Completed) Icons.Rounded.InstallMobile else DsRoundedIcons.Download
+                        )
                     }
                 }
             }
