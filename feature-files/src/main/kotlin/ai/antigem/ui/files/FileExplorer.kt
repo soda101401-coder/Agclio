@@ -762,7 +762,7 @@ fun FileExplorer(
                                             onForgetChoices = { ExplorerPrefs.forgetChoices(); remembered = 0; snack(context.getString(R.string.workspace_file_open_with_cleared)) })
                                     } else {
                                     DsActionItem(text = { Text(stringResource(R.string.file_explorer_new_folder)) }, leadingIcon = { Icon(DsRoundedIcons.FolderAdd, null) }, onClick = { menuOpen = false; newIsDir = true })
-                                    DsActionItem(text = { Text(stringResource(R.string.file_explorer_new_file)) }, leadingIcon = { Icon(Icons.Outlined.NoteAdd, null) }, onClick = { menuOpen = false; newIsDir = false })
+                                    DsActionItem(text = { Text(stringResource(R.string.file_explorer_new_file)) }, leadingIcon = { Icon(DsRoundedIcons.Add, null) }, onClick = { menuOpen = false; newIsDir = false })
                                     DsHairlineDivider()
                                     if (!pickingFolder) DsActionItem(text = { Text(stringResource(R.string.claude_providers_page_select_all)) }, leadingIcon = { Icon(DsRoundedIcons.SelectAll, null) }, onClick = { menuOpen = false; visible.forEach { selected[it.path] = it } })
                                     DsActionItem(
@@ -1077,7 +1077,7 @@ fun FileExplorer(
     newIsDir?.let { isDir ->
         NameDialog(
             title = if (isDir) stringResource(R.string.workspace_file_new_folder) else stringResource(R.string.workspace_file_new_file),
-            icon = if (isDir) DsRoundedIcons.FolderAdd else Icons.Outlined.NoteAdd,
+            icon = if (isDir) DsRoundedIcons.FolderAdd else DsRoundedIcons.Add,
             initial = "",
             confirmLabel = stringResource(R.string.workspace_file_create),
             selectStem = false,
@@ -1403,7 +1403,7 @@ private fun PickSelectionBar(
         )
         Text(stringResource(R.string.file_explorer_selected, count.toString()), fontSize = 19.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
         DsIconButton(
-            icon = if (allSelected) Icons.Outlined.Deselect else DsRoundedIcons.SelectAll,
+            icon = if (allSelected) DsRoundedIcons.Remove else DsRoundedIcons.SelectAll,
             label = stringResource(R.string.file_explorer_select_all_files),
             onClick = onSelectAll,
             tint = LocalContentColor.current,
@@ -1441,7 +1441,7 @@ private fun SelectionBar(
         )
         Text(stringResource(R.string.file_explorer_selected, count.toString()), fontSize = 19.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
         DsIconButton(
-            icon = if (allSelected) Icons.Outlined.Deselect else DsRoundedIcons.SelectAll,
+            icon = if (allSelected) DsRoundedIcons.Remove else DsRoundedIcons.SelectAll,
             label = stringResource(R.string.claude_providers_page_select_all),
             onClick = onSelectAll,
             tint = LocalContentColor.current,

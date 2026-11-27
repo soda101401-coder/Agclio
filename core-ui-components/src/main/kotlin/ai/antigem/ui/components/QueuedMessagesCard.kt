@@ -4,11 +4,6 @@ import ai.antigem.ui.designsystem.DsRoundedIcons
 
 import ai.antigem.core.resources.R
 import androidx.compose.ui.res.stringResource
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.expandVertically
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -20,9 +15,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.ArrowUpward
-import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -37,7 +29,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import ai.antigem.domain.model.QueuedMessage
-import ai.antigem.theme.AppColors
+import ai.antigem.theme.AntiGemDesign
+import ai.antigem.ui.designsystem.DsExpandableContent
+import ai.antigem.ui.designsystem.DsHairlineDivider
 import ai.antigem.ui.designsystem.DsGroupedCard
 import ai.antigem.ui.designsystem.DsIconButton
 import ai.antigem.ui.designsystem.DsIconKind
@@ -53,38 +47,36 @@ fun QueuedMessagesCard(
     onDelete: (String) -> Unit,
     modifier: Modifier = Modifier
 ) {
-    AnimatedVisibility(
-        visible = messages.isNotEmpty(),
-        enter = fadeIn() + expandVertically(),
-        exit = fadeOut() + shrinkVertically(),
+    DsExpandableContent(
+        expanded = messages.isNotEmpty(),
         modifier = modifier
     ) {
         DsGroupedCard(modifier = Modifier.fillMaxWidth()) {
-            Column(modifier = Modifier.padding(start = 12.dp, end = 4.dp, top = 8.dp, bottom = 4.dp)) {
+            Column(modifier = Modifier.padding(start = AntiGemDesign.spacing.md, end = AntiGemDesign.spacing.xs, top = AntiGemDesign.spacing.sm, bottom = AntiGemDesign.spacing.xs)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Icon(
                         imageVector = DsRoundedIcons.History,
                         contentDescription = null,
-                        tint = AppColors.textSecondary,
-                        modifier = Modifier.size(14.dp)
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(DsRoundedIcons.messageSize)
                     )
                     Spacer(Modifier.width(6.dp))
                     Text(
                         text = if (messages.size == 1) stringResource(R.string.queued_messages_card_1_queued_message) else stringResource(R.string.queued_messages_card_queued_messages, messages.size.toString()),
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = AppColors.onBackground
+                        style = AntiGemDesign.typography.rowTitle,
+                        color = MaterialTheme.colorScheme.onSurface
                     )
                     Spacer(Modifier.width(6.dp))
-                    Text(
-                        text = stringResource(R.string.queued_messages_card_sends_when_the_agent_is_done),
-                        fontSize = 12.sp,
-                        color = AppColors.textSecondary,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
                 }
-                messages.forEach { msg -> QueuedRow(msg, onSendNow, onDelete) }
+                Text(
+                    text = stringResource(R.string.queued_messages_card_sends_when_the_agent_is_done),
+                    style = AntiGemDesign.typography.rowSubtitle,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                messages.forEach { msg ->
+                    DsHairlineDivider()
+                    QueuedRow(msg, onSendNow, onDelete)
+                }
             }
         }
     }
@@ -95,7 +87,7 @@ private fun QueuedRow(msg: QueuedMessage, onSendNow: (String) -> Unit, onDelete:
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .heightIn(min = 36.dp),
+            .heightIn(min = AntiGemDesign.sizes.touchTarget),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(2.dp)
     ) {
@@ -105,19 +97,19 @@ private fun QueuedRow(msg: QueuedMessage, onSendNow: (String) -> Unit, onDelete:
         }
         Text(
             text = label.replace(Regex("\\s+"), " ").trim(),
-            fontSize = 13.sp,
-            color = if (msg.text.isBlank()) AppColors.textSecondary else AppColors.onBackground,
+            style = AntiGemDesign.typography.rowTitle,
+            color = if (msg.text.isBlank()) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface,
             maxLines = 2,
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier
                 .weight(1f)
                 .padding(vertical = 4.dp)
         )
-        if (msg.isPending) {
+        if (msg.isPending && !AntiGemDesign.reducedMotion) {
             // sent from here, not confirmed by the agent yet
             CircularProgressIndicator(
                 strokeWidth = 1.5.dp,
-                color = AppColors.textSecondary,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier
                     .padding(horizontal = 12.dp)
                     .size(14.dp)
@@ -128,8 +120,8 @@ private fun QueuedRow(msg: QueuedMessage, onSendNow: (String) -> Unit, onDelete:
                 icon = DsRoundedIcons.Send,
                 label = stringResource(R.string.queued_messages_card_send_now, (msg.text.take(60))),
                 onClick = { onSendNow(msg.id) },
-                tint = AppColors.onBackground,
-                iconSize = 18.dp
+                tint = MaterialTheme.colorScheme.onSurface,
+                iconSize = DsRoundedIcons.messageSize
             )
         }
         if (msg.canDelete) {
@@ -137,8 +129,8 @@ private fun QueuedRow(msg: QueuedMessage, onSendNow: (String) -> Unit, onDelete:
                 icon = DsIconKind.Close.vector,
                 label = stringResource(R.string.queued_messages_card_delete, (msg.text.take(60))),
                 onClick = { onDelete(msg.id) },
-                tint = AppColors.textSecondary,
-                iconSize = 18.dp
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                iconSize = DsRoundedIcons.messageSize
             )
         }
     }

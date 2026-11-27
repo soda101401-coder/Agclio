@@ -9,6 +9,8 @@ import ai.antigem.ui.designsystem.DsConfirmDialog
 import ai.antigem.ui.designsystem.DsExpandableContent
 import ai.antigem.ui.designsystem.DsGroupedCard
 import ai.antigem.ui.designsystem.DsHairlineDivider
+import ai.antigem.ui.designsystem.DsSettingsRow
+import ai.antigem.theme.AntiGemDesign
 import androidx.compose.ui.res.stringResource
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -166,43 +168,33 @@ fun MemoryChipView(body: String, complete: Boolean, modifier: Modifier = Modifie
         modifier = modifier.fillMaxWidth().padding(vertical = 4.dp)
     ) {
         Column(modifier = Modifier.fillMaxWidth()) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clickable { expanded = !expanded }
-                    .padding(start = 12.dp, end = 6.dp, top = 8.dp, bottom = 8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                Icon(DsRoundedIcons.Memory, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(DsRoundedIcons.messageSize))
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(title, fontSize = 13.sp, fontWeight = FontWeight.Medium, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                    if (summary.isNotBlank()) {
-                        Text(summary, fontSize = 12.sp, color = muted, maxLines = if (expanded) 4 else 1, overflow = TextOverflow.Ellipsis)
+            DsSettingsRow(
+                title = title,
+                subtitle = summary.takeIf { it.isNotBlank() },
+                icon = DsRoundedIcons.Memory,
+                expanded = expanded,
+                onClick = { expanded = !expanded },
+                trailing = {
+                    if (busy && !AntiGemDesign.reducedMotion) {
+                        CircularProgressIndicator(
+                            strokeWidth = AntiGemDesign.borders.strong,
+                            modifier = Modifier.size(AntiGemDesign.iconSizes.sm),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    } else if (!busy && canUndo) {
+                        DsButton(
+                            text = stringResource(R.string.browser_screen_undo),
+                            onClick = { confirmUndo = true },
+                            kind = DsButtonKind.TEXT,
+                            leadingIcon = DsRoundedIcons.Undo
+                        )
                     }
                 }
-                if (busy) {
-                    CircularProgressIndicator(strokeWidth = 2.dp, modifier = Modifier.padding(horizontal = 12.dp).size(16.dp))
-                } else if (canUndo) {
-                    DsButton(
-                        text = stringResource(R.string.browser_screen_undo),
-                        onClick = { confirmUndo = true },
-                        kind = DsButtonKind.TEXT,
-                        leadingIcon = DsRoundedIcons.Undo,
-                        minHeight = 36.dp
-                    )
-                }
-                Icon(
-                    if (expanded) DsRoundedIcons.Up else DsRoundedIcons.Down,
-                    contentDescription = if (expanded) stringResource(R.string.memory_chip_hide_what_was_written) else stringResource(R.string.memory_chip_show_what_was_written),
-                    tint = muted,
-                    modifier = Modifier.padding(end = 6.dp).size(20.dp)
-                )
-            }
+            )
             DsExpandableContent(expanded = expanded) {
                 Column {
                     DsHairlineDivider()
-                    Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp)) {
+                    Column(Modifier.fillMaxWidth().padding(horizontal = AntiGemDesign.spacing.md, vertical = AntiGemDesign.spacing.sm)) {
                         if (info.delete) {
                             MemoryField("请求删除", info.file.ifBlank { "（无名称）" })
                         } else {
@@ -228,12 +220,12 @@ fun MemoryChipView(body: String, complete: Boolean, modifier: Modifier = Modifie
                         if (info.text.isNotBlank()) {
                             Spacer(Modifier.height(4.dp))
                             Surface(
-                                shape = RoundedCornerShape(8.dp),
+                                shape = RoundedCornerShape(AntiGemDesign.radii.sm),
                                 color = MaterialTheme.colorScheme.surface.copy(alpha = 0.7f),
                                 modifier = Modifier.fillMaxWidth()
                             ) {
                                 SelectionContainer {
-                                    Text(info.text, fontSize = 13.sp, lineHeight = 18.sp, modifier = Modifier.padding(10.dp))
+                                    Text(info.text, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(AntiGemDesign.spacing.md))
                                 }
                             }
                         }

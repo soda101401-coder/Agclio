@@ -142,10 +142,10 @@ fun PlanProgressCard(
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 Icon(
-                    imageVector = Icons.Outlined.PlaylistAddCheck,
+                    imageVector = DsRoundedIcons.List,
                     contentDescription = null,
-                    tint = AppColors.primary,
-                    modifier = Modifier.size(18.dp)
+                    tint = DsRoundedIcons.foreground(),
+                    modifier = Modifier.size(DsRoundedIcons.messageSize)
                 )
                 Text(
                     text = block.title.ifBlank { "任务计划" },
@@ -242,7 +242,7 @@ fun SubagentActivityCard(
                 Box(
                     modifier = Modifier
                         .size(28.dp)
-                        .clip(RoundedCornerShape(8.dp))
+                        .clip(RoundedCornerShape(AntiGemDesign.radii.sm))
                         .background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f)),
                     contentAlignment = Alignment.Center
                 ) {
@@ -293,7 +293,7 @@ fun SubagentActivityCard(
             if (block.resultSummary.isNotBlank()) {
                 Spacer(modifier = Modifier.height(6.dp))
                 Surface(
-                    shape = RoundedCornerShape(8.dp),
+                    shape = RoundedCornerShape(AntiGemDesign.radii.sm),
                     color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
                     modifier = Modifier.fillMaxWidth()
                 ) {
@@ -383,7 +383,7 @@ fun FileDiffCard(
 @Composable
 private fun DiffStatBadge(text: String, color: Color) {
     Surface(
-        shape = RoundedCornerShape(6.dp),
+        shape = RoundedCornerShape(AntiGemDesign.radii.xs),
         color = color.copy(alpha = 0.14f)
     ) {
         Text(
@@ -437,7 +437,7 @@ private fun FileDiffEntrySection(entry: FileDiffEntry, eventId: String, links: F
         }
         if (entry.diffPreview.isNotBlank()) {
             Surface(
-                shape = RoundedCornerShape(8.dp),
+                shape = RoundedCornerShape(AntiGemDesign.radii.sm),
                 color = AppColors.editorBg,
                 modifier = Modifier.fillMaxWidth()
             ) {
@@ -545,8 +545,8 @@ fun CompactionEventBanner(
         DsHairlineDivider(modifier = Modifier.weight(1f))
         DsStatusPill(
             label = "${block.summary.ifBlank { "上下文已压缩" }}$delta",
-            tone = DsStatusTone.WARNING,
-            icon = Icons.Outlined.Compress
+            tone = DsStatusTone.NEUTRAL,
+            icon = DsRoundedIcons.Context
         )
         DsHairlineDivider(modifier = Modifier.weight(1f))
     }
@@ -584,7 +584,7 @@ fun ModelSwitchBanner(
         DsStatusPill(
             label = label,
             tone = DsStatusTone.NEUTRAL,
-            icon = Icons.Outlined.SwapHoriz
+            icon = DsRoundedIcons.Model
         )
         DsHairlineDivider(modifier = Modifier.weight(1f))
     }
@@ -641,7 +641,7 @@ fun RawEventFallbackCard(
                     }
                     if (block.rawPayload.isNotBlank()) {
                         Surface(
-                            shape = RoundedCornerShape(8.dp),
+                            shape = RoundedCornerShape(AntiGemDesign.radii.sm),
                             color = AppColors.codeBg,
                             modifier = Modifier.fillMaxWidth()
                         ) {
