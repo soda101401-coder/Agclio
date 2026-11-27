@@ -29,7 +29,6 @@ import androidx.compose.material.icons.filled.ZoomIn
 import androidx.compose.material.icons.filled.ZoomOut
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -264,21 +263,18 @@ fun ImageAssetViewer(
                         iconSize = 18.dp,
                         modifier = Modifier.size(32.dp)
                     )
-                    IconButton(
+                    DsIconButton(
+                        icon = DsRoundedIcons.Refresh,
+                        label = "1:1",
                         onClick = {
                             scale = 1f
                             offsetX = 0f
                             offsetY = 0f
                         },
-                        modifier = Modifier.size(32.dp)
-                    ) {
-                        Text(
-                            text = "1:1",
-                            style = MaterialTheme.typography.labelSmall,
-                            fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.primary
-                        )
-                    }
+                        modifier = Modifier.size(32.dp),
+                        tint = MaterialTheme.colorScheme.primary,
+                        iconSize = 18.dp
+                    )
                     DsIconButton(
                         icon = DsRoundedIcons.ZoomIn,
                         label = stringResource(R.string.markdown_content_zoom_in),
