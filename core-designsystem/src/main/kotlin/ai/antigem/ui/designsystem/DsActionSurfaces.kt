@@ -67,11 +67,13 @@ fun DsActionItem(
                     Spacer(Modifier.width(AntiGemDesign.spacing.md))
                 }
                 Box(Modifier.weight(1f)) { text() }
-                if (trailingIcon != null || selected == true) {
+                if (trailingIcon != null || selected != null) {
                     Spacer(Modifier.width(AntiGemDesign.spacing.md))
                     if (trailingIcon != null) trailingIcon()
-                    else Icon(Icons.Default.Check, contentDescription = null, tint = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.size(AntiGemDesign.iconSizes.md))
+                    else Box(Modifier.size(AntiGemDesign.iconSizes.md), contentAlignment = Alignment.Center) {
+                        if (selected == true) Icon(Icons.Default.Check, contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onSurface, modifier = Modifier.fillMaxSize())
+                    }
                 }
             }
         }
@@ -143,7 +145,10 @@ fun DsAnchoredPopup(
                     val maxHeight = (screenHeight - padding * 2).coerceAtLeast(56.dp).coerceAtMost(560.dp)
                     val maxWidth = (screenWidth - padding * 2).coerceAtLeast(56.dp).coerceAtMost(maxMenuWidth.coerceAtLeast(56.dp))
                     DsFloatingPopover(
-                        modifier = Modifier.widthIn(min = minOf(200.dp, maxWidth), max = maxWidth),
+                        // Measure the longest option (including leading/trailing slots) before
+                        // imposing the common row width. The viewport still bounds long labels.
+                        modifier = Modifier.widthIn(min = minOf(112.dp, maxWidth), max = maxWidth)
+                            .width(IntrinsicSize.Max),
                         contentPadding = PaddingValues(0.dp)
                     ) {
                         Column(
