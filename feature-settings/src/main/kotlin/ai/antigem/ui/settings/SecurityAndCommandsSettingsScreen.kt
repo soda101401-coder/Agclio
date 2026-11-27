@@ -36,6 +36,8 @@ import ai.antigem.ui.designsystem.DsButtonKind
 import ai.antigem.ui.designsystem.DsConfirmDialog
 import ai.antigem.ui.designsystem.DsHairlineDivider
 import ai.antigem.ui.designsystem.DsLoadingRow
+import ai.antigem.ui.designsystem.DsIconButton
+import ai.antigem.ui.designsystem.DsPresetChip
 import ai.antigem.ui.designsystem.DsRadioButton
 import ai.antigem.ui.designsystem.DsSwitch
 import ai.antigem.ui.designsystem.DsTextField
@@ -375,25 +377,10 @@ private fun CommandsSubScreen(
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
-                IconButton(
-                    onClick = onRefreshSecurityAndProjects,
-                    modifier = Modifier.size(36.dp)
-                ) {
-                    if (isGlobalSettingsLoading) {
-                        CircularProgressIndicator(
-                            modifier = Modifier.size(18.dp),
-                            strokeWidth = 2.dp,
-                            color = AppColors.primary
-                        )
-                    } else {
-                        Icon(
-                            imageVector = DsRoundedIcons.Refresh,
-                            contentDescription = stringResource(R.string.agent_sheet_ui_refresh),
-                            tint = AppColors.primary,
-                            modifier = Modifier.size(20.dp)
-                        )
-                    }
-                }
+                PermissionRefreshAction(
+                    loading = isGlobalSettingsLoading,
+                    onRefresh = onRefreshSecurityAndProjects
+                )
             }
 
             if (isGlobalSettingsLoading) {
@@ -487,25 +474,10 @@ private fun CommandsSubScreen(
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
-            IconButton(
-                onClick = onRefreshSecurityAndProjects,
-                modifier = Modifier.size(36.dp)
-            ) {
-                if (isGlobalSettingsLoading || isProjectsLoading) {
-                    CircularProgressIndicator(
-                        modifier = Modifier.size(18.dp),
-                        strokeWidth = 2.dp,
-                        color = AppColors.primary
-                    )
-                } else {
-                    Icon(
-                        imageVector = DsRoundedIcons.Refresh,
-                        contentDescription = stringResource(R.string.agent_sheet_ui_refresh),
-                        tint = AppColors.primary,
-                        modifier = Modifier.size(20.dp)
-                    )
-                }
-            }
+            PermissionRefreshAction(
+                loading = isGlobalSettingsLoading || isProjectsLoading,
+                onRefresh = onRefreshSecurityAndProjects
+            )
         }
 
         // ==========================================
@@ -907,10 +879,10 @@ private fun CommandsSubScreen(
 
                 filters.forEach { (key, label) ->
                     val isSel = selectedFilter == key
-                    FilterChip(
+                    DsPresetChip(
+                        label = label,
                         selected = isSel,
-                        onClick = { selectedFilter = key },
-                        label = { Text(label, fontSize = 11.sp, fontWeight = if (isSel) FontWeight.Bold else FontWeight.Normal) }
+                        onClick = { selectedFilter = key }
                     )
                 }
             }
@@ -986,64 +958,26 @@ private fun CommandsSubScreen(
                                     )
                                 }
 
-                                IconButton(
+                                DsIconButton(
+                                    icon = DsRoundedIcons.Delete,
+                                    label = stringResource(R.string.settings_dialog_delete_rule),
                                     onClick = { onRemovePermissionRule(rule.rawString) },
-                                    modifier = Modifier.size(28.dp)
-                                ) {
-                                    Icon(
-                                        imageVector = DsRoundedIcons.Delete,
-                                        contentDescription = stringResource(R.string.settings_dialog_delete_rule),
-                                        tint = MaterialTheme.colorScheme.error.copy(alpha = 0.7f),
-                                        modifier = Modifier.size(18.dp)
-                                    )
-                                }
+                                    modifier = Modifier.size(28.dp),
+                                    tint = MaterialTheme.colorScheme.error.copy(alpha = 0.7f),
+                                    iconSize = 18.dp
+                                )
                             }
 
                             Spacer(modifier = Modifier.height(8.dp))
 
-                            // Decision segmented selector: Allow | Deny | Ask
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(6.dp)
-                            ) {
-                                val decisions = listOf(
-                                    Triple("ALLOW", "✅ Allow", QuotaGreen),
-                                    Triple("DENY", "🚫 Deny", MaterialTheme.colorScheme.error),
-                                    Triple("ASK", "❓ Ask", ai.antigem.theme.AppColors.warning)
-                                )
-
-                                decisions.forEach { (decKey, decLabel, decColor) ->
-                                    val isSelected = rule.decision.equals(decKey, ignoreCase = true)
-                                    Surface(
-                                        modifier = Modifier
-                                            .weight(1f)
-                                            .clip(RoundedCornerShape(8.dp))
-                                            .clickable {
-                                                if (!isSelected) {
-                                                    onChangePermissionRuleDecision(rule.rawString, decKey)
-                                                }
-                                            },
-                                        shape = RoundedCornerShape(8.dp),
-                                        color = if (isSelected) decColor.copy(alpha = 0.15f) else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.3f),
-                                        border = BorderStroke(
-                                            if (isSelected) 1.5.dp else 0.5.dp,
-                                            if (isSelected) decColor else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f)
-                                        )
-                                    ) {
-                                        Box(
-                                            modifier = Modifier.padding(vertical = 6.dp),
-                                            contentAlignment = Alignment.Center
-                                        ) {
-                                            Text(
-                                                text = decLabel,
-                                                fontSize = 11.sp,
-                                                fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
-                                                color = if (isSelected) decColor else MaterialTheme.colorScheme.onSurfaceVariant
-                                            )
-                                        }
+                            PermissionDecisionChoices(
+                                selected = rule.decision,
+                                onSelect = { decision ->
+                                    if (!rule.decision.equals(decision, ignoreCase = true)) {
+                                        onChangePermissionRuleDecision(rule.rawString, decision)
                                     }
                                 }
-                            }
+                            )
                         }
                     }
                 }
@@ -1471,44 +1405,20 @@ private fun AddPermissionRuleDialog(
                 horizontalArrangement = Arrangement.spacedBy(4.dp)
             ) {
                 quickTemplates.forEach { tpl ->
-                    SuggestionChip(
-                        onClick = { patternText = tpl },
-                        label = { Text(tpl, fontSize = 10.5.sp, fontFamily = FontFamily.Monospace) }
+                    DsPresetChip(
+                        label = tpl,
+                        selected = patternText == tpl,
+                        onClick = { patternText = tpl }
                     )
                 }
             }
 
             // Step 3: Decision
             Text(stringResource(R.string.settings_dialog_3_policy_decision), fontWeight = FontWeight.SemiBold, fontSize = 12.5.sp)
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
-                val decs = listOf(
-                    Triple("ALLOW", "✅ Allow", QuotaGreen),
-                    Triple("DENY", "🚫 Deny", MaterialTheme.colorScheme.error),
-                    Triple("ASK", "❓ Ask", ai.antigem.theme.AppColors.warning)
-                )
-                decs.forEach { (key, label, col) ->
-                    val isSel = selectedDecision == key
-                    Surface(
-                        modifier = Modifier
-                            .weight(1f)
-                            .clip(RoundedCornerShape(8.dp))
-                            .clickable { selectedDecision = key },
-                        shape = RoundedCornerShape(8.dp),
-                        color = if (isSel) col.copy(alpha = 0.15f) else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.3f),
-                        border = BorderStroke(
-                            if (isSel) 1.5.dp else 0.5.dp,
-                            if (isSel) col else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f)
-                        )
-                    ) {
-                        Box(modifier = Modifier.padding(vertical = 8.dp), contentAlignment = Alignment.Center) {
-                            Text(label, fontSize = 11.5.sp, fontWeight = if (isSel) FontWeight.Bold else FontWeight.Medium, color = if (isSel) col else MaterialTheme.colorScheme.onSurface)
-                        }
-                    }
-                }
-            }
+            PermissionDecisionChoices(
+                selected = selectedDecision,
+                onSelect = { selectedDecision = it }
+            )
 
             // Preview
             if (patternText.isNotBlank()) {
@@ -1530,3 +1440,49 @@ private fun AddPermissionRuleDialog(
     }
 }
 
+/** Explicit tap selection: permission changes must not be committed by a drag gesture. */
+@Composable
+private fun PermissionDecisionChoices(
+    selected: String,
+    onSelect: (String) -> Unit
+) {
+    val decisions = listOf(
+        "ALLOW" to stringResource(R.string.settings_dialog_allow),
+        "DENY" to stringResource(R.string.settings_dialog_deny),
+        "ASK" to stringResource(R.string.settings_dialog_ask)
+    )
+    Row(
+        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+        horizontalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.xs)
+    ) {
+        decisions.forEach { (key, label) ->
+            DsPresetChip(
+                label = label,
+                selected = selected.equals(key, ignoreCase = true),
+                onClick = { onSelect(key) }
+            )
+        }
+    }
+}
+
+@Composable
+private fun PermissionRefreshAction(loading: Boolean, onRefresh: () -> Unit) {
+    if (loading) {
+        IconButton(onClick = onRefresh, modifier = Modifier.size(36.dp)) {
+            CircularProgressIndicator(
+                modifier = Modifier.size(18.dp),
+                strokeWidth = 2.dp,
+                color = AppColors.primary
+            )
+        }
+    } else {
+        DsIconButton(
+            icon = DsRoundedIcons.Refresh,
+            label = stringResource(R.string.agent_sheet_ui_refresh),
+            onClick = onRefresh,
+            modifier = Modifier.size(36.dp),
+            tint = AppColors.primary,
+            iconSize = 20.dp
+        )
+    }
+}
