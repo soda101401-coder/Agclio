@@ -5,6 +5,16 @@
 
 package ai.antigem.ui.chat
 
+import ai.antigem.ui.designsystem.dsAdaptivePopoverWidth
+
+import ai.antigem.ui.designsystem.DsHairlineDivider
+
+import ai.antigem.ui.designsystem.DsFloatingPopover
+
+import ai.antigem.ui.designsystem.DsActionItem
+
+import ai.antigem.ui.designsystem.ApplyPlainPopoverWindow
+
 import ai.antigem.data.agent.paseo.PaseoConnectionMode
 import ai.antigem.core.resources.R
 import androidx.compose.ui.res.stringResource
@@ -731,82 +741,29 @@ private fun TopBarAgentDropdownPopover(
     onSelect: (ai.antigem.domain.model.AgentKind) -> Unit,
     onDismiss: () -> Unit,
 ) {
-    val reducedMotion = AntiGemDesign.reducedMotion
-    var visible by remember { mutableStateOf(false) }
-    LaunchedEffect(Unit) { visible = true }
-
-    androidx.compose.ui.window.Dialog(
-        onDismissRequest = onDismiss,
-        properties = androidx.compose.ui.window.DialogProperties(
-            usePlatformDefaultWidth = false,
-            decorFitsSystemWindows = true
-        )
-    ) {
-        ai.antigem.ui.designsystem.ApplyPopoverWindowBlur(
-            blurRadiusPx = 40,
-            gravity = android.view.Gravity.TOP or android.view.Gravity.CENTER_HORIZONTAL,
-            xOffsetDp = 0.dp,
-            yOffsetDp = 64.dp
-        )
-        AnimatedVisibility(
-            visible = visible,
-            enter = AppMotion.Transitions.popoverEnter(reducedMotion),
-            exit = AppMotion.Transitions.popoverExit(reducedMotion)
-        ) {
-            ai.antigem.ui.designsystem.DsFloatingPopover(
-                modifier = Modifier.width(232.dp),
-                contentPadding = PaddingValues(8.dp)
-            ) {
-                    agents.forEach { agent ->
-                        val isSelected = agent == selectedAgent
-                        val label = when (agent) {
-                            ai.antigem.domain.model.AgentKind.AGY -> "AGY"
-                            ai.antigem.domain.model.AgentKind.OPENCODE -> "OpenCode"
-                            ai.antigem.domain.model.AgentKind.CODEX -> "Codex"
-                            ai.antigem.domain.model.AgentKind.CLAUDE -> "Claude"
-                        }
-                        Surface(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(14.dp))
-                                .clickable { onSelect(agent) },
-                            shape = RoundedCornerShape(14.dp),
-                            color = if (isSelected) ai.antigem.ui.designsystem.dsSoftSelectedFill() else Color.Transparent
-                        ) {
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = 14.dp, vertical = 13.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                ai.antigem.ui.components.AgentBrandLogo(
-                                    agent = agent,
-                                    size = 20.dp,
-                                    tone = ai.antigem.ui.components.BrandLogoTone.AdaptiveMonochrome
-                                )
-                                Spacer(Modifier.width(12.dp))
-                                Text(
-                                    text = label,
-                                    fontSize = 16.sp,
-                                    fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
-                                    color = MaterialTheme.colorScheme.onSurface,
-                                    modifier = Modifier.weight(1f)
-                                )
-                                if (isSelected) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.Check,
-                                        contentDescription = null,
-                                        tint = MaterialTheme.colorScheme.onSurface,
-                                        modifier = Modifier.size(19.dp)
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
+    TopBarChoicePopover(onDismiss) {
+        agents.forEach { agent ->
+            val label = when (agent) {
+                ai.antigem.domain.model.AgentKind.AGY -> "AGY"
+                ai.antigem.domain.model.AgentKind.OPENCODE -> "OpenCode"
+                ai.antigem.domain.model.AgentKind.CODEX -> "Codex"
+                ai.antigem.domain.model.AgentKind.CLAUDE -> "Claude"
             }
+            DsActionItem(
+                text = { Text(label) },
+                leadingIcon = {
+                    ai.antigem.ui.components.AgentBrandLogo(
+                        agent = agent,
+                        size = 20.dp,
+                        tone = ai.antigem.ui.components.BrandLogoTone.AdaptiveMonochrome
+                    )
+                },
+                selected = agent == selectedAgent,
+                onClick = { onSelect(agent) }
+            )
         }
     }
+}
 
 @Composable
 private fun TopBarWorkspaceDropdownPopover(
@@ -816,6 +773,26 @@ private fun TopBarWorkspaceDropdownPopover(
     onOpenFullPicker: () -> Unit,
     onDismiss: () -> Unit,
 ) {
+    TopBarChoicePopover(onDismiss) {
+        workspaces.forEach { (path, name) ->
+            DsActionItem(
+                text = { Text(name, maxLines = 2, overflow = TextOverflow.Ellipsis) },
+                leadingIcon = { Icon(Icons.Outlined.Folder, null, Modifier.size(20.dp)) },
+                selected = path == selectedPath,
+                onClick = { onSelectPath(path) }
+            )
+        }
+        if (workspaces.isNotEmpty()) DsHairlineDivider(modifier = Modifier.padding(vertical = 2.dp))
+        DsActionItem(
+            text = { Text("项目目录") },
+            leadingIcon = { Icon(Icons.Outlined.FolderOpen, null, Modifier.size(20.dp)) },
+            onClick = onOpenFullPicker
+        )
+    }
+}
+
+@Composable
+private fun TopBarChoicePopover(onDismiss: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
     val reducedMotion = AntiGemDesign.reducedMotion
     var visible by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) { visible = true }
@@ -827,7 +804,7 @@ private fun TopBarWorkspaceDropdownPopover(
             decorFitsSystemWindows = true
         )
     ) {
-        ai.antigem.ui.designsystem.ApplyPlainPopoverWindow(
+        ApplyPlainPopoverWindow(
             gravity = android.view.Gravity.TOP or android.view.Gravity.CENTER_HORIZONTAL,
             yOffsetDp = 56.dp
         )
@@ -836,89 +813,16 @@ private fun TopBarWorkspaceDropdownPopover(
             enter = AppMotion.Transitions.popoverEnter(reducedMotion),
             exit = AppMotion.Transitions.popoverExit(reducedMotion)
         ) {
-            ai.antigem.ui.designsystem.DsFloatingPopover(
-                modifier = Modifier.padding(8.dp).width(232.dp),
-                contentPadding = PaddingValues(8.dp),
-                containerColor = MaterialTheme.colorScheme.surface,
-                shadowElevation = 2.dp
+            DsFloatingPopover(
+                modifier = Modifier.padding(8.dp).dsAdaptivePopoverWidth(),
+                contentPadding = PaddingValues(0.dp)
             ) {
-                    workspaces.forEach { (path, name) ->
-                        val isSelected = path == selectedPath
-                        Surface(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(14.dp))
-                                .clickable { onSelectPath(path) },
-                            shape = RoundedCornerShape(14.dp),
-                            color = if (isSelected) ai.antigem.ui.designsystem.dsSoftSelectedFill() else Color.Transparent
-                        ) {
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = 14.dp, vertical = 13.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Outlined.Folder,
-                                    contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.onSurface,
-                                    modifier = Modifier.size(19.dp)
-                                )
-                                Spacer(Modifier.width(12.dp))
-                                Text(
-                                    text = name,
-                                    fontSize = 15.5.sp,
-                                    fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
-                                    color = MaterialTheme.colorScheme.onSurface,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                    modifier = Modifier.weight(1f)
-                                )
-                                if (isSelected) {
-                                    Spacer(Modifier.width(8.dp))
-                                    Icon(
-                                        imageVector = Icons.Rounded.Check,
-                                        contentDescription = null,
-                                        tint = MaterialTheme.colorScheme.onSurface,
-                                        modifier = Modifier.size(19.dp)
-                                    )
-                                }
-                            }
-                        }
-                    }
-                    ai.antigem.ui.designsystem.DsHairlineDivider(
-                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
-                    )
-                    Surface(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(14.dp))
-                            .clickable(onClick = onOpenFullPicker),
-                        shape = RoundedCornerShape(14.dp),
-                        color = Color.Transparent
-                    ) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 14.dp, vertical = 12.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Icon(
-                                imageVector = Icons.Outlined.FolderOpen,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.size(18.dp)
-                            )
-                            Spacer(Modifier.width(12.dp))
-                            Text(
-                                text = "项目目录",
-                                fontSize = 15.sp,
-                                fontWeight = FontWeight.Medium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                    }
-                }
+                Column(
+                    Modifier.heightIn(max = 480.dp).verticalScroll(rememberScrollState())
+                        .padding(vertical = AntiGemDesign.spacing.xs),
+                    content = content
+                )
             }
         }
     }
+}
