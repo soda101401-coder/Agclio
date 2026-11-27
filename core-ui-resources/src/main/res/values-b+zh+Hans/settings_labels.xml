@@ -202,4 +202,10 @@
     <string name="settings_terminal_cursor_block">方块 ▪</string>
     <string name="settings_terminal_cursor_underline">下划线 _</string>
     <string name="settings_terminal_cursor_bar">竖线 |</string>
+    <string name="termux_execution_backend">Termux 标准输入输出后端</string>
+    <string name="termux_backend_default">默认执行路径</string>
+    <string name="termux_backend_checking">正在检查 Rust 内核…</string>
+    <string name="termux_backend_unavailable">此 APK 未提供可用的 Rust 内核</string>
+    <string name="termux_backend_new_processes">实验性 · 适用于新启动的 Termux stdio 进程</string>
+    <string name="termux_backend_check_failed">Rust 内核启动失败，仍使用 Go。</string>
 </resources>

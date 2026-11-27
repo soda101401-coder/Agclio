@@ -84,6 +84,13 @@ internal object TermuxProcessEnvironment {
         workingDir: File,
         overrides: Map<String, String>,
         redirectErrorStream: Boolean
+    ): RuntimeStdioProcess = TermuxStdioBackends.selected(context).start(
+        context, argv, workingDir, overrides, redirectErrorStream
+    )
+
+    fun startLegacyStdioProcess(
+        context: Context, argv: List<String>, workingDir: File,
+        overrides: Map<String, String>, redirectErrorStream: Boolean
     ): RuntimeStdioProcess {
         val executable = resolveStdioExecutable(context, argv.first(), workingDir, overrides)
         val prefix = getPrefixDir(context).absolutePath

@@ -32,6 +32,13 @@ plugins {
 val targetAbi = (findProperty("abi") as String?)?.trim()?.ifEmpty { null } ?: "arm64"
 require(targetAbi == "arm64" || targetAbi == "x86_64") { "-Pabi must be arm64 or x86_64, not $targetAbi" }
 val isX86 = targetAbi == "x86_64"
+val rustRuntimeJniDir = providers.gradleProperty("rustRuntimeJniDir").orNull?.let { path ->
+    rootProject.file(path).also { directory ->
+        require(!isX86 && directory.resolve("arm64-v8a/libagclio_runtime_core.so").isFile) {
+            "-PrustRuntimeJniDir requires a built ARM64 runtime core"
+        }
+    }
+}
 
 // One shared release keystore for CI and every local/agent checkout: an APK can only upgrade over the one
 // already installed when both the applicationId and the signing certificate match. Resolution order:
@@ -78,6 +85,8 @@ android {
 
     // the glibc runtime of this build's CPU (assets/glibc-min-<abi>.tar.xz)
     sourceSets.getByName("main").assets.srcDir("src/abi/$targetAbi/assets")
+
+    rustRuntimeJniDir?.let { sourceSets.getByName("main").jniLibs.srcDir(it) }
 
     signingConfigs {
         create("release") {
@@ -143,6 +152,11 @@ android {
     }
 
     packaging {
+      if (rustRuntimeJniDir != null) {
+        // The runtime is an executable PIE launched from nativeLibraryDir.
+        jniLibs.useLegacyPackaging = true
+        jniLibs.keepDebugSymbols += "**/libagclio_runtime_core.so"
+      }
       resources {
         excludes += "/META-INF/{AL2.0,LGPL2.1}"
         excludes += "*.xsd"
