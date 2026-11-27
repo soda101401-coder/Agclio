@@ -1,5 +1,11 @@
 package ai.antigem.ui.designsystem
 
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.Alignment
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.Box
 import ai.antigem.theme.AntiGemDesign
 import ai.antigem.theme.isAppInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
@@ -16,8 +22,6 @@ import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Visibility
 import androidx.compose.material.icons.outlined.VisibilityOff
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Checkbox
-import androidx.compose.material3.CheckboxDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -256,11 +260,17 @@ fun DsCheckbox(
     modifier: Modifier = Modifier,
     enabled: Boolean = true
 ) {
-    val colors = MaterialTheme.colorScheme
-    Checkbox(
-        checked = checked, onCheckedChange = onCheckedChange, modifier = modifier, enabled = enabled,
-        colors = CheckboxDefaults.colors(checkedColor = dsHighContrastFill(), checkmarkColor = dsOnHighContrastFill(), uncheckedColor = colors.outline)
-    )
+    val interaction = if (onCheckedChange != null) Modifier.toggleable(
+        value = checked, enabled = enabled, role = Role.Checkbox, onValueChange = onCheckedChange
+    ) else Modifier
+    Box(
+        modifier.then(interaction).size(
+            if (onCheckedChange != null) AntiGemDesign.sizes.touchTarget else AntiGemDesign.iconSizes.md
+        ),
+        contentAlignment = Alignment.Center
+    ) {
+        if (checked) DsSelectionCheck(enabled)
+    }
 }
 
 @Composable
@@ -297,4 +307,12 @@ fun DsSlider(
             inactiveTrackColor = colors.onSurface.copy(alpha = AntiGemDesign.alpha.emphasisBorder)
         )
     )
+}
+
+/** Bare selection mark shared with menus; the host retains selection semantics. */
+@Composable
+fun DsSelectionCheck(enabled: Boolean = true) {
+    Icon(Icons.Default.Check, contentDescription = null,
+        tint = MaterialTheme.colorScheme.onSurface.copy(alpha = if (enabled) 1f else AntiGemDesign.alpha.disabled),
+        modifier = Modifier.size(AntiGemDesign.iconSizes.md))
 }

@@ -1036,4 +1036,10 @@
     <string name="agclio_terminal_connection_mode">Connection mode</string>
     <string name="agclio_terminal_local">Local</string>
     <string name="agclio_terminal_remote_inherited">Uses the SSH configuration of the runtime environment.</string>
+    <string name="agclio_cli_update">Update</string>
+    <string name="agclio_cli_install">Install</string>
+    <string name="agclio_cli_running">%1$s in progress…</string>
+    <string name="agclio_cli_complete">%1$s complete</string>
+    <string name="agclio_cli_finished">%1$s finished</string>
+    <string name="agclio_cli_log">Logs</string>
 </resources>

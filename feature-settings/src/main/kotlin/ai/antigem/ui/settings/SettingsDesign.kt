@@ -1,5 +1,12 @@
 package ai.antigem.ui.settings
 
+import ai.antigem.ui.designsystem.DsStatusTone
+import ai.antigem.ui.designsystem.DsHintBanner
+import ai.antigem.ui.designsystem.DsSelectionCheck
+import ai.antigem.ui.designsystem.DsDisclosureHeader
+import ai.antigem.ui.designsystem.DsIndeterminateProgress
+import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.AnnotatedString
@@ -421,5 +428,37 @@ internal fun AgentMcpHeader(count: Int, loading: Boolean, onRefresh: () -> Unit,
         if (loading) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
         else DsIconButton(icon = Icons.Outlined.Refresh, label = stringResource(R.string.agent_sheet_ui_refresh), onClick = onRefresh)
         DsIconButton(icon = Icons.Outlined.Add, label = stringResource(R.string.browser_screen_add), onClick = onAdd)
+    }
+}
+
+/** CLI presentation only; native jobs own execution and log state. */
+@Composable
+internal fun AgentCliJobFeedback(kind: String, running: Boolean, exitCode: Int?, log: String) {
+    var expanded by remember(kind, running, exitCode) { mutableStateOf(false) }
+    val title = stringResource(if (kind == "update") R.string.agclio_cli_update else R.string.agclio_cli_install)
+    Column(Modifier.fillMaxWidth().padding(vertical = AntiGemDesign.spacing.sm)) {
+        if (running) {
+            DsIndeterminateProgress(stringResource(R.string.agclio_cli_running, title))
+        } else {
+            val status = when (exitCode) {
+                0 -> stringResource(R.string.agclio_cli_complete, title)
+                null -> stringResource(R.string.agclio_cli_finished, title)
+                else -> stringResource(R.string.main_ui_finished_exit, exitCode.toString())
+            }
+            if (exitCode != null && exitCode != 0) DsHintBanner(text = status, tone = DsStatusTone.DANGER)
+            else Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.sm)) {
+                if (exitCode == 0) DsSelectionCheck()
+                Text(status, style = AntiGemDesign.typography.rowSubtitle)
+            }
+        }
+        if (log.isNotBlank()) {
+            DsDisclosureHeader(stringResource(R.string.agclio_cli_log), expanded, { expanded = !expanded }, compact = true)
+            DsExpandableContent(expanded) {
+                SelectionContainer {
+                    Text(log, style = MaterialTheme.typography.bodySmall, fontFamily = FontFamily.Monospace,
+                        modifier = Modifier.fillMaxWidth().heightIn(max = 240.dp).verticalScroll(rememberScrollState()).padding(AntiGemDesign.spacing.sm))
+                }
+            }
+        }
     }
 }

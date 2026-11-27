@@ -1036,4 +1036,10 @@
     <string name="agclio_terminal_connection_mode">连接方式</string>
     <string name="agclio_terminal_local">本地</string>
     <string name="agclio_terminal_remote_inherited">使用运行环境中的 SSH 配置。</string>
+    <string name="agclio_cli_update">更新</string>
+    <string name="agclio_cli_install">安装</string>
+    <string name="agclio_cli_running">%1$s中…</string>
+    <string name="agclio_cli_complete">%1$s完成</string>
+    <string name="agclio_cli_finished">%1$s已结束</string>
+    <string name="agclio_cli_log">日志</string>
 </resources>

@@ -70,8 +70,7 @@ fun DsActionItem(
                 if (trailingIcon != null || selected == true) {
                     Spacer(Modifier.width(AntiGemDesign.spacing.md))
                     if (trailingIcon != null) trailingIcon()
-                    else Icon(Icons.Default.Check, contentDescription = null, tint = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.size(AntiGemDesign.iconSizes.md))
+                    else DsSelectionCheck(enabled)
                 }
             }
         }

@@ -266,7 +266,9 @@ private fun AccountPage(deps: ClaudeSettingsDeps) {
 
     SettingsContentCard {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("Claude Code CLI", fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+            ai.antigem.ui.components.AgentBrandLogo(agent = ai.antigem.domain.model.AgentKind.CLAUDE, size = 32.dp, tone = ai.antigem.ui.components.BrandLogoTone.BrandColor, contentDescription = "Claude Code")
+            Spacer(Modifier.width(12.dp))
+            Text("Claude Code CLI", style = AntiGemDesign.typography.rowTitle, modifier = Modifier.weight(1f))
             DsIconButton(icon = Icons.Outlined.Refresh, label = stringResource(R.string.agent_sheet_ui_refresh), onClick = { deps.account.refreshStatus() })
         }
         when (state) {
@@ -291,19 +293,7 @@ private fun AccountPage(deps: ClaudeSettingsDeps) {
                 enabled = !running, busy = running) { deps.config.startCliJob("update") }
         }
         job?.let { j ->
-            Spacer(Modifier.height(8.dp))
-            Text(
-                "${j.kind}: " + if (j.running) "运行中…" else "已完成（退出码 ${j.exit_code}）",
-                fontSize = 12.sp,
-                color = if (!j.running && j.exit_code != 0) QuotaRed else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f)
-            )
-            Surface(shape = RoundedCornerShape(8.dp), color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.05f), modifier = Modifier.fillMaxWidth()) {
-                Text(
-                    j.log.lines().takeLast(30).joinToString("\n"),
-                    fontFamily = FontFamily.Monospace, fontSize = 10.5.sp,
-                    modifier = Modifier.heightIn(max = 220.dp).verticalScroll(rememberScrollState()).padding(8.dp)
-                )
-            }
+            ai.antigem.ui.settings.AgentCliJobFeedback(j.kind, j.running, j.exit_code, j.log)
         }
     }
 
