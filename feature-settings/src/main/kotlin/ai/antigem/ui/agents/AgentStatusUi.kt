@@ -28,7 +28,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
-import androidx.compose.material.icons.outlined.RestartAlt
 import androidx.compose.material.icons.outlined.Terminal
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -521,7 +520,7 @@ fun AgentStatusMenu(
         if (onRestartServer != null) {
             DsActionItem(
                 text = { Text(stringResource(R.string.agent_status_ui_restart_server)) },
-                leadingIcon = { Icon(Icons.Outlined.RestartAlt, null, modifier = Modifier.size(18.dp)) },
+                leadingIcon = { Icon(DsRoundedIcons.Refresh, null, modifier = Modifier.size(18.dp)) },
                 onClick = {
                     onDismiss()
                     onRestartServer()
