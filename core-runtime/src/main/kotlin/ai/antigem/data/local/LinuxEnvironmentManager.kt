@@ -3,6 +3,8 @@ package ai.antigem.data.local
 import android.content.Context
 import android.os.Build
 import android.system.Os
+import android.util.AtomicFile
+import ai.antigem.data.local.chroot.ChrootManager
 import java.io.File
 import java.io.IOException
 import java.nio.file.Files
@@ -30,6 +32,9 @@ import okhttp3.Request
 import org.apache.commons.compress.archivers.tar.TarArchiveInputStream
 import org.json.JSONObject
 import java.util.zip.GZIPInputStream
+
+/** Requirements are bound before starting the requested command. */
+enum class LinuxExecPolicy { DEFAULT, KERNEL_EXEC }
 
 enum class LinuxInstallPhase { DOWNLOADING, EXTRACTING, READY, FAILED, CANCELLED }
 data class LinuxInstallStatus(val phase: LinuxInstallPhase, val percent: Int = 0, val error: String? = null)
@@ -324,9 +329,12 @@ object LinuxEnvironmentManager {
         launchPlan(context, distro, listOf("/bin/sh", "-l"), workspace)
 
     /** Same guest command construction and supervisor for PTY and noninteractive execution. */
-    fun startStdio(context: Context, distro: LinuxTerminalRuntime, argv: List<String>,
-        redirectErrorStream: Boolean = false, workspace: File? = null): RuntimeExecutionHandle =
-        AndroidHostRuntime.startStdio(context, launchPlan(context, distro, argv, workspace), redirectErrorStream)
+    fun startStdio(
+        context: Context, distro: LinuxTerminalRuntime, argv: List<String>,
+        redirectErrorStream: Boolean = false, workspace: File? = null,
+        policy: LinuxExecPolicy = LinuxExecPolicy.DEFAULT
+    ): RuntimeExecutionHandle =
+        AndroidHostRuntime.startStdio(context, launchPlan(context, distro, argv, workspace, policy), redirectErrorStream)
 
     // Probe only a fixed no-op in this rootfs. The requested argv is passed to
     // exactly one exec, and its exit code is never a reason to retry it.
@@ -334,7 +342,8 @@ object LinuxEnvironmentManager {
         crest=${'$'}1
         rootfs=${'$'}2
         workspace=${'$'}3
-        shift 3
+        resolver=${'$'}4
+        shift 4
         probe=${'$'}(timeout 5 "${'$'}crest" --probe 2>&1) || { printf '%s\n' "${'$'}probe" >&2; exit 125; }
         printf '%s\n' "${'$'}probe" | grep -q 'filter RET_ERRNO    WORKS' ||
             { printf '%s\n' 'Crest-Chroot seccomp probe failed' "${'$'}probe" >&2; exit 125; }
@@ -344,6 +353,7 @@ object LinuxEnvironmentManager {
             --env PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin \
             --env TERM=xterm-256color --env TMPDIR=/tmp "${'$'}rootfs" "${'$'}@"
         if [ -n "${'$'}workspace" ]; then set -- --bind "${'$'}workspace:/workspace" "${'$'}@"; fi
+        if [ -n "${'$'}resolver" ]; then set -- --bind "${'$'}resolver:/etc/resolv.conf:ro" "${'$'}@"; fi
         if timeout 5 "${'$'}crest" --file-backed "${'$'}rootfs" /bin/sh -c ':' >/dev/null 2>&1; then
             set -- --file-backed "${'$'}@"
         elif ! timeout 5 "${'$'}crest" "${'$'}rootfs" /bin/sh -c ':' >/dev/null 2>&1; then
@@ -353,12 +363,66 @@ object LinuxEnvironmentManager {
         exec "${'$'}crest" "${'$'}@"
     """.trimIndent()
 
+    private const val GUEST_PATH = "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+
+    private fun prootPlan(
+        context: Context, root: File, argv: List<String>, workspace: String, resolver: String
+    ): LocalPtyLaunch {
+        val native = File(context.applicationInfo.nativeLibraryDir)
+        val executable = File(native, "libagclio_proot.so")
+        val loader = File(native, "libagclio_proot_loader.so")
+        check(executable.canExecute() && loader.canExecute() &&
+            File(native, "libagclio_proot_talloc.so").isFile &&
+            File(native, "libagclio_proot_shmem.so").isFile
+        ) { "This command requires the packaged Linux kernel-exec backend" }
+
+        val args = buildList {
+            addAll(listOf("proot", "-r", root.absolutePath, "-b", "/dev", "-b", "/proc"))
+            if (workspace.isNotEmpty()) addAll(listOf("-b", "$workspace:/workspace"))
+            if (resolver.isNotEmpty()) addAll(listOf("-b", "$resolver:/etc/resolv.conf"))
+            addAll(listOf("-w", if (workspace.isEmpty()) "/root" else "/workspace",
+                "/usr/bin/env", "-i", "HOME=/root", "PATH=$GUEST_PATH", "TMPDIR=/tmp", "TERM=xterm-256color"))
+            addAll(argv)
+        }
+        val environment = AndroidHostRuntime.environment(context) + mapOf(
+            "PROOT_LOADER" to loader.absolutePath,
+            "PROOT_TMP_DIR" to context.cacheDir.absolutePath,
+            "LD_LIBRARY_PATH" to native.absolutePath
+        )
+        return LocalPtyLaunch(executable.absolutePath, context.filesDir.absolutePath,
+            args.toTypedArray(), environment.map { "${it.key}=${it.value}" }.toTypedArray())
+    }
+
+    private fun resolverOverride(context: Context, root: File): String {
+        // Preserve existing guest DNS configuration. The generated file
+        // belongs to this environment and stays outside the guest root.
+        if (Files.exists(root.toPath().resolve("etc/resolv.conf"), NOFOLLOW_LINKS)) return ""
+        val servers = ChrootManager.androidDns(context).distinct().take(3)
+        if (servers.isEmpty()) return ""
+        val file = File(checkNotNull(root.parentFile), "android-resolv.conf")
+        return synchronized(lock) {
+            val owner = AtomicFile(file)
+            val output = owner.startWrite()
+            try {
+                output.write(servers.joinToString("\n", postfix = "\n") { "nameserver $it" }.toByteArray())
+                owner.finishWrite(output)
+                file.absolutePath
+            } catch (error: IOException) {
+                owner.failWrite(output)
+                throw error
+            }
+        }
+    }
+
     private fun launchPlan(
-        context: Context, distro: LinuxTerminalRuntime, argv: List<String>, workspace: File?
+        context: Context, distro: LinuxTerminalRuntime, argv: List<String>, workspace: File?,
+        policy: LinuxExecPolicy = LinuxExecPolicy.DEFAULT
     ): LocalPtyLaunch {
         require(argv.isNotEmpty() && argv.first().startsWith("/")) { "Absolute guest executable required" }
-        require(installed(context, distro) && supported(context)) { "Linux environment or native executor unavailable" }
-        val crest = distro.crestExecutable(context).absolutePath
+        require(installed(context, distro) && RustProcessRuntime.packaged(context)) {
+            "Linux environment or host supervisor unavailable"
+        }
+        val root = rootfs(context, distro)
         val mappedWorkspace = workspace?.let {
             require(it.isAbsolute) { "Absolute workspace path required" }
             it.canonicalFile.also { path ->
@@ -366,8 +430,11 @@ object LinuxEnvironmentManager {
                     ':' !in path.path && '\n' !in path.path) { "Workspace cannot be mapped" }
             }.path
         }.orEmpty()
-        val args = arrayOf("sh", "-c", crestSelectionScript, "sh", crest,
-            rootfs(context, distro).absolutePath, mappedWorkspace) + argv.toTypedArray()
+        val resolver = resolverOverride(context, root)
+        if (policy == LinuxExecPolicy.KERNEL_EXEC) return prootPlan(context, root, argv, mappedWorkspace, resolver)
+        require(supported(context)) { "Crest-Chroot is unavailable" }
+        val args = arrayOf("sh", "-c", crestSelectionScript, "sh", distro.crestExecutable(context).absolutePath,
+            root.absolutePath, mappedWorkspace, resolver) + argv.toTypedArray()
         return LocalPtyLaunch("/system/bin/sh", context.filesDir.absolutePath, args,
             AndroidHostRuntime.environment(context).map { "${it.key}=${it.value}" }.toTypedArray())
     }

@@ -2,6 +2,11 @@ name: Build zh-CN ARM64 APK
 
 on:
   workflow_dispatch:
+    inputs:
+      isolated_preview:
+        description: Build an isolated on-device runtime test package
+        type: boolean
+        default: false
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.head_ref || github.ref_name }}
@@ -59,12 +64,13 @@ jobs:
         run: |
           set -euo pipefail
           sudo apt-get update
-          sudo apt-get install -y gcc-aarch64-linux-gnu
+          sudo apt-get install -y gcc-aarch64-linux-gnu patchelf
           crest="$RUNNER_TEMP/crest-chroot"
           git init "$crest"
           git -C "$crest" fetch --depth=1 https://github.com/Crest-IDE/Crest-Chroot.git 1ccad611c9c5156e3cdefcb3e2a569a01672fe47
           git -C "$crest" checkout --detach FETCH_HEAD
           bash scripts/build-crest-executor.sh "$crest" "$PWD/app/build/crest"
+          bash scripts/build-proot-executor.sh "$PWD/app/build/proot"
 
       - name: Upload Crest-Chroot bundle and checksums
         uses: actions/upload-artifact@v4
@@ -78,21 +84,32 @@ jobs:
             app/build/crest/SHA256SUMS
 
       - name: Build ARM64 debug APK
+        env:
+          ISOLATED_PREVIEW: ${{ inputs.isolated_preview }}
         run: |
           set -euo pipefail
-          ./gradlew :app:assembleDebug -PrustRuntimeJniDir="$RUNNER_TEMP/agclio-rust-jni"
+          extra=()
+          application_id=ai.antidev
+          if [[ "$ISOLATED_PREVIEW" == true ]]; then
+            extra+=(-PisolatedRuntimePreview=true)
+            application_id=ai.antexec
+          fi
+          ./gradlew :app:assembleDebug -PrustRuntimeJniDir="$RUNNER_TEMP/agclio-rust-jni" "${extra[@]}"
           apk=app/build/outputs/apk/debug/antiGem-debug.apk
           unzip -p "$apk" lib/arm64-v8a/libcrest_chroot.so | cmp - app/build/crest/jniLibs/arm64-v8a/libcrest_chroot.so
+          for elf in app/build/proot/jniLibs/arm64-v8a/*.so; do
+            unzip -p "$apk" "lib/arm64-v8a/$(basename "$elf")" | cmp - "$elf"
+          done
           python3 native/runtime-core/verify_elf.py \
             "$RUNNER_TEMP/agclio-rust-jni/arm64-v8a/libagclio_runtime_core.so" "$apk"
           badging=$("$ANDROID_HOME/build-tools/36.0.0/aapt2" dump badging "$apk")
-          grep -Fq "package: name='ai.antidev'" <<< "$badging"
+          grep -Fq "package: name='$application_id'" <<< "$badging"
           grep -Fxq "native-code: 'arm64-v8a'" <<< "$badging"
 
       - name: Upload CI-only debug APK
         uses: actions/upload-artifact@v4
         with:
-          name: antigem-ci-only-debug-do-not-install
+          name: ${{ inputs.isolated_preview && 'agclio-isolated-runtime-preview' || 'antigem-ci-only-debug-do-not-install' }}
           path: app/build/outputs/apk/debug/antiGem-debug.apk
           retention-days: 3
           if-no-files-found: error

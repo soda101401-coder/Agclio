@@ -32,6 +32,7 @@ plugins {
 val targetAbi = (findProperty("abi") as String?)?.trim()?.ifEmpty { null } ?: "arm64"
 require(targetAbi == "arm64" || targetAbi == "x86_64") { "-Pabi must be arm64 or x86_64, not $targetAbi" }
 val isX86 = targetAbi == "x86_64"
+val isolatedRuntimePreview = findProperty("isolatedRuntimePreview") == "true"
 val rustRuntimeJniDir = providers.gradleProperty("rustRuntimeJniDir").orNull?.let { path ->
     rootProject.file(path).also { directory ->
         require(!isX86 && directory.resolve("arm64-v8a/libagclio_runtime_core.so").isFile) {
@@ -88,6 +89,8 @@ android {
     if (!isX86) {
         sourceSets.getByName("main").jniLibs.srcDir(layout.buildDirectory.get().asFile.resolve("crest/jniLibs"))
         sourceSets.getByName("main").assets.srcDir(layout.buildDirectory.get().asFile.resolve("crest/assets"))
+        sourceSets.getByName("main").jniLibs.srcDir(layout.buildDirectory.get().asFile.resolve("proot/jniLibs"))
+        sourceSets.getByName("main").assets.srcDir(layout.buildDirectory.get().asFile.resolve("proot/assets"))
     }
 
 
@@ -109,9 +112,9 @@ android {
     // official (ai.antigem) 1236/1237/8767, zh-CN release (ai.antigcn) 1240/1241/8769, debug (ai.antidev, see androidComponents below) 1238/1239/8768
     buildTypes {
         debug {
-            buildConfigField("int", "BRIDGE_PORT", "1238")
-            buildConfigField("int", "HUB_PORT", "1239")
-            buildConfigField("int", "BROWSER_MCP_PORT", "8768")
+            buildConfigField("int", "BRIDGE_PORT", if (isolatedRuntimePreview) "25380" else "1238")
+            buildConfigField("int", "HUB_PORT", if (isolatedRuntimePreview) "25381" else "1239")
+            buildConfigField("int", "BROWSER_MCP_PORT", if (isolatedRuntimePreview) "25382" else "8768")
             // the Linux bridge for the Ubuntu chroot is packed (see hasChroot)
             buildConfigField("boolean", "HAS_CHROOT", "${hasChroot("debug")}")
         }
@@ -159,7 +162,7 @@ android {
     packaging {
       jniLibs {
         if (!isX86 || rustRuntimeJniDir != null) useLegacyPackaging = true
-        keepDebugSymbols += "**/libcrest_chroot.so"
+        keepDebugSymbols += setOf("**/libcrest_chroot.so", "**/libagclio_proot*.so")
         if (rustRuntimeJniDir != null) keepDebugSymbols += "**/libagclio_runtime_core.so"
       }
       resources {
@@ -620,7 +623,9 @@ androidComponents {
         // have the length of com.termux (10): the Termux packages are rewritten for it byte for byte.
         // TEMPORARY: x86_64 debug builds stay ai.antigcn while the x86_64 rootfs is made on the emulator (its backup
         // must have ai.antigcn paths). Remove `&& !isX86` once that rootfs is hosted.
-        if (variant.buildType == "debug" && !isX86) variant.applicationId.set("ai.antidev")
+        if (variant.buildType == "debug" && !isX86) {
+            variant.applicationId.set(if (isolatedRuntimePreview) "ai.antexec" else "ai.antidev")
+        }
 
         val amBuildType = if (variant.buildType == "release") "release" else "debug"
         val termuxAm = tasks.register<TermuxAmAssetTask>("termuxAm${variant.name.replaceFirstChar { it.uppercase() }}") {
