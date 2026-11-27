@@ -2,8 +2,10 @@ package ai.antigem.ui.updater
 
 import ai.antigem.ui.designsystem.DsRoundedIcons
 import ai.antigem.ui.designsystem.DsButton
+import ai.antigem.ui.designsystem.DsActionPair
+import ai.antigem.ui.designsystem.dsGroupedCardColor
+import ai.antigem.theme.AntiGemDesign
 import ai.antigem.ui.designsystem.DsButtonKind
-import ai.antigem.ui.designsystem.DsIconButton
 
 import ai.antigem.core.resources.R
 import androidx.compose.ui.res.stringResource
@@ -58,7 +60,7 @@ fun AppUpdateDialog(
     var downloadState by remember { mutableStateOf<DownloadState>(DownloadState.Idle) }
 
     val primaryColor = MaterialTheme.colorScheme.primary
-    val surfaceColor = MaterialTheme.colorScheme.surface
+    val surfaceColor = dsGroupedCardColor()
     val onSurfaceColor = MaterialTheme.colorScheme.onSurface
     val onSurfaceVariantColor = MaterialTheme.colorScheme.onSurfaceVariant
     val surfaceVariantColor = MaterialTheme.colorScheme.surfaceVariant
@@ -75,21 +77,21 @@ fun AppUpdateDialog(
         )
     ) {
         Surface(
-            shape = RoundedCornerShape(20.dp),
+            shape = RoundedCornerShape(AntiGemDesign.radii.sheet),
             color = surfaceColor,
-            tonalElevation = 6.dp,
+            tonalElevation = AntiGemDesign.elevation.flat,
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 4.dp)
                 .border(
-                    BorderStroke(1.dp, onSurfaceColor.copy(alpha = 0.12f)),
-                    shape = RoundedCornerShape(20.dp)
+                    BorderStroke(AntiGemDesign.borders.hairline, MaterialTheme.colorScheme.outlineVariant),
+                    shape = RoundedCornerShape(AntiGemDesign.radii.sheet)
                 )
         ) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(20.dp)
+                    .padding(AntiGemDesign.spacing.xl)
             ) {
                 // Header with themed icon
                 Row(
@@ -118,8 +120,7 @@ fun AppUpdateDialog(
                         Text(
                             text = stringResource(R.string.app_update_dialog_new_update_available),
                             color = onSurfaceColor,
-                            fontSize = 17.sp,
-                            fontWeight = FontWeight.Bold
+                            style = MaterialTheme.typography.titleLarge
                         )
                         Text(
                             text = if (updateInfo.isCritical) stringResource(R.string.app_update_dialog_critical_release) else stringResource(R.string.app_update_dialog_release_update),
@@ -365,72 +366,64 @@ fun AppUpdateDialog(
                     else -> {}
                 }
 
-                // Action Buttons Row with no-overflow arrangement
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    // Visit GitHub Repository
-                    DsIconButton(
-                        icon = DsRoundedIcons.External,
-                        label = "GitHub",
-                        onClick = {
-                            val intent = android.content.Intent(
-                                android.content.Intent.ACTION_VIEW,
-                                android.net.Uri.parse("https://github.com/Soda14615/Agclio")
-                            ).apply {
-                                addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+                val updateLabel = when (downloadState) {
+                    is DownloadState.Downloading -> stringResource(R.string.app_update_dialog_downloading)
+                    is DownloadState.Completed -> stringResource(R.string.app_update_dialog_install)
+                    is DownloadState.Error -> stringResource(R.string.chat_screen_retry)
+                    else -> stringResource(R.string.claude_settings_screen_update)
+                }
+                val downloading = downloadState is DownloadState.Downloading
+                val runUpdate: () -> Unit = {
+                    if (downloadState is DownloadState.Completed) {
+                        val file = (downloadState as DownloadState.Completed).file
+                        updateManager.installApk(file)
+                    } else if (downloadState !is DownloadState.Downloading) {
+                        coroutineScope.launch {
+                            downloadState = DownloadState.Downloading(0f, 0L, 0L)
+                            val result = updateManager.downloadApk(updateInfo.downloadUrl) { progress, down, total ->
+                                downloadState = DownloadState.Downloading(progress, down, total)
                             }
-                            context.startActivity(intent)
-                        },
-                        tint = primaryColor
-                    )
-
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        if (!updateInfo.isCritical && downloadState !is DownloadState.Downloading) {
-                            DsButton(
-                                text = stringResource(R.string.bridge_ui_later),
-                                onClick = onDismiss,
-                                kind = DsButtonKind.TEXT,
-                                contentColor = onSurfaceVariantColor
-                            )
+                            result.onSuccess { apkFile ->
+                                downloadState = DownloadState.Completed(apkFile)
+                                updateManager.installApk(apkFile)
+                            }.onFailure { err ->
+                                downloadState = DownloadState.Error(err.message ?: "未知错误")
+                            }
                         }
-
-                        DsButton(
-                            text = when (downloadState) {
-                                is DownloadState.Downloading -> stringResource(R.string.app_update_dialog_downloading)
-                                is DownloadState.Completed -> "安装"
-                                is DownloadState.Error -> stringResource(R.string.chat_screen_retry)
-                                else -> stringResource(R.string.claude_settings_screen_update)
-                            },
-                            onClick = {
-                                if (downloadState is DownloadState.Completed) {
-                                    val file = (downloadState as DownloadState.Completed).file
-                                    updateManager.installApk(file)
-                                } else if (downloadState !is DownloadState.Downloading) {
-                                    coroutineScope.launch {
-                                        downloadState = DownloadState.Downloading(0f, 0L, 0L)
-                                        val result = updateManager.downloadApk(updateInfo.downloadUrl) { progress, down, total ->
-                                            downloadState = DownloadState.Downloading(progress, down, total)
-                                        }
-                                        result.onSuccess { apkFile ->
-                                            downloadState = DownloadState.Completed(apkFile)
-                                            updateManager.installApk(apkFile)
-                                        }.onFailure { err ->
-                                            downloadState = DownloadState.Error(err.message ?: "未知错误")
-                                        }
-                                    }
-                                }
-                            },
-                            enabled = downloadState !is DownloadState.Downloading,
-                            loading = downloadState is DownloadState.Downloading,
-                            leadingIcon = if (downloadState is DownloadState.Completed) Icons.Rounded.InstallMobile else DsRoundedIcons.Download
-                        )
                     }
+                }
+
+                DsButton(
+                    text = "GitHub",
+                    onClick = {
+                        val intent = android.content.Intent(
+                            android.content.Intent.ACTION_VIEW,
+                            android.net.Uri.parse("https://github.com/Soda14615/Agclio")
+                        ).apply {
+                            addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+                        }
+                        context.startActivity(intent)
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                    kind = DsButtonKind.TEXT,
+                    leadingIcon = DsRoundedIcons.External
+                )
+                Spacer(Modifier.height(AntiGemDesign.spacing.sm))
+                if (!updateInfo.isCritical && !downloading) {
+                    DsActionPair(
+                        secondaryLabel = stringResource(R.string.bridge_ui_later),
+                        primaryLabel = updateLabel,
+                        onSecondary = onDismiss,
+                        onPrimary = runUpdate
+                    )
+                } else {
+                    DsButton(
+                        text = updateLabel,
+                        onClick = runUpdate,
+                        modifier = Modifier.fillMaxWidth(),
+                        enabled = !downloading,
+                        loading = downloading
+                    )
                 }
             }
         }
