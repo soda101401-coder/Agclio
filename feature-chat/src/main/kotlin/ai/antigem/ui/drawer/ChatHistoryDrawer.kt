@@ -104,6 +104,7 @@ import ai.antigem.ui.designsystem.DsConfirmDialog
 import ai.antigem.ui.designsystem.DsEmptyState
 import ai.antigem.ui.designsystem.DsHairlineDivider
 import ai.antigem.ui.designsystem.DsIconKind
+import ai.antigem.ui.designsystem.DsIconButton
 import ai.antigem.ui.designsystem.DsSearchField
 import ai.antigem.ui.designsystem.DsSectionHeader
 import ai.antigem.ui.designsystem.DsTextField
@@ -865,9 +866,11 @@ private fun HistoryCircleButton(
     tint: Color,
     onClick: () -> Unit
 ) {
-    IconButton(onClick = onClick, modifier = Modifier.size(48.dp).background(background, CircleShape)) {
-        Icon(icon, label, Modifier.size(23.dp), tint = tint)
-    }
+    DsIconButton(
+        icon = icon, label = label, onClick = onClick,
+        modifier = Modifier.size(48.dp).background(background, CircleShape),
+        tint = tint, iconSize = 23.dp
+    )
 }
 
 @Composable
@@ -901,9 +904,14 @@ private fun HistorySearch(
                     input()
                 }
                 if (query.isNotEmpty()) {
-                    IconButton(onClick = { onQueryChange("") }, modifier = Modifier.size(40.dp)) {
-                        Icon(DsRoundedIcons.Close, stringResource(R.string.custom_system_prompt_dialog_clear), Modifier.size(16.dp))
-                    }
+                    DsIconButton(
+                        icon = DsRoundedIcons.Close,
+                        label = stringResource(R.string.custom_system_prompt_dialog_clear),
+                        onClick = { onQueryChange("") },
+                        modifier = Modifier.size(40.dp),
+                        tint = LocalContentColor.current,
+                        iconSize = 16.dp
+                    )
                 }
             }
         }
@@ -1254,17 +1262,14 @@ private fun ChatHistoryItemRow(
 
         // a read-only chat (a Claude Code subagent) has nothing to do but open it
         if (!conv.readOnly) Box {
-            IconButton(
+            DsIconButton(
+                icon = DsRoundedIcons.More,
+                label = stringResource(R.string.chat_history_drawer_options),
                 onClick = { menuExpanded = true },
-                modifier = Modifier.size(26.dp)
-            ) {
-                Icon(
-                    imageVector = DsRoundedIcons.More,
-                    contentDescription = stringResource(R.string.chat_history_drawer_options),
-                    tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.5f),
-                    modifier = Modifier.size(17.dp)
-                )
-            }
+                modifier = Modifier.size(26.dp),
+                tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.5f),
+                iconSize = 17.dp
+            )
 
             DsAnchoredPopup(
                 expanded = menuExpanded,
@@ -1581,17 +1586,14 @@ fun SearchChatsDialog(
                         }
                     }
 
-                    IconButton(
+                    DsIconButton(
+                        icon = DsRoundedIcons.Close,
+                        label = stringResource(R.string.accounts_ui_close),
                         onClick = onDismiss,
-                        modifier = Modifier.size(32.dp)
-                    ) {
-                        Icon(
-                            imageVector = DsRoundedIcons.Close,
-                            contentDescription = stringResource(R.string.accounts_ui_close),
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
-                            modifier = Modifier.size(18.dp)
-                        )
-                    }
+                        modifier = Modifier.size(32.dp),
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
+                        iconSize = 18.dp
+                    )
                 }
 
                 Spacer(modifier = Modifier.height(14.dp))
