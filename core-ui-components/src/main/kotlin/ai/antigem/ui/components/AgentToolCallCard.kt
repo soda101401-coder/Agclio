@@ -410,9 +410,9 @@ fun AgentToolCallCard(
                                 icon = DsRoundedIcons.Fullscreen,
                                 label = stringResource(R.string.agent_tool_call_card_full_view),
                                 onClick = { showFullScreenViewer = true },
-                                modifier = Modifier.size(26.dp),
+                                modifier = Modifier.size(32.dp),
                                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                iconSize = 16.dp
+                                iconSize = DsRoundedIcons.messageSize
                             )
 
                             val snackbarHostState = LocalSnackbarHostState.current
@@ -429,9 +429,9 @@ fun AgentToolCallCard(
                                         snackbarHostState = snackbarHostState
                                     )
                                 },
-                                modifier = Modifier.size(26.dp),
+                                modifier = Modifier.size(32.dp),
                                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                iconSize = 16.dp
+                                iconSize = DsRoundedIcons.messageSize
                             )
                         }
                     }
@@ -504,7 +504,7 @@ fun AgentToolCallCard(
                                 icon = Icons.AutoMirrored.Filled.Reply,
                                 label = stringResource(R.string.agclio_gesture_quote),
                                 onClick = { quoteHandler("${toolCall.name}: ${toolCall.command}\n${toolCall.output}") },
-                                modifier = Modifier.size(32.dp), iconSize = 16.dp
+                                modifier = Modifier.size(32.dp), iconSize = DsRoundedIcons.messageSize
                             )
                         }
                         DsIconButton(
@@ -516,9 +516,9 @@ fun AgentToolCallCard(
                                 clipboard.setPrimaryClip(clip)
                                 AppToastHelper.showToast("输出已复制", ChatToastType.SUCCESS)
                             },
-                            modifier = Modifier.size(24.dp),
+                            modifier = Modifier.size(32.dp),
                             tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                            iconSize = 13.dp
+                            iconSize = DsRoundedIcons.messageSize
                         )
                     }
 
