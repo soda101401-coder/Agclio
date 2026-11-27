@@ -448,6 +448,7 @@ private fun ReaManualSetupGuide(state: ReaManager.State) {
     Hint(stringResource(R.string.rea_screen_each_step_can_be_run_again_to))
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun RemoveCard(state: ReaManager.State, busy: Boolean, cardBg: Color, @Suppress("UNUSED_PARAMETER") cardBorder: BorderStroke, initiallyOpen: Boolean = false, onConfirm: (String) -> Unit) {
     if (state.installed.isEmpty()) return
