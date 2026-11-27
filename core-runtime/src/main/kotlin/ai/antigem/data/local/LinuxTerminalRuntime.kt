@@ -71,8 +71,12 @@ enum class LinuxTerminalRuntime(val title: String, val container: String, val im
     ): RuntimeStdioProcess {
         require(argv.isNotEmpty() && argv.first().isNotBlank())
         val appRuntime = RuntimeEnvironments.appRuntime(context)
+        val command = listOf("bash", "-c", launchCommand(executor, crestExecutable(context).absolutePath, argv))
+        if (executor == LinuxExecutor.CREST) {
+            return TermuxStdioBackends.startOwned(context, command, File(appRuntime.homePath), redirectErrorStream)
+        }
         return appRuntime.startStdioProcess(
-            argv = listOf("bash", "-c", launchCommand(executor, crestExecutable(context).absolutePath, argv)),
+            argv = command,
             workingDir = appRuntime.homePath,
             redirectErrorStream = redirectErrorStream
         )

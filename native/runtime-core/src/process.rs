@@ -1,0 +1,224 @@
+use std::io;
+use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
+use std::os::unix::process::{CommandExt, ExitStatusExt};
+use std::process::{self, Child, Command};
+use std::time::{Duration, Instant};
+
+pub struct SupervisedChild {
+    child: Child,
+    pid: libc::pid_t,
+    cleanup_needed: bool,
+    owned_tree: bool,
+}
+
+pub fn guard_parent(command: &mut Command) {
+    let supervisor = process::id() as libc::pid_t;
+    // The child checks for a parent death between fork and installing the guard.
+    unsafe {
+        command.pre_exec(move || {
+            if libc::prctl(libc::PR_SET_PDEATHSIG, libc::SIGKILL, 0, 0, 0) < 0 {
+                return Err(io::Error::last_os_error());
+            }
+            if libc::getppid() != supervisor {
+                return Err(io::Error::from_raw_os_error(libc::ESRCH));
+            }
+            Ok(())
+        });
+    }
+}
+
+impl SupervisedChild {
+    pub fn spawn(command: &mut Command, owned_tree: bool) -> io::Result<Self> {
+        // Reparent orphaned members of the CLI group to the supervisor.
+        if unsafe { libc::prctl(libc::PR_SET_CHILD_SUBREAPER, 1, 0, 0, 0) } < 0 {
+            return Err(io::Error::last_os_error());
+        }
+        let child = command.spawn()?;
+        let pid = child.id() as libc::pid_t;
+        Ok(Self {
+            child,
+            pid,
+            cleanup_needed: true,
+            owned_tree,
+        })
+    }
+
+    pub fn exited(&mut self) -> io::Result<bool> {
+        // WNOWAIT pins the group leader's PID until the group signal.
+        let mut info: libc::siginfo_t = unsafe { std::mem::zeroed() };
+        let result = unsafe {
+            libc::waitid(
+                libc::P_PID,
+                self.pid as libc::id_t,
+                &mut info,
+                libc::WEXITED | libc::WNOHANG | libc::WNOWAIT,
+            )
+        };
+        if result == 0 {
+            return Ok(unsafe { info.si_pid() } != 0);
+        }
+        let error = io::Error::last_os_error();
+        if error.raw_os_error() == Some(libc::ECHILD) {
+            self.cleanup_needed = false;
+        }
+        if error.kind() == io::ErrorKind::Interrupted {
+            return Ok(false);
+        }
+        Err(error)
+    }
+
+    /// The fd is only a wakeup. waitid still pins and verifies the group leader.
+    pub fn wait_until_exit(&mut self, cancelled: impl Fn() -> bool) -> io::Result<()> {
+        let fd = unsafe { libc::syscall(libc::SYS_pidfd_open, self.pid, 0u32) };
+        let fd = (fd >= 0).then(|| unsafe { OwnedFd::from_raw_fd(fd as libc::c_int) });
+        while !cancelled() && !self.exited()? {
+            if let Some(fd) = &fd {
+                let mut event = libc::pollfd {
+                    fd: fd.as_raw_fd(),
+                    events: libc::POLLIN,
+                    revents: 0,
+                };
+                if unsafe { libc::poll(&mut event, 1, 100) } < 0 {
+                    let error = io::Error::last_os_error();
+                    if error.kind() != io::ErrorKind::Interrupted {
+                        return Err(error);
+                    }
+                }
+            } else {
+                std::thread::sleep(Duration::from_millis(50));
+            }
+        }
+        Ok(())
+    }
+
+    pub fn finish(&mut self) -> io::Result<i32> {
+        if !self.cleanup_needed {
+            return Err(io::Error::from_raw_os_error(libc::ECHILD));
+        }
+        self.cleanup_needed = false;
+        // Both transports spawn a process-group leader.
+        if unsafe { libc::kill(-self.pid, libc::SIGKILL) } < 0 {
+            let error = io::Error::last_os_error();
+            if error.raw_os_error() != Some(libc::ESRCH) {
+                return Err(error);
+            }
+        }
+        let deadline = Instant::now() + Duration::from_secs(1);
+        let status = loop {
+            if let Some(status) = self.child.try_wait()? {
+                break status;
+            }
+            wait_for_cleanup(deadline)?;
+        };
+        self.reap_descendants(deadline)?;
+        Ok(status
+            .code()
+            .unwrap_or_else(|| 128 + status.signal().unwrap_or(0)))
+    }
+}
+
+impl SupervisedChild {
+    fn reap_descendants(&self, deadline: Instant) -> io::Result<()> {
+        let target = if self.owned_tree { -1 } else { -self.pid };
+        loop {
+            if self.owned_tree {
+                // Only the single-threaded supervisor reaps these direct children.
+                // A live child or zombie pins its PID until our own waitpid.
+                for child in adopted_children()? {
+                    let mut info: libc::siginfo_t = unsafe { std::mem::zeroed() };
+                    let result = unsafe {
+                        libc::waitid(
+                            libc::P_PID,
+                            child as libc::id_t,
+                            &mut info,
+                            libc::WEXITED | libc::WNOHANG | libc::WNOWAIT,
+                        )
+                    };
+                    if result == 0 && unsafe { libc::kill(child, libc::SIGKILL) } < 0 {
+                        let error = io::Error::last_os_error();
+                        if error.raw_os_error() != Some(libc::ESRCH) {
+                            return Err(error);
+                        }
+                    }
+                }
+            }
+            let result = unsafe { libc::waitpid(target, std::ptr::null_mut(), libc::WNOHANG) };
+            if result == 0 {
+                wait_for_cleanup(deadline)?;
+            } else if result < 0 {
+                let error = io::Error::last_os_error();
+                match error.raw_os_error() {
+                    Some(libc::ECHILD) => return Ok(()),
+                    Some(libc::EINTR) => wait_for_cleanup(deadline)?,
+                    _ => return Err(error),
+                }
+            }
+        }
+    }
+
+    pub fn close(&mut self) -> io::Result<()> {
+        if self.cleanup_needed {
+            self.finish()?;
+        }
+        Ok(())
+    }
+}
+
+fn adopted_children() -> io::Result<Vec<libc::pid_t>> {
+    let parent = process::id();
+    match std::fs::read_to_string(format!("/proc/self/task/{parent}/children")) {
+        Ok(children) => {
+            return Ok(children
+                .split_whitespace()
+                .filter_map(|value| value.parse().ok())
+                .filter(|pid| *pid > 1)
+                .collect())
+        }
+        Err(error)
+            if matches!(
+                error.kind(),
+                io::ErrorKind::NotFound | io::ErrorKind::PermissionDenied
+            ) => {}
+        Err(error) => return Err(error),
+    }
+    // Android kernels may omit CONFIG_PROC_CHILDREN. Read only visible process
+    // metadata and verify direct parenthood with waitid before sending a signal.
+    let parent = parent.to_string();
+    let mut children = Vec::new();
+    for entry in std::fs::read_dir("/proc")? {
+        let entry = entry?;
+        let Ok(pid) = entry.file_name().to_string_lossy().parse::<libc::pid_t>() else {
+            continue;
+        };
+        if pid <= 1 {
+            continue;
+        }
+        if let Ok(stat) = std::fs::read_to_string(entry.path().join("stat")) {
+            if stat
+                .rsplit_once(')')
+                .and_then(|(_, fields)| fields.split_whitespace().nth(1))
+                == Some(parent.as_str())
+            {
+                children.push(pid);
+            }
+        }
+    }
+    Ok(children)
+}
+
+fn wait_for_cleanup(deadline: Instant) -> io::Result<()> {
+    if Instant::now() >= deadline {
+        return Err(io::Error::new(
+            io::ErrorKind::TimedOut,
+            "process group cleanup timed out",
+        ));
+    }
+    std::thread::sleep(Duration::from_millis(10));
+    Ok(())
+}
+
+impl Drop for SupervisedChild {
+    fn drop(&mut self) {
+        let _ = self.close();
+    }
+}

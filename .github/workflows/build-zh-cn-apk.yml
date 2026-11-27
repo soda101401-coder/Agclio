@@ -39,6 +39,19 @@ jobs:
           yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
           "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-36" "platforms;android-37.1" "build-tools;36.0.0"
 
+      - name: Build and test Rust execution core
+        run: |
+          set -euo pipefail
+          rustup toolchain install 1.92.0 --profile minimal --target aarch64-linux-android
+          export RUSTUP_TOOLCHAIN=1.92.0
+          cargo build --locked --manifest-path native/runtime-core/Cargo.toml
+          python3 native/runtime-core/smoke.py native/runtime-core/target/debug/agclio-runtime-core
+          sdkmanager="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          "$sdkmanager" "ndk;28.2.13676358"
+          export ANDROID_NDK_HOME="$ANDROID_HOME/ndk/28.2.13676358"
+          rustc --version
+          bash native/runtime-core/build-android.sh "$RUNNER_TEMP/agclio-rust-jni"
+
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v4
 
@@ -67,9 +80,11 @@ jobs:
       - name: Build ARM64 debug APK
         run: |
           set -euo pipefail
-          ./gradlew :app:assembleDebug
+          ./gradlew :app:assembleDebug -PrustRuntimeJniDir="$RUNNER_TEMP/agclio-rust-jni"
           apk=app/build/outputs/apk/debug/antiGem-debug.apk
           unzip -p "$apk" lib/arm64-v8a/libcrest_chroot.so | cmp - app/build/crest/jniLibs/arm64-v8a/libcrest_chroot.so
+          python3 native/runtime-core/verify_elf.py \
+            "$RUNNER_TEMP/agclio-rust-jni/arm64-v8a/libagclio_runtime_core.so" "$apk"
           badging=$("$ANDROID_HOME/build-tools/36.0.0/aapt2" dump badging "$apk")
           grep -Fq "package: name='ai.antidev'" <<< "$badging"
           grep -Fxq "native-code: 'arm64-v8a'" <<< "$badging"
@@ -84,7 +99,7 @@ jobs:
 
       # Do not mask failures: the APK is a build artifact, not proof of regression-test success.
       - name: Run Debug Unit Tests
-        run: ./gradlew :app:testDebugUnitTest
+        run: ./gradlew :app:testDebugUnitTest -PrustRuntimeJniDir="$RUNNER_TEMP/agclio-rust-jni"
 
       - name: Upload Test Evidence
         if: always()

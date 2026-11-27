@@ -589,6 +589,9 @@ internal fun ServersSubScreen(
                     trailing = { if (checked) Icon(DsRoundedIcons.Check, null, tint = MaterialTheme.colorScheme.onSurface) else Spacer(Modifier.size(24.dp)) })
             }
         }
+        if (!remote && !phoneChroot) {
+            TermuxStdioBackendSettings(authPrefs, cardBg, enabled = !applying)
+        }
         DsSectionHeader("当前环境")
         val pages = buildList {
             if (!remote && phoneChroot) add(RuntimePage.UBUNTU)
