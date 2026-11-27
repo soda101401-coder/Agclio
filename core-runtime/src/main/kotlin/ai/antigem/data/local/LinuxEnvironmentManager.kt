@@ -326,7 +326,7 @@ object LinuxEnvironmentManager {
 
     /** Direct host launch, not a Termux session. The Rust owned PTY wraps this launch spec. */
     internal fun terminalLaunch(context: Context, distro: LinuxTerminalRuntime, workspace: File? = null): LocalPtyLaunch =
-        launchPlan(context, distro, listOf("/bin/sh", if (SharedTools.mounts(context, distro).isEmpty()) "-l" else "-i"), workspace)
+        launchPlan(context, distro, listOf("/bin/sh"), workspace, interactive = true)
 
     /** Same guest command construction and supervisor for PTY and noninteractive execution. */
     fun startStdio(
@@ -425,7 +425,8 @@ object LinuxEnvironmentManager {
 
     private fun launchPlan(
         context: Context, distro: LinuxTerminalRuntime, argv: List<String>, workspace: File?,
-        policy: LinuxExecPolicy = LinuxExecPolicy.DEFAULT
+        policy: LinuxExecPolicy = LinuxExecPolicy.DEFAULT,
+        interactive: Boolean = false
     ): LocalPtyLaunch {
         require(argv.isNotEmpty() && argv.first().startsWith("/")) { "Absolute guest executable required" }
         require(installed(context, distro) && RustProcessRuntime.packaged(context)) {
@@ -440,15 +441,17 @@ object LinuxEnvironmentManager {
             }.path
         }.orEmpty()
         val resolver = resolverOverride(context, root)
-        if (policy == LinuxExecPolicy.KERNEL_EXEC) return prootPlan(context, root, argv, mappedWorkspace, resolver)
+        val tools = SharedTools.binding(context, distro, policy)
+        // Use the same frozen tool selection for the shell mode, mounts and PATH.
+        val command = if (interactive) argv + if (tools.mounts.isEmpty()) "-l" else "-i" else argv
+        if (policy == LinuxExecPolicy.KERNEL_EXEC) return prootPlan(context, root, command, mappedWorkspace, resolver)
         require(supported(context)) { "Crest-Chroot is unavailable" }
-        val toolMounts = SharedTools.mounts(context, distro)
-        val guestPath = (toolMounts.map { "${it.guest}/bin" } + GUEST_PATH).joinToString(":")
+        val guestPath = tools.path(GUEST_PATH)
         val args = arrayOf("sh", "-c", crestSelectionScript, "sh", distro.crestExecutable(context).absolutePath,
-            root.absolutePath, mappedWorkspace, resolver) + argv.toTypedArray()
+            root.absolutePath, mappedWorkspace, resolver) + command.toTypedArray()
         val environment = AndroidHostRuntime.environment(context) + mapOf(
             "AGCLIO_GUEST_TOOL_PATH" to guestPath,
-            "AGCLIO_GUEST_TOOL_MOUNTS" to toolMounts.joinToString("\n") { "${it.source}:${it.guest}" }
+            "AGCLIO_GUEST_TOOL_MOUNTS" to tools.encodedMounts()
         )
         return LocalPtyLaunch("/system/bin/sh", context.filesDir.absolutePath, args,
             environment.map { "${it.key}=${it.value}" }.toTypedArray())

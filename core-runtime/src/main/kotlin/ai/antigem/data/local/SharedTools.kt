@@ -31,7 +31,12 @@ object SharedTools {
         Build.SUPPORTED_ABIS.firstOrNull() == "arm64-v8a" && AndroidHostRuntime.rustAvailable(context)
 
     internal fun activeRelease(root: File, tool: SharedTool): File? = runCatching {
-        val target = File(root, "${tool.id}/$TARGET")
+        // Android may expose filesDir through /data/data or /data/user/0.
+        // Canonicalize the app-owned parent once; reject redirects within the store.
+        val store = File(checkNotNull(root.parentFile).canonicalFile, root.name)
+        if (!Files.isDirectory(store.toPath(), NOFOLLOW_LINKS)) return@runCatching null
+        val target = File(store, "${tool.id}/$TARGET")
+        if (target.canonicalFile != target.absoluteFile) return@runCatching null
         val active = File(target, "active")
         if (!Files.isRegularFile(active.toPath(), NOFOLLOW_LINKS) || active.length() !in 1L..129L) return@runCatching null
         val version = active.readText().trim()
@@ -92,14 +97,27 @@ object SharedTools {
 
     internal data class Mount(val source: String, val guest: String)
 
-    /** Bind a specific release, not a mutable active symlink. Never inject Linux glibc tools into musl. */
-    internal fun mounts(context: Context, distro: LinuxTerminalRuntime): List<Mount> {
-        if (distro == LinuxTerminalRuntime.ALPINE) return emptyList()
-        return SharedTool.entries.mapNotNull { tool ->
-            activeRelease(root(context), tool)?.let {
+    /** A single launch snapshot: paths and mounts cannot disagree during an update. */
+    internal data class Binding(val mounts: List<Mount>) {
+        fun path(base: String): String = (mounts.map { "${it.guest}/bin" } + base).joinToString(":")
+        fun encodedMounts(): String = mounts.joinToString("\n") { "${it.source}:${it.guest}" }
+    }
+
+    /**
+     * The APP owns every release. A guest sees only its selected version via a bind,
+     * not the component repository, active index or unrelated app files.
+     * Do not inject glibc into musl or silently substitute writable PRoot mounts.
+     */
+    internal fun binding(root: File, distro: LinuxTerminalRuntime, policy: LinuxExecPolicy): Binding {
+        if (distro == LinuxTerminalRuntime.ALPINE || policy != LinuxExecPolicy.DEFAULT) return Binding(emptyList())
+        return Binding(SharedTool.entries.mapNotNull { tool ->
+            activeRelease(root, tool)?.let {
                 require(':' !in it.path && '\n' !in it.path)
                 Mount(it.absolutePath, "/opt/agclio/tools/${tool.id}")
             }
-        }
+        })
     }
+
+    internal fun binding(context: Context, distro: LinuxTerminalRuntime, policy: LinuxExecPolicy): Binding =
+        binding(root(context), distro, policy)
 }
