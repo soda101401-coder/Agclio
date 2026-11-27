@@ -10,6 +10,8 @@ import ai.antigem.ui.designsystem.DsButton
 import ai.antigem.ui.designsystem.DsButtonKind
 import ai.antigem.ui.designsystem.DsIconButton
 import ai.antigem.ui.designsystem.DsIconKind
+import ai.antigem.ui.designsystem.DsSegmentOption
+import ai.antigem.ui.designsystem.DsSlidingSelector
 import androidx.compose.ui.res.stringResource
 import android.annotation.SuppressLint
 import android.content.ClipData
@@ -764,47 +766,16 @@ fun MermaidDiagramView(
 
                 Spacer(modifier = Modifier.weight(1f))
 
-                // Diagram / Code Switcher Pills
-                Row(
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(16.dp))
-                        .background(MaterialTheme.colorScheme.surfaceVariant)
-                        .padding(2.dp)
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(14.dp))
-                            .background(if (selectedTab == 0) AppColors.primary else Color.Transparent)
-                            .clickable { selectedTab = 0 }
-                            .padding(horizontal = 8.dp, vertical = 3.dp)
-                    ) {
-                        Text(
-                            text = stringResource(R.string.markdown_content_diagram),
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            color = if (selectedTab == 0) Color.White else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f)
-                        )
-                    }
-
-                    Box(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(14.dp))
-                            .background(if (selectedTab == 1) AppColors.primary else Color.Transparent)
-                            .clickable { selectedTab = 1 }
-                            .padding(horizontal = 8.dp, vertical = 3.dp)
-                    ) {
-                        Text(
-                            text = stringResource(R.string.code_block_code),
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            color = if (selectedTab == 1) Color.White else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f)
-                        )
-                    }
-                }
+                MermaidViewSelector(
+                    selected = selectedTab,
+                    onSelect = { selectedTab = it }
+                )
 
                 Spacer(modifier = Modifier.width(6.dp))
 
-                IconButton(
+                DsIconButton(
+                    icon = if (isCopied) DsRoundedIcons.Check else DsRoundedIcons.Copy,
+                    label = stringResource(if (isCopied) R.string.code_block_copied else R.string.copy_text),
                     onClick = {
                         val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
                         val clip = ClipData.newPlainText("Mermaid Diagram", code)
@@ -812,38 +783,21 @@ fun MermaidDiagramView(
                         isCopied = true
                         AppToastHelper.showToast(context.getString(R.string.markdown_content_diagram_copied), ChatToastType.SUCCESS)
                     },
-                    modifier = Modifier.size(28.dp)
-                ) {
-                    if (isCopied) {
-                        Icon(
-                            imageVector = DsRoundedIcons.Check,
-                            contentDescription = stringResource(R.string.code_block_copied),
-                            tint = QuotaGreen,
-                            modifier = Modifier.size(15.dp)
-                        )
-                    } else {
-                        Icon(
-                            imageVector = DsRoundedIcons.Copy,
-                            contentDescription = stringResource(R.string.copy_text),
-                            tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f),
-                            modifier = Modifier.size(15.dp)
-                        )
-                    }
-                }
+                    modifier = Modifier.size(28.dp),
+                    tint = if (isCopied) QuotaGreen else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f),
+                    iconSize = 15.dp
+                )
 
                 Spacer(modifier = Modifier.width(2.dp))
 
-                IconButton(
+                DsIconButton(
+                    icon = DsRoundedIcons.Fullscreen,
+                    label = stringResource(R.string.agent_tool_call_card_expand),
                     onClick = { isFullscreen = true },
-                    modifier = Modifier.size(28.dp)
-                ) {
-                    Icon(
-                        imageVector = DsRoundedIcons.Fullscreen,
-                        contentDescription = stringResource(R.string.agent_tool_call_card_expand),
-                        tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f),
-                        modifier = Modifier.size(15.dp)
-                    )
-                }
+                    modifier = Modifier.size(28.dp),
+                    tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f),
+                    iconSize = 15.dp
+                )
             }
 
             HorizontalDivider(thickness = 0.5.dp, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f))
@@ -948,16 +902,14 @@ fun MermaidFullscreenDialog(
                         .padding(horizontal = 12.dp, vertical = 8.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    IconButton(
+                    DsIconButton(
+                        icon = DsRoundedIcons.Close,
+                        label = stringResource(R.string.accounts_ui_close),
                         onClick = onDismiss,
-                        modifier = Modifier.size(36.dp)
-                    ) {
-                        Icon(
-                            imageVector = DsRoundedIcons.Close,
-                            contentDescription = stringResource(R.string.accounts_ui_close),
-                            tint = MaterialTheme.colorScheme.onSurface
-                        )
-                    }
+                        modifier = Modifier.size(36.dp),
+                        tint = MaterialTheme.colorScheme.onSurface,
+                        iconSize = 24.dp
+                    )
 
                     Spacer(modifier = Modifier.width(6.dp))
 
@@ -970,91 +922,51 @@ fun MermaidFullscreenDialog(
 
                     Spacer(modifier = Modifier.weight(1f))
 
-                    // Diagram / Code Switcher Pills
-                    Row(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(16.dp))
-                            .background(MaterialTheme.colorScheme.surfaceVariant)
-                            .padding(2.dp)
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(14.dp))
-                                .background(if (selectedTab == 0) AppColors.primary else Color.Transparent)
-                                .clickable { selectedTab = 0 }
-                                .padding(horizontal = 10.dp, vertical = 4.dp)
-                        ) {
-                            Text(
-                                text = stringResource(R.string.markdown_content_diagram),
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                color = if (selectedTab == 0) Color.White else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f)
-                            )
-                        }
-
-                        Box(
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(14.dp))
-                                .background(if (selectedTab == 1) AppColors.primary else Color.Transparent)
-                                .clickable { selectedTab = 1 }
-                                .padding(horizontal = 10.dp, vertical = 4.dp)
-                        ) {
-                            Text(
-                                text = stringResource(R.string.code_block_code),
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                color = if (selectedTab == 1) Color.White else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f)
-                            )
-                        }
-                    }
+                    MermaidViewSelector(
+                        selected = selectedTab,
+                        onSelect = { selectedTab = it }
+                    )
 
                     Spacer(modifier = Modifier.width(6.dp))
 
                     // Zoom Controls (when in Diagram mode)
                     if (selectedTab == 0) {
-                        IconButton(
+                        DsIconButton(
+                            icon = DsRoundedIcons.ZoomOut,
+                            label = stringResource(R.string.markdown_content_zoom_out),
                             onClick = { webViewRef?.zoomOut() },
-                            modifier = Modifier.size(32.dp)
-                        ) {
-                            Icon(
-                                imageVector = DsRoundedIcons.ZoomOut,
-                                contentDescription = stringResource(R.string.markdown_content_zoom_out),
-                                tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f),
-                                modifier = Modifier.size(18.dp)
-                            )
-                        }
+                            modifier = Modifier.size(32.dp),
+                            tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f),
+                            iconSize = 18.dp
+                        )
 
-                        IconButton(
+                        DsIconButton(
+                            icon = DsRoundedIcons.ZoomIn,
+                            label = stringResource(R.string.markdown_content_zoom_in),
                             onClick = { webViewRef?.zoomIn() },
-                            modifier = Modifier.size(32.dp)
-                        ) {
-                            Icon(
-                                imageVector = DsRoundedIcons.ZoomIn,
-                                contentDescription = stringResource(R.string.markdown_content_zoom_in),
-                                tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f),
-                                modifier = Modifier.size(18.dp)
-                            )
-                        }
+                            modifier = Modifier.size(32.dp),
+                            tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f),
+                            iconSize = 18.dp
+                        )
 
-                        IconButton(
+                        DsIconButton(
+                            icon = DsRoundedIcons.Refresh,
+                            label = stringResource(R.string.full_screen_image_dialog_reset_zoom),
                             onClick = {
                                 webViewRef?.loadDataWithBaseURL("https://cdn.jsdelivr.net", htmlContent, "text/html", "UTF-8", null)
                             },
-                            modifier = Modifier.size(32.dp)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Outlined.RestartAlt,
-                                contentDescription = stringResource(R.string.full_screen_image_dialog_reset_zoom),
-                                tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f),
-                                modifier = Modifier.size(18.dp)
-                            )
-                        }
+                            modifier = Modifier.size(32.dp),
+                            tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f),
+                            iconSize = 18.dp
+                        )
 
                         Spacer(modifier = Modifier.width(2.dp))
                     }
 
                     // Copy Button
-                    IconButton(
+                    DsIconButton(
+                        icon = if (isCopied) DsRoundedIcons.Check else DsRoundedIcons.Copy,
+                        label = stringResource(if (isCopied) R.string.code_block_copied else R.string.copy_text),
                         onClick = {
                             val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
                             val clip = ClipData.newPlainText("Mermaid Diagram", code)
@@ -1062,24 +974,10 @@ fun MermaidFullscreenDialog(
                             isCopied = true
                             AppToastHelper.showToast(context.getString(R.string.markdown_content_diagram_copied), ChatToastType.SUCCESS)
                         },
-                        modifier = Modifier.size(36.dp)
-                    ) {
-                        if (isCopied) {
-                            Icon(
-                                imageVector = DsRoundedIcons.Check,
-                                contentDescription = stringResource(R.string.code_block_copied),
-                                tint = QuotaGreen,
-                                modifier = Modifier.size(18.dp)
-                            )
-                        } else {
-                            Icon(
-                                imageVector = DsRoundedIcons.Copy,
-                                contentDescription = stringResource(R.string.copy_text),
-                                tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f),
-                                modifier = Modifier.size(18.dp)
-                            )
-                        }
-                    }
+                        modifier = Modifier.size(36.dp),
+                        tint = if (isCopied) QuotaGreen else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f),
+                        iconSize = 18.dp
+                    )
                 }
 
                 HorizontalDivider(thickness = 0.5.dp, color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.3f))
@@ -1848,38 +1746,32 @@ fun YouTubeVideoView(
 
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     if (isPlaying) {
-                        IconButton(
+                        DsIconButton(
+                            icon = DsRoundedIcons.Close,
+                            label = stringResource(R.string.markdown_content_close_player),
                             onClick = {
                                 ai.antigem.data.media.YouTubeMediaSessionManager.release()
                             },
-                            modifier = Modifier.size(28.dp)
-                        ) {
-                            Icon(
-                                imageVector = DsRoundedIcons.Close,
-                                contentDescription = stringResource(R.string.markdown_content_close_player),
-                                tint = MaterialTheme.colorScheme.error.copy(alpha = 0.85f),
-                                modifier = Modifier.size(16.dp)
-                            )
-                        }
+                            modifier = Modifier.size(28.dp),
+                            tint = MaterialTheme.colorScheme.error.copy(alpha = 0.85f),
+                            iconSize = 16.dp
+                        )
                         Spacer(modifier = Modifier.width(4.dp))
                     }
 
                     // Open in External App / Browser
-                    IconButton(
+                    DsIconButton(
+                        icon = DsRoundedIcons.External,
+                        label = stringResource(R.string.markdown_content_open_in_youtube),
                         onClick = {
                             try {
                                 uriHandler.openUri(videoUrl)
                             } catch (_: Exception) {}
                         },
-                        modifier = Modifier.size(28.dp)
-                    ) {
-                        Icon(
-                            imageVector = DsRoundedIcons.External,
-                            contentDescription = stringResource(R.string.markdown_content_open_in_youtube),
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f),
-                            modifier = Modifier.size(16.dp)
-                        )
-                    }
+                        modifier = Modifier.size(28.dp),
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f),
+                        iconSize = 16.dp
+                    )
                 }
             }
 
@@ -3510,4 +3402,21 @@ private fun parseTable(lines: List<String>, startIndex: Int): Pair<MarkdownBlock
     }
 
     return Pair(MarkdownBlock.Table(headers, rows, normalizedAlignments), currIndex)
+}
+
+/** Compact shared selector for inline and fullscreen diagram previews. */
+@Composable
+private fun MermaidViewSelector(selected: Int, onSelect: (Int) -> Unit) {
+    DsSlidingSelector(
+        options = listOf(
+            DsSegmentOption(0, stringResource(R.string.markdown_content_diagram)),
+            DsSegmentOption(1, stringResource(R.string.code_block_code))
+        ),
+        selected = selected,
+        onSelect = onSelect,
+        contentPadding = PaddingValues(2.dp),
+        itemSpacing = 2.dp,
+        itemContentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
+        textStyle = MaterialTheme.typography.labelMedium.copy(fontSize = 11.sp)
+    )
 }
