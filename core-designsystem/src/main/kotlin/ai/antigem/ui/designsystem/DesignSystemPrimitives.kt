@@ -1030,7 +1030,7 @@ fun DsIconButton(
                 color = tint
             )
         } else {
-            Icon(icon, contentDescription = null, tint = if (enabled) tint else tint.copy(alpha = tint.alpha * AntiGemDesign.alpha.disabled), modifier = Modifier.size(iconSize))
+            Icon(icon, contentDescription = null, tint = if (enabled) tint else tint.copy(alpha = minOf(tint.alpha, AntiGemDesign.alpha.disabled)), modifier = Modifier.size(iconSize))
         }
     }
 }
