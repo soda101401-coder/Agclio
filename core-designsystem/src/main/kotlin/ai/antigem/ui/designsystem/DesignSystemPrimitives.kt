@@ -37,6 +37,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -729,6 +730,45 @@ fun DsHairlineDivider(
         thickness = AntiGemDesign.borders.hairline,
         color = color
     )
+}
+
+/** A quiet timeline separator for dates, model changes and other conversation boundaries. */
+@Composable
+fun DsLabeledDivider(
+    label: String,
+    modifier: Modifier = Modifier,
+    icon: ImageVector? = null,
+    tint: Color = MaterialTheme.colorScheme.onSurfaceVariant,
+    onClick: (() -> Unit)? = null
+) {
+    Row(
+        modifier = modifier.fillMaxWidth()
+            .padding(horizontal = AntiGemDesign.spacing.lg, vertical = AntiGemDesign.spacing.sm),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.sm)
+    ) {
+        DsHairlineDivider(Modifier.weight(1f))
+        Row(
+            modifier = Modifier.widthIn(max = 260.dp)
+                .clip(RoundedCornerShape(AntiGemDesign.radii.pill))
+                .then(if (onClick != null) Modifier.clickable(role = Role.Button, onClick = onClick) else Modifier)
+                .padding(horizontal = AntiGemDesign.spacing.xs, vertical = AntiGemDesign.spacing.xxs),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.xs)
+        ) {
+            if (icon != null) {
+                Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(13.dp))
+            }
+            Text(
+                label,
+                style = MaterialTheme.typography.labelMedium,
+                color = tint,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+        DsHairlineDivider(Modifier.weight(1f))
+    }
 }
 
 /**
