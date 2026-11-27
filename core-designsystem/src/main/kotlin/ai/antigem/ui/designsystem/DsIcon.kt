@@ -35,7 +35,7 @@ object DsRoundedIcons {
         stroke: Float = 1.85f,
         dot: String? = null
     ): ImageVector {
-        val builder = ImageVector.Builder(name = "Agclio.$"+"name",
+        val builder = ImageVector.Builder(name = "Agclio." + name,
             defaultWidth = width.dp, defaultHeight = height.dp,
             viewportWidth = width, viewportHeight = height)
         builder.addPath(
