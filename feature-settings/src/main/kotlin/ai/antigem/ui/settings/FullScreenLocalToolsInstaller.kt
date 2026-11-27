@@ -11,8 +11,15 @@ import ai.antigem.data.local.RootfsMirror
 import ai.antigem.data.preferences.AuthPreferences
 import ai.antigem.theme.AntiGemDesign
 import ai.antigem.theme.AppColors
-import ai.antigem.theme.QuotaGreen
 import ai.antigem.ui.designsystem.DsButton
+import ai.antigem.ui.designsystem.DsSettingsRow
+import ai.antigem.ui.designsystem.DsSettingsGroup
+import ai.antigem.ui.designsystem.DsRadioButton
+import ai.antigem.ui.designsystem.DsSectionHeader
+import ai.antigem.ui.designsystem.dsStatusContentColor
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.ui.semantics.Role
 import ai.antigem.ui.designsystem.DsButtonKind
 import ai.antigem.ui.designsystem.DsCheckbox
 import ai.antigem.ui.designsystem.DsDisclosureHeader
@@ -23,32 +30,19 @@ import ai.antigem.ui.designsystem.DsHintBanner
 import ai.antigem.ui.designsystem.DsIconButton
 import ai.antigem.ui.designsystem.DsLoadingRow
 import ai.antigem.ui.designsystem.DsPageFrame
-import ai.antigem.ui.designsystem.DsProgress
 import ai.antigem.ui.designsystem.DsStatusTone
 import ai.antigem.ui.designsystem.dsGroupedCardColor
 import ai.antigem.ui.designsystem.dsSoftSelectedFill
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.tween
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.togetherWith
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -62,18 +56,14 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.font.FontFamily
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 
 /** First-launch setup of the local Linux environment (bootstrap / rootfs): pick a source, then watch it install. */
 @Composable
@@ -177,8 +167,8 @@ fun FullScreenLocalToolsInstaller(
                     DsButton(
                         text = stringResource(R.string.agent_question_panel_skip),
                         kind = DsButtonKind.TEXT,
-                        contentColor = AppColors.textSecondary,
-                        minHeight = 36.dp,
+                        contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                        minHeight = AntiGemDesign.sizes.touchTarget,
                         onClick = onSkip
                     )
                 }
@@ -189,7 +179,7 @@ fun FullScreenLocalToolsInstaller(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(start = 24.dp, end = 24.dp, top = 8.dp, bottom = 20.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
+                verticalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.md)
             ) {
                 when (val state = installerState) {
                     is LocalInstallerState.Idle -> {
@@ -237,7 +227,7 @@ fun FullScreenLocalToolsInstaller(
                         } else {
                             PrimaryButton(stringResource(R.string.checkpoint_restore_sheet_try_again), DsRoundedIcons.Refresh) { installSelected(fallbackToAuto = true) }
                         }
-                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.md)) {
                             SecondaryButton(stringResource(R.string.settings_change_source), Modifier.weight(1f)) { LocalEnvironmentManager.resetState() }
                             SecondaryButton(stringResource(R.string.agent_question_panel_skip), Modifier.weight(1f), onSkip)
                         }
@@ -254,14 +244,9 @@ fun FullScreenLocalToolsInstaller(
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
             InstallerHero(installerState, mirrorChoice = lastMirror != null)
-            Spacer(modifier = Modifier.height(28.dp))
+            Spacer(modifier = Modifier.height(AntiGemDesign.spacing.lg))
 
-            AnimatedContent(
-                targetState = installerState::class,
-                transitionSpec = { fadeIn(tween(220)) togetherWith fadeOut(tween(160)) },
-                label = "installerBody"
-            ) { _ ->
-                when (val state = installerState) {
+            when (val state = installerState) {
                     is LocalInstallerState.Idle -> SourcePicker(
                         selected = selectedSourceType,
                         selectedFileName = selectedFileUri?.toString()?.substringAfterLast("/"),
@@ -282,15 +267,14 @@ fun FullScreenLocalToolsInstaller(
                     is LocalInstallerState.AwaitingConfirmation -> {
                         val info = state.packageInfo
                         InstallerCard {
-                            DetailRow(stringResource(R.string.full_screen_local_tools_installer_release), info.releaseTag)
-                            DetailRow(stringResource(R.string.full_screen_local_tools_installer_architecture), info.arch, AppColors.primary)
-                            DetailRow(stringResource(R.string.full_screen_local_tools_installer_download_size), info.sizeFormatted, QuotaGreen)
+                            InstallerDetailRow(stringResource(R.string.full_screen_local_tools_installer_release), info.releaseTag)
+                            InstallerDetailRow(stringResource(R.string.full_screen_local_tools_installer_architecture), info.arch)
+                            InstallerDetailRow(stringResource(R.string.full_screen_local_tools_installer_download_size), info.sizeFormatted)
                             DsHairlineDivider(Modifier.padding(vertical = 10.dp))
                             Text(
                                 text = info.url,
-                                fontSize = 11.sp,
-                                fontFamily = FontFamily.Monospace,
-                                color = AppColors.textSecondary,
+                                style = AntiGemDesign.typography.codeInline,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 maxLines = 2,
                                 overflow = TextOverflow.Ellipsis
                             )
@@ -313,19 +297,18 @@ fun FullScreenLocalToolsInstaller(
                         icon = Icons.Outlined.ErrorOutline,
                         tone = DsStatusTone.DANGER
                     )
-                }
             }
 
             if (installerState is LocalInstallerState.Idle) {
-                Spacer(modifier = Modifier.height(18.dp))
-                DeviceInfoLine()
+                Spacer(modifier = Modifier.height(AntiGemDesign.spacing.lg))
+                InstallerHardwareInfo()
             }
 
             if (installerState !is LocalInstallerState.Idle && installerLogs.isNotEmpty()) {
-                Spacer(modifier = Modifier.height(16.dp))
+                Spacer(modifier = Modifier.height(AntiGemDesign.spacing.md))
                 InstallerLog(installerLogs, expanded = showLogs, onToggle = { showLogs = !showLogs })
             }
-            Spacer(modifier = Modifier.height(24.dp))
+            Spacer(modifier = Modifier.height(AntiGemDesign.spacing.lg))
         }
     }
 }
@@ -333,21 +316,12 @@ fun FullScreenLocalToolsInstaller(
 @Composable
 private fun InstallerHero(state: LocalInstallerState, mirrorChoice: Boolean = false) {
     val (icon, tint) = when (state) {
-        is LocalInstallerState.Success -> DsRoundedIcons.Check to QuotaGreen
-        is LocalInstallerState.Error -> Icons.Default.ErrorOutline to AppColors.danger
-        else -> DsRoundedIcons.Terminal to AppColors.primary
+        is LocalInstallerState.Success -> DsRoundedIcons.Check to dsStatusContentColor(DsStatusTone.SUCCESS)
+        is LocalInstallerState.Error -> Icons.Default.ErrorOutline to dsStatusContentColor(DsStatusTone.DANGER)
+        else -> DsRoundedIcons.Runtime to DsRoundedIcons.foreground()
     }
-    val animatedTint by animateColorAsState(tint, label = "heroTint")
-    Box(
-        modifier = Modifier
-            .size(76.dp)
-            .clip(RoundedCornerShape(24.dp))
-            .background(Brush.linearGradient(listOf(animatedTint, animatedTint.copy(alpha = 0.65f)))),
-        contentAlignment = Alignment.Center
-    ) {
-        Icon(imageVector = icon, contentDescription = null, tint = Color.White, modifier = Modifier.size(38.dp))
-    }
-    Spacer(modifier = Modifier.height(22.dp))
+    Icon(imageVector = icon, contentDescription = null, tint = tint, modifier = Modifier.size(48.dp))
+    Spacer(modifier = Modifier.height(AntiGemDesign.spacing.lg))
     Text(
         text = when (state) {
             is LocalInstallerState.Success -> stringResource(R.string.full_screen_local_tools_installer_you_re_all_set)
@@ -360,9 +334,8 @@ private fun InstallerHero(state: LocalInstallerState, mirrorChoice: Boolean = fa
             is LocalInstallerState.Configuring,
             is LocalInstallerState.Verifying -> stringResource(R.string.full_screen_local_tools_installer_installing)
         },
-        fontSize = 25.sp,
-        fontWeight = FontWeight.Bold,
-        color = AppColors.onBackground,
+        style = AntiGemDesign.typography.pageTitle,
+        color = MaterialTheme.colorScheme.onSurface,
         textAlign = TextAlign.Center
     )
     Spacer(modifier = Modifier.height(8.dp))
@@ -381,9 +354,8 @@ private fun InstallerHero(state: LocalInstallerState, mirrorChoice: Boolean = fa
             is LocalInstallerState.AwaitingConfirmation -> stringResource(R.string.full_screen_local_tools_installer_review_the_details_and_confirm)
             else -> stringResource(R.string.full_screen_local_tools_installer_this_takes_a_few_minutes_you_can)
         },
-        fontSize = 14.sp,
-        lineHeight = 20.sp,
-        color = AppColors.textSecondary,
+        style = AntiGemDesign.typography.rowSubtitle,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
         textAlign = TextAlign.Center,
         modifier = Modifier.padding(horizontal = 8.dp)
     )
@@ -402,17 +374,17 @@ private fun SourcePicker(
     onPickZip: () -> Unit,
     onOpenChroot: () -> Unit
 ) {
-    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+    Column(Modifier.selectableGroup(), verticalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.md)) {
         SourceOption(
-            icon = Icons.Outlined.CloudDownload,
+            icon = DsRoundedIcons.Download,
             title = stringResource(R.string.settings_full_environment),
             tag = stringResource(R.string.settings_full_environment_size, LocalEnvironmentManager.ROOTFS_SIZE_LABEL),
             description = stringResource(R.string.settings_full_environment_desc),
             selected = selected == 0,
             onClick = { onSelect(0) }
         ) {
-            AnimatedVisibility(visible = selected == 0) {
-                Column(modifier = Modifier.padding(top = 12.dp)) {
+            DsExpandableContent(expanded = selected == 0) {
+                Column(modifier = Modifier.padding(top = AntiGemDesign.spacing.md, bottom = AntiGemDesign.spacing.md)) {
                     MirrorChooser(selected = selectedMirror, onSelect = onSelectMirror)
                 }
             }
@@ -426,11 +398,12 @@ private fun SourcePicker(
             onClick = { onSelect(1) }
         )
         SourceOption(
-            icon = Icons.Outlined.Storage,
+            icon = DsRoundedIcons.Runtime,
             title = "Ubuntu chroot（root）",
             tag = "已 root 的手机 · Magisk / KernelSU / APatch",
             description = "真正的 Ubuntu，代替 Agclio 的内置环境：apt、glibc、sudo。会打开它自己的设置页：版本、位置、用户、软件包，或本机已有的安装。",
             selected = false,
+            selectable = false,
             onClick = onOpenChroot
         )
         SourceOption(
@@ -441,8 +414,8 @@ private fun SourcePicker(
             selected = selected == 2,
             onClick = { onSelect(2) }
         ) {
-            AnimatedVisibility(visible = selected == 2) {
-                Column(modifier = Modifier.padding(top = 12.dp)) {
+            DsExpandableContent(expanded = selected == 2) {
+                Column(modifier = Modifier.padding(top = AntiGemDesign.spacing.md, bottom = AntiGemDesign.spacing.md)) {
                     DsButton(
                         text = if (selectedFileName != null) stringResource(R.string.full_screen_local_tools_installer_choose_another_file) else stringResource(R.string.full_screen_local_tools_installer_choose_file),
                         kind = DsButtonKind.OUTLINE,
@@ -452,9 +425,8 @@ private fun SourcePicker(
                     if (selectedFileName != null) {
                         Text(
                             text = selectedFileName,
-                            fontSize = 12.sp,
-                            fontFamily = FontFamily.Monospace,
-                            color = QuotaGreen,
+                            style = AntiGemDesign.typography.codeInline,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.padding(top = 8.dp)
@@ -474,8 +446,8 @@ private fun SourcePicker(
                             )
                             Text(
                                 text = "完整恢复备份（覆盖 home/；默认仅修复系统并保留项目与登录状态）",
-                                fontSize = 12.sp,
-                                color = AppColors.textSecondary
+                                style = AntiGemDesign.typography.rowSubtitle,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
                     }
@@ -488,310 +460,177 @@ private fun SourcePicker(
 @Composable
 private fun MirrorChooser(selected: RootfsMirror, onSelect: (RootfsMirror) -> Unit) {
     val uriHandler = LocalUriHandler.current
-    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-        LocalEnvironmentManager.ROOTFS_MIRRORS.forEach { mirror ->
-            val isSelected = mirror == selected
-            Surface(
-                onClick = { onSelect(mirror) },
-                shape = RoundedCornerShape(AntiGemDesign.radii.md),
-                color = if (isSelected) dsSoftSelectedFill() else dsGroupedCardColor(),
-                border = BorderStroke(1.dp, if (isSelected) MaterialTheme.colorScheme.onSurface.copy(alpha = 0.35f) else AppColors.border.copy(alpha = 0.6f)),
-                modifier = Modifier.weight(1f)
-            ) {
-                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(start = 12.dp)) {
-                    Text(
-                        text = mirror.label,
-                        fontSize = 13.sp,
-                        fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
-                        color = MaterialTheme.colorScheme.onSurface,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f)
-                    )
-                    DsIconButton(
-                        icon = DsRoundedIcons.External,
-                        label = stringResource(R.string.full_screen_local_tools_installer_open_the_download_page, mirror.label.toString()),
-                        iconSize = 16.dp,
-                        onClick = { runCatching { uriHandler.openUri(LocalEnvironmentManager.rootfsPage(mirror)) } }
-                    )
-                }
+    val mirrors = LocalEnvironmentManager.ROOTFS_MIRRORS
+    DsSettingsGroup(mirrors.size, modifier = Modifier.selectableGroup()) { index ->
+        val mirror = mirrors[index]
+        DsSettingsRow(
+            title = mirror.label,
+            modifier = Modifier.selectable(selected = mirror == selected, role = Role.RadioButton, onClick = { onSelect(mirror) }),
+            leading = { DsRadioButton(selected = mirror == selected, onClick = null) },
+            trailing = {
+                DsIconButton(icon = DsRoundedIcons.External,
+                    label = stringResource(R.string.full_screen_local_tools_installer_open_the_download_page, mirror.label.toString()),
+                    onClick = { runCatching { uriHandler.openUri(LocalEnvironmentManager.rootfsPage(mirror)) } })
             }
-        }
+        )
     }
 }
 
 @Composable
-private fun SourceOption(
+internal fun SourceOption(
     icon: ImageVector,
     title: String,
     tag: String?,
     description: String,
     selected: Boolean,
+    selectable: Boolean = true,
     onClick: () -> Unit,
     extra: @Composable ColumnScope.() -> Unit = {}
 ) {
-    val borderColor by animateColorAsState(
-        if (selected) MaterialTheme.colorScheme.onSurface.copy(alpha = 0.35f) else AppColors.border.copy(alpha = 0.6f),
-        label = "optionBorder"
-    )
-    Surface(
-        onClick = onClick,
-        shape = RoundedCornerShape(AntiGemDesign.radii.cardGroup),
-        color = if (selected) dsSoftSelectedFill() else dsGroupedCardColor(),
-        border = BorderStroke(if (selected) 1.5.dp else 1.dp, borderColor),
-        modifier = Modifier.fillMaxWidth()
-    ) {
-        Column(modifier = Modifier.padding(16.dp)) {
-            Row(verticalAlignment = Alignment.Top) {
-                Box(
-                    modifier = Modifier
-                        .size(40.dp)
-                        .clip(CircleShape)
-                        .background((if (selected) AppColors.primary else AppColors.textSecondary).copy(alpha = 0.12f)),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(
-                        imageVector = icon,
-                        contentDescription = null,
-                        tint = if (selected) AppColors.primary else AppColors.textSecondary,
-                        modifier = Modifier.size(20.dp)
-                    )
-                }
-                Spacer(modifier = Modifier.width(14.dp))
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(title, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = AppColors.onBackground)
-                    if (tag != null) {
-                        Text(tag, fontSize = 12.sp, fontWeight = FontWeight.Medium, color = if (selected) AppColors.primary else AppColors.textSecondary)
-                    }
-                    Spacer(modifier = Modifier.height(4.dp))
-                    Text(description, fontSize = 12.5.sp, lineHeight = 17.sp, color = AppColors.textSecondary)
-                }
-                Spacer(modifier = Modifier.width(10.dp))
-                Box(
-                    modifier = Modifier
-                        .size(22.dp)
-                        .clip(CircleShape)
-                        .then(
-                            if (selected) Modifier.background(AppColors.primary)
-                            else Modifier.border(1.5.dp, AppColors.border, CircleShape)
-                        ),
-                    contentAlignment = Alignment.Center
-                ) {
-                    if (selected) {
-                        Icon(DsRoundedIcons.Check, contentDescription = stringResource(R.string.project_picker_bottom_sheet_selected), tint = Color.White, modifier = Modifier.size(14.dp))
-                    }
-                }
+    DsGroupedCard(containerColor = if (selected) dsSoftSelectedFill() else dsGroupedCardColor()) {
+        Column(
+            modifier = if (selectable) Modifier.selectable(selected = selected, role = Role.RadioButton, onClick = onClick)
+                else Modifier.clickable(onClick = onClick)
+        ) {
+            DsSettingsRow(
+                title = title,
+                icon = icon,
+                trailing = if (selectable) { { DsRadioButton(selected = selected, onClick = null) } } else null,
+                showChevron = !selectable
+            )
+            Column(Modifier.fillMaxWidth().padding(start = AntiGemDesign.spacing.lg, end = AntiGemDesign.spacing.lg, bottom = AntiGemDesign.spacing.md),
+                verticalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.xs)) {
+                tag?.let { Hint(it) }
+                Hint(description)
             }
-            extra()
         }
+        Column(Modifier.fillMaxWidth().padding(horizontal = AntiGemDesign.spacing.md)) { extra() }
     }
 }
 
 @Composable
-private fun InstallSteps(state: LocalInstallerState) {
+internal fun InstallSteps(state: LocalInstallerState) {
     val active = when (state) {
         is LocalInstallerState.Downloading -> 0
         is LocalInstallerState.Extracting -> 1
         is LocalInstallerState.Configuring -> 2
         is LocalInstallerState.Verifying -> 3
-        else -> 4
+        else -> return
     }
-    val titles = listOf("下载", "解压文件", "配置 shell", "校验")
+    val titles = listOf(
+        stringResource(R.string.local_tools_install_dialog_step_1_downloading_importing),
+        stringResource(R.string.local_tools_install_dialog_step_2_unzipping_extracting),
+        stringResource(R.string.local_tools_install_dialog_step_3_configuring_shell_permissions),
+        stringResource(R.string.local_tools_install_dialog_step_4_verifying_local_environment)
+    )
     InstallerCard {
-        titles.forEachIndexed { i, title ->
-            StepRow(index = i, title = title, done = i < active, current = i == active, last = i == titles.lastIndex) {
+        titles.forEachIndexed { index, title ->
+            if (index > 0) DsHairlineDivider()
+            if (index == active) {
+                DsLoadingRow(title)
+                // Runtime totals may be estimates; do not display an unverified percentage.
                 when (state) {
                     is LocalInstallerState.Downloading -> {
-                        StepProgress(state.progressFraction)
-                        Row(modifier = Modifier.fillMaxWidth().padding(top = 6.dp)) {
-                            Text(
-                                stringResource(R.string.agent_question_panel_of, (LocalEnvironmentManager.formatFileSize(state.bytesDownloaded)).toString(), (LocalEnvironmentManager.formatFileSize(state.totalBytes)).toString()),
-                                fontSize = 12.sp,
-                                color = AppColors.textSecondary,
-                                modifier = Modifier.weight(1f)
-                            )
-                            Text(state.speedText, fontSize = 12.sp, color = AppColors.textSecondary)
-                        }
+                        if (state.bytesDownloaded > 0) StepDetail(LocalEnvironmentManager.formatFileSize(state.bytesDownloaded), mono = true)
+                        StepDetail(state.speedText)
                     }
-                    is LocalInstallerState.Extracting -> {
-                        StepProgress(state.progressFraction)
-                        StepDetail(state.currentFileName, mono = true)
-                    }
-                    is LocalInstallerState.Configuring -> {
-                        StepProgress(state.progressFraction)
-                        StepDetail(state.stepDescription)
-                    }
-                    is LocalInstallerState.Verifying -> StepDetail("Running: ${state.testName}", mono = true)
-                    else -> {}
+                    is LocalInstallerState.Extracting -> StepDetail(state.currentFileName, mono = true)
+                    is LocalInstallerState.Configuring -> StepDetail(state.stepDescription)
+                    is LocalInstallerState.Verifying -> StepDetail(state.testName, mono = true)
+                    else -> Unit
                 }
+            } else {
+                DsSettingsRow(title = title, leading = {
+                    if (index < active) Icon(DsRoundedIcons.Check, null,
+                        tint = dsStatusContentColor(DsStatusTone.SUCCESS), modifier = Modifier.size(DsRoundedIcons.settingsSize))
+                    else Text("${index + 1}", style = AntiGemDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                })
             }
         }
-    }
-}
-
-@Composable
-private fun StepRow(
-    index: Int,
-    title: String,
-    done: Boolean,
-    current: Boolean,
-    last: Boolean,
-    detail: @Composable ColumnScope.() -> Unit
-) {
-    Row(modifier = Modifier.fillMaxWidth().height(IntrinsicSize.Min)) {
-        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            Box(
-                modifier = Modifier
-                    .size(26.dp)
-                    .clip(CircleShape)
-                    .background(
-                        when {
-                            done -> QuotaGreen
-                            current -> AppColors.primary
-                            else -> AppColors.fill
-                        }
-                    ),
-                contentAlignment = Alignment.Center
-            ) {
-                when {
-                    done -> Icon(DsRoundedIcons.Check, contentDescription = null, tint = Color.White, modifier = Modifier.size(15.dp))
-                    current -> CircularProgressIndicator(color = Color.White, strokeWidth = 2.dp, modifier = Modifier.size(14.dp))
-                    else -> Text("${index + 1}", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = AppColors.textSecondary)
-                }
-            }
-            if (!last) {
-                Box(
-                    modifier = Modifier
-                        .width(2.dp)
-                        .weight(1f)
-                        .padding(vertical = 3.dp)
-                        .background(if (done) QuotaGreen.copy(alpha = 0.6f) else AppColors.border.copy(alpha = 0.6f))
-                )
-            }
-        }
-        Spacer(modifier = Modifier.width(14.dp))
-        Column(
-            modifier = Modifier
-                .weight(1f)
-                .padding(top = 3.dp, bottom = if (last) 0.dp else 18.dp)
-        ) {
-            Text(
-                text = title,
-                fontSize = 14.5.sp,
-                fontWeight = if (current) FontWeight.SemiBold else FontWeight.Medium,
-                color = if (done || current) AppColors.onBackground else AppColors.textSecondary
-            )
-            if (current) {
-                Spacer(modifier = Modifier.height(8.dp))
-                detail()
-            }
-        }
-    }
-}
-
-@Composable
-private fun StepProgress(fraction: Float) {
-    val animated by animateFloatAsState(fraction, animationSpec = tween(300, easing = LinearEasing), label = "stepProgress")
-    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-        DsProgress(progress = animated, modifier = Modifier.weight(1f))
-        Text("${(fraction * 100).toInt()}%", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface)
     }
 }
 
 @Composable
 private fun StepDetail(text: String, mono: Boolean = false) {
-    Text(
-        text = text,
-        fontSize = 12.sp,
-        fontFamily = if (mono) FontFamily.Monospace else FontFamily.Default,
-        color = AppColors.textSecondary,
-        maxLines = 1,
-        overflow = TextOverflow.Ellipsis,
-        modifier = Modifier.padding(top = 6.dp)
-    )
+    Text(text = text, style = if (mono) AntiGemDesign.typography.codeInline else AntiGemDesign.typography.rowSubtitle,
+        color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(vertical = AntiGemDesign.spacing.xs))
 }
 
 @Composable
 private fun InstallerCard(content: @Composable ColumnScope.() -> Unit) {
     DsGroupedCard {
-        Column(modifier = Modifier.padding(18.dp), content = content)
+        Column(modifier = Modifier.padding(AntiGemDesign.spacing.md), content = content)
     }
 }
 
 @Composable
-private fun DetailRow(label: String, value: String, valueColor: Color = AppColors.onBackground) {
+internal fun InstallerDetailRow(label: String, value: String, valueColor: Color = MaterialTheme.colorScheme.onSurface) {
     Row(modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
-        Text(label, fontSize = 13.sp, color = AppColors.textSecondary, modifier = Modifier.weight(1f))
-        Text(value, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, fontFamily = FontFamily.Monospace, color = valueColor)
+        Text(label, style = AntiGemDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f).padding(end = AntiGemDesign.spacing.sm))
+        Text(value, style = AntiGemDesign.typography.codeInline, color = valueColor, modifier = Modifier.weight(1f), textAlign = TextAlign.End)
     }
 }
 
 @Composable
-private fun DeviceInfoLine() {
+internal fun InstallerHardwareInfo() {
     val hw = remember { LocalEnvironmentManager.getDeviceHardwareInfo() }
-    val va = when (hw.vaBits) {
-        48 -> "48 位地址空间" to QuotaGreen
-        39 -> "39 位地址空间" to AppColors.warning
-        else -> null
-    }
-    val atomics = when (hw.hasAtomics) {
-        true -> "LSE 原子操作" to QuotaGreen
-        false -> "无 LSE 原子操作" to AppColors.danger
-        else -> null
-    }
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.Center,
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Icon(DsRoundedIcons.Memory, contentDescription = null, tint = AppColors.textSecondary, modifier = Modifier.size(14.dp))
-        Spacer(modifier = Modifier.width(6.dp))
-        Text(hw.arch, fontSize = 12.sp, fontFamily = FontFamily.Monospace, color = AppColors.textSecondary)
-        listOfNotNull(va, atomics).forEach { (label, color) ->
-            Text("  ·  ", fontSize = 12.sp, color = AppColors.textSecondary)
-            Box(modifier = Modifier.size(6.dp).clip(CircleShape).background(color))
-            Spacer(modifier = Modifier.width(5.dp))
-            Text(label, fontSize = 12.sp, color = AppColors.textSecondary)
+    DsGroupedCard {
+        Column(Modifier.padding(AntiGemDesign.spacing.md)) {
+            DsSectionHeader(stringResource(R.string.local_tools_install_dialog_device_hardware_capabilities))
+            InstallerDetailRow(stringResource(R.string.local_tools_install_dialog_arch), hw.arch)
+            DsHairlineDivider()
+            InstallerDetailRow(stringResource(R.string.local_tools_install_dialog_address_space),
+                when (hw.vaBits) {
+                    48 -> stringResource(R.string.local_tools_install_dialog_48_bit)
+                    39 -> stringResource(R.string.local_tools_install_dialog_39_bit)
+                    else -> "N/A"
+                }, dsStatusContentColor(when (hw.vaBits) {
+                    48 -> DsStatusTone.SUCCESS
+                    39 -> DsStatusTone.WARNING
+                    else -> DsStatusTone.NEUTRAL
+                }))
+            DsHairlineDivider()
+            InstallerDetailRow(stringResource(R.string.local_tools_install_dialog_atomics),
+                when (hw.hasAtomics) {
+                    true -> stringResource(R.string.local_tools_install_dialog_supported)
+                    false -> stringResource(R.string.claude_providers_page_none)
+                    else -> "N/A"
+                }, dsStatusContentColor(when (hw.hasAtomics) {
+                    true -> DsStatusTone.SUCCESS
+                    false -> DsStatusTone.DANGER
+                    else -> DsStatusTone.NEUTRAL
+                }))
         }
     }
 }
 
 @Composable
-private fun InstallerLog(lines: List<String>, expanded: Boolean, onToggle: () -> Unit) {
+internal fun InstallerLog(lines: List<String>, expanded: Boolean, onToggle: () -> Unit) {
     val listState = rememberLazyListState()
-    LaunchedEffect(lines.size, expanded) {
-        if (expanded && lines.isNotEmpty()) listState.animateScrollToItem(lines.size - 1)
+    val reducedMotion = AntiGemDesign.reducedMotion
+    LaunchedEffect(lines.size, expanded, reducedMotion) {
+        if (expanded && lines.isNotEmpty()) {
+            if (reducedMotion) listState.scrollToItem(lines.size - 1) else listState.animateScrollToItem(lines.size - 1)
+        }
     }
     Column(modifier = Modifier.fillMaxWidth()) {
         DsDisclosureHeader(
-            title = if (expanded) stringResource(R.string.full_screen_local_tools_installer_hide_details) else stringResource(R.string.full_screen_local_tools_installer_show_details),
-            expanded = expanded,
-            onToggle = onToggle,
-            compact = true
+            title = stringResource(R.string.local_tools_install_dialog_installation_logs, lines.size.toString()),
+            expanded = expanded, onToggle = onToggle, compact = true
         )
         DsExpandableContent(expanded = expanded) {
-            LazyColumn(
-                state = listState,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(top = 6.dp)
-                    .heightIn(min = 80.dp, max = 220.dp)
-                    .clip(RoundedCornerShape(AntiGemDesign.radii.md))
-                    .background(AppColors.terminalBg)
-                    .padding(12.dp)
-            ) {
-                items(lines) { line ->
-                    Text(
-                        text = line,
-                        fontSize = 10.5.sp,
-                        fontFamily = FontFamily.Monospace,
-                        lineHeight = 14.sp,
-                        color = when {
-                            line.contains("⚠") || line.contains("Fail") || line.contains("Error") -> AppColors.danger
-                            line.contains("✓") || line.contains("Success") || line.contains("ready") || line.contains("Extracted") -> QuotaGreen
-                            else -> AppColors.editorText
-                        }
-                    )
+            if (lines.isEmpty()) {
+                Hint(stringResource(R.string.local_tools_install_dialog_logs_will_appear_here_once_installation_begins))
+            } else {
+                LazyColumn(
+                    state = listState,
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 60.dp, max = 180.dp)
+                        .clip(RoundedCornerShape(AntiGemDesign.radii.md))
+                        .background(AppColors.terminalBg).padding(AntiGemDesign.spacing.sm)
+                ) {
+                    items(lines) { line ->
+                        Text(line, style = AntiGemDesign.typography.codeBlock, color = AppColors.terminalFg)
+                    }
                 }
             }
         }
@@ -806,7 +645,7 @@ private fun PrimaryButton(text: String, icon: ImageVector?, onClick: () -> Unit)
         kind = DsButtonKind.PRIMARY,
         leadingIcon = icon,
         modifier = Modifier.fillMaxWidth(),
-        minHeight = 50.dp
+        minHeight = AntiGemDesign.sizes.touchTarget
     )
 }
 
@@ -817,6 +656,6 @@ private fun SecondaryButton(text: String, modifier: Modifier = Modifier.fillMaxW
         onClick = onClick,
         kind = DsButtonKind.OUTLINE,
         modifier = modifier,
-        minHeight = 46.dp
+        minHeight = AntiGemDesign.sizes.touchTarget
     )
 }
