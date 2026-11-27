@@ -27,8 +27,10 @@ def send_frame(process, payload):
     process.stdin.flush()
 
 
-def launch(process, argv, env, terminal=None):
+def launch(process, argv, env, terminal=None, *, owned_tree=False):
     request = {"argv": argv, "env": env}
+    if owned_tree:
+        request["owned_tree"] = True
     if terminal is not None:
         request["terminal"] = terminal
     send_frame(process, json.dumps(request).encode())

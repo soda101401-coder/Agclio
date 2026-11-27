@@ -7,6 +7,7 @@ pub struct SupervisedChild {
     child: Child,
     pid: libc::pid_t,
     cleanup_needed: bool,
+    owned_tree: bool,
 }
 
 pub fn guard_parent(command: &mut Command) {
@@ -26,7 +27,7 @@ pub fn guard_parent(command: &mut Command) {
 }
 
 impl SupervisedChild {
-    pub fn spawn(command: &mut Command) -> io::Result<Self> {
+    pub fn spawn(command: &mut Command, owned_tree: bool) -> io::Result<Self> {
         // Reparent orphaned members of the CLI group to the supervisor.
         if unsafe { libc::prctl(libc::PR_SET_CHILD_SUBREAPER, 1, 0, 0, 0) } < 0 {
             return Err(io::Error::last_os_error());
@@ -37,6 +38,7 @@ impl SupervisedChild {
             child,
             pid,
             cleanup_needed: true,
+            owned_tree,
         })
     }
 
@@ -83,21 +85,7 @@ impl SupervisedChild {
             }
             wait_for_cleanup(deadline)?;
         };
-        // Reap adopted descendants in the owned process group. Jobs that
-        // established another process group are outside this guarantee.
-        loop {
-            let result = unsafe { libc::waitpid(-self.pid, std::ptr::null_mut(), libc::WNOHANG) };
-            if result == 0 {
-                wait_for_cleanup(deadline)?;
-            } else if result < 0 {
-                let error = io::Error::last_os_error();
-                match error.raw_os_error() {
-                    Some(libc::ECHILD) => break,
-                    Some(libc::EINTR) => wait_for_cleanup(deadline)?,
-                    _ => return Err(error),
-                }
-            }
-        }
+        self.reap_descendants(deadline)?;
         Ok(status
             .code()
             .unwrap_or_else(|| 128 + status.signal().unwrap_or(0)))
@@ -105,12 +93,92 @@ impl SupervisedChild {
 }
 
 impl SupervisedChild {
+    fn reap_descendants(&self, deadline: Instant) -> io::Result<()> {
+        let target = if self.owned_tree { -1 } else { -self.pid };
+        loop {
+            if self.owned_tree {
+                // Only the single-threaded supervisor reaps these direct children.
+                // A live child or zombie pins its PID until our own waitpid.
+                for child in adopted_children()? {
+                    let mut info: libc::siginfo_t = unsafe { std::mem::zeroed() };
+                    let result = unsafe {
+                        libc::waitid(
+                            libc::P_PID,
+                            child as libc::id_t,
+                            &mut info,
+                            libc::WEXITED | libc::WNOHANG | libc::WNOWAIT,
+                        )
+                    };
+                    if result == 0 && unsafe { libc::kill(child, libc::SIGKILL) } < 0 {
+                        let error = io::Error::last_os_error();
+                        if error.raw_os_error() != Some(libc::ESRCH) {
+                            return Err(error);
+                        }
+                    }
+                }
+            }
+            let result = unsafe { libc::waitpid(target, std::ptr::null_mut(), libc::WNOHANG) };
+            if result == 0 {
+                wait_for_cleanup(deadline)?;
+            } else if result < 0 {
+                let error = io::Error::last_os_error();
+                match error.raw_os_error() {
+                    Some(libc::ECHILD) => return Ok(()),
+                    Some(libc::EINTR) => wait_for_cleanup(deadline)?,
+                    _ => return Err(error),
+                }
+            }
+        }
+    }
+
     pub fn close(&mut self) -> io::Result<()> {
         if self.cleanup_needed {
             self.finish()?;
         }
         Ok(())
     }
+}
+
+fn adopted_children() -> io::Result<Vec<libc::pid_t>> {
+    let parent = process::id();
+    match std::fs::read_to_string(format!("/proc/self/task/{parent}/children")) {
+        Ok(children) => {
+            return Ok(children
+                .split_whitespace()
+                .filter_map(|value| value.parse().ok())
+                .filter(|pid| *pid > 1)
+                .collect())
+        }
+        Err(error)
+            if matches!(
+                error.kind(),
+                io::ErrorKind::NotFound | io::ErrorKind::PermissionDenied
+            ) => {}
+        Err(error) => return Err(error),
+    }
+    // Android kernels may omit CONFIG_PROC_CHILDREN. Read only visible process
+    // metadata and verify direct parenthood with waitid before sending a signal.
+    let parent = parent.to_string();
+    let mut children = Vec::new();
+    for entry in std::fs::read_dir("/proc")? {
+        let entry = entry?;
+        let Ok(pid) = entry.file_name().to_string_lossy().parse::<libc::pid_t>() else {
+            continue;
+        };
+        if pid <= 1 {
+            continue;
+        }
+        if let Ok(stat) = std::fs::read_to_string(entry.path().join("stat")) {
+            if stat
+                .rsplit_once(')')
+                .and_then(|(_, fields)| fields.split_whitespace().nth(1))
+                == Some(parent.as_str())
+            {
+                children.push(pid);
+            }
+        }
+    }
+    Ok(children)
 }
 
 fn wait_for_cleanup(deadline: Instant) -> io::Result<()> {

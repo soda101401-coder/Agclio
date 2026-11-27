@@ -1,4 +1,5 @@
 use crate::process::SupervisedChild;
+use crate::session::Phase;
 use serde::Deserialize;
 use std::fs::File;
 use std::io::{self, Read, Write};
@@ -158,7 +159,13 @@ fn retryable(error: &io::Error) -> bool {
     )
 }
 
-pub fn run(mut command: Command, size: Size, cancelled: impl Fn() -> bool) -> io::Result<i32> {
+pub fn run(
+    mut command: Command,
+    size: Size,
+    owned_tree: bool,
+    cancelled: impl Fn() -> bool,
+    started: impl FnOnce() -> io::Result<()>,
+) -> io::Result<(Phase, i32)> {
     let (mut master, slave) = open(size)?;
     command
         .stdin(Stdio::from(slave.try_clone()?))
@@ -175,9 +182,9 @@ pub fn run(mut command: Command, size: Size, cancelled: impl Fn() -> bool) -> io
     }
     nonblocking(libc::STDIN_FILENO)?;
     nonblocking(libc::STDOUT_FILENO)?;
-    let mut child = SupervisedChild::spawn(&mut command)?;
+    let mut child = SupervisedChild::spawn(&mut command, owned_tree)?;
     drop(command);
-    let result = relay(&mut child, &mut master, cancelled);
+    let result = started().and_then(|()| relay(&mut child, &mut master, cancelled));
     // Hang up the controlling terminal before terminating the owned group.
     drop(master);
     let cleanup = child.close();
@@ -188,7 +195,7 @@ fn relay(
     child: &mut SupervisedChild,
     master: &mut File,
     cancelled: impl Fn() -> bool,
-) -> io::Result<i32> {
+) -> io::Result<(Phase, i32)> {
     let fd = master.as_raw_fd();
     let mut input = Fd(libc::STDIN_FILENO);
     let mut output = Fd(libc::STDOUT_FILENO);
@@ -200,7 +207,7 @@ fn relay(
     let mut exited = None;
     loop {
         if cancelled() {
-            return Ok(143);
+            return Ok((Phase::Cancelled, 143));
         }
         if exited.is_none() && child.exited()? {
             exited = Some((child.finish()?, Instant::now() + Duration::from_secs(1)));
@@ -208,7 +215,7 @@ fn relay(
         }
         if let Some((status, deadline)) = exited {
             if !open && unread.is_empty() {
-                return Ok(status);
+                return Ok((Phase::Exited, status));
             }
             if Instant::now() >= deadline {
                 return Err(io::Error::new(
@@ -245,7 +252,7 @@ fn relay(
         }
         poll(&mut fields)?;
         if !pending_input.is_empty() && fields[0].revents & libc::POLLHUP != 0 {
-            return Ok(143);
+            return Ok((Phase::Cancelled, 143));
         }
         if pending_input.is_empty() && fields[0].revents != 0 {
             match frames.next(&mut input) {
@@ -256,7 +263,7 @@ fn relay(
                         return Err(io::Error::last_os_error());
                     }
                 }
-                Ok(Some(Input::Cancel)) => return Ok(143),
+                Ok(Some(Input::Cancel)) => return Ok((Phase::Cancelled, 143)),
                 Ok(None) => {}
                 Err(error) if retryable(&error) => {}
                 Err(error) => return Err(error),

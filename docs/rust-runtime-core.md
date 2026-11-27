@@ -61,3 +61,17 @@ python3 native/runtime-core/tmux_smoke.py "$binary"
 Go Bridge 的通用职责包括服务健康、连接及鉴权、文件、Git、项目、模型目录与工具配置。Claude、Codex 与 OpenCode 管理器同时承担进程启动和各自协议解析。Hub 有自己的发现及服务生命周期。拆分时以 `RuntimeEnvironment` 和执行句柄为入口，共用 cwd、argv、环境、stdio/PTY、取消与退出状态。Claude stream-json、Codex JSON-RPC、OpenCode 服务事件以及 Hub 发现继续交由各适配层。Go 的现有 HTTP 和协议实现可与 Rust 执行模块逐个对接，本阶段保留 Go Bridge 源码。
 
 Memory Core 的未来接口放在 Agent 会话编排侧。上层以工作区和会话标识查询可用上下文，并把经确认的记忆事件交给独立服务。执行内核的启动帧只承载进程参数和显式环境变量。现有 Go `/api/memory/` 和 `~/.antigem/memory` 保留给原路径，Rust 内核未接入它们。
+
+## 第三阶段执行登记与恢复
+
+Android 的 Go 和 Rust Termux stdio 入口都返回 `RuntimeExecutionHandle`。原有调用仍通过同一个 `RuntimeStdioProcess` 使用管道和取消。新句柄提供 UUID 和进程状态，`RuntimeExecutions.inspect` 与 `cancel` 在本次应用进程内按 UUID 操作。应用主动退出时拒绝新登记，停止仍存活的任务，并继续执行各运行环境已有的退出策略。
+
+Rust 的 stdio 与 PTY 可在原有启动参数后传入一个绝对登记目录。目录必须由调用方创建，归应用 UID 所有、权限为 0700，末级目录名为 32 位小写十六进制执行 ID。一个 ID 只能登记一次，同目录的排他租约阻止并发重复执行。调用方应保留所需的终态记录，并在确认无任务持有目录后回收。状态目录只写执行 ID、传输类型、阶段、修订号和退出码，不写 argv、环境、Agent 会话或输出。
+
+`agclio-runtime-core session-status-v1 <登记目录>` 可从另一连接读取状态。状态依次经过 `launching`、`running` 和终态 `exited`、`cancelled` 或 `failed`。如果尚处活动状态但租约已释放，查询返回 `lost`。修订号用于判断是否发生变化，轮询可能跳过中间阶段。执行 ID 标识一次尝试。恢复前先核对终态，再由适配层用原 Agent 会话 ID 或 tmux 会话重新建立连接，新的执行使用新 ID。已有匿名管道不能从另一进程重新打开。
+
+启动帧可选 `"owned_tree":true`。仅独占进程树的调用方应启用它。监督器结束任务时清理原进程组及已被收养的脱组后代。Android 内核缺少 `/proc/.../children` 时使用可见的进程元数据，在发送信号前以 `waitid` 验证直接亲子关系。默认仍按进程组清理，允许 tmux 等调用方管理持久服务。监督器被强杀后，可报告失联且直接 CLI 受父死亡信号保护。已经脱组的后代需要独立于单个监督器的所有者，集中集成时需验证 Android 进程域下的可见性和回收策略。
+
+Go Bridge 可优先抽出可执行文件解析、工作目录、显式环境、启动和取消、退出状态这些通用职责。先在现有 CLI 适配入口接入，逐个核对 Bionic、glibc 和远程实现，再收敛 Bridge 内的子进程包装。保留 Agent 的原生协议、认证、缓存、工具配置和会话恢复。此阶段的共享入口覆盖现有 Android Termux stdio，Rust PTY 和可跨连接查询的登记协议由内核提供，Android 终端和跨进程登记消费留到集成。Memory Core 接入点仍在 Agent 编排层。
+
+并发、崩溃和脱组回归可直接运行 `python3 native/runtime-core/session_smoke.py "$binary"`。测试同时运行多组 stdio 与 PTY 任务，覆盖重复登记拒绝、取消、强杀后可查询失联和独占树回收。

@@ -1,13 +1,16 @@
 mod process;
 mod pty;
+mod session;
 
 use process::{guard_parent, SupervisedChild};
 use serde::Deserialize;
+use session::{Phase, Registration};
 use std::collections::BTreeMap;
 use std::env;
 use std::io::{self, Read, Write};
 use std::os::fd::FromRawFd;
 use std::os::unix::process::CommandExt;
+use std::path::Path;
 use std::process::Command;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
@@ -21,6 +24,8 @@ struct Launch {
     argv: Vec<String>,
     env: BTreeMap<String, String>,
     terminal: Option<pty::Size>,
+    #[serde(default)]
+    owned_tree: bool,
 }
 
 extern "C" fn stop(_: libc::c_int) {
@@ -102,7 +107,16 @@ fn stopped(parent: libc::pid_t) -> bool {
 
 fn run() -> io::Result<i32> {
     let args: Vec<_> = env::args().skip(1).collect();
-    let [mode, nonce, parent] = args.as_slice() else {
+    if let [query, directory] = args.as_slice() {
+        if query == "session-status-v1" {
+            println!(
+                "{}",
+                serde_json::to_string(&session::query(Path::new(directory))?)?
+            );
+            return Ok(0);
+        }
+    }
+    let [mode, nonce, parent, rest @ ..] = args.as_slice() else {
         return Err(io::Error::new(
             io::ErrorKind::InvalidInput,
             "invalid startup arguments",
@@ -110,10 +124,8 @@ fn run() -> io::Result<i32> {
     };
     let parent = parent.parse::<libc::pid_t>().unwrap_or(0);
     if !matches!(mode.as_str(), "stdio-v1" | "pty-v1")
-        || nonce.len() != 32
-        || !nonce
-            .bytes()
-            .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
+        || rest.len() > 1
+        || !session::valid_id(nonce)
         || parent <= 1
         || stopped(parent)
     {
@@ -128,6 +140,26 @@ fn run() -> io::Result<i32> {
     {
         return Err(io::Error::last_os_error());
     }
+    let mut registration = rest
+        .first()
+        .map(|directory| Registration::claim(Path::new(directory), mode))
+        .transpose()?;
+    let result = execute(mode, nonce, parent, registration.as_mut());
+    if let Some(registration) = &mut registration {
+        match &result {
+            Ok((phase, code)) => registration.transition(*phase, Some(*code))?,
+            Err(_) => registration.transition(Phase::Failed, Some(125))?,
+        }
+    }
+    result.map(|(_, code)| code)
+}
+
+fn execute(
+    mode: &str,
+    nonce: &str,
+    parent: libc::pid_t,
+    mut registration: Option<&mut Registration>,
+) -> io::Result<(Phase, i32)> {
     {
         let mut stdout = io::stdout().lock();
         writeln!(stdout, "AGCLIO/1 {nonce} {parent}")?;
@@ -135,12 +167,12 @@ fn run() -> io::Result<i32> {
     }
     let request = match read_launch(parent) {
         Ok(Some(request)) => request,
-        Ok(None) => return Ok(0),
-        Err(_) if stopped(parent) => return Ok(143),
+        Ok(None) => return Ok((Phase::Exited, 0)),
+        Err(_) if stopped(parent) => return Ok((Phase::Cancelled, 143)),
         Err(error) => return Err(error),
     };
     if stopped(parent) {
-        return Ok(143);
+        return Ok((Phase::Cancelled, 143));
     }
     let Some((program, arguments)) = request.argv.split_first() else {
         return Err(io::Error::new(
@@ -152,16 +184,27 @@ fn run() -> io::Result<i32> {
     command.args(arguments).env_clear().envs(request.env);
     guard_parent(&mut command);
     let cancelled = || stopped(parent);
-    match (mode.as_str(), request.terminal) {
-        ("pty-v1", Some(size)) => pty::run(command, size, cancelled),
+    let mut running = || {
+        if let Some(registration) = &mut registration {
+            registration.transition(Phase::Running, None)?;
+        }
+        Ok(())
+    };
+    match (mode, request.terminal) {
+        ("pty-v1", Some(size)) => pty::run(command, size, request.owned_tree, cancelled, running),
         ("stdio-v1", None) => {
             command.process_group(0);
-            let mut child = SupervisedChild::spawn(&mut command)?;
+            let mut child = SupervisedChild::spawn(&mut command, request.owned_tree)?;
+            running()?;
             while !cancelled() && !child.exited()? {
                 std::thread::sleep(Duration::from_millis(50));
             }
             let status = child.finish()?;
-            Ok(if cancelled() { 143 } else { status })
+            Ok(if cancelled() {
+                (Phase::Cancelled, 143)
+            } else {
+                (Phase::Exited, status)
+            })
         }
         _ => Err(io::Error::new(
             io::ErrorKind::InvalidInput,
