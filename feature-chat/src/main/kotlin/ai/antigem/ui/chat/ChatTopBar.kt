@@ -6,6 +6,7 @@
 package ai.antigem.ui.chat
 
 import ai.antigem.ui.designsystem.DsRoundedIcons
+import ai.antigem.ui.designsystem.DsWorkspaceTopBar
 
 import ai.antigem.data.agent.paseo.PaseoConnectionMode
 import ai.antigem.core.resources.R
@@ -217,8 +218,7 @@ internal fun ChatTopBar(
         val isDark = isAppInDarkTheme()
         val circleBtnBg = MaterialTheme.colorScheme.surfaceVariant
         val circleBtnBorder = BorderStroke(0.5.dp, MaterialTheme.colorScheme.outlineVariant)
-        TopAppBar(
-            // Clean two-line OpenCode-style header: title on top, subtle project · status line below
+        DsWorkspaceTopBar(
             expandedHeight = 60.dp,
             modifier = Modifier.drawWithContent {
                 drawContent()
@@ -709,9 +709,7 @@ internal fun ChatTopBar(
                     }
                 }
             },
-            colors = TopAppBarDefaults.topAppBarColors(
-                containerColor = MaterialTheme.colorScheme.background
-            )
+            containerColor = MaterialTheme.colorScheme.background
         )
 }
 
