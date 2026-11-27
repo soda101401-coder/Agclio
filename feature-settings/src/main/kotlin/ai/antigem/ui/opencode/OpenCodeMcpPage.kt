@@ -1,5 +1,7 @@
 package ai.antigem.ui.opencode
 
+import ai.antigem.ui.designsystem.DsRoundedIcons
+
 import ai.antigem.ui.designsystem.DsLoadingRow
 import ai.antigem.ui.designsystem.DsGroupedCard
 import ai.antigem.ui.designsystem.DsStatusTone
@@ -127,17 +129,17 @@ fun OpenCodeMcpPage(backend: OpenCodeChatBackend, onOpenRea: () -> Unit = {}, on
     val bridge = ai.antigem.data.remote.AndroidLocalBridgeServer
     fun local(name: String, path: String) = McpDraft(name = name, url = "http://127.0.0.1:${bridge.DEFAULT_PORT}$path", headers = lines(deviceHeaders))
     val presets = listOf(
-        OpenCodeMcpPreset("自定义插件 MCP", "选一个已安装的插件", Icons.Outlined.Extension, AppColors.primary, null),
+        OpenCodeMcpPreset("自定义插件 MCP", "选一个已安装的插件", DsRoundedIcons.Extensions, AppColors.primary, null),
         OpenCodeMcpPreset("插件开发", "构建并测试 Agclio 插件", Icons.Outlined.DeveloperMode, AppColors.accentAlt, local(bridge.DEVELOPER_MCP_NAME, "/extension_developer")),
-        OpenCodeMcpPreset("终端", "在终端里执行命令", Icons.Outlined.Terminal, QuotaGreen, local("terminal_mcp", "/terminal")),
-        OpenCodeMcpPreset("Android", "点按、输入并读取这台手机", Icons.Outlined.PhoneAndroid, ai.antigem.theme.AppColors.accentTeal, local(bridge.ANDROID_AUTOMATION_MCP_NAME, "/android")),
+        OpenCodeMcpPreset("终端", "在终端里执行命令", DsRoundedIcons.Terminal, QuotaGreen, local("terminal_mcp", "/terminal")),
+        OpenCodeMcpPreset("Android", "点按、输入并读取这台手机", DsRoundedIcons.Device, ai.antigem.theme.AppColors.accentTeal, local(bridge.ANDROID_AUTOMATION_MCP_NAME, "/android")),
         OpenCodeMcpPreset("笔记与待办", "读取并编辑你的笔记", Icons.Outlined.EditNote, ai.antigem.theme.AppColors.warning, local(bridge.NOTES_MCP_NAME, "/notes")),
         OpenCodeMcpPreset("主题", "创建并切换应用主题", Icons.Outlined.Palette, ai.antigem.theme.AppColors.accentAlt, local(bridge.THEME_MCP_NAME, "/theme")),
         OpenCodeMcpPreset("Stitch", "Google Stitch UI 设计 · API 密钥", Icons.Outlined.Palette, ai.antigem.theme.AppColors.accentPink,
             McpDraft(name = "stitch", url = "https://stitch.googleapis.com/mcp", headers = "X-Goog-Api-Key: ")),
         // REA runs in the terminal's proot-distro Ubuntu; its tile picks the tool groups
         OpenCodeMcpPreset("REA", "逆向工程 · APK 与原生", Icons.Outlined.BugReport, ai.antigem.theme.AppColors.accentPink, null),
-        OpenCodeMcpPreset("自定义服务", "任何远程（HTTP）或本地（命令）服务", Icons.Outlined.Add, AppColors.primary, McpDraft())
+        OpenCodeMcpPreset("自定义服务", "任何远程（HTTP）或本地（命令）服务", DsRoundedIcons.Add, AppColors.primary, McpDraft())
     ).filterNotNull()
     // REA servers: local servers running the rea-mcp launcher (name → env)
     val reaServers = servers.mapNotNull { srv ->
@@ -174,7 +176,7 @@ fun OpenCodeMcpPage(backend: OpenCodeChatBackend, onOpenRea: () -> Unit = {}, on
         error?.let { DsHintBanner(text = it, tone = DsStatusTone.DANGER, modifier = Modifier.padding(SettingsDesign.PageGutter)) }
         when {
             servers.isEmpty() && loading -> DsLoadingRow(label = "正在加载 MCP 服务器…", modifier = Modifier.padding(SettingsDesign.PageGutter))
-            servers.isEmpty() && error == null -> DsEmptyState(icon = Icons.Outlined.Hub, title = "暂无 MCP 服务器")
+            servers.isEmpty() && error == null -> DsEmptyState(icon = DsRoundedIcons.Mcp, title = "暂无 MCP 服务器")
         }
         servers.forEachIndexed { i, srv ->
             if (i > 0) DsHairlineDivider()
@@ -188,7 +190,7 @@ fun OpenCodeMcpPage(backend: OpenCodeChatBackend, onOpenRea: () -> Unit = {}, on
                 else -> srv.status to MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f)
             }
             DsSettingsRow(
-                title = srv.name, leading = { Icon(Icons.Outlined.Hub, contentDescription = null, tint = color) }, subtitle = label + if (!srv.saved) " · 来自你的 OpenCode 配置" else "",
+                title = srv.name, leading = { Icon(DsRoundedIcons.Mcp, contentDescription = null, tint = color) }, subtitle = label + if (!srv.saved) " · 来自你的 OpenCode 配置" else "",
                 trailing = { Row(verticalAlignment = Alignment.CenterVertically) {
                     if (srv.saved) {
                     DsButton(
@@ -209,7 +211,7 @@ fun OpenCodeMcpPage(backend: OpenCodeChatBackend, onOpenRea: () -> Unit = {}, on
                         }
                     )
                     DsIconButton(
-                        icon = Icons.Outlined.Delete,
+                        icon = DsRoundedIcons.Delete,
                         label = stringResource(R.string.browser_screen_remove),
                         tint = MaterialTheme.colorScheme.error,
                         onClick = {

@@ -1,5 +1,7 @@
 package ai.antigem.ui.codex
 
+import ai.antigem.ui.designsystem.DsRoundedIcons
+
 import ai.antigem.ui.settings.AgentSettingAction
 import ai.antigem.ui.settings.AgentCliPath
 import ai.antigem.ui.settings.AgentModeSetting
@@ -109,19 +111,19 @@ fun CodexSettingsGroup(backend: CodexChatBackend, cardBg: Color, onOpen: (CodexS
         cardBg = cardBg,
         groups = listOf(
             listOf(
-                row(CodexSettingsPage.ACCOUNT, Icons.Outlined.AccountCircle,
+                row(CodexSettingsPage.ACCOUNT, DsRoundedIcons.Account,
                     if (account != null) account?.plan?.replaceFirstChar { it.uppercase() }?.let { "$it 套餐" } ?: "已登录" else state.label,
                     agentStatusColor(state)),
                 row(CodexSettingsPage.USAGE, Icons.Outlined.DataUsage, limits?.primary?.let { "已用 ${it.usedPercent.toInt()}%" })
             ),
             listOf(
-                row(CodexSettingsPage.PERMISSIONS, Icons.Outlined.Tune, codexModeLabel(mode)),
-                row(CodexSettingsPage.MCP, Icons.Outlined.Hub, mcp?.takeIf { it > 0 }?.let { "$it 个服务" }),
-                row(CodexSettingsPage.PLUGINS, Icons.Outlined.Extension),
-                row(CodexSettingsPage.SKILLS, Icons.Outlined.Psychology)
+                row(CodexSettingsPage.PERMISSIONS, DsRoundedIcons.Appearance, codexModeLabel(mode)),
+                row(CodexSettingsPage.MCP, DsRoundedIcons.Mcp, mcp?.takeIf { it > 0 }?.let { "$it 个服务" }),
+                row(CodexSettingsPage.PLUGINS, DsRoundedIcons.Extensions),
+                row(CodexSettingsPage.SKILLS, DsRoundedIcons.Skills)
             ),
             listOf(
-                row(CodexSettingsPage.SERVER, Icons.Outlined.Dns,
+                row(CodexSettingsPage.SERVER, DsRoundedIcons.Server,
                     if (state == CodexState.NOT_INSTALLED) state.label else status?.version ?: state.label,
                     agentStatusColor(state))
             )
@@ -202,7 +204,7 @@ fun CodexSettingsScreen(
                     )
                 }
                 if (loading) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
-                else DsIconButton(icon = Icons.Outlined.Refresh, label = stringResource(R.string.agent_sheet_ui_refresh), onClick = { scope.launch { reload() } })
+                else DsIconButton(icon = DsRoundedIcons.Refresh, label = stringResource(R.string.agent_sheet_ui_refresh), onClick = { scope.launch { reload() } })
             }
             val l = login
             when {
@@ -280,7 +282,7 @@ fun CodexSettingsScreen(
                                 fontSize = 11.5.sp, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f))
                         }
                     }
-                    DsIconButton(icon = Icons.Outlined.Refresh, label = stringResource(R.string.agent_sheet_ui_refresh), onClick = { scope.launch { backend.refreshRateLimits() } })
+                    DsIconButton(icon = DsRoundedIcons.Refresh, label = stringResource(R.string.agent_sheet_ui_refresh), onClick = { scope.launch { backend.refreshRateLimits() } })
                 }
                 Spacer(Modifier.height(8.dp))
                 val lim = limits
@@ -315,7 +317,7 @@ fun CodexSettingsScreen(
                         style = AntiGemDesign.typography.rowSubtitle, color = agentStatusColor(state))
                 }
                 if (loading) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
-                else DsIconButton(icon = Icons.Outlined.Refresh, label = stringResource(R.string.agent_sheet_ui_refresh), onClick = { scope.launch { reload() } })
+                else DsIconButton(icon = DsRoundedIcons.Refresh, label = stringResource(R.string.agent_sheet_ui_refresh), onClick = { scope.launch { reload() } })
             }
             AgentCliPath(status?.binary)
             if (state == CodexState.NOT_INSTALLED) {
@@ -329,12 +331,12 @@ fun CodexSettingsScreen(
             Spacer(Modifier.height(10.dp))
             var confirmRestart by remember { mutableStateOf(false) }
             if (state == CodexState.NOT_INSTALLED) {
-                AgentSettingAction(stringResource(R.string.codex_settings_screen_install_codex), Icons.Outlined.Download,
+                AgentSettingAction(stringResource(R.string.codex_settings_screen_install_codex), DsRoundedIcons.Download,
                     enabled = !jobRunning, busy = jobRunning) { backend.startCliJob("install") }
             } else {
-                AgentSettingAction(stringResource(R.string.bridge_ui_check_for_updates), Icons.Outlined.Download,
+                AgentSettingAction(stringResource(R.string.bridge_ui_check_for_updates), DsRoundedIcons.Download,
                     enabled = !jobRunning && !restarting, busy = jobRunning) { backend.startCliJob("update") }
-                AgentSettingAction(stringResource(R.string.codex_settings_screen_restart), Icons.Outlined.Refresh,
+                AgentSettingAction(stringResource(R.string.codex_settings_screen_restart), DsRoundedIcons.Refresh,
                     enabled = !restarting && !jobRunning, busy = restarting) { confirmRestart = true }
             }
             if (confirmRestart) DsConfirmDialog(

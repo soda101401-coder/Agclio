@@ -5,6 +5,8 @@
 
 package ai.antigem.ui.settings
 
+import ai.antigem.ui.designsystem.DsRoundedIcons
+
 import ai.antigem.ui.designsystem.DsIconKind
 import android.Manifest
 import android.content.ComponentName
@@ -345,15 +347,15 @@ internal fun AntigravitySettingsMenu(
         cardBg = cardBg,
         groups = listOf(
             listOf(
-                SettingsRowItem(Icons.Outlined.Terminal, AppColors.info, stringResource(SettingsSection.AGY_CLI.titleRes), cliValue, cliColor) { onNavigate(SettingsSection.AGY_CLI) },
-                SettingsRowItem(Icons.Outlined.Cloud, AppColors.info, stringResource(SettingsSection.AGY_CLOUD.titleRes),
+                SettingsRowItem(DsRoundedIcons.Terminal, AppColors.info, stringResource(SettingsSection.AGY_CLI.titleRes), cliValue, cliColor) { onNavigate(SettingsSection.AGY_CLI) },
+                SettingsRowItem(DsRoundedIcons.Cloud, AppColors.info, stringResource(SettingsSection.AGY_CLOUD.titleRes),
                     if (cloudOn) stringResource(R.string.settings_on) else stringResource(R.string.settings_off), if (cloudOn) QuotaGreen else null) { onNavigate(SettingsSection.AGY_CLOUD) }
             ),
             listOf(
-                SettingsRowItem(Icons.Outlined.Hub, AppColors.info, stringResource(SettingsSection.MCP.titleRes), mcpValue, mcpColor) { onNavigate(SettingsSection.MCP) },
-                SettingsRowItem(Icons.Outlined.AutoAwesome, c.accentAlt, stringResource(SettingsSection.SKILLS_PLUGINS.titleRes),
+                SettingsRowItem(DsRoundedIcons.Mcp, AppColors.info, stringResource(SettingsSection.MCP.titleRes), mcpValue, mcpColor) { onNavigate(SettingsSection.MCP) },
+                SettingsRowItem(DsRoundedIcons.Skills, c.accentAlt, stringResource(SettingsSection.SKILLS_PLUGINS.titleRes),
                     stringResource(R.string.settings_skill_plugin_count, allSkills.size, installedPlugins.size)) { onNavigate(SettingsSection.SKILLS_PLUGINS) },
-                SettingsRowItem(Icons.Outlined.Security, c.warning, stringResource(SettingsSection.COMMANDS.titleRes), policyValue, policyColor) { onNavigate(SettingsSection.COMMANDS) }
+                SettingsRowItem(DsRoundedIcons.Security, c.warning, stringResource(SettingsSection.COMMANDS.titleRes), policyValue, policyColor) { onNavigate(SettingsSection.COMMANDS) }
             )
         )
     )
@@ -376,7 +378,7 @@ internal fun rememberGitHubRow(onNavigate: (SettingsSection) -> Unit): SettingsR
         else -> null to null
     }
     return SettingsRowItem(
-        Icons.Outlined.AccountTree,
+        DsRoundedIcons.Branch,
         c.accentAlt,
         stringResource(SettingsSection.GITHUB.titleRes),
         value,

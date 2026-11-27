@@ -1,5 +1,7 @@
 package ai.antigem.ui.settings
 
+import ai.antigem.ui.designsystem.DsRoundedIcons
+
 import ai.antigem.theme.AntiGemDesign
 import ai.antigem.ui.designsystem.DsSettingsGroup
 import ai.antigem.ui.designsystem.DsSettingsRow
@@ -166,7 +168,7 @@ private fun AgentSkillsContent(agent: AgentKind, accent: Color, showAdd: Boolean
     var addExpanded by remember(agent) { mutableStateOf(false) }
     var expandedSkills by remember(agent) { mutableStateOf(setOf<String>()) }
     if (showAdd && showInstalled) DsSettingsGroup(1) {
-        DsSettingsRow(title = "从 GitHub 添加技能", icon = Icons.Outlined.Add,
+        DsSettingsRow(title = "从 GitHub 添加技能", icon = DsRoundedIcons.Add,
             showChevron = true, onClick = { addExpanded = !addExpanded })
     }
     DsExpandableContent(expanded = showAdd && (!showInstalled || addExpanded)) {
@@ -298,7 +300,7 @@ private fun AgentSkillsContent(agent: AgentKind, accent: Color, showAdd: Boolean
             }
             if (loading) CircularProgressIndicator(Modifier.padding(12.dp).size(16.dp), strokeWidth = 2.dp, color = accent)
             else if (loadError != null) DsIconButton(
-                icon = Icons.Outlined.Refresh,
+                icon = DsRoundedIcons.Refresh,
                 label = "重试",
                 onClick = { scope.launch { reload() } }
             )
@@ -308,7 +310,7 @@ private fun AgentSkillsContent(agent: AgentKind, accent: Color, showAdd: Boolean
         val list = skills
         when {
             list == null && loadError == null -> DsLoadingRow(label = "加载中…")
-            list != null && list.isEmpty() -> DsEmptyState(icon = Icons.Outlined.Psychology, title = "暂无已安装技能")
+            list != null && list.isEmpty() -> DsEmptyState(icon = DsRoundedIcons.Skills, title = "暂无已安装技能")
         }
         val query = skillQuery.trim()
         val visibleSkills = list.orEmpty().filter { it.name.contains(query, ignoreCase = true) }
@@ -326,7 +328,7 @@ private fun AgentSkillsContent(agent: AgentKind, accent: Color, showAdd: Boolean
         visibleSkills.forEachIndexed { index, s ->
             if (index > 0) DsHairlineDivider()
             val op = busy[s.id]
-            DsSettingsRow(title = s.name, icon = Icons.Outlined.Psychology,
+            DsSettingsRow(title = s.name, icon = DsRoundedIcons.Skills,
                 subtitle = s.source?.repo ?: if (s.kind == "plugin") "插件" else "本地",
                 expanded = s.id in expandedSkills, onClick = {
                     expandedSkills = if (s.id in expandedSkills) expandedSkills - s.id else expandedSkills + s.id
@@ -348,7 +350,7 @@ private fun AgentSkillsContent(agent: AgentKind, accent: Color, showAdd: Boolean
                     Text(if (op == "update") stringResource(R.string.claude_settings_screen_updating) else stringResource(R.string.claude_settings_screen_removing), fontSize = 11.5.sp, color = accent)
                 } else {
                     if (s.source != null) DsIconButton(
-                        icon = Icons.Outlined.Refresh,
+                        icon = DsRoundedIcons.Refresh,
                         label = stringResource(R.string.agent_skills_panel_update_from_github),
                         tint = accent,
                         onClick = {
@@ -362,7 +364,7 @@ private fun AgentSkillsContent(agent: AgentKind, accent: Color, showAdd: Boolean
                         }
                     )
                     DsIconButton(
-                        icon = Icons.Outlined.Delete,
+                        icon = DsRoundedIcons.Delete,
                         label = stringResource(R.string.browser_screen_remove),
                         tint = QuotaRed.copy(alpha = 0.85f),
                         onClick = { confirmRemove = s }

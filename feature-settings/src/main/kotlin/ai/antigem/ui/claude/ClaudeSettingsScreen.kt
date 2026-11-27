@@ -1,5 +1,7 @@
 package ai.antigem.ui.claude
 
+import ai.antigem.ui.designsystem.DsRoundedIcons
+
 import ai.antigem.ui.designsystem.DsHintBanner
 import ai.antigem.ui.designsystem.DsGroupedCard
 import ai.antigem.ui.designsystem.DsDisclosureHeader
@@ -182,17 +184,17 @@ fun ClaudeSettingsGroup(deps: ClaudeSettingsDeps, cardBg: Color, onOpen: (Claude
     SettingsRowList(
         cardBg = cardBg,
         groups = listOf(
-            listOf(row(ClaudeSettingsPage.ACCOUNT, Icons.Outlined.AccountCircle, accountBadge, accountColor)),
+            listOf(row(ClaudeSettingsPage.ACCOUNT, DsRoundedIcons.Account, accountBadge, accountColor)),
             listOf(
-                row(ClaudeSettingsPage.DEFAULTS, Icons.Outlined.Tune),
-                row(ClaudeSettingsPage.PROVIDERS, Icons.Outlined.Cloud, providers.size.takeIf { it > 0 }?.let { "已添加 $it 个" }),
-                row(ClaudeSettingsPage.PERMISSIONS, Icons.Outlined.Security, allowCount.takeIf { it > 0 }?.let { "已允许 $it 条" }),
-                row(ClaudeSettingsPage.MCP, Icons.Outlined.Hub, mcp.size.takeIf { it > 0 }?.let { "$it 个服务" }),
-                row(ClaudeSettingsPage.PLUGINS, Icons.Outlined.Extension),
-                row(ClaudeSettingsPage.SKILLS, Icons.Outlined.Psychology),
-                row(ClaudeSettingsPage.MEMORY, Icons.Outlined.Description)
+                row(ClaudeSettingsPage.DEFAULTS, DsRoundedIcons.Appearance),
+                row(ClaudeSettingsPage.PROVIDERS, DsRoundedIcons.Cloud, providers.size.takeIf { it > 0 }?.let { "已添加 $it 个" }),
+                row(ClaudeSettingsPage.PERMISSIONS, DsRoundedIcons.Security, allowCount.takeIf { it > 0 }?.let { "已允许 $it 条" }),
+                row(ClaudeSettingsPage.MCP, DsRoundedIcons.Mcp, mcp.size.takeIf { it > 0 }?.let { "$it 个服务" }),
+                row(ClaudeSettingsPage.PLUGINS, DsRoundedIcons.Extensions),
+                row(ClaudeSettingsPage.SKILLS, DsRoundedIcons.Memory),
+                row(ClaudeSettingsPage.MEMORY, DsRoundedIcons.File)
             ),
-            listOf(row(ClaudeSettingsPage.ADVANCED, Icons.Outlined.Code))
+            listOf(row(ClaudeSettingsPage.ADVANCED, DsRoundedIcons.Code))
         )
     )
 }
@@ -272,7 +274,7 @@ private fun AccountPage(deps: ClaudeSettingsDeps) {
             ai.antigem.ui.components.AgentBrandLogo(agent = ai.antigem.domain.model.AgentKind.CLAUDE, size = 32.dp, tone = ai.antigem.ui.components.BrandLogoTone.BrandColor, contentDescription = "Claude Code")
             Spacer(Modifier.width(12.dp))
             Text("Claude Code CLI", style = AntiGemDesign.typography.rowTitle, modifier = Modifier.weight(1f))
-            DsIconButton(icon = Icons.Outlined.Refresh, label = stringResource(R.string.agent_sheet_ui_refresh), onClick = { deps.account.refreshStatus() })
+            DsIconButton(icon = DsRoundedIcons.Refresh, label = stringResource(R.string.agent_sheet_ui_refresh), onClick = { deps.account.refreshStatus() })
         }
         when (state) {
             ClaudeStatus.CHECKING -> DsLoadingRow(stringResource(R.string.bridge_ui_checking))
@@ -289,10 +291,10 @@ private fun AccountPage(deps: ClaudeSettingsDeps) {
         Spacer(Modifier.height(8.dp))
         val running = job?.running == true
         if (state == ClaudeStatus.NOT_INSTALLED) {
-            AgentSettingAction(stringResource(R.string.claude_settings_screen_install_claude_code), Icons.Outlined.Download,
+            AgentSettingAction(stringResource(R.string.claude_settings_screen_install_claude_code), DsRoundedIcons.Download,
                 enabled = !running, busy = running) { deps.config.startCliJob("install") }
         } else if (status?.installed == true) {
-            AgentSettingAction(stringResource(R.string.bridge_ui_check_for_updates), Icons.Outlined.Download,
+            AgentSettingAction(stringResource(R.string.bridge_ui_check_for_updates), DsRoundedIcons.Download,
                 enabled = !running, busy = running) { deps.config.startCliJob("update") }
         }
         job?.let { j ->
@@ -347,7 +349,7 @@ private fun AccountPage(deps: ClaudeSettingsDeps) {
                     )
                 }
                 if (usageRefreshing) CircularProgressIndicator(Modifier.padding(12.dp).size(20.dp), strokeWidth = 2.dp, color = AppColors.primary)
-                else DsIconButton(icon = Icons.Outlined.Refresh, label = stringResource(R.string.claude_settings_screen_refresh_usage), onClick = { deps.account.refreshUsage(force = true) })
+                else DsIconButton(icon = DsRoundedIcons.Refresh, label = stringResource(R.string.claude_settings_screen_refresh_usage), onClick = { deps.account.refreshUsage(force = true) })
             }
             usageError?.let { Text(stringResource(R.string.claude_settings_screen_could_not_update, it.toString()), fontSize = 12.sp, color = QuotaRed) }
             val u = usage ?: return@SettingsContentCard
@@ -490,7 +492,7 @@ private fun PermissionsPage(deps: ClaudeSettingsDeps) {
     var addRuleExpanded by remember { mutableStateOf(false) }
     var expandedRuleGroups by remember { mutableStateOf(setOf<String>()) }
     ai.antigem.ui.designsystem.DsSettingsGroup(1) {
-        DsSettingsRow(title = stringResource(R.string.claude_settings_screen_add_a_rule), icon = Icons.Outlined.Add,
+        DsSettingsRow(title = stringResource(R.string.claude_settings_screen_add_a_rule), icon = DsRoundedIcons.Add,
             showChevron = true, onClick = { addRuleExpanded = !addRuleExpanded })
     }
     DsExpandableContent(expanded = addRuleExpanded) {
@@ -523,7 +525,7 @@ private fun PermissionsPage(deps: ClaudeSettingsDeps) {
         val (b, title) = ruleGroups[i]
         val rules = deps.config.rules(b)
         Column {
-            DsSettingsRow(title = title, icon = Icons.Outlined.Security,
+            DsSettingsRow(title = title, icon = DsRoundedIcons.Security,
                 trailingText = "${rules.size} 条", showChevron = true,
                 onClick = { expandedRuleGroups = if (b in expandedRuleGroups) expandedRuleGroups - b else expandedRuleGroups + b })
             DsExpandableContent(expanded = b in expandedRuleGroups) {
@@ -533,7 +535,7 @@ private fun PermissionsPage(deps: ClaudeSettingsDeps) {
                 Row(Modifier.fillMaxWidth().padding(vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text(rule, fontFamily = FontFamily.Monospace, fontSize = 12.sp, modifier = Modifier.weight(1f), maxLines = 2, overflow = TextOverflow.Ellipsis)
                     DsIconButton(
-                        icon = Icons.Outlined.Delete,
+                        icon = DsRoundedIcons.Delete,
                         label = stringResource(R.string.browser_screen_remove),
                         tint = QuotaRed.copy(alpha = 0.8f),
                         onClick = { deps.config.removeRule(b, rule) }
@@ -574,8 +576,8 @@ private fun McpPage(deps: ClaudeSettingsDeps, onOpenRea: () -> Unit, onOpenReaGr
         ClaudeMcpAddRequest(name = name, transport = "http", url = "http://127.0.0.1:${bridge.DEFAULT_PORT}$path", headers = deviceHeaders)
     val presets = listOf(
         ClaudeMcpPreset("插件开发", "构建并测试 Agclio 插件", Icons.Outlined.DeveloperMode, AppColors.accentAlt, local(bridge.DEVELOPER_MCP_NAME, "/extension_developer")),
-        ClaudeMcpPreset("终端", "在终端里执行命令", Icons.Outlined.Terminal, QuotaGreen, local("terminal_mcp", "/terminal")),
-        ClaudeMcpPreset("Android", "点按、输入并读取这台手机", Icons.Outlined.PhoneAndroid, ai.antigem.theme.AppColors.accentTeal, local(bridge.ANDROID_AUTOMATION_MCP_NAME, "/android")),
+        ClaudeMcpPreset("终端", "在终端里执行命令", DsRoundedIcons.Terminal, QuotaGreen, local("terminal_mcp", "/terminal")),
+        ClaudeMcpPreset("Android", "点按、输入并读取这台手机", DsRoundedIcons.Device, ai.antigem.theme.AppColors.accentTeal, local(bridge.ANDROID_AUTOMATION_MCP_NAME, "/android")),
         ClaudeMcpPreset("笔记与待办", "读取并编辑你的笔记", Icons.Outlined.EditNote, ai.antigem.theme.AppColors.warning, local(bridge.NOTES_MCP_NAME, "/notes")),
         ClaudeMcpPreset("主题", "创建并切换应用主题", Icons.Outlined.Palette, ai.antigem.theme.AppColors.accentAlt, local(bridge.THEME_MCP_NAME, "/theme")),
         ClaudeMcpPreset("Stitch", "Google Stitch UI 设计 · API 密钥", Icons.Outlined.Palette, ai.antigem.theme.AppColors.accentPink,
@@ -612,11 +614,11 @@ private fun McpPage(deps: ClaudeSettingsDeps, onOpenRea: () -> Unit, onOpenReaGr
         chooseWebViewExtension = false
     }
     val tiles = listOf(
-        ClaudeMcpPreset("自定义插件 MCP", "选一个已安装的插件", Icons.Outlined.Extension, AppColors.primary, null),
+        ClaudeMcpPreset("自定义插件 MCP", "选一个已安装的插件", DsRoundedIcons.Extensions, AppColors.primary, null),
     ) + presets +
         // REA runs in the terminal's proot-distro Ubuntu; its tile picks the tool groups
         ClaudeMcpPreset("REA", "逆向工程 · APK 与原生", Icons.Outlined.BugReport, ai.antigem.theme.AppColors.accentPink, null) +
-        ClaudeMcpPreset("Custom server", "任何 stdio、HTTP 或 SSE 服务", Icons.Outlined.Add, AppColors.primary, null)
+        ClaudeMcpPreset("Custom server", "任何 stdio、HTTP 或 SSE 服务", DsRoundedIcons.Add, AppColors.primary, null)
     // servers being added show up right away with their progress
     ops.filterKeys { name -> servers.none { it.name == name } }.forEach { (name, op) ->
         SettingsContentCard {
@@ -637,7 +639,7 @@ private fun McpPage(deps: ClaudeSettingsDeps, onOpenRea: () -> Unit, onOpenReaGr
         }
         servers.isEmpty() && ops.isEmpty() -> SettingsContentCard {
             DsEmptyState(
-                icon = Icons.Outlined.Hub,
+                icon = DsRoundedIcons.Mcp,
                 title = stringResource(R.string.claude_settings_screen_no_mcp_servers_yet),
                 subtitle = null
             )
@@ -662,12 +664,12 @@ private fun McpPage(deps: ClaudeSettingsDeps, onOpenRea: () -> Unit, onOpenReaGr
             (cfg?.get("args") as? kotlinx.serialization.json.JsonArray)?.joinToString(" ") { (it as? JsonPrimitive)?.content.orEmpty() }).joinToString(" ").trim()
         DsGroupedCard {
             DsSettingsRow(
-                title = srv.name, leading = { Icon(Icons.Outlined.Hub, contentDescription = null, tint = statusColor) },
+                title = srv.name, leading = { Icon(DsRoundedIcons.Hub, contentDescription = null, tint = statusColor) },
                 subtitle = listOfNotNull(transport, statusLabel, (srv.scope ?: srv.source)?.let { scopeLabel(it) }).joinToString(" · "),
                 trailing = { when {
                     op != null -> CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp, color = AppColors.primary)
                     srv.scope in setOf("user", "project", "local") -> DsIconButton(
-                        icon = Icons.Outlined.Delete,
+                        icon = DsRoundedIcons.Delete,
                         label = stringResource(R.string.browser_screen_remove),
                         tint = QuotaRed.copy(alpha = 0.8f),
                         onClick = { toDelete = srv }
@@ -1092,17 +1094,17 @@ private fun PluginsPage(deps: ClaudeSettingsDeps) {
                                             Text(m.name, fontWeight = FontWeight.SemiBold, fontSize = 13.5.sp)
                                             Hint(listOfNotNull("${plugins.size} 个插件", listOfNotNull(m.repo, m.url, m.source).firstOrNull()).joinToString(" · "))
                                         }
-                                        Icon(if (open) Icons.Outlined.ExpandLess else Icons.Outlined.ExpandMore, if (open) stringResource(R.string.claude_settings_screen_hide_plugins) else stringResource(R.string.claude_settings_screen_show_plugins))
+                                        Icon(if (open) DsRoundedIcons.Up else DsRoundedIcons.Down, if (open) stringResource(R.string.claude_settings_screen_hide_plugins) else stringResource(R.string.claude_settings_screen_show_plugins))
                                     }
                                     if (op != null) PluginProgress(op)
                                     else {
                                         DsIconButton(
-                                            icon = Icons.Outlined.Refresh,
+                                            icon = DsRoundedIcons.Refresh,
                                             label = stringResource(R.string.claude_settings_screen_refresh_catalog),
                                             onClick = { deps.config.pluginAction("marketplace-update", ClaudePluginAction(name = m.name)) }
                                         )
                                         DsIconButton(
-                                            icon = Icons.Outlined.Delete,
+                                            icon = DsRoundedIcons.Delete,
                                             label = stringResource(R.string.browser_screen_remove),
                                             tint = QuotaRed.copy(alpha = 0.8f),
                                             onClick = { deps.config.pluginAction("marketplace-remove", ClaudePluginAction(name = m.name)) }
@@ -1251,7 +1253,7 @@ private fun MemoryPage(deps: ClaudeSettingsDeps) {
                 SectionTitle(stringResource(R.string.claude_settings_screen_claude_s_memory, projectName.toString()))
                 Hint(stringResource(R.string.claude_settings_screen_notes_claude_saved_by_itself_while_working))
             }
-            DsIconButton(icon = Icons.Outlined.Refresh, label = stringResource(R.string.agent_sheet_ui_refresh), onClick = { deps.config.loadAutoMemory(cwd) })
+            DsIconButton(icon = DsRoundedIcons.Refresh, label = stringResource(R.string.agent_sheet_ui_refresh), onClick = { deps.config.loadAutoMemory(cwd) })
         }
         val a = auto
         when {
@@ -1272,7 +1274,7 @@ private fun MemoryPage(deps: ClaudeSettingsDeps) {
                             Hint(java.text.SimpleDateFormat("d MMM yyyy, HH:mm", java.util.Locale.getDefault()).format(java.util.Date(f.modified)))
                         }
                         DsIconButton(
-                            icon = Icons.Outlined.Delete,
+                            icon = DsRoundedIcons.Delete,
                             label = stringResource(R.string.browser_screen_delete),
                             tint = QuotaRed.copy(alpha = 0.8f),
                             onClick = { noteToDelete = f.name }

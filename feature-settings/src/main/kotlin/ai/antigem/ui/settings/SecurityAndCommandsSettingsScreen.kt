@@ -5,6 +5,8 @@
 
 package ai.antigem.ui.settings
 
+import ai.antigem.ui.designsystem.DsRoundedIcons
+
 import android.Manifest
 import android.content.ComponentName
 import android.content.Context
@@ -218,7 +220,7 @@ internal fun DataProtectionSubScreen(
                 horizontalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 Icon(
-                    imageVector = Icons.Outlined.Security,
+                    imageVector = DsRoundedIcons.Security,
                     contentDescription = null,
                     tint = ai.antigem.theme.AppColors.success,
                     modifier = Modifier.size(26.dp)
@@ -254,7 +256,7 @@ internal fun DataProtectionSubScreen(
                     ) {
                         Box(contentAlignment = Alignment.Center) {
                             Icon(
-                                imageVector = if (isAdminActive) Icons.Outlined.Lock else Icons.Outlined.LockOpen,
+                                imageVector = if (isAdminActive) DsRoundedIcons.Lock else DsRoundedIcons.Unlock,
                                 contentDescription = null,
                                 tint = if (isAdminActive) QuotaGreen else Color.Gray,
                                 modifier = Modifier.size(20.dp)
@@ -292,7 +294,7 @@ internal fun DataProtectionSubScreen(
                         onClick = { showDeactivateAdminDialog = true },
                         modifier = Modifier.fillMaxWidth(),
                         kind = DsButtonKind.OUTLINE,
-                        leadingIcon = Icons.Outlined.LockOpen,
+                        leadingIcon = DsRoundedIcons.Unlock,
                         contentColor = MaterialTheme.colorScheme.error
                     )
                 } else {
@@ -313,7 +315,7 @@ internal fun DataProtectionSubScreen(
                         },
                         modifier = Modifier.fillMaxWidth(),
                         kind = DsButtonKind.PRIMARY,
-                        leadingIcon = Icons.Outlined.Security
+                        leadingIcon = DsRoundedIcons.Security
                     )
 
                     Spacer(modifier = Modifier.height(8.dp))
@@ -328,7 +330,7 @@ internal fun DataProtectionSubScreen(
                         },
                         modifier = Modifier.fillMaxWidth(),
                         kind = DsButtonKind.OUTLINE,
-                        leadingIcon = Icons.Outlined.Settings
+                        leadingIcon = DsRoundedIcons.Settings
                     )
 
                     if (Build.VERSION.SDK_INT >= 33) {
@@ -528,7 +530,7 @@ private fun CommandsSubScreen(
                         )
                     } else {
                         Icon(
-                            imageVector = Icons.Default.Refresh,
+                            imageVector = DsRoundedIcons.Refresh,
                             contentDescription = stringResource(R.string.agent_sheet_ui_refresh),
                             tint = AppColors.primary,
                             modifier = Modifier.size(20.dp)
@@ -583,7 +585,7 @@ private fun CommandsSubScreen(
                             text = stringResource(R.string.settings_dialog_retry_connection),
                             onClick = onRefreshSecurityAndProjects,
                             kind = DsButtonKind.PRIMARY,
-                            leadingIcon = Icons.Default.Refresh
+                            leadingIcon = DsRoundedIcons.Refresh
                         )
                     }
                 }
@@ -641,7 +643,7 @@ private fun CommandsSubScreen(
                     )
                 } else {
                     Icon(
-                        imageVector = Icons.Default.Refresh,
+                        imageVector = DsRoundedIcons.Refresh,
                         contentDescription = stringResource(R.string.agent_sheet_ui_refresh),
                         tint = AppColors.primary,
                         modifier = Modifier.size(20.dp)
@@ -1030,7 +1032,7 @@ private fun CommandsSubScreen(
                     text = stringResource(R.string.settings_dialog_add_rule),
                     onClick = { showAddRuleDialog = true },
                     kind = DsButtonKind.PRIMARY,
-                    leadingIcon = Icons.Default.Add,
+                    leadingIcon = DsRoundedIcons.Add,
                     minHeight = 36.dp
                 )
             }
@@ -1139,7 +1141,7 @@ private fun CommandsSubScreen(
                                     modifier = Modifier.size(28.dp)
                                 ) {
                                     Icon(
-                                        imageVector = Icons.Default.DeleteOutline,
+                                        imageVector = DsRoundedIcons.Delete,
                                         contentDescription = stringResource(R.string.settings_dialog_delete_rule),
                                         tint = MaterialTheme.colorScheme.error.copy(alpha = 0.7f),
                                         modifier = Modifier.size(18.dp)

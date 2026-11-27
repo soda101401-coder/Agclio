@@ -5,6 +5,8 @@
 
 package ai.antigem.ui.settings
 
+import ai.antigem.ui.designsystem.DsRoundedIcons
+
 import ai.antigem.core.resources.R
 import androidx.compose.ui.res.stringResource
 import ai.antigem.ui.components.bouncyVerticalScroll
@@ -198,7 +200,7 @@ internal fun AboutSubScreen(
                     kind = DsButtonKind.PRIMARY,
                     enabled = !isCheckingUpdate,
                     loading = isCheckingUpdate,
-                    leadingIcon = Icons.Default.Refresh
+                    leadingIcon = DsRoundedIcons.Refresh
                 )
             }
         }
@@ -291,7 +293,7 @@ internal fun AboutSubScreen(
                         kind = DsButtonKind.PRIMARY,
                         enabled = !isExportingBridge,
                         loading = isExportingBridge,
-                        leadingIcon = Icons.Default.FileDownload
+                        leadingIcon = DsRoundedIcons.Download
                     )
 
                     if (bridgeExists) {
@@ -309,7 +311,7 @@ internal fun AboutSubScreen(
                             },
                             modifier = Modifier.weight(0.7f),
                             kind = DsButtonKind.OUTLINE,
-                            leadingIcon = Icons.Default.OpenInNew
+                            leadingIcon = DsRoundedIcons.External
                         )
                     }
                 }
@@ -346,7 +348,7 @@ internal fun AboutSubScreen(
                             horizontalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
                             Icon(
-                                imageVector = Icons.Default.Code,
+                                imageVector = DsRoundedIcons.Code,
                                 contentDescription = null,
                                 tint = MaterialTheme.colorScheme.onSurface,
                                 modifier = Modifier.size(20.dp)
@@ -366,7 +368,7 @@ internal fun AboutSubScreen(
                             }
                         }
                         Icon(
-                            imageVector = Icons.Default.ChevronRight,
+                            imageVector = DsRoundedIcons.Right,
                             contentDescription = null,
                             tint = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.size(16.dp)
@@ -394,7 +396,7 @@ internal fun AboutSubScreen(
                             horizontalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
                             Icon(
-                                imageVector = Icons.Outlined.History,
+                                imageVector = DsRoundedIcons.History,
                                 contentDescription = null,
                                 tint = MaterialTheme.colorScheme.onSurface,
                                 modifier = Modifier.size(20.dp)
@@ -414,7 +416,7 @@ internal fun AboutSubScreen(
                             }
                         }
                         Icon(
-                            imageVector = Icons.Default.ChevronRight,
+                            imageVector = DsRoundedIcons.Right,
                             contentDescription = null,
                             tint = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.size(16.dp)

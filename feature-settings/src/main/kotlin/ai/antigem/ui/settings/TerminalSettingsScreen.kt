@@ -1,5 +1,7 @@
 package ai.antigem.ui.settings
 
+import ai.antigem.ui.designsystem.DsRoundedIcons
+
 import ai.antigem.core.resources.R
 import ai.antigem.data.preferences.AuthPreferences
 import ai.antigem.theme.AppColors
@@ -140,7 +142,7 @@ internal fun TerminalSettingsScreen(
                 SettingsDetailRow(
                     title = stringResource(R.string.settings_section_servers_title),
                     value = runtimeLabel,
-                    icon = Icons.Outlined.Terminal,
+                    icon = DsRoundedIcons.Terminal,
                     onClick = onOpenRuntime
                 )
             } else if (remoteMode) {

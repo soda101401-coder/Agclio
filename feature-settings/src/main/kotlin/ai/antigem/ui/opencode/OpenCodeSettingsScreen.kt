@@ -1,5 +1,7 @@
 package ai.antigem.ui.opencode
 
+import ai.antigem.ui.designsystem.DsRoundedIcons
+
 import ai.antigem.ui.settings.AgentSettingAction
 import ai.antigem.ui.settings.AgentCliPath
 import ai.antigem.ui.settings.AgentModeSetting
@@ -150,15 +152,15 @@ fun OpenCodeSettingsGroup(backend: OpenCodeChatBackend, cardBg: Color, onOpen: (
     SettingsRowList(
         cardBg = cardBg,
         groups = listOf(
-            listOf(row(OpenCodeSettingsPage.SERVER, Icons.Outlined.Dns,
+            listOf(row(OpenCodeSettingsPage.SERVER, DsRoundedIcons.Server,
                 if (state == OpenCodeState.READY) status?.version ?: state.label else state.label,
                 agentStatusColor(state))),
             listOf(
-                row(OpenCodeSettingsPage.DEFAULTS, Icons.Outlined.Tune, openCodeModeLabel(mode)),
-                row(OpenCodeSettingsPage.PROVIDERS, Icons.Outlined.Cloud,
+                row(OpenCodeSettingsPage.DEFAULTS, DsRoundedIcons.Appearance, openCodeModeLabel(mode)),
+                row(OpenCodeSettingsPage.PROVIDERS, DsRoundedIcons.Cloud,
                     (connected.size + (endpoints ?: 0)).takeIf { it > 0 }?.let { "已连接 $it 个" } ?: if (models.isNotEmpty()) "免费模型" else null),
-                row(OpenCodeSettingsPage.MCP, Icons.Outlined.Hub, mcp?.takeIf { it > 0 }?.let { "$it 个服务" }),
-                row(OpenCodeSettingsPage.SKILLS, Icons.Outlined.Psychology)
+                row(OpenCodeSettingsPage.MCP, DsRoundedIcons.Mcp, mcp?.takeIf { it > 0 }?.let { "$it 个服务" }),
+                row(OpenCodeSettingsPage.SKILLS, DsRoundedIcons.Skills)
             )
         )
     )
@@ -247,7 +249,7 @@ fun OpenCodeSettingsScreen(
                     )
                 }
                 if (loading) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
-                else DsIconButton(icon = Icons.Outlined.Refresh, label = stringResource(R.string.agent_sheet_ui_refresh), onClick = { scope.launch { reload() } })
+                else DsIconButton(icon = DsRoundedIcons.Refresh, label = stringResource(R.string.agent_sheet_ui_refresh), onClick = { scope.launch { reload() } })
             }
             AgentCliPath(status?.binary)
             if (state == OpenCodeState.NOT_INSTALLED) {
@@ -261,10 +263,10 @@ fun OpenCodeSettingsScreen(
             if (state == OpenCodeState.NOT_INSTALLED || state == OpenCodeState.READY) {
                 Spacer(Modifier.height(10.dp))
                 if (state == OpenCodeState.NOT_INSTALLED) {
-                    AgentSettingAction(stringResource(R.string.open_code_settings_screen_install_opencode), Icons.Outlined.Download,
+                    AgentSettingAction(stringResource(R.string.open_code_settings_screen_install_opencode), DsRoundedIcons.Download,
                         enabled = !jobRunning, busy = jobRunning) { backend.startCliJob("install") }
                 } else {
-                    AgentSettingAction(stringResource(R.string.bridge_ui_check_for_updates), Icons.Outlined.Download,
+                    AgentSettingAction(stringResource(R.string.bridge_ui_check_for_updates), DsRoundedIcons.Download,
                         enabled = !jobRunning && !restarting, busy = jobRunning) { backend.startCliJob("update") }
                 }
                 job?.let { j ->
@@ -294,7 +296,7 @@ fun OpenCodeSettingsScreen(
                     }
                     Unit
                 }
-                AgentSettingAction(action, Icons.Outlined.Refresh, enabled = !restarting && !jobRunning, busy = restarting) {
+                AgentSettingAction(action, DsRoundedIcons.Refresh, enabled = !restarting && !jobRunning, busy = restarting) {
                     if (status?.running == true) confirmRestart = true else restart()
                 }
                 if (confirmRestart) DsConfirmDialog(title = action,
@@ -361,7 +363,7 @@ fun OpenCodeSettingsScreen(
             customs.forEach { p ->
                 DsHairlineDivider(Modifier.padding(vertical = 8.dp))
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(Icons.Outlined.Cloud, null, tint = AppColors.primary, modifier = Modifier.size(18.dp))
+                    Icon(DsRoundedIcons.Cloud, null, tint = AppColors.primary, modifier = Modifier.size(18.dp))
                     Spacer(Modifier.width(8.dp))
                     Column(Modifier.weight(1f)) {
                         Text(p.name, fontWeight = FontWeight.SemiBold, fontSize = 13.5.sp)
@@ -373,9 +375,9 @@ fun OpenCodeSettingsScreen(
                         )
                         Text(p.base_url, fontSize = 10.5.sp, fontFamily = FontFamily.Monospace, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.45f), maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
-                    DsIconButton(icon = Icons.Outlined.Edit, label = stringResource(R.string.chat_screen_edit), onClick = { editing = p })
+                    DsIconButton(icon = DsRoundedIcons.Edit, label = stringResource(R.string.chat_screen_edit), onClick = { editing = p })
                     DsIconButton(
-                        icon = Icons.Outlined.Delete,
+                        icon = DsRoundedIcons.Delete,
                         label = stringResource(R.string.browser_screen_remove),
                         tint = MaterialTheme.colorScheme.error,
                         onClick = {
@@ -394,7 +396,7 @@ fun OpenCodeSettingsScreen(
                 text = stringResource(R.string.open_code_settings_screen_add_manually),
                 onClick = { editing = OpenCodeCustomProvider() },
                 kind = DsButtonKind.OUTLINE,
-                leadingIcon = Icons.Outlined.Add
+                leadingIcon = DsRoundedIcons.Add
             )
         }
         if (page == OpenCodeSettingsPage.MCP) OpenCodeMcpPage(backend, onOpenRea, onOpenReaGroups)
@@ -576,7 +578,7 @@ private fun CustomProviderDialog(backend: OpenCodeChatBackend, initial: OpenCode
                                     kind = DsButtonKind.TEXT,
                                     enabled = baseUrl.isNotBlank() && !fetching,
                                     loading = fetching,
-                                    leadingIcon = Icons.Outlined.Refresh
+                                    leadingIcon = DsRoundedIcons.Refresh
                                 )
                             }
                             Text(
@@ -591,7 +593,7 @@ private fun CustomProviderDialog(backend: OpenCodeChatBackend, initial: OpenCode
                                     modifier = Modifier.weight(1f)
                                 )
                                 DsIconButton(
-                                    icon = Icons.Outlined.Add,
+                                    icon = DsRoundedIcons.Add,
                                     label = "添加模型",
                                     onClick = {
                                         val id = newModel.trim()
@@ -688,7 +690,7 @@ private fun ProviderModelRow(model: OpenCodeCustomModel, added: OpenCodeCustomMo
 @Composable
 private fun ModelCapabilityChips(model: OpenCodeCustomModel, onChange: (OpenCodeCustomModel) -> Unit, modifier: Modifier = Modifier) {
     FlowRow(modifier, horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-        CapabilityChip("图片", Icons.Outlined.Image, model.images) { onChange(model.copy(images = it)) }
+        CapabilityChip("图片", DsRoundedIcons.Image, model.images) { onChange(model.copy(images = it)) }
         CapabilityChip("推理", Icons.Outlined.Psychology, model.reasoning) { onChange(model.copy(reasoning = it)) }
         CapabilityChip("工具", Icons.Outlined.Build, !model.no_tools) { onChange(model.copy(no_tools = !it)) }
         model.detected?.takeIf { it.isNotBlank() }?.let {

@@ -1,5 +1,7 @@
 package ai.antigem.ui.settings
 
+import ai.antigem.ui.designsystem.DsRoundedIcons
+
 import ai.antigem.ui.designsystem.DsStatusTone
 import ai.antigem.ui.designsystem.DsHintBanner
 import ai.antigem.ui.designsystem.DsSelectionCheck
@@ -379,7 +381,7 @@ internal fun AgentCliPath(path: String?, title: String = stringResource(R.string
     if (path.isNullOrBlank()) return
     var expanded by remember(path) { mutableStateOf(false) }
     DsDisclosureHeader(title = title, expanded = expanded, onToggle = { expanded = !expanded },
-        leading = { Icon(Icons.Outlined.Terminal, null, tint = MaterialTheme.colorScheme.onSurfaceVariant) })
+        leading = { Icon(DsRoundedIcons.Terminal, null, tint = MaterialTheme.colorScheme.onSurfaceVariant) })
     DsExpandableContent(expanded = expanded) {
         androidx.compose.foundation.text.selection.SelectionContainer {
             Text(path, style = MaterialTheme.typography.bodySmall, fontFamily = FontFamily.Monospace,
@@ -407,7 +409,7 @@ internal fun AgentMcpPresets(items: List<AgentMcpPresetUi>) {
     DsGroupedCard {
         DsDisclosureHeader(title = stringResource(R.string.agclio_agent_mcp_presets),
             expanded = expanded, onToggle = { expanded = !expanded },
-            leading = { Icon(Icons.Outlined.Extension, contentDescription = null) })
+            leading = { Icon(DsRoundedIcons.Extensions, contentDescription = null) })
     }
     DsExpandableContent(expanded = expanded) {
         DsSettingsGroup(items.size) { i ->
@@ -415,7 +417,7 @@ internal fun AgentMcpPresets(items: List<AgentMcpPresetUi>) {
             DsSettingsRow(title = item.name, subtitle = item.description, icon = item.icon,
                 trailing = {
                     if (item.added) DsSelectionCheck()
-                    else Icon(Icons.Outlined.Add, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                    else Icon(DsRoundedIcons.Add, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
                 }, enabled = item.enabled, onClick = item.onClick)
         }
     }
@@ -427,8 +429,8 @@ internal fun AgentMcpHeader(count: Int, loading: Boolean, onRefresh: () -> Unit,
         Text(stringResource(R.string.codex_mcp_page_servers, count.toString()),
             style = AntiGemDesign.typography.rowTitle, modifier = Modifier.weight(1f))
         if (loading) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
-        else DsIconButton(icon = Icons.Outlined.Refresh, label = stringResource(R.string.agent_sheet_ui_refresh), onClick = onRefresh)
-        DsIconButton(icon = Icons.Outlined.Add, label = stringResource(R.string.browser_screen_add), onClick = onAdd)
+        else DsIconButton(icon = DsRoundedIcons.Refresh, label = stringResource(R.string.agent_sheet_ui_refresh), onClick = onRefresh)
+        DsIconButton(icon = DsRoundedIcons.Add, label = stringResource(R.string.browser_screen_add), onClick = onAdd)
     }
 }
 
