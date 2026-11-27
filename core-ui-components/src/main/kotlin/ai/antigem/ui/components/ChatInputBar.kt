@@ -753,7 +753,7 @@ private fun EmbeddedContextProgressLine(
         Box(
             modifier = Modifier
                 .fillMaxWidth(0.72f)
-                .height(3.dp)
+                .height(2.dp)
                 .clip(CircleShape)
                 .background(trackColor)
         ) {
