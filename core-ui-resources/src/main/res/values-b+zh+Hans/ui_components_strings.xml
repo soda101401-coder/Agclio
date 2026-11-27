@@ -437,4 +437,5 @@
     <string name="shared_chat_viewer_modal_title">分享的对话</string>
     <string name="shared_chat_viewer_modal_read_only">只读</string>
     <string name="file_details_dialog_path_copied">路径已复制</string>
+    <string name="queued_messages_card_pending">待确认</string>
 </resources>

@@ -12,8 +12,6 @@ import ai.antigem.ui.designsystem.DsHairlineDivider
 import ai.antigem.ui.designsystem.DsSettingsRow
 import ai.antigem.theme.AntiGemDesign
 import androidx.compose.ui.res.stringResource
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -23,18 +21,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.outlined.Undo
-import androidx.compose.material.icons.filled.KeyboardArrowDown
-import androidx.compose.material.icons.filled.KeyboardArrowUp
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -43,10 +32,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import ai.antigem.data.memory.AgentMemory
@@ -132,7 +118,6 @@ fun MemoryChipView(body: String, complete: Boolean, modifier: Modifier = Modifie
     var expanded by remember(key) { mutableStateOf(false) }
     var confirmUndo by remember(key) { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
-    val muted = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.65f)
 
     LaunchedEffect(key, complete, enabled, changes) {
         if (!complete || !enabled) return@LaunchedEffect
@@ -175,18 +160,15 @@ fun MemoryChipView(body: String, complete: Boolean, modifier: Modifier = Modifie
                 expanded = expanded,
                 onClick = { expanded = !expanded },
                 trailing = {
-                    if (busy && !AntiGemDesign.reducedMotion) {
-                        CircularProgressIndicator(
-                            strokeWidth = AntiGemDesign.borders.strong,
-                            modifier = Modifier.size(AntiGemDesign.iconSizes.sm),
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    } else if (!busy && canUndo) {
+                    if (busy || canUndo) {
                         DsButton(
                             text = stringResource(R.string.browser_screen_undo),
                             onClick = { confirmUndo = true },
                             kind = DsButtonKind.TEXT,
-                            leadingIcon = DsRoundedIcons.Undo
+                            leadingIcon = DsRoundedIcons.Undo,
+                            enabled = !busy,
+                            loading = busy,
+                            minHeight = 36.dp
                         )
                     }
                 }

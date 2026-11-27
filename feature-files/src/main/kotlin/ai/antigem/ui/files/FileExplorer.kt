@@ -1403,7 +1403,7 @@ private fun PickSelectionBar(
         )
         Text(stringResource(R.string.file_explorer_selected, count.toString()), fontSize = 19.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
         DsIconButton(
-            icon = if (allSelected) DsRoundedIcons.Remove else DsRoundedIcons.SelectAll,
+            icon = if (allSelected) Icons.Outlined.Deselect else DsRoundedIcons.SelectAll,
             label = stringResource(R.string.file_explorer_select_all_files),
             onClick = onSelectAll,
             tint = LocalContentColor.current,
@@ -1441,7 +1441,7 @@ private fun SelectionBar(
         )
         Text(stringResource(R.string.file_explorer_selected, count.toString()), fontSize = 19.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
         DsIconButton(
-            icon = if (allSelected) DsRoundedIcons.Remove else DsRoundedIcons.SelectAll,
+            icon = if (allSelected) Icons.Outlined.Deselect else DsRoundedIcons.SelectAll,
             label = stringResource(R.string.claude_providers_page_select_all),
             onClick = onSelectAll,
             tint = LocalContentColor.current,

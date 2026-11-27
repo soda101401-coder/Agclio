@@ -4,7 +4,6 @@ import ai.antigem.ui.designsystem.DsRoundedIcons
 
 import ai.antigem.core.resources.R
 import androidx.compose.ui.res.stringResource
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -14,20 +13,15 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import ai.antigem.domain.model.QueuedMessage
 import ai.antigem.theme.AntiGemDesign
 import ai.antigem.ui.designsystem.DsExpandableContent
@@ -66,7 +60,6 @@ fun QueuedMessagesCard(
                         style = AntiGemDesign.typography.rowTitle,
                         color = MaterialTheme.colorScheme.onSurface
                     )
-                    Spacer(Modifier.width(6.dp))
                 }
                 Text(
                     text = stringResource(R.string.queued_messages_card_sends_when_the_agent_is_done),
@@ -105,15 +98,21 @@ private fun QueuedRow(msg: QueuedMessage, onSendNow: (String) -> Unit, onDelete:
                 .weight(1f)
                 .padding(vertical = 4.dp)
         )
-        if (msg.isPending && !AntiGemDesign.reducedMotion) {
+        if (msg.isPending) {
+            if (AntiGemDesign.reducedMotion) Text(
+                stringResource(R.string.queued_messages_card_pending),
+                style = AntiGemDesign.typography.rowSubtitle,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            ) else {
             // sent from here, not confirmed by the agent yet
             CircularProgressIndicator(
                 strokeWidth = 1.5.dp,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier
                     .padding(horizontal = 12.dp)
-                    .size(14.dp)
+                    .size(AntiGemDesign.iconSizes.sm)
             )
+            }
         }
         if (msg.canSendNow) {
             DsIconButton(
