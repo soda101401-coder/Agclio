@@ -312,12 +312,21 @@ object RuntimeEnvironments {
     /** Phone runtime for local Bridge and terminal sessions. Remote connections are independent. */
     fun current(context: Context): RuntimeEnvironment {
         val app = context.applicationContext
-        return if (AuthPreferences.getInstance(app).isChrootModeSync()) {
-            RuntimeEnvironment.Ubuntu(app, ChrootManager.activeInstall(app))
-        } else {
-            appRuntime(app)
-        }
+        val type = AuthPreferences.getInstance(app).getEnvironmentTypeSync()
+        return selected(app, type) { ChrootManager.activeInstall(app) }
     }
+
+    fun independentSelection(distro: LinuxTerminalRuntime): String = "linux:${distro.container}"
+
+    fun independentDistro(selection: String): LinuxTerminalRuntime? =
+        LinuxTerminalRuntime.entries.firstOrNull { independentSelection(it) == selection }
+
+    fun independentDistro(runtime: RuntimeEnvironment): LinuxTerminalRuntime? =
+        (runtime as? RuntimeEnvironment.IndependentLinux)?.distro
+
+    private fun selected(app: Context, type: String, chroot: () -> ChrootInstall?): RuntimeEnvironment =
+        if (type == "UBUNTU_CHROOT") RuntimeEnvironment.Ubuntu(app, chroot())
+        else independentDistro(type)?.let { independentLinux(app, it) } ?: appRuntime(app)
 
     /** App-owned environment for sidecars and persisted files that remain associated with the app UID. */
     fun appRuntime(context: Context): RuntimeEnvironment = RuntimeEnvironment.Termux(context.applicationContext)
@@ -333,13 +342,13 @@ object RuntimeEnvironments {
         val app = context.applicationContext
         ChrootManager.init(app)
         return combine(
-            AuthPreferences.getInstance(app).observeChrootMode(),
+            AuthPreferences.getInstance(app).observeEnvironmentType(),
             ChrootManager.installs,
             ChrootManager.activePath,
-            LocalEnvironmentManager.installerState
-        ) { chroot, installs, activePath, _ ->
-            if (chroot) RuntimeEnvironment.Ubuntu(app, installs.firstOrNull { it.path == activePath })
-            else appRuntime(app)
+            LocalEnvironmentManager.installerState,
+            LinuxEnvironmentManager.states
+        ) { type, installs, activePath, _, _ ->
+            selected(app, type) { installs.firstOrNull { it.path == activePath } }
         }.flowOn(Dispatchers.IO)
     }
 

@@ -67,7 +67,7 @@ internal fun IndependentLinuxSettings(cardBg: Color, onOpenTerminal: () -> Unit)
                 0 -> DsSettingsRow(title = stringResource(R.string.runtime_linux_executor),
                     trailingText = stringResource(if (supported) R.string.runtime_executor_packaged else R.string.runtime_executor_missing))
                 1 -> DsSettingsRow(title = stringResource(R.string.runtime_agent_section),
-                    trailingText = stringResource(R.string.runtime_linux_not_agent))
+                    trailingText = stringResource(R.string.runtime_linux_acp))
             }
         }
         val groups = listOf(

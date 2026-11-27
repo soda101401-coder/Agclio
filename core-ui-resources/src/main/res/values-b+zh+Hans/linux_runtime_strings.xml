@@ -41,4 +41,5 @@
     <string name="runtime_linux_cancelled">已取消</string>
     <string name="linux_independent_open_action">打开终端</string>
     <string name="linux_independent_cancel_action">取消安装</string>
+    <string name="runtime_linux_acp">本地 ACP 命令行</string>
 </resources>

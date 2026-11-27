@@ -652,7 +652,11 @@ class AuthPreferences(context: Context) {
 
     fun isRemoteModeSync(): Boolean = currentRemoteMode
 
-    fun isChrootModeSync(): Boolean = syncPrefs.getString("environment_type", "TERMUX") == "UBUNTU_CHROOT"
+    fun getEnvironmentTypeSync(): String = syncPrefs.getString("environment_type", "TERMUX") ?: "TERMUX"
+
+    fun isChrootModeSync(): Boolean = getEnvironmentTypeSync() == "UBUNTU_CHROOT"
+
+    fun observeEnvironmentType(): Flow<String> = observeSyncPreference("environment_type", ::getEnvironmentTypeSync)
 
     fun observeRemoteMode(): Flow<Boolean> = observeSyncPreference("remote_mode", ::isRemoteModeSync)
 

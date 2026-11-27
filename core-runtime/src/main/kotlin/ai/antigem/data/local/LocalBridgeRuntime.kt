@@ -35,10 +35,10 @@ internal data class DetachedBridgePreparation(
     val error: String?
 )
 
-internal fun RuntimeEnvironment.bridgeRuntime(): LocalBridgeRuntime = when (this) {
+internal fun RuntimeEnvironment.bridgeRuntime(): LocalBridgeRuntime? = when (this) {
     is RuntimeEnvironment.Termux -> TermuxBridgeRuntime(this)
     is RuntimeEnvironment.Ubuntu -> UbuntuBridgeRuntime(this)
-    else -> error("A local Bridge requires an on-device runtime")
+    else -> null
 }
 
 private class TermuxBridgeRuntime(

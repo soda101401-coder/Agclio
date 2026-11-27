@@ -41,4 +41,5 @@
     <string name="runtime_linux_cancelled">Cancelled</string>
     <string name="linux_independent_open_action">Open terminal</string>
     <string name="linux_independent_cancel_action">Cancel installation</string>
+    <string name="runtime_linux_acp">Local ACP CLI</string>
 </resources>
