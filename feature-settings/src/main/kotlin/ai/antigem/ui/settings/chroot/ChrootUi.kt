@@ -1,5 +1,13 @@
 package ai.antigem.ui.settings.chroot
 
+import androidx.compose.ui.semantics.Role
+
+import androidx.compose.foundation.selection.selectable
+
+import ai.antigem.ui.designsystem.DsRoundedIcons
+
+import androidx.compose.material3.MaterialTheme
+
 import ai.antigem.theme.AntiGemDesign
 import ai.antigem.theme.AppColors
 import ai.antigem.ui.designsystem.DsGroupedCard
@@ -8,7 +16,6 @@ import ai.antigem.ui.designsystem.DsStatusPill
 import ai.antigem.ui.designsystem.DsSwitch
 import ai.antigem.ui.designsystem.dsGroupedCardColor
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -35,10 +42,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.text.font.FontFamily
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 
 /** A section card of the chroot pages. */
 @Composable
@@ -46,27 +50,24 @@ internal fun ChrootSection(
     title: String,
     subtitle: String? = null,
     icon: ImageVector? = null,
-    tint: Color = AppColors.primary,
+    @Suppress("UNUSED_PARAMETER") tint: Color = AppColors.primary,
     cardBg: Color = dsGroupedCardColor(),
     @Suppress("UNUSED_PARAMETER") border: BorderStroke = BorderStroke(1.dp, AppColors.border.copy(alpha = 0.6f)),
     content: @Composable ColumnScope.() -> Unit
 ) {
     DsGroupedCard(containerColor = cardBg) {
-        Column(Modifier.padding(16.dp)) {
+        Column(Modifier.padding(AntiGemDesign.spacing.lg)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 if (icon != null) {
-                    Box(
-                        Modifier.size(32.dp).clip(RoundedCornerShape(9.dp)).background(tint.copy(alpha = 0.13f)),
-                        contentAlignment = Alignment.Center
-                    ) { Icon(icon, null, tint = tint, modifier = Modifier.size(18.dp)) }
-                    Spacer(Modifier.width(10.dp))
+                    Icon(icon, null, tint = DsRoundedIcons.foreground(), modifier = Modifier.size(DsRoundedIcons.settingsSize))
+                    Spacer(Modifier.width(AntiGemDesign.spacing.sm))
                 }
                 Column(Modifier.weight(1f)) {
-                    Text(title, fontSize = 14.5.sp, fontWeight = FontWeight.Bold, color = AppColors.onBackground)
-                    if (subtitle != null) Text(subtitle, fontSize = 11.5.sp, lineHeight = 15.sp, color = AppColors.textSecondary)
+                    Text(title, style = AntiGemDesign.typography.rowTitle, color = MaterialTheme.colorScheme.onSurface)
+                    if (subtitle != null) Text(subtitle, style = AntiGemDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
-            Spacer(Modifier.padding(top = 10.dp))
+            Spacer(Modifier.padding(top = AntiGemDesign.spacing.md))
             content()
         }
     }
@@ -83,21 +84,21 @@ internal fun ChrootRadioRow(
     onClick: () -> Unit
 ) {
     Row(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(AntiGemDesign.radii.sm)).clickable(enabled = enabled, onClick = onClick)
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(AntiGemDesign.radii.sm)).selectable(selected = selected, enabled = enabled, role = Role.RadioButton, onClick = onClick)
             .padding(vertical = 6.dp),
         verticalAlignment = Alignment.Top
     ) {
-        DsRadioButton(selected = selected, onClick = onClick, enabled = enabled)
+        DsRadioButton(selected = selected, onClick = null, enabled = enabled)
         Column(Modifier.weight(1f).padding(top = 10.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(title, fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold,
-                    color = if (enabled) AppColors.onBackground else AppColors.textSecondary)
+                Text(title, style = AntiGemDesign.typography.rowTitle,
+                    color = if (enabled) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant)
                 if (tag != null) {
                     Spacer(Modifier.width(6.dp))
                     ChrootTag(tag, tagColor)
                 }
             }
-            if (description != null) Text(description, fontSize = 11.5.sp, lineHeight = 15.sp, color = AppColors.textSecondary)
+            if (description != null) Text(description, style = AntiGemDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
 }
@@ -121,9 +122,9 @@ internal fun ChrootSwitchRow(
         verticalAlignment = Alignment.CenterVertically
     ) {
         Column(Modifier.weight(1f)) {
-            Text(title, fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold,
-                color = if (enabled) AppColors.onBackground else AppColors.textSecondary)
-            if (description != null) Text(description, fontSize = 11.5.sp, lineHeight = 15.sp, color = AppColors.textSecondary)
+            Text(title, style = AntiGemDesign.typography.rowTitle,
+                color = if (enabled) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant)
+            if (description != null) Text(description, style = AntiGemDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         Spacer(Modifier.width(10.dp))
         DsSwitch(checked = checked, onCheckedChange = onChange, enabled = enabled)
@@ -131,17 +132,17 @@ internal fun ChrootSwitchRow(
 }
 
 @Composable
-internal fun ChrootKeyValue(label: String, value: String, valueColor: Color = AppColors.onBackground, mono: Boolean = false) {
+internal fun ChrootKeyValue(label: String, value: String, valueColor: Color = MaterialTheme.colorScheme.onSurface, mono: Boolean = false) {
     Row(Modifier.fillMaxWidth().padding(vertical = 3.dp), verticalAlignment = Alignment.Top) {
-        Text(label, fontSize = 12.sp, color = AppColors.textSecondary, modifier = Modifier.width(110.dp))
-        Text(value, fontSize = 12.sp, color = valueColor, fontWeight = FontWeight.Medium,
-            fontFamily = if (mono) FontFamily.Monospace else FontFamily.Default, modifier = Modifier.weight(1f))
+        Text(label, style = AntiGemDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(0.42f).padding(end = AntiGemDesign.spacing.sm))
+        Text(value, style = if (mono) AntiGemDesign.typography.codeInline else AntiGemDesign.typography.rowSubtitle,
+            color = valueColor, modifier = Modifier.weight(1f))
     }
 }
 
 @Composable
-internal fun ChrootNote(text: String, color: Color = AppColors.textSecondary) {
-    Text(text, fontSize = 11.5.sp, lineHeight = 15.sp, color = color, modifier = Modifier.padding(top = 4.dp))
+internal fun ChrootNote(text: String, color: Color = MaterialTheme.colorScheme.onSurfaceVariant) {
+    Text(text, style = AntiGemDesign.typography.rowSubtitle, color = color, modifier = Modifier.padding(top = 4.dp))
 }
 
 /** A scrolling log (monospace), following its end. */
@@ -149,11 +150,11 @@ internal fun ChrootNote(text: String, color: Color = AppColors.textSecondary) {
 internal fun ChrootLog(lines: List<String>, maxHeight: Int = 260) {
     val scroll = rememberScrollState()
     LaunchedEffect(lines.size) { scroll.scrollTo(scroll.maxValue) }
-    Surface(shape = RoundedCornerShape(AntiGemDesign.radii.sm), color = AppColors.codeBg, modifier = Modifier.fillMaxWidth()) {
+    Surface(shape = RoundedCornerShape(AntiGemDesign.radii.sm), color = AppColors.terminalBg, modifier = Modifier.fillMaxWidth()) {
         Box(Modifier.heightIn(max = maxHeight.dp).verticalScroll(scroll).horizontalScroll(rememberScrollState()).padding(10.dp)) {
             Text(
                 lines.takeLast(400).joinToString("\n").ifEmpty { "…" },
-                fontSize = 10.5.sp, lineHeight = 14.sp, fontFamily = FontFamily.Monospace, color = AppColors.codeText
+                style = AntiGemDesign.typography.codeBlock, color = AppColors.terminalFg
             )
         }
     }

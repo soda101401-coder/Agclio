@@ -14,7 +14,6 @@ import androidx.compose.material.icons.outlined.Folder
 import androidx.compose.material.icons.outlined.HelpOutline
 import androidx.compose.material.icons.outlined.VpnKey
 import androidx.compose.material.icons.outlined.SettingsEthernet
-import androidx.compose.material.icons.outlined.Storage
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.foundation.selection.selectableGroup
@@ -97,8 +96,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.font.FontFamily
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -497,8 +494,8 @@ internal fun ServersSubScreen(
                 Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().clickable { profileWithSecrets = !profileWithSecrets }) {
                     DsCheckbox(checked = profileWithSecrets, onCheckedChange = { profileWithSecrets = it })
                     Column {
-                        Text(stringResource(R.string.servers_settings_screen_include_ssh_password_and_key), fontSize = 13.sp)
-                        Text(stringResource(R.string.servers_settings_screen_off_by_default_anyone_using_this_phone), fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text(stringResource(R.string.servers_settings_screen_include_ssh_password_and_key), style = AntiGemDesign.typography.rowSubtitle)
+                        Text(stringResource(R.string.servers_settings_screen_off_by_default_anyone_using_this_phone), style = AntiGemDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
                 if (profileWithSecrets) {
@@ -619,7 +616,7 @@ internal fun ServersSubScreen(
         val needsInstall = !remote && !phoneChroot && !builtinInstalled
         DsSettingsGroup(pages.size + if (needsInstall) 1 else 0, containerColor = cardBg) { index ->
             if (needsInstall && index == 0) {
-                DsSettingsRow(title = "安装运行环境", icon = Icons.Outlined.Storage, showChevron = true, onClick = onInstallTermux)
+                DsSettingsRow(title = "安装运行环境", icon = DsRoundedIcons.Runtime, showChevron = true, onClick = onInstallTermux)
             } else {
                 val page = pages[index - if (needsInstall) 1 else 0]
                 val value = when (page) {
@@ -647,7 +644,7 @@ internal fun ServersSubScreen(
         }
         DsSettingsGroup(if (canFactoryReset) 2 else 1, containerColor = cardBg) { index ->
             when (index) {
-                0 -> DsSettingsRow(stringResource(R.string.agclio_ui_runtime_guide), icon = Icons.Outlined.HelpOutline,
+                0 -> DsSettingsRow(stringResource(R.string.agclio_ui_runtime_guide), icon = DsRoundedIcons.About,
                     showChevron = true, onClick = { showGuide = true })
                 1 -> DsSettingsRow(stringResource(R.string.agclio_ui_factory_reset),
                     destructive = true, enabled = !applying, showChevron = true, onClick = { showFactoryReset = true })
@@ -836,8 +833,8 @@ internal fun ServersSubScreen(
             }
             if (remote && !tunnel) RuntimeFormCard {
 
-                    Text(stringResource(R.string.servers_settings_screen_ports_on_the_server), fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold)
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(stringResource(R.string.servers_settings_screen_ports_on_the_server), style = AntiGemDesign.typography.rowTitle)
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.sm)) {
                         DsTextField(
                             value = listenBridge,
                             onValueChange = { listenBridge = it.filter(Char::isDigit); saveFeedback = null },
@@ -907,7 +904,7 @@ internal fun ServersSubScreen(
                 }
             }
             DsSettingsGroup(1, containerColor = cardBg) {
-                DsSettingsRow(title = "恢复默认路径", icon = Icons.Outlined.RestartAlt, onClick = {
+                DsSettingsRow(title = "恢复默认路径", icon = DsRoundedIcons.Refresh, onClick = {
                     when {
                         remote -> { remoteBridgeBin = ""; remoteAgyBin = ""; remoteClaudeBin = ""; remoteOpenCodeBin = ""; remoteCodexBin = ""; remoteInstallDir = ".antigem" }
                         phoneChroot -> { chrootBridgeBin = ""; chrootAgyBin = ""; chrootClaudeBin = ""; chrootOpenCodeBin = ""; chrootCodexBin = "" }
@@ -927,16 +924,16 @@ internal fun ServersSubScreen(
                 RuntimePage.SSH -> {
             // ----- SSH -----
             DsGroupedCard(containerColor = cardBg) {
-                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Column(Modifier.padding(AntiGemDesign.spacing.lg), verticalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.md)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Icon(DsRoundedIcons.Terminal, null, tint = subtle, modifier = Modifier.size(22.dp))
                         Spacer(Modifier.width(10.dp))
                         Column(Modifier.weight(1f)) {
-                            Text(stringResource(R.string.servers_settings_screen_ssh_access), fontSize = 14.5.sp, fontWeight = FontWeight.Bold)
-                            Text(stringResource(R.string.servers_settings_screen_used_to_install_start_and_stop_the), fontSize = 11.5.sp, color = subtle)
+                            Text(stringResource(R.string.servers_settings_screen_ssh_access), style = AntiGemDesign.typography.rowTitle)
+                            Text(stringResource(R.string.servers_settings_screen_used_to_install_start_and_stop_the), style = AntiGemDesign.typography.rowSubtitle, color = subtle)
                         }
                     }
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.sm)) {
                         DsTextField(
                             value = sshHost,
                             onValueChange = { sshHost = it; sshTestStatus = null; saveFeedback = null },
@@ -993,7 +990,7 @@ internal fun ServersSubScreen(
                         maxLines = 4,
                         modifier = Modifier.fillMaxWidth()
                     )
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.sm)) {
                         DsButton(
                             text = stringResource(R.string.servers_settings_screen_choose_key_file),
                             kind = DsButtonKind.OUTLINE,
@@ -1038,7 +1035,7 @@ internal fun ServersSubScreen(
                     sshTestStatus?.let {
                         DsHintBanner(text = it, icon = if (it.startsWith("✓")) Icons.Outlined.CheckCircle else Icons.Outlined.ErrorOutline, tone = if (it.startsWith("✓")) DsStatusTone.SUCCESS else DsStatusTone.DANGER)
                     }
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.sm)) {
                         DsButton(
                             text = stringResource(R.string.servers_settings_screen_test_ssh),
                             kind = DsButtonKind.OUTLINE,
@@ -1086,13 +1083,13 @@ internal fun ServersSubScreen(
                 }
                 RuntimePage.PROXY -> {
             DsGroupedCard(containerColor = cardBg) {
-                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Column(Modifier.padding(AntiGemDesign.spacing.lg), verticalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.md)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Icon(DsRoundedIcons.Security, null, tint = subtle, modifier = Modifier.size(22.dp))
                         Spacer(Modifier.width(10.dp))
                         Column(Modifier.weight(1f)) {
-                            Text(stringResource(R.string.servers_settings_screen_proxy_access_header_second_layer), fontSize = 14.5.sp, fontWeight = FontWeight.Bold)
-                            Text("可选：为发往反向代理的请求附加校验头，不校验请留空。", fontSize = 11.5.sp, color = subtle)
+                            Text(stringResource(R.string.servers_settings_screen_proxy_access_header_second_layer), style = AntiGemDesign.typography.rowTitle)
+                            Text("可选：为发往反向代理的请求附加校验头，不校验请留空。", style = AntiGemDesign.typography.rowSubtitle, color = subtle)
                         }
                     }
                     DsTextField(
@@ -1111,7 +1108,7 @@ internal fun ServersSubScreen(
                         supportingText = stringResource(R.string.servers_settings_screen_empty_off),
                         modifier = Modifier.fillMaxWidth()
                     )
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.sm)) {
                         DsButton(
                             text = stringResource(R.string.servers_settings_screen_generate),
                             kind = DsButtonKind.OUTLINE,
@@ -1145,17 +1142,17 @@ internal fun ServersSubScreen(
                 RuntimePage.SECURITY -> {
         // ----- Security token -----
         DsGroupedCard(containerColor = cardBg) {
-            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(Modifier.padding(AntiGemDesign.spacing.lg), verticalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.md)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Icon(DsRoundedIcons.Security, null, tint = subtle, modifier = Modifier.size(22.dp))
                     Spacer(Modifier.width(10.dp))
                     Column(Modifier.weight(1f)) {
-                        Text(stringResource(R.string.servers_settings_screen_security_token_header_obfuscation), fontSize = 14.5.sp, fontWeight = FontWeight.Bold)
+                        Text(stringResource(R.string.servers_settings_screen_security_token_header_obfuscation), style = AntiGemDesign.typography.rowTitle)
                         Text(
                             if (remote && tunnel) stringResource(R.string.servers_settings_screen_the_secret_that_protects_the_bridge_the)
                             else if (remote) stringResource(R.string.servers_settings_screen_the_secret_that_protects_the_bridge_the_2)
                             else stringResource(R.string.servers_settings_screen_12_char_token_framing_localhost_requests_to),
-                            fontSize = 11.5.sp, color = subtle
+                            style = AntiGemDesign.typography.rowSubtitle, color = subtle
                         )
                     }
                 }
@@ -1172,7 +1169,7 @@ internal fun ServersSubScreen(
                     supportingText = "${securityToken.length}/12 位字符"
                 )
                 val framedHeader = AuthPreferences.buildFramedHeader(securityToken)
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.sm)) {
                     DsButton(
                         text = stringResource(R.string.servers_settings_screen_randomize),
                         kind = DsButtonKind.OUTLINE,
@@ -1234,8 +1231,8 @@ internal fun ServersSubScreen(
     if (showGuide) {
         FeatureGuideDialog(title = "运行环境与远程服务器指南", onDismiss = { showGuide = false }) {
             DsGroupedCard {
-                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("四种运行模式", fontSize = 15.sp, fontWeight = FontWeight.Bold)
+                Column(Modifier.padding(AntiGemDesign.spacing.lg), verticalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.sm)) {
+                    DsSectionHeader("四种运行模式")
                     Hint("• Agclio 内置环境：无需 root，在应用自带的 Termux 兼容环境中运行桥接与智能体。")
                     Hint("• Ubuntu chroot：需 root（Magisk / KernelSU / APatch），运行完整 glibc Ubuntu 环境。")
                     Hint("• 远程服务器：通过 https:// 反向代理或开放端口直接连接远程 VPS 上的桥接与 Hub。")
@@ -1243,8 +1240,8 @@ internal fun ServersSubScreen(
                 }
             }
             DsGroupedCard {
-                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("反向代理与端口转发", fontSize = 15.sp, fontWeight = FontWeight.Bold)
+                Column(Modifier.padding(AntiGemDesign.spacing.lg), verticalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.sm)) {
+                    DsSectionHeader("反向代理与端口转发")
                     Hint("• 若使用 nginx 反向代理，请开启 underscores_in_headers on; 以免带下划线的安全认证头被丢弃导致 401。")
                     Hint("• 代理访问头（第二层校验）仅在 https:// 反向代理场景生效，可点击「复制 nginx 规则」快速配置。")
                     Hint("• SSH 端口转发将远程服务器 127.0.0.1 / 0.0.0.0 端口映射到本机 127.0.0.1（1024-65535），修改后即时生效。")
@@ -1266,11 +1263,11 @@ private enum class RuntimePage(val title: String, val icon: androidx.compose.ui.
     CONNECTION("服务连接", DsRoundedIcons.Runtime),
     PATHS("智能体路径", DsRoundedIcons.Terminal),
     BRIDGE_EXPORT("IDE 桥", DsRoundedIcons.Download),
-    SSH("SSH 配置", Icons.Outlined.VpnKey),
+    SSH("SSH 配置", DsRoundedIcons.Lock),
     PROXY("代理访问头", DsRoundedIcons.Security),
     FORWARDS("端口转发", Icons.Outlined.SettingsEthernet),
     SECURITY("安全设置", DsRoundedIcons.Security),
-    UBUNTU("Ubuntu 管理", Icons.Outlined.Storage)
+    UBUNTU("Ubuntu 管理", DsRoundedIcons.Runtime)
 }
 
 @Composable
@@ -1363,7 +1360,7 @@ private fun PortForwardsCard(cardBg: Color, subtle: Color, reservedPorts: Set<In
                 }
             }) {
             DsTextField(name, { name = it.take(40) }, label = "名称（可选）")
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.sm)) {
                 DsTextField(serverPort, { serverPort = it.filter(Char::isDigit).take(5); error = null }, label = "服务器端口",
                     modifier = Modifier.weight(1f), keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number))
                 DsTextField(localPort, { localPort = it.filter(Char::isDigit).take(5); error = null }, label = "手机端口",
@@ -1414,22 +1411,22 @@ private fun RemoteServerCard(cardBg: Color, subtle: Color, onShowLog: () -> Unit
     }
 
     DsGroupedCard(containerColor = cardBg) {
-        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text(stringResource(R.string.servers_settings_screen_server_control), fontSize = 14.5.sp, fontWeight = FontWeight.Bold)
+        Column(Modifier.padding(AntiGemDesign.spacing.lg), verticalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.sm)) {
+            Text(stringResource(R.string.servers_settings_screen_server_control), style = AntiGemDesign.typography.rowTitle)
             Row(verticalAlignment = Alignment.Top) {
                 Surface(Modifier.padding(top = 4.dp).size(8.dp), shape = CircleShape, color = color) {}
                 Spacer(Modifier.width(8.dp))
                 Column {
-                    Text(label, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold, color = color)
-                    if (detail.isNotBlank()) Text(detail, fontSize = 11.5.sp, color = subtle)
+                    Text(label, style = AntiGemDesign.typography.rowTitle, color = color)
+                    if (detail.isNotBlank()) Text(detail, style = AntiGemDesign.typography.rowSubtitle, color = subtle)
                 }
             }
-            Text("SSH: " + ssh.message, fontSize = 11.5.sp, color = if (ssh.connected) QuotaGreen else subtle)
+            Text("SSH: " + ssh.message, style = AntiGemDesign.typography.rowSubtitle, color = if (ssh.connected) QuotaGreen else subtle)
             if (tunnels.isNotEmpty()) {
-                Text(stringResource(R.string.servers_settings_screen_ssh_tunnels), fontSize = 11.sp, color = subtle)
-                tunnels.forEach { Text("• $it", fontSize = 10.5.sp, fontFamily = FontFamily.Monospace, color = subtle) }
+                Text(stringResource(R.string.servers_settings_screen_ssh_tunnels), style = AntiGemDesign.typography.rowSubtitle, color = subtle)
+                tunnels.forEach { Text("• $it", style = AntiGemDesign.typography.codeInline, color = subtle) }
             }
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.sm)) {
                 DsButton(text = stringResource(R.string.servers_settings_screen_start), kind = DsButtonKind.OUTLINE, modifier = Modifier.weight(1f), minHeight = AntiGemDesign.sizes.touchTarget, onClick = { LocalServerManager.startServer(context, forceRestart = false) })
                 DsButton(text = stringResource(R.string.codex_settings_screen_restart), kind = DsButtonKind.OUTLINE, modifier = Modifier.weight(1f), minHeight = AntiGemDesign.sizes.touchTarget, onClick = { LocalServerManager.restartServer(context) })
                 DsButton(text = stringResource(R.string.chat_input_bar_stop), kind = DsButtonKind.OUTLINE, modifier = Modifier.weight(1f), minHeight = AntiGemDesign.sizes.touchTarget, onClick = { LocalServerManager.stopServer() })
@@ -1452,7 +1449,8 @@ private fun ServerLogDialog(context: Context, onDismiss: () -> Unit) {
         Column(Modifier.height(340.dp).verticalScroll(rememberScrollState(), reverseScrolling = true)) {
             Text(
                 log.ifBlank { "（空：桥接还没有输出，或 SSH 未连接）" },
-                fontSize = 10.5.sp, fontFamily = FontFamily.Monospace, lineHeight = 14.sp
+                style = AntiGemDesign.typography.codeBlock,
+                color = MaterialTheme.colorScheme.onSurface
             )
         }
     }

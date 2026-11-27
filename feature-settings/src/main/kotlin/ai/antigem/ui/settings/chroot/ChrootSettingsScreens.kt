@@ -1,5 +1,7 @@
 package ai.antigem.ui.settings.chroot
 
+import ai.antigem.ui.designsystem.DsSectionHeader
+
 import ai.antigem.ui.designsystem.DsRoundedIcons
 
 import ai.antigem.theme.AntiGemDesign
@@ -44,7 +46,6 @@ import ai.antigem.ui.settings.FeatureGuideDialog
 import ai.antigem.ui.settings.FeatureGuideRow
 import ai.antigem.ui.settings.Hint
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -71,7 +72,6 @@ import androidx.compose.material.icons.outlined.Memory
 import androidx.compose.material.icons.outlined.Person
 import androidx.compose.material.icons.outlined.PlayArrow
 import androidx.compose.material.icons.outlined.Settings
-import androidx.compose.material.icons.outlined.Storage
 import androidx.compose.material.icons.outlined.Terminal
 import androidx.compose.material.icons.outlined.ViewList
 import androidx.compose.material3.Text
@@ -87,10 +87,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.font.FontFamily
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.launch
 
 // ===================================================================== Where agents run: the phone's two runtimes
@@ -116,7 +113,7 @@ fun ChrootRuntimeCard(
         }
     }
     if (installs.isEmpty()) {
-        DsEmptyState(icon = Icons.Outlined.Storage, title = "尚未安装 Ubuntu",
+        DsEmptyState(icon = DsRoundedIcons.Runtime, title = "尚未安装 Ubuntu",
             subtitle = if (!ai.antigem.data.preferences.AppBuildConfig.hasChroot)
                 "需要 Root 手机及 Agclio chroot 版本" else "需要 Root 权限")
     } else {
@@ -125,7 +122,7 @@ fun ChrootRuntimeCard(
             val state = found?.firstOrNull { it.path == inst.path }
             val selected = inst.path == activePath
             val status = when { state == null -> null; state.running -> "运行中"; state.mounted -> "已挂载"; else -> "已停止" }
-            DsSettingsRow(title = inst.name, icon = Icons.Outlined.Storage,
+            DsSettingsRow(title = inst.name, icon = DsRoundedIcons.Runtime,
                 subtitle = listOfNotNull("${inst.os} · ${inst.user}", status, if (inst.legacy) "第一版" else null).joinToString(" · "),
                 trailing = {
                     if (installs.size > 1) DsRadioButton(selected = selected, onClick = { ChrootManager.setSelected(context, inst.path) })
@@ -201,7 +198,7 @@ fun ChrootManageScreen(
 
     if (install == null) {
         Column(Modifier.fillMaxSize().padding(16.dp)) {
-            Text("未安装任何 Ubuntu chroot。", color = AppColors.textSecondary)
+            Text("未安装任何 Ubuntu chroot。", color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         return
     }
@@ -306,27 +303,27 @@ fun ChrootManageScreen(
             },
             onDismiss = { confirmDelete = false }
         ) {
-            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.sm)) {
                 Text(
                     "将永久删除 ${install.path} 中的全部内容：用户主目录、已安装的软件包、智能体登录信息，以及在其中进行的聊天" +
                         (usage?.let { "（${formatKb(it.totalKb)}）" } ?: "") + "。此操作无法撤销。",
-                    fontSize = 13.sp
+                    style = AntiGemDesign.typography.rowSubtitle
                 )
-                Text("当前已挂载内容（所有命名空间）：", fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold)
+                Text("当前已挂载内容（所有命名空间）：", style = AntiGemDesign.typography.rowTitle)
                 when (val m = deleteMounts) {
                     null -> DsLoadingRow("检查中…")
                     else -> m.fold(
                         onSuccess = { list ->
-                            if (list.isEmpty()) Text("无。", fontSize = 12.sp, color = AppColors.success)
+                            if (list.isEmpty()) Text("无。", style = AntiGemDesign.typography.rowSubtitle, color = AppColors.success)
                             list.forEach { (pid, mp) ->
                                 Text(
                                     "• ${mp.removePrefix(install.path).ifEmpty { "/" }}" + if (pid == 1) "（Android 的命名空间）" else "（进程 $pid 的命名空间）",
-                                    fontSize = 11.5.sp, fontFamily = FontFamily.Monospace, color = AppColors.warning
+                                    style = AntiGemDesign.typography.codeInline, color = AppColors.warning
                                 )
                             }
                             if (list.isNotEmpty()) ChrootNote("删除前会先取消挂载；共享的手机存储与系统目录不会被删除，若仍有残留挂载将拒绝删除。")
                         },
-                        onFailure = { Text("无法检查：${it.message}", fontSize = 12.sp, color = AppColors.danger) }
+                        onFailure = { Text("无法检查：${it.message}", style = AntiGemDesign.typography.rowSubtitle, color = AppColors.danger) }
                     )
                 }
                 if (isActiveRuntime) {
@@ -373,19 +370,19 @@ fun ChrootManageScreen(
         val procs = s?.processCount ?: 0
         val mounted = s != null && s.error == null && (s.holderPid != null || s.mounts.isNotEmpty())
         val (stateText, stateColor) = when {
-            s == null -> "检查中…" to AppColors.textSecondary
+            s == null -> "检查中…" to MaterialTheme.colorScheme.onSurfaceVariant
             s.error != null -> (s.error ?: "未知错误") to AppColors.danger
             procs > 0 -> "运行中 · $procs 个进程" + (s.sinceEpochSec?.let { " · 已运行 ${formatAge(it)}" } ?: "") to AppColors.success
             mounted -> "已挂载，无进程运行" to AppColors.warning
-            else -> "已停止" to AppColors.textSecondary
+            else -> "已停止" to MaterialTheme.colorScheme.onSurfaceVariant
         }
         ChrootSection(
             install.name,
             "${install.os} · ${install.arch} · 用户 ${install.user}" + if (install.uid >= 0) "（uid ${install.uid}）" else "",
             DsRoundedIcons.Memory, stateColor, cardBg, cardBorder
         ) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(stateText, fontSize = 15.sp, fontWeight = FontWeight.Bold, color = stateColor, modifier = Modifier.weight(1f, fill = false))
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.sm)) {
+                Text(stateText, style = AntiGemDesign.typography.rowTitle, color = stateColor, modifier = Modifier.weight(1f, fill = false))
                 if (isActiveRuntime) ChrootTag("使用中", AppColors.success)
                 if (install.legacy) ChrootTag("第一版", AppColors.warning)
             }
@@ -393,16 +390,16 @@ fun ChrootManageScreen(
             Text(
                 (usage?.let { "占用 ${formatKb(it.totalKb)}" } ?: if (usageBusy) "正在测量大小…" else "大小未知") +
                     (if (free >= 0) " · /data 可用 ${formatBytes(free)}" else ""),
-                fontSize = 12.5.sp, color = AppColors.onBackground, modifier = Modifier.padding(top = 2.dp)
+                style = AntiGemDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.onSurface, modifier = Modifier.padding(top = 2.dp)
             )
             if (isActiveRuntime && s != null && s.error == null) {
                 Text(
                     if (s.bridgePid != null) "桥接运行中（pid ${s.bridgePid}）" else "桥接未运行",
-                    fontSize = 12.sp,
-                    color = if (s.bridgePid != null) AppColors.success else AppColors.textSecondary
+                    style = AntiGemDesign.typography.rowSubtitle,
+                    color = if (s.bridgePid != null) AppColors.success else MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
-            Text(install.path, fontSize = 11.sp, fontFamily = FontFamily.Monospace, color = AppColors.textSecondary)
+            Text(install.path, style = AntiGemDesign.typography.codeInline, color = MaterialTheme.colorScheme.onSurfaceVariant)
             if (install.legacy) ChrootNote("由第一版 chroot 安装。通过“智能体运行位置 → 安装另一个 / 查找已有的 → 接管”，可让 Agclio 完整管理它。", AppColors.warning)
             message?.let { (text, isError) ->
                 Spacer(Modifier.height(6.dp))
@@ -413,13 +410,13 @@ fun ChrootManageScreen(
                 )
             }
             Spacer(Modifier.height(10.dp))
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.sm), verticalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.sm)) {
                 if (procs > 0 || mounted) {
                     DsButton(
                         text = "停止",
                         enabled = busy == null,
                         containerColor = AppColors.warning,
-                        minHeight = 38.dp,
+                        minHeight = AntiGemDesign.sizes.touchTarget,
                         onClick = {
                             action("停止") {
                                 val runtimeId = RuntimeEnvironments.current(context).id.takeIf { isActiveRuntime }
@@ -435,7 +432,7 @@ fun ChrootManageScreen(
                         text = "启动",
                         enabled = busy == null,
                         leadingIcon = DsRoundedIcons.Play,
-                        minHeight = 38.dp,
+                        minHeight = AntiGemDesign.sizes.touchTarget,
                         onClick = {
                             action("启动") {
                                 if (isActiveRuntime) {
@@ -454,7 +451,7 @@ fun ChrootManageScreen(
                         text = "重启桥接",
                         enabled = busy == null,
                         kind = DsButtonKind.OUTLINE,
-                        minHeight = 38.dp,
+                        minHeight = AntiGemDesign.sizes.touchTarget,
                         onClick = { action("重启桥接") { LocalServerManager.restartServerAndWait(context); followBridge() } }
                     )
                 }
@@ -462,13 +459,13 @@ fun ChrootManageScreen(
                     DsButton(
                         text = "终端",
                         kind = DsButtonKind.OUTLINE,
-                        minHeight = 38.dp,
+                        minHeight = AntiGemDesign.sizes.touchTarget,
                         onClick = { LocalTerminalManager.createNewSession(context, sessionTitle = install.user); onOpenTerminal() }
                     )
                     DsButton(
                         text = "root 终端",
                         kind = DsButtonKind.OUTLINE,
-                        minHeight = 38.dp,
+                        minHeight = AntiGemDesign.sizes.touchTarget,
                         onClick = {
                             LocalTerminalManager.createNewSession(context, initialCommand = "sudo -i", sessionTitle = "root"); onOpenTerminal()
                         }
@@ -478,26 +475,26 @@ fun ChrootManageScreen(
                     text = "刷新",
                     enabled = busy == null,
                     kind = DsButtonKind.TEXT,
-                    minHeight = 38.dp,
+                    minHeight = AntiGemDesign.sizes.touchTarget,
                     onClick = { action("刷新") { ChrootManager.refreshStatus(context, install); null } }
                 )
             }
             busy?.let { DsLoadingRow("$it…") }
             DsHairlineDivider(Modifier.padding(vertical = 10.dp))
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.sm), verticalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.sm)) {
                 DsButton(
                     text = "删除此 Ubuntu…",
                     enabled = busy == null,
                     kind = DsButtonKind.DANGER,
                     leadingIcon = DsRoundedIcons.Delete,
-                    minHeight = 38.dp,
+                    minHeight = AntiGemDesign.sizes.touchTarget,
                     onClick = { deleteText = ""; confirmDelete = true }
                 )
                 if (!isActiveRuntime) {
                     DsButton(
                         text = "移除记录（保留文件）",
                         kind = DsButtonKind.TEXT,
-                        minHeight = 38.dp,
+                        minHeight = AntiGemDesign.sizes.touchTarget,
                         onClick = { ChrootManager.forget(context, install.path); onDeleted() }
                     )
                 }
@@ -511,15 +508,15 @@ fun ChrootManageScreen(
             DsRoundedIcons.List, AppColors.accentIndigo, cardBg, cardBorder
         ) {
             val mounts = s?.mounts.orEmpty()
-            if (mounts.isEmpty()) Text("没有挂载任何内容。", fontSize = 12.5.sp, color = AppColors.textSecondary)
+            if (mounts.isEmpty()) Text("没有挂载任何内容。", style = AntiGemDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.onSurfaceVariant)
             mounts.forEach { m ->
                 Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
                         Text(
                             m.mountPoint.removePrefix(install.path).ifEmpty { "/（rootfs 绑定）" },
-                            fontSize = 12.5.sp, fontFamily = FontFamily.Monospace, fontWeight = FontWeight.SemiBold, color = AppColors.onBackground
+                            style = AntiGemDesign.typography.codeInline, color = MaterialTheme.colorScheme.onSurface
                         )
-                        Text("${m.fsType} · ${m.source}${if (m.readOnly) " · 只读" else ""}", fontSize = 11.sp, color = AppColors.textSecondary)
+                        Text("${m.fsType} · ${m.source}${if (m.readOnly) " · 只读" else ""}", style = AntiGemDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                     if (m.mountPoint != install.path) {
                         DsButton(
@@ -527,7 +524,7 @@ fun ChrootManageScreen(
                             enabled = busy == null,
                             kind = DsButtonKind.TEXT,
                             contentColor = AppColors.danger,
-                            minHeight = 34.dp,
+                            minHeight = AntiGemDesign.sizes.touchTarget,
                             onClick = { confirmUnmount = m.mountPoint }
                         )
                     }
@@ -542,7 +539,7 @@ fun ChrootManageScreen(
         }
 
         // ---------------- storage details
-        ChrootSection("存储", usage?.let { "共 ${formatKb(it.totalKb)}" } ?: "空间使用分布", Icons.Outlined.Storage, AppColors.info, cardBg, cardBorder) {
+        ChrootSection("存储", usage?.let { "共 ${formatKb(it.totalKb)}" } ?: "空间使用分布", DsRoundedIcons.Runtime, AppColors.info, cardBg, cardBorder) {
             val u = usage
             if (u != null && u.totalKb > 0) {
                 val parts = listOf(
@@ -553,25 +550,25 @@ fun ChrootManageScreen(
                 (parts + ("其他" to other)).sortedByDescending { it.second }.forEach { (label, kb) ->
                     Column(Modifier.fillMaxWidth().padding(vertical = 3.dp)) {
                         Row {
-                            Text(label, fontSize = 12.sp, color = AppColors.onBackground, modifier = Modifier.weight(1f))
-                            Text(formatKb(kb), fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = AppColors.onBackground)
+                            Text(label, style = AntiGemDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.onSurface, modifier = Modifier.weight(1f))
+                            Text(formatKb(kb), style = AntiGemDesign.typography.rowTitle, color = MaterialTheme.colorScheme.onSurface)
                         }
                         DsProgress(progress = (kb.toFloat() / u.totalKb).coerceIn(0f, 1f), modifier = Modifier.padding(top = 2.dp))
                     }
                 }
             } else if (usageBusy) DsLoadingRow("测量中…")
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 6.dp)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.sm), modifier = Modifier.padding(top = 6.dp)) {
                 DsButton(
                     text = if (usageBusy) "测量中…" else "重新测量",
                     enabled = !usageBusy,
                     kind = DsButtonKind.OUTLINE,
-                    minHeight = 38.dp,
+                    minHeight = AntiGemDesign.sizes.touchTarget,
                     onClick = { measure() }
                 )
                 DsButton(
                     text = "清理 apt 缓存",
                     kind = DsButtonKind.OUTLINE,
-                    minHeight = 38.dp,
+                    minHeight = AntiGemDesign.sizes.touchTarget,
                     onClick = {
                         ChrootManager.runTask(context, "正在清理 apt 缓存") { log -> ChrootManager.execAsRoot(context, install.path, ChrootScripts.CLEAN_SCRIPT, log) }
                     }
@@ -588,11 +585,11 @@ fun ChrootManageScreen(
             ChrootManager.BackupFormat.entries.forEach { f ->
                 ChrootRadioRow(f.label, null, backupFormat == f) { backupFormat = f }
             }
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 4.dp)) {
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.sm), verticalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.sm), modifier = Modifier.padding(top = 4.dp)) {
                 DsButton(
                     text = "备份…",
                     enabled = task?.running != true,
-                    minHeight = 38.dp,
+                    minHeight = AntiGemDesign.sizes.touchTarget,
                     onClick = {
                         val date = java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US).format(java.util.Date())
                         val fileName = "${install.name}-$date.${backupFormat.ext}"
@@ -602,14 +599,14 @@ fun ChrootManageScreen(
                 DsButton(
                     text = "恢复备份…",
                     kind = DsButtonKind.OUTLINE,
-                    minHeight = 38.dp,
+                    minHeight = AntiGemDesign.sizes.touchTarget,
                     onClick = { showRestore = true }
                 )
                 DsButton(
                     text = "导出干净镜像…",
                     enabled = task?.running != true,
                     kind = DsButtonKind.OUTLINE,
-                    minHeight = 38.dp,
+                    minHeight = AntiGemDesign.sizes.touchTarget,
                     onClick = { imageLauncher.launch(null) }
                 )
             }
@@ -645,8 +642,8 @@ fun ChrootManageScreen(
                 Column {
                     s?.processes.orEmpty().forEach { p ->
                         Row(Modifier.fillMaxWidth().padding(vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Text("${p.pid}", fontSize = 11.sp, fontFamily = FontFamily.Monospace, color = AppColors.textSecondary, modifier = Modifier.width(56.dp))
-                            Text(p.command, fontSize = 11.sp, fontFamily = FontFamily.Monospace, color = AppColors.onBackground, maxLines = 2, modifier = Modifier.weight(1f))
+                            Text("${p.pid}", style = AntiGemDesign.typography.codeInline, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.width(56.dp))
+                            Text(p.command, style = AntiGemDesign.typography.codeInline, color = MaterialTheme.colorScheme.onSurface, maxLines = 2, modifier = Modifier.weight(1f))
                             DsButton(
                                 text = "结束",
                                 enabled = busy == null,
@@ -666,7 +663,7 @@ fun ChrootManageScreen(
             DsButton(
                 text = "修复",
                 kind = DsButtonKind.OUTLINE,
-                minHeight = 38.dp,
+                minHeight = AntiGemDesign.sizes.touchTarget,
                 onClick = {
                     ChrootManager.runTask(context, "正在修复 ${install.name}") { log ->
                         val st = ChrootManager.start(context, install, withBridge = true, onLine = log)
@@ -680,7 +677,7 @@ fun ChrootManageScreen(
                 }
             )
         }
-        ChrootSection("关于此手机", null, DsRoundedIcons.About, AppColors.textSecondary, cardBg, cardBorder) {
+        ChrootSection("关于此手机", null, DsRoundedIcons.About, MaterialTheme.colorScheme.onSurfaceVariant, cardBg, cardBorder) {
             val p = probe
             ChrootKeyValue("Root", p?.rootManager ?: "…")
             ChrootKeyValue("挂载工具", p?.let { if (it.canPrivateNs) "unshare + nsenter (${it.busybox ?: "toybox"})" else "不支持 unshare/nsenter" } ?: "…")
@@ -700,16 +697,16 @@ fun ChrootManageScreen(
     if (showGuide) {
         FeatureGuideDialog(title = "Ubuntu chroot 使用指南", onDismiss = { showGuide = false }) {
             DsGroupedCard {
-                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("挂载命名空间与存储安全", fontSize = 15.sp, fontWeight = FontWeight.Bold)
+                Column(Modifier.padding(AntiGemDesign.spacing.lg), verticalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.sm)) {
+                    DsSectionHeader("挂载命名空间与存储安全")
                     Hint("• 私有命名空间（推荐）：/dev、/proc、/sdcard 仅对 chroot 内进程可见，外部工具无法误删共享存储。")
                     Hint("• 全局命名空间（高级）：挂载对整台手机可见，运行期间切勿用外部文件管理器直接删除 rootfs 目录。")
                     Hint("• 共享文件夹默认可写；如仅需读取手机目录（如 /system 或文档），建议勾选只读。")
                 }
             }
             DsGroupedCard {
-                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("备份、恢复与干净镜像", fontSize = 15.sp, fontWeight = FontWeight.Bold)
+                Column(Modifier.padding(AntiGemDesign.spacing.lg), verticalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.sm)) {
+                    DsSectionHeader("备份、恢复与干净镜像")
                     Hint("• 备份：完整保留用户、主目录、设置与 apt 软件包，自动排除 /sdcard、USB 卷与 /proc。")
                     Hint("• 恢复：作为新副本安装，不会覆盖现有实例；完成后可在「智能体运行位置」切换使用。")
                     Hint("• 干净镜像：去除主目录、登录凭据与日志，输出 ${ai.antigem.data.local.chroot.ChrootInstaller.cleanImageAsset()} 及 .sha256，用于本地归档或离线导入。")
@@ -753,7 +750,7 @@ private fun ChrootConfigSection(install: ChrootInstall, conf: ChrootConfig, card
             modifier = Modifier.fillMaxWidth().padding(top = 6.dp)
         )
         Spacer(Modifier.height(6.dp))
-        Text("挂载命名空间", fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold, color = AppColors.onBackground)
+        Text("挂载命名空间", style = AntiGemDesign.typography.rowTitle, color = MaterialTheme.colorScheme.onSurface)
         ChrootRadioRow(ChrootNsMode.PRIVATE.label, "仅在 chroot 自身的命名空间内挂载：外部无法通过 rootfs 访问 /sdcard。", ns == ChrootNsMode.PRIVATE) { ns = ChrootNsMode.PRIVATE }
         ChrootRadioRow(ChrootNsMode.GLOBAL.label, "挂载对整个手机可见，直到停止。高级选项；不适用于 App 存储实例。", ns == ChrootNsMode.GLOBAL, enabled = !inApp) { ns = ChrootNsMode.GLOBAL }
         Spacer(Modifier.height(6.dp))
@@ -791,8 +788,8 @@ private fun ChrootPackagesSection(install: ChrootInstall, cardBg: Color, cardBor
             Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
                 DsCheckbox(checked = b in bundles, onCheckedChange = { on -> bundles = if (on) bundles + b else bundles - b })
                 Column(Modifier.weight(1f)) {
-                    Text(b.title, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = AppColors.onBackground)
-                    Text(b.description, fontSize = 11.sp, color = AppColors.textSecondary)
+                    Text(b.title, style = AntiGemDesign.typography.rowTitle, color = MaterialTheme.colorScheme.onSurface)
+                    Text(b.description, style = AntiGemDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
         }
@@ -800,11 +797,11 @@ private fun ChrootPackagesSection(install: ChrootInstall, cardBg: Color, cardBor
         DsTextField(value = extra, onValueChange = { extra = it }, label = "软件包（以空格分隔）", modifier = Modifier.fillMaxWidth())
         val bad = names.filter { !ChrootScripts.isPackageName(it) }
         if (bad.isNotEmpty()) ChrootNote("不是有效的软件包名：${bad.joinToString(" ")}", AppColors.danger)
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 8.dp)) {
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.sm), verticalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.sm), modifier = Modifier.padding(top = 8.dp)) {
             DsButton(
                 text = "安装",
                 enabled = (bundles.isNotEmpty() || names.isNotEmpty()) && bad.isEmpty(),
-                minHeight = 38.dp,
+                minHeight = AntiGemDesign.sizes.touchTarget,
                 onClick = {
                     val pkgs = bundles.flatMap { it.packages } + names
                     val node = bundles.any { it.nodeJs }
@@ -817,7 +814,7 @@ private fun ChrootPackagesSection(install: ChrootInstall, cardBg: Color, cardBor
             DsButton(
                 text = "更新并升级全部",
                 kind = DsButtonKind.OUTLINE,
-                minHeight = 38.dp,
+                minHeight = AntiGemDesign.sizes.touchTarget,
                 onClick = {
                     ChrootManager.runTask(context, "正在更新 Ubuntu") { log ->
                         ChrootManager.execAsRoot(context, install.path, ChrootScripts.packagesScript(emptyList(), nodeJs = false, upgrade = true), log)
@@ -846,12 +843,12 @@ private fun ChrootUserSection(install: ChrootInstall, cardBg: Color, cardBorder:
             hideDescription = "隐藏密码",
             modifier = Modifier.fillMaxWidth()
         )
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 8.dp)) {
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.sm), verticalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.sm), modifier = Modifier.padding(top = 8.dp)) {
             DsButton(
                 text = "设置密码",
                 enabled = password.isNotBlank(),
                 kind = DsButtonKind.OUTLINE,
-                minHeight = 38.dp,
+                minHeight = AntiGemDesign.sizes.touchTarget,
                 onClick = {
                     val p = password
                     password = ""
@@ -861,7 +858,7 @@ private fun ChrootUserSection(install: ChrootInstall, cardBg: Color, cardBorder:
             DsButton(
                 text = "sudo：免密码",
                 kind = DsButtonKind.OUTLINE,
-                minHeight = 38.dp,
+                minHeight = AntiGemDesign.sizes.touchTarget,
                 onClick = {
                     ChrootManager.runTask(context, "设置免密码 sudo") { log -> ChrootManager.execAsRoot(context, install.path, ChrootScripts.sudoScript(install.user, true), log) }
                 }
@@ -869,7 +866,7 @@ private fun ChrootUserSection(install: ChrootInstall, cardBg: Color, cardBorder:
             DsButton(
                 text = "sudo：需要密码",
                 kind = DsButtonKind.OUTLINE,
-                minHeight = 38.dp,
+                minHeight = AntiGemDesign.sizes.touchTarget,
                 onClick = {
                     ChrootManager.runTask(context, "设置 sudo 需要密码") { log -> ChrootManager.execAsRoot(context, install.path, ChrootScripts.sudoScript(install.user, false), log) }
                 }

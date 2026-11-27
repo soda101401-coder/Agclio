@@ -1,5 +1,11 @@
 package ai.antigem.ui.settings.chroot
 
+import androidx.compose.material3.MaterialTheme
+
+import ai.antigem.ui.designsystem.DsRoundedIcons
+
+import ai.antigem.theme.AntiGemDesign
+
 import ai.antigem.data.updater.AppUpdateManager
 import ai.antigem.theme.AppColors
 import ai.antigem.ui.designsystem.DsButton
@@ -28,7 +34,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.ErrorOutline
-import androidx.compose.material.icons.outlined.Storage
 import androidx.compose.material.icons.outlined.WarningAmber
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -40,7 +45,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.launch
 import java.io.File
 import java.util.Locale
@@ -110,7 +114,7 @@ fun ChrootBuildScreen(onClose: () -> Unit) {
         footer = {
             Column(Modifier.fillMaxWidth()) {
                 DsHairlineDivider()
-                Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.sm)) {
                     val s = step
                     DsButton(
                         text = when (s) {
@@ -139,11 +143,11 @@ fun ChrootBuildScreen(onClose: () -> Unit) {
             Modifier.fillMaxSize().verticalScroll(scrollState).padding(16.dp),
             verticalArrangement = chrootColumnSpacing
         ) {
-            ChrootSection("chroot 版本", "当前是 Agclio 的普通版本，需要 chroot 版本", Icons.Outlined.Storage, AppColors.success) {
+            ChrootSection("chroot 版本", "当前是 Agclio 的普通版本，需要 chroot 版本", DsRoundedIcons.Runtime, AppColors.success) {
                 Text(
                     "在已 root 的手机上，智能体可以通过 chroot 在真正的 Ubuntu（apt、glibc、sudo）中运行。它使用 Agclio " +
                         "桥接的 Linux 版本，该版本只有 chroot 版才包含（大约多 4 MB），因此其他手机不会下载它。",
-                    fontSize = 12.5.sp, lineHeight = 17.sp, color = AppColors.onBackground
+                    style = AntiGemDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.onSurface
                 )
                 Spacer(Modifier.height(8.dp))
                 ChrootNote("• 同一个应用、同一个签名：会覆盖安装当前版本，并保留你的对话、设置和环境。")
@@ -154,10 +158,11 @@ fun ChrootBuildScreen(onClose: () -> Unit) {
             when (val s = step) {
                 ChrootBuildStep.Idle -> Unit
                 ChrootBuildStep.Looking -> DsLoadingRow("正在 GitHub 上查找 chroot 版本…")
-                is ChrootBuildStep.Downloading -> DsProgress(
-                    progress = s.progress,
-                    label = if (s.total > 0) "正在下载 chroot 版本：${mb(s.done)} / ${mb(s.total)}" else "正在下载 chroot 版本：${mb(s.done)}"
-                )
+                is ChrootBuildStep.Downloading -> if (s.total > 0) {
+                    DsProgress(progress = s.progress, label = "正在下载 chroot 版本：${mb(s.done)} / ${mb(s.total)}")
+                } else {
+                    DsLoadingRow("正在下载 chroot 版本：${mb(s.done)}")
+                }
                 is ChrootBuildStep.Downloaded -> DsHintBanner(
                     text = if (s.opened) "已下载。请在 Android 安装器中确认更新：Agclio 将以 chroot 版本重启。"
                     else "已下载。请允许 Agclio 安装应用（Android 已打开该设置），然后返回并点击安装。",

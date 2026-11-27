@@ -1,5 +1,9 @@
 package ai.antigem.ui.settings.chroot
 
+import ai.antigem.ui.designsystem.DsGroupedCard
+
+import androidx.compose.material3.MaterialTheme
+
 import ai.antigem.ui.designsystem.DsRoundedIcons
 
 import ai.antigem.data.local.chroot.ChrootBind
@@ -37,7 +41,6 @@ import android.provider.OpenableColumns
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -53,7 +56,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CheckCircle
@@ -65,8 +67,6 @@ import androidx.compose.material.icons.outlined.Inventory2
 import androidx.compose.material.icons.outlined.Person
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Settings
-import androidx.compose.material.icons.outlined.Storage
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -82,10 +82,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.font.FontFamily
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import kotlinx.coroutines.launch
@@ -233,7 +230,7 @@ fun ChrootSetupScreen(
         footer = {
             Column(Modifier.fillMaxWidth()) {
                 DsHairlineDivider()
-                Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.sm)) {
                     when {
                         state.result != null -> DsButton(
                             text = "完成",
@@ -243,7 +240,7 @@ fun ChrootSetupScreen(
                         )
                         state.running -> {
                             val canCancel = state.step == null || state.step!!.ordinal <= ChrootInstallStep.VERIFY.ordinal
-                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Row(horizontalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.sm)) {
                                 DsButton(
                                     text = "后台继续",
                                     kind = DsButtonKind.OUTLINE,
@@ -261,7 +258,7 @@ fun ChrootSetupScreen(
                                 }
                             }
                         }
-                        state.error != null -> Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        state.error != null -> Row(horizontalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.sm)) {
                             DsButton(
                                 text = "重试",
                                 modifier = Modifier.weight(1f),
@@ -298,7 +295,7 @@ fun ChrootSetupScreen(
                                 extra.any { !ChrootScripts.isPackageName(it) } -> "请检查软件包名称。"
                                 else -> null
                             }
-                            if (problem != null) Text(problem, fontSize = 12.sp, color = AppColors.warning)
+                            if (problem != null) Text(problem, style = AntiGemDesign.typography.rowSubtitle, color = AppColors.warning)
                             DsButton(
                                 text = "安装 Ubuntu chroot",
                                 enabled = problem == null,
@@ -343,7 +340,7 @@ fun ChrootSetupScreen(
                 ChrootSection("这台手机", "root、挂载工具与可用空间", DsRoundedIcons.Search) {
                     when {
                         checking -> DsLoadingRow("正在检查（请接受 root 管理器的授权请求）…")
-                        probe == null -> Text("尚未检查", fontSize = 12.5.sp, color = AppColors.textSecondary)
+                        probe == null -> Text("尚未检查", style = AntiGemDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         probe?.rootOk != true -> {
                             DsHintBanner(text = probe?.error ?: "没有 root 权限", icon = Icons.Outlined.ErrorOutline, tone = DsStatusTone.DANGER)
                         }
@@ -355,14 +352,14 @@ fun ChrootSetupScreen(
                             ChrootKeyValue("挂载工具", if (p.canPrivateNs) "unshare + nsenter (${p.busybox ?: "toybox"})" else "没有 unshare/nsenter：仅支持全局命名空间",
                                 if (p.canPrivateNs) AppColors.success else AppColors.warning)
                             val free = runCatching { android.os.StatFs("/data").availableBytes }.getOrDefault(-1L)
-                            if (free >= 0) ChrootKeyValue("/data 可用空间", formatBytes(free), if (free < (2L shl 30)) AppColors.warning else AppColors.onBackground)
+                            if (free >= 0) ChrootKeyValue("/data 可用空间", formatBytes(free), if (free < (2L shl 30)) AppColors.warning else MaterialTheme.colorScheme.onSurface)
                         }
                     }
                     if (!checking) {
                         DsButton(
                             text = if (probe == null) "检查" else "重新检查",
                             kind = DsButtonKind.TEXT,
-                            minHeight = 36.dp,
+                            minHeight = AntiGemDesign.sizes.touchTarget,
                             onClick = { runCheck() }
                         )
                     }
@@ -371,22 +368,22 @@ fun ChrootSetupScreen(
                 // ---------------- installs already on the phone
                 val foundList = found.orEmpty()
                 if (foundList.isNotEmpty()) {
-                    ChrootSection("在本机发现", "直接使用已有的安装，无需重新下载", Icons.Outlined.Storage) {
+                    ChrootSection("在本机发现", "直接使用已有的安装，无需重新下载", DsRoundedIcons.Runtime) {
                         foundList.forEach { f ->
                             val known = installs.firstOrNull { it.path == f.path }
                             Column(Modifier.fillMaxWidth().padding(vertical = 6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                    Text(f.os.ifBlank { "Linux" }, fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold, color = AppColors.onBackground, modifier = Modifier.weight(1f))
+                                    Text(f.os.ifBlank { "Linux" }, style = AntiGemDesign.typography.rowTitle, color = MaterialTheme.colorScheme.onSurface, modifier = Modifier.weight(1f))
                                     if (f.running) ChrootTag("运行中", AppColors.success)
                                     else if (f.mounted) ChrootTag("已挂载，无运行进程", AppColors.warning)
                                     if (!f.hasManifest) ChrootTag("尚未纳入 Agclio", AppColors.warning)
                                 }
-                                Text("${f.path} · ${f.arch}", fontSize = 11.5.sp, fontFamily = FontFamily.Monospace, color = AppColors.textSecondary)
-                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 4.dp)) {
+                                Text("${f.path} · ${f.arch}", style = AntiGemDesign.typography.codeInline, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Row(horizontalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.sm), modifier = Modifier.padding(top = 4.dp)) {
                                     if (f.hasManifest) {
                                         DsButton(
                                             text = "使用此项",
-                                            minHeight = 36.dp,
+                                            minHeight = AntiGemDesign.sizes.touchTarget,
                                             onClick = {
                                                 scope.launch {
                                                     val inst = known ?: f.toInstall()
@@ -399,7 +396,7 @@ fun ChrootSetupScreen(
                                     } else {
                                         DsButton(
                                             text = "接管…",
-                                            minHeight = 36.dp,
+                                            minHeight = AntiGemDesign.sizes.touchTarget,
                                             onClick = { adoptTarget = f; adoptError = null }
                                         )
                                     }
@@ -446,14 +443,14 @@ fun ChrootSetupScreen(
                             text = if (fileUri == null) "选择文件" else fileName.ifBlank { "已选择" },
                             kind = DsButtonKind.OUTLINE,
                             leadingIcon = DsRoundedIcons.FolderOpen,
-                            minHeight = 38.dp,
+                            minHeight = AntiGemDesign.sizes.touchTarget,
                             onClick = { filePicker.launch(arrayOf("*/*")) }
                         )
                     }
                 }
 
                 // ---------------- location
-                ChrootSection("位置", "rootfs 需要 Linux 权限，因此存放在 /data（绝不会放在 /sdcard）", Icons.Outlined.Storage) {
+                ChrootSection("位置", "rootfs 需要 Linux 权限，因此存放在 /data（绝不会放在 /sdcard）", DsRoundedIcons.Runtime) {
                     ChrootRadioRow("${ChrootManager.BASE_DIR}/<name>", "卸载 Agclio 或清除其数据后仍会保留，重装后也能重新找到。",
                         location == LocationChoice.DEFAULT, tag = "推荐") { location = LocationChoice.DEFAULT }
                     ChrootRadioRow("Agclio 的应用存储", "随应用一起删除（卸载或清除数据）。仅使用私有挂载命名空间。",
@@ -514,7 +511,7 @@ fun ChrootSetupScreen(
                         DsTextField(value = dnsCustom, onValueChange = { dnsCustom = it }, label = "DNS 服务器（以逗号分隔）", singleLine = true, modifier = Modifier.fillMaxWidth())
                     }
                     Spacer(Modifier.height(6.dp))
-                    Text("挂载命名空间", fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold, color = AppColors.onBackground)
+                    Text("挂载命名空间", style = AntiGemDesign.typography.rowTitle, color = MaterialTheme.colorScheme.onSurface)
                     ChrootRadioRow(
                         ChrootNsMode.PRIVATE.label,
                         "挂载点仅对 chroot 进程可见，外部程序无法通过 rootfs 触及你的 /sdcard。",
@@ -534,16 +531,16 @@ fun ChrootSetupScreen(
                     Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(vertical = 4.dp)) {
                         DsCheckbox(checked = true, onCheckedChange = null, enabled = false)
                         Column(Modifier.weight(1f)) {
-                            Text(ChrootPackageBundle.ESSENTIALS.title + "（始终安装）", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = AppColors.onBackground)
-                            Text(ChrootPackageBundle.ESSENTIALS.description, fontSize = 11.sp, color = AppColors.textSecondary)
+                            Text(ChrootPackageBundle.ESSENTIALS.title + "（始终安装）", style = AntiGemDesign.typography.rowTitle, color = MaterialTheme.colorScheme.onSurface)
+                            Text(ChrootPackageBundle.ESSENTIALS.description, style = AntiGemDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                     }
                     ChrootPackageBundle.entries.filter { it != ChrootPackageBundle.ESSENTIALS }.forEach { b ->
                         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp)) {
                             DsCheckbox(checked = b in bundles, onCheckedChange = { on -> bundles = if (on) bundles + b else bundles - b })
                             Column(Modifier.weight(1f)) {
-                                Text(b.title, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = AppColors.onBackground)
-                                Text(b.description, fontSize = 11.sp, color = AppColors.textSecondary)
+                                Text(b.title, style = AntiGemDesign.typography.rowTitle, color = MaterialTheme.colorScheme.onSurface)
+                                Text(b.description, style = AntiGemDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
                         }
                     }
@@ -560,17 +557,12 @@ fun ChrootSetupScreen(
 @Composable
 private fun AdoptPanel(found: ChrootFound, busy: Boolean, error: String?, onAdopt: (String) -> Unit) {
     var user by remember { mutableStateOf(found.legacyUser ?: "ubuntu") }
-    Surface(
-        shape = RoundedCornerShape(AntiGemDesign.radii.md),
-        color = AppColors.surface,
-        border = BorderStroke(1.dp, AppColors.border.copy(alpha = 0.5f)),
-        modifier = Modifier.fillMaxWidth().padding(top = 8.dp)
-    ) {
-        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    DsGroupedCard(modifier = Modifier.fillMaxWidth().padding(top = AntiGemDesign.spacing.sm)) {
+        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.sm)) {
             Text(
                 "Agclio 会把自身的清单和设置写入这个 rootfs，并让该用户获得 Agclio 的 uid " +
                     "（该用户家目录中的文件会随之迁移）。它正在运行的进程会先被停止。",
-                fontSize = 11.5.sp, lineHeight = 15.sp, color = AppColors.textSecondary
+                style = AntiGemDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.onSurfaceVariant
             )
             DsTextField(
                 value = user,
@@ -585,7 +577,7 @@ private fun AdoptPanel(found: ChrootFound, busy: Boolean, error: String?, onAdop
                 text = if (busy) "正在接管…" else "接管并使用",
                 enabled = !busy && ChrootManager.isUserName(user),
                 loading = busy,
-                minHeight = 38.dp,
+                minHeight = AntiGemDesign.sizes.touchTarget,
                 onClick = { onAdopt(user) }
             )
         }
@@ -612,18 +604,20 @@ private fun InstallProgress(
             val isCurrent = s == step && !finished && error == null
             val isDone = s in done
             val failed = error != null && s == step
-            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(vertical = 5.dp)) {
-                Box(Modifier.size(20.dp), contentAlignment = Alignment.Center) {
-                    when {
-                        isDone -> Icon(Icons.Filled.CheckCircle, null, tint = AppColors.success, modifier = Modifier.size(18.dp))
-                        failed -> Icon(Icons.Filled.Error, null, tint = AppColors.danger, modifier = Modifier.size(18.dp))
-                        isCurrent -> CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp, color = AppColors.primary)
-                        else -> Text("·", color = AppColors.textSecondary)
+            if (isCurrent) {
+                DsLoadingRow(s.label)
+            } else {
+                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(vertical = AntiGemDesign.spacing.xs)) {
+                    Box(Modifier.size(DsRoundedIcons.settingsSize), contentAlignment = Alignment.Center) {
+                        when {
+                            isDone -> Icon(DsRoundedIcons.Check, null, tint = AppColors.success, modifier = Modifier.size(DsRoundedIcons.settingsSize))
+                            failed -> Icon(Icons.Filled.Error, null, tint = AppColors.danger, modifier = Modifier.size(DsRoundedIcons.settingsSize))
+                            else -> Text("·", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
                     }
+                    Spacer(Modifier.width(AntiGemDesign.spacing.sm))
+                    Text(s.label, style = AntiGemDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.onSurface)
                 }
-                Spacer(Modifier.width(10.dp))
-                Text(s.label, fontSize = 13.sp, fontWeight = if (isCurrent) FontWeight.SemiBold else FontWeight.Normal,
-                    color = if (isDone || isCurrent) AppColors.onBackground else AppColors.textSecondary)
             }
             if (isCurrent) {
                 if (progress != null) {
@@ -633,7 +627,7 @@ private fun InstallProgress(
                         modifier = Modifier.padding(start = 30.dp, top = 2.dp, bottom = 2.dp)
                     )
                 } else if (detail.isNotBlank()) {
-                    Text(detail, fontSize = 11.5.sp, color = AppColors.textSecondary, maxLines = 2, modifier = Modifier.padding(start = 30.dp))
+                    Text(detail, style = AntiGemDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, modifier = Modifier.padding(start = 30.dp))
                 }
             }
         }
