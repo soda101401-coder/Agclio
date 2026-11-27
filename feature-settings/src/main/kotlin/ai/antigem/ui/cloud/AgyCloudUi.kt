@@ -280,7 +280,7 @@ fun CloudProjectsDialog(
         Surface(Modifier.fillMaxSize(), color = dsGroupedCanvasColor()) {
             Column(Modifier.systemBarsPadding().padding(horizontal = SettingsDesign.PageGutter, vertical = 10.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(DsRoundedIcons.Cloud, null, tint = AppColors.info, modifier = Modifier.size(22.dp))
+                    Icon(DsRoundedIcons.Cloud, null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(22.dp))
                     Spacer(Modifier.width(8.dp))
                     Column(Modifier.weight(1f)) {
                         Text(stringResource(R.string.agy_cloud_ui_cloud_agents), fontWeight = FontWeight.Bold, fontSize = 17.sp)
@@ -408,7 +408,7 @@ private fun ProjectCard(
     Surface(shape = RoundedCornerShape(16.dp), color = dsGroupedCardColor(), modifier = Modifier.fillMaxWidth()) {
         Column(Modifier.padding(14.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(DsRoundedIcons.Cloud, null, tint = AppColors.info, modifier = Modifier.size(18.dp))
+                Icon(DsRoundedIcons.Cloud, null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(18.dp))
                 Spacer(Modifier.width(8.dp))
                 Text(p.name, fontWeight = FontWeight.Bold, fontSize = 15.sp, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Box {
@@ -623,9 +623,9 @@ fun CloudChatStrip(projectName: String?, onProject: () -> Unit, onPreview: () ->
             Modifier.weight(1f).clip(RoundedCornerShape(50)).clickable(onClick = onProject).padding(horizontal = 6.dp, vertical = 4.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Icon(DsRoundedIcons.Cloud, null, tint = AppColors.info, modifier = Modifier.size(15.dp))
+            Icon(DsRoundedIcons.Cloud, null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(15.dp))
             Spacer(Modifier.width(5.dp))
-            Text(projectName ?: stringResource(R.string.agy_cloud_ui_cloud), fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold, color = AppColors.info, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(projectName ?: stringResource(R.string.agy_cloud_ui_cloud), fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         StripChip(DsRoundedIcons.Eye, "预览", onPreview)
         StripChip(DsRoundedIcons.Terminal, "运行", onRunCommand)

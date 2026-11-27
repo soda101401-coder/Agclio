@@ -402,26 +402,26 @@ fun ReadOnlySubagentNote(agentType: String?, modifier: Modifier = Modifier) {
 
 
 /**
- * "2 agents" with a green dot while some of this chat's subagents work, "0 agents" with a white dot when none does.
+ * "2 agents" with an active dot while some of this chat's subagents work, "0 agents" with a muted dot when none does.
  * Tapping lists them all; picking one opens its (read-only) chat.
  */
 @Composable
 fun ClaudeSubagentsControl(subagents: List<ai.antigem.domain.model.Conversation>, onOpen: (String) -> Unit) {
     val running = subagents.count { it.isRunning }
-    val green = ai.antigem.theme.AppColors.success
-    val color = if (running > 0) green else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.75f)
+    val activeColor = MaterialTheme.colorScheme.onSurface
+    val color = if (running > 0) activeColor else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.75f)
     var open by remember { mutableStateOf(false) }
     Box {
         Surface(
             modifier = Modifier.clip(RoundedCornerShape(14.dp)).clickable { open = true },
             shape = RoundedCornerShape(14.dp),
-            color = if (running > 0) green.copy(alpha = 0.14f) else MaterialTheme.colorScheme.background,
-            border = BorderStroke(1.dp, if (running > 0) green.copy(alpha = 0.45f) else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.1f))
+            color = if (running > 0) activeColor.copy(alpha = 0.14f) else MaterialTheme.colorScheme.background,
+            border = BorderStroke(1.dp, if (running > 0) activeColor.copy(alpha = 0.45f) else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.1f))
         ) {
             Row(Modifier.padding(horizontal = 9.dp, vertical = 5.dp), verticalAlignment = Alignment.CenterVertically) {
                 Box(
                     Modifier.size(7.dp).clip(androidx.compose.foundation.shape.CircleShape)
-                        .background(if (running > 0) green else MaterialTheme.colorScheme.onSurfaceVariant)
+                        .background(if (running > 0) activeColor else MaterialTheme.colorScheme.onSurfaceVariant)
                         .border(0.5.dp, MaterialTheme.colorScheme.onSurface.copy(alpha = 0.3f), androidx.compose.foundation.shape.CircleShape)
                 )
                 Spacer(Modifier.width(5.dp))
@@ -467,7 +467,7 @@ private fun subagentTree(agents: List<ai.antigem.domain.model.Conversation>): Li
 
 @Composable
 private fun SubagentsMenuHeader(total: Int, running: Int) {
-    val green = ai.antigem.theme.AppColors.success
+    val activeColor = MaterialTheme.colorScheme.onSurface
     val muted = MaterialTheme.colorScheme.onSurface
     Row(Modifier.fillMaxWidth().padding(start = 14.dp, end = 12.dp, top = 6.dp, bottom = 10.dp), verticalAlignment = Alignment.CenterVertically) {
         Icon(DsRoundedIcons.Branch, null, tint = AppColors.primary, modifier = Modifier.size(16.dp))
@@ -481,18 +481,18 @@ private fun SubagentsMenuHeader(total: Int, running: Int) {
         Spacer(Modifier.weight(1f))
         Row(
             Modifier.clip(RoundedCornerShape(10.dp))
-                .background(if (running > 0) green.copy(alpha = 0.14f) else muted.copy(alpha = 0.06f))
+                .background(if (running > 0) activeColor.copy(alpha = 0.14f) else muted.copy(alpha = 0.06f))
                 .padding(horizontal = 9.dp, vertical = 3.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             if (running > 0) {
-                Box(Modifier.size(6.dp).clip(androidx.compose.foundation.shape.CircleShape).background(green))
+                Box(Modifier.size(6.dp).clip(androidx.compose.foundation.shape.CircleShape).background(activeColor))
                 Spacer(Modifier.width(5.dp))
             }
             Text(
                 if (running > 0) stringResource(R.string.claude_chat_controls_running, running.toString()) else stringResource(R.string.claude_chat_controls_all_done),
                 fontSize = 11.sp, fontWeight = FontWeight.SemiBold,
-                color = if (running > 0) green else MaterialTheme.colorScheme.onSurfaceVariant
+                color = if (running > 0) activeColor else MaterialTheme.colorScheme.onSurfaceVariant
             )
         }
     }
@@ -501,7 +501,7 @@ private fun SubagentsMenuHeader(total: Int, running: Int) {
 @Composable
 private fun SubagentTreeRow(row: SubagentTreeItem, onClick: () -> Unit) {
     val a = row.conv
-    val green = ai.antigem.theme.AppColors.success
+    val activeColor = MaterialTheme.colorScheme.onSurface
     val nested = row.depth > 0
     val guide = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.14f)
     val name = a.subagentRole?.takeIf { it.isNotBlank() } ?: a.title.ifBlank { "子智能体" }
@@ -537,7 +537,7 @@ private fun SubagentTreeRow(row: SubagentTreeItem, onClick: () -> Unit) {
                 Modifier.align(Alignment.TopEnd).offset(x = 2.dp, y = (-2).dp).size(9.dp)
                     .clip(androidx.compose.foundation.shape.CircleShape)
                     .background(MaterialTheme.colorScheme.surfaceContainerHigh).padding(1.5.dp)
-                    .clip(androidx.compose.foundation.shape.CircleShape).background(green)
+                    .clip(androidx.compose.foundation.shape.CircleShape).background(activeColor)
             )
         }
         Spacer(Modifier.width(10.dp))
@@ -558,7 +558,7 @@ private fun SubagentTreeRow(row: SubagentTreeItem, onClick: () -> Unit) {
                 Text(
                     if (a.isRunning) stringResource(R.string.claude_chat_controls_running_2) else stringResource(R.string.claude_chat_controls_done), fontSize = 11.sp,
                     fontWeight = if (a.isRunning) FontWeight.SemiBold else FontWeight.Normal,
-                    color = if (a.isRunning) green else MaterialTheme.colorScheme.onSurfaceVariant
+                    color = if (a.isRunning) activeColor else MaterialTheme.colorScheme.onSurfaceVariant
                 )
                 if (row.children > 0) {
                     Spacer(Modifier.width(6.dp))

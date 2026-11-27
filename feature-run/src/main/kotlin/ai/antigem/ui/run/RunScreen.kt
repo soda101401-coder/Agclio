@@ -334,7 +334,7 @@ private fun PanelHeader(
         Box(
             Modifier.size(34.dp).clip(RoundedCornerShape(AntiGemDesign.radii.sm)).background(dsSoftSelectedFill()),
             contentAlignment = Alignment.Center
-        ) { Icon(DsRoundedIcons.Play, null, tint = AppColors.success, modifier = Modifier.size(20.dp)) }
+        ) { Icon(DsRoundedIcons.Play, null, tint = MaterialTheme.colorScheme.onSurface, modifier = Modifier.size(20.dp)) }
         Spacer(Modifier.width(10.dp))
         Text(
             stringResource(R.string.agy_cloud_ui_run),
@@ -615,8 +615,8 @@ private fun CommandRow(
     ) {
         Row(Modifier.padding(start = 10.dp, end = 4.dp, top = 10.dp, bottom = 10.dp), verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = onRun) {
-                Box(Modifier.size(36.dp).clip(CircleShape).background(AppColors.success.copy(alpha = 0.14f)), contentAlignment = Alignment.Center) {
-                    Icon(DsRoundedIcons.Play, stringResource(R.string.run_screen_run, name.toString()), tint = AppColors.success, modifier = Modifier.size(20.dp))
+                Box(Modifier.size(36.dp).clip(CircleShape).background(dsSoftSelectedFill()), contentAlignment = Alignment.Center) {
+                    Icon(DsRoundedIcons.Play, stringResource(R.string.run_screen_run, name.toString()), tint = MaterialTheme.colorScheme.onSurface, modifier = Modifier.size(20.dp))
                 }
             }
             Column(Modifier.weight(1f).padding(horizontal = 6.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -661,8 +661,8 @@ private fun TemplateRow(t: RunTemplate, onRun: () -> Unit, onAdd: (() -> Unit)?)
     ) {
         Row(Modifier.padding(start = 10.dp, end = 4.dp, top = 10.dp, bottom = 10.dp), verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = onRun) {
-                Box(Modifier.size(36.dp).clip(CircleShape).background(AppColors.success.copy(alpha = 0.14f)), contentAlignment = Alignment.Center) {
-                    Icon(DsRoundedIcons.Play, stringResource(R.string.run_screen_run, t.name.toString()), tint = AppColors.success, modifier = Modifier.size(20.dp))
+                Box(Modifier.size(36.dp).clip(CircleShape).background(dsSoftSelectedFill()), contentAlignment = Alignment.Center) {
+                    Icon(DsRoundedIcons.Play, stringResource(R.string.run_screen_run, t.name.toString()), tint = MaterialTheme.colorScheme.onSurface, modifier = Modifier.size(20.dp))
                 }
             }
             Column(Modifier.weight(1f).padding(horizontal = 6.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {

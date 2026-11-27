@@ -181,7 +181,7 @@ fun PlanProgressCard(
                         val normalized = step.status.lowercase(Locale.US)
                         val (glyph, glyphColor, isCompleted) = when (normalized) {
                             "completed", "done", "success" -> Triple("☑", AppColors.success, true)
-                            "in_progress", "running" -> Triple("◐", AppColors.info, false)
+                            "in_progress", "running" -> Triple("◐", MaterialTheme.colorScheme.onSurfaceVariant, false)
                             "failed", "error" -> Triple("✕", AppColors.danger, false)
                             else -> Triple("☐", MaterialTheme.colorScheme.onSurfaceVariant, false)
                         }
@@ -244,13 +244,13 @@ fun SubagentActivityCard(
                     modifier = Modifier
                         .size(28.dp)
                         .clip(RoundedCornerShape(8.dp))
-                        .background(AppColors.accentAlt.copy(alpha = 0.14f)),
+                        .background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f)),
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(
                         imageVector = DsRoundedIcons.Hub,
                         contentDescription = null,
-                        tint = AppColors.accentAlt,
+                        tint = MaterialTheme.colorScheme.onSurface,
                         modifier = Modifier.size(16.dp)
                     )
                 }
@@ -321,7 +321,7 @@ fun SubagentActivityCard(
                         onClick = { onOpenChild(childId) },
                         kind = DsButtonKind.TEXT,
                         leadingIcon = DsRoundedIcons.External,
-                        contentColor = AppColors.accentAlt
+                        contentColor = MaterialTheme.colorScheme.onSurface
                     )
                 }
             }
@@ -357,7 +357,7 @@ fun FileDiffCard(
                     Icon(
                         imageVector = Icons.Outlined.Difference,
                         contentDescription = null,
-                        tint = AppColors.info,
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.size(17.dp)
                     )
                 },

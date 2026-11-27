@@ -245,7 +245,7 @@ fun MessageBubble(
                                 Icon(
                                     imageVector = Icons.Outlined.DataObject,
                                     contentDescription = stringResource(R.string.message_bubble_view_raw_request_payload),
-                                    tint = ai.antigem.theme.AppColors.accentTeal,
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
                                     modifier = Modifier.size(16.dp)
                                 )
                             }
@@ -396,11 +396,11 @@ fun UserMessageBubble(
                         Icon(
                             imageVector = Icons.Rounded.HeadsetMic,
                             contentDescription = null,
-                            tint = AppColors.info,
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.size(13.dp)
                         )
                         Spacer(modifier = Modifier.width(4.dp))
-                        Text(stringResource(R.string.message_bubble_voice), fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = AppColors.info)
+                        Text(stringResource(R.string.message_bubble_voice), fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
 
@@ -566,7 +566,7 @@ fun UserMessageBubble(
                             onRestoreCheckpoint(message)
                             showUserActions = false
                         },
-                        tint = ai.antigem.theme.AppColors.info,
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
                         iconSize = 16.dp,
                         modifier = Modifier.size(28.dp)
                     )
@@ -582,7 +582,7 @@ fun UserMessageBubble(
                             onViewRawPayload?.invoke(payloadToShow)
                             showUserActions = false
                         },
-                        tint = ai.antigem.theme.AppColors.accentTeal,
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
                         iconSize = 16.dp,
                         modifier = Modifier.size(28.dp)
                     )
@@ -678,7 +678,7 @@ fun AssistantMessageFooter(
                 icon = Icons.Outlined.DataObject,
                 label = stringResource(R.string.message_bubble_view_raw_request_payload),
                 onClick = viewPayload,
-                tint = ai.antigem.theme.AppColors.accentTeal,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
                 iconSize = 16.dp,
                 modifier = Modifier.size(28.dp)
             )

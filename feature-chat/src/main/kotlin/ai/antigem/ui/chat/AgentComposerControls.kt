@@ -416,7 +416,7 @@ private fun styleForControl(option: AgentControl, accent: Color): ControlChipSty
             else -> DsRoundedIcons.Security
         }
         val color = when {
-            isPlan -> AppColors.accentTeal
+            isPlan -> accent
             isDanger -> AppColors.warning
             else -> MaterialTheme.colorScheme.onSurfaceVariant
         }
@@ -481,7 +481,7 @@ private fun styleForChoice(
             else -> DsRoundedIcons.Security
         }
         val color = when {
-            isPlan -> AppColors.accentTeal
+            isPlan -> accent
             isDanger -> AppColors.warning
             else -> accent
         }

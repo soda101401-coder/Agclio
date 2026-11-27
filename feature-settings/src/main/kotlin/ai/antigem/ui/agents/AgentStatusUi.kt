@@ -83,7 +83,7 @@ class AgentStatusAction(val label: String, val onClick: () -> Unit)
 @Composable
 private fun statusColor(status: SystemStatus): Color = when (status) {
     SystemStatus.OFFLINE -> MaterialTheme.colorScheme.onSurfaceVariant
-    SystemStatus.STARTING, SystemStatus.ACQUIRING_CSRF, SystemStatus.CHECKING_AUTH -> AppColors.info
+    SystemStatus.STARTING, SystemStatus.ACQUIRING_CSRF, SystemStatus.CHECKING_AUTH -> MaterialTheme.colorScheme.onSurfaceVariant
     SystemStatus.UNAUTHENTICATED -> AppColors.warning
     SystemStatus.READY -> AppColors.success
     SystemStatus.ERROR -> AppColors.danger
@@ -92,7 +92,7 @@ private fun statusColor(status: SystemStatus): Color = when (status) {
 @Composable
 internal fun agentStatusColor(status: ClaudeStatus): Color = when (status) {
     ClaudeStatus.BRIDGE_OFFLINE -> MaterialTheme.colorScheme.onSurfaceVariant
-    ClaudeStatus.CHECKING, ClaudeStatus.SIGNING_IN -> AppColors.info
+    ClaudeStatus.CHECKING, ClaudeStatus.SIGNING_IN -> MaterialTheme.colorScheme.onSurfaceVariant
     ClaudeStatus.BRIDGE_OUTDATED, ClaudeStatus.NOT_INSTALLED, ClaudeStatus.SIGNED_OUT -> AppColors.warning
     ClaudeStatus.READY -> AppColors.success
     ClaudeStatus.ERROR -> AppColors.danger
@@ -101,7 +101,7 @@ internal fun agentStatusColor(status: ClaudeStatus): Color = when (status) {
 @Composable
 internal fun agentStatusColor(status: OpenCodeState): Color = when (status) {
     OpenCodeState.OFFLINE -> MaterialTheme.colorScheme.onSurfaceVariant
-    OpenCodeState.CHECKING -> AppColors.info
+    OpenCodeState.CHECKING -> MaterialTheme.colorScheme.onSurfaceVariant
     OpenCodeState.DISABLED, OpenCodeState.OUTDATED, OpenCodeState.NOT_INSTALLED -> AppColors.warning
     OpenCodeState.READY -> AppColors.success
     OpenCodeState.ERROR -> AppColors.danger
@@ -110,7 +110,7 @@ internal fun agentStatusColor(status: OpenCodeState): Color = when (status) {
 @Composable
 internal fun agentStatusColor(status: CodexState): Color = when (status) {
     CodexState.OFFLINE -> MaterialTheme.colorScheme.onSurfaceVariant
-    CodexState.CHECKING -> AppColors.info
+    CodexState.CHECKING -> MaterialTheme.colorScheme.onSurfaceVariant
     CodexState.DISABLED, CodexState.OUTDATED, CodexState.NOT_INSTALLED, CodexState.SIGNED_OUT -> AppColors.warning
     CodexState.READY -> AppColors.success
     CodexState.ERROR -> AppColors.danger
@@ -135,9 +135,9 @@ fun agyStatusEntry(
     fun entry(label: String, color: Color = defaultColor, detail: String? = null, action: AgentStatusAction? = null, pending: Boolean = false) =
         AgentStatusEntry(AgentKind.AGY, label, color, detail, action, pending, isReady = status == SystemStatus.READY && !pending && !notInstalled)
     return when {
-        serverRestarting -> entry(stringResource(R.string.main_ui_restarting), AppColors.info, stringResource(R.string.main_ui_the_local_server_is_restarting), pending = true)
-        isAuthBusy -> entry(stringResource(R.string.claude_settings_screen_signing_in), AppColors.info, stringResource(R.string.main_ui_finish_signing_in_with_google_in_your), AgentStatusAction(stringResource(R.string.android_dev_screen_check), onCheckAuth), pending = true)
-        status == SystemStatus.OFFLINE && inStartupGrace -> entry(stringResource(R.string.main_ui_starting), AppColors.info, stringResource(R.string.main_ui_starting_the_local_server), pending = true)
+        serverRestarting -> entry(stringResource(R.string.main_ui_restarting), MaterialTheme.colorScheme.onSurfaceVariant, stringResource(R.string.main_ui_the_local_server_is_restarting), pending = true)
+        isAuthBusy -> entry(stringResource(R.string.claude_settings_screen_signing_in), MaterialTheme.colorScheme.onSurfaceVariant, stringResource(R.string.main_ui_finish_signing_in_with_google_in_your), AgentStatusAction(stringResource(R.string.android_dev_screen_check), onCheckAuth), pending = true)
+        status == SystemStatus.OFFLINE && inStartupGrace -> entry(stringResource(R.string.main_ui_starting), MaterialTheme.colorScheme.onSurfaceVariant, stringResource(R.string.main_ui_starting_the_local_server), pending = true)
         notInstalled -> entry(stringResource(R.string.upgrade_201_agy_not_installed), color = AppColors.warning, detail = stringResource(R.string.upgrade_201_agy_install_detail), action = AgentStatusAction(stringResource(R.string.claude_settings_screen_install), onInstall))
         status == SystemStatus.OFFLINE && state is SystemConnectionState.Connected -> entry(
             stringResource(R.string.settings_offline),
@@ -187,7 +187,7 @@ fun claudeStatusEntry(
     onRetry: () -> Unit
 ): AgentStatusEntry {
     if (serverRestarting) {
-        return AgentStatusEntry(AgentKind.CLAUDE, stringResource(R.string.main_ui_restarting), AppColors.info, stringResource(R.string.main_ui_the_local_server_is_restarting), pending = true)
+        return AgentStatusEntry(AgentKind.CLAUDE, stringResource(R.string.main_ui_restarting), MaterialTheme.colorScheme.onSurfaceVariant, stringResource(R.string.main_ui_the_local_server_is_restarting), pending = true)
     }
     val auth = status?.auth
     val label = stringResource(when (state) {
@@ -237,7 +237,7 @@ fun openCodeStatusEntry(
 ): AgentStatusEntry {
     val color = agentStatusColor(state)
     if (serverRestarting) {
-        return AgentStatusEntry(AgentKind.OPENCODE, stringResource(R.string.main_ui_restarting), AppColors.info, stringResource(R.string.main_ui_the_local_server_is_restarting), pending = true)
+        return AgentStatusEntry(AgentKind.OPENCODE, stringResource(R.string.main_ui_restarting), MaterialTheme.colorScheme.onSurfaceVariant, stringResource(R.string.main_ui_the_local_server_is_restarting), pending = true)
     }
     val label = stringResource(when (state) {
             OpenCodeState.CHECKING -> R.string.bridge_ui_checking
@@ -277,7 +277,7 @@ fun codexStatusEntry(
 ): AgentStatusEntry {
     val color = agentStatusColor(state)
     if (serverRestarting) {
-        return AgentStatusEntry(AgentKind.CODEX, stringResource(R.string.main_ui_restarting), AppColors.info, stringResource(R.string.main_ui_the_local_server_is_restarting), pending = true)
+        return AgentStatusEntry(AgentKind.CODEX, stringResource(R.string.main_ui_restarting), MaterialTheme.colorScheme.onSurfaceVariant, stringResource(R.string.main_ui_the_local_server_is_restarting), pending = true)
     }
     val label = stringResource(when (state) {
             CodexState.CHECKING -> R.string.bridge_ui_checking

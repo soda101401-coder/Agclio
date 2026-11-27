@@ -708,10 +708,10 @@ private fun EmbeddedContextProgressLine(
         else -> 0f
     }
 
-    val trackColor = if (isDark) Color(0xFF3A3A3A) else Color(0xFFE7E7E7)
-    val normalColor = if (isDark) Color(0xFF8C8C8C) else Color(0xFF9A9A9A)
-    val warningColor = if (isDark) Color(0xFFC79A4A) else Color(0xFFB88A3B)
-    val criticalColor = if (isDark) Color(0xFFD46A6A) else Color(0xFFC85A5A)
+    val trackColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)
+    val normalColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f)
+    val warningColor = ai.antigem.theme.AppColors.warning
+    val criticalColor = ai.antigem.theme.AppColors.danger
 
     val isCritical = contextState.isCompacting ||
         (threshold != null && current != null && current >= threshold) ||

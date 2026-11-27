@@ -264,11 +264,9 @@ private fun ArtifactCardItem(
                         )
                     }
                 } else {
-                    val (icon, bgTint, iconTint) = when {
-                        isPlan -> Triple(DsRoundedIcons.Agent, AppColors.primary.copy(alpha = 0.16f), AppColors.primary)
-                        isWalkthrough -> Triple(DsRoundedIcons.File, AppColors.info.copy(alpha = 0.16f), AppColors.info)
-                        else -> Triple(DsRoundedIcons.File, ai.antigem.theme.AppColors.accentTeal.copy(alpha = 0.16f), ai.antigem.theme.AppColors.accentTeal)
-                    }
+                    val icon = if (isPlan) DsRoundedIcons.Agent else DsRoundedIcons.File
+                    val bgTint = MaterialTheme.colorScheme.surfaceContainerHigh
+                    val iconTint = MaterialTheme.colorScheme.onSurfaceVariant
                     Box(
                         modifier = Modifier
                             .size(42.dp)

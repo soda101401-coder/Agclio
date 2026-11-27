@@ -1056,8 +1056,8 @@ private fun ChatHistoryItemRow(
     val isSubagent = depth > 0
     val startPadding = if (isSubagent) (8 + (depth * 12)).dp else 0.dp
     val statusDotColor = when {
-        isActivelyRunning -> ai.antigem.theme.AppColors.success
-        isScheduledOrBackground -> ai.antigem.theme.AppColors.warning
+        isActivelyRunning -> MaterialTheme.colorScheme.onSurface
+        isScheduledOrBackground -> MaterialTheme.colorScheme.onSurfaceVariant
         else -> null
     }
     Row(
@@ -1183,8 +1183,8 @@ private fun ChatHistoryItemRow(
         if (activeInst != null) {
             Surface(
                 shape = RoundedCornerShape(4.dp),
-                color = ai.antigem.theme.AppColors.success.copy(alpha = 0.15f),
-                border = BorderStroke(1.dp, ai.antigem.theme.AppColors.success.copy(alpha = 0.5f)),
+                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                 modifier = Modifier
                     .clip(RoundedCornerShape(4.dp))
                     .clickable {
@@ -1198,14 +1198,14 @@ private fun ChatHistoryItemRow(
                     Box(
                         modifier = Modifier
                             .size(6.dp)
-                            .background(ai.antigem.theme.AppColors.success, CircleShape)
+                            .background(MaterialTheme.colorScheme.onSurface, CircleShape)
                     )
                     Spacer(modifier = Modifier.width(4.dp))
                     Text(
                         text = "运行中",
                         fontSize = 9.sp,
                         fontWeight = FontWeight.Bold,
-                        color = ai.antigem.theme.AppColors.success
+                        color = MaterialTheme.colorScheme.onSurface
                     )
                 }
             }
