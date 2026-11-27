@@ -1,5 +1,7 @@
 package ai.antigem.ui.drawer
 
+import ai.antigem.ui.designsystem.DsRoundedIcons
+
 import ai.antigem.theme.AppColors
 
 import ai.antigem.core.resources.R
@@ -476,7 +478,7 @@ fun ChatHistoryDrawer(
                 item("history-intro") {
                     Column {
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            HistoryCircleButton(Icons.Outlined.Person, stringResource(R.string.accounts_ui_accounts),
+                            HistoryCircleButton(DsRoundedIcons.Account, stringResource(R.string.accounts_ui_accounts),
                                 card, colors.onSurface, onAccounts)
                             Spacer(Modifier.width(8.dp))
                             Text(stringResource(R.string.app_name), Modifier.weight(1f),
@@ -491,17 +493,17 @@ fun ChatHistoryDrawer(
                             verticalArrangement = Arrangement.spacedBy(2.dp)
                         ) {
                             val shortcutCount = if (onFiles != null) 4 else 3
-                            DrawerShortcut(Icons.Outlined.FolderOpen, stringResource(R.string.agy_cloud_ui_projects),
+                            DrawerShortcut(DsRoundedIcons.FolderOpen, stringResource(R.string.agy_cloud_ui_projects),
                                 0, shortcutCount, onClick = onProjects)
-                            DrawerShortcut(Icons.Outlined.AccountTree, stringResource(R.string.chat_history_drawer_team),
+                            DrawerShortcut(DsRoundedIcons.Branch, stringResource(R.string.chat_history_drawer_team),
                                 1, shortcutCount, selected = teamsOnly, onClick = {
                                     agentFilter = null
                                     teamsOnly = !teamsOnly
                                     if (showArchived) onToggleShowArchived(false)
                                 })
-                            DrawerShortcut(Icons.Outlined.Terminal, stringResource(R.string.settings_section_terminal_title),
+                            DrawerShortcut(DsRoundedIcons.Terminal, stringResource(R.string.settings_section_terminal_title),
                                 2, shortcutCount, onClick = onTerminal)
-                            onFiles?.let { DrawerShortcut(Icons.Outlined.CopyAll, stringResource(R.string.chat_history_drawer_files),
+                            onFiles?.let { DrawerShortcut(DsRoundedIcons.Copy, stringResource(R.string.chat_history_drawer_files),
                                 3, shortcutCount, onClick = it) }
                         }
                     }
@@ -531,7 +533,7 @@ fun ChatHistoryDrawer(
                                     onToggleShowArchived(!showArchived)
                                 }
                             ) {
-                                Icon(if (showArchived) Icons.Outlined.Unarchive else Icons.Outlined.Archive,
+                                Icon(if (showArchived) DsRoundedIcons.Unarchive else DsRoundedIcons.Archive,
                                     null, Modifier.size(19.dp),
                                     tint = if (showArchived) dsOnHighContrastFill() else colors.onSurfaceVariant)
                             }
@@ -568,7 +570,7 @@ fun ChatHistoryDrawer(
                         ) { option, _, contentColor ->
                             val agent = filterAgents.getOrNull(option.value)
                             if (agent == null) {
-                                Icon(Icons.Outlined.Layers, null, Modifier.size(20.dp), tint = contentColor)
+                                Icon(DsRoundedIcons.Runtime, null, Modifier.size(20.dp), tint = contentColor)
                             } else {
                                 AgentBrandLogo(
                                     agent = agent,
@@ -701,9 +703,9 @@ fun ChatHistoryDrawer(
                                 ) {
                                     Icon(
                                         imageVector = when (groupName) {
-                                            PINNED_GROUP -> Icons.Outlined.PushPin
+                                            PINNED_GROUP -> DsRoundedIcons.Pin
                                             NO_WORKSPACE_GROUP -> Icons.Outlined.FolderOff
-                                            else -> Icons.Default.Folder
+                                            else -> DsRoundedIcons.Folder
                                         },
                                         contentDescription = null,
                                         tint = colors.onSurfaceVariant,
@@ -733,7 +735,7 @@ fun ChatHistoryDrawer(
                                     if (chats.size > 5) {
                                         Spacer(modifier = Modifier.weight(1f))
                                         Icon(
-                                            imageVector = if (isExpanded) Icons.Default.KeyboardArrowUp else Icons.Default.KeyboardArrowDown,
+                                            imageVector = if (isExpanded) DsRoundedIcons.Up else DsRoundedIcons.Down,
                                             contentDescription = null,
                                             tint = colors.onSurfaceVariant,
                                             modifier = Modifier.size(16.dp)
@@ -816,7 +818,7 @@ fun ChatHistoryDrawer(
                                         )
                                         Spacer(modifier = Modifier.width(2.dp))
                                         Icon(
-                                            imageVector = if (isExpanded) Icons.Default.KeyboardArrowUp else Icons.Default.KeyboardArrowDown,
+                                            imageVector = if (isExpanded) DsRoundedIcons.Up else DsRoundedIcons.Down,
                                             contentDescription = null,
                                             tint = AppColors.primary,
                                             modifier = Modifier.size(14.dp)
@@ -847,9 +849,9 @@ fun ChatHistoryDrawer(
                         advancedQuery = searchQuery
                     }
                 )
-                HistoryCircleButton(Icons.Outlined.Settings, stringResource(R.string.chat_history_drawer_settings),
+                HistoryCircleButton(DsRoundedIcons.Settings, stringResource(R.string.chat_history_drawer_settings),
                     card, colors.onSurface, onOpenSettings)
-                HistoryCircleButton(Icons.Outlined.Create, stringResource(R.string.main_ui_new_chat_title),
+                HistoryCircleButton(DsRoundedIcons.Edit, stringResource(R.string.main_ui_new_chat_title),
                     card, colors.onSurface, onNewChat)
             }
             advancedQuery?.let { query ->
@@ -904,14 +906,14 @@ private fun HistorySearch(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Icon(Icons.Default.Search, null, Modifier.size(22.dp), tint = colors.onSurfaceVariant)
+                Icon(DsRoundedIcons.Search, null, Modifier.size(22.dp), tint = colors.onSurfaceVariant)
                 Box(Modifier.weight(1f).padding(vertical = 8.dp)) {
                     if (query.isEmpty()) Text(hint, style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant)
                     input()
                 }
                 if (query.isNotEmpty()) {
                     IconButton(onClick = { onQueryChange("") }, modifier = Modifier.size(40.dp)) {
-                        Icon(Icons.Default.Close, stringResource(R.string.custom_system_prompt_dialog_clear), Modifier.size(16.dp))
+                        Icon(DsRoundedIcons.Close, stringResource(R.string.custom_system_prompt_dialog_clear), Modifier.size(16.dp))
                     }
                 }
             }
@@ -1093,7 +1095,7 @@ private fun ChatHistoryItemRow(
     ) {
         if (isSubagent) {
             Icon(
-                Icons.AutoMirrored.Filled.CallSplit,
+                DsRoundedIcons.Branch,
                 stringResource(R.string.chat_history_drawer_subagent),
                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.size(15.dp)
@@ -1101,7 +1103,7 @@ private fun ChatHistoryItemRow(
             Spacer(Modifier.width(8.dp))
         } else if (conv.isCloud || showAgentLogo) {
             if (conv.isCloud) {
-                Icon(Icons.Outlined.Cloud, stringResource(R.string.chat_history_drawer_cloud_chat),
+                Icon(DsRoundedIcons.Cloud, stringResource(R.string.chat_history_drawer_cloud_chat),
                     tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(18.dp))
             } else {
                 Box(Modifier.semantics { contentDescription = conv.agent.label() }) {
@@ -1166,7 +1168,7 @@ private fun ChatHistoryItemRow(
                             )
                             Spacer(modifier = Modifier.width(2.dp))
                             Icon(
-                                imageVector = if (isSubagentsExpanded) Icons.Default.KeyboardArrowUp else Icons.Default.KeyboardArrowDown,
+                                imageVector = if (isSubagentsExpanded) DsRoundedIcons.Up else DsRoundedIcons.Down,
                                 contentDescription = if (isSubagentsExpanded) stringResource(R.string.chat_history_drawer_collapse_subagents) else stringResource(R.string.chat_history_drawer_expand_subagents),
                                 tint = if (isSubagentsExpanded) AppColors.primary else MaterialTheme.colorScheme.onSurfaceVariant,
                                 modifier = Modifier.size(13.dp)
@@ -1177,7 +1179,7 @@ private fun ChatHistoryItemRow(
 
                 if (isPinned) {
                     Icon(
-                        imageVector = Icons.Outlined.PushPin,
+                        imageVector = DsRoundedIcons.Pin,
                         contentDescription = stringResource(R.string.upgrade_201_chat_pinned),
                         tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.45f),
                         modifier = Modifier.size(12.dp)
@@ -1268,7 +1270,7 @@ private fun ChatHistoryItemRow(
                 modifier = Modifier.size(26.dp)
             ) {
                 Icon(
-                    imageVector = Icons.Default.MoreVert,
+                    imageVector = DsRoundedIcons.More,
                     contentDescription = stringResource(R.string.chat_history_drawer_options),
                     tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.5f),
                     modifier = Modifier.size(17.dp)
@@ -1299,7 +1301,7 @@ private fun ChatHistoryItemRow(
                         text = { Text(if (isPinned) stringResource(R.string.upgrade_201_chat_unpin) else stringResource(R.string.upgrade_201_chat_pin_to_top)) },
                         leadingIcon = {
                             Icon(
-                                imageVector = Icons.Outlined.PushPin,
+                                imageVector = DsRoundedIcons.Pin,
                                 contentDescription = null,
                                 modifier = Modifier.size(20.dp)
                             )
@@ -1314,7 +1316,7 @@ private fun ChatHistoryItemRow(
                     text = { Text(stringResource(R.string.chat_history_drawer_copy_conversation_id)) },
                     leadingIcon = {
                         Icon(
-                            imageVector = Icons.Outlined.ContentCopy,
+                            imageVector = DsRoundedIcons.Copy,
                             contentDescription = null,
                                 modifier = Modifier.size(20.dp)
                             )
@@ -1328,7 +1330,7 @@ private fun ChatHistoryItemRow(
                     text = { Text(stringResource(R.string.chat_history_drawer_fork_conversation)) },
                     leadingIcon = {
                         Icon(
-                            imageVector = Icons.AutoMirrored.Filled.CallSplit,
+                            imageVector = DsRoundedIcons.Branch,
                             contentDescription = null,
                                 modifier = Modifier.size(20.dp)
                             )
@@ -1342,7 +1344,7 @@ private fun ChatHistoryItemRow(
                         text = { Text(stringResource(R.string.agy_cloud_ui_rename)) },
                         leadingIcon = {
                             Icon(
-                                imageVector = Icons.Outlined.Edit,
+                                imageVector = DsRoundedIcons.Edit,
                                 contentDescription = null,
                                 modifier = Modifier.size(20.dp)
                             )
@@ -1357,7 +1359,7 @@ private fun ChatHistoryItemRow(
                         text = { Text(stringResource(R.string.chat_history_drawer_restart_chat)) },
                         leadingIcon = {
                             Icon(
-                                imageVector = Icons.Outlined.Refresh,
+                                imageVector = DsRoundedIcons.Refresh,
                                 contentDescription = null,
                                 modifier = Modifier.size(20.dp)
                             )
@@ -1374,7 +1376,7 @@ private fun ChatHistoryItemRow(
                     text = { Text(stringResource(R.string.chat_history_drawer_export_markdown_md)) },
                     leadingIcon = {
                         Icon(
-                            imageVector = Icons.Outlined.Description,
+                            imageVector = DsRoundedIcons.File,
                             contentDescription = null,
                                 modifier = Modifier.size(20.dp)
                             )
@@ -1397,7 +1399,7 @@ private fun ChatHistoryItemRow(
                     text = { Text(stringResource(R.string.chat_history_drawer_export_standalone_html)) },
                     leadingIcon = {
                         Icon(
-                            imageVector = Icons.Outlined.Code,
+                            imageVector = DsRoundedIcons.Code,
                             contentDescription = null,
                                 modifier = Modifier.size(20.dp)
                             )
@@ -1420,7 +1422,7 @@ private fun ChatHistoryItemRow(
                     text = { Text(stringResource(R.string.share_text)) },
                     leadingIcon = {
                         Icon(
-                            imageVector = Icons.Outlined.Share,
+                            imageVector = DsRoundedIcons.Share,
                             contentDescription = null,
                                 modifier = Modifier.size(20.dp)
                             )
@@ -1444,7 +1446,7 @@ private fun ChatHistoryItemRow(
                         text = { Text(if (conv.archived) stringResource(R.string.chat_history_drawer_unarchive) else stringResource(R.string.chat_history_drawer_archive)) },
                         leadingIcon = {
                             Icon(
-                                imageVector = if (conv.archived) Icons.Outlined.Unarchive else Icons.Outlined.Archive,
+                                imageVector = if (conv.archived) DsRoundedIcons.Unarchive else DsRoundedIcons.Archive,
                                 contentDescription = null,
                                 modifier = Modifier.size(20.dp)
                             )
@@ -1464,7 +1466,7 @@ private fun ChatHistoryItemRow(
                     },
                     leadingIcon = {
                         Icon(
-                            imageVector = Icons.Outlined.Delete,
+                            imageVector = DsRoundedIcons.Delete,
                             contentDescription = null,
                                 modifier = Modifier.size(20.dp)
                             )
@@ -1569,7 +1571,7 @@ fun SearchChatsDialog(
                             contentAlignment = Alignment.Center
                         ) {
                             Icon(
-                                imageVector = Icons.Default.Search,
+                                imageVector = DsRoundedIcons.Search,
                                 contentDescription = null,
                                 tint = AppColors.primary,
                                 modifier = Modifier.size(18.dp)
@@ -1595,7 +1597,7 @@ fun SearchChatsDialog(
                         modifier = Modifier.size(32.dp)
                     ) {
                         Icon(
-                            imageVector = Icons.Default.Close,
+                            imageVector = DsRoundedIcons.Close,
                             contentDescription = stringResource(R.string.accounts_ui_close),
                             tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
                             modifier = Modifier.size(18.dp)
@@ -1691,7 +1693,7 @@ fun SearchChatsDialog(
                                 ) {
                                     if (wsName != "All") {
                                         Icon(
-                                            imageVector = Icons.Default.Folder,
+                                            imageVector = DsRoundedIcons.Folder,
                                             contentDescription = null,
                                             tint = if (isSelected) AppColors.primary else MaterialTheme.colorScheme.onSurface.copy(
                                                 alpha = 0.6f
@@ -1825,7 +1827,7 @@ fun SearchChatsDialog(
                                                     horizontalArrangement = Arrangement.spacedBy(3.dp)
                                                 ) {
                                                     Icon(
-                                                        imageVector = Icons.Default.Folder,
+                                                        imageVector = DsRoundedIcons.Folder,
                                                         contentDescription = null,
                                                         modifier = Modifier.size(11.dp),
                                                         tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f)

@@ -1,5 +1,7 @@
 package ai.antigem.ui.chat
 
+import ai.antigem.ui.designsystem.DsRoundedIcons
+
 import ai.antigem.theme.AppColors
 import ai.antigem.core.resources.R
 import androidx.compose.ui.res.stringResource
@@ -51,11 +53,11 @@ import ai.antigem.ui.designsystem.dsGroupedCardColor
 private data class SlashGroup(@androidx.annotation.StringRes val title: Int, val icon: ImageVector, val color: Color)
 
 private fun groupOf(type: String): SlashGroup = when (type) {
-    "app" -> SlashGroup(R.string.main_ui_opens_in_the_app, Icons.AutoMirrored.Outlined.OpenInNew, AppColors.primary)
-    "command" -> SlashGroup(R.string.main_ui_commands, Icons.Outlined.Terminal, AppColors.primary)
-    "custom" -> SlashGroup(R.string.main_ui_custom_commands, Icons.Outlined.AutoAwesome, AppColors.primary)
-    "plugin" -> SlashGroup(R.string.main_ui_custom_antigem_plugins, Icons.Outlined.Extension, AppColors.primary)
-    else -> SlashGroup(R.string.main_ui_skills_plugins, Icons.Outlined.Extension, QuotaGreen)
+    "app" -> SlashGroup(R.string.main_ui_opens_in_the_app, DsRoundedIcons.External, AppColors.primary)
+    "command" -> SlashGroup(R.string.main_ui_commands, DsRoundedIcons.Terminal, AppColors.primary)
+    "custom" -> SlashGroup(R.string.main_ui_custom_commands, DsRoundedIcons.Agent, AppColors.primary)
+    "plugin" -> SlashGroup(R.string.main_ui_custom_antigem_plugins, DsRoundedIcons.Extensions, AppColors.primary)
+    else -> SlashGroup(R.string.main_ui_skills_plugins, DsRoundedIcons.Extensions, QuotaGreen)
 }
 
 /**
@@ -130,7 +132,7 @@ private fun SlashRow(item: SlashCommandItem, group: SlashGroup, query: String, r
         ) {
             // Custom AntiGem plugins carry their icon file in path
             if (item.type == "plugin" && item.path.isNotBlank()) ai.antigem.ui.settings.PluginIcon(item.path, 30.dp)
-            else Icon(if (item.type == "skill" && item.pluginName == null) Icons.Outlined.AutoAwesome else group.icon, null, tint = group.color, modifier = Modifier.size(16.dp))
+            else Icon(if (item.type == "skill" && item.pluginName == null) DsRoundedIcons.Agent else group.icon, null, tint = group.color, modifier = Modifier.size(16.dp))
         }
         Spacer(Modifier.width(10.dp))
         Column(Modifier.weight(1f)) {

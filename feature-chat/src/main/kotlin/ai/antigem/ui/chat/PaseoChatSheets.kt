@@ -1,5 +1,7 @@
 package ai.antigem.ui.chat
 
+import ai.antigem.ui.designsystem.DsRoundedIcons
+
 import ai.antigem.data.agent.paseo.PaseoAgentProfile
 import ai.antigem.data.agent.paseo.PaseoProvider
 import ai.antigem.data.agent.paseo.PaseoSelectionState
@@ -57,7 +59,7 @@ fun PaseoModelSelectorSheet(
         modelCount = visibleProviders.sumOf { it.models.size },
         actions = {
             ai.antigem.ui.designsystem.DsIconButton(
-                icon = Icons.Outlined.Settings,
+                icon = DsRoundedIcons.Settings,
                 label = "Paseo 设置",
                 onClick = { onDismiss(); onOpenSettings() }
             )
@@ -116,7 +118,7 @@ fun PaseoModelSelectorSheet(
                     count = profiles.size,
                     selected = selection.profileId == profile.id,
                     onSelect = { choose { onSelectProfile(profile) } },
-                    leading = { Icon(Icons.Outlined.SmartToy, contentDescription = null) }
+                    leading = { Icon(DsRoundedIcons.Agent, contentDescription = null) }
                 )
             }
         }
@@ -154,7 +156,7 @@ internal fun ai.antigem.data.agent.paseo.PaseoPermission.toApprovalItem(
     return ai.antigem.ui.agents.ApprovalItem(
         key = "$serverId:$key",
         agent = agent,
-        icon = Icons.Outlined.Shield,
+        icon = DsRoundedIcons.Security,
         title = request.optString("title").ifBlank { request.optString("name", "Paseo 权限请求") },
         reason = request.optString("description").takeIf { it.isNotBlank() },
         primary = primaryChoice,
@@ -177,7 +179,7 @@ internal fun PaseoComposerActions(
     var expanded by remember { mutableStateOf(false) }
     Box {
         IconButton(onClick = { expanded = true }, modifier = Modifier.size(36.dp)) {
-            Icon(Icons.Outlined.MoreHoriz, contentDescription = "更多聊天操作")
+            Icon(DsRoundedIcons.MoreHorizontal, contentDescription = "更多聊天操作")
         }
         DropdownMenu(expanded, onDismissRequest = { expanded = false }) {
             onToggleCompletedSteps?.let { toggle ->

@@ -5,6 +5,8 @@
 
 package ai.antigem.ui.chat
 
+import ai.antigem.ui.designsystem.DsRoundedIcons
+
 import android.view.WindowManager
 import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
@@ -654,7 +656,7 @@ internal fun ChatTimeline(
                                 modifier = Modifier.fillMaxSize()
                             ) {
                                 Icon(
-                                    imageVector = if (showUpArrow) Icons.Default.KeyboardArrowUp else Icons.Default.KeyboardArrowDown,
+                                    imageVector = if (showUpArrow) DsRoundedIcons.Up else DsRoundedIcons.Down,
                                     contentDescription = if (showUpArrow) stringResource(R.string.chat_screen_jump_to_top) else stringResource(R.string.chat_screen_jump_to_bottom),
                                     tint = AppColors.primary,
                                     modifier = Modifier.size(22.dp)
@@ -811,7 +813,7 @@ internal fun ChatTimeline(
                                         verticalAlignment = Alignment.CenterVertically
                                     ) {
                                         Icon(
-                                            imageVector = if (file.isDir) Icons.Default.Folder else Icons.Default.Description,
+                                            imageVector = if (file.isDir) DsRoundedIcons.Folder else DsRoundedIcons.File,
                                             contentDescription = null,
                                             tint = AppColors.primary,
                                             modifier = Modifier.size(16.dp)

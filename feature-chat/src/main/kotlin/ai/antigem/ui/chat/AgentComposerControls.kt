@@ -1,5 +1,7 @@
 package ai.antigem.ui.chat
 
+import ai.antigem.ui.designsystem.DsRoundedIcons
+
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -97,7 +99,7 @@ internal fun AgentControlsStrip(
                     if (missingExecutable != null) {
                         ControlChip(
                             text = "未安装 ACP（$missingExecutable）",
-                            icon = Icons.Outlined.Download,
+                            icon = DsRoundedIcons.Download,
                             color = AppColors.warning,
                             highlighted = true,
                             onClick = { showInstallSheet = true },
@@ -105,7 +107,7 @@ internal fun AgentControlsStrip(
                     }
                     ControlChip(
                         text = "重新连接",
-                        icon = Icons.Outlined.Refresh,
+                        icon = DsRoundedIcons.Refresh,
                         color = if (missingExecutable != null) MaterialTheme.colorScheme.onSurfaceVariant else AppColors.warning,
                         highlighted = missingExecutable == null,
                         onClick = onConnect,
@@ -135,7 +137,7 @@ internal fun AgentControlsStrip(
             if (state.commands.isNotEmpty()) {
                 ControlChip(
                     text = "命令",
-                    icon = Icons.Outlined.Terminal,
+                    icon = DsRoundedIcons.Terminal,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     highlighted = false,
                     onClick = { showCommands = true },
@@ -196,7 +198,7 @@ internal fun AgentControlsStrip(
                     description = "",
                     color = accent,
                     selected = false,
-                    icon = Icons.Outlined.Terminal,
+                    icon = DsRoundedIcons.Terminal,
                     onClick = {
                         showCommands = false
                         onCommand("/${command.id} ")
@@ -269,7 +271,7 @@ internal fun AgentControlsStrip(
                 description = installGuide.description,
                 color = accent,
                 selected = false,
-                icon = Icons.Outlined.OpenInNew,
+                icon = DsRoundedIcons.External,
                 onClick = {
                     showInstallSheet = false
                     runCatching { uriHandler.openUri(installGuide.url) }
@@ -280,7 +282,7 @@ internal fun AgentControlsStrip(
                 description = "安装完成后点击立即重试连接 ACP 服务。",
                 color = AppColors.warning,
                 selected = false,
-                icon = Icons.Outlined.Refresh,
+                icon = DsRoundedIcons.Refresh,
                 onClick = {
                     showInstallSheet = false
                     onConnect()
@@ -410,8 +412,8 @@ private fun styleForControl(option: AgentControl, accent: Color): ControlChipSty
         val icon = when {
             isPlan -> Icons.Outlined.Lightbulb
             isDanger -> Icons.Outlined.WarningAmber
-            selectedIdLower.contains("edit") -> Icons.Outlined.AutoAwesome
-            else -> Icons.Outlined.Shield
+            selectedIdLower.contains("edit") -> DsRoundedIcons.Agent
+            else -> DsRoundedIcons.Security
         }
         val color = when {
             isPlan -> AppColors.accentTeal
@@ -430,7 +432,7 @@ private fun styleForControl(option: AgentControl, accent: Color): ControlChipSty
 
     return ControlChipStyle(
         chipText = rawSelectedLabel,
-        icon = Icons.Outlined.Tune,
+        icon = DsRoundedIcons.Appearance,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
         highlighted = false,
         sheetTitle = option.label,
@@ -475,8 +477,8 @@ private fun styleForChoice(
         val icon = when {
             isPlan -> Icons.Outlined.Lightbulb
             isDanger -> Icons.Outlined.WarningAmber
-            lower.contains("edit") -> Icons.Outlined.AutoAwesome
-            else -> Icons.Outlined.Shield
+            lower.contains("edit") -> DsRoundedIcons.Agent
+            else -> DsRoundedIcons.Security
         }
         val color = when {
             isPlan -> AppColors.accentTeal
@@ -489,7 +491,7 @@ private fun styleForChoice(
     return ChoiceOptionStyle(
         title = rawLabel,
         description = "",
-        icon = Icons.Outlined.Tune,
+        icon = DsRoundedIcons.Appearance,
         color = accent,
     )
 }
@@ -500,7 +502,7 @@ internal fun AgentApproval.toApprovalItem(agent: AgentKind, answer: (String, Str
     return ApprovalItem(
         key = id,
         agent = agent,
-        icon = Icons.Outlined.Shield,
+        icon = DsRoundedIcons.Security,
         title = title,
         preview = preview,
         primary = actions.firstOrNull() ?: ApprovalChoice("取消") { answer(id, null) },

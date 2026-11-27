@@ -1,5 +1,7 @@
 package ai.antigem.ui.chat
 
+import ai.antigem.ui.designsystem.DsRoundedIcons
+
 import ai.antigem.core.resources.R
 import androidx.compose.ui.res.stringResource
 import androidx.compose.animation.core.Animatable
@@ -210,7 +212,7 @@ internal fun ComposerModelCardPopover(
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.Medium, maxLines = 2, overflow = TextOverflow.Ellipsis
                         )
-                        Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Icon(DsRoundedIcons.Right, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                     if (workModes.isNotEmpty()) {
                         DsHairlineDivider()
@@ -227,7 +229,7 @@ internal fun ComposerModelCardPopover(
                     if (permissionOptions.isNotEmpty()) {
                         DsHairlineDivider()
                         ControlOptions(
-                            icon = Icons.Outlined.Shield,
+                            icon = DsRoundedIcons.Security,
                             title = permissionTitle?.takeIf { it.isNotBlank() }
                                 ?: stringResource(R.string.chat_controls_permission),
                             options = permissionOptions.map { option ->
