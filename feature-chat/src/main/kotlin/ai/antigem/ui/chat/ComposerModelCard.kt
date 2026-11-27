@@ -11,6 +11,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.ui.semantics.Role
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -159,15 +160,15 @@ internal fun ComposerModelCardPopover(
                 backdrop = true
             ) {
                 Column(
-                    Modifier.fillMaxWidth().heightIn(max = 520.dp).verticalScroll(rememberScrollState()).padding(horizontal = 8.dp, vertical = 12.dp)
+                    Modifier.fillMaxWidth().heightIn(max = 520.dp).verticalScroll(rememberScrollState()).padding(horizontal = 8.dp, vertical = 8.dp)
                 ) {
                     val sections = quotaSections.ifEmpty {
                         if (quotaWindows.isEmpty()) emptyList() else listOf("" to quotaWindows)
                     }
                     if (sections.isNotEmpty() || quotaLoading || !quotaError.isNullOrBlank()) {
                         Column(
-                            Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 10.dp),
-                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                            Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 8.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
                             sections.forEach { (title, windows) ->
                                 if (title.isNotBlank()) {
@@ -177,7 +178,7 @@ internal fun ComposerModelCardPopover(
                                 windows.chunked(2).forEach { pair ->
                                     Row(
                                         Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.spacedBy(24.dp),
+                                        horizontalArrangement = Arrangement.spacedBy(20.dp),
                                         verticalAlignment = Alignment.Top
                                     ) {
                                         pair.forEach { CompactQuotaMeter(it, Modifier.weight(1f)) }
@@ -193,41 +194,55 @@ internal fun ComposerModelCardPopover(
                                 )
                             }
                         }
-                        DsHairlineDivider()
+                        DsHairlineDivider(color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.12f))
                     }
                     Row(
                         Modifier.fillMaxWidth().padding(horizontal = 8.dp)
-                            .clip(RoundedCornerShape(14.dp)).clickable {
-                                if (exit == null) exit = PopoverExit.OPEN_PICKER
+                            .clip(RoundedCornerShape(14.dp)).clickable(enabled = exit == null, role = Role.Button) {
+                                exit = PopoverExit.OPEN_PICKER
                             }.heightIn(min = 48.dp).padding(vertical = 8.dp),
                         horizontalArrangement = Arrangement.spacedBy(12.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         ModelBrandLogo(
                             modelId = currentModel.id, displayName = currentModel.displayName, family = currentModel.family,
-                            size = 24.dp, tone = BrandLogoTone.BrandColor
+                            size = 30.dp, tone = BrandLogoTone.BrandColor
                         )
-                        Text(
-                            currentModel.displayName, modifier = Modifier.weight(1f),
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.Medium, maxLines = 2, overflow = TextOverflow.Ellipsis
-                        )
-                        Icon(DsRoundedIcons.Right, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Text(
+                                stringResource(R.string.chat_controls_current_model),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            Text(
+                                currentModel.displayName,
+                                style = MaterialTheme.typography.titleLarge,
+                                fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        Box(
+                            Modifier.size(30.dp).clip(CircleShape)
+                                .background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f)),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(DsRoundedIcons.Right, null, tint = MaterialTheme.colorScheme.onSurface,
+                                modifier = Modifier.size(18.dp))
+                        }
                     }
                     if (workModes.isNotEmpty()) {
-                        DsHairlineDivider()
+                        DsHairlineDivider(color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.12f))
                         ControlOptions(Icons.Outlined.Lightbulb, stringResource(R.string.chat_controls_work_mode), workModes, track = true)
                     }
                     if (tierOptions.isNotEmpty()) {
-                        DsHairlineDivider()
+                        DsHairlineDivider(color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.12f))
                         ControlOptions(Icons.Outlined.Psychology, "推理档位", tierOptions, track = false)
                     }
                     additionalOptions.filter { it.options.isNotEmpty() }.forEach { group ->
-                        DsHairlineDivider()
+                        DsHairlineDivider(color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.12f))
                         ControlOptions(Icons.Outlined.Psychology, group.title, group.options, track = true)
                     }
                     if (permissionOptions.isNotEmpty()) {
-                        DsHairlineDivider()
+                        DsHairlineDivider(color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.12f))
                         ControlOptions(
                             icon = DsRoundedIcons.Security,
                             title = permissionTitle?.takeIf { it.isNotBlank() }
@@ -240,7 +255,7 @@ internal fun ComposerModelCardPopover(
                         )
                     }
                     if (details.isNotEmpty()) {
-                        DsHairlineDivider()
+                        DsHairlineDivider(color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.12f))
                         details.forEach { detail ->
                             Row(
                                 Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 8.dp),
@@ -271,7 +286,7 @@ private fun ControlOptions(
     val density = LocalDensity.current
     val textMeasurer = rememberTextMeasurer()
     val optionStyle = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium)
-    BoxWithConstraints(Modifier.fillMaxWidth().padding(vertical = if (track) 8.dp else 10.dp)) {
+    BoxWithConstraints(Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
         val compactWidth = if (track && options.size <= 3) {
             val textWidth = options.sumOf { option ->
                 textMeasurer.measure(
@@ -284,8 +299,10 @@ private fun ControlOptions(
         val titleWidth = with(density) {
             textMeasurer.measure(AnnotatedString(title), style = MaterialTheme.typography.titleMedium,
                 maxLines = 1, softWrap = false).size.width.toDp()
-        } + 52.dp
-        val compact = compactWidth > 0.dp && maxWidth >= compactWidth + titleWidth && density.fontScale <= 1.3f
+        } + 28.dp
+        // Inline rows reserve only the measured heading width, then fill the remaining space
+        // with the selector. Long labels or larger accessibility fonts use two rows instead.
+        val compact = compactWidth > 0.dp && maxWidth >= compactWidth + titleWidth + 26.dp && density.fontScale <= 1.3f
         val label: @Composable () -> Unit = {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                 Icon(icon, null, Modifier.size(20.dp), tint = colors.onSurfaceVariant)
@@ -294,13 +311,13 @@ private fun ControlOptions(
         }
         if (compact) {
             Row(Modifier.padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Box(Modifier.weight(1f)) { label() }
-                ControlSelector(options, Modifier.width(compactWidth), compactPermissionLabels)
+                label()
+                ControlSelector(options, Modifier.weight(1f), compactPermissionLabels)
             }
         } else {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Box(Modifier.padding(horizontal = 8.dp)) { label() }
-                ControlSelector(options, Modifier.fillMaxWidth(), compactPermissionLabels)
+                ControlSelector(options, Modifier.fillMaxWidth().padding(horizontal = 4.dp), compactPermissionLabels)
             }
         }
     }
@@ -366,6 +383,7 @@ private fun ControlSelector(
             },
             modifier = if (scroll) Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()) else Modifier.fillMaxWidth(),
             style = DsSlidingSelectorStyle.HighContrast,
+            containerColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f),
             equalWidth = false,
             contentPadding = PaddingValues(inset),
             itemSpacing = spacing,

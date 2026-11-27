@@ -696,11 +696,14 @@ fun DsStatusPill(
 }
 
 @Composable
-fun DsHairlineDivider(modifier: Modifier = Modifier) {
+fun DsHairlineDivider(
+    modifier: Modifier = Modifier,
+    color: Color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)
+) {
     HorizontalDivider(
         modifier = modifier,
         thickness = AntiGemDesign.borders.hairline,
-        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)
+        color = color
     )
 }
 
