@@ -32,4 +32,6 @@
     <string name="shared_tools_sdk_view_note">已引用安装版本，待运行环境挂载及构建验证。</string>
     <string name="shared_tools_sdk_assembled">已组装</string>
     <string name="shared_tools_sdk_pending">待完善</string>
+    <string name="shared_tools_cached_downloads">下载缓存 · %1$s</string>
+    <string name="shared_tools_clear_cache">清理下载缓存</string>
 </resources>

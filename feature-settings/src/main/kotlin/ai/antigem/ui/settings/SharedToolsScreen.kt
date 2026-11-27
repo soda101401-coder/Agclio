@@ -68,6 +68,10 @@ internal fun SharedToolsScreen(cardBg: Color) {
             Text(stringResource(R.string.shared_tools_storage,
                 Formatter.formatFileSize(context, data.values.sumOf { it.bytes })),
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            val cacheBytes = data.values.sumOf { it.cacheBytes }
+            if (cacheBytes > 0L) Text(stringResource(R.string.shared_tools_cached_downloads,
+                Formatter.formatFileSize(context, cacheBytes)),
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         val groups = listOf(
             R.string.shared_tools_languages to listOf(SharedTool.NODE, SharedTool.PYTHON, SharedTool.BUN, SharedTool.GO, SharedTool.RUST, SharedTool.JAVA, SharedTool.UV),
@@ -142,6 +146,13 @@ internal fun SharedToolsScreen(cardBg: Color) {
                                 else if (tool.sdkData) licenseTool = tool
                                 else SharedTools.install(context, tool)
                             })
+                        val cacheBytes = info?.cacheBytes ?: 0L
+                        if (cacheBytes > 0L) {
+                            DsSettingsRow(title = stringResource(R.string.shared_tools_clear_cache),
+                                subtitle = Formatter.formatFileSize(context, cacheBytes),
+                                enabled = !busy && SharedTools.supported(context),
+                                onClick = { SharedTools.clearDownloadCache(context, tool) })
+                        }
                         if (version != null) {
                             DsSettingsRow(title = stringResource(R.string.shared_tools_disable),
                                 subtitle = stringResource(R.string.shared_tools_disable_note),

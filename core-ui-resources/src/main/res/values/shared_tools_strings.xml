@@ -32,4 +32,6 @@
     <string name="shared_tools_sdk_view_note">Linked to installed releases. Runtime mounting and build validation are pending.</string>
     <string name="shared_tools_sdk_assembled">Assembled</string>
     <string name="shared_tools_sdk_pending">Incomplete</string>
+    <string name="shared_tools_cached_downloads">Download cache · %1$s</string>
+    <string name="shared_tools_clear_cache">Clear download cache</string>
 </resources>

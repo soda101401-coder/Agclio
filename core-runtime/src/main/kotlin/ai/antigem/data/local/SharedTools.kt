@@ -44,7 +44,7 @@ data class SharedToolState(val running: Boolean = false, val message: String = "
     val downloadedBytes: Long? = null, val inventoryRevision: Long = 0)
 
 data class SharedToolRelease(val version: String, val bytes: Long)
-data class SharedToolInventory(val active: String?, val releases: List<SharedToolRelease>) {
+data class SharedToolInventory(val active: String?, val releases: List<SharedToolRelease>, val cacheBytes: Long = 0) {
     val bytes: Long get() = releases.sumOf { it.bytes }
 }
 
@@ -106,13 +106,24 @@ object SharedTools {
     /** Inventory runs off the main thread; never traverses symlinks or another component. */
     internal fun inventory(root: File, tool: SharedTool): SharedToolInventory {
         val active = activeRelease(root, tool)?.name
-        val directory = target(root, tool) ?: return SharedToolInventory(null, emptyList())
+        val cacheBytes = runCatching {
+            val store = File(checkNotNull(root.parentFile).canonicalFile, root.name)
+            val cache = File(store, ".tool-work/${tool.id}")
+            val work = File(store, ".tool-work")
+            if (store.canonicalFile != store.absoluteFile || work.canonicalFile != work.absoluteFile ||
+                cache.canonicalFile != cache.absoluteFile || !Files.isDirectory(cache.toPath(), NOFOLLOW_LINKS)) 0L
+            else cache.listFiles().orEmpty().filter {
+                (it.name.startsWith("archive-") || it.name.startsWith(".partial-")) &&
+                    Files.isRegularFile(it.toPath(), NOFOLLOW_LINKS)
+            }.sumOf { it.length() }
+        }.getOrDefault(0L)
+        val directory = target(root, tool) ?: return SharedToolInventory(null, emptyList(), cacheBytes)
         val releases = directory.listFiles().orEmpty().mapNotNull { file ->
             verifiedRelease(directory, tool, file.name)?.let {
                 runCatching { SharedToolRelease(it.name, releaseBytes(it)) }.getOrNull()
             }
         }.sortedByDescending { it.version }
-        return SharedToolInventory(active, releases)
+        return SharedToolInventory(active, releases, cacheBytes)
     }
 
     suspend fun inventory(context: Context): Map<SharedTool, SharedToolInventory> = withContext(Dispatchers.IO) {
@@ -204,6 +215,19 @@ object SharedTools {
             val message = result.output.lineSequence().filterNot { it.startsWith("AGCLIO_DOWNLOAD_BYTES ") }
                 .joinToString("\n").takeLast(512)
             update(tool, SharedToolState(message = message, failed = !ok))
+        }
+    }
+
+    fun clearDownloadCache(context: Context, tool: SharedTool) {
+        val app = context.applicationContext
+        if (!supported(app)) return
+        startJob(tool) {
+            val binary = TermuxBridgeAssets.componentCommandBinary(app)
+            val handle = AndroidHostRuntime.startStdio(app,
+                listOf(binary.absolutePath, "component-tool", root(app).absolutePath, tool.id, "--clear-cache"),
+                redirectErrorStream = true)
+            val result = collectRuntimeCommand(handle, System.nanoTime(), 1800, false) { }
+            update(tool, SharedToolState(message = result.output.takeLast(512), failed = result.exitCode != 0))
         }
     }
 
