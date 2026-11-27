@@ -44,6 +44,9 @@ class SharedAndroidSdkTest {
         assertEquals(File(oldPlatform, "platforms/android-36/android.jar"),
             File(view.hostRoot, "platforms/android-36/android.jar").canonicalFile)
         assertEquals(4, view.mounts.size)
+        assertEquals(listOf("-Pandroid.aapt2FromMavenOverride=${view.guestRoot}/build-tools/36.0.0/aapt2"),
+            view.gradleArguments())
+        assertNull(view.cmakeToolchainArgument())
         val next = release(store, SharedTool.ANDROID_PLATFORM_36, "r2", emptyList())
         val updated = checkNotNull(SharedAndroidSdk.layout(store))
         assertNotEquals(view.hostRoot, updated.hostRoot)
@@ -51,5 +54,12 @@ class SharedAndroidSdkTest {
             File(updated.hostRoot, "platforms/android-36/android.jar").canonicalFile)
         assertEquals(File(oldPlatform, "platforms/android-36/android.jar"),
             File(view.hostRoot, "platforms/android-36/android.jar").canonicalFile)
+        val ndkRoot = "ndk/28.2.13676358"
+        release(store, SharedTool.ANDROID_NDK_28, "28.2.13676358-v1.0.0-build2-fixture",
+            listOf("$ndkRoot/ndk-build", "$ndkRoot/build/cmake/android.toolchain.cmake"))
+        val nativeView = checkNotNull(SharedAndroidSdk.layout(store))
+        assertEquals("${nativeView.guestRoot}/$ndkRoot", nativeView.guestNdkBuild)
+        assertEquals("-DCMAKE_TOOLCHAIN_FILE=${nativeView.guestNdkBuild}/build/cmake/android.toolchain.cmake",
+            nativeView.cmakeToolchainArgument())
     }
 }

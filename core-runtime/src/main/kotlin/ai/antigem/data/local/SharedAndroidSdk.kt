@@ -30,9 +30,16 @@ object SharedAndroidSdk {
         val hostRoot: File,
         val guestRoot: String,
         val mounts: List<SharedTools.Mount>,
-        // Compiler-only NDK is not registered as a complete side-by-side NDK.
-        val guestNdkCompiler: String?
-    )
+        val guestNdkCompiler: String?,
+        val guestNdkBuild: String?
+    ) {
+        // Apply these only to an explicit build command, not global settings.
+        fun gradleArguments(): List<String> =
+            listOf("-Pandroid.aapt2FromMavenOverride=$guestRoot/build-tools/36.0.0/aapt2")
+
+        fun cmakeToolchainArgument(): String? =
+            guestNdkBuild?.let { "-DCMAKE_TOOLCHAIN_FILE=$it/build/cmake/android.toolchain.cmake" }
+    }
 
     private data class Selection(val releases: Map<SharedTool, File>, val missing: List<SharedTool>)
 
@@ -77,7 +84,7 @@ object SharedAndroidSdk {
         val store = File(checkNotNull(root.parentFile).canonicalFile, root.name)
         require(Files.isDirectory(store.toPath(), NOFOLLOW_LINKS) && store.canonicalFile == store.absoluteFile)
         val identity = releases.entries.sortedBy { it.key.id }
-            .joinToString("\n", prefix = "sdk-layout-v1\n") { (tool, release) -> "${tool.id}:${release.name}" }
+            .joinToString("\n", prefix = "sdk-layout-v2\n") { (tool, release) -> "${tool.id}:${release.name}" }
         val key = MessageDigest.getInstance("SHA-256").digest(identity.toByteArray(Charsets.UTF_8))
             .joinToString("") { "%02x".format(it.toInt() and 0xff) }
         val parent = File(store, ".sdk-views")
@@ -105,8 +112,15 @@ object SharedAndroidSdk {
         if (SharedTool.ANDROID_PLATFORM_37_1 in releases) {
             link(SharedTool.ANDROID_PLATFORM_37_1, "platforms/android-37.1", "platforms/android-37.1")
         }
-        if (SharedTool.ANDROID_NDK_28 in releases) {
-            link(SharedTool.ANDROID_NDK_28, "ndk/$NDK_VERSION", "ndk-compiler/$NDK_VERSION")
+        val ndkRelease = releases[SharedTool.ANDROID_NDK_28]
+        val ndkBuild = ndkRelease?.name?.startsWith("$NDK_VERSION-v1.0.0-build2-") == true
+        if (ndkRelease != null) {
+            val destination = if (ndkBuild) "ndk/$NDK_VERSION" else "ndk-compiler/$NDK_VERSION"
+            if (ndkBuild) {
+                require(File(ndkRelease, "ndk/$NDK_VERSION/ndk-build").canExecute())
+                require(File(ndkRelease, "ndk/$NDK_VERSION/build/cmake/android.toolchain.cmake").isFile)
+            }
+            link(SharedTool.ANDROID_NDK_28, "ndk/$NDK_VERSION", destination)
         }
 
         // Relative links preserve the same positions on host and guest.
@@ -142,7 +156,8 @@ object SharedAndroidSdk {
             require(':' !in file.path && '\n' !in file.path)
             SharedTools.Mount(file.absolutePath, guest(file))
         }
-        Layout(view, guest(view), mounts,
-            if (SharedTool.ANDROID_NDK_28 in releases) "${guest(view)}/ndk-compiler/$NDK_VERSION" else null)
+        val ndkPath = if (ndkRelease == null) null else
+            "${guest(view)}/${if (ndkBuild) "ndk" else "ndk-compiler"}/$NDK_VERSION"
+        Layout(view, guest(view), mounts, ndkPath, ndkPath.takeIf { ndkBuild })
     }
 }
