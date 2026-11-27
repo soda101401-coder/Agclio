@@ -204,6 +204,12 @@ internal fun ChatTopBar(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val navigateBackConversation = onNavigateBackConversation
+    var recentVisited by rememberSaveable { mutableStateOf(arrayListOf<String>()) }
+    LaunchedEffect(currentConv?.id) {
+        currentConv?.id?.takeIf { it.isNotBlank() && !it.startsWith("paseo-draft:") }?.let { id ->
+            recentVisited = ArrayList((listOf(id) + recentVisited.filterNot { it == id }).take(20))
+        }
+    }
         // The chat's title on the left, the agents' status dot with the project on the right. A thin line shows
         // under the bar only once messages scroll beneath it.
         val scrolledUnder by remember(listState) { derivedStateOf { listState.canScrollBackward } }
@@ -602,7 +608,7 @@ internal fun ChatTopBar(
                     onLongClick = { recentOpen = true },
                     longClickLabel = stringResource(R.string.agclio_gesture_recent)
                 )
-                RecentConversationPopup(recentOpen, { recentOpen = false }, conversations, currentConv?.id) { id ->
+                RecentConversationPopup(recentOpen, { recentOpen = false }, conversations, currentConv?.id, recentVisited) { id ->
                     recentOpen = false
                     if (id != currentConv?.id) {
                         currentConv?.id?.takeIf { it.isNotBlank() && feedItems.isNotEmpty() }?.let { old ->

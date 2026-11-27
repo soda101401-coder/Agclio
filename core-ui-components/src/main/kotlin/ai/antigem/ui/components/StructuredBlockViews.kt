@@ -24,6 +24,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.Reply
 import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.Code
@@ -420,7 +421,7 @@ private fun FileDiffEntrySection(entry: FileDiffEntry, eventId: String, links: F
             entry.removedLines?.takeIf { it > 0 }?.let { DiffStatBadge("-$it", AppColors.danger) }
             if (quoteHandler != null && entry.diffPreview.isNotBlank()) {
                 ai.antigem.ui.designsystem.DsIconButton(
-                    icon = DsRoundedIcons.Right, label = stringResource(R.string.agclio_gesture_quote),
+                    icon = Icons.AutoMirrored.Filled.Reply, label = stringResource(R.string.agclio_gesture_quote),
                     onClick = { quoteHandler("${entry.path}\n${entry.diffPreview}") }, modifier = Modifier.size(32.dp)
                 )
             }

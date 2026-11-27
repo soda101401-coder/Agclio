@@ -46,10 +46,13 @@ internal fun RecentConversationPopup(
     onDismiss: () -> Unit,
     conversations: List<Conversation>,
     currentId: String?,
+    visitedIds: List<String>,
     onSelect: (String) -> Unit
 ) {
-    val recent = remember(conversations, currentId) {
-        conversations.filterNot { it.archived }.sortedByDescending { it.updatedAt }.take(7)
+    val recent = remember(conversations, currentId, visitedIds) {
+        val available = conversations.filterNot { it.archived }
+        val byId = available.associateBy { it.id }
+        (visitedIds.mapNotNull(byId::get) + available.sortedByDescending { it.updatedAt }).distinctBy { it.id }.take(7)
     }
     DsAnchoredPopup(expanded = expanded, onDismissRequest = onDismiss, maxMenuWidth = 300.dp) {
         Text(stringResource(R.string.agclio_gesture_recent), style = MaterialTheme.typography.labelLarge,
@@ -94,6 +97,9 @@ internal fun MessageAnchorScrubber(
     var visible by remember(listState) { mutableStateOf(false) }
     var dragging by remember(listState) { mutableStateOf(false) }
     var picked by remember(listState) { mutableIntStateOf(0) }
+    var dragAnchors by remember(listState) { mutableStateOf(emptyList<MessageAnchor>()) }
+    val latestAnchors by rememberUpdatedState(anchors)
+    val displayedAnchors = dragAnchors.takeIf { dragging && it.isNotEmpty() } ?: anchors
     val current by remember(anchors, listState) {
         derivedStateOf { anchors.indexOfLast { it.index <= listState.firstVisibleItemIndex }.coerceAtLeast(0) }
     }
@@ -111,7 +117,7 @@ internal fun MessageAnchorScrubber(
     val previous = stringResource(R.string.agclio_gesture_previous_prompt)
     val direction = LocalLayoutDirection.current
     val safeEnd = WindowInsets.systemGestures.asPaddingValues().calculateEndPadding(direction)
-    val selected = if (dragging) picked.coerceIn(anchors.indices) else current
+    val selected = if (dragging) picked.coerceIn(displayedAnchors.indices) else current
     val color = MaterialTheme.colorScheme.onSurface
     AnimatedVisibility(visible || dragging, modifier = modifier.padding(end = maxOf(10.dp, safeEnd)),
         enter = AppMotion.Transitions.selectionEnter(AntiGemDesign.reducedMotion),
@@ -119,9 +125,9 @@ internal fun MessageAnchorScrubber(
         Box(Modifier.fillMaxHeight().padding(vertical = 65.dp), contentAlignment = Alignment.CenterEnd) {
             if (dragging) {
                 DsFloatingPopover(modifier = Modifier.padding(end = 38.dp).widthIn(max = 216.dp), contentPadding = PaddingValues(12.dp)) {
-                    Text(stringResource(R.string.agclio_gesture_prompt_number, selected + 1, anchors.size),
+                    Text(stringResource(R.string.agclio_gesture_prompt_number, selected + 1, displayedAnchors.size),
                         style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    Text(anchors[selected].text.ifBlank { description }, maxLines = 3, overflow = TextOverflow.Ellipsis,
+                    Text(displayedAnchors[selected].text.ifBlank { description }, maxLines = 3, overflow = TextOverflow.Ellipsis,
                         style = MaterialTheme.typography.bodySmall)
                 }
             }
@@ -138,13 +144,17 @@ internal fun MessageAnchorScrubber(
                             }
                         )
                     }
-                    .pointerInput(anchors, listState) {
-                        fun indexAt(y: Float): Int =
-                            ((y / size.height.coerceAtLeast(1)).coerceIn(0f, 1f) * anchors.lastIndex).roundToInt()
+                    .pointerInput(listState) {
+                        fun indexAt(y: Float): Int {
+                            val inset = 12.dp.toPx()
+                            val travel = (size.height - 2 * inset).coerceAtLeast(1f)
+                            return (((y - inset) / travel).coerceIn(0f, 1f) * dragAnchors.lastIndex.coerceAtLeast(0)).roundToInt()
+                        }
                         detectVerticalDragGestures(
                             onDragStart = { offset ->
+                                dragAnchors = latestAnchors
                                 picked = indexAt(offset.y)
-                                dragging = true
+                                dragging = dragAnchors.isNotEmpty()
                                 haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                             },
                             onVerticalDrag = { change, _ ->
@@ -153,10 +163,11 @@ internal fun MessageAnchorScrubber(
                                 if (index != picked) picked = index
                             },
                             onDragEnd = {
-                                if (dragging) latestJump(anchors[picked.coerceIn(anchors.indices)].key)
+                                if (dragging) dragAnchors.getOrNull(picked)?.let { latestJump(it.key) }
                                 dragging = false
+                                dragAnchors = emptyList()
                             },
-                            onDragCancel = { dragging = false }
+                            onDragCancel = { dragging = false; dragAnchors = emptyList() }
                         )
                     }
             ) {
@@ -165,12 +176,12 @@ internal fun MessageAnchorScrubber(
                 val travel = (size.height - 2 * inset).coerceAtLeast(1f)
                 drawLine(color.copy(alpha = .18f), Offset(x, inset), Offset(x, inset + travel), strokeWidth = 2.dp.toPx())
                 // Bound marker count on very long transcripts.
-                val stride = ((anchors.size + 39) / 40).coerceAtLeast(1)
-                for (i in anchors.indices step stride) {
+                val stride = ((displayedAnchors.size + 39) / 40).coerceAtLeast(1)
+                for (i in displayedAnchors.indices step stride) {
                     drawCircle(color.copy(alpha = .30f), radius = 1.5.dp.toPx(),
-                        center = Offset(x, inset + travel * i / anchors.lastIndex))
+                        center = Offset(x, inset + travel * i / displayedAnchors.lastIndex.coerceAtLeast(1)))
                 }
-                val y = inset + travel * selected / anchors.lastIndex
+                val y = inset + travel * selected / displayedAnchors.lastIndex.coerceAtLeast(1)
                 val w = if (dragging) 7.dp.toPx() else 4.dp.toPx()
                 val ht = 24.dp.toPx()
                 drawRoundRect(color.copy(alpha = if (dragging) .95f else .65f),
