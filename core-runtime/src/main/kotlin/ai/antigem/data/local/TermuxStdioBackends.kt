@@ -20,7 +20,9 @@ object TermuxStdioBackends {
     private val legacy = TermuxStdioBackend(TermuxProcessEnvironment::startLegacyStdioProcess)
 
     internal fun selected(context: Context): TermuxStdioBackend =
-        if (rustSelected(context)) RustStdioBackend else legacy
+        selected(rustSelected(context))
+
+    internal fun selected(rust: Boolean): TermuxStdioBackend = if (rust) RustStdioBackend else legacy
 
     internal fun rustSelected(context: Context): Boolean =
         AuthPreferences.getInstance(context).useRustStdioSync()

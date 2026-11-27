@@ -1,6 +1,7 @@
 package ai.antigem.data.local
 
 import android.content.Context
+import android.os.Build
 import java.io.File
 
 /** Explicit native terminal selection; does not change the global Agent runtime. */
@@ -40,11 +41,34 @@ object AndroidHostRuntime {
             environment(context).map { "${it.key}=${it.value}" }.toTypedArray())
     }
 
-    /** Absolute host executable; raw stdio through the shared owned Rust supervisor. */
-    fun startStdio(context: Context, argv: List<String>, workingDir: String = context.filesDir.absolutePath,
-        redirectErrorStream: Boolean = false): RuntimeExecutionHandle = RuntimeExecutions.start {
-        RustProcessRuntime.start(context, argv, File(workingDir), environment(context), redirectErrorStream, true)
+    internal fun resolveExecutable(name: String, cwd: File, environment: Map<String, String>): String {
+        require(cwd.isAbsolute && cwd.isDirectory) { "Invalid host working directory" }
+        fun resolve(directory: File, value: String): File =
+            File(value).let { if (it.isAbsolute) it else File(directory, value) }
+        val paths = if ('/' in name) sequenceOf(resolve(cwd, name)) else
+            environment["PATH"].orEmpty().split(':').asSequence().map { resolve(resolve(cwd, it), name) }
+        return paths.firstOrNull { it.isFile && it.canExecute() }?.absolutePath
+            ?: throw java.io.IOException("Android executable is unavailable: $name")
     }
+
+    internal fun plan(context: Context, request: RuntimeLaunchRequest): LocalPtyLaunch {
+        require(request.workspace == null) { "Android uses host paths directly" }
+        val cwd = File(request.workingDirectory ?: context.filesDir.absolutePath)
+        val env = environment(context) + request.environment
+        val executable = resolveExecutable(request.argv.first(), cwd, env)
+        RuntimeElf.read(File(executable))?.let { elf ->
+            require(elf.abi in Build.SUPPORTED_ABIS &&
+                (elf.interpreter == null || elf.libc == RuntimeLibc.BIONIC)) {
+                "Executable requires a compatible Linux runtime: $executable"
+            }
+        }
+        return LocalPtyLaunch(executable, cwd.absolutePath, (listOf(executable) + request.argv.drop(1)).toTypedArray(),
+            env.map { "${it.key}=${it.value}" }.toTypedArray())
+    }
+
+    fun startStdio(context: Context, argv: List<String>, workingDir: String = context.filesDir.absolutePath,
+        redirectErrorStream: Boolean = false): RuntimeExecutionHandle = startStdio(context,
+        plan(context, RuntimeLaunchRequest(argv, workingDir)), redirectErrorStream)
 
     internal fun startStdio(context: Context, plan: LocalPtyLaunch,
         redirectErrorStream: Boolean): RuntimeExecutionHandle = RuntimeExecutions.start {

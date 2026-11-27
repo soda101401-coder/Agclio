@@ -274,7 +274,7 @@ object SharedTools {
      * Do not inject glibc into musl or silently substitute writable PRoot mounts.
      */
     internal fun binding(root: File, distro: LinuxTerminalRuntime, policy: LinuxExecPolicy): Binding {
-        if (distro == LinuxTerminalRuntime.ALPINE || policy != LinuxExecPolicy.DEFAULT) return Binding(emptyList())
+        if (distro.libc != RuntimeLibc.GLIBC || policy != LinuxExecPolicy.DEFAULT) return Binding(emptyList())
         // SDK data is prepared for the later SDK-root composer, not PATH injection.
         return Binding(SharedTool.entries.filterNot { it.sdkData }.mapNotNull { tool ->
             activeRelease(root, tool)?.let {

@@ -25,6 +25,8 @@ enum class LinuxTerminalRuntime(val title: String, val container: String, val im
     ROCKY("Rocky Linux 10", "agclio-rocky-10",
         "rockylinux:10@sha256:887e8d47e5c45a70fbde37c41fd9f998efbe09f91b48cc7cb017d9964a2ddbcd");
 
+    val libc: RuntimeLibc get() = if (this == ALPINE) RuntimeLibc.MUSL else RuntimeLibc.GLIBC
+
     internal fun launchCommand(
         executor: LinuxExecutor = LinuxExecutor.PROOT,
         crestExecutable: String? = null,

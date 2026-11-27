@@ -8,6 +8,7 @@ import android.content.Context
 import android.os.Build
 import java.io.File
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -19,11 +20,11 @@ interface RuntimeStdioProcess {
     fun terminateTree()
 }
 
-enum class RuntimeEnvironmentType { TERMUX, UBUNTU_CHROOT }
+enum class RuntimeEnvironmentType { TERMUX, UBUNTU_CHROOT, ANDROID_NATIVE, INDEPENDENT_LINUX }
 
 data class RuntimeEnvironmentIdentity(val id: String, val type: RuntimeEnvironmentType)
 
-enum class RuntimeLibc { BIONIC, GLIBC }
+enum class RuntimeLibc { BIONIC, GLIBC, MUSL }
 
 data class RuntimeCapabilities(
     val abi: String?,
@@ -71,6 +72,13 @@ sealed class RuntimeEnvironment {
         redirectErrorStream: Boolean = false
     ): RuntimeExecutionHandle = unsupported()
 
+    /** The returned handle owns the background process and its output streams. */
+    open fun start(request: RuntimeLaunchRequest): RuntimeExecutionHandle {
+        require(request.workspace == null) { "This runtime does not accept a host workspace mapping" }
+        return startStdioProcess(request.argv, request.workingDirectory ?: homePath,
+            request.environment, request.redirectErrorStream)
+    }
+
     open suspend fun executeCommand(
         command: String,
         timeoutSeconds: Long = 60,
@@ -96,7 +104,96 @@ sealed class RuntimeEnvironment {
     private fun unsupported(): Nothing =
         throw UnsupportedOperationException("Operation is unavailable in runtime $id")
 
+    // These environments share the Android-owned supervisor and raw stdio contract.
+    internal sealed class Owned(val context: Context) : RuntimeEnvironment() {
+        abstract fun plan(request: RuntimeLaunchRequest): LocalPtyLaunch
+
+        final override fun start(request: RuntimeLaunchRequest): RuntimeExecutionHandle =
+            AndroidHostRuntime.startStdio(context, plan(request), request.redirectErrorStream)
+
+        final override fun startStdioProcess(
+            argv: List<String>, workingDir: String, overrides: Map<String, String>, redirectErrorStream: Boolean
+        ): RuntimeExecutionHandle = start(RuntimeLaunchRequest(argv, workingDir, overrides,
+            redirectErrorStream = redirectErrorStream))
+
+        protected abstract val shell: String
+
+        final override suspend fun executeCommand(
+            command: String, timeoutSeconds: Long, workingDir: String?, customEnv: Map<String, String>?,
+            onOutputLine: ((String) -> Unit)?
+        ): LocalCommandResult = withContext(Dispatchers.IO) {
+            runCommand(command, timeoutSeconds, workingDir, customEnv.orEmpty()) { onOutputLine?.invoke(it) }
+        }
+
+        final override suspend fun executeCommandLive(command: String, onOutput: (String) -> Unit): LocalCommandResult =
+            withContext(Dispatchers.IO) { runCommand(command, null, null, emptyMap(), onOutput) }
+
+        private suspend fun runCommand(
+            command: String, timeoutSeconds: Long?, workingDir: String?, env: Map<String, String>,
+            onOutput: (String) -> Unit
+        ): LocalCommandResult {
+            val started = System.nanoTime()
+            val handle = start(RuntimeLaunchRequest(listOf(shell, "-c", command), workingDir, env,
+                redirectErrorStream = true))
+            return collectRuntimeCommand(handle, started, timeoutSeconds, timeoutSeconds != null) { onOutput(it) }
+        }
+    }
+
+    internal class Native(context: Context) : Owned(context) {
+        override val identity = RuntimeEnvironmentIdentity("app:android", RuntimeEnvironmentType.ANDROID_NATIVE)
+        override val isInstalled get() = AndroidHostRuntime.available()
+        override val homePath get() = context.filesDir.absolutePath
+        override val temporaryPath get() = context.cacheDir.absolutePath
+        override val projectsPath get() = homePath
+        override val shell = "/system/bin/sh"
+        override val capabilities get() = RuntimeCapabilities(Build.SUPPORTED_ABIS.firstOrNull(), RuntimeLibc.BIONIC,
+            null, false, true, isInstalled && RustProcessRuntime.packaged(context), isInstalled && RustProcessRuntime.packaged(context))
+
+        override fun hostFile(path: String) = File(path)
+        override fun processEnvironmentDefaults() = AndroidHostRuntime.environment(context)
+        override fun resolveExecutable(name: String, workingDir: String, overrides: Map<String, String>): String =
+            AndroidHostRuntime.resolveExecutable(name, File(workingDir), processEnvironmentDefaults() + overrides)
+        override fun plan(request: RuntimeLaunchRequest): LocalPtyLaunch = AndroidHostRuntime.plan(context, request)
+    }
+
+    internal class IndependentLinux(
+        context: Context, val distro: LinuxTerminalRuntime, private val policy: LinuxExecPolicy,
+        private val workspace: File? = null
+    ) : Owned(context) {
+        private val tools = SharedTools.binding(context, distro, policy)
+        override val identity = RuntimeEnvironmentIdentity("app:linux:${distro.container}", RuntimeEnvironmentType.INDEPENDENT_LINUX)
+        override val isInstalled get() = LinuxEnvironmentManager.installed(context, distro)
+        override val homePath = "/root"
+        override val temporaryPath = "/tmp"
+        override val projectsPath = "/workspace"
+        override val shell = "/bin/sh"
+        internal fun terminalArgv(): List<String> = listOf(shell, if (tools.mounts.isEmpty()) "-l" else "-i")
+        override val capabilities get(): RuntimeCapabilities {
+            val available = isInstalled && LinuxEnvironmentManager.canExecute(context, policy)
+            val packageManager = when (distro) {
+                LinuxTerminalRuntime.ALPINE -> "apk"
+                LinuxTerminalRuntime.FEDORA, LinuxTerminalRuntime.ROCKY -> "dnf"
+                else -> "apt"
+            }
+            return RuntimeCapabilities("arm64-v8a", distro.libc, packageManager, false, false, available, available)
+        }
+
+        override fun processEnvironmentDefaults(): Map<String, String> =
+            mapOf("PATH" to tools.path(LinuxEnvironmentManager.GUEST_PATH))
+        override fun resolveExecutable(name: String, workingDir: String, overrides: Map<String, String>): String =
+            LinuxEnvironmentManager.resolveGuestExecutable(this, name, workingDir, overrides)
+        override fun plan(request: RuntimeLaunchRequest): LocalPtyLaunch {
+            require(request.workspace == null || workspace == null || request.workspace == workspace) {
+                "This runtime is bound to another workspace"
+            }
+            return LinuxEnvironmentManager.launchPlan(context, distro,
+                request.copy(workspace = request.workspace ?: workspace), policy, tools)
+        }
+    }
+
     internal class Termux(val context: Context) : RuntimeEnvironment() {
+        private val rust = TermuxStdioBackends.rustSelected(context)
+        private val stdio = TermuxStdioBackends.selected(rust)
         override val identity = RuntimeEnvironmentIdentity("app:termux", RuntimeEnvironmentType.TERMUX)
         override val isInstalled get() = LocalEnvironmentManager.isTermuxInstalled(context)
         override val homePath get() = LocalEnvironmentManager.getHomeDir(context).absolutePath
@@ -113,7 +210,7 @@ sealed class RuntimeEnvironment {
                     requiresRootForLaunch = false,
                     canOpenHostFiles = true,
                     supportsPty = installed,
-                    supportsStdio = installed && if (TermuxStdioBackends.rustSelected(context)) {
+                    supportsStdio = installed && if (rust) {
                         TermuxStdioBackends.rustPackaged(context)
                     } else {
                         File(bin, "bash").canExecute() && File("/system/bin/setsid").canExecute()
@@ -137,9 +234,9 @@ sealed class RuntimeEnvironment {
 
         override fun startStdioProcess(
             argv: List<String>, workingDir: String, overrides: Map<String, String>, redirectErrorStream: Boolean
-        ): RuntimeExecutionHandle = TermuxProcessEnvironment.startStdioProcess(
-            context, argv, File(workingDir), overrides, redirectErrorStream
-        )
+        ): RuntimeExecutionHandle = RuntimeExecutions.start {
+            stdio.start(context, argv, File(workingDir), overrides, redirectErrorStream)
+        }
 
         override suspend fun executeCommand(
             command: String, timeoutSeconds: Long, workingDir: String?, customEnv: Map<String, String>?,
@@ -224,6 +321,13 @@ object RuntimeEnvironments {
 
     /** App-owned environment for sidecars and persisted files that remain associated with the app UID. */
     fun appRuntime(context: Context): RuntimeEnvironment = RuntimeEnvironment.Termux(context.applicationContext)
+
+    fun native(context: Context): RuntimeEnvironment = RuntimeEnvironment.Native(context.applicationContext)
+
+    fun independentLinux(
+        context: Context, distro: LinuxTerminalRuntime, policy: LinuxExecPolicy = LinuxExecPolicy.DEFAULT,
+        workspace: File? = null
+    ): RuntimeEnvironment = RuntimeEnvironment.IndependentLinux(context.applicationContext, distro, policy, workspace)
 
     fun observeCurrent(context: Context): Flow<RuntimeEnvironment> {
         val app = context.applicationContext

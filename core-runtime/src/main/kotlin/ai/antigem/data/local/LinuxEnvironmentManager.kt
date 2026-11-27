@@ -324,53 +324,21 @@ object LinuxEnvironmentManager {
         })
     }
 
-    /** Direct host launch, not a Termux session. The Rust owned PTY wraps this launch spec. */
-    internal fun terminalLaunch(context: Context, distro: LinuxTerminalRuntime, workspace: File? = null): LocalPtyLaunch =
-        launchPlan(context, distro, listOf("/bin/sh"), workspace, interactive = true)
-
-    /** Same guest command construction and supervisor for PTY and noninteractive execution. */
     fun startStdio(
         context: Context, distro: LinuxTerminalRuntime, argv: List<String>,
         redirectErrorStream: Boolean = false, workspace: File? = null,
         policy: LinuxExecPolicy = LinuxExecPolicy.DEFAULT
-    ): RuntimeExecutionHandle =
-        AndroidHostRuntime.startStdio(context, launchPlan(context, distro, argv, workspace, policy), redirectErrorStream)
+    ): RuntimeExecutionHandle = RuntimeEnvironments.independentLinux(context, distro, policy, workspace)
+        .start(RuntimeLaunchRequest(argv, redirectErrorStream = redirectErrorStream))
 
-    // Probe only a fixed no-op in this rootfs. The requested argv is passed to
-    // exactly one exec, and its exit code is never a reason to retry it.
+    // The probe runs only a fixed no-op. The requested argv is executed once.
     internal val crestSelectionScript = """
         crest=${'$'}1
         rootfs=${'$'}2
-        workspace=${'$'}3
-        resolver=${'$'}4
-        shift 4
+        shift 2
         probe=${'$'}(timeout 5 "${'$'}crest" --probe 2>&1) || { printf '%s\n' "${'$'}probe" >&2; exit 125; }
         printf '%s\n' "${'$'}probe" | grep -q 'filter RET_ERRNO    WORKS' ||
             { printf '%s\n' 'Crest-Chroot seccomp probe failed' "${'$'}probe" >&2; exit 125; }
-        cwd=/root
-        if [ -n "${'$'}workspace" ]; then cwd=/workspace; fi
-        set -- --work-dir "${'$'}cwd" --env HOME=/root \
-            --env "PATH=${'$'}{AGCLIO_GUEST_TOOL_PATH:-/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin}" \
-            --env TERM=xterm-256color --env TMPDIR=/tmp "${'$'}rootfs" "${'$'}@"
-        if [ -n "${'$'}workspace" ]; then set -- --bind "${'$'}workspace:/workspace" "${'$'}@"; fi
-        if [ -n "${'$'}resolver" ]; then set -- --bind "${'$'}resolver:/etc/resolv.conf:ro" "${'$'}@"; fi
-        if [ -n "${'$'}{AGCLIO_GUEST_JAVA_HOME:-}" ]; then
-            set -- --env "JAVA_HOME=${'$'}AGCLIO_GUEST_JAVA_HOME" "${'$'}@"
-        fi
-        if [ -n "${'$'}{AGCLIO_GUEST_GIT_ROOT:-}" ]; then
-            set -- --env "GIT_EXEC_PATH=${'$'}AGCLIO_GUEST_GIT_ROOT/libexec/git-core" \
-                --env "GIT_TEMPLATE_DIR=${'$'}AGCLIO_GUEST_GIT_ROOT/share/git-core/templates" \
-                --env "GIT_SSL_CAINFO=${'$'}AGCLIO_GUEST_GIT_ROOT/ssl/cacert.pem" "${'$'}@"
-        fi
-        oldifs=${'$'}IFS
-        IFS='
-'
-        set -f
-        for mount in ${'$'}{AGCLIO_GUEST_TOOL_MOUNTS:-}; do
-            set -- --bind "${'$'}mount:ro" "${'$'}@"
-        done
-        IFS=${'$'}oldifs
-        set +f
         if timeout 5 "${'$'}crest" --file-backed "${'$'}rootfs" /bin/sh -c ':' >/dev/null 2>&1; then
             set -- --file-backed "${'$'}@"
         elif ! timeout 5 "${'$'}crest" "${'$'}rootfs" /bin/sh -c ':' >/dev/null 2>&1; then
@@ -380,25 +348,68 @@ object LinuxEnvironmentManager {
         exec "${'$'}crest" "${'$'}@"
     """.trimIndent()
 
-    private const val GUEST_PATH = "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+    internal const val GUEST_PATH = "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
 
-    private fun prootPlan(
-        context: Context, root: File, argv: List<String>, workspace: String, resolver: String
-    ): LocalPtyLaunch {
+    internal fun guestArgv(argv: List<String>): List<String> =
+        if (argv.first().startsWith("/")) argv
+        else listOf("/bin/sh", "-c", "exec \"${'$'}@\"", "sh") + argv
+
+    internal fun resolveGuestExecutable(
+        runtime: RuntimeEnvironment, name: String, cwd: String, overrides: Map<String, String>
+    ): String {
+        require(name.isNotBlank() && !name.startsWith("-"))
+        val handle = runtime.start(RuntimeLaunchRequest(
+            listOf("/bin/sh", "-c", "command -v \"${'$'}1\"", "sh", name), cwd, overrides))
+        val process = handle.process
+        try {
+            process.outputStream.close()
+            if (process.waitFor(15, TimeUnit.SECONDS) && process.exitValue() == 0) {
+                val result = process.inputStream.readNBytes(4096).decodeToString().trim()
+                if ('\n' !in result) {
+                    if (result.startsWith("/")) return result
+                    if ('/' in result) return "$cwd/$result"
+                }
+            }
+            throw IOException("Linux executable is unavailable: $name")
+        } finally {
+            try {
+                if (process.isAlive) handle.terminateTree()
+            } finally {
+                process.inputStream.close()
+                process.errorStream.close()
+            }
+        }
+    }
+
+    private fun prootExecutable(context: Context): File? {
         val native = File(context.applicationInfo.nativeLibraryDir)
         val executable = File(native, "libagclio_proot.so")
+        return executable.takeIf {
+            it.canExecute() && File(native, "libagclio_proot_loader.so").canExecute() &&
+                File(native, "libagclio_proot_talloc.so").isFile && File(native, "libagclio_proot_shmem.so").isFile
+        }
+    }
+
+    internal fun canExecute(context: Context, policy: LinuxExecPolicy): Boolean =
+        RustProcessRuntime.packaged(context) && when (policy) {
+            LinuxExecPolicy.DEFAULT -> supported(context)
+            LinuxExecPolicy.KERNEL_EXEC -> canInstall() && prootExecutable(context) != null
+        }
+
+    private fun prootPlan(
+        context: Context, root: File, argv: List<String>, workspace: String, resolver: String,
+        guestCwd: String, guestEnv: Map<String, String>
+    ): LocalPtyLaunch {
+        val native = File(context.applicationInfo.nativeLibraryDir)
+        val executable = checkNotNull(prootExecutable(context)) { "This command requires the packaged kernel-exec backend" }
         val loader = File(native, "libagclio_proot_loader.so")
-        check(executable.canExecute() && loader.canExecute() &&
-            File(native, "libagclio_proot_talloc.so").isFile &&
-            File(native, "libagclio_proot_shmem.so").isFile
-        ) { "This command requires the packaged Linux kernel-exec backend" }
 
         val args = buildList {
             addAll(listOf("proot", "-r", root.absolutePath, "-b", "/dev", "-b", "/proc"))
             if (workspace.isNotEmpty()) addAll(listOf("-b", "$workspace:/workspace"))
             if (resolver.isNotEmpty()) addAll(listOf("-b", "$resolver:/etc/resolv.conf"))
-            addAll(listOf("-w", if (workspace.isEmpty()) "/root" else "/workspace",
-                "/usr/bin/env", "-i", "HOME=/root", "PATH=$GUEST_PATH", "TMPDIR=/tmp", "TERM=xterm-256color"))
+            addAll(listOf("-w", guestCwd, "/usr/bin/env", "-i"))
+            addAll(guestEnv.map { (key, value) -> "$key=$value" })
             addAll(argv)
         }
         val environment = AndroidHostRuntime.environment(context) + mapOf(
@@ -431,39 +442,50 @@ object LinuxEnvironmentManager {
         }
     }
 
-    private fun launchPlan(
-        context: Context, distro: LinuxTerminalRuntime, argv: List<String>, workspace: File?,
-        policy: LinuxExecPolicy = LinuxExecPolicy.DEFAULT,
-        interactive: Boolean = false
+    internal fun launchPlan(
+        context: Context, distro: LinuxTerminalRuntime, request: RuntimeLaunchRequest,
+        policy: LinuxExecPolicy, tools: SharedTools.Binding
     ): LocalPtyLaunch {
-        require(argv.isNotEmpty() && argv.first().startsWith("/")) { "Absolute guest executable required" }
         require(installed(context, distro) && RustProcessRuntime.packaged(context)) {
             "Linux environment or host supervisor unavailable"
         }
         val root = rootfs(context, distro)
-        val mappedWorkspace = workspace?.let {
-            require(it.isAbsolute) { "Absolute workspace path required" }
-            it.canonicalFile.also { path ->
-                require(path.parentFile != null && path.isDirectory && path.canExecute() &&
-                    ':' !in path.path && '\n' !in path.path) { "Workspace cannot be mapped" }
-            }.path
-        }.orEmpty()
+        val workspace = request.workspace?.canonicalFile?.also {
+            require(it.parentFile != null && it.isDirectory && it.canExecute() &&
+                ':' !in it.path && '\n' !in it.path) { "Workspace cannot be mapped" }
+        }?.path.orEmpty()
+        val guestCwd = request.workingDirectory ?: if (workspace.isEmpty()) "/root" else "/workspace"
         val resolver = resolverOverride(context, root)
-        val tools = SharedTools.binding(context, distro, policy)
-        // Use the same frozen tool selection for the shell mode, mounts and PATH.
-        val command = if (interactive) argv + if (tools.mounts.isEmpty()) "-l" else "-i" else argv
-        if (policy == LinuxExecPolicy.KERNEL_EXEC) return prootPlan(context, root, command, mappedWorkspace, resolver)
+        val guestEnv = buildMap {
+            put("HOME", "/root")
+            put("PATH", tools.path(GUEST_PATH))
+            put("TERM", "xterm-256color")
+            put("TMPDIR", "/tmp")
+            tools.guestRoot(SharedTool.JAVA).takeIf(String::isNotEmpty)?.let { put("JAVA_HOME", it) }
+            tools.guestRoot(SharedTool.GIT).takeIf(String::isNotEmpty)?.let {
+                put("GIT_EXEC_PATH", "$it/libexec/git-core")
+                put("GIT_TEMPLATE_DIR", "$it/share/git-core/templates")
+                put("GIT_SSL_CAINFO", "$it/ssl/cacert.pem")
+            }
+            putAll(request.environment)
+        }
+        val command = guestArgv(request.argv)
+        if (policy == LinuxExecPolicy.KERNEL_EXEC) {
+            require(tools.mounts.isEmpty()) { "PRoot does not provide read-only shared mounts" }
+            return prootPlan(context, root, command, workspace, resolver, guestCwd, guestEnv)
+        }
         require(supported(context)) { "Crest-Chroot is unavailable" }
-        val guestPath = tools.path(GUEST_PATH)
-        val args = arrayOf("sh", "-c", crestSelectionScript, "sh", distro.crestExecutable(context).absolutePath,
-            root.absolutePath, mappedWorkspace, resolver) + command.toTypedArray()
-        val environment = AndroidHostRuntime.environment(context) + mapOf(
-            "AGCLIO_GUEST_TOOL_PATH" to guestPath,
-            "AGCLIO_GUEST_TOOL_MOUNTS" to tools.encodedMounts(),
-            "AGCLIO_GUEST_JAVA_HOME" to tools.guestRoot(SharedTool.JAVA),
-            "AGCLIO_GUEST_GIT_ROOT" to tools.guestRoot(SharedTool.GIT)
-        )
-        return LocalPtyLaunch("/system/bin/sh", context.filesDir.absolutePath, args,
-            environment.map { "${it.key}=${it.value}" }.toTypedArray())
+        val args = buildList {
+            addAll(listOf("sh", "-c", crestSelectionScript, "sh",
+                distro.crestExecutable(context).absolutePath, root.absolutePath, "--work-dir", guestCwd))
+            guestEnv.forEach { (key, value) -> addAll(listOf("--env", "$key=$value")) }
+            if (workspace.isNotEmpty()) addAll(listOf("--bind", "$workspace:/workspace"))
+            if (resolver.isNotEmpty()) addAll(listOf("--bind", "$resolver:/etc/resolv.conf:ro"))
+            tools.mounts.forEach { addAll(listOf("--bind", "${it.source}:${it.guest}:ro")) }
+            add(root.absolutePath)
+            addAll(command)
+        }
+        return LocalPtyLaunch("/system/bin/sh", context.filesDir.absolutePath, args.toTypedArray(),
+            AndroidHostRuntime.environment(context).map { "${it.key}=${it.value}" }.toTypedArray())
     }
 }

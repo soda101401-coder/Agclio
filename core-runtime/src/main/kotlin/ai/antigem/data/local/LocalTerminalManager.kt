@@ -80,7 +80,12 @@ class LocalPtySession(
     var assignedWindowId: String? = initialWindowId
 
     val runtime: RuntimeEnvironment? =
-        if (isSsh || hostTarget != null) null else runtime ?: RuntimeEnvironments.current(context)
+        if (isSsh) null else when (hostTarget) {
+            HostTerminalTarget.Android -> RuntimeEnvironments.native(context)
+            is HostTerminalTarget.Linux -> RuntimeEnvironments.independentLinux(context, hostTarget.distro,
+                workspace = hostTarget.workspace)
+            null -> runtime ?: RuntimeEnvironments.current(context)
+        }
 
     var workingDirectory: String = when (hostTarget) {
         HostTerminalTarget.Android -> AndroidHostRuntime.terminalLaunch(context, initialWorkingDir).cwd
@@ -89,7 +94,7 @@ class LocalPtySession(
     }
         private set
 
-    val executionId: String? = if (RustProcessRuntime.packaged(context) && (hostTarget != null ||
+    val executionId: String? = if (RustProcessRuntime.packaged(context) && (this.runtime is RuntimeEnvironment.Owned ||
         (this.runtime is RuntimeEnvironment.Termux && !bridgeLog &&
             (superviseOwnedTerminal || (runtimeTerminal && TermuxStdioBackends.rustSelected(context)))))
     ) RustTerminalRuntime.newId() else null
@@ -157,16 +162,19 @@ class LocalPtySession(
             val safeCols = if (ptyCols > 0) ptyCols else if (LocalTerminalManager.lastKnownCols > 0) LocalTerminalManager.lastKnownCols else 80
             val safeRows = if (ptyRows > 0) ptyRows else if (LocalTerminalManager.lastKnownRows > 0) LocalTerminalManager.lastKnownRows else 24
 
-            val baseLaunch = when (val target = hostTarget) {
-                HostTerminalTarget.Android -> AndroidHostRuntime.terminalLaunch(context, workingDirectory)
-                is HostTerminalTarget.Linux -> LinuxEnvironmentManager.terminalLaunch(context, target.distro, target.workspace)
-                null -> checkNotNull(this.runtime).ptyLaunch(
+            val activeRuntime = checkNotNull(this.runtime)
+            val baseLaunch = when (activeRuntime) {
+                is RuntimeEnvironment.Native -> activeRuntime.plan(RuntimeLaunchRequest(
+                    listOf("/system/bin/sh", "-i"), workingDirectory))
+                is RuntimeEnvironment.IndependentLinux -> activeRuntime.plan(RuntimeLaunchRequest(
+                    activeRuntime.terminalArgv(), workingDirectory))
+                else -> activeRuntime.ptyLaunch(
                     initialWorkingDir, initialCommand, execShellAfterCommand, forceShell, safeCols, safeRows, bridgeLog
                 )
             }
             val launch = executionId?.let {
-                if (hostTarget != null) RustTerminalRuntime.launchOwned(context, baseLaunch, it)
-                else RustTerminalRuntime.launch(this.runtime as RuntimeEnvironment.Termux, baseLaunch, it,
+                if (activeRuntime is RuntimeEnvironment.Owned) RustTerminalRuntime.launchOwned(context, baseLaunch, it)
+                else RustTerminalRuntime.launch(activeRuntime as RuntimeEnvironment.Termux, baseLaunch, it,
                     persistentTerminalId, restoringTerminal)
             } ?: baseLaunch
             terminalSession = TerminalSession(
