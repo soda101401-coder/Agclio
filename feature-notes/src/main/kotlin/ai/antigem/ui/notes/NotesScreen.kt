@@ -307,8 +307,7 @@ private fun NotesList(
                 }
                 DsAnchoredPopup(
                     expanded = showNewMenu,
-                    onDismissRequest = { showNewMenu = false },
-                    maxMenuWidth = 220.dp
+                    onDismissRequest = { showNewMenu = false }
                 ) {
                     DsActionItem(
                         text = { Text(stringResource(R.string.notes_screen_note)) },
@@ -452,8 +451,7 @@ private fun NoteEditor(note: Note, onBack: () -> Unit, onDelete: () -> Unit) {
                     )
                     DsAnchoredPopup(
                         expanded = showMenu,
-                        onDismissRequest = { showMenu = false },
-                        maxMenuWidth = 240.dp
+                        onDismissRequest = { showMenu = false }
                     ) {
                         if (note.kind == NoteKind.TODO) {
                             DsActionItem(
