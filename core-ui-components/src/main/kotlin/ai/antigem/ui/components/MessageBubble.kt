@@ -178,7 +178,9 @@ fun MessageBubble(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         // Copy Prompt
-                        IconButton(
+                        DsIconButton(
+                            icon = DsRoundedIcons.Copy,
+                            label = stringResource(R.string.copy_text),
                             onClick = {
                                 val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
                                 val clip = ClipData.newPlainText("Copied Prompt", message.content)
@@ -186,69 +188,55 @@ fun MessageBubble(
                                 AppToastHelper.showToast(context.getString(R.string.message_bubble_copied_prompt), ChatToastType.SUCCESS)
                                 showUserActions = false
                             },
-                            modifier = Modifier.size(32.dp)
-                        ) {
-                            Icon(
-                                imageVector = DsRoundedIcons.Copy,
-                                contentDescription = stringResource(R.string.copy_text),
-                                tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.5f),
-                                modifier = Modifier.size(19.dp)
-                            )
-                        }
+                            modifier = Modifier.size(32.dp),
+                            tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.5f),
+                            iconSize = 19.dp
+                        )
 
                         Spacer(modifier = Modifier.width(4.dp))
 
                         // Edit Prompt
-                        IconButton(
+                        DsIconButton(
+                            icon = DsRoundedIcons.Edit,
+                            label = stringResource(R.string.message_bubble_edit_prompt),
                             onClick = {
                                 onEdit(message)
                                 showUserActions = false
                             },
-                            modifier = Modifier.size(32.dp)
-                        ) {
-                            Icon(
-                                imageVector = DsRoundedIcons.Edit,
-                                contentDescription = stringResource(R.string.message_bubble_edit_prompt),
-                                tint = AppColors.primary,
-                                modifier = Modifier.size(19.dp)
-                            )
-                        }
+                            modifier = Modifier.size(32.dp),
+                            tint = AppColors.primary,
+                            iconSize = 19.dp
+                        )
 
                         Spacer(modifier = Modifier.width(4.dp))
 
                         // Retry Prompt
-                        IconButton(
+                        DsIconButton(
+                            icon = DsRoundedIcons.Refresh,
+                            label = stringResource(R.string.message_bubble_retry_prompt),
                             onClick = {
                                 onRetry(message)
                                 showUserActions = false
                             },
-                            modifier = Modifier.size(32.dp)
-                        ) {
-                            Icon(
-                                imageVector = DsRoundedIcons.Refresh,
-                                contentDescription = stringResource(R.string.message_bubble_retry_prompt),
-                                tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.5f),
-                                modifier = Modifier.size(19.dp)
-                            )
-                        }
+                            modifier = Modifier.size(32.dp),
+                            tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.5f),
+                            iconSize = 19.dp
+                        )
 
                         val payloadToShow = message.rawContent ?: message.rawPayload
                         if (!payloadToShow.isNullOrBlank()) {
                             Spacer(modifier = Modifier.width(4.dp))
-                            IconButton(
+                            DsIconButton(
+                                icon = DsRoundedIcons.Code,
+                                label = stringResource(R.string.message_bubble_view_raw_request_payload),
                                 onClick = {
                                     onViewRawPayload?.invoke(payloadToShow)
                                     showUserActions = false
                                 },
-                                modifier = Modifier.size(32.dp)
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Outlined.DataObject,
-                                    contentDescription = stringResource(R.string.message_bubble_view_raw_request_payload),
-                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    modifier = Modifier.size(19.dp)
-                                )
-                            }
+                                modifier = Modifier.size(32.dp),
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                iconSize = 19.dp
+                            )
                         }
                     }
                 }
