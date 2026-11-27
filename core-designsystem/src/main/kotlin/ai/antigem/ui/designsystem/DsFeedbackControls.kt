@@ -60,17 +60,17 @@ fun DsNotificationCard(
     }
     DsFloatingPopover(
         modifier = modifier.widthIn(max = 420.dp).width(IntrinsicSize.Max),
-        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
+        contentPadding = PaddingValues(horizontal = AntiGemDesign.spacing.md, vertical = AntiGemDesign.spacing.sm),
         backdrop = backdrop
     ) {
         Row(
             modifier = if (actionLabel == null && onDismiss != null)
                 Modifier.clickable(onClick = onDismiss) else Modifier,
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp)
+            horizontalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.sm)
         ) {
             Icon(icon, contentDescription = null, tint = dsStatusContentColor(tone),
-                modifier = Modifier.size(20.dp))
+                modifier = Modifier.size(DsRoundedIcons.popoverSize))
             Text(
                 text = message,
                 style = MaterialTheme.typography.bodyMedium,
@@ -79,16 +79,16 @@ fun DsNotificationCard(
                     .heightIn(max = 160.dp).verticalScroll(rememberScrollState())
             )
             if (actionLabel != null && onAction != null) {
-                TextButton(onClick = onAction, contentPadding = PaddingValues(horizontal = 8.dp)) {
-                    Text(actionLabel)
-                }
+                DsButton(text = actionLabel, onClick = onAction, kind = DsButtonKind.TEXT)
             }
             if (showDismiss && onDismiss != null) {
-                IconButton(onClick = onDismiss, modifier = Modifier.size(32.dp)) {
-                    Icon(DsRoundedIcons.Close,
-                        contentDescription = androidx.compose.ui.res.stringResource(ai.antigem.core.resources.R.string.accounts_ui_close),
-                        modifier = Modifier.size(18.dp))
-                }
+                DsIconButton(
+                    icon = DsRoundedIcons.Close,
+                    label = androidx.compose.ui.res.stringResource(ai.antigem.core.resources.R.string.accounts_ui_close),
+                    onClick = onDismiss,
+                    modifier = Modifier.size(32.dp),
+                    iconSize = DsRoundedIcons.popoverSize
+                )
             }
         }
     }

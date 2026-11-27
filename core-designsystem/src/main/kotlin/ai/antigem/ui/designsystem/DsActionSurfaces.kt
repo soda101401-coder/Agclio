@@ -44,6 +44,9 @@ import kotlinx.coroutines.launch
 fun Modifier.dsAdaptivePopoverWidth(maxWidth: Dp = 320.dp): Modifier =
     widthIn(min = minOf(112.dp, maxWidth), max = maxWidth).width(IntrinsicSize.Max)
 
+/** An exiting action surface remains visible, but no longer accepts new row actions. */
+private val LocalActionSurfaceInteractive = compositionLocalOf { true }
+
 /** Shared action row for anchored cards and mobile action sheets. */
 @Composable
 fun DsActionItem(
@@ -54,7 +57,7 @@ fun DsActionItem(
     enabled: Boolean = true,
     destructive: Boolean = false,
     selected: Boolean? = null,
-    leadingIconSize: Dp = 20.dp
+    leadingIconSize: Dp = DsRoundedIcons.popoverSize
 ) {
     val baseColor = if (destructive) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface
     val contentColor = if (enabled) baseColor else baseColor.copy(alpha = AntiGemDesign.alpha.disabled)
@@ -63,8 +66,9 @@ fun DsActionItem(
         animationSpec = AppMotion.standardTween(AppMotion.Durations.FAST, AntiGemDesign.reducedMotion),
         label = "action_selection"
     )
-    val action = if (selected == null) Modifier.clickable(enabled = enabled, role = Role.Button, onClick = onClick)
-        else Modifier.selectable(selected = selected, enabled = enabled, role = Role.RadioButton, onClick = onClick)
+    val interactive = enabled && LocalActionSurfaceInteractive.current
+    val action = if (selected == null) Modifier.clickable(enabled = interactive, role = Role.Button, onClick = onClick)
+        else Modifier.selectable(selected = selected, enabled = interactive, role = Role.RadioButton, onClick = onClick)
     CompositionLocalProvider(LocalContentColor provides contentColor) {
         ProvideTextStyle(MaterialTheme.typography.bodyMedium.copy(fontSize = 15.sp, fontWeight = FontWeight.Medium)) {
             Row(
@@ -173,12 +177,14 @@ fun DsAnchoredPopup(
                         contentPadding = PaddingValues(0.dp),
                         backdrop = true
                     ) {
-                        Column(
-                            Modifier.heightIn(max = maxHeight)
-                                .then(if (scrollContent) Modifier.verticalScroll(rememberScrollState()) else Modifier)
-                                .padding(vertical = AntiGemDesign.spacing.xs),
-                            content = content
-                        )
+                        CompositionLocalProvider(LocalActionSurfaceInteractive provides expanded) {
+                            Column(
+                                Modifier.heightIn(max = maxHeight)
+                                    .then(if (scrollContent) Modifier.verticalScroll(rememberScrollState()) else Modifier)
+                                    .padding(vertical = AntiGemDesign.spacing.xs),
+                                content = content
+                            )
+                        }
                     }
                 }
             }
@@ -196,11 +202,13 @@ fun <T> DsAnchoredChoiceRow(
     modifier: Modifier = Modifier
 ) {
     var expanded by remember { mutableStateOf(false) }
+    var pendingSelection by remember { mutableStateOf<(() -> Unit)?>(null) }
+    val currentOnSelect by rememberUpdatedState(onSelect)
     Box(modifier.fillMaxWidth()) {
         Row(
             Modifier.fillMaxWidth().clip(RoundedCornerShape(AntiGemDesign.radii.md))
                 .background(if (expanded) dsSoftSelectedFill() else Color.Transparent)
-                .clickable(enabled = options.isNotEmpty(), role = Role.Button) { expanded = true }
+                .clickable(enabled = options.isNotEmpty() && pendingSelection == null, role = Role.Button) { expanded = true }
                 .heightIn(min = AntiGemDesign.sizes.settingsRowMinHeight)
                 .padding(horizontal = AntiGemDesign.spacing.lg, vertical = AntiGemDesign.spacing.sm),
             verticalAlignment = Alignment.CenterVertically
@@ -211,11 +219,25 @@ fun <T> DsAnchoredChoiceRow(
             Icon(DsRoundedIcons.Down, contentDescription = null,
                 tint = MaterialTheme.colorScheme.onSurfaceVariant)
         }
-        DsAnchoredPopup(expanded, onDismissRequest = { expanded = false }, fitContent = true) {
+        DsAnchoredPopup(
+            expanded = expanded,
+            onDismissRequest = { expanded = false },
+            fitContent = true,
+            onClosed = {
+                val action = pendingSelection
+                pendingSelection = null
+                action?.invoke()
+            }
+        ) {
             Column(Modifier.selectableGroup()) {
                 options.forEach { option ->
                     DsActionItem(text = { Text(option.label) }, selected = option.value == selected,
-                        enabled = option.enabled, onClick = { expanded = false; onSelect(option.value) })
+                        enabled = option.enabled, onClick = {
+                            if (expanded && pendingSelection == null) {
+                                pendingSelection = { currentOnSelect(option.value) }
+                                expanded = false
+                            }
+                        })
                 }
             }
         }
@@ -256,6 +278,10 @@ fun DsActionSheet(
         Column(
             Modifier.fillMaxWidth().weight(1f, fill = false).verticalScroll(rememberScrollState())
                 .padding(bottom = AntiGemDesign.spacing.xl)
-        ) { content(launchAction) }
+        ) {
+            CompositionLocalProvider(LocalActionSurfaceInteractive provides !closing) {
+                content(launchAction)
+            }
+        }
     }
 }
