@@ -1,5 +1,9 @@
 package ai.antigem.ui.chat
 
+import ai.antigem.ui.designsystem.DsActionItem
+
+import ai.antigem.ui.designsystem.DsAnchoredPopup
+
 import ai.antigem.data.agent.paseo.PaseoAgentProfile
 import ai.antigem.data.agent.paseo.PaseoProvider
 import ai.antigem.data.agent.paseo.PaseoSelectionState
@@ -18,8 +22,6 @@ import androidx.compose.material.icons.outlined.MoreHoriz
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.Shield
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -179,24 +181,25 @@ internal fun PaseoComposerActions(
         IconButton(onClick = { expanded = true }, modifier = Modifier.size(36.dp)) {
             Icon(Icons.Outlined.MoreHoriz, contentDescription = "更多聊天操作")
         }
-        DropdownMenu(expanded, onDismissRequest = { expanded = false }) {
+        DsAnchoredPopup(expanded, onDismissRequest = { expanded = false }) {
             onToggleCompletedSteps?.let { toggle ->
-                DropdownMenuItem(
+                DsActionItem(
                     text = { Text(if (foldCompletedSteps) "显示所有工具步骤" else "折叠已完成的工具步骤") },
                     onClick = { expanded = false; toggle() }
                 )
             }
             onDelegate?.let { action ->
-                DropdownMenuItem(text = { Text("委派任务") }, onClick = { expanded = false; action() })
+                DsActionItem(text = { Text("委派任务") }, onClick = { expanded = false; action() })
             }
             if (usage != null) {
                 val label = usage.contextFraction?.let { "上下文 ${(it * 100).toInt()}%" } ?: "Token 用量"
-                DropdownMenuItem(text = { Text(label) }, onClick = { expanded = false; onUsage() })
+                DsActionItem(text = { Text(label) }, onClick = { expanded = false; onUsage() })
             }
             if (activeTurnBehavior != null) {
                 listOf("steer" to "补充当前任务", "interrupt" to "中断后发送").forEach { (id, label) ->
-                    DropdownMenuItem(
-                        text = { Text(if (activeTurnBehavior == id) "✓ $label" else label) },
+                    DsActionItem(
+                        text = { Text(label) },
+                        selected = activeTurnBehavior == id,
                         onClick = { expanded = false; onTurnBehavior(id) }
                     )
                 }
