@@ -328,7 +328,7 @@ private fun McpSubScreen(
                 } else {
                     DsGroupedCard(containerColor = cardBg) {
                         DsEmptyState(
-                            icon = Icons.Outlined.Extension,
+                            icon = Icons.Outlined.Hub,
                             title = stringResource(R.string.settings_dialog_no_mcp_servers_configured),
                             subtitle = null
                         )
@@ -368,21 +368,18 @@ private fun McpSubScreen(
                 }
 
                 DsGroupedCard(containerColor = cardBg) {
-                    Column(
-                        modifier = Modifier.fillMaxWidth().padding(14.dp),
-                        verticalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
+                    Column(Modifier.fillMaxWidth()) {
                         DsSettingsRow(title = server.name, icon = Icons.Outlined.Hub,
-                            trailing = {
-                                DsStatusPill(label = statusLabel, tone = statusTone)
-                                DsSwitch(server.isEnabled, { onToggleServer(server.name, it) })
-                            },
-                            showChevron = true,
+                            subtitle = statusLabel,
+                            trailing = { DsSwitch(server.isEnabled, { onToggleServer(server.name, it) }) },
+                            expanded = detailsExpanded,
                             onClick = {
                                 expandedServers = if (detailsExpanded) expandedServers - server.name else expandedServers + server.name
                             })
                         DsExpandableContent(expanded = detailsExpanded) {
-                        Column(verticalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.sm)) {
+                        Column(Modifier.padding(horizontal = AntiGemDesign.spacing.lg, vertical = AntiGemDesign.spacing.sm),
+                            verticalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.sm)) {
+                            DsStatusPill(label = statusLabel, tone = statusTone)
                             DsStatusPill(label = if (isSse) "SSE" else stringResource(R.string.claude_settings_screen_stdio), tone = DsStatusTone.NEUTRAL)
                         val cmdText = if (isSse) {
                             server.spec?.serverUrl ?: ""

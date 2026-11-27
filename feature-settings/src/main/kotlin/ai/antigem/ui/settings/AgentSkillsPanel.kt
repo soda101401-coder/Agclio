@@ -1,5 +1,6 @@
 package ai.antigem.ui.settings
 
+import ai.antigem.theme.AntiGemDesign
 import ai.antigem.ui.designsystem.DsSettingsGroup
 import ai.antigem.ui.designsystem.DsSettingsRow
 import ai.antigem.ui.designsystem.DsExpandableContent
@@ -322,27 +323,17 @@ private fun AgentSkillsContent(agent: AgentKind, accent: Color, showAdd: Boolean
                 PanelHint(stringResource(R.string.settings_search_no_skills), Modifier.padding(top = 8.dp))
             }
         }
-        visibleSkills.forEach { s ->
-            DsHairlineDivider(Modifier.padding(vertical = 8.dp))
+        visibleSkills.forEachIndexed { index, s ->
+            if (index > 0) DsHairlineDivider()
             val op = busy[s.id]
             DsSettingsRow(title = s.name, icon = Icons.Outlined.Psychology,
                 subtitle = s.source?.repo ?: if (s.kind == "plugin") "插件" else "本地",
-                showChevron = true, onClick = {
+                expanded = s.id in expandedSkills, onClick = {
                     expandedSkills = if (s.id in expandedSkills) expandedSkills - s.id else expandedSkills + s.id
                 })
             DsExpandableContent(expanded = s.id in expandedSkills) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.padding(horizontal = AntiGemDesign.spacing.md, vertical = AntiGemDesign.spacing.sm), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(s.name, fontWeight = FontWeight.SemiBold, fontSize = 13.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
-                        if (s.kind == "plugin") {
-                            Spacer(Modifier.width(6.dp))
-                            DsStatusPill(
-                                label = stringResource(R.string.agent_skills_panel_plugin),
-                                tone = DsStatusTone.NEUTRAL
-                            )
-                        }
-                    }
                     if (s.description.isNotBlank()) Text(s.description, fontSize = 11.5.sp, maxLines = 2, overflow = TextOverflow.Ellipsis,
                         color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.65f))
                     Text(

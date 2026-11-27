@@ -1,5 +1,7 @@
 package ai.antigem.ui.designsystem
 
+import androidx.compose.ui.draw.rotate
+import androidx.compose.runtime.getValue
 import ai.antigem.theme.pressScaleFeedback
 import ai.antigem.theme.AppMotion
 import androidx.compose.animation.animateColorAsState
@@ -207,6 +209,7 @@ fun DsSettingsRow(
     showChevron: Boolean = false,
     destructive: Boolean = false,
     enabled: Boolean = true,
+    expanded: Boolean? = null,
     onClick: (() -> Unit)? = null
 ) {
     val contentColor = when {
@@ -271,13 +274,18 @@ fun DsSettingsRow(
             Spacer(Modifier.width(8.dp))
             trailing()
         }
-        if (showChevron) {
+        if (showChevron || expanded != null) {
+            val rotation by androidx.compose.animation.core.animateFloatAsState(
+                targetValue = if (expanded == true) 90f else 0f,
+                animationSpec = ai.antigem.theme.AppMotion.standardTween(ai.antigem.theme.AppMotion.Durations.FAST, AntiGemDesign.reducedMotion),
+                label = "settings_disclosure"
+            )
             Spacer(Modifier.width(4.dp))
             Icon(
                 imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
                 contentDescription = null,
                 tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.65f),
-                modifier = Modifier.size(20.dp)
+                modifier = Modifier.size(20.dp).rotate(rotation)
             )
         }
     }

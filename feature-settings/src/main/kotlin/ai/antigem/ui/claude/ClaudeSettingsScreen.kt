@@ -1,5 +1,7 @@
 package ai.antigem.ui.claude
 
+import ai.antigem.ui.designsystem.DsHintBanner
+import ai.antigem.ui.designsystem.DsGroupedCard
 import ai.antigem.ui.designsystem.DsDisclosureHeader
 import ai.antigem.ui.settings.AgentMcpHeader
 import ai.antigem.ui.settings.AgentMcpPresets
@@ -631,14 +633,7 @@ private fun McpPage(deps: ClaudeSettingsDeps, onOpenRea: () -> Unit, onOpenReaGr
 
     when {
         servers.isEmpty() && loading && ops.isEmpty() -> SettingsContentCard {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp, color = AppColors.primary)
-                Spacer(Modifier.width(10.dp))
-                Column {
-                    Text(stringResource(R.string.claude_settings_screen_checking_mcp_servers), fontWeight = FontWeight.SemiBold, fontSize = 13.5.sp)
-                    Hint(stringResource(R.string.claude_settings_screen_claude_code_starts_each_server_to_list))
-                }
-            }
+            DsLoadingRow(stringResource(R.string.claude_settings_screen_checking_mcp_servers))
         }
         servers.isEmpty() && ops.isEmpty() -> SettingsContentCard {
             DsEmptyState(
@@ -665,7 +660,7 @@ private fun McpPage(deps: ClaudeSettingsDeps, onOpenRea: () -> Unit, onOpenReaGr
         val transport = cfgStr("type") ?: if (cfgStr("url") != null) "http" else "stdio"
         val target = cfgStr("url") ?: listOfNotNull(cfgStr("command"),
             (cfg?.get("args") as? kotlinx.serialization.json.JsonArray)?.joinToString(" ") { (it as? JsonPrimitive)?.content.orEmpty() }).joinToString(" ").trim()
-        SettingsContentCard {
+        DsGroupedCard {
             DsSettingsRow(
                 title = srv.name, leading = { Icon(Icons.Outlined.Hub, contentDescription = null, tint = statusColor) },
                 subtitle = listOfNotNull(transport, statusLabel, (srv.scope ?: srv.source)?.let { scopeLabel(it) }).joinToString(" · "),
@@ -679,8 +674,8 @@ private fun McpPage(deps: ClaudeSettingsDeps, onOpenRea: () -> Unit, onOpenReaGr
                     )
                 } }
             )
+            Column(Modifier.padding(horizontal = SettingsDesign.PageGutter, vertical = AntiGemDesign.spacing.sm)) {
             if (target.isNotBlank()) {
-                Spacer(Modifier.height(8.dp))
                 Surface(Modifier.fillMaxWidth(), shape = RoundedCornerShape(8.dp), color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f)) {
                     Text(if (transport == "stdio") "> $target" else stringResource(R.string.claude_settings_screen_url, target.toString()), fontSize = 11.5.sp, fontFamily = FontFamily.Monospace,
                         maxLines = 2, overflow = TextOverflow.Ellipsis, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.8f),
@@ -716,6 +711,7 @@ private fun McpPage(deps: ClaudeSettingsDeps, onOpenRea: () -> Unit, onOpenReaGr
                         }
                     }
                 }
+            }
             }
         }
     }
