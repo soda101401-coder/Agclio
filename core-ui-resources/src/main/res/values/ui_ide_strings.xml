@@ -190,4 +190,8 @@
     <string name="git_sc_pull_success">"Git Pull Successful"</string>
     <string name="git_sc_push_success">"Git Push Successful"</string>
     <string name="git_sc_committed_success">"Committed successfully!"</string>
+    <string name="ide_screen_match_case">Match case</string>
+    <string name="ide_screen_no_matches">No matches</string>
+    <string name="unified_diff_viewer_staged">Staged</string>
+    <string name="unified_diff_viewer_commit">Commit %1$s</string>
 </resources>
