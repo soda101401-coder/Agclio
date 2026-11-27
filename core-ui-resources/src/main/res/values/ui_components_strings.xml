@@ -433,4 +433,5 @@
     <string name="markdown_content_youtube_thumbnail">"YouTube Video Thumbnail"</string>
     <string name="markdown_content_agent_execution_error">"Agent Execution Error"</string>
     <string name="markdown_content_execution_notice">"Execution Notice"</string>
+    <string name="git_clone_dialog_same_as_repository">Same as repository</string>
 </resources>
