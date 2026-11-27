@@ -5,6 +5,7 @@ import ai.antigem.ui.components.ChatToastType
 import ai.antigem.ui.components.AppToastHelper
 
 import ai.antigem.ui.designsystem.DsRoundedIcons
+import ai.antigem.ui.designsystem.DsWorkspaceTopBar
 
 import ai.antigem.theme.AppColors
 
@@ -407,7 +408,7 @@ fun IdeScreen(
     ) {
         Scaffold(
             topBar = {
-                TopAppBar(
+                DsWorkspaceTopBar(
                     navigationIcon = {
                         DsCircleIconButton(
                             icon = DsRoundedIcons.FolderOpen,
@@ -864,9 +865,7 @@ fun IdeScreen(
                             iconSize = 20.dp
                         )
                     },
-                    colors = TopAppBarDefaults.topAppBarColors(
-                        containerColor = MaterialTheme.colorScheme.background
-                    )
+                    containerColor = MaterialTheme.colorScheme.background
                 )
             },
             containerColor = MaterialTheme.colorScheme.background,
