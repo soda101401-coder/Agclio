@@ -57,6 +57,7 @@ import androidx.compose.ui.window.DialogProperties
 import ai.antigem.data.local.LocalPtySession
 import ai.antigem.data.local.LocalTerminalManager
 import ai.antigem.data.local.LinuxExecutor
+import ai.antigem.data.local.LinuxEnvironmentManager
 import ai.antigem.data.local.LinuxTerminalRuntime
 import ai.antigem.data.local.LocalEnvironmentManager
 import ai.antigem.data.preferences.AuthPreferences
@@ -859,12 +860,26 @@ fun LocalTerminalContent(
                         }
                         DsHairlineDivider()
 
+                        if (LinuxEnvironmentManager.supported(context)) {
+                            val independent = LinuxTerminalRuntime.entries.filter { LinuxEnvironmentManager.installed(context, it) }
+                            independent.forEach { distro ->
+                                DsActionItem(
+                                    text = { Text("${distro.title} · Crest") },
+                                    onClick = {
+                                        isTabsMenuExpanded = false
+                                        LocalTerminalManager.openStandaloneLinuxTerminal(context, distro)
+                                    }
+                                )
+                            }
+                            if (independent.isNotEmpty()) DsHairlineDivider()
+                        }
+
                         if (!activeSession.isSsh && LocalEnvironmentManager.isTermuxInstalled(context) &&
                             android.os.Build.SUPPORTED_ABIS.contains("arm64-v8a")) {
                             LinuxTerminalRuntime.entries.forEach { distro ->
                                 LinuxExecutor.entries.filter { LinuxTerminalRuntime.isExecutorPackaged(context, it) }.forEach { executor ->
                                     DsActionItem(
-                                        text = { Text("${distro.title} · ${executor.title}") },
+                                        text = { Text("${distro.title} · ${executor.title} (Termux)") },
                                         onClick = {
                                             isTabsMenuExpanded = false
                                             LocalTerminalManager.openLinuxTerminal(context, distro, executor)

@@ -189,6 +189,7 @@ internal fun ServersSubScreen(
     cardBorder: BorderStroke,
     onSaveServerUrls: suspend (String, String) -> Unit,
     onInstallTermux: () -> Unit = {},
+    onOpenLocalTerminal: () -> Unit = {},
     onManageChroot: (String) -> Unit = {},
     backRequest: Int = 0,
     onNavigateBack: () -> Unit = {}
@@ -610,6 +611,7 @@ internal fun ServersSubScreen(
         }
         DsSectionHeader("当前环境")
         val pages = buildList {
+            if (!remote) add(RuntimePage.LINUX)
             if (!remote && phoneChroot) add(RuntimePage.UBUNTU)
             add(RuntimePage.CONNECTION)
             add(RuntimePage.PATHS)
@@ -630,7 +632,7 @@ internal fun ServersSubScreen(
                     RuntimePage.UBUNTU -> ubuntuInstalls.size.toString()
                     else -> null
                 }
-                DsSettingsRow(title = page.title, icon = page.icon, enabled = !applying, showChevron = true,
+                DsSettingsRow(title = if (page == RuntimePage.LINUX) stringResource(R.string.linux_independent_title) else page.title, icon = page.icon, enabled = !applying, showChevron = true,
                     trailing = { if (value != null) Text(value, style = AntiGemDesign.typography.rowSubtitle,
                         color = if (page == RuntimePage.CONNECTION && liveHub && liveBridge) QuotaGreen else subtle) },
                     onClick = { runtimePage = page })
@@ -757,9 +759,13 @@ internal fun ServersSubScreen(
             SettingsSubPage(title = page.title, onBack = { runtimePage = null }) {
                 BridgeExportContent(cardBg)
             }
+        } else if (page == RuntimePage.LINUX) {
+            SettingsSubPage(title = stringResource(R.string.linux_independent_title), onBack = { runtimePage = null }) {
+                IndependentLinuxSettings(cardBg, onOpenLocalTerminal)
+            }
         } else SettingsEditor(title = page.title, onBack = { runtimePage = null }, onSave = { runtimePage = null }) {
             when (page) {
-                RuntimePage.BRIDGE_EXPORT -> Unit // Read-only page handled above.
+                RuntimePage.BRIDGE_EXPORT, RuntimePage.LINUX -> Unit // Separate pages handled above.
                 RuntimePage.CONNECTION -> {
             if (remote && tunnel) Hint("SSH 隧道使用 127.0.0.1 与服务端监听端口。")
             RuntimeFormCard {
@@ -1273,7 +1279,8 @@ private enum class RuntimePage(val title: String, val icon: androidx.compose.ui.
     PROXY("代理访问头", DsRoundedIcons.Security),
     FORWARDS("端口转发", Icons.Outlined.SettingsEthernet),
     SECURITY("安全设置", DsRoundedIcons.Security),
-    UBUNTU("Ubuntu 管理", Icons.Outlined.Storage)
+    UBUNTU("Ubuntu 管理", Icons.Outlined.Storage),
+    LINUX("Linux", Icons.Outlined.Storage)
 }
 
 @Composable

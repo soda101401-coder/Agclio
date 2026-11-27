@@ -30,3 +30,7 @@ Crest 原生构建使用 scripts/build-crest-executor.sh。它检查上游 SHA�
 Shroot 的进程管理结合独立 supervisor、pidfd、任务登记、subreaper 和 ptrace EXITKILL。Agclio 的 Rust 监管复用子进程归属与收养机制。在 Crest 的终端和 stdio 路径选择 owned 生命周期，退出或取消会处理被收养的后代，双重 fork 和 setsid 用例已在 Android 真机通过。常驻 tmux 和现有 Agent 继续使用各自既有策略。应用进程死亡与监管进程强杀后的完整回归仍需验证。
 
 Android 17 上按 Default / file-backed / PRoot 交替测量，各运行 10 次。Node 版本查询为 92.8 / 17.4 / 14.2 ms，Bun 为 88.2 / 12.0 / 15.3 ms。包含子进程的 Node 为 132.3 / 46.3 / 54.2 ms，Bun 为 117.5 / 37.8 / 40.6 ms。Crest 的默认 ELF 装载会预读 PT_LOAD 到匿名内存并切换页保护，预读是大二进制启动的主要成本候选。file-backed 走私有文件映射，在此设备消除了大部分差距。先验证应用分发目录与新 Android 策略对可执行文件映射的限制，再考虑启用。实验入口目前沿用默认模式。
+
+## 独立 Linux 安装试验
+
+设置 → 运行环境 → Linux 运行环境直接拉取已固定 SHA-256 的官方单层 OCI 镜像，不依赖 Termux 安装或 PRoot-Distro。校验 manifest、config、ARM64 架构、单层压缩数据长度与摘要；私有 staging 解包完成后原子发布。仅接受现有五个官方镜像。安装可取消，失败不覆盖已安装目录。独立目录为 files/linux-runtimes/<container>/rootfs，旧容器保持原路径。终端从 Android /system/bin/sh 直接调用打包的 Crest 默认模式，经 Rust owned PTY 管理；不改变 Agent 默认执行器。禁止路径穿越、whiteout 和特殊文件；归档符号链接最后创建，硬链接转换为文件副本，不能保证共享 inode。多层 OCI、现有容器迁移、独立 PRoot、备份/删除/更新及包管理器和网络的 APK 真机验收仍待后续。PRoot/Crest 均不是强隔离边界。当前独立入口只用于终端，未宣称 Agent 或完整发行版兼容性。

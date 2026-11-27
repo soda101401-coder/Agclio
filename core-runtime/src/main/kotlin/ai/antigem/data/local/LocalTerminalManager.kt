@@ -71,7 +71,8 @@ class LocalPtySession(
     runtimeTerminal: Boolean = false,
     superviseOwnedTerminal: Boolean = false,
     internal val persistentTerminalId: String? = null,
-    restoringTerminal: Boolean = false
+    restoringTerminal: Boolean = false,
+    val standaloneLinux: LinuxTerminalRuntime? = null
 ) : TerminalSessionClient {
     private val TAG = "AntiGemTerminal"
 
@@ -79,13 +80,13 @@ class LocalPtySession(
     var assignedWindowId: String? = initialWindowId
 
     val runtime: RuntimeEnvironment? =
-        if (isSsh) null else runtime ?: RuntimeEnvironments.current(context)
+        if (isSsh || standaloneLinux != null) null else runtime ?: RuntimeEnvironments.current(context)
 
-    var workingDirectory: String = initialWorkingDir ?: this.runtime?.homePath.orEmpty()
+    var workingDirectory: String = initialWorkingDir ?: if (standaloneLinux != null) "/root" else this.runtime?.homePath.orEmpty()
         private set
 
-    val executionId: String? = if (this.runtime is RuntimeEnvironment.Termux && !bridgeLog && TermuxStdioBackends.rustPackaged(context) &&
-        (superviseOwnedTerminal || (runtimeTerminal && TermuxStdioBackends.rustSelected(context)))
+    val executionId: String? = if (standaloneLinux != null || (this.runtime is RuntimeEnvironment.Termux && !bridgeLog && TermuxStdioBackends.rustPackaged(context) &&
+        (superviseOwnedTerminal || (runtimeTerminal && TermuxStdioBackends.rustSelected(context))))
     ) RustTerminalRuntime.newId() else null
 
     val terminalSession: TerminalSession
@@ -151,11 +152,12 @@ class LocalPtySession(
             val safeCols = if (ptyCols > 0) ptyCols else if (LocalTerminalManager.lastKnownCols > 0) LocalTerminalManager.lastKnownCols else 80
             val safeRows = if (ptyRows > 0) ptyRows else if (LocalTerminalManager.lastKnownRows > 0) LocalTerminalManager.lastKnownRows else 24
 
-            val baseLaunch = checkNotNull(this.runtime).ptyLaunch(
+            val baseLaunch = standaloneLinux?.let { LinuxEnvironmentManager.terminalLaunch(context, it) } ?: checkNotNull(this.runtime).ptyLaunch(
                 initialWorkingDir, initialCommand, execShellAfterCommand, forceShell, safeCols, safeRows, bridgeLog
             )
             val launch = executionId?.let {
-                RustTerminalRuntime.launch(this.runtime as RuntimeEnvironment.Termux, baseLaunch, it,
+                if (standaloneLinux != null) RustTerminalRuntime.launchOwned(context, baseLaunch, it)
+                else RustTerminalRuntime.launch(this.runtime as RuntimeEnvironment.Termux, baseLaunch, it,
                     persistentTerminalId, restoringTerminal)
             } ?: baseLaunch
             terminalSession = TerminalSession(
@@ -1362,6 +1364,33 @@ object LocalTerminalManager {
         } catch (e: Exception) {
             Log.w(TAG, "[Manager] Error pre-creating remote tmux window", e)
             return@withContext null
+        }
+    }
+
+    /** Independent Linux terminal; no Termux executable or PRoot-Distro state. */
+    fun openStandaloneLinuxTerminal(context: Context, distro: LinuxTerminalRuntime) {
+        managerScope.launch {
+            val app = context.applicationContext
+            if (!LinuxEnvironmentManager.installed(app, distro) || !LinuxEnvironmentManager.supported(app)) return@launch
+            val id = "standalone-linux-${distro.container}"
+            val existing = _sessions.value.firstOrNull { it.id == id }
+            if (existing != null && !existing.isExited.value) {
+                _activeSessionId.value = id
+                return@launch
+            }
+            val session = LocalPtySession(
+                id = id,
+                initialTitle = "${distro.title} · Crest",
+                context = app,
+                standaloneLinux = distro,
+                initialCols = lastKnownCols,
+                initialRows = lastKnownRows,
+                initialWidthPx = lastKnownWidthPx,
+                initialHeightPx = lastKnownHeightPx
+            )
+            existing?.close()
+            _sessions.value = _sessions.value.filterNot { it.id == id } + session
+            _activeSessionId.value = id
         }
     }
 

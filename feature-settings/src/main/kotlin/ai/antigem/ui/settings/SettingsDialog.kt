@@ -387,6 +387,7 @@ fun SettingsDialog(
                             cardBg = cardBg,
                             cardBorder = cardBorder,
                             onInstallTermux = onInstallLocalTools,
+                            onOpenLocalTerminal = onOpenLocalTerminal,
                             backRequest = runtimeBackRequest,
                             onNavigateBack = { if (currentSection == SettingsSection.SERVERS) currentSection = SettingsSection.SERVERS.parent },
                             onManageChroot = { path ->

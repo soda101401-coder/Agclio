@@ -1,0 +1,63 @@
+package ai.antigem.ui.settings
+
+import ai.antigem.core.resources.R
+import ai.antigem.data.local.LinuxEnvironmentManager
+import ai.antigem.data.local.LinuxInstallPhase
+import ai.antigem.data.local.LinuxTerminalRuntime
+import ai.antigem.data.local.LocalTerminalManager
+import ai.antigem.ui.designsystem.DsRoundedIcons
+import ai.antigem.ui.designsystem.DsSettingsGroup
+import ai.antigem.ui.designsystem.DsSettingsRow
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.dp
+
+@Composable
+internal fun IndependentLinuxSettings(cardBg: Color, onOpenTerminal: () -> Unit) {
+    val context = LocalContext.current
+    val states by LinuxEnvironmentManager.states.collectAsState()
+    val supported = LinuxEnvironmentManager.supported(context)
+    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Text(stringResource(R.string.linux_independent_detail),
+            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        if (!supported) Text(stringResource(R.string.linux_independent_unavailable),
+            color = MaterialTheme.colorScheme.onSurfaceVariant)
+        DsSettingsGroup(LinuxTerminalRuntime.entries.size, containerColor = cardBg) { index ->
+            val distro = LinuxTerminalRuntime.entries[index]
+            val state = states[distro]
+            val installed = LinuxEnvironmentManager.installed(context, distro)
+            val busy = state?.phase == LinuxInstallPhase.DOWNLOADING || state?.phase == LinuxInstallPhase.EXTRACTING
+            val subtitle = when {
+                installed -> stringResource(R.string.linux_independent_open)
+                state?.phase == LinuxInstallPhase.DOWNLOADING -> stringResource(R.string.linux_independent_downloading, state.percent)
+                state?.phase == LinuxInstallPhase.EXTRACTING -> stringResource(R.string.linux_independent_extracting)
+                state?.phase == LinuxInstallPhase.FAILED -> stringResource(R.string.linux_independent_failed, state.error.orEmpty())
+                state?.phase == LinuxInstallPhase.CANCELLED -> stringResource(R.string.linux_independent_cancelled)
+                else -> stringResource(R.string.linux_independent_install)
+            }
+            DsSettingsRow(title = distro.title, subtitle = subtitle,
+                icon = if (installed) DsRoundedIcons.Terminal else DsRoundedIcons.Download,
+                enabled = supported, showChevron = installed || !busy,
+                onClick = {
+                    when {
+                        installed -> {
+                            LocalTerminalManager.openStandaloneLinuxTerminal(context, distro)
+                            onOpenTerminal()
+                        }
+                        busy -> LinuxEnvironmentManager.cancel(distro)
+                        else -> LinuxEnvironmentManager.start(context, distro)
+                    }
+                })
+        }
+    }
+}

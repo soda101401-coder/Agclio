@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="linux_independent_title">Linux environments</string>
+    <string name="linux_independent_detail">Experimental independent Linux environments. Official base images are downloaded directly; Crest runs them with Rust process supervision. Agent defaults and existing Termux containers are unchanged.</string>
+    <string name="linux_independent_unavailable">This APK does not contain the required ARM64 native executors.</string>
+    <string name="linux_independent_open">Installed · Open terminal</string>
+    <string name="linux_independent_install">Download and install</string>
+    <string name="linux_independent_downloading">Downloading %1$d%% · Tap to cancel</string>
+    <string name="linux_independent_extracting">Extracting · Tap to cancel</string>
+    <string name="linux_independent_failed">Failed: %1$s · Tap to retry</string>
+    <string name="linux_independent_cancelled">Cancelled · Tap to retry</string>
+</resources>

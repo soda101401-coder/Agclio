@@ -154,6 +154,7 @@ internal fun ServersSettingsRoute(
     cardBg: Color,
     cardBorder: BorderStroke,
     onInstallTermux: () -> Unit,
+    onOpenLocalTerminal: () -> Unit = {},
     onManageChroot: (String?) -> Unit,
     backRequest: Int = 0,
     onNavigateBack: () -> Unit = {}
@@ -178,6 +179,7 @@ internal fun ServersSettingsRoute(
             if (bridgeUrl.isNotBlank()) authPrefs.saveAgyBridgeHttpUrl(bridgeUrl.trim())
         },
         onInstallTermux = onInstallTermux,
+        onOpenLocalTerminal = onOpenLocalTerminal,
         onManageChroot = onManageChroot,
         backRequest = backRequest,
         onNavigateBack = onNavigateBack

@@ -56,13 +56,6 @@ internal object RustTerminalRuntime {
         restoring: Boolean
     ): LocalPtyLaunch {
         val context = runtime.context
-        val binary = TermuxStdioBackends.rustExecutable(context)
-            ?: throw IOException("Rust terminal kernel is unavailable")
-        val root = records(context)
-        if (!root.mkdirs() && !root.isDirectory) throw IOException("Could not create runtime directory")
-        val directory = File(root, executionId)
-        Os.mkdir(directory.absolutePath, 448) // 0700
-
         val argv = if (persistentId == null) {
             listOf(base.executable) + base.args
         } else {
@@ -81,11 +74,25 @@ internal object RustTerminalRuntime {
                 ?.absolutePath ?: "/system/bin/sh"
             (base.environment.filterNot { it.startsWith("SHELL=") } + "SHELL=$shell").toTypedArray()
         } else base.environment
+        return wrap(context, base, executionId, argv, environment, persistentId == null)
+    }
+
+    fun launchOwned(context: Context, base: LocalPtyLaunch, executionId: String): LocalPtyLaunch =
+        wrap(context, base, executionId, listOf(base.executable) + base.args, base.environment, true)
+
+    private fun wrap(context: Context, base: LocalPtyLaunch, executionId: String, argv: List<String>,
+        environment: Array<String>, owned: Boolean): LocalPtyLaunch {
+        require(idPattern.matches(executionId))
+        val binary = TermuxStdioBackends.rustExecutable(context)
+            ?: throw IOException("Rust terminal kernel is unavailable")
+        val root = records(context)
+        if (!root.mkdirs() && !root.isDirectory) throw IOException("Could not create runtime directory")
+        val directory = File(root, executionId)
+        Os.mkdir(directory.absolutePath, 448)
         return LocalPtyLaunch(
-            binary.absolutePath,
-            base.cwd,
+            binary.absolutePath, base.cwd,
             (listOf(binary.absolutePath, "terminal-v1", android.os.Process.myPid().toString(),
-                directory.absolutePath, if (persistentId == null) "owned" else "group") + argv).toTypedArray(),
+                directory.absolutePath, if (owned) "owned" else "group") + argv).toTypedArray(),
             environment
         )
     }
