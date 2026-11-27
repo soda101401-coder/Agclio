@@ -28,7 +28,21 @@ func (s Store) Path(key Key) (string, error) {
 		!segment.MatchString(key.Target) || !segment.MatchString(key.Version) {
 		return "", errors.New("invalid component store or release key")
 	}
-	return filepath.Join(s.Root, key.Name, key.Target, key.Version, key.Name), nil
+	return filepath.Join(s.Root, key.Name, key.Target, key.Version, entrypoint(key.Name)), nil
+}
+
+func entrypoint(name string) string {
+	switch name {
+	case "node", "go":
+		return filepath.Join("bin", name)
+	default:
+		return name
+	}
+}
+
+func (s Store) releaseDir(key Key) (string, error) {
+	if _, err := s.Path(key); err != nil { return "", err }
+	return filepath.Join(s.Root, key.Name, key.Target, key.Version), nil
 }
 
 func (s Store) Stage() (string, error) {
@@ -53,11 +67,11 @@ func requireExecutable(path string) error {
 }
 
 func (s Store) Active(name, target string) (string, error) {
-	parent, err := s.Path(Key{Name: name, Target: target, Version: "unused"})
+	parent, err := s.releaseDir(Key{Name: name, Target: target, Version: "unused"})
 	if err != nil {
 		return "", err
 	}
-	active, err := os.ReadFile(filepath.Join(filepath.Dir(filepath.Dir(parent)), "active"))
+	active, err := os.ReadFile(filepath.Join(filepath.Dir(parent), "active"))
 	if err != nil {
 		return "", err
 	}
@@ -78,7 +92,9 @@ func (s Store) Activate(key Key) error {
 	if err := requireExecutable(path); err != nil {
 		return err
 	}
-	parent := filepath.Dir(filepath.Dir(path))
+	release, err := s.releaseDir(key)
+	if err != nil { return err }
+	parent := filepath.Dir(release)
 	index, err := os.CreateTemp(parent, ".active-")
 	if err != nil {
 		return err
@@ -101,10 +117,11 @@ func (s Store) Publish(key Key, stage string) error {
 	if filepath.Dir(stage) != s.Root || !strings.HasPrefix(filepath.Base(stage), ".stage-") {
 		return errors.New("invalid component staging directory")
 	}
-	if err := requireExecutable(filepath.Join(stage, key.Name)); err != nil {
+	if err := requireExecutable(filepath.Join(stage, entrypoint(key.Name))); err != nil {
 		return err
 	}
-	parent := filepath.Dir(path)
+	parent, err := s.releaseDir(key)
+	if err != nil { return err }
 	if err := os.MkdirAll(filepath.Dir(parent), 0700); err != nil {
 		return err
 	}

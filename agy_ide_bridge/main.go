@@ -22,6 +22,7 @@ import (
 	"gemini-server/pkg/claude"
 	"gemini-server/pkg/codex"
 	"gemini-server/pkg/config"
+	"gemini-server/pkg/components"
 	"gemini-server/pkg/handlers"
 	"gemini-server/pkg/hub"
 	"gemini-server/pkg/memory"
@@ -129,6 +130,9 @@ func formatHumanCrash(p interface{}, rawStack []byte) (reason string, location s
 }
 
 func main() {
+	if len(os.Args) > 1 && os.Args[1] == "component-tool" {
+		os.Exit(components.ToolMain(os.Args[2:], os.Stdout, os.Stderr))
+	}
 	// `agy_ide_bridge relocate-debs …`: AntiGem's apt hook and dpkg wrapper rewrite Termux .debs with it (see
 	// pkg/relocate); nothing of the bridge itself starts
 	if len(os.Args) > 1 && os.Args[1] == "relocate-debs" {

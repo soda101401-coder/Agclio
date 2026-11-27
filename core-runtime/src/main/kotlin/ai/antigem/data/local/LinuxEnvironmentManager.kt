@@ -326,7 +326,7 @@ object LinuxEnvironmentManager {
 
     /** Direct host launch, not a Termux session. The Rust owned PTY wraps this launch spec. */
     internal fun terminalLaunch(context: Context, distro: LinuxTerminalRuntime, workspace: File? = null): LocalPtyLaunch =
-        launchPlan(context, distro, listOf("/bin/sh", "-l"), workspace)
+        launchPlan(context, distro, listOf("/bin/sh", if (SharedTools.mounts(context, distro).isEmpty()) "-l" else "-i"), workspace)
 
     /** Same guest command construction and supervisor for PTY and noninteractive execution. */
     fun startStdio(
@@ -350,10 +350,19 @@ object LinuxEnvironmentManager {
         cwd=/root
         if [ -n "${'$'}workspace" ]; then cwd=/workspace; fi
         set -- --work-dir "${'$'}cwd" --env HOME=/root \
-            --env PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin \
+            --env "PATH=${'$'}{AGCLIO_GUEST_TOOL_PATH:-/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin}" \
             --env TERM=xterm-256color --env TMPDIR=/tmp "${'$'}rootfs" "${'$'}@"
         if [ -n "${'$'}workspace" ]; then set -- --bind "${'$'}workspace:/workspace" "${'$'}@"; fi
         if [ -n "${'$'}resolver" ]; then set -- --bind "${'$'}resolver:/etc/resolv.conf:ro" "${'$'}@"; fi
+        oldifs=${'$'}IFS
+        IFS='
+'
+        set -f
+        for mount in ${'$'}{AGCLIO_GUEST_TOOL_MOUNTS:-}; do
+            set -- --bind "${'$'}mount:ro" "${'$'}@"
+        done
+        IFS=${'$'}oldifs
+        set +f
         if timeout 5 "${'$'}crest" --file-backed "${'$'}rootfs" /bin/sh -c ':' >/dev/null 2>&1; then
             set -- --file-backed "${'$'}@"
         elif ! timeout 5 "${'$'}crest" "${'$'}rootfs" /bin/sh -c ':' >/dev/null 2>&1; then
@@ -433,9 +442,15 @@ object LinuxEnvironmentManager {
         val resolver = resolverOverride(context, root)
         if (policy == LinuxExecPolicy.KERNEL_EXEC) return prootPlan(context, root, argv, mappedWorkspace, resolver)
         require(supported(context)) { "Crest-Chroot is unavailable" }
+        val toolMounts = SharedTools.mounts(context, distro)
+        val guestPath = (toolMounts.map { "${it.guest}/bin" } + GUEST_PATH).joinToString(":")
         val args = arrayOf("sh", "-c", crestSelectionScript, "sh", distro.crestExecutable(context).absolutePath,
             root.absolutePath, mappedWorkspace, resolver) + argv.toTypedArray()
+        val environment = AndroidHostRuntime.environment(context) + mapOf(
+            "AGCLIO_GUEST_TOOL_PATH" to guestPath,
+            "AGCLIO_GUEST_TOOL_MOUNTS" to toolMounts.joinToString("\n") { "${it.source}:${it.guest}" }
+        )
         return LocalPtyLaunch("/system/bin/sh", context.filesDir.absolutePath, args,
-            AndroidHostRuntime.environment(context).map { "${it.key}=${it.value}" }.toTypedArray())
+            environment.map { "${it.key}=${it.value}" }.toTypedArray())
     }
 }

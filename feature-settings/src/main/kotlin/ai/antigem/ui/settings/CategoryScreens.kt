@@ -316,6 +316,8 @@ internal fun DevToolsMenuScreen(
     SettingsRowList(
         cardBg = cardBg,
         groups = listOf(
+            listOf(SettingsRowItem(Icons.Outlined.Storage, AppColors.accentTeal,
+                stringResource(R.string.shared_tools_title)) { onNavigate(SettingsSection.SHARED_TOOLS) }),
             listOfNotNull(githubRow),
             listOfNotNull(
                 deviceTools.automation,
