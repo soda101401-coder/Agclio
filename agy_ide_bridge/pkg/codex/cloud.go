@@ -39,19 +39,22 @@ type cloudOutput struct {
 const cloudOutputLimit = 2 * 1024 * 1024
 
 type boundedCloudBuffer struct {
-	bytes.Buffer
+	buffer bytes.Buffer
 	overflow bool
 }
+
+func (b *boundedCloudBuffer) Len() int { return b.buffer.Len() }
+func (b *boundedCloudBuffer) String() string { return b.buffer.String() }
 
 func (b *boundedCloudBuffer) Write(p []byte) (int, error) {
 	remaining := cloudOutputLimit - b.Len()
 	if len(p) > remaining {
 		b.overflow = true
 		prefix := p[:remaining]
-		_, _ = b.Buffer.Write(prefix)
+		_, _ = b.buffer.Write(prefix)
 		return len(p), nil
 	}
-	return b.Buffer.Write(p)
+	return b.buffer.Write(p)
 }
 
 func cloudArg(s string, max int) bool {

@@ -73,6 +73,9 @@ internal fun CodexCloudSettings(backend: CodexChatBackend) {
         } catch (_: Exception) { failure = "Browser unavailable" }
     }
     val workspace = activeProject?.path.orEmpty().removePrefix("file://")
+    LaunchedEffect(enabled) {
+        if (enabled && !loaded && !busy) run { refresh() }
+    }
 
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(SettingsDesign.PageGutter),
         verticalArrangement = Arrangement.spacedBy(SettingsDesign.GroupSpacing)) {
@@ -176,11 +179,13 @@ internal fun CodexCloudSettings(backend: CodexChatBackend) {
             statusText?.let { SelectionContainer { Text(it, style = MaterialTheme.typography.bodySmall) } }
             review?.let { item ->
                 DsSectionHeader(stringResource(R.string.codex_cloud_diff))
-                SelectionContainer { Text(item.result.output, style = MaterialTheme.typography.bodySmall) }
+                val fullReview = item.result.output.length <= 200_000
+                SelectionContainer { Text(item.result.output.take(200_000), style = MaterialTheme.typography.bodySmall) }
+                if (!fullReview) DsHintBanner(text = stringResource(R.string.codex_cloud_diff_too_large))
                 DsTextField(value = applyWorkspace, onValueChange = { applyWorkspace = it },
                     label = stringResource(R.string.codex_cloud_workspace), enabled = !busy)
                 DsButton(text = stringResource(R.string.codex_cloud_apply), enabled = !busy &&
-                    item.result.digest != null && item.result.output.isNotBlank() && applyWorkspace.startsWith("/"),
+                    fullReview && item.result.digest != null && item.result.output.isNotBlank() && applyWorkspace.startsWith("/"),
                     onClick = { confirmApply = true }, kind = DsButtonKind.PRIMARY)
             }
         }

@@ -1,6 +1,7 @@
 package ai.antigem.data.agent.codex
 
 import android.content.Context
+import ai.antigem.data.preferences.AuthPreferences
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.serialization.SerialName
@@ -19,7 +20,7 @@ data class CodexCloudTask(
     @SerialName("environment_id") val environmentId: String? = null,
     @SerialName("environment_label") val environmentLabel: String? = null,
     @SerialName("attempt_total") val attemptTotal: Int? = null,
-    val summary: String? = null
+    val summary: JsonObject? = null
 )
 
 @Serializable
@@ -28,6 +29,7 @@ data class CodexCloudPage(val tasks: List<CodexCloudTask>, val cursor: String? =
 /** Same opt-in structure as AgyCloud, but Cloud's native task IDs are not app-server thread IDs. */
 class CodexCloud(context: Context, private val client: CodexBridgeClient) {
     private val prefs = context.applicationContext.getSharedPreferences("codex_cloud", Context.MODE_PRIVATE)
+    private val endpoint = AuthPreferences.currentBridgeHttpUrl.trimEnd('/')
     private val _enabled = MutableStateFlow(prefs.getBoolean("enabled", false))
     val enabled = _enabled.asStateFlow()
     fun setEnabled(value: Boolean) {
@@ -37,7 +39,10 @@ class CodexCloud(context: Context, private val client: CodexBridgeClient) {
 
     private suspend fun call(operation: String, fields: JsonObjectBuilder.() -> Unit = {}): CodexCloudResult {
         check(_enabled.value) { "Codex Cloud disabled" }
-        return client.cloud(buildJsonObject { put("operation", operation); fields() })
+        check(AuthPreferences.currentBridgeHttpUrl.trimEnd('/') == endpoint) { "Codex host changed; reopen Cloud settings" }
+        val result = client.cloud(buildJsonObject { put("operation", operation); fields() })
+        check(AuthPreferences.currentBridgeHttpUrl.trimEnd('/') == endpoint) { "Codex host changed; reopen Cloud settings" }
+        return result
     }
 
     private fun CodexCloudResult.checked(): CodexCloudResult {
