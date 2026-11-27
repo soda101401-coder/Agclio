@@ -47,6 +47,14 @@ class SharedAndroidSdkTest {
         assertEquals(listOf("-Pandroid.aapt2FromMavenOverride=${view.guestRoot}/build-tools/36.0.0/aapt2"),
             view.gradleArguments())
         assertNull(view.cmakeToolchainArgument())
+        val bound = SharedTools.binding(store, LinuxTerminalRuntime.UBUNTU, LinuxExecPolicy.DEFAULT)
+        assertEquals(view, bound.sdk)
+        assertTrue(bound.path("/usr/bin").split(":").contains("${view.guestRoot}/build-tools/36.0.0"))
+        for (mount in view.mounts) {
+            assertTrue(bound.encodedMounts().lines().contains("${mount.source}:${mount.guest}"))
+        }
+        assertNull(SharedTools.binding(store, LinuxTerminalRuntime.ALPINE, LinuxExecPolicy.DEFAULT).sdk)
+        assertNull(SharedTools.binding(store, LinuxTerminalRuntime.UBUNTU, LinuxExecPolicy.KERNEL_EXEC).sdk)
         val next = release(store, SharedTool.ANDROID_PLATFORM_36, "r2", emptyList())
         val updated = checkNotNull(SharedAndroidSdk.layout(store))
         assertNotEquals(view.hostRoot, updated.hostRoot)
@@ -54,6 +62,11 @@ class SharedAndroidSdkTest {
             File(updated.hostRoot, "platforms/android-36/android.jar").canonicalFile)
         assertEquals(File(oldPlatform, "platforms/android-36/android.jar"),
             File(view.hostRoot, "platforms/android-36/android.jar").canonicalFile)
+        assertEquals(view, bound.sdk)
+        assertEquals(updated, SharedTools.binding(store, LinuxTerminalRuntime.UBUNTU, LinuxExecPolicy.DEFAULT).sdk)
+        SharedTools.selectRelease(store, SharedTool.ANDROID_PLATFORM_36, null)
+        assertNull(SharedTools.binding(store, LinuxTerminalRuntime.UBUNTU, LinuxExecPolicy.DEFAULT).sdk)
+        SharedTools.selectRelease(store, SharedTool.ANDROID_PLATFORM_36, "r2")
         val ndkRoot = "ndk/28.2.13676358"
         release(store, SharedTool.ANDROID_NDK_28, "28.2.13676358-v1.0.0-build2-fixture",
             listOf("$ndkRoot/ndk-build", "$ndkRoot/build/cmake/android.toolchain.cmake"))

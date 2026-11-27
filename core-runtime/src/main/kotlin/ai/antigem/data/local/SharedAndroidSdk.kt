@@ -43,11 +43,11 @@ object SharedAndroidSdk {
 
     private data class Selection(val releases: Map<SharedTool, File>, val missing: List<SharedTool>)
 
-    private fun selection(root: File): Selection {
+    private fun selection(root: File, active: Map<SharedTool, File>? = null): Selection {
         val tools = listOf(SharedTool.ANDROID_BUILD_TOOLS, SharedTool.ANDROID_JAVA_TOOLS,
             SharedTool.ANDROID_PLATFORM_36, SharedTool.ANDROID_PLATFORM_37_1, SharedTool.ANDROID_NDK_28)
         val releases = tools.mapNotNull { tool ->
-            SharedTools.activeRelease(root, tool)?.let { tool to it }
+            (if (active == null) SharedTools.activeRelease(root, tool) else active[tool])?.let { tool to it }
         }.toMap().toMutableMap()
         if (releases[SharedTool.ANDROID_BUILD_TOOLS]?.name != BUILD_TAG) {
             releases.remove(SharedTool.ANDROID_BUILD_TOOLS)
@@ -75,8 +75,8 @@ object SharedAndroidSdk {
     }
 
     // Runtime handoff: resolve one immutable selection for the entire session.
-    internal fun layout(root: File): Layout? {
-        val snapshot = selection(root)
+    internal fun layout(root: File, active: Map<SharedTool, File>? = null): Layout? {
+        val snapshot = selection(root, active)
         return if (snapshot.missing.isEmpty()) compose(root, snapshot.releases) else null
     }
 

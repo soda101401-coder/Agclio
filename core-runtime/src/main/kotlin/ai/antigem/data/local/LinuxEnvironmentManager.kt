@@ -467,11 +467,16 @@ object LinuxEnvironmentManager {
                 put("GIT_TEMPLATE_DIR", "$it/share/git-core/templates")
                 put("GIT_SSL_CAINFO", "$it/ssl/cacert.pem")
             }
+            tools.sdk?.let { sdk ->
+                put("ANDROID_HOME", sdk.guestRoot)
+                put("ANDROID_SDK_ROOT", sdk.guestRoot)
+                sdk.guestNdkBuild?.let { put("ANDROID_NDK_HOME", it) }
+            }
             putAll(request.environment)
         }
         val command = guestArgv(request.argv)
         if (policy == LinuxExecPolicy.KERNEL_EXEC) {
-            require(tools.mounts.isEmpty()) { "PRoot does not provide read-only shared mounts" }
+            require((tools.mounts.isEmpty() && tools.sdk == null)) { "PRoot does not provide read-only shared mounts" }
             return prootPlan(context, root, command, workspace, resolver, guestCwd, guestEnv)
         }
         require(supported(context)) { "Crest-Chroot is unavailable" }
@@ -481,7 +486,7 @@ object LinuxEnvironmentManager {
             guestEnv.forEach { (key, value) -> addAll(listOf("--env", "$key=$value")) }
             if (workspace.isNotEmpty()) addAll(listOf("--bind", "$workspace:/workspace"))
             if (resolver.isNotEmpty()) addAll(listOf("--bind", "$resolver:/etc/resolv.conf:ro"))
-            tools.mounts.forEach { addAll(listOf("--bind", "${it.source}:${it.guest}:ro")) }
+            (tools.mounts + tools.sdk?.mounts.orEmpty()).forEach { addAll(listOf("--bind", "${it.source}:${it.guest}:ro")) }
             add(root.absolutePath)
             addAll(command)
         }
