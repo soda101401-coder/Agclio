@@ -5,6 +5,18 @@
 
 package ai.antigem.ui.settings
 
+import ai.antigem.ui.designsystem.DsSectionHeader
+
+import ai.antigem.ui.designsystem.DsExpandableContent
+
+import ai.antigem.ui.designsystem.DsDisclosureHeader
+
+import ai.antigem.ui.designsystem.DsGroupedCard
+
+import ai.antigem.ui.designsystem.DsSettingsRow
+
+import ai.antigem.ui.designsystem.DsSettingsGroup
+
 import android.Manifest
 import android.content.ComponentName
 import android.content.Context
@@ -170,20 +182,20 @@ internal fun CommandsSettingsScreen(
 @Composable
 internal fun DataProtectionSubScreen(
     cardBg: Color,
-    cardBorder: BorderStroke
+    @Suppress("UNUSED_PARAMETER") cardBorder: BorderStroke
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var isAdminActive by remember { mutableStateOf(AntiGemDeviceAdminReceiver.isAdminActive(context)) }
     var isShieldEnabled by remember { mutableStateOf(ManageSpaceActivity.isShieldEnabled(context)) }
+    var showAdmin by remember { mutableStateOf(false) }
+    var showGuide by remember { mutableStateOf(false) }
+    var showHelp by remember { mutableStateOf(false) }
     var showDeactivateAdminDialog by remember { mutableStateOf(false) }
-
-    val adminLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.StartActivityForResult()
-    ) {
+    var activationError by remember { mutableStateOf<String?>(null) }
+    val adminLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) {
         isAdminActive = AntiGemDeviceAdminReceiver.isAdminActive(context)
     }
-
     val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
     DisposableEffect(lifecycleOwner) {
         val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
@@ -193,252 +205,86 @@ internal fun DataProtectionSubScreen(
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
-        onDispose {
-            lifecycleOwner.lifecycle.removeObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+    val adminTitle = stringResource(R.string.settings_dialog_accidental_uninstall_protection)
+    val adminStatus = stringResource(if (isAdminActive) R.string.settings_dialog_status_protected_device_admin_active else R.string.settings_dialog_status_inactive_optional)
+    val guideTitle = stringResource(R.string.agclio_protection_guide)
+    fun openAppInfo() {
+        try {
+            context.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", context.packageName, null)))
+        } catch (e: Exception) {
+            Toast.makeText(context, context.getString(R.string.settings_system_settings_failed, e.message), Toast.LENGTH_SHORT).show()
         }
     }
-
     Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .bouncyVerticalScroll(rememberScrollState())
-            .padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp)
+        Modifier.fillMaxSize().bouncyVerticalScroll(rememberScrollState()).padding(SettingsDesign.PageGutter),
+        verticalArrangement = Arrangement.spacedBy(SettingsDesign.GroupSpacing)
     ) {
-        // Banner info
-        Surface(
-            shape = RoundedCornerShape(14.dp),
-            color = ai.antigem.theme.AppColors.success.copy(alpha = 0.1f),
-            border = BorderStroke(1.dp, ai.antigem.theme.AppColors.success.copy(alpha = 0.3f)),
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            Row(
-                modifier = Modifier.padding(14.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                Icon(
-                    imageVector = Icons.Outlined.Security,
-                    contentDescription = null,
-                    tint = ai.antigem.theme.AppColors.success,
-                    modifier = Modifier.size(26.dp)
-                )
-                Column {
-                    Text(
-                        text = stringResource(R.string.settings_dialog_data_loss_prevention),
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 14.sp,
-                        color = MaterialTheme.colorScheme.onSurface
-                    )
-                    Text(
-                        text = stringResource(R.string.settings_dialog_protect_your_local_linux_environment_cli_tools),
-                        fontSize = 12.sp,
-                        color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f),
-                        lineHeight = 16.sp
-                    )
-                }
+        DsSettingsGroup(2, containerColor = cardBg) { index ->
+            when (index) {
+                0 -> DsSettingsRow(adminTitle, icon = Icons.Outlined.Security,
+                    subtitle = stringResource(R.string.agclio_protection_uninstall_summary),
+                    trailing = { Text(adminStatus, style = AntiGemDesign.typography.rowSubtitle,
+                        color = if (isAdminActive) QuotaGreen else MaterialTheme.colorScheme.onSurfaceVariant) },
+                    showChevron = true, onClick = { showAdmin = true })
+                1 -> DsSettingsRow(stringResource(R.string.settings_dialog_app_info_clear_data_shield),
+                    icon = Icons.Outlined.CleaningServices, subtitle = stringResource(R.string.agclio_protection_clear_summary),
+                    trailing = { DsSwitch(checked = isShieldEnabled, onCheckedChange = { enabled ->
+                        ManageSpaceActivity.setShieldEnabled(context, enabled)
+                        isShieldEnabled = ManageSpaceActivity.isShieldEnabled(context)
+                    }) })
             }
         }
-
-        // Feature 1: Accidental Uninstall Protection (Device Administrator)
-        SettingsGroupCard(color = cardBg) {
-            Column(modifier = Modifier.padding(16.dp)) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    Surface(
-                        shape = CircleShape,
-                        color = if (isAdminActive) QuotaGreen.copy(alpha = 0.15f) else Color.Gray.copy(alpha = 0.15f),
-                        modifier = Modifier.size(38.dp)
-                    ) {
-                        Box(contentAlignment = Alignment.Center) {
-                            Icon(
-                                imageVector = if (isAdminActive) Icons.Outlined.Lock else Icons.Outlined.LockOpen,
-                                contentDescription = null,
-                                tint = if (isAdminActive) QuotaGreen else Color.Gray,
-                                modifier = Modifier.size(20.dp)
-                            )
-                        }
-                    }
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = stringResource(R.string.settings_dialog_accidental_uninstall_protection),
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 15.sp,
-                            color = MaterialTheme.colorScheme.onSurface
-                        )
-                        Text(
-                            text = if (isAdminActive) stringResource(R.string.settings_dialog_status_protected_device_admin_active) else stringResource(R.string.settings_dialog_status_inactive_optional),
-                            fontSize = 12.sp,
-                            color = if (isAdminActive) QuotaGreen else Color.Gray,
-                            fontWeight = FontWeight.SemiBold
-                        )
-                    }
-                }
-
-                Spacer(modifier = Modifier.height(10.dp))
-                Text(
-                    text = stringResource(R.string.settings_dialog_why_enable_this_antigem_hosts_a_full),
-                    fontSize = 12.sp,
-                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f),
-                    lineHeight = 16.sp
-                )
-
-                Spacer(modifier = Modifier.height(14.dp))
-                if (isAdminActive) {
-                    DsButton(
-                        text = stringResource(R.string.settings_dialog_deactivate_uninstall_protection),
-                        onClick = { showDeactivateAdminDialog = true },
-                        modifier = Modifier.fillMaxWidth(),
-                        kind = DsButtonKind.OUTLINE,
-                        leadingIcon = Icons.Outlined.LockOpen,
-                        contentColor = MaterialTheme.colorScheme.error
-                    )
-                } else {
-                    DsButton(
-                        text = stringResource(R.string.settings_dialog_activate_uninstall_protection),
-                        onClick = {
-                            try {
-                                val intent = AntiGemDeviceAdminReceiver.createActivationIntent(context)
-                                adminLauncher.launch(intent)
-                            } catch (e: Exception) {
-                                Log.w("SettingsDialog", "Direct admin prompt failed, opening Device Admin settings", e)
-                                try {
-                                    context.startActivity(AntiGemDeviceAdminReceiver.createDeviceAdminSettingsIntent())
-                                } catch (e2: Exception) {
-                                    Toast.makeText(context, context.getString(R.string.settings_device_admin_failed, e2.message), Toast.LENGTH_SHORT).show()
-                                }
-                            }
-                        },
-                        modifier = Modifier.fillMaxWidth(),
-                        kind = DsButtonKind.PRIMARY,
-                        leadingIcon = Icons.Outlined.Security
-                    )
-
-                    Spacer(modifier = Modifier.height(8.dp))
-                    DsButton(
-                        text = stringResource(R.string.settings_dialog_open_system_device_admin_apps_list),
-                        onClick = {
-                            try {
-                                context.startActivity(AntiGemDeviceAdminReceiver.createDeviceAdminSettingsIntent())
-                            } catch (e: Exception) {
-                                Toast.makeText(context, context.getString(R.string.settings_system_settings_failed, e.message), Toast.LENGTH_SHORT).show()
-                            }
-                        },
-                        modifier = Modifier.fillMaxWidth(),
-                        kind = DsButtonKind.OUTLINE,
-                        leadingIcon = Icons.Outlined.Settings
-                    )
-
-                    if (Build.VERSION.SDK_INT >= 33) {
-                        Spacer(modifier = Modifier.height(10.dp))
-                        Surface(
-                            shape = RoundedCornerShape(8.dp),
-                            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f),
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Column(modifier = Modifier.padding(10.dp)) {
-                                Text(
-                                    text = stringResource(R.string.settings_dialog_sideloaded_app_tip_android_13_if_your),
-                                    fontSize = 11.sp,
-                                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f),
-                                    lineHeight = 15.sp
-                                )
-                                Spacer(modifier = Modifier.height(6.dp))
-                                DsButton(
-                                    text = stringResource(R.string.settings_dialog_open_app_info),
-                                    onClick = {
-                                        try {
-                                            val appInfoIntent = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
-                                                data = Uri.fromParts("package", context.packageName, null)
-                                                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                                            }
-                                            context.startActivity(appInfoIntent)
-                                        } catch (_: Exception) {}
-                                    },
-                                    modifier = Modifier.align(Alignment.End),
-                                    kind = DsButtonKind.TEXT,
-                                    minHeight = 34.dp
-                                )
-                            }
-                        }
-                    }
-                }
-            }
+        DsSettingsGroup(1, containerColor = cardBg) {
+            DsSettingsRow(stringResource(R.string.settings_dialog_open_space_manager_preview), icon = Icons.Outlined.Storage,
+                showChevron = true, onClick = {
+                    try { context.startActivity(Intent(context, ManageSpaceActivity::class.java)) }
+                    catch (e: Exception) { Toast.makeText(context, context.getString(R.string.settings_space_manager_failed, e.message), Toast.LENGTH_SHORT).show() }
+                })
         }
-
-        // Feature 2: Clear Data Shield (ManageSpaceActivity)
-        SettingsGroupCard(color = cardBg) {
-            Column(modifier = Modifier.padding(16.dp)) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    Surface(
-                        shape = CircleShape,
-                        color = if (isShieldEnabled) AppColors.info.copy(alpha = 0.15f) else Color.Gray.copy(alpha = 0.15f),
-                        modifier = Modifier.size(38.dp)
-                    ) {
-                        Box(contentAlignment = Alignment.Center) {
-                            Icon(
-                                imageVector = Icons.Outlined.CleaningServices,
-                                contentDescription = null,
-                                tint = if (isShieldEnabled) AppColors.info else Color.Gray,
-                                modifier = Modifier.size(20.dp)
-                            )
-                        }
-                    }
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = stringResource(R.string.settings_dialog_app_info_clear_data_shield),
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 15.sp,
-                            color = MaterialTheme.colorScheme.onSurface
-                        )
-                        Text(
-                            text = if (isShieldEnabled) stringResource(R.string.settings_dialog_enabled_replaces_clear_data_with_space_manager) else stringResource(R.string.settings_dialog_disabled_standard_os_clear_data),
-                            fontSize = 12.sp,
-                            color = if (isShieldEnabled) AppColors.info else Color.Gray
-                        )
-                    }
-                    DsSwitch(
-                        checked = isShieldEnabled,
-                        onCheckedChange = { enabled ->
-                            ManageSpaceActivity.setShieldEnabled(context, enabled)
-                            isShieldEnabled = ManageSpaceActivity.isShieldEnabled(context)
-                        }
-                    )
-                }
-
-                Spacer(modifier = Modifier.height(10.dp))
-                Text(
-                    text = stringResource(R.string.settings_dialog_when_enabled_default_tapping_clear_data_in),
-                    fontSize = 12.sp,
-                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f),
-                    lineHeight = 16.sp
-                )
-
-                Spacer(modifier = Modifier.height(12.dp))
-                DsButton(
-                    text = stringResource(R.string.settings_dialog_open_space_manager_preview),
-                    onClick = {
-                        try {
-                            context.startActivity(Intent(context, ManageSpaceActivity::class.java))
-                        } catch (e: Exception) {
-                            Toast.makeText(context, context.getString(R.string.settings_space_manager_failed, e.message), Toast.LENGTH_SHORT).show()
-                        }
-                    },
-                    modifier = Modifier.fillMaxWidth(),
-                    kind = DsButtonKind.OUTLINE,
-                    leadingIcon = Icons.Outlined.Storage
-                )
-            }
+        DsSettingsGroup(1, containerColor = cardBg) {
+            DsSettingsRow(guideTitle, icon = Icons.Outlined.MenuBook, showChevron = true, onClick = { showGuide = true })
         }
     }
-
-    if (showDeactivateAdminDialog) {
-        DsConfirmDialog(
+    if (showAdmin) SettingsSubPage(title = adminTitle, onBack = { showAdmin = false; showHelp = false; activationError = null }) {
+        DsSettingsGroup(1, containerColor = cardBg) {
+            DsSettingsRow(adminTitle, icon = Icons.Outlined.Security,
+                subtitle = stringResource(R.string.agclio_protection_admin_required),
+                trailing = { Text(adminStatus, style = AntiGemDesign.typography.rowSubtitle,
+                    color = if (isAdminActive) QuotaGreen else MaterialTheme.colorScheme.onSurfaceVariant) })
+        }
+        DsButton(
+            text = stringResource(if (isAdminActive) R.string.settings_dialog_deactivate_uninstall_protection else R.string.settings_dialog_activate_uninstall_protection),
+            kind = if (isAdminActive) DsButtonKind.OUTLINE else DsButtonKind.PRIMARY,
+            modifier = Modifier.fillMaxWidth(),
+            onClick = {
+                if (isAdminActive) showDeactivateAdminDialog = true
+                else {
+                    activationError = null
+                    try { adminLauncher.launch(AntiGemDeviceAdminReceiver.createActivationIntent(context)) }
+                    catch (e: Exception) {
+                        activationError = context.getString(R.string.settings_device_admin_failed, e.message)
+                        showHelp = true
+                    }
+                }
+            }
+        )
+        Hint(stringResource(R.string.settings_dialog_why_enable_this_antigem_hosts_a_full))
+        activationError?.let { Hint(it) }
+        DsSettingsGroup(1, containerColor = cardBg) {
+            DsSettingsRow(stringResource(R.string.settings_dialog_open_app_info), icon = Icons.Outlined.Info,
+                showChevron = true, onClick = ::openAppInfo)
+        }
+        if (Build.VERSION.SDK_INT >= 33 && !isAdminActive) DsGroupedCard(containerColor = cardBg) {
+            DsDisclosureHeader(title = stringResource(R.string.agclio_protection_help), expanded = showHelp, onToggle = { showHelp = !showHelp })
+            DsExpandableContent(expanded = showHelp) {
+                Box(Modifier.padding(SettingsDesign.PageGutter)) {
+                    Hint(stringResource(R.string.settings_dialog_sideloaded_app_tip_android_13_if_your))
+                }
+            }
+        }
+        if (showDeactivateAdminDialog) DsConfirmDialog(
             title = stringResource(R.string.settings_dialog_disable_uninstall_protection),
             message = stringResource(R.string.settings_dialog_this_will_remove_antigem_s_device_admin),
             confirmLabel = stringResource(R.string.settings_dialog_deactivate),
@@ -446,21 +292,21 @@ internal fun DataProtectionSubScreen(
             onConfirm = {
                 showDeactivateAdminDialog = false
                 AntiGemDeviceAdminReceiver.deactivateAdmin(context)
-                isAdminActive = false
-                scope.launch {
-                    delay(300)
-                    isAdminActive = AntiGemDeviceAdminReceiver.isAdminActive(context)
-                }
+                isAdminActive = AntiGemDeviceAdminReceiver.isAdminActive(context)
+                scope.launch { delay(300); isAdminActive = AntiGemDeviceAdminReceiver.isAdminActive(context) }
             },
-            onDismiss = { showDeactivateAdminDialog = false },
-            destructive = true
+            onDismiss = { showDeactivateAdminDialog = false }, destructive = true
         )
+    }
+    if (showGuide) SettingsSubPage(title = guideTitle, onBack = { showGuide = false }) {
+        DsSectionHeader(adminTitle)
+        Hint(stringResource(R.string.settings_dialog_why_enable_this_antigem_hosts_a_full))
+        DsSectionHeader(stringResource(R.string.settings_dialog_app_info_clear_data_shield))
+        Hint(stringResource(R.string.settings_dialog_when_enabled_default_tapping_clear_data_in))
+        Hint(stringResource(R.string.agclio_protection_backup_note))
     }
 }
 
-// ==========================================
-// SUB-SCREEN 5: COMMANDS & PERMISSIONS
-// ==========================================
 @Composable
 private fun CommandsSubScreen(
     commandAutoExecutionPolicy: String,
