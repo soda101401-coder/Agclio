@@ -1331,6 +1331,37 @@ object LocalTerminalManager {
         }
     }
 
+    /** Open an explicit local Linux tab without switching the global Agent environment. */
+    fun openLinuxTerminal(context: Context, distro: LinuxTerminalRuntime) {
+        managerScope.launch {
+            val app = context.applicationContext
+            if (SshPtyEnvironment.selected(app) != null || !LocalEnvironmentManager.isTermuxInstalled(app)) return@launch
+            if (!android.os.Build.SUPPORTED_ABIS.contains("arm64-v8a")) return@launch
+            val id = "linux-terminal-${distro.container}"
+            val existing = _sessions.value.firstOrNull { it.id == id }
+            if (existing != null && !existing.isExited.value) {
+                _activeSessionId.value = id
+                return@launch
+            }
+            existing?.close()
+            val session = LocalPtySession(
+                id = id,
+                initialTitle = distro.title,
+                context = app,
+                runtime = RuntimeEnvironments.appRuntime(app),
+                initialCommand = distro.launchCommand(),
+                execShellAfterCommand = false,
+                forceShell = "bash",
+                initialCols = lastKnownCols,
+                initialRows = lastKnownRows,
+                initialWidthPx = lastKnownWidthPx,
+                initialHeightPx = lastKnownHeightPx
+            )
+            _sessions.value = _sessions.value.filterNot { it.id == id } + session
+            _activeSessionId.value = id
+        }
+    }
+
     fun createNewSession(
         context: Context,
         workingDir: String? = null,

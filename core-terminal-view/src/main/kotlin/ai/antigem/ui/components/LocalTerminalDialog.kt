@@ -56,6 +56,8 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import ai.antigem.data.local.LocalPtySession
 import ai.antigem.data.local.LocalTerminalManager
+import ai.antigem.data.local.LinuxTerminalRuntime
+import ai.antigem.data.local.LocalEnvironmentManager
 import ai.antigem.data.preferences.AuthPreferences
 import ai.antigem.theme.*
 import com.termux.terminal.KeyHandler
@@ -855,6 +857,20 @@ fun LocalTerminalContent(
                             )
                         }
                         DsHairlineDivider()
+
+                        if (!activeSession.isSsh && LocalEnvironmentManager.isTermuxInstalled(context) &&
+                            android.os.Build.SUPPORTED_ABIS.contains("arm64-v8a")) {
+                            LinuxTerminalRuntime.entries.forEach { distro ->
+                                DsActionItem(
+                                    text = { Text(distro.title) },
+                                    onClick = {
+                                        isTabsMenuExpanded = false
+                                        LocalTerminalManager.openLinuxTerminal(context, distro)
+                                    }
+                                )
+                            }
+                            DsHairlineDivider()
+                        }
 
                         Surface(
                             color = Color.Transparent,
