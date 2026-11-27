@@ -239,6 +239,7 @@ fun WebViewExtensionsScreen(onChanged: () -> Unit) {
                 }
             }
         }
+    }
     conflict?.takeIf { zip != null }?.let { existing ->
         DsConfirmDialog(
             title = stringResource(R.string.web_view_extensions_screen_plugin_already_installed),
