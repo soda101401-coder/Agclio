@@ -372,7 +372,7 @@ fun AppUpdateDialog(
                         onClick = {
                             val intent = android.content.Intent(
                                 android.content.Intent.ACTION_VIEW,
-                                android.net.Uri.parse("https://github.com/Soda14615/antigem")
+                                android.net.Uri.parse("https://github.com/Soda14615/Agclio")
                             ).apply {
                                 addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
                             }
