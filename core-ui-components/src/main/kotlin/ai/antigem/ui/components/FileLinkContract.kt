@@ -19,3 +19,6 @@ object ActiveFileLinkHandlerHolder {
 val LocalFileLinkHandler = staticCompositionLocalOf {
     FileLinkHandler()
 }
+
+/** Optional explicit quote action, scoped to the current editable chat. Never sends a message. */
+val LocalAgentQuoteHandler = staticCompositionLocalOf<((String) -> Unit)?> { null }

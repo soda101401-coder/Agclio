@@ -15,6 +15,11 @@ import androidx.compose.runtime.remember
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.material3.ripple
+import androidx.compose.ui.semantics.Role
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -307,6 +312,7 @@ fun DsInsetDivider(
 }
 
 /** 悬浮圆形图标按钮（44dp，用于聊天首页顶栏、极简操作入口）。 */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun DsCircleIconButton(
     icon: ImageVector,
@@ -318,9 +324,25 @@ fun DsCircleIconButton(
     containerColor: Color = if (isAppInDarkTheme()) MaterialTheme.colorScheme.surfaceContainerHigh else Color(0xFFF4F4F5),
     contentColor: Color = MaterialTheme.colorScheme.onSurface,
     shadowElevation: Dp = if (isAppInDarkTheme()) 0.dp else 1.dp,
-    border: BorderStroke? = if (isAppInDarkTheme()) BorderStroke(0.5.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)) else null
+    border: BorderStroke? = if (isAppInDarkTheme()) BorderStroke(0.5.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)) else null,
+    onLongClick: (() -> Unit)? = null,
+    longClickLabel: String? = null
 ) {
     val interaction = remember { MutableInteractionSource() }
+    if (onLongClick != null) {
+        Surface(
+            shape = CircleShape, color = containerColor, shadowElevation = shadowElevation, border = border,
+            modifier = modifier.size(size).pressScaleFeedback(interaction)
+        ) {
+            Box(Modifier.fillMaxSize().combinedClickable(
+                interactionSource = interaction, indication = ripple(), role = Role.Button,
+                onClick = onClick, onLongClick = onLongClick, onLongClickLabel = longClickLabel
+            ), contentAlignment = Alignment.Center) {
+                Icon(icon, contentDescription, tint = contentColor, modifier = Modifier.size(iconSize))
+            }
+        }
+        return
+    }
     Surface(
         onClick = onClick,
         interactionSource = interaction,

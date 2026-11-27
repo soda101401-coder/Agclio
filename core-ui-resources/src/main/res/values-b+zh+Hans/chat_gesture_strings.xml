@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="agclio_gesture_recent">最近对话</string>
+    <string name="agclio_gesture_no_recent">暂无对话</string>
+    <string name="agclio_gesture_running">运行中</string>
+    <string name="agclio_gesture_timeline">消息定位</string>
+    <string name="agclio_gesture_next_prompt">下一条提问</string>
+    <string name="agclio_gesture_previous_prompt">上一条提问</string>
+    <string name="agclio_gesture_prompt_number">第 %1$d / %2$d 轮</string>
+    <string name="agclio_gesture_quote">引用到输入框</string>
+    <string name="agclio_gesture_quote_added">已引用到输入框</string>
+    <string name="agclio_gesture_quote_truncated">［引用内容已截短］</string>
+</resources>

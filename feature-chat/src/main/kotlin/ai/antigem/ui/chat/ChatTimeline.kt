@@ -199,7 +199,9 @@ internal class ChatTimelineCallbacks(
     val onOpenArtifactsDrawer: () -> Unit,
     val onSetExpandedToolRuns: (Set<String>) -> Unit,
     val onUserSentMessage: () -> Unit,
-    val onHideScrollButton: () -> Unit
+    val onHideScrollButton: () -> Unit,
+    val onPauseFollowTail: () -> Unit,
+    val onQuote: (String) -> Unit
 )
 
 /**
@@ -378,7 +380,8 @@ internal fun ChatTimeline(
                             ai.antigem.ui.components.LocalChatInlineAccent provides inlineAccentColor,
                             androidx.compose.ui.platform.LocalDensity provides customDensity,
                             ai.antigem.ui.components.LocalQuestionPanelActive provides true,
-                            ai.antigem.ui.components.LocalChatWebViewCache provides chatWebViewCache
+                            ai.antigem.ui.components.LocalChatWebViewCache provides chatWebViewCache,
+                            ai.antigem.ui.components.LocalAgentQuoteHandler provides if (isReadOnlyChat) null else callbacks.onQuote
                         ) {
                                 // iOS-style vertical bounce at the top and bottom (also for a short chat that cannot scroll);
                                 // only this list: code blocks and other sideways scrollers keep Android's own edge effect
@@ -544,7 +547,19 @@ internal fun ChatTimeline(
                                                     else -> false
                                                 }
                                                 CompositionLocalProvider(ai.antigem.ui.components.LocalWebViewSlot provides feedItem.key) {
-                                                    if (selectable) SelectionContainer { blockView() } else blockView()
+                                                    val quote = when (val block = feedItem.block) {
+                                                        is MarkdownBlock.Paragraph -> block.text
+                                                        is MarkdownBlock.Header -> block.text
+                                                        is MarkdownBlock.Bullet -> block.text
+                                                        is MarkdownBlock.Numbered -> block.text
+                                                        is MarkdownBlock.Blockquote -> block.text
+                                                        else -> null
+                                                    }
+                                                    if (!isReadOnlyChat && !quote.isNullOrBlank()) {
+                                                        SwipeQuoteContent(quote, callbacks.onQuote) {
+                                                            SelectionContainer { blockView() }
+                                                        }
+                                                    } else if (selectable) SelectionContainer { blockView() } else blockView()
                                                 }
                                             }
                                         }
@@ -616,6 +631,20 @@ internal fun ChatTimeline(
                                     }
                                 }
                         }
+                    }
+
+                    if (messages.isNotEmpty()) {
+                        MessageAnchorScrubber(
+                            feedItems = feedItems, listState = listState,
+                            onJump = { key ->
+                                val index = feedItems.indexOfFirst { it.key == key }
+                                if (index >= 0) {
+                                    callbacks.onPauseFollowTail()
+                                    scope.launch { listState.scrollToItem(index) }
+                                }
+                            },
+                            modifier = Modifier.align(Alignment.CenterEnd)
+                        )
                     }
 
                     // Floating Scroll Up / Scroll Down Button (Instant Movement)

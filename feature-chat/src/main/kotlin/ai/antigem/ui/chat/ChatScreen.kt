@@ -1365,7 +1365,18 @@ fun ChatScreen(
         onOpenArtifactsDrawer = { showArtifactsDrawer = true },
         onSetExpandedToolRuns = { expandedToolRuns = it },
         onUserSentMessage = { userSentMessageTrigger++ },
-        onHideScrollButton = { showScrollButton = false }
+        onHideScrollButton = { showScrollButton = false },
+        onPauseFollowTail = { shouldAutoScroll = false; showScrollButton = false },
+        onQuote = { quoted ->
+            if (quoted.isNotBlank() && !isReadOnlyChat) {
+                val limit = 12000
+                val excerpt = quoted.take(limit) + if (quoted.length > limit) "\n" + context.getString(R.string.agclio_gesture_quote_truncated) else ""
+                val reference = excerpt.lines().joinToString("\n") { "> $it" }
+                val draft = inputState.text.toString()
+                inputState.setTextAndPlaceCursorAtEnd(listOf(draft.trimEnd(), reference).filter { it.isNotBlank() }.joinToString("\n\n") + "\n\n")
+                AppToastHelper.showToast(context.getString(R.string.agclio_gesture_quote_added), ChatToastType.SUCCESS)
+            }
+        }
     )
     var showModelPopover by remember { mutableStateOf(false) }
     var composerWidthPx by remember { mutableIntStateOf(0) }

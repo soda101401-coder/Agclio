@@ -583,6 +583,8 @@ internal fun ChatTopBar(
                 }
             },
             navigationIcon = {
+                var recentOpen by remember { mutableStateOf(false) }
+                Box {
                 DsCircleIconButton(
                     icon = if (conversationBackStack.isNotEmpty()) DsRoundedIcons.Back else DsRoundedIcons.Menu,
                     contentDescription = if (conversationBackStack.isNotEmpty()) {
@@ -596,8 +598,21 @@ internal fun ChatTopBar(
                     },
                     size = 40.dp,
                     iconSize = 19.dp,
-                    modifier = Modifier.padding(start = 12.dp, end = 6.dp)
+                    modifier = Modifier.padding(start = 12.dp, end = 6.dp),
+                    onLongClick = { recentOpen = true },
+                    longClickLabel = stringResource(R.string.agclio_gesture_recent)
                 )
+                RecentConversationPopup(recentOpen, { recentOpen = false }, conversations, currentConv?.id) { id ->
+                    recentOpen = false
+                    if (id != currentConv?.id) {
+                        currentConv?.id?.takeIf { it.isNotBlank() && feedItems.isNotEmpty() }?.let { old ->
+                            ConversationScrollCache.save(old, listState.firstVisibleItemIndex, listState.firstVisibleItemScrollOffset, isAtBottom)
+                        }
+                        onClearConversationBackStack()
+                        viewModel.selectConversation(id)
+                    }
+                }
+                }
             },
             actions = {
                 Row(

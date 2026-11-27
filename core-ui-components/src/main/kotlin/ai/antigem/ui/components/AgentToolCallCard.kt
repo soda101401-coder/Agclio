@@ -85,6 +85,7 @@ fun AgentToolCallCard(
 
     val context = LocalContext.current
     val links = LocalFileLinkHandler.current
+    val quoteHandler = LocalAgentQuoteHandler.current
     val isExpanded = ToolCallExpansionCache.isExpanded(toolCall, default = false)
 
     val isSearch = toolCall.toolType == ToolType.SEARCH_WEB
@@ -502,6 +503,14 @@ fun AgentToolCallCard(
                             )
                         }
 
+                        if (quoteHandler != null && toolCall.output.isNotBlank() && !isImageOutput) {
+                            ai.antigem.ui.designsystem.DsIconButton(
+                                icon = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                                label = stringResource(R.string.agclio_gesture_quote),
+                                onClick = { quoteHandler("${toolCall.name}: ${toolCall.command}\n${toolCall.output}") },
+                                modifier = Modifier.size(32.dp), iconSize = 16.dp
+                            )
+                        }
                         IconButton(
                             onClick = {
                                 val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager

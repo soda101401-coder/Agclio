@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="agclio_gesture_recent">Recent conversations</string>
+    <string name="agclio_gesture_no_recent">No conversations yet</string>
+    <string name="agclio_gesture_running">Running</string>
+    <string name="agclio_gesture_timeline">Message navigator</string>
+    <string name="agclio_gesture_next_prompt">Next prompt</string>
+    <string name="agclio_gesture_previous_prompt">Previous prompt</string>
+    <string name="agclio_gesture_prompt_number">Prompt %1$d / %2$d</string>
+    <string name="agclio_gesture_quote">Quote in draft</string>
+    <string name="agclio_gesture_quote_added">Quote added to draft</string>
+    <string name="agclio_gesture_quote_truncated">[Quote shortened]</string>
+</resources>

@@ -399,6 +399,7 @@ private fun DiffStatBadge(text: String, color: Color) {
 
 @Composable
 private fun FileDiffEntrySection(entry: FileDiffEntry, eventId: String, links: FileLinkHandler) {
+    val quoteHandler = LocalAgentQuoteHandler.current
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -417,6 +418,12 @@ private fun FileDiffEntrySection(entry: FileDiffEntry, eventId: String, links: F
             )
             entry.addedLines?.takeIf { it > 0 }?.let { DiffStatBadge("+$it", AppColors.success) }
             entry.removedLines?.takeIf { it > 0 }?.let { DiffStatBadge("-$it", AppColors.danger) }
+            if (quoteHandler != null && entry.diffPreview.isNotBlank()) {
+                ai.antigem.ui.designsystem.DsIconButton(
+                    icon = DsRoundedIcons.Right, label = stringResource(R.string.agclio_gesture_quote),
+                    onClick = { quoteHandler("${entry.path}\n${entry.diffPreview}") }, modifier = Modifier.size(32.dp)
+                )
+            }
         }
         if (entry.path.isNotBlank()) {
             Row(horizontalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.sm)) {
