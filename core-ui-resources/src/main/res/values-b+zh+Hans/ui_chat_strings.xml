@@ -98,4 +98,10 @@
     <string name="turn_status_permission">等待确认</string>
     <string name="turn_status_reply">等待回复</string>
     <string name="chat_screen_retry_loading">重试加载对话</string>
+    <string name="reply_usage_provider_label">提供商</string>
+    <string name="reply_usage_first_token">首 Token 延迟</string>
+    <string name="reply_usage_generation_rate">生成速度</string>
+    <string name="reply_usage_requests">模型请求</string>
+    <string name="reply_usage_updated_at">更新时间</string>
+    <string name="reply_usage_model_copied">模型名称已复制</string>
 </resources>
