@@ -1,5 +1,7 @@
 package ai.antigem.ui.components
 
+import ai.antigem.ui.designsystem.DsIconButton
+
 import ai.antigem.ui.designsystem.DsHairlineDivider
 
 import ai.antigem.ui.designsystem.DsActionItem
@@ -385,46 +387,37 @@ fun LocalTerminalContent(
                             )
 
                             if (onToggleMaximize != null) {
-                                IconButton(
+                                DsIconButton(
+                                    icon = if (isMaximized) DsRoundedIcons.FullscreenExit else DsRoundedIcons.Fullscreen,
+                                    label = if (isMaximized) stringResource(R.string.local_terminal_dialog_minimize_restore) else stringResource(R.string.local_terminal_dialog_maximize),
                                     onClick = onToggleMaximize,
-                                    modifier = Modifier.size(30.dp)
-                                ) {
-                                    Icon(
-                                        imageVector = if (isMaximized) DsRoundedIcons.FullscreenExit else DsRoundedIcons.Fullscreen,
-                                        contentDescription = if (isMaximized) stringResource(R.string.local_terminal_dialog_minimize_restore) else stringResource(R.string.local_terminal_dialog_maximize),
-                                        tint = Color.LightGray,
-                                        modifier = Modifier.size(20.dp)
-                                    )
-                                }
+                                    modifier = Modifier.size(30.dp),
+                                    tint = ai.antigem.theme.AppColors.terminalFg,
+                                    iconSize = 20.dp
+                                )
                                 Spacer(modifier = Modifier.width(2.dp))
                             }
 
                             if (onRetry != null) {
-                                IconButton(
+                                DsIconButton(
+                                    icon = DsRoundedIcons.Refresh,
+                                    label = stringResource(R.string.chat_screen_retry),
                                     onClick = onRetry,
-                                    modifier = Modifier.size(30.dp)
-                                ) {
-                                    Icon(
-                                        imageVector = DsRoundedIcons.Refresh,
-                                        contentDescription = stringResource(R.string.chat_screen_retry),
-                                        tint = ai.antigem.theme.AppColors.success,
-                                        modifier = Modifier.size(18.dp)
-                                    )
-                                }
+                                    modifier = Modifier.size(30.dp),
+                                    tint = ai.antigem.theme.AppColors.success,
+                                    iconSize = 18.dp
+                                )
                                 Spacer(modifier = Modifier.width(2.dp))
                             }
 
-                            IconButton(
+                            DsIconButton(
+                                icon = DsRoundedIcons.Close,
+                                label = stringResource(R.string.accounts_ui_close),
                                 onClick = onClose,
-                                modifier = Modifier.size(30.dp)
-                            ) {
-                                Icon(
-                                    imageVector = DsRoundedIcons.Close,
-                                    contentDescription = stringResource(R.string.accounts_ui_close),
-                                    tint = Color.White,
-                                    modifier = Modifier.size(18.dp)
-                                )
-                            }
+                                modifier = Modifier.size(30.dp),
+                                tint = ai.antigem.theme.AppColors.terminalFg,
+                                iconSize = 18.dp
+                            )
                         }
                     }
                 }
@@ -810,7 +803,7 @@ fun LocalTerminalContent(
                         Icon(
                             imageVector = DsRoundedIcons.Down,
                             contentDescription = stringResource(R.string.local_terminal_dialog_switch_tab),
-                            tint = Color.LightGray,
+                            tint = ai.antigem.theme.AppColors.terminalFg,
                             modifier = Modifier.size(16.dp)
                         )
                     }
@@ -834,20 +827,17 @@ fun LocalTerminalContent(
                                     )
                                 },
                                 trailingIcon = {
-                                    IconButton(
+                                    DsIconButton(
+                                        icon = DsRoundedIcons.Close,
+                                        label = stringResource(R.string.floating_terminal_inspector_close_tab),
                                         onClick = {
                                             sessionToClose = sess
                                             isTabsMenuExpanded = false
                                         },
-                                        modifier = Modifier.size(32.dp)
-                                    ) {
-                                        Icon(
-                                            imageVector = DsRoundedIcons.Close,
-                                            contentDescription = stringResource(R.string.floating_terminal_inspector_close_tab),
-                                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                            modifier = Modifier.size(16.dp)
-                                        )
-                                    }
+                                        modifier = Modifier.size(32.dp),
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        iconSize = 16.dp
+                                    )
                                 },
                                 selected = isSelected,
                                 onClick = {
@@ -929,17 +919,14 @@ fun LocalTerminalContent(
                 Spacer(modifier = Modifier.width(2.dp))
 
                 // Close / Hide Button
-                IconButton(
+                DsIconButton(
+                    icon = DsRoundedIcons.Close,
+                    label = stringResource(R.string.accounts_ui_close),
                     onClick = onClose,
-                    modifier = Modifier.size(24.dp)
-                ) {
-                    Icon(
-                        imageVector = DsRoundedIcons.Close,
-                        contentDescription = stringResource(R.string.accounts_ui_close),
-                        tint = Color.White,
-                        modifier = Modifier.size(14.dp)
-                    )
-                }
+                    modifier = Modifier.size(24.dp),
+                    tint = ai.antigem.theme.AppColors.terminalFg,
+                    iconSize = 14.dp
+                )
             }
         }
         }
