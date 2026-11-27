@@ -79,7 +79,7 @@ fun CascadeMcpCatalogDialog(
         SettingsSearch(query = searchQuery, onQueryChange = { searchQuery = it; onSearch(it) }, hint = "搜索 MCP")
         when {
             isLoading && availablePlugins.isEmpty() -> DsLoadingRow(label = "正在加载 MCP 商店…")
-            availablePlugins.isEmpty() -> DsEmptyState(icon = Icons.Outlined.Storefront, title = "没有找到 MCP")
+            availablePlugins.isEmpty() -> DsEmptyState(icon = DsRoundedIcons.Mcp, title = "没有找到 MCP")
             else -> LazyColumn(
                 modifier = Modifier.weight(1f).fillMaxWidth(),
                 verticalArrangement = Arrangement.spacedBy(SettingsDesign.ItemSpacing)
