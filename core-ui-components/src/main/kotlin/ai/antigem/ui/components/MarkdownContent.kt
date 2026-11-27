@@ -2020,16 +2020,17 @@ fun MarkdownTableView(
         }
     }
 
-    // Memoize cell AnnotatedStrings so table layout & scrolling takes 0.00ms
-    val cachedHeaders = remember(normalizedHeaders, isDark, density) {
+    // Keep table cells in sync with the same chat-only inline style.
+    val inlineAccent = LocalChatInlineAccent.current
+    val cachedHeaders = remember(normalizedHeaders, isDark, density, inlineAccent) {
         normalizedHeaders.map { header ->
-            buildRichAnnotatedString(header, false, isDark, density)
+            buildRichAnnotatedString(header, false, isDark, density, inlineAccent = inlineAccent)
         }
     }
-    val cachedRows = remember(normalizedRows, isDark, density) {
+    val cachedRows = remember(normalizedRows, isDark, density, inlineAccent) {
         normalizedRows.map { row ->
             row.map { cell ->
-                buildRichAnnotatedString(cell, false, isDark, density)
+                buildRichAnnotatedString(cell, false, isDark, density, inlineAccent = inlineAccent)
             }
         }
     }
@@ -2452,7 +2453,7 @@ private fun buildRichAnnotatedString(
                 builder.pushStyle(
                     SpanStyle(
                         color = inlineAccent ?: AppColors.accentAlt,
-                        fontWeight = FontWeight.Medium,
+                        fontWeight = if (inlineAccent == null) FontWeight.SemiBold else FontWeight.Medium,
                         background = if (inlineAccent == null) AppColors.accentAlt.copy(alpha = 0.12f) else Color.Transparent,
                         textDecoration = if (inlineAccent != null) TextDecoration.Underline else null
                     )
@@ -2481,7 +2482,7 @@ private fun buildRichAnnotatedString(
                 builder.pushStyle(
                     SpanStyle(
                         color = inlineAccent ?: AppColors.primary,
-                        fontWeight = FontWeight.Medium,
+                        fontWeight = if (inlineAccent == null) FontWeight.SemiBold else FontWeight.Medium,
                         fontFamily = FontFamily.Monospace,
                         background = if (inlineAccent == null) AppColors.primary.copy(alpha = 0.12f) else Color.Transparent,
                         fontSize = if (inlineAccent != null) 0.92.em else androidx.compose.ui.unit.TextUnit.Unspecified,
@@ -2531,7 +2532,7 @@ private fun buildRichAnnotatedString(
                 builder.pushStyle(
                     SpanStyle(
                         color = inlineAccent ?: AppColors.accentAlt,
-                        fontWeight = FontWeight.Medium,
+                        fontWeight = if (inlineAccent == null) FontWeight.SemiBold else FontWeight.Medium,
                         background = if (inlineAccent == null) AppColors.accentAlt.copy(alpha = 0.12f) else Color.Transparent,
                         textDecoration = if (inlineAccent != null) TextDecoration.Underline else null
                     )
@@ -2555,7 +2556,7 @@ private fun buildRichAnnotatedString(
                 builder.pushStyle(
                     SpanStyle(
                         color = inlineAccent ?: AppColors.primary,
-                        fontWeight = FontWeight.Medium,
+                        fontWeight = if (inlineAccent == null) FontWeight.SemiBold else FontWeight.Medium,
                         fontFamily = FontFamily.Monospace,
                         background = if (inlineAccent == null) AppColors.primary.copy(alpha = 0.12f) else Color.Transparent,
                         fontSize = if (inlineAccent != null) 0.92.em else androidx.compose.ui.unit.TextUnit.Unspecified,
@@ -2594,7 +2595,7 @@ private fun buildRichAnnotatedString(
             builder.pushStyle(
                 SpanStyle(
                     color = inlineAccent ?: AppColors.accentAlt,
-                        fontWeight = FontWeight.Medium,
+                        fontWeight = if (inlineAccent == null) FontWeight.SemiBold else FontWeight.Medium,
                         background = if (inlineAccent == null) AppColors.accentAlt.copy(alpha = 0.12f) else Color.Transparent,
                         textDecoration = if (inlineAccent != null) TextDecoration.Underline else null
                 )
@@ -2618,7 +2619,7 @@ private fun buildRichAnnotatedString(
             builder.pushStyle(
                 SpanStyle(
                     color = inlineAccent ?: AppColors.primary,
-                        fontWeight = FontWeight.Medium,
+                        fontWeight = if (inlineAccent == null) FontWeight.SemiBold else FontWeight.Medium,
                         fontFamily = FontFamily.Monospace,
                         background = if (inlineAccent == null) AppColors.primary.copy(alpha = 0.12f) else Color.Transparent,
                         fontSize = if (inlineAccent != null) 0.92.em else androidx.compose.ui.unit.TextUnit.Unspecified,
