@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -87,6 +88,30 @@ fun ChatTelemetryDialog(
     sessionUsage: SessionUsageSummary = SessionUsageSummary.EMPTY,
     activeTurnUsage: TurnUsageStats? = null
 ) {
+    Dialog(onDismissRequest = onDismiss) {
+        Surface(
+            shape = RoundedCornerShape(AntiGemDesign.radii.sheet),
+            color = dsGroupedCardColor(),
+            border = BorderStroke(AntiGemDesign.borders.hairline, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)),
+            modifier = Modifier.fillMaxWidth(0.95f).heightIn(max = (androidx.compose.ui.platform.LocalConfiguration.current.screenHeightDp * 0.84f).dp)
+        ) {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
+                ChatTelemetryContent(conversation, messages, onOpenSystemPrompt, onDismiss, contextState, sessionUsage, activeTurnUsage)
+            }
+        }
+    }
+}
+
+@Composable
+fun ChatTelemetryContent(
+    conversation: Conversation?,
+    messages: List<ChatMessage>,
+    onOpenSystemPrompt: (() -> Unit)? = null,
+    onDismiss: () -> Unit,
+    contextState: ContextWindowState = ContextWindowState.EMPTY,
+    sessionUsage: SessionUsageSummary = SessionUsageSummary.EMPTY,
+    activeTurnUsage: TurnUsageStats? = null
+) {
     val numberFormat = NumberFormat.getNumberInstance(Locale.US)
     val dividerColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f)
 
@@ -133,20 +158,9 @@ fun ChatTelemetryDialog(
     val assistantMessagesCount = messages.count { it.role == MessageRole.ASSISTANT }
     val toolsExecutedCount = messages.sumOf { it.toolCalls.size }
 
-    Dialog(onDismissRequest = onDismiss) {
-        Surface(
-            shape = RoundedCornerShape(AntiGemDesign.radii.sheet),
-            color = dsGroupedCardColor(),
-            border = BorderStroke(AntiGemDesign.borders.hairline, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)),
-            modifier = Modifier
-                .fillMaxWidth(0.95f)
-                .fillMaxHeight(0.84f)
-        ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(horizontal = 20.dp, vertical = 18.dp)
-            ) {
+    Column(
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp)
+    ) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically
@@ -175,12 +189,7 @@ fun ChatTelemetryDialog(
 
                 DsHairlineDivider(modifier = Modifier.padding(vertical = 8.dp))
 
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .weight(1f)
-                        .verticalScroll(rememberScrollState())
-                ) {
+                Column(Modifier.fillMaxWidth()) {
                     // Section 1: Context Window
                     TelemetryGroupHeader(
                         title = "当前上下文",
@@ -353,8 +362,6 @@ fun ChatTelemetryDialog(
                         }
                     }
                 }
-            }
-        }
     }
 }
 

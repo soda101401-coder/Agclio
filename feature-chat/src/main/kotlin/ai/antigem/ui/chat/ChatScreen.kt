@@ -251,6 +251,9 @@ fun ChatScreen(
     val groupChatsByWorkspace by viewModel.groupChatsByWorkspace.collectAsState()
     val showModelQuota by viewModel.authPreferences.showModelQuota.collectAsState(initial = true)
     val showContextUsage by viewModel.authPreferences.showContextUsage.collectAsState(initial = true)
+    val contextNavStyle by ai.antigem.data.preferences.ChatNavStylePrefs.style.collectAsState()
+    val contextOnCapsule by ai.antigem.data.preferences.ChatNavStylePrefs.contextOnCapsule.collectAsState()
+    val showTopContext = showContextUsage && contextOnCapsule && contextNavStyle == ai.antigem.data.preferences.ChatNavStyle.COLLAPSIBLE_CAPSULE_BOTTOM_WORKSPACE
     val showArchivedChats by viewModel.showArchivedChats.collectAsState()
     val chatHeaderItems by viewModel.chatHeaderItems.collectAsState()
     val hasSeenTerminalLauncherOnboarding by viewModel.authPreferences.hasSeenTerminalLauncherOnboarding.collectAsState(initial = true)
@@ -1293,6 +1296,9 @@ fun ChatScreen(
             onOpenProjectPicker = { showProjectPickerDialog = true },
             onOpenPaseoWorkspaceDialog = { showPaseoWorkspaceDialog = true },
             onOpenChatTelemetry = { showChatTelemetryDialog = true },
+            showTopContext = showTopContext,
+            contextState = activeContextState,
+            sessionUsage = activeSessionUsage,
             onOpenLocalServerOutput = { showLocalServerOutputDialog = true },
             onOpenLocalToolsInstall = { showLocalToolsInstallDialog = true },
             modelLabel = ai.antigem.ui.components.shortModelName(currentModel.displayName.ifBlank { selectedModelId }),
@@ -1423,7 +1429,7 @@ fun ChatScreen(
         isAttachmentMenuOpen = showAttachmentSelector,
         isModelPopoverOpen = showModelPopover,
         showModelQuota = showModelQuota,
-        showContextUsage = showContextUsage
+        showContextUsage = showContextUsage && !showTopContext
     )
     val composerCallbacks = ChatComposerCallbacks(
         openClaudeSetup = openClaudeSetup,

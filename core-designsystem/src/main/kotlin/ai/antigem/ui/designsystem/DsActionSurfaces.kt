@@ -108,6 +108,7 @@ fun DsAnchoredPopup(
     fitContent: Boolean = false,
     preferAbove: Boolean = false,
     scrollContent: Boolean = true,
+    belowAnchor: Boolean = false,
     content: @Composable ColumnScope.() -> Unit
 ) {
     val transition = remember { MutableTransitionState(false) }
@@ -126,17 +127,19 @@ fun DsAnchoredPopup(
     val padding = AntiGemDesign.spacing.sm
     val edge = with(density) { padding.roundToPx() }
     var origin by remember { mutableStateOf(TransformOrigin.Center) }
-    val provider = remember(edge, preferAbove) {
+    val provider = remember(edge, preferAbove, belowAnchor) {
         object : PopupPositionProvider {
             override fun calculatePosition(anchorBounds: IntRect, windowSize: IntSize,
                 layoutDirection: LayoutDirection, popupContentSize: IntSize): IntOffset {
                 val width = popupContentSize.width
                 val height = popupContentSize.height
-                val x = (if (layoutDirection == LayoutDirection.Ltr) anchorBounds.right - width + edge
+                val x = (if (belowAnchor) anchorBounds.center.x - width / 2
+                    else if (layoutDirection == LayoutDirection.Ltr) anchorBounds.right - width + edge
                     else anchorBounds.left - edge).coerceIn(0, (windowSize.width - width).coerceAtLeast(0))
                 val below = anchorBounds.top - edge
                 val above = anchorBounds.bottom - height + edge
-                val y = (if (preferAbove) {
+                val y = (if (belowAnchor) anchorBounds.bottom - edge
+                else if (preferAbove) {
                     val aboveAnchor = anchorBounds.top - height + edge
                     if (aboveAnchor >= 0) aboveAnchor else anchorBounds.bottom - edge
                 } else if (below + height <= windowSize.height) below else above)

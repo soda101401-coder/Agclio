@@ -28,6 +28,13 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.ui.semantics.Role
+import ai.antigem.domain.model.ContextWindowState
+import ai.antigem.domain.model.SessionUsageSummary
+import ai.antigem.ui.components.ChatTelemetryContent
+import ai.antigem.ui.designsystem.DsAnchoredPopup
 import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -149,6 +156,7 @@ import ai.antigem.ui.designsystem.DsSlidingSelectorStyle
  * Chat top bar: drawer/back button, two-line conversation title + project/workspace/status subtitle,
  * screen-awake indicator, and configurable header shortcut icons.
  */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 internal fun ChatTopBar(
     viewModel: ChatViewModel,
@@ -190,6 +198,9 @@ internal fun ChatTopBar(
     onOpenProjectPicker: () -> Unit,
     onOpenPaseoWorkspaceDialog: () -> Unit,
     onOpenChatTelemetry: () -> Unit,
+    showTopContext: Boolean = false,
+    contextState: ContextWindowState = ContextWindowState.EMPTY,
+    sessionUsage: SessionUsageSummary = SessionUsageSummary.EMPTY,
     onOpenLocalServerOutput: () -> Unit,
     onOpenLocalToolsInstall: () -> Unit,
     modelLabel: String = "",
@@ -308,6 +319,7 @@ internal fun ChatTopBar(
                 var showAgentDropdown by remember { mutableStateOf(false) }
                 var showWorkspaceDropdown by remember { mutableStateOf(false) }
                 var capsuleExpanded by remember { mutableStateOf(false) }
+                var contextPanelOpen by remember(currentConv?.id, activeAgent, showTopContext) { mutableStateOf(false) }
 
                 val recentWorkspaces = remember(conversations, currentConv?.workspaceUri) {
                     val paths = linkedSetOf<String>()
@@ -409,6 +421,7 @@ internal fun ChatTopBar(
                             else List(count) { with(capsuleDensity) { 36.dp.roundToPx() } }
                         val widths = allocateAgentCapsuleWidths(available, minWidths, preferredWidths)
                         val widthsByAgent = agentOptions.mapIndexed { index, option -> option.value to widths[index] }.toMap()
+                        Box(contentAlignment = Alignment.Center) {
                         Surface(
                             shape = CircleShape,
                             color = circleBtnBg,
@@ -458,16 +471,26 @@ internal fun ChatTopBar(
                                         }
                                     }
                                 } else {
+                                    val interaction = remember { MutableInteractionSource() }
                                     Row(
                                         modifier = Modifier
+                                            .pressScaleFeedback(interaction)
+                                            .then(if (showTopContext) Modifier.capsuleContextProgress(contextState) else Modifier)
                                             .clip(CircleShape)
-                                            .clickable {
-                                                if (orderedAgents.size > 1) {
-                                                    capsuleExpanded = true
-                                                } else if (showStatusDot) {
-                                                    statusMenuOpen = true
+                                            .combinedClickable(
+                                                interactionSource = interaction,
+                                                indication = ripple(),
+                                                role = Role.Button,
+                                                onLongClickLabel = if (showTopContext) stringResource(R.string.agclio_context_long_press) else null,
+                                                onLongClick = if (showTopContext) {{ contextPanelOpen = true }} else null,
+                                                onClick = {
+                                                    if (orderedAgents.size > 1) {
+                                                        capsuleExpanded = true
+                                                    } else if (showStatusDot) {
+                                                        statusMenuOpen = true
+                                                    }
                                                 }
-                                            }
+                                            )
                                             .padding(horizontal = 14.dp, vertical = 8.dp),
                                         verticalAlignment = Alignment.CenterVertically,
                                         horizontalArrangement = Arrangement.spacedBy(7.dp)
@@ -497,6 +520,26 @@ internal fun ChatTopBar(
                                     }
                                 }
                             }
+                        }
+                        if (showTopContext) {
+                            DsAnchoredPopup(
+                                expanded = contextPanelOpen,
+                                onDismissRequest = { contextPanelOpen = false },
+                                maxMenuWidth = 350.dp,
+                                belowAnchor = true
+                            ) {
+                                ChatTelemetryContent(
+                                    conversation = currentConv,
+                                    messages = messages,
+                                    onDismiss = { contextPanelOpen = false },
+                                    contextState = contextState,
+                                    sessionUsage = sessionUsage,
+                                    activeTurnUsage = remember(messages) {
+                                        messages.lastOrNull { it.role == MessageRole.ASSISTANT && it.turnUsage != null }?.turnUsage
+                                    }
+                                )
+                            }
+                        }
                         }
                     }
                 } else {

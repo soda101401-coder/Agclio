@@ -253,6 +253,7 @@ private fun AppearanceSubScreen(
     val navCtx = LocalContext.current
     LaunchedEffect(navCtx) { ai.antigem.data.preferences.ChatNavStylePrefs.ensureInit(navCtx) }
     val navStyle by ai.antigem.data.preferences.ChatNavStylePrefs.style.collectAsState()
+    val contextOnCapsule by ai.antigem.data.preferences.ChatNavStylePrefs.contextOnCapsule.collectAsState()
     val displayPolicy by ai.antigem.data.preferences.ChatDisplayPrefs.policy.collectAsState()
     LaunchedEffect(navCtx) { ai.antigem.data.preferences.ComposerGlowPrefs.init(navCtx) }
     val glow by ai.antigem.data.preferences.ComposerGlowPrefs.config.collectAsState()
@@ -315,6 +316,12 @@ private fun AppearanceSubScreen(
                             )
                         )
                     SettingsSegments(navStyleOptions.map { it.value to it.label }, navStyle, { style -> ai.antigem.data.preferences.ChatNavStylePrefs.setStyle(navCtx, style) })
+                    if (navStyle == ai.antigem.data.preferences.ChatNavStyle.COLLAPSIBLE_CAPSULE_BOTTOM_WORKSPACE) {
+                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                            Text(stringResource(R.string.agclio_context_capsule), style = AntiGemDesign.typography.rowTitle, modifier = Modifier.weight(1f))
+                            DsSwitch(contextOnCapsule, { enabled -> ai.antigem.data.preferences.ChatNavStylePrefs.setContextOnCapsule(navCtx, enabled) })
+                        }
+                    }
                 }
                 1 -> AppearanceInlineControl(stringResource(R.string.agclio_ui_message_display)) {
                     val displayModeOptions = listOf(
