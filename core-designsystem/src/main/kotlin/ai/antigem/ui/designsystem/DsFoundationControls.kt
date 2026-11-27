@@ -175,6 +175,52 @@ fun DsTextField(
     }
 }
 
+/** Selection-aware field for rename dialogs; focus and selection stay on the real input node. */
+@Composable
+fun DsTextField(
+    value: androidx.compose.ui.text.input.TextFieldValue,
+    onValueChange: (androidx.compose.ui.text.input.TextFieldValue) -> Unit,
+    modifier: Modifier = Modifier,
+    isError: Boolean = false,
+    supportingText: String? = null,
+    keyboardOptions: KeyboardOptions = KeyboardOptions.Default,
+    keyboardActions: KeyboardActions = KeyboardActions.Default
+) {
+    OutlinedTextField(
+        value = value,
+        onValueChange = onValueChange,
+        modifier = modifier,
+        singleLine = true,
+        isError = isError,
+        supportingText = supportingText?.let { { Text(it) } },
+        shape = RoundedCornerShape(AntiGemDesign.radii.md),
+        colors = dsTextFieldColors(),
+        keyboardOptions = keyboardOptions,
+        keyboardActions = keyboardActions
+    )
+}
+
+/** State-based input preserves IME composition, cursor and selection during streamed UI updates. */
+@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
+@Composable
+fun DsStateTextField(
+    state: androidx.compose.foundation.text.input.TextFieldState,
+    placeholder: String,
+    modifier: Modifier = Modifier,
+    maxLines: Int = 3,
+    textStyle: TextStyle = MaterialTheme.typography.bodyMedium
+) {
+    OutlinedTextField(
+        state = state,
+        placeholder = { Text(placeholder, style = textStyle, color = MaterialTheme.colorScheme.onSurfaceVariant) },
+        textStyle = textStyle,
+        modifier = modifier,
+        lineLimits = androidx.compose.foundation.text.input.TextFieldLineLimits.MultiLine(maxHeightInLines = maxLines),
+        shape = RoundedCornerShape(AntiGemDesign.radii.md),
+        colors = dsTextFieldColors()
+    )
+}
+
 /** Search is a text-field variant; no separate focus or keyboard implementation. */
 @Composable
 fun DsSearchField(
