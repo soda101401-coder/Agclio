@@ -1085,4 +1085,15 @@
     <string name="agy_acp_full_access">AGY ACP full access</string>
     <string name="permission_rule_filter_all">All</string>
     <string name="permission_rule_filter_count">%1$s (%2$d)</string>
+    <string name="workspace_picker_title">Workspace</string>
+    <string name="workspace_picker_open_folder">Open folder</string>
+    <string name="workspace_picker_git_repo">Git repository</string>
+    <string name="workspace_picker_create_cloud">New cloud project</string>
+    <string name="workspace_picker_manage">Manage workspaces</string>
+    <string name="workspace_picker_bound">This conversation has a bound workspace</string>
+    <string name="workspace_picker_none">No workspace</string>
+    <string name="workspace_picker_none_description">Do not specify a project directory</string>
+    <string name="workspace_picker_local">Local workspaces</string>
+    <string name="workspace_picker_folder_read_error">Cannot read the directory. Check that the IDE bridge is running.</string>
+    <string name="workspace_picker_folder_name">Folder name</string>
 </resources>
