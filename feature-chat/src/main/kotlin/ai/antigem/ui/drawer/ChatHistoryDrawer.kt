@@ -39,7 +39,6 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.FolderOpen
 import androidx.compose.material.icons.outlined.AddComment
@@ -108,6 +107,7 @@ import ai.antigem.ui.designsystem.DsIconButton
 import ai.antigem.ui.designsystem.DsSearchField
 import ai.antigem.ui.designsystem.DsSectionHeader
 import ai.antigem.ui.designsystem.DsTextField
+import ai.antigem.ui.designsystem.DsPillSearchField
 import ai.antigem.ui.designsystem.dsGroupedCanvasColor
 import ai.antigem.ui.designsystem.dsGroupedCardColor
 import ai.antigem.ui.designsystem.dsSoftSelectedFill
@@ -881,40 +881,13 @@ private fun HistorySearch(
     modifier: Modifier,
     onSearch: () -> Unit
 ) {
-    val colors = MaterialTheme.colorScheme
-    BasicTextField(
+    DsPillSearchField(
         value = query,
         onValueChange = onQueryChange,
+        placeholder = hint,
+        clearDescription = stringResource(R.string.custom_system_prompt_dialog_clear),
         modifier = modifier,
-        singleLine = true,
-        textStyle = MaterialTheme.typography.bodyMedium.copy(color = colors.onSurface),
-        cursorBrush = SolidColor(colors.onSurface),
-        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-        keyboardActions = KeyboardActions(onSearch = { onSearch() }),
-        decorationBox = { input ->
-            Row(
-                Modifier.fillMaxWidth().heightIn(min = 48.dp).clip(CircleShape)
-                    .background(dsGroupedCardColor()).padding(start = 12.dp, end = if (query.isBlank()) 12.dp else 2.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Icon(DsRoundedIcons.Search, null, Modifier.size(22.dp), tint = colors.onSurfaceVariant)
-                Box(Modifier.weight(1f).padding(vertical = 8.dp)) {
-                    if (query.isEmpty()) Text(hint, style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant)
-                    input()
-                }
-                if (query.isNotEmpty()) {
-                    DsIconButton(
-                        icon = DsRoundedIcons.Close,
-                        label = stringResource(R.string.custom_system_prompt_dialog_clear),
-                        onClick = { onQueryChange("") },
-                        modifier = Modifier.size(40.dp),
-                        tint = LocalContentColor.current,
-                        iconSize = 16.dp
-                    )
-                }
-            }
-        }
+        onSearch = onSearch
     )
 }
 
