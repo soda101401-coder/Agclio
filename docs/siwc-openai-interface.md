@@ -1,0 +1,12 @@
+# OpenAI ChatGPT-plan interface (SIWC)
+
+Native Android account + direct Responses transport. Model inference runs on OpenAI; this is not ChatGPT Work's hosted executor. No Linux environment or local bridge is required for this interface.
+
+References: [registration](https://developers.openai.com/siwc/token-sharing-open-source/sign-in), [profiles and sessions](https://developers.openai.com/siwc/token-sharing-open-source/profiles-and-sessions), [inference](https://developers.openai.com/siwc/token-sharing-open-source/models-and-inference), [Codex app-server](https://developers.openai.com/siwc/token-sharing-open-source/codex-app-server), [preview limits](https://developers.openai.com/siwc/token-sharing-open-source/preview-limitations).
+
+- SiwcAccounts is app-owned. Browser loopback OAuth uses a persisted host ID, issued client ID, PKCE, state, nonce, Nimbus JOSE JWT verification with the issuer JWKS, verified subject, and explicit granted scope. Account registrations remain separate, including when email matches. AES-GCM Android Keystore + AtomicFile in noBackupFilesDir protects renewable credentials. No credentials in URL except the OAuth authorization code returned by the service; no refresh/access token in command, bridge or logs.
+- Models are fetched from the signed-in account's /v1/models; no inferred entitlements. The direct stream supplies input history with store=false, stream=true, no default tools, and waits for response.completed. No model call is issued during sign-in.
+- withCodexLaunch exposes the documented provider arguments and a temporary environment only to an in-process trusted launcher. The existing Go bridge still owns Codex app-server and is deliberately not connected to this API. The future managed process must pin registration, isolate credential access from tools, restart upon renewal, resume thread, stop on logout, and use clientInfo name Agclio. Do not use a generic bridge RPC or write the token into auth.json/config.toml.
+- The backend interface does not yet implement chat routing, UI account settings, model picker or Codex process integration. It is not an end-to-end shipped feature. No Android compilation, live sign-in or inference test has been run. Unit fixtures use synthetic data only. Existing native Codex authentication remains unchanged.
+
+SIWC uses eligible plan sharing, not an independent allowance. The app must show the active account, plan-sharing permission and usage management link when integrating the UI. Neither hosted tools nor ChatGPT conversations are implied by model access.
