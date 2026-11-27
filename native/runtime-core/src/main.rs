@@ -202,9 +202,7 @@ fn execute(
             command.process_group(0);
             let mut child = SupervisedChild::spawn(&mut command, request.owned_tree)?;
             running()?;
-            while !cancelled() && !child.exited()? {
-                std::thread::sleep(Duration::from_millis(50));
-            }
+            child.wait_until_exit(cancelled)?;
             let status = child.finish()?;
             Ok(if cancelled() {
                 (Phase::Cancelled, 143)

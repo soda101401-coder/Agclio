@@ -6,7 +6,10 @@ import java.io.IOException
 import java.util.UUID
 import java.util.concurrent.atomic.AtomicBoolean
 
-enum class RuntimeExecutionPhase { RUNNING, STOPPING, EXITED }
+enum class RuntimeExecutionPhase(internal val terminal: Boolean) {
+    LAUNCHING(false), RUNNING(false), STOPPING(false),
+    EXITED(true), CANCELLED(true), FAILED(true), LOST(true)
+}
 
 data class RuntimeExecutionStatus(
     val id: UUID,
@@ -14,7 +17,12 @@ data class RuntimeExecutionStatus(
     val exitCode: Int? = null
 )
 
-data class PersistedRuntimeExecution(val id: String, val phase: String, val revision: Int, val exitCode: Int?)
+data class PersistedRuntimeExecution(
+    val id: String,
+    val phase: RuntimeExecutionPhase,
+    val revision: Int,
+    val exitCode: Int?
+)
 
 class RuntimeExecutionHandle internal constructor(
     val id: UUID,
@@ -65,7 +73,7 @@ object RuntimeExecutions {
     /** Queries an execution still owned by this app process. Never opens new stdio readers. */
     fun inspect(id: UUID): RuntimeExecutionStatus? = synchronized(lock) {
         val status = live[id]?.status()
-        if (status?.phase == RuntimeExecutionPhase.EXITED) live.remove(id)
+        if (status?.phase?.terminal == true) live.remove(id)
         status
     }
 

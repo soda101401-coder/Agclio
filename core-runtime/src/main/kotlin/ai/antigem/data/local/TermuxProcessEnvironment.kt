@@ -11,13 +11,8 @@ import android.system.Os
 import android.util.Log
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
-import java.io.BufferedReader
-import java.io.ByteArrayOutputStream
 import java.io.File
-import java.io.InputStreamReader
-import java.util.concurrent.TimeUnit
 
 private class TermuxStdioProcess(override val process: Process, private val groupFile: File) : RuntimeStdioProcess {
     private val terminated = java.util.concurrent.atomic.AtomicBoolean()
@@ -97,9 +92,7 @@ internal object TermuxProcessEnvironment {
         val home = getHomeDir(context).absolutePath
         val bin = getBinDir(context).absolutePath
         val resolvedArgs = listOf(executable.absolutePath) + argv.drop(1)
-        val glibc = executable.isAbsolute && executable.isFile && executable.inputStream().use { input ->
-            input.readNBytes(4096).toString(Charsets.ISO_8859_1).contains(GLIBC_LOADER)
-        }
+        val glibc = isGlibcExecutable(executable)
         val glibcLib = File(prefix, "glibc/lib")
         val processArgs = if (glibc) {
             val loader = File(glibcLib, GLIBC_LOADER)
@@ -130,6 +123,29 @@ internal object TermuxProcessEnvironment {
         }
     }
 
+    private fun startCommand(
+        context: Context?,
+        argv: List<String>,
+        directory: File?,
+        environment: Map<String, String>,
+        backendOwned: Boolean
+    ): RuntimeExecutionHandle {
+        if (backendOwned && context != null && directory != null &&
+            LocalEnvironmentManager.isTermuxInstalled(context) && TermuxStdioBackends.rustSelected(context)
+        ) {
+            return startStdioProcess(context, argv, directory, environment, redirectErrorStream = true)
+        }
+        return RuntimeExecutions.start {
+            val builder = ProcessBuilder(argv).directory(directory).redirectErrorStream(true)
+            builder.environment().putAll(environment)
+            val launched = builder.start()
+            object : RuntimeStdioProcess {
+                override val process = launched
+                override fun terminateTree() { if (process.isAlive) process.destroyForcibly() }
+            }
+        }
+    }
+
     suspend fun executeCommand(
         command: String,
         context: Context? = null,
@@ -138,7 +154,7 @@ internal object TermuxProcessEnvironment {
         timeoutSeconds: Long = 60,
         onOutputLine: ((String) -> Unit)? = null
     ): LocalCommandResult = withContext(Dispatchers.IO) {
-        val startTime = System.currentTimeMillis()
+        val startTime = System.nanoTime()
         val env = mutableMapOf<String, String>()
 
         var resolvedWorkingDir = workingDir
@@ -168,77 +184,15 @@ internal object TermuxProcessEnvironment {
             "/system/bin/sh"
         }
 
-        val processBuilder = ProcessBuilder(shellBinary, "-c", command)
-        if (resolvedWorkingDir != null) {
-            val directory = File(resolvedWorkingDir)
-            if (directory.isDirectory && directory.canExecute()) {
-                processBuilder.directory(directory)
-            } else if (workingDir != null) {
-                return@withContext LocalCommandResult(
-                    exitCode = 125,
-                    output = "Workspace is unavailable: $directory",
-                    durationMs = System.currentTimeMillis() - startTime
-                )
-            }
-        }
-
-        val procEnv = processBuilder.environment()
-        procEnv.putAll(env)
-        processBuilder.redirectErrorStream(true)
-
-        val output = StringBuilder()
-        fun appendLine(bytes: ByteArray) {
-            val line = bytes.toString(Charsets.UTF_8).removeSuffix("\r")
-            output.appendLine(line)
-            onOutputLine?.invoke(line)
+        val directory = resolvedWorkingDir?.let(::File)?.takeIf { it.isDirectory && it.canExecute() }
+        if (directory == null && workingDir != null) {
+            return@withContext LocalCommandResult(125, "Workspace is unavailable: $workingDir", elapsedRuntimeMillis(startTime))
         }
 
         return@withContext try {
             require(timeoutSeconds > 0) { "Process timeout must be positive" }
-            val execution = if (context != null && TermuxStdioBackends.rustSelected(context)) {
-                startStdioProcess(context, listOf(shellBinary, "-c", command),
-                    processBuilder.directory() ?: getHomeDir(context), env, redirectErrorStream = true)
-            } else null
-            val process = execution?.process ?: processBuilder.start()
-            try {
-                process.outputStream.close()
-                val input = process.inputStream
-                val line = ByteArrayOutputStream()
-                val buffer = ByteArray(4096)
-                val startNanos = System.nanoTime()
-                val timeoutNanos = TimeUnit.SECONDS.toNanos(timeoutSeconds)
-                while (System.nanoTime() - startNanos < timeoutNanos) {
-                    val available = input.available()
-                    if (available == 0) {
-                        if (!process.isAlive) break
-                        delay(20)
-                        continue
-                    }
-                    val read = input.read(buffer, 0, minOf(buffer.size, available))
-                    if (read < 0) break
-                    for (index in 0 until read) {
-                        if (buffer[index] == '\n'.code.toByte()) {
-                            appendLine(line.toByteArray())
-                            line.reset()
-                        } else {
-                            line.write(buffer[index].toInt())
-                        }
-                    }
-                }
-                if (line.size() > 0) appendLine(line.toByteArray())
-                val timedOut = process.isAlive
-                if (timedOut) output.appendLine("[Process timed out after ${timeoutSeconds}s]")
-                LocalCommandResult(
-                    exitCode = if (timedOut) 124 else process.exitValue(),
-                    output = output.toString().trim(),
-                    durationMs = System.currentTimeMillis() - startTime
-                )
-            } finally {
-                if (process.isAlive) {
-                    if (execution != null) execution.terminateTree() else process.destroyForcibly()
-                }
-                process.inputStream.close()
-            }
+            val execution = startCommand(context, listOf(shellBinary, "-c", command), directory, env, backendOwned = true)
+            collectRuntimeCommand(execution, startTime, timeoutSeconds, trimOutput = true) { onOutputLine?.invoke(it) }
         } catch (failure: CancellationException) {
             throw failure
         } catch (failure: Exception) {
@@ -246,7 +200,7 @@ internal object TermuxProcessEnvironment {
             LocalCommandResult(
                 exitCode = 1,
                 output = "Execution failed: ${failure.localizedMessage ?: failure.message}",
-                durationMs = System.currentTimeMillis() - startTime
+                durationMs = elapsedRuntimeMillis(startTime)
             )
         }
     }
@@ -257,11 +211,9 @@ internal object TermuxProcessEnvironment {
         args: List<String> = emptyList(),
         onLogLine: (String) -> Unit
     ): LocalCommandResult = withContext(Dispatchers.IO) {
-        val startTime = System.currentTimeMillis()
+        val startTime = System.nanoTime()
         val binDir = getBinDir(context)
         val prefixDir = getPrefixDir(context)
-        val homeDir = getHomeDir(context)
-        val tmpDir = getTmpDir(context)
 
         // Find script binary
         var scriptFile = File(binDir, scriptName)
@@ -275,58 +227,14 @@ internal object TermuxProcessEnvironment {
         if (!scriptFile.exists()) {
             val msg = "❌ Error: Script '$scriptName' not found at ${scriptFile.absolutePath}!"
             withContext(Dispatchers.Main) { onLogLine(msg) }
-            return@withContext LocalCommandResult(1, msg, System.currentTimeMillis() - startTime)
+            return@withContext LocalCommandResult(1, msg, elapsedRuntimeMillis(startTime))
         }
         scriptFile.setExecutable(true, false)
 
-        val bashPath = when {
-            File(binDir, "bash").exists() -> File(binDir, "bash").absolutePath
-            File(prefixDir, "bin/bash").exists() -> File(prefixDir, "bin/bash").absolutePath
-            File(binDir, "sh").exists() -> File(binDir, "sh").absolutePath
-            else -> "sh"
-        }
-
-        val cmdList = mutableListOf(bashPath, scriptFile.absolutePath)
-        cmdList.addAll(args)
-
-        val pb = ProcessBuilder(cmdList)
-        pb.directory(homeDir)
-        val env = pb.environment()
-        env["PREFIX"] = prefixDir.absolutePath
-        env["HOME"] = homeDir.absolutePath
-        env["TMPDIR"] = tmpDir.absolutePath
-        env["PATH"] = "${homeDir.absolutePath}/.local/bin:${binDir.absolutePath}:${prefixDir.absolutePath}/bin:/system/bin:/system/xbin"
-        env["TERM"] = "xterm-256color"
-        env["COLORTERM"] = "truecolor"
-        env["LANG"] = "en_US.UTF-8"
-
-        pb.redirectErrorStream(true)
-        val process = pb.start()
-        try {
-            val outputBuilder = StringBuilder()
-            val reader = BufferedReader(InputStreamReader(process.inputStream))
-            var line: String?
-            while (reader.readLine().also { line = it } != null) {
-                val currentLine = line ?: continue
-                outputBuilder.appendLine(currentLine)
-                withContext(Dispatchers.Main) {
-                    onLogLine(currentLine)
-                }
-            }
-
-            val exitCode = process.waitFor()
-            LocalCommandResult(
-                exitCode = exitCode,
-                output = outputBuilder.toString(),
-                durationMs = System.currentTimeMillis() - startTime
-            )
-        } finally {
-            if (process.isAlive) {
-                try {
-                    process.destroyForcibly()
-                } catch (_: Exception) {}
-            }
-        }
+        runLiveCommand(
+            context, listOf(liveShell(context), scriptFile.absolutePath) + args, startTime,
+            backendOwned = true, onLogLine = onLogLine
+        )
     }
 
     suspend fun executeCommandLive(
@@ -334,61 +242,54 @@ internal object TermuxProcessEnvironment {
         command: String,
         onLogLine: (String) -> Unit
     ): LocalCommandResult = withContext(Dispatchers.IO) {
-        val startTime = System.currentTimeMillis()
-        val binDir = getBinDir(context)
-        val prefixDir = getPrefixDir(context)
-        val homeDir = getHomeDir(context)
-        val tmpDir = getTmpDir(context)
+        // This entry point also starts caller-owned services such as the Paseo daemon.
+        // Preserve their process ownership while sharing the command lifecycle.
+        runLiveCommand(context, listOf(liveShell(context), "-c", command), System.nanoTime(),
+            backendOwned = false, onLogLine = onLogLine)
+    }
 
-        val bashPath = when {
-            File(binDir, "bash").exists() -> File(binDir, "bash").absolutePath
-            File(prefixDir, "bin/bash").exists() -> File(prefixDir, "bin/bash").absolutePath
-            File(binDir, "sh").exists() -> File(binDir, "sh").absolutePath
-            else -> "sh"
-        }
+    private fun liveShell(context: Context): String {
+        val prefix = getPrefixDir(context)
+        val bin = getBinDir(context)
+        return listOf(File(bin, "bash"), File(prefix, "bin/bash"), File(bin, "sh"))
+            .firstOrNull(File::exists)?.absolutePath ?: "sh"
+    }
 
-        val pb = ProcessBuilder(listOf(bashPath, "-c", command))
-        pb.directory(homeDir)
-        val env = pb.environment()
-        env["PREFIX"] = prefixDir.absolutePath
-        env["HOME"] = homeDir.absolutePath
-        env["TMPDIR"] = tmpDir.absolutePath
-        env["PATH"] = "${homeDir.absolutePath}/.local/bin:${binDir.absolutePath}:${prefixDir.absolutePath}/bin:/system/bin:/system/xbin"
-        env["DEBIAN_FRONTEND"] = "noninteractive"
-        env["TERM"] = "xterm-256color"
-        env["COLORTERM"] = "truecolor"
-        env["LANG"] = "en_US.UTF-8"
-
-        pb.redirectErrorStream(true)
-        val process = pb.start()
-        try {
-            val outputBuilder = StringBuilder()
-            val reader = BufferedReader(InputStreamReader(process.inputStream))
-            var line: String?
-            while (reader.readLine().also { line = it } != null) {
-                val currentLine = line ?: continue
-                outputBuilder.appendLine(currentLine)
-                withContext(Dispatchers.Main) {
-                    onLogLine(currentLine)
-                }
+    private suspend fun runLiveCommand(
+        context: Context,
+        argv: List<String>,
+        startNanos: Long,
+        backendOwned: Boolean,
+        onLogLine: (String) -> Unit
+    ): LocalCommandResult {
+        val home = getHomeDir(context)
+        val bin = getBinDir(context)
+        val prefix = getPrefixDir(context)
+        val environment = mapOf(
+            "PREFIX" to prefix.absolutePath,
+            "HOME" to home.absolutePath,
+            "TMPDIR" to getTmpDir(context).absolutePath,
+            "PATH" to "${home.absolutePath}/.local/bin:${bin.absolutePath}:${prefix.absolutePath}/bin:/system/bin:/system/xbin",
+            "TERM" to "xterm-256color",
+            "COLORTERM" to "truecolor",
+            "LANG" to "en_US.UTF-8"
+        ).let { if (backendOwned) it else it + ("DEBIAN_FRONTEND" to "noninteractive") }
+        return try {
+            val execution = startCommand(context, argv, home, environment, backendOwned)
+            collectRuntimeCommand(execution, startNanos, timeoutSeconds = null, trimOutput = false) {
+                withContext(Dispatchers.Main) { onLogLine(it) }
             }
-
-            val exitCode = process.waitFor()
-            LocalCommandResult(
-                exitCode = exitCode,
-                output = outputBuilder.toString(),
-                durationMs = System.currentTimeMillis() - startTime
-            )
-        } catch (e: Exception) {
-            val msg = "❌ Error executing command: ${e.message}"
-            withContext(Dispatchers.Main) { onLogLine(msg) }
-            LocalCommandResult(1, msg, System.currentTimeMillis() - startTime)
-        } finally {
-            if (process.isAlive) {
-                try {
-                    process.destroyForcibly()
-                } catch (_: Exception) {}
-            }
+        } catch (failure: CancellationException) {
+            throw failure
+        } catch (failure: Exception) {
+            val message = "❌ Error executing command: ${failure.message}"
+            withContext(Dispatchers.Main) { onLogLine(message) }
+            LocalCommandResult(1, message, elapsedRuntimeMillis(startNanos))
         }
     }
+
+    internal fun isGlibcExecutable(executable: File): Boolean =
+        executable.inputStream().use {
+            it.readNBytes(4096).toString(Charsets.ISO_8859_1).contains(GLIBC_LOADER)
+        }
 }

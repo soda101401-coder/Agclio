@@ -1,4 +1,5 @@
 use std::io;
+use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
 use std::os::unix::process::{CommandExt, ExitStatusExt};
 use std::process::{self, Child, Command};
 use std::time::{Duration, Instant};
@@ -64,6 +65,30 @@ impl SupervisedChild {
             return Ok(false);
         }
         Err(error)
+    }
+
+    /// The fd is only a wakeup. waitid still pins and verifies the group leader.
+    pub fn wait_until_exit(&mut self, cancelled: impl Fn() -> bool) -> io::Result<()> {
+        let fd = unsafe { libc::syscall(libc::SYS_pidfd_open, self.pid, 0u32) };
+        let fd = (fd >= 0).then(|| unsafe { OwnedFd::from_raw_fd(fd as libc::c_int) });
+        while !cancelled() && !self.exited()? {
+            if let Some(fd) = &fd {
+                let mut event = libc::pollfd {
+                    fd: fd.as_raw_fd(),
+                    events: libc::POLLIN,
+                    revents: 0,
+                };
+                if unsafe { libc::poll(&mut event, 1, 100) } < 0 {
+                    let error = io::Error::last_os_error();
+                    if error.kind() != io::ErrorKind::Interrupted {
+                        return Err(error);
+                    }
+                }
+            } else {
+                std::thread::sleep(Duration::from_millis(50));
+            }
+        }
+        Ok(())
     }
 
     pub fn finish(&mut self) -> io::Result<i32> {

@@ -27,7 +27,7 @@ internal object RustTerminalRuntime {
         runtime is RuntimeEnvironment.Termux && TermuxStdioBackends.rustSelected(runtime.context) &&
             TermuxStdioBackends.rustPackaged(runtime.context) && tmux(runtime) != null
 
-    fun discover(runtime: RuntimeEnvironment): List<String> {
+    suspend fun discover(runtime: RuntimeEnvironment): List<String> {
         if (runtime !is RuntimeEnvironment.Termux || !persistentAvailable(runtime)) return emptyList()
         val args = tmuxArgs(runtime) ?: return emptyList()
         return runTmux(runtime, args + listOf("list-sessions", "-F", "#{session_name}"))
@@ -35,24 +35,17 @@ internal object RustTerminalRuntime {
             .map { it.removePrefix(sessionPrefix) }.filter(idPattern::matches).distinct().sorted().toList()
     }
 
-    fun remove(runtime: RuntimeEnvironment.Termux, id: String) {
+    suspend fun remove(runtime: RuntimeEnvironment.Termux, id: String) {
         require(idPattern.matches(id))
         val args = tmuxArgs(runtime) ?: return
         runTmux(runtime, args + listOf("kill-session", "-t", "=$sessionPrefix$id"))
     }
 
-    private fun runTmux(runtime: RuntimeEnvironment.Termux, args: List<String>): String {
+    private suspend fun runTmux(runtime: RuntimeEnvironment.Termux, args: List<String>): String {
         val handle = runtime.startStdioProcess(args, runtime.homePath, redirectErrorStream = true)
-        val process = handle.process
-        try {
-            process.outputStream.close()
-            if (!process.waitFor(2, TimeUnit.SECONDS)) throw IOException("tmux query timed out")
-            return if (process.exitValue() == 0) process.inputStream.readNBytes(64 * 1024).decodeToString() else ""
-        } finally {
-            if (process.isAlive) handle.terminateTree()
-            process.inputStream.close()
-            process.errorStream.close()
-        }
+        val result = collectRuntimeCommand(handle, System.nanoTime(), timeoutSeconds = 2, trimOutput = true) {}
+        if (result.exitCode == 124) throw IOException("tmux query timed out")
+        return if (result.exitCode == 0) result.output else ""
     }
 
     fun launch(
@@ -104,7 +97,7 @@ internal object RustTerminalRuntime {
             .take(32)
             .forEach { directory ->
                 val state = runCatching { inspect(context, directory.name) }
-                if (state.isSuccess && state.getOrNull()?.phase !in setOf("running", "launching")) {
+                if (state.isSuccess && state.getOrNull()?.phase?.terminal != false) {
                     File(directory, "status.json").delete()
                     File(directory, "status.tmp").delete()
                     File(directory, "lease").delete()
@@ -132,7 +125,9 @@ internal object RustTerminalRuntime {
             if (process.exitValue() != 0) throw IOException("Execution status query failed")
             val value = JSONObject(process.inputStream.readNBytes(1024).decodeToString())
             return PersistedRuntimeExecution(
-                value.getString("id"), value.getString("phase"), value.getInt("revision"),
+                value.getString("id"),
+                RuntimeExecutionPhase.valueOf(value.getString("phase").uppercase(java.util.Locale.ROOT)),
+                value.getInt("revision"),
                 if (value.isNull("exit_code")) null else value.getInt("exit_code")
             )
         } finally {

@@ -76,10 +76,9 @@ private object RustStdioBackend : TermuxStdioBackend {
         require(argv.isNotEmpty()) { "Missing executable" }
         val executable = TermuxProcessEnvironment.resolveStdioExecutable(context, argv.first(), workingDir, overrides)
         // Phase 1 runs Android/Termux CLIs. The existing wrapper owns glibc compatibility.
-        val needsGlibc = executable.inputStream().use { input ->
-            input.readNBytes(4096).toString(Charsets.ISO_8859_1).contains(LocalEnvironmentManager.GLIBC_LOADER)
+        if (TermuxProcessEnvironment.isGlibcExecutable(executable)) {
+            throw IOException("Rust stdio requires a Termux/Bionic CLI. Select Go for glibc.")
         }
-        if (needsGlibc) throw IOException("Rust stdio requires a Termux/Bionic CLI. Select Go for glibc.")
         val environment = TermuxProcessEnvironment.variables(context) + overrides
         val request = JSONObject()
             .put("argv", JSONArray(listOf(executable.absolutePath) + argv.drop(1)))

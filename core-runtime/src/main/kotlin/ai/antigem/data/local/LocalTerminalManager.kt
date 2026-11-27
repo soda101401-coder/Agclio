@@ -1122,9 +1122,14 @@ object LocalTerminalManager {
                 if (runtime is RuntimeEnvironment.Termux && TermuxStdioBackends.rustPackaged(app)) {
                     RustTerminalRuntime.pruneRecords(app)
                 }
-                runCatching { RustTerminalRuntime.discover(runtime) }
-                    .onFailure { Log.w(TAG, "Could not discover local persistent terminals", it) }
-                    .getOrNull()
+                try {
+                    RustTerminalRuntime.discover(runtime)
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (failure: Exception) {
+                    Log.w(TAG, "Could not discover local persistent terminals", failure)
+                    null
+                }
             }
             return withContext(Dispatchers.Main.immediate) {
                 if (_sessions.value.isNotEmpty()) return@withContext _sessions.value
@@ -1524,8 +1529,13 @@ object LocalTerminalManager {
                 withTimeoutOrNull(1_500) {
                     while (toClose.terminalSession.isRunning) delay(25)
                 }
-                runCatching { RustTerminalRuntime.remove(runtime, persistentId) }
-                    .onFailure { Log.w(TAG, "Could not remove persistent terminal $persistentId", it) }
+                try {
+                    RustTerminalRuntime.remove(runtime, persistentId)
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (failure: Exception) {
+                    Log.w(TAG, "Could not remove persistent terminal $persistentId", failure)
+                }
             }
         }
 
