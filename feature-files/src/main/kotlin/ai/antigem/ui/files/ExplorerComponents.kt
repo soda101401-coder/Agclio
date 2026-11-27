@@ -1,5 +1,7 @@
 package ai.antigem.ui.files
 
+import ai.antigem.ui.designsystem.DsRoundedIcons
+
 import ai.antigem.ui.designsystem.DsSelectionCheck
 import ai.antigem.core.resources.R
 import androidx.compose.ui.res.stringResource
@@ -146,7 +148,7 @@ internal fun EntryIcon(entry: ExplorerEntry, size: Dp, thumbnails: Boolean, corn
                     .background(MaterialTheme.colorScheme.surface),
                 contentAlignment = Alignment.Center
             ) {
-                Icon(Icons.Outlined.Link, contentDescription = stringResource(R.string.explorer_components_link), tint = tint, modifier = Modifier.size(size * 0.26f))
+                Icon(DsRoundedIcons.Link, contentDescription = stringResource(R.string.explorer_components_link), tint = tint, modifier = Modifier.size(size * 0.26f))
             }
         }
     }
@@ -293,8 +295,8 @@ internal fun crumbsFor(path: String, home: String): List<Crumb> {
     val clean = path.trimEnd('/').ifBlank { "/" }
     val storage = listOf("/storage/emulated/0", "/sdcard").firstOrNull { clean == it || clean.startsWith("$it/") }
     val (root, rootPath) = when {
-        home.isNotBlank() && (clean == home || clean.startsWith("$home/")) -> Crumb("主目录", home, Icons.Outlined.Home) to home
-        storage != null -> Crumb("内部存储", storage, Icons.Outlined.PhoneAndroid) to storage
+        home.isNotBlank() && (clean == home || clean.startsWith("$home/")) -> Crumb("主目录", home, DsRoundedIcons.Home) to home
+        storage != null -> Crumb("内部存储", storage, DsRoundedIcons.Device) to storage
         else -> Crumb("根目录", "/", Icons.Outlined.Storage) to "/"
     }
     val rest = clean.removePrefix(rootPath).trim('/').split('/').filter { it.isNotBlank() }
@@ -363,7 +365,7 @@ internal fun BreadcrumbBar(
                     }
                     if (!last) {
                         Icon(
-                            Icons.AutoMirrored.Outlined.KeyboardArrowRight,
+                            DsRoundedIcons.Right,
                             null,
                             modifier = Modifier.size(16.dp),
                             tint = MaterialTheme.colorScheme.outline

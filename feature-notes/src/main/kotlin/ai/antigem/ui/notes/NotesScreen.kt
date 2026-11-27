@@ -1,5 +1,7 @@
 package ai.antigem.ui.notes
 
+import ai.antigem.ui.designsystem.DsRoundedIcons
+
 import ai.antigem.theme.AppColors
 
 import ai.antigem.core.resources.R
@@ -195,7 +197,7 @@ private fun NotesList(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     DsCircleIconButton(
-                        icon = Icons.AutoMirrored.Filled.ArrowBack,
+                        icon = DsRoundedIcons.Back,
                         contentDescription = stringResource(R.string.agent_approval_panel_back),
                         onClick = { if (searching) { searching = false; query = "" } else onClose() }
                     )
@@ -222,7 +224,7 @@ private fun NotesList(
                                 )
                                 if (query.isNotEmpty()) {
                                     Icon(
-                                        Icons.Outlined.Close,
+                                        DsRoundedIcons.Close,
                                         contentDescription = stringResource(R.string.notes_screen_clear_search),
                                         tint = MaterialTheme.colorScheme.onSurfaceVariant,
                                         modifier = Modifier.size(18.dp).clickable { query = "" }
@@ -238,7 +240,7 @@ private fun NotesList(
                             modifier = Modifier.weight(1f)
                         )
                         DsCircleIconButton(
-                            icon = Icons.Outlined.Search,
+                            icon = DsRoundedIcons.Search,
                             contentDescription = stringResource(R.string.browser_screen_search),
                             onClick = { searching = true }
                         )
@@ -303,7 +305,7 @@ private fun NotesList(
                     containerColor = dsHighContrastFill(),
                     contentColor = dsOnHighContrastFill()
                 ) {
-                    Icon(Icons.Outlined.Add, contentDescription = stringResource(R.string.notes_screen_new))
+                    Icon(DsRoundedIcons.Add, contentDescription = stringResource(R.string.notes_screen_new))
                 }
                 DsAnchoredPopup(
                     expanded = showNewMenu,
@@ -368,7 +370,7 @@ private fun NoteCard(note: Note, onClick: () -> Unit) {
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f)
                 )
-                if (note.pinned) Icon(Icons.Outlined.PushPin, stringResource(R.string.notes_screen_pinned), tint = AppColors.primary, modifier = Modifier.size(16.dp))
+                if (note.pinned) Icon(DsRoundedIcons.Pin, stringResource(R.string.notes_screen_pinned), tint = AppColors.primary, modifier = Modifier.size(16.dp))
             }
             if (note.kind == NoteKind.TODO) {
                 note.items.filter { it.text.isNotBlank() }.take(4).forEach { item ->
@@ -432,13 +434,13 @@ private fun NoteEditor(note: Note, onBack: () -> Unit, onDelete: () -> Unit) {
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 DsCircleIconButton(
-                    icon = Icons.AutoMirrored.Filled.ArrowBack,
+                    icon = DsRoundedIcons.Back,
                     contentDescription = stringResource(R.string.agent_approval_panel_back),
                     onClick = onBack
                 )
                 Spacer(Modifier.weight(1f))
                 DsCircleIconButton(
-                    icon = Icons.Outlined.PushPin,
+                    icon = DsRoundedIcons.Pin,
                     contentDescription = if (note.pinned) stringResource(R.string.notes_screen_unpin) else stringResource(R.string.notes_screen_pin),
                     contentColor = if (note.pinned) AppColors.primary else MaterialTheme.colorScheme.onSurface,
                     containerColor = if (note.pinned) AppColors.primary.copy(alpha = 0.14f) else dsSoftSelectedFill(),
@@ -446,7 +448,7 @@ private fun NoteEditor(note: Note, onBack: () -> Unit, onDelete: () -> Unit) {
                 )
                 Box {
                     DsCircleIconButton(
-                        icon = Icons.Outlined.MoreVert,
+                        icon = DsRoundedIcons.More,
                         contentDescription = stringResource(R.string.text_selection_more),
                         onClick = { showMenu = true }
                     )
@@ -559,7 +561,7 @@ private fun NoteEditor(note: Note, onBack: () -> Unit, onDelete: () -> Unit) {
                         .padding(vertical = 10.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Icon(Icons.Outlined.Add, null, tint = muted, modifier = Modifier.padding(horizontal = 12.dp).size(20.dp))
+                    Icon(DsRoundedIcons.Add, null, tint = muted, modifier = Modifier.padding(horizontal = 12.dp).size(20.dp))
                     Text(stringResource(R.string.notes_screen_add_item), fontSize = 15.sp, color = muted)
                 }
                 if (note.items.isNotEmpty()) {
@@ -616,7 +618,7 @@ private fun TodoRow(
             modifier = Modifier.weight(1f).focusRequester(focusRequester)
         )
         IconButton(onClick = onRemove, modifier = Modifier.size(36.dp)) {
-            Icon(Icons.Outlined.Close, contentDescription = stringResource(R.string.notes_screen_remove_item), tint = muted, modifier = Modifier.size(18.dp))
+            Icon(DsRoundedIcons.Close, contentDescription = stringResource(R.string.notes_screen_remove_item), tint = muted, modifier = Modifier.size(18.dp))
         }
     }
 }

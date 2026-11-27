@@ -1,5 +1,7 @@
 package ai.antigem.ui.components
 
+import ai.antigem.ui.designsystem.DsRoundedIcons
+
 import ai.antigem.core.resources.R
 import androidx.compose.ui.res.stringResource
 import android.content.Context
@@ -382,7 +384,7 @@ fun LocalTerminalContent(
                                     modifier = Modifier.size(30.dp)
                                 ) {
                                     Icon(
-                                        imageVector = if (isMaximized) Icons.Default.FullscreenExit else Icons.Default.Fullscreen,
+                                        imageVector = if (isMaximized) DsRoundedIcons.FullscreenExit else DsRoundedIcons.Fullscreen,
                                         contentDescription = if (isMaximized) stringResource(R.string.local_terminal_dialog_minimize_restore) else stringResource(R.string.local_terminal_dialog_maximize),
                                         tint = Color.LightGray,
                                         modifier = Modifier.size(20.dp)
@@ -397,7 +399,7 @@ fun LocalTerminalContent(
                                     modifier = Modifier.size(30.dp)
                                 ) {
                                     Icon(
-                                        imageVector = Icons.Default.Refresh,
+                                        imageVector = DsRoundedIcons.Refresh,
                                         contentDescription = stringResource(R.string.chat_screen_retry),
                                         tint = ai.antigem.theme.AppColors.success,
                                         modifier = Modifier.size(18.dp)
@@ -411,7 +413,7 @@ fun LocalTerminalContent(
                                 modifier = Modifier.size(30.dp)
                             ) {
                                 Icon(
-                                    imageVector = Icons.Default.Close,
+                                    imageVector = DsRoundedIcons.Close,
                                     contentDescription = stringResource(R.string.accounts_ui_close),
                                     tint = Color.White,
                                     modifier = Modifier.size(18.dp)
@@ -800,7 +802,7 @@ fun LocalTerminalContent(
                             color = Color.White
                         )
                         Icon(
-                            imageVector = Icons.Default.ArrowDropDown,
+                            imageVector = DsRoundedIcons.Down,
                             contentDescription = stringResource(R.string.local_terminal_dialog_switch_tab),
                             tint = Color.LightGray,
                             modifier = Modifier.size(16.dp)
@@ -850,7 +852,7 @@ fun LocalTerminalContent(
                                             modifier = Modifier.size(20.dp)
                                         ) {
                                             Icon(
-                                                imageVector = Icons.Default.Close,
+                                                imageVector = DsRoundedIcons.Close,
                                                 contentDescription = stringResource(R.string.floating_terminal_inspector_close_tab),
                                                 tint = Color.Gray,
                                                 modifier = Modifier.size(12.dp)
@@ -887,7 +889,7 @@ fun LocalTerminalContent(
                         ) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Icon(
-                                    imageVector = Icons.Default.Add,
+                                    imageVector = DsRoundedIcons.Add,
                                     contentDescription = stringResource(R.string.browser_screen_new_tab),
                                     tint = if (!isSyncingTmux) AppColors.primary else Color.Gray,
                                     modifier = Modifier.size(16.dp)
@@ -929,7 +931,7 @@ fun LocalTerminalContent(
                     modifier = Modifier.size(24.dp)
                 ) {
                     Icon(
-                        imageVector = Icons.Default.Close,
+                        imageVector = DsRoundedIcons.Close,
                         contentDescription = stringResource(R.string.accounts_ui_close),
                         tint = Color.White,
                         modifier = Modifier.size(14.dp)

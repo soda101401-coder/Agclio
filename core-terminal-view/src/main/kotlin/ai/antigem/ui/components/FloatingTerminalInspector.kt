@@ -1,5 +1,7 @@
 package ai.antigem.ui.components
 
+import ai.antigem.ui.designsystem.DsRoundedIcons
+
 import ai.antigem.core.resources.R
 import androidx.compose.ui.res.stringResource
 import android.content.ClipData
@@ -124,7 +126,7 @@ fun FloatingTerminalInspector(
                 Spacer(modifier = Modifier.width(5.dp))
 
                 Icon(
-                    imageVector = Icons.Default.Terminal,
+                    imageVector = DsRoundedIcons.Terminal,
                     contentDescription = stringResource(R.string.floating_terminal_inspector_terminal),
                     tint = AppColors.primary,
                     modifier = Modifier.size(14.dp)
@@ -216,7 +218,7 @@ private fun TerminalInspectorDialogContent(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Icon(
-                    imageVector = Icons.Default.Terminal,
+                    imageVector = DsRoundedIcons.Terminal,
                     contentDescription = null,
                     tint = AppColors.primary,
                     modifier = Modifier.size(18.dp)
@@ -238,7 +240,7 @@ private fun TerminalInspectorDialogContent(
                     modifier = Modifier.size(30.dp)
                 ) {
                     Icon(
-                        imageVector = Icons.Default.Close,
+                        imageVector = DsRoundedIcons.Close,
                         contentDescription = stringResource(R.string.accounts_ui_close),
                         tint = Color.Gray,
                         modifier = Modifier.size(18.dp)
@@ -302,7 +304,7 @@ private fun TerminalInspectorDialogContent(
                             if (isSelected && tabs.size > 1 && !tab.isPrimary) {
                                 Spacer(modifier = Modifier.width(6.dp))
                                 Icon(
-                                    imageVector = Icons.Default.Close,
+                                    imageVector = DsRoundedIcons.Close,
                                     contentDescription = stringResource(R.string.floating_terminal_inspector_close_tab),
                                     tint = Color.Gray,
                                     modifier = Modifier
@@ -328,7 +330,7 @@ private fun TerminalInspectorDialogContent(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Icon(
-                            imageVector = Icons.Default.Add,
+                            imageVector = DsRoundedIcons.Add,
                             contentDescription = stringResource(R.string.floating_terminal_inspector_new_session),
                             tint = AppColors.primary,
                             modifier = Modifier.size(15.dp)
@@ -347,7 +349,7 @@ private fun TerminalInspectorDialogContent(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Icon(
-                        imageVector = Icons.Default.Folder,
+                        imageVector = DsRoundedIcons.Folder,
                         contentDescription = null,
                         tint = Color.Gray,
                         modifier = Modifier.size(13.dp)
@@ -394,7 +396,7 @@ private fun TerminalInspectorDialogContent(
                         verticalArrangement = Arrangement.Center
                     ) {
                         Icon(
-                            imageVector = Icons.Default.Terminal,
+                            imageVector = DsRoundedIcons.Terminal,
                             contentDescription = null,
                             tint = Color.DarkGray,
                             modifier = Modifier.size(36.dp)
@@ -498,7 +500,7 @@ private fun TerminalInspectorDialogContent(
                             )
                         } else {
                             Icon(
-                                imageVector = Icons.Default.PlayArrow,
+                                imageVector = DsRoundedIcons.Play,
                                 contentDescription = stringResource(R.string.agy_cloud_ui_run),
                                 tint = Color.White,
                                 modifier = Modifier.size(18.dp)
@@ -600,7 +602,7 @@ private fun TerminalCommandCard(
                     modifier = Modifier.size(22.dp)
                 ) {
                     Icon(
-                        imageVector = Icons.Outlined.ContentCopy,
+                        imageVector = DsRoundedIcons.Copy,
                         contentDescription = stringResource(R.string.copy_text),
                         tint = Color.Gray,
                         modifier = Modifier.size(13.dp)

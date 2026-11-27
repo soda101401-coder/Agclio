@@ -1,5 +1,7 @@
 package ai.antigem.ui.components
 
+import ai.antigem.ui.designsystem.DsRoundedIcons
+
 import ai.antigem.data.local.LocalPtySession
 import ai.antigem.domain.model.AgentKind
 import ai.antigem.theme.AntiGemDesign
@@ -219,7 +221,7 @@ fun NativeCliTerminalDialog(
                         )
 
                         Icon(
-                            imageVector = Icons.Outlined.Terminal,
+                            imageVector = DsRoundedIcons.Terminal,
                             contentDescription = null,
                             tint = AppColors.editorText.copy(alpha = 0.85f),
                             modifier = Modifier.size(16.dp)
@@ -255,7 +257,7 @@ fun NativeCliTerminalDialog(
                                 horizontalArrangement = Arrangement.spacedBy(4.dp)
                             ) {
                                 Icon(
-                                    imageVector = Icons.AutoMirrored.Outlined.ArrowBack,
+                                    imageVector = DsRoundedIcons.Back,
                                     contentDescription = "返回统一聊天",
                                     tint = AppColors.primary,
                                     modifier = Modifier.size(14.dp)
@@ -321,7 +323,7 @@ fun NativeCliTerminalDialog(
                                     text = "重试启动",
                                     onClick = { launchAttempt++ },
                                     kind = DsButtonKind.PRIMARY,
-                                    leadingIcon = Icons.Outlined.Refresh
+                                    leadingIcon = DsRoundedIcons.Refresh
                                 )
                                 DsButton(
                                     text = "返回统一聊天",

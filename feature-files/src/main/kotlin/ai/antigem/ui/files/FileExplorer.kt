@@ -1,5 +1,7 @@
 package ai.antigem.ui.files
 
+import ai.antigem.ui.designsystem.DsRoundedIcons
+
 import androidx.core.view.WindowCompat
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.window.DialogWindowProvider
@@ -651,15 +653,15 @@ fun FileExplorer(
                             onMenu = { selMenuOpen = it },
                             menu = {
                                 val sel = selected.values.toList()
-                                DsActionItem(text = { Text(stringResource(R.string.share_text)) }, leadingIcon = { Icon(Icons.Outlined.Share, null) }, onClick = { selMenuOpen = false; shareEntries(sel) })
+                                DsActionItem(text = { Text(stringResource(R.string.share_text)) }, leadingIcon = { Icon(DsRoundedIcons.Share, null) }, onClick = { selMenuOpen = false; shareEntries(sel) })
                                 DsActionItem(text = { Text(stringResource(R.string.explorer_dialogs_compress_to_zip)) }, leadingIcon = { Icon(Icons.Outlined.FolderZip, null) }, onClick = { selMenuOpen = false; compressTargets = sel })
-                                DsActionItem(text = { Text(stringResource(R.string.explorer_dialogs_copy_to)) }, leadingIcon = { Icon(Icons.Outlined.FileCopy, null) }, onClick = { selMenuOpen = false; destRequest = DestRequest(DestOp.COPY, sel, side) })
+                                DsActionItem(text = { Text(stringResource(R.string.explorer_dialogs_copy_to)) }, leadingIcon = { Icon(DsRoundedIcons.Copy, null) }, onClick = { selMenuOpen = false; destRequest = DestRequest(DestOp.COPY, sel, side) })
                                 DsActionItem(text = { Text(stringResource(R.string.explorer_dialogs_move_to)) }, leadingIcon = { Icon(Icons.AutoMirrored.Outlined.DriveFileMove, null) }, onClick = { selMenuOpen = false; destRequest = DestRequest(DestOp.MOVE, sel, side) })
                                 if (sel.size == 1) {
                                     DsActionItem(text = { Text(stringResource(R.string.agy_cloud_ui_rename)) }, leadingIcon = { Icon(Icons.Outlined.DriveFileRenameOutline, null) }, onClick = { selMenuOpen = false; renameTarget = sel.first() })
-                                    DsActionItem(text = { Text(stringResource(R.string.explorer_dialogs_details)) }, leadingIcon = { Icon(Icons.Outlined.Info, null) }, onClick = { selMenuOpen = false; detailsFor = sel.first() })
+                                    DsActionItem(text = { Text(stringResource(R.string.explorer_dialogs_details)) }, leadingIcon = { Icon(DsRoundedIcons.About, null) }, onClick = { selMenuOpen = false; detailsFor = sel.first() })
                                 }
-                                DsActionItem(text = { Text(stringResource(R.string.file_explorer_copy_paths)) }, leadingIcon = { Icon(Icons.Outlined.Link, null) }, onClick = {
+                                DsActionItem(text = { Text(stringResource(R.string.file_explorer_copy_paths)) }, leadingIcon = { Icon(DsRoundedIcons.Link, null) }, onClick = {
                                     selMenuOpen = false; copyText(context, sel.joinToString("\n") { it.path }); snack(context.getString(R.string.workspace_file_paths_copied))
                                 })
                             }
@@ -699,13 +701,13 @@ fun FileExplorer(
                         )
                         else -> Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                             IconButton(onClick = { if (!goBack()) onClose() }) {
-                                Icon(if (inDialog && history.isEmpty()) Icons.Outlined.Close else Icons.AutoMirrored.Filled.ArrowBack, contentDescription = stringResource(R.string.agent_approval_panel_back))
+                                Icon(if (inDialog && history.isEmpty()) DsRoundedIcons.Close else DsRoundedIcons.Back, contentDescription = stringResource(R.string.agent_approval_panel_back))
                             }
                             Column(Modifier.weight(1f).padding(start = 2.dp)) {
                                 if (title != null) Text(title, fontSize = 12.sp, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                 Text(folderName, fontSize = if (title != null) 18.sp else 20.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             }
-                            IconButton(onClick = { searching = true }) { Icon(Icons.Outlined.Search, contentDescription = stringResource(R.string.browser_screen_search)) }
+                            IconButton(onClick = { searching = true }) { Icon(DsRoundedIcons.Search, contentDescription = stringResource(R.string.browser_screen_search)) }
                             // phone-only mode: tabs on demand (server / PC mode always shows them)
                             if (multiTab && !phoneTab) {
                                 IconButton(onClick = { setTabsOn(!tabMode) }) {
@@ -714,10 +716,10 @@ fun FileExplorer(
                                 }
                             }
                             IconButton(onClick = { ExplorerPrefs.update { it.copy(grid = !it.grid) } }) {
-                                Icon(if (settings.grid) Icons.AutoMirrored.Outlined.ViewList else Icons.Outlined.GridView, contentDescription = if (settings.grid) stringResource(R.string.file_explorer_list_view) else stringResource(R.string.file_explorer_grid_view))
+                                Icon(if (settings.grid) DsRoundedIcons.List else DsRoundedIcons.Grid, contentDescription = if (settings.grid) stringResource(R.string.file_explorer_list_view) else stringResource(R.string.file_explorer_grid_view))
                             }
                             Box {
-                                IconButton(onClick = { viewOptionsOpen = false; menuOpen = true }) { Icon(Icons.Outlined.MoreVert, contentDescription = stringResource(R.string.text_selection_more)) }
+                                IconButton(onClick = { viewOptionsOpen = false; menuOpen = true }) { Icon(DsRoundedIcons.More, contentDescription = stringResource(R.string.text_selection_more)) }
                                 DsAnchoredPopup(expanded = menuOpen, onDismissRequest = { menuOpen = false; viewOptionsOpen = false },
                                     fitContent = true) {
                                     if (viewOptionsOpen) {
@@ -727,24 +729,24 @@ fun FileExplorer(
                                             rememberedCount = remembered,
                                             onForgetChoices = { ExplorerPrefs.forgetChoices(); remembered = 0; snack(context.getString(R.string.workspace_file_open_with_cleared)) })
                                     } else {
-                                    DsActionItem(text = { Text(stringResource(R.string.file_explorer_new_folder)) }, leadingIcon = { Icon(Icons.Outlined.CreateNewFolder, null) }, onClick = { menuOpen = false; newIsDir = true })
+                                    DsActionItem(text = { Text(stringResource(R.string.file_explorer_new_folder)) }, leadingIcon = { Icon(DsRoundedIcons.FolderAdd, null) }, onClick = { menuOpen = false; newIsDir = true })
                                     DsActionItem(text = { Text(stringResource(R.string.file_explorer_new_file)) }, leadingIcon = { Icon(Icons.Outlined.NoteAdd, null) }, onClick = { menuOpen = false; newIsDir = false })
                                     DsHairlineDivider()
-                                    if (!pickingFolder) DsActionItem(text = { Text(stringResource(R.string.claude_providers_page_select_all)) }, leadingIcon = { Icon(Icons.Outlined.SelectAll, null) }, onClick = { menuOpen = false; visible.forEach { selected[it.path] = it } })
+                                    if (!pickingFolder) DsActionItem(text = { Text(stringResource(R.string.claude_providers_page_select_all)) }, leadingIcon = { Icon(DsRoundedIcons.SelectAll, null) }, onClick = { menuOpen = false; visible.forEach { selected[it.path] = it } })
                                     DsActionItem(
                                         text = { Text(stringResource(R.string.file_explorer_show_hidden_files)) },
-                                        leadingIcon = { Icon(if (settings.showHidden) Icons.Outlined.Visibility else Icons.Outlined.VisibilityOff, null) },
+                                        leadingIcon = { Icon(if (settings.showHidden) DsRoundedIcons.Eye else DsRoundedIcons.EyeOff, null) },
                                         trailingIcon = { DsCheckbox(checked = settings.showHidden, onCheckedChange = null) },
                                         onClick = { ExplorerPrefs.update { it.copy(showHidden = !it.showHidden) } }
                                     )
-                                    DsActionItem(text = { Text(stringResource(R.string.file_explorer_sort_view)) }, leadingIcon = { Icon(Icons.Outlined.Sort, null) }, onClick = { viewOptionsOpen = true })
-                                    DsActionItem(text = { Text(stringResource(R.string.agent_sheet_ui_refresh)) }, leadingIcon = { Icon(Icons.Outlined.Refresh, null) }, onClick = { menuOpen = false; reload(silent = false) })
+                                    DsActionItem(text = { Text(stringResource(R.string.file_explorer_sort_view)) }, leadingIcon = { Icon(DsRoundedIcons.Sort, null) }, onClick = { viewOptionsOpen = true })
+                                    DsActionItem(text = { Text(stringResource(R.string.agent_sheet_ui_refresh)) }, leadingIcon = { Icon(DsRoundedIcons.Refresh, null) }, onClick = { menuOpen = false; reload(silent = false) })
                                     DsHairlineDivider()
                                     if (onOpenFolderInIde != null && side == ExplorerSide.BRIDGE) {
-                                        DsActionItem(text = { Text(stringResource(R.string.file_explorer_open_this_folder_in_ide)) }, leadingIcon = { Icon(Icons.Outlined.Code, null) }, onClick = { menuOpen = false; onOpenFolderInIde(path) })
+                                        DsActionItem(text = { Text(stringResource(R.string.file_explorer_open_this_folder_in_ide)) }, leadingIcon = { Icon(DsRoundedIcons.Code, null) }, onClick = { menuOpen = false; onOpenFolderInIde(path) })
                                     }
-                                    DsActionItem(text = { Text(stringResource(R.string.file_explorer_copy_folder_path)) }, leadingIcon = { Icon(Icons.Outlined.Link, null) }, onClick = { menuOpen = false; copyText(context, path); snack(context.getString(R.string.workspace_file_path_copied)) })
-                                    DsActionItem(text = { Text(stringResource(R.string.file_explorer_folder_details)) }, leadingIcon = { Icon(Icons.Outlined.Info, null) }, onClick = {
+                                    DsActionItem(text = { Text(stringResource(R.string.file_explorer_copy_folder_path)) }, leadingIcon = { Icon(DsRoundedIcons.Link, null) }, onClick = { menuOpen = false; copyText(context, path); snack(context.getString(R.string.workspace_file_path_copied)) })
+                                    DsActionItem(text = { Text(stringResource(R.string.file_explorer_folder_details)) }, leadingIcon = { Icon(DsRoundedIcons.About, null) }, onClick = {
                                         menuOpen = false
                                         detailsFor = ExplorerEntry(name = path.trimEnd('/').substringAfterLast('/').ifBlank { "/" }, path = path, isDir = true, childCount = entries.size)
                                     })
@@ -858,7 +860,7 @@ fun FileExplorer(
                     shape = CircleShape,
                     containerColor = dsHighContrastFill(),
                     contentColor = dsOnHighContrastFill()
-                ) { Icon(Icons.Outlined.Add, contentDescription = stringResource(R.string.workspace_folder_browser_dialog_create)) }
+                ) { Icon(DsRoundedIcons.Add, contentDescription = stringResource(R.string.workspace_folder_browser_dialog_create)) }
             }
         }
     ) { padding ->
@@ -876,7 +878,7 @@ fun FileExplorer(
             }
             when {
                 !storageOk && (!loaded || entries.isEmpty()) -> EmptyState(
-                    Icons.Outlined.PhoneAndroid, "允许访问这台手机的文件",
+                    DsRoundedIcons.Device, "允许访问这台手机的文件",
                     "AntiGem 需要「所有文件访问权限」才能显示和复制这台手机的存储内容。"
                 ) {
                     DsButton(
@@ -908,7 +910,7 @@ fun FileExplorer(
                     if (deep) "在 $folderName 下面没有名为「$query」的内容。" else "这个文件夹里没有内容。按键盘上的搜索键可以在所有子文件夹里查找。"
                 )
                 visible.isEmpty() && !searching -> EmptyState(
-                    Icons.Outlined.FolderOpen,
+                    DsRoundedIcons.FolderOpen,
                     if (entries.isEmpty()) "这个文件夹是空的" else "这里只有隐藏文件",
                     if (entries.isEmpty()) "点 + 新建文件或文件夹。" else "在菜单里打开「显示隐藏文件」就能看到它们。"
                 )
@@ -1046,7 +1048,7 @@ fun FileExplorer(
     newIsDir?.let { isDir ->
         NameDialog(
             title = if (isDir) stringResource(R.string.workspace_file_new_folder) else stringResource(R.string.workspace_file_new_file),
-            icon = if (isDir) Icons.Outlined.CreateNewFolder else Icons.Outlined.NoteAdd,
+            icon = if (isDir) DsRoundedIcons.FolderAdd else Icons.Outlined.NoteAdd,
             initial = "",
             confirmLabel = stringResource(R.string.workspace_file_create),
             selectStem = false,
@@ -1360,9 +1362,9 @@ private fun PickSelectionBar(
     onPick: () -> Unit
 ) {
     Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-        IconButton(onClick = onClear) { Icon(Icons.Outlined.Close, contentDescription = stringResource(R.string.file_explorer_clear_selection)) }
+        IconButton(onClick = onClear) { Icon(DsRoundedIcons.Close, contentDescription = stringResource(R.string.file_explorer_clear_selection)) }
         Text(stringResource(R.string.file_explorer_selected, count.toString()), fontSize = 19.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
-        IconButton(onClick = onSelectAll) { Icon(if (allSelected) Icons.Outlined.Deselect else Icons.Outlined.SelectAll, contentDescription = stringResource(R.string.file_explorer_select_all_files)) }
+        IconButton(onClick = onSelectAll) { Icon(if (allSelected) Icons.Outlined.Deselect else DsRoundedIcons.SelectAll, contentDescription = stringResource(R.string.file_explorer_select_all_files)) }
         DsButton(
             text = "$label ($count)",
             onClick = onPick,
@@ -1386,14 +1388,14 @@ private fun SelectionBar(
     menu: @Composable ColumnScope.() -> Unit
 ) {
     Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-        IconButton(onClick = onClear) { Icon(Icons.Outlined.Close, contentDescription = stringResource(R.string.file_explorer_clear_selection)) }
+        IconButton(onClick = onClear) { Icon(DsRoundedIcons.Close, contentDescription = stringResource(R.string.file_explorer_clear_selection)) }
         Text(stringResource(R.string.file_explorer_selected, count.toString()), fontSize = 19.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
-        IconButton(onClick = onSelectAll) { Icon(if (allSelected) Icons.Outlined.Deselect else Icons.Outlined.SelectAll, contentDescription = stringResource(R.string.claude_providers_page_select_all)) }
-        IconButton(onClick = onCopy) { Icon(Icons.Outlined.ContentCopy, contentDescription = stringResource(R.string.copy_text)) }
-        IconButton(onClick = onCut) { Icon(Icons.Outlined.ContentCut, contentDescription = stringResource(R.string.file_explorer_cut)) }
-        IconButton(onClick = onDelete) { Icon(Icons.Outlined.Delete, contentDescription = stringResource(R.string.browser_screen_delete), tint = MaterialTheme.colorScheme.error) }
+        IconButton(onClick = onSelectAll) { Icon(if (allSelected) Icons.Outlined.Deselect else DsRoundedIcons.SelectAll, contentDescription = stringResource(R.string.claude_providers_page_select_all)) }
+        IconButton(onClick = onCopy) { Icon(DsRoundedIcons.Copy, contentDescription = stringResource(R.string.copy_text)) }
+        IconButton(onClick = onCut) { Icon(DsRoundedIcons.Cut, contentDescription = stringResource(R.string.file_explorer_cut)) }
+        IconButton(onClick = onDelete) { Icon(DsRoundedIcons.Delete, contentDescription = stringResource(R.string.browser_screen_delete), tint = MaterialTheme.colorScheme.error) }
         Box {
-            IconButton(onClick = { onMenu(true) }) { Icon(Icons.Outlined.MoreVert, contentDescription = stringResource(R.string.text_selection_more)) }
+            IconButton(onClick = { onMenu(true) }) { Icon(DsRoundedIcons.More, contentDescription = stringResource(R.string.text_selection_more)) }
             DsAnchoredPopup(expanded = menuOpen, onDismissRequest = { onMenu(false) }, fitContent = true, content = menu)
         }
     }
@@ -1413,7 +1415,7 @@ private fun SearchBar(
     LaunchedEffect(Unit) { focus.requestFocus() }
     Column {
         Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-            IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = stringResource(R.string.file_explorer_close_search)) }
+            IconButton(onClick = onBack) { Icon(DsRoundedIcons.Back, contentDescription = stringResource(R.string.file_explorer_close_search)) }
             DsSearchField(
                 value = query,
                 onValueChange = onQuery,
@@ -1440,7 +1442,7 @@ private fun ClipboardBar(count: Int, firstName: String, move: Boolean, enabled: 
         modifier = Modifier.padding(horizontal = AntiGemDesign.spacing.screenHorizontal, vertical = 6.dp).fillMaxWidth()
     ) {
         Row(Modifier.padding(start = 14.dp, end = 10.dp, top = 10.dp, bottom = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-            Icon(if (move) Icons.Outlined.ContentCut else Icons.Outlined.ContentCopy, null, tint = MaterialTheme.colorScheme.onSurface, modifier = Modifier.size(20.dp))
+            Icon(if (move) DsRoundedIcons.Cut else DsRoundedIcons.Copy, null, tint = MaterialTheme.colorScheme.onSurface, modifier = Modifier.size(20.dp))
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
                 Text(
@@ -1459,7 +1461,7 @@ private fun ClipboardBar(count: Int, firstName: String, move: Boolean, enabled: 
             )
             DsPrimaryPillButton(
                 text = stringResource(R.string.paste_text),
-                leadingIcon = Icons.Outlined.ContentPaste,
+                leadingIcon = DsRoundedIcons.Paste,
                 enabled = enabled,
                 onClick = onPaste
             )
@@ -1482,7 +1484,7 @@ private fun ConfirmFolderBar(folderName: String, path: String, label: String, en
                 Spacer(Modifier.width(10.dp))
                 DsPrimaryPillButton(
                     text = label,
-                    leadingIcon = Icons.Outlined.Check,
+                    leadingIcon = DsRoundedIcons.Check,
                     enabled = enabled,
                     onClick = onConfirm
                 )
@@ -1505,7 +1507,7 @@ private fun SaveBar(name: String, folderName: String, onName: (String) -> Unit, 
                         onValueChange = onName,
                         singleLine = true,
                         placeholder = stringResource(R.string.file_explorer_file_name),
-                        leadingIcon = { Icon(Icons.Outlined.Description, null) },
+                        leadingIcon = { Icon(DsRoundedIcons.File, null) },
                         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
                         keyboardActions = KeyboardActions(onDone = { if (enabled) onSave() }),
                         modifier = Modifier.weight(1f)
@@ -1515,7 +1517,7 @@ private fun SaveBar(name: String, folderName: String, onName: (String) -> Unit, 
                         text = stringResource(R.string.claude_providers_page_save),
                         onClick = onSave,
                         enabled = enabled,
-                        leadingIcon = Icons.Outlined.Save,
+                        leadingIcon = DsRoundedIcons.Save,
                         minHeight = 50.dp
                     )
                 }
@@ -1562,7 +1564,7 @@ private fun SideTabs(side: ExplorerSide, bridgeName: String, enabled: Boolean, o
             }
         }
         Tab(ExplorerSide.BRIDGE, bridgeName, Icons.Outlined.Computer, Modifier.weight(1f))
-        Tab(ExplorerSide.PHONE, stringResource(R.string.workspace_file_this_phone), Icons.Outlined.PhoneAndroid, Modifier.weight(1f))
+        Tab(ExplorerSide.PHONE, stringResource(R.string.workspace_file_this_phone), DsRoundedIcons.Device, Modifier.weight(1f))
     }
 }
 
@@ -1608,9 +1610,9 @@ private fun FolderTabs(
                     Row(Modifier.padding(start = 10.dp, end = if (tabs.size > 1) 2.dp else 12.dp), verticalAlignment = Alignment.CenterVertically) {
                         Icon(
                             when {
-                                showSides && t.side == ExplorerSide.PHONE -> Icons.Outlined.PhoneAndroid
+                                showSides && t.side == ExplorerSide.PHONE -> DsRoundedIcons.Device
                                 showSides -> Icons.Outlined.Computer
-                                else -> Icons.Outlined.Folder
+                                else -> DsRoundedIcons.Folder
                             },
                             null,
                             tint = if (on) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
@@ -1624,7 +1626,7 @@ private fun FolderTabs(
                         )
                         if (tabs.size > 1) {
                             IconButton(onClick = { onClose(i) }, modifier = Modifier.size(28.dp)) {
-                                Icon(Icons.Outlined.Close, contentDescription = stringResource(R.string.browser_screen_close_tab), modifier = Modifier.size(14.dp),
+                                Icon(DsRoundedIcons.Close, contentDescription = stringResource(R.string.browser_screen_close_tab), modifier = Modifier.size(14.dp),
                                     tint = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
                         }
@@ -1634,12 +1636,12 @@ private fun FolderTabs(
         }
         Box {
             IconButton(onClick = { if (showSides) addMenu = true else onAdd(ExplorerSide.BRIDGE) }) {
-                Icon(Icons.Outlined.Add, contentDescription = stringResource(R.string.browser_screen_new_tab_2))
+                Icon(DsRoundedIcons.Add, contentDescription = stringResource(R.string.browser_screen_new_tab_2))
             }
             DsAnchoredPopup(expanded = addMenu, onDismissRequest = { addMenu = false }, fitContent = true) {
                 DsActionItem(text = { Text(stringResource(R.string.file_explorer_new_tab_on, bridgeName.toString())) }, leadingIcon = { Icon(Icons.Outlined.Computer, null) },
                     onClick = { addMenu = false; onAdd(ExplorerSide.BRIDGE) })
-                DsActionItem(text = { Text(stringResource(R.string.file_explorer_new_tab_on_this_phone)) }, leadingIcon = { Icon(Icons.Outlined.PhoneAndroid, null) },
+                DsActionItem(text = { Text(stringResource(R.string.file_explorer_new_tab_on_this_phone)) }, leadingIcon = { Icon(DsRoundedIcons.Device, null) },
                     onClick = { addMenu = false; onAdd(ExplorerSide.PHONE) })
             }
         }

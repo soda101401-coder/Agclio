@@ -1,5 +1,7 @@
 package ai.antigem.ui.components
 
+import ai.antigem.ui.designsystem.DsRoundedIcons
+
 import ai.antigem.core.resources.R
 import androidx.compose.ui.res.stringResource
 import android.view.KeyEvent
@@ -188,7 +190,7 @@ fun LocalServerOutputDialog(
                             modifier = Modifier.size(34.dp)
                         ) {
                             Icon(
-                                imageVector = Icons.Default.ContentCopy,
+                                imageVector = DsRoundedIcons.Copy,
                                 contentDescription = stringResource(R.string.local_server_output_dialog_copy_log),
                                 tint = textPrimary,
                                 modifier = Modifier.size(18.dp)
@@ -203,7 +205,7 @@ fun LocalServerOutputDialog(
                                 modifier = Modifier.size(34.dp)
                             ) {
                                 Icon(
-                                    imageVector = Icons.Default.PlayArrow,
+                                    imageVector = DsRoundedIcons.Play,
                                     contentDescription = stringResource(R.string.local_server_output_dialog_start_server),
                                     tint = if (status is LocalServerStatus.Stopping) Color.Gray else AppColors.primary,
                                     modifier = Modifier.size(18.dp)
@@ -218,7 +220,7 @@ fun LocalServerOutputDialog(
                                 modifier = Modifier.size(34.dp)
                             ) {
                                 Icon(
-                                    imageVector = Icons.Default.Stop,
+                                    imageVector = DsRoundedIcons.Stop,
                                     contentDescription = stringResource(R.string.local_server_output_dialog_stop_server),
                                     tint = ai.antigem.theme.AppColors.danger,
                                     modifier = Modifier.size(20.dp)
@@ -232,7 +234,7 @@ fun LocalServerOutputDialog(
                             modifier = Modifier.size(34.dp)
                         ) {
                             Icon(
-                                imageVector = Icons.Default.Close,
+                                imageVector = DsRoundedIcons.Close,
                                 contentDescription = stringResource(R.string.accounts_ui_close),
                                 tint = textPrimary,
                                 modifier = Modifier.size(20.dp)

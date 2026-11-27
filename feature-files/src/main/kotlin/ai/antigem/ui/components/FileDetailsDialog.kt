@@ -1,5 +1,7 @@
 package ai.antigem.ui.components
 
+import ai.antigem.ui.designsystem.DsRoundedIcons
+
 import ai.antigem.core.resources.R
 import ai.antigem.theme.AntiGemDesign
 import ai.antigem.ui.designsystem.DsButton
@@ -148,7 +150,7 @@ fun FileDetailsDialog(
                         contentAlignment = Alignment.Center
                     ) {
                         Icon(
-                            imageVector = if (isDir) Icons.Default.Folder else Icons.Default.InsertDriveFile,
+                            imageVector = if (isDir) DsRoundedIcons.Folder else DsRoundedIcons.File,
                             contentDescription = null,
                             tint = if (isDir) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.primary,
                             modifier = Modifier.size(24.dp)
@@ -196,11 +198,11 @@ fun FileDetailsDialog(
                 Spacer(modifier = Modifier.height(10.dp))
 
                 DetailRow(
-                    icon = Icons.Outlined.FolderOpen,
+                    icon = DsRoundedIcons.FolderOpen,
                     label = stringResource(R.string.file_details_dialog_location),
                     value = path,
                     isMonospace = true,
-                    actionIcon = Icons.Default.ContentCopy,
+                    actionIcon = DsRoundedIcons.Copy,
                     actionDescription = "复制路径",
                     onActionClick = {
                         clipboardManager.setText(AnnotatedString(path))
@@ -238,7 +240,7 @@ fun FileDetailsDialog(
                 Spacer(modifier = Modifier.height(10.dp))
 
                 DetailRow(
-                    icon = Icons.Outlined.Security,
+                    icon = DsRoundedIcons.Security,
                     label = stringResource(R.string.app_permissions_dialog_permissions),
                     value = permissionsInfo,
                     isMonospace = true
