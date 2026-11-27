@@ -206,6 +206,7 @@ fun SettingsDialog(
         else -> SettingsSection.MAIN
     }
     var currentSection by rememberSaveable { mutableStateOf(entrySection) }
+    var runtimeBackRequest by remember { mutableStateOf(0) }
     // The chroot being edited can differ from the one currently in use.
     var chrootManagePath by rememberSaveable { mutableStateOf<String?>(null) }
     var claudePage by rememberSaveable { mutableStateOf(initialClaudePage ?: ai.antigem.ui.claude.ClaudeSettingsPage.ACCOUNT) }
@@ -257,7 +258,12 @@ fun SettingsDialog(
         ) {
             AppPageNavDisplay(
                 backStack = sectionStack,
-                onBack = { if (isActive && currentSection != SettingsSection.MAIN) currentSection = currentSection.parent },
+                onBack = {
+                    if (isActive && currentSection != SettingsSection.MAIN) {
+                        if (currentSection == SettingsSection.SERVERS) runtimeBackRequest++
+                        else currentSection = currentSection.parent
+                    }
+                },
                 modifier = Modifier.fillMaxSize()
             ) { section ->
                 Column(
@@ -287,6 +293,7 @@ fun SettingsDialog(
                             title = headerTitle,
                             onBack = {
                                 if (isRoot) onDismiss()
+                                else if (section == SettingsSection.SERVERS) runtimeBackRequest++
                                 else currentSection = section.parent
                             },
                             close = isRoot
@@ -381,6 +388,8 @@ fun SettingsDialog(
                             cardBg = cardBg,
                             cardBorder = cardBorder,
                             onInstallTermux = onInstallLocalTools,
+                            backRequest = runtimeBackRequest,
+                            onNavigateBack = { if (currentSection == SettingsSection.SERVERS) currentSection = SettingsSection.SERVERS.parent },
                             onManageChroot = { path ->
                                 chrootManagePath = path
                                 currentSection = SettingsSection.UBUNTU_CHROOT

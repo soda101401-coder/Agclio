@@ -1,5 +1,17 @@
 package ai.antigem.ui.settings
 
+import androidx.compose.material.icons.outlined.Check
+import androidx.compose.material.icons.outlined.Folder
+import androidx.compose.material.icons.outlined.HelpOutline
+import androidx.compose.material.icons.outlined.VpnKey
+import androidx.compose.material.icons.outlined.SettingsEthernet
+import androidx.compose.material.icons.outlined.Storage
+import androidx.compose.material.icons.outlined.Add
+import androidx.compose.material.icons.outlined.Edit
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.ui.semantics.Role
+
 import ai.antigem.core.resources.R
 import ai.antigem.data.local.LocalServerManager
 import ai.antigem.data.local.LocalEnvironmentManager
@@ -14,20 +26,15 @@ import ai.antigem.ui.designsystem.DsSettingsRow
 import ai.antigem.ui.designsystem.DsSectionHeader
 import ai.antigem.theme.QuotaGreen
 import ai.antigem.ui.components.bouncyVerticalScroll
-import ai.antigem.ui.designsystem.DsBottomSheet
 import ai.antigem.ui.designsystem.DsButton
 import ai.antigem.ui.designsystem.DsButtonKind
 import ai.antigem.ui.designsystem.DsCheckbox
 import ai.antigem.ui.designsystem.DsConfirmDialog
-import ai.antigem.ui.designsystem.DsDisclosureHeader
 import ai.antigem.ui.designsystem.DsEmptyState
-import ai.antigem.ui.designsystem.DsExpandableContent
 import ai.antigem.ui.designsystem.DsGroupedCard
-import ai.antigem.ui.designsystem.DsHairlineDivider
 import ai.antigem.ui.designsystem.DsHintBanner
 import ai.antigem.ui.designsystem.DsIconButton
 import ai.antigem.ui.designsystem.DsPasswordField
-import ai.antigem.ui.designsystem.DsStatusPill
 import ai.antigem.ui.designsystem.DsStatusTone
 import ai.antigem.ui.designsystem.DsSwitch
 import ai.antigem.ui.designsystem.DsTextField
@@ -45,7 +52,6 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -173,9 +179,11 @@ internal fun ServersSubScreen(
     isBridgeOnline: Boolean = false,
     cardBg: Color,
     cardBorder: BorderStroke,
-    onSaveServerUrls: (String, String) -> Unit,
+    onSaveServerUrls: suspend (String, String) -> Unit,
     onInstallTermux: () -> Unit = {},
-    onManageChroot: (String) -> Unit = {}
+    onManageChroot: (String) -> Unit = {},
+    backRequest: Int = 0,
+    onNavigateBack: () -> Unit = {}
 ) {
     val coroutineScope = rememberCoroutineScope()
     val context = LocalContext.current
@@ -189,9 +197,9 @@ internal fun ServersSubScreen(
     var phoneChroot by remember { mutableStateOf(authPrefs.isChrootModeSync()) }
     var showFactoryReset by remember { mutableStateOf(false) }
     val installerState by LocalEnvironmentManager.installerState.collectAsState()
-    val canFactoryReset = !remote && !phoneChroot && remember(context, installerState) {
-        LocalEnvironmentManager.isTermuxInstalled(context)
-    }
+    val builtinInstalled = remember(context, installerState) { LocalEnvironmentManager.isTermuxInstalled(context) }
+    val canFactoryReset = !remote && !phoneChroot && builtinInstalled
+    val ubuntuInstalls by ai.antigem.data.local.chroot.ChrootManager.installs.collectAsState()
     var showGuide by remember { mutableStateOf(false) }
     var hubText by remember { mutableStateOf(currentHubUrl.ifBlank { AuthPreferences.DEFAULT_HUB_URL }) }
     var bridgeText by remember { mutableStateOf(currentBridgeUrl.ifBlank { AuthPreferences.DEFAULT_BRIDGE_HTTP_URL }) }
@@ -231,7 +239,7 @@ internal fun ServersSubScreen(
     var listenBridge by remember { mutableStateOf(initListenBridge) }
     var listenHub by remember { mutableStateOf(initListenHub) }
     var listenBind by remember { mutableStateOf(initListenBind) }
-    var showAdvanced by remember { mutableStateOf(false) }
+    var runtimePage by remember { mutableStateOf<RuntimePage?>(null) }
 
     val (initEdgeName, initEdgeValue) = remember { authPrefs.getEdgeHeaderSync() }
     var edgeName by remember { mutableStateOf(initEdgeName) }
@@ -247,6 +255,7 @@ internal fun ServersSubScreen(
     var isTestingSsh by remember { mutableStateOf(false) }
     var saveFeedback by remember { mutableStateOf<String?>(null) }
     var saveIsError by remember { mutableStateOf(false) }
+    var applying by remember { mutableStateOf(false) }
     var showRestartDialog by remember { mutableStateOf(false) }
     var showUnsavedDialog by remember { mutableStateOf(false) }
     var showServerLog by remember { mutableStateOf(false) }
@@ -280,6 +289,9 @@ internal fun ServersSubScreen(
             put("installDir", remoteInstallDir.trim())
             put("listenBridge", listenBridge.trim()); put("listenHub", listenHub.trim()); put("listenBind", listenBind.trim())
         } else {
+            put("phoneChroot", phoneChroot)
+            put("chrootBridgeBin", chrootBridgeBin.trim()); put("chrootAgyBin", chrootAgyBin.trim())
+            put("chrootClaudeBin", chrootClaudeBin.trim()); put("chrootOpenCodeBin", chrootOpenCodeBin.trim()); put("chrootCodexBin", chrootCodexBin.trim())
             put("bridgeBin", bridgeBinPath.trim()); put("agyBin", agyBinPath.trim()); put("claudeBin", claudeBinPath.trim())
             put("openCodeBin", openCodeBinPath.trim())
             put("codexBin", codexBinPath.trim())
@@ -303,6 +315,12 @@ internal fun ServersSubScreen(
             remoteCodexBin = custom(o.optString("codexBin"), RemoteServerManager.DEFAULT_CODEX_BIN)
             listenBridge = o.optString("listenBridge"); listenHub = o.optString("listenHub"); listenBind = o.optString("listenBind")
         } else {
+            phoneChroot = o.optBoolean("phoneChroot", phoneChroot)
+            chrootBridgeBin = o.optString("chrootBridgeBin", chrootBridgeBin)
+            chrootAgyBin = o.optString("chrootAgyBin", chrootAgyBin)
+            chrootClaudeBin = o.optString("chrootClaudeBin", chrootClaudeBin)
+            chrootOpenCodeBin = o.optString("chrootOpenCodeBin", chrootOpenCodeBin)
+            chrootCodexBin = o.optString("chrootCodexBin", chrootCodexBin)
             bridgeBinPath = custom(o.optString("bridgeBin", bridgeBinPath), authPrefs.getDefaultBridgeBinaryPath())
             agyBinPath = custom(o.optString("agyBin", agyBinPath), authPrefs.getDefaultAgyBinaryPath())
             claudeBinPath = custom(o.optString("claudeBin", claudeBinPath), authPrefs.getDefaultClaudeBinaryPath())
@@ -351,7 +369,19 @@ internal fun ServersSubScreen(
     }
     val hasUnsavedChanges = savedSnapshot != null && snapshot() != savedSnapshot
 
-    androidx.activity.compose.BackHandler(enabled = hasUnsavedChanges) { showUnsavedDialog = true }
+    fun requestLeave() {
+        if (!applying) {
+            if (hasUnsavedChanges) showUnsavedDialog = true else onNavigateBack()
+        }
+    }
+    var handledBackRequest by remember { mutableIntStateOf(backRequest) }
+    LaunchedEffect(backRequest) {
+        if (backRequest != handledBackRequest) {
+            handledBackRequest = backRequest
+            requestLeave()
+        }
+    }
+    androidx.activity.compose.BackHandler(enabled = (hasUnsavedChanges || applying) && runtimePage == null) { requestLeave() }
 
     val keyPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) {
@@ -376,32 +406,7 @@ internal fun ServersSubScreen(
             destructive = true,
             onConfirm = {
                 showUnsavedDialog = false
-                remote = AuthPreferences.currentRemoteMode
-                tunnel = AuthPreferences.currentRemoteMode && AuthPreferences.currentRemoteTunnel
-                hubText = currentHubUrl
-                bridgeText = currentBridgeUrl
-                securityToken = initSecurityToken
-                bridgeBinPath = custom(authPrefs.getAgyBridgeBinaryPathSync(), authPrefs.getDefaultBridgeBinaryPath())
-                agyBinPath = custom(authPrefs.getAgyBinaryPathSync(), authPrefs.getDefaultAgyBinaryPath())
-                claudeBinPath = custom(authPrefs.getClaudeBinaryPathSync(), authPrefs.getDefaultClaudeBinaryPath())
-                openCodeBinPath = custom(authPrefs.getOpenCodeBinaryPathSync(), authPrefs.getDefaultOpenCodeBinaryPath())
-                codexBinPath = custom(authPrefs.getCodexBinaryPathSync(), authPrefs.getDefaultCodexBinaryPath())
-                sshKey = AuthPreferences.currentSshPrivateKey
-                sshPassphrase = AuthPreferences.currentSshKeyPassphrase
-                remoteBridgeBin = storedBridgeBin()
-                remoteAgyBin = storedAgyBin()
-                remoteClaudeBin = storedClaudeBin()
-                remoteOpenCodeBin = storedOpenCodeBin()
-                remoteCodexBin = storedCodexBin()
-                remoteInstallDir = authPrefs.getRemoteInstallDirSync()
-                listenBridge = initListenBridge; listenHub = initListenHub; listenBind = initListenBind
-                edgeName = initEdgeName; edgeValue = initEdgeValue
-                coroutineScope.launch {
-                    sshHost = authPrefs.termuxSshHost.first().takeIf { AuthPreferences.currentRemoteMode } ?: ""
-                    sshPort = (authPrefs.termuxSshPort.first().takeIf { AuthPreferences.currentRemoteMode } ?: 22).toString()
-                    sshUser = authPrefs.termuxSshUser.first().takeIf { AuthPreferences.currentRemoteMode } ?: ""
-                    sshPass = authPrefs.termuxSshPass.first().takeIf { AuthPreferences.currentRemoteMode } ?: ""
-                }
+                onNavigateBack()
             },
             onDismiss = { showUnsavedDialog = false }
         )
@@ -428,71 +433,33 @@ internal fun ServersSubScreen(
 
     if (showProfileMenu) {
         val list = remember(profileTick) { authPrefs.listProfiles(true) + authPrefs.listProfiles(false) }
-        DsBottomSheet(onDismiss = { showProfileMenu = false }, skipPartiallyExpanded = true) {
-            Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = 24.dp)) {
-                Text(stringResource(R.string.servers_settings_screen_saved_profiles), fontSize = 18.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface)
-                Text(
-                    stringResource(R.string.servers_settings_screen_tap_one_to_load_it_its_mode),
-                    fontSize = 12.sp,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(top = 2.dp, bottom = 12.dp)
-                )
-                if (list.isEmpty()) {
-                    DsEmptyState(
-                        icon = Icons.Outlined.Dns,
-                        title = stringResource(R.string.servers_settings_screen_saved_profiles),
-                        subtitle = stringResource(R.string.servers_settings_screen_nothing_saved_yet_fill_in_the_settings)
-                    )
-                } else {
-                    Column(Modifier.verticalScroll(rememberScrollState()).heightIn(max = 460.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        list.forEach { o ->
-                            val r = o.optBoolean("remote")
-                            val where = AuthPreferences.hostOf(o.optString("bridge")).ifBlank { AuthPreferences.hostOf(o.optString("hub")) }
-                                .let { h -> if (r && o.optString("sshUser").isNotBlank()) "${o.optString("sshUser")}@${o.optString("sshHost").ifBlank { h }}" else h }
-                            DsGroupedCard(
-                                containerColor = cardBg,
-                                modifier = Modifier.clickable {
-                                    remote = r
-                                    applyProfile(r, o)
-                                    loadedProfile = r to o.optString("name")
-                                    showProfileMenu = false
-                                    saveFeedback = "已加载配置「${o.optString("name")}」。点下方「保存」应用。"
-                                    saveIsError = false
-                                }
-                            ) {
-                                Row(Modifier.padding(horizontal = 14.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-                                    Icon(if (r) Icons.Outlined.Dns else Icons.Outlined.Terminal, null, tint = if (r) QuotaGreen else AppColors.primary, modifier = Modifier.size(22.dp))
-                                    Spacer(Modifier.width(12.dp))
-                                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                            Text(o.optString("name"), fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
-                                            DsStatusPill(
-                                                label = if (r && o.optBoolean("tunnel")) stringResource(R.string.servers_settings_screen_ssh_tunnel)
-                                                else if (r) stringResource(R.string.servers_settings_badge_server)
-                                                else stringResource(R.string.servers_settings_badge_local),
-                                                tone = if (r) DsStatusTone.SUCCESS else DsStatusTone.NEUTRAL
-                                            )
-                                        }
-                                        if (where.isNotBlank()) Text(where, fontSize = 11.5.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
-                                    }
-                                    DsButton(
-                                        text = stringResource(R.string.claude_settings_screen_update),
-                                        enabled = r == remote,
-                                        kind = DsButtonKind.TEXT,
-                                        minHeight = 34.dp,
-                                        onClick = { profileToUpdate = o }
-                                    )
-                                    DsButton(
-                                        text = stringResource(R.string.browser_screen_delete),
-                                        kind = DsButtonKind.TEXT,
-                                        contentColor = MaterialTheme.colorScheme.error,
-                                        minHeight = 34.dp,
-                                        onClick = { profileToDelete = r to o.optString("name") }
-                                    )
-                                }
-                            }
-                        }
-                    }
+        SettingsEditor(title = stringResource(R.string.agclio_ui_saved_profiles),
+            onBack = { showProfileMenu = false }, onSave = { showProfileMenu = false }) {
+            if (list.isEmpty()) {
+                DsEmptyState(icon = Icons.Outlined.Folder, title = "暂无配置")
+            } else {
+                DsSettingsGroup(list.size, containerColor = cardBg) { index ->
+                    val o = list[index]
+                    val r = o.optBoolean("remote")
+                    val type = if (r && o.optBoolean("tunnel")) "SSH 隧道" else if (r) "远程服务器"
+                        else if (o.optBoolean("phoneChroot")) "Ubuntu chroot" else "Agclio"
+                    DsSettingsRow(title = o.optString("name"), subtitle = type,
+                        icon = if (r) Icons.Outlined.Dns else Icons.Outlined.Terminal,
+                        trailing = {
+                            DsIconButton(icon = Icons.Outlined.Edit, label = "更新配置", enabled = r == remote,
+                                onClick = { profileToUpdate = o })
+                            DsIconButton(icon = Icons.Outlined.DeleteOutline, label = "删除配置",
+                                tint = MaterialTheme.colorScheme.error,
+                                onClick = { profileToDelete = r to o.optString("name") })
+                        },
+                        onClick = {
+                            remote = r
+                            applyProfile(r, o)
+                            loadedProfile = r to o.optString("name")
+                            showProfileMenu = false
+                            saveFeedback = "已加载配置「${o.optString("name")}」，应用后生效。"
+                            saveIsError = false
+                        })
                 }
             }
         }
@@ -575,82 +542,202 @@ internal fun ServersSubScreen(
         )
     }
 
-    if (showServerLog) ServerLogDialog(context) { showServerLog = false }
-
     val subtle = MaterialTheme.colorScheme.onSurfaceVariant
 
-    Column(
-        modifier = Modifier.fillMaxSize().bouncyVerticalScroll(rememberScrollState()).padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp)
-    ) {
-        SettingsSectionTitle(stringResource(R.string.settings_terminal_runtime))
-        val runtimeModes = listOf(
-            Triple("phone", stringResource(R.string.app_name), stringResource(R.string.agclio_ui_runtime_builtin)),
-            Triple("chroot", "Ubuntu chroot", stringResource(R.string.agclio_ui_runtime_chroot)),
-            Triple("server", stringResource(R.string.agclio_ui_runtime_server), stringResource(R.string.agclio_ui_runtime_server_detail)),
-            Triple("tunnel", stringResource(R.string.agclio_ui_runtime_tunnel), stringResource(R.string.agclio_ui_runtime_tunnel_detail))
-        )
-        val runtime = when {
-            !remote && phoneChroot -> "chroot"
-            !remote -> "phone"
-            tunnel -> "tunnel"
-            else -> "server"
+    val runtimeModes = listOf(
+        Triple("phone", stringResource(R.string.app_name), if (builtinInstalled) "已安装 · 无需 Root" else "未安装 · 无需 Root"),
+        Triple("chroot", "Ubuntu chroot", if (ubuntuInstalls.isNotEmpty()) "已安装 · 需要 Root" else "本机 Ubuntu · 需要 Root"),
+        Triple("server", stringResource(R.string.agclio_ui_runtime_server), stringResource(R.string.agclio_ui_runtime_server_detail)),
+        Triple("tunnel", stringResource(R.string.agclio_ui_runtime_tunnel), stringResource(R.string.agclio_ui_runtime_tunnel_detail))
+    )
+    val runtime = when { !remote && phoneChroot -> "chroot"; !remote -> "phone"; tunnel -> "tunnel"; else -> "server" }
+    val activeRuntime = when { !AuthPreferences.currentRemoteMode && authPrefs.isChrootModeSync() -> "chroot"; !AuthPreferences.currentRemoteMode -> "phone"; AuthPreferences.currentRemoteTunnel -> "tunnel"; else -> "server" }
+    val liveBridge = runtime == activeRuntime && bridgeText.trim().trimEnd('/') == currentBridgeUrl.trim().trimEnd('/') && isBridgeOnline
+    val liveHub = runtime == activeRuntime && hubText.trim().trimEnd('/') == currentHubUrl.trim().trimEnd('/') && isServerOnline
+    var previousInstallerState by remember { mutableStateOf(installerState) }
+    LaunchedEffect(installerState) {
+        if (previousInstallerState !is ai.antigem.data.local.LocalInstallerState.Success && installerState is ai.antigem.data.local.LocalInstallerState.Success && !remote && !phoneChroot) {
+            hubText = AuthPreferences.currentHubUrl
+            bridgeText = AuthPreferences.currentBridgeHttpUrl
         }
-        SettingsRadioGroup(
-            runtimeModes,
-            selected = runtimeModes.first { it.first == runtime },
-            title = { it.second },
-            description = { it.third },
-            icon = { if (it.first in setOf("phone", "chroot")) Icons.Outlined.Terminal else Icons.Outlined.Dns }
-        ) { (target) ->
-            when (target) {
-                "phone" -> selectPhone(false)
-                "chroot" -> selectPhone(true)
-                "server" -> selectMode(true, false)
-                "tunnel" -> selectMode(true, true)
-                else -> Unit
+        previousInstallerState = installerState
+    }
+    Column(
+        modifier = Modifier.fillMaxSize().bouncyVerticalScroll(rememberScrollState()).padding(SettingsDesign.PageGutter),
+        verticalArrangement = Arrangement.spacedBy(SettingsDesign.GroupSpacing)
+    ) {
+        Column(Modifier.selectableGroup()) {
+            DsSettingsGroup(runtimeModes.size, containerColor = cardBg) { index ->
+                val (target, title, subtitle) = runtimeModes[index]
+                val checked = target == runtime
+                DsSettingsRow(title = title, subtitle = if (checked && runtime != activeRuntime) "$subtitle · 待应用" else subtitle,
+                    modifier = Modifier.selectable(selected = checked, enabled = !applying, role = Role.RadioButton, onClick = {
+                        when (target) {
+                            "phone" -> selectPhone(false)
+                            "chroot" -> selectPhone(true)
+                            "server" -> selectMode(true, false)
+                            "tunnel" -> selectMode(true, true)
+                        }
+                    }),
+                    icon = if (target == "phone" || target == "chroot") Icons.Outlined.Terminal else Icons.Outlined.Dns,
+                    trailing = { if (checked) Icon(Icons.Outlined.Check, null, tint = MaterialTheme.colorScheme.onSurface) else Spacer(Modifier.size(24.dp)) })
+            }
+        }
+        DsSectionHeader("当前环境")
+        val pages = buildList {
+            if (!remote && phoneChroot) add(RuntimePage.UBUNTU)
+            add(RuntimePage.CONNECTION)
+            add(RuntimePage.PATHS)
+            if (remote) add(RuntimePage.SSH)
+            if (remote && !tunnel) add(RuntimePage.PROXY)
+            if (remote) add(RuntimePage.FORWARDS)
+            add(RuntimePage.SECURITY)
+        }
+        val needsInstall = !remote && !phoneChroot && !builtinInstalled
+        DsSettingsGroup(pages.size + if (needsInstall) 1 else 0, containerColor = cardBg) { index ->
+            if (needsInstall && index == 0) {
+                DsSettingsRow(title = "安装运行环境", icon = Icons.Outlined.Storage, showChevron = true, onClick = onInstallTermux)
+            } else {
+                val page = pages[index - if (needsInstall) 1 else 0]
+                val value = when (page) {
+                    RuntimePage.CONNECTION -> if (liveHub && liveBridge) "已连接" else "未完全连接"
+                    RuntimePage.UBUNTU -> ubuntuInstalls.size.toString()
+                    else -> null
+                }
+                DsSettingsRow(title = page.title, icon = page.icon, enabled = !applying, showChevron = true,
+                    trailing = { if (value != null) Text(value, style = AntiGemDesign.typography.rowSubtitle,
+                        color = if (page == RuntimePage.CONNECTION && liveHub && liveBridge) QuotaGreen else subtle) },
+                    onClick = { runtimePage = page })
             }
         }
         DsSectionHeader(stringResource(R.string.agclio_ui_runtime_profiles))
         val profileCount = remember(profileTick) { authPrefs.listProfiles(true).size + authPrefs.listProfiles(false).size }
         DsSettingsGroup(2, containerColor = cardBg) { index ->
             when (index) {
-                0 -> DsSettingsRow(stringResource(R.string.agclio_ui_saved_profiles),
+                0 -> DsSettingsRow(stringResource(R.string.agclio_ui_saved_profiles), icon = Icons.Outlined.Folder, enabled = !applying,
                     trailingText = profileCount.toString(), showChevron = true,
                     onClick = { profileTick++; showProfileMenu = true })
-                1 -> DsSettingsRow(stringResource(R.string.servers_settings_screen_save_as_profile),
+                1 -> DsSettingsRow(stringResource(R.string.servers_settings_screen_save_as_profile), icon = Icons.Default.Save, enabled = !applying,
                     showChevron = true,
-                    onClick = { profileName = loadedProfile?.takeIf { it.first == remote }?.second.orEmpty(); showSaveProfile = true })
+                    onClick = { profileName = loadedProfile?.takeIf { it.first == remote }?.second.orEmpty(); profileWithSecrets = false; showSaveProfile = true })
             }
         }
-
-        if (!remote) {
-            if (phoneChroot) {
-                ai.antigem.ui.settings.chroot.ChrootRuntimeCard(cardBg, cardBorder, onManage = onManageChroot, onInstalled = {
-                    hubText = AuthPreferences.currentHubUrl
-                    bridgeText = AuthPreferences.currentBridgeHttpUrl
-                    savedSnapshot = snapshot()
-                    if (!AuthPreferences.currentRemoteMode) showRestartDialog = true
-                })
-            } else {
-                ai.antigem.ui.settings.chroot.TermuxRuntimeCard(cardBg, cardBorder, onInstall = onInstallTermux,
-                    onInstalled = {
-                        phoneChroot = false
-                        hubText = AuthPreferences.currentHubUrl
-                        bridgeText = AuthPreferences.currentBridgeHttpUrl
-                        savedSnapshot = snapshot()
-                    })
+        DsSettingsGroup(if (canFactoryReset) 2 else 1, containerColor = cardBg) { index ->
+            when (index) {
+                0 -> DsSettingsRow(stringResource(R.string.agclio_ui_runtime_guide), icon = Icons.Outlined.HelpOutline,
+                    showChevron = true, onClick = { showGuide = true })
+                1 -> DsSettingsRow(stringResource(R.string.agclio_ui_factory_reset),
+                    destructive = true, enabled = !applying, showChevron = true, onClick = { showFactoryReset = true })
             }
         }
-        FactoryResetDialogs(showFactoryReset) { showFactoryReset = false }
-
-        // ----- The two addresses -----
-        DsGroupedCard(containerColor = cardBg) {
-            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text(stringResource(R.string.servers_settings_screen_server_addresses), style = AntiGemDesign.typography.rowTitle)
-                if (remote && tunnel) {
-                    Text("SSH 隧道：填写 127.0.0.1 与服务端监听端口。", style = AntiGemDesign.typography.rowSubtitle, color = subtle)
+        saveFeedback?.let {
+            DsHintBanner(text = it, icon = if (saveIsError) Icons.Outlined.ErrorOutline else Icons.Outlined.CheckCircle,
+                tone = if (saveIsError) DsStatusTone.DANGER else DsStatusTone.SUCCESS)
+        }
+        if (hasUnsavedChanges || applying) {
+        DsButton(
+            text = "应用并重启",
+            enabled = !applying, loading = applying,
+            leadingIcon = Icons.Default.Save,
+            modifier = Modifier.fillMaxWidth(),
+            minHeight = 48.dp,
+            onClick = {
+                val hub = AuthPreferences.normalizeServerUrl(hubText, ai.antigem.data.preferences.AppBuildConfig.hubPort)
+                val bridge = AuthPreferences.normalizeServerUrl(bridgeText, ai.antigem.data.preferences.AppBuildConfig.bridgePort)
+                val problem = when {
+                    !remote && phoneChroot && ai.antigem.data.local.chroot.ChrootManager.activeInstall(context) == null ->
+                        "请先安装 Ubuntu chroot（上方「安装或查找」），或选择 Agclio。"
+                    bridge == null -> "IDE 桥接地址无效。"
+                    hub == null -> "AGY Hub 地址无效。"
+                    remote && tunnel && (!AuthPreferences.isLoopbackHost(AuthPreferences.hostOf(bridge)) || !AuthPreferences.isLoopbackHost(AuthPreferences.hostOf(hub))) ->
+                        "SSH 隧道模式下两个地址都用 127.0.0.1，加上服务在服务器上监听的端口，例如 http://127.0.0.1:${ai.antigem.data.preferences.AppBuildConfig.bridgePort}。"
+                    remote && tunnel && (bridge.startsWith("https://") || hub.startsWith("https://")) ->
+                        "SSH 隧道模式下请用 http://（SSH 已经加密连接）。"
+                    remote && tunnel && runCatching { java.net.URI(bridge).port == java.net.URI(hub).port }.getOrDefault(false) ->
+                        "桥接服务和 hub 需要两个不同的端口。"
+                    remote && AuthPreferences.isLoopbackHost(AuthPreferences.hostOf(bridge)) && sshHost.isBlank() ->
+                        "远程服务器需要填写它的地址（不能是 127.0.0.1），或填 SSH 主机。"
+                    remote && sshHost.isBlank() -> "请填写 SSH 主机。"
+                    remote && sshUser.isBlank() -> "请填写 SSH 用户名。"
+                    remote && sshPass.isBlank() && !SshSessionFactory.looksLikePrivateKey(sshKey) -> "请填写 SSH 密码或私钥。"
+                    remote && sshKey.isNotBlank() && !SshSessionFactory.looksLikePrivateKey(sshKey) -> "SSH 密钥不是有效的私钥。"
+                    remote && !tunnel && edgeValue.isNotBlank() && !AuthPreferences.isValidEdgeName(edgeName.trim()) ->
+                        "访问头名称只能包含字母、数字和短横线。"
+                    remote && !tunnel && edgeValue.isNotBlank() && !AuthPreferences.isValidEdgeValue(edgeValue.trim()) ->
+                        "访问头的值必须是 8 到 200 个可见字符，不能包含引号或反斜杠。"
+                    else -> null
                 }
+                if (problem != null || hub == null || bridge == null) {
+                    saveFeedback = problem ?: "请检查地址。"
+                    saveIsError = true
+                    return@DsButton
+                }
+                hubText = hub
+                bridgeText = bridge
+                val tokenToSave = if (securityToken.length == AuthPreferences.TOKEN_LENGTH) securityToken else AuthPreferences.generateRandomToken()
+                securityToken = tokenToSave
+                applying = true
+                coroutineScope.launch {
+                    try {
+                    onSaveServerUrls(hub, bridge)
+                    authPrefs.saveSecurityToken(tokenToSave)
+                    val wasChroot = authPrefs.isChrootModeSync()
+                    authPrefs.saveRemoteModeSync(remote)
+                    authPrefs.saveRemoteTunnelSync(remote && tunnel)
+                    if (!remote) {
+                        if (phoneChroot) ai.antigem.data.local.chroot.ChrootManager.activeInstall(context)?.let {
+                            ai.antigem.data.local.chroot.ChrootManager.activate(context, it)
+                        } else ai.antigem.data.local.chroot.ChrootManager.useTermux(context)
+                    }
+                    if (wasChroot && (remote || !phoneChroot)) ai.antigem.data.local.chroot.ChrootManager.stopBridge(context)
+                    if (remote) {
+                        authPrefs.saveSshSettings(sshHost.trim(), sshPort.toIntOrNull() ?: 22, sshUser.trim(), sshPass)
+                        authPrefs.saveSshKeySync(sshKey, sshPassphrase)
+                        authPrefs.saveRemoteBinariesSync(remoteBridgeBin, remoteAgyBin, remoteClaudeBin, remoteOpenCodeBin, remoteCodexBin)
+                        authPrefs.saveRemoteInstallDirSync(remoteInstallDir)
+                        authPrefs.saveRemoteListenSync(listenBridge, listenHub, listenBind)
+                        authPrefs.saveEdgeHeaderSync(edgeName, edgeValue)
+                    } else {
+                        authPrefs.saveAgyBridgeBinaryPath(bridgeBinPath.trim().ifBlank { authPrefs.getDefaultBridgeBinaryPath() })
+                        authPrefs.saveAgyBinaryPath(agyBinPath.trim().ifBlank { authPrefs.getDefaultAgyBinaryPath() })
+                        authPrefs.saveClaudeBinaryPath(claudeBinPath.trim().ifBlank { authPrefs.getDefaultClaudeBinaryPath() })
+                        authPrefs.saveOpenCodeBinaryPath(openCodeBinPath.trim().ifBlank { authPrefs.getDefaultOpenCodeBinaryPath() })
+                        authPrefs.saveCodexBinaryPath(codexBinPath.trim().ifBlank { authPrefs.getDefaultCodexBinaryPath() })
+                        authPrefs.saveChrootBinariesSync(chrootBridgeBin, chrootAgyBin, chrootClaudeBin, chrootOpenCodeBin, chrootCodexBin)
+                    }
+                    savedSnapshot = snapshot()
+                    saveFeedback = "服务器、连接和安全设置已保存。"
+                    saveIsError = false
+                    showRestartDialog = true
+                    } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                        throw cancelled
+                    } catch (error: Exception) {
+                        saveFeedback = "保存失败，请重试。"
+                        saveIsError = true
+                    } finally {
+                        applying = false
+                    }
+                }
+            }
+        )
+
+
+        }
+    }
+
+    FactoryResetDialogs(showFactoryReset) { showFactoryReset = false }
+    runtimePage?.let { page ->
+        SettingsEditor(title = page.title, onBack = { runtimePage = null }, onSave = { runtimePage = null }) {
+            when (page) {
+                RuntimePage.CONNECTION -> {
+            if (remote && tunnel) Hint("SSH 隧道使用 127.0.0.1 与服务端监听端口。")
+            RuntimeFormCard {
+                Text("IDE Bridge", style = AntiGemDesign.typography.rowTitle)
+                StatusLine(bridgeTestStatus?.let { it.startsWith("✓") } ?: liveBridge, "Bridge", AuthPreferences.normalizeServerUrl(bridgeText, ai.antigem.data.preferences.AppBuildConfig.bridgePort) ?: "地址无效")
+                bridgeTestStatus?.let {
+                    DsHintBanner(text = it, icon = if (it.startsWith("✓")) Icons.Outlined.CheckCircle else Icons.Outlined.ErrorOutline, tone = if (it.startsWith("✓")) DsStatusTone.SUCCESS else DsStatusTone.DANGER)
+                }
+                ai.antigem.ui.agents.BridgeVersionLine()
 
                 DsTextField(
                     value = bridgeText,
@@ -661,6 +748,33 @@ internal fun ServersSubScreen(
                     singleLine = true,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri)
                 )
+
+                DsButton(
+                        text = stringResource(R.string.servers_settings_screen_test_bridge),
+                        kind = DsButtonKind.OUTLINE,
+                        enabled = !isTestingBridge,
+                        loading = isTestingBridge,
+                        modifier = Modifier.fillMaxWidth(),
+                        minHeight = AntiGemDesign.sizes.touchTarget,
+                        onClick = {
+                            val url = AuthPreferences.normalizeServerUrl(bridgeText, ai.antigem.data.preferences.AppBuildConfig.bridgePort)
+                            if (url == null) { bridgeTestStatus = "✗ 地址无效"; return@DsButton }
+                            isTestingBridge = true
+                            bridgeTestStatus = "正在连接 $url…"
+                            coroutineScope.launch {
+                                val (ok, msg) = probeBridge(url, securityToken, edgeOrNull())
+                                isTestingBridge = false
+                                bridgeTestStatus = if (ok) "✓ 桥接可访问（$msg）" else "✗ 桥接：$msg"
+                            }
+                        }
+                    )
+            }
+            RuntimeFormCard {
+                Text("AGY Hub", style = AntiGemDesign.typography.rowTitle)
+                StatusLine(hubTestStatus?.let { it.startsWith("✓") } ?: liveHub, "Hub", AuthPreferences.normalizeServerUrl(hubText, ai.antigem.data.preferences.AppBuildConfig.hubPort) ?: "地址无效")
+                hubTestStatus?.let {
+                    DsHintBanner(text = it, icon = if (it.startsWith("✓")) Icons.Outlined.CheckCircle else Icons.Outlined.ErrorOutline, tone = if (it.startsWith("✓")) DsStatusTone.SUCCESS else DsStatusTone.DANGER)
+                }
                 DsTextField(
                     value = hubText,
                     onValueChange = { hubText = it; saveFeedback = null; hubTestStatus = null },
@@ -671,8 +785,29 @@ internal fun ServersSubScreen(
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri)
                 )
 
-                if (remote && !tunnel) {
-                    DsHairlineDivider()
+
+                DsButton(
+                        text = stringResource(R.string.servers_settings_screen_test_hub),
+                        kind = DsButtonKind.OUTLINE,
+                        enabled = !isTestingHub,
+                        loading = isTestingHub,
+                        modifier = Modifier.fillMaxWidth(),
+                        minHeight = AntiGemDesign.sizes.touchTarget,
+                        onClick = {
+                            val url = AuthPreferences.normalizeServerUrl(hubText, ai.antigem.data.preferences.AppBuildConfig.hubPort)
+                            if (url == null) { hubTestStatus = "✗ 地址无效"; return@DsButton }
+                            isTestingHub = true
+                            hubTestStatus = "正在连接 $url…"
+                            coroutineScope.launch {
+                                val (ok, msg) = probeHub(url, edgeOrNull())
+                                isTestingHub = false
+                                hubTestStatus = if (ok) "✓ Hub 可访问（$msg）" else "✗ Hub：$msg"
+                            }
+                        }
+                    )
+            }
+            if (remote && !tunnel) RuntimeFormCard {
+
                     Text(stringResource(R.string.servers_settings_screen_ports_on_the_server), fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold)
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         DsTextField(
@@ -702,132 +837,77 @@ internal fun ServersSubScreen(
                         modifier = Modifier.fillMaxWidth(),
                         singleLine = true
                     )
-                }
-
-                StatusLine(isServerOnline || hubTestStatus?.startsWith("✓") == true, "Hub", AuthPreferences.normalizeServerUrl(hubText, ai.antigem.data.preferences.AppBuildConfig.hubPort) ?: "地址无效")
-                hubTestStatus?.let {
-                    DsHintBanner(text = it, icon = if (it.startsWith("✓")) Icons.Outlined.CheckCircle else Icons.Outlined.ErrorOutline, tone = if (it.startsWith("✓")) DsStatusTone.SUCCESS else DsStatusTone.DANGER)
-                }
-                StatusLine(isBridgeOnline || bridgeTestStatus?.startsWith("✓") == true, "Bridge", AuthPreferences.normalizeServerUrl(bridgeText, ai.antigem.data.preferences.AppBuildConfig.bridgePort) ?: "地址无效")
-                bridgeTestStatus?.let {
-                    DsHintBanner(text = it, icon = if (it.startsWith("✓")) Icons.Outlined.CheckCircle else Icons.Outlined.ErrorOutline, tone = if (it.startsWith("✓")) DsStatusTone.SUCCESS else DsStatusTone.DANGER)
-                }
-                ai.antigem.ui.agents.BridgeVersionLine()
-
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    DsButton(
-                        text = stringResource(R.string.servers_settings_screen_test_hub),
-                        kind = DsButtonKind.OUTLINE,
-                        enabled = !isTestingHub,
-                        loading = isTestingHub,
-                        modifier = Modifier.weight(1f),
-                        minHeight = AntiGemDesign.sizes.touchTarget,
-                        onClick = {
-                            val url = AuthPreferences.normalizeServerUrl(hubText, ai.antigem.data.preferences.AppBuildConfig.hubPort)
-                            if (url == null) { hubTestStatus = "✗ 地址无效"; return@DsButton }
-                            isTestingHub = true
-                            hubTestStatus = "正在连接 $url…"
-                            coroutineScope.launch {
-                                val (ok, msg) = probeHub(url, edgeOrNull())
-                                isTestingHub = false
-                                hubTestStatus = if (ok) "✓ Hub 可访问（$msg）" else "✗ Hub：$msg"
-                            }
-                        }
-                    )
-                    DsButton(
-                        text = stringResource(R.string.servers_settings_screen_test_bridge),
-                        kind = DsButtonKind.OUTLINE,
-                        enabled = !isTestingBridge,
-                        loading = isTestingBridge,
-                        modifier = Modifier.weight(1f),
-                        minHeight = AntiGemDesign.sizes.touchTarget,
-                        onClick = {
-                            val url = AuthPreferences.normalizeServerUrl(bridgeText, ai.antigem.data.preferences.AppBuildConfig.bridgePort)
-                            if (url == null) { bridgeTestStatus = "✗ 地址无效"; return@DsButton }
-                            isTestingBridge = true
-                            bridgeTestStatus = "正在连接 $url…"
-                            coroutineScope.launch {
-                                val (ok, msg) = probeBridge(url, securityToken, edgeOrNull())
-                                isTestingBridge = false
-                                bridgeTestStatus = if (ok) "✓ 桥接可访问（$msg）" else "✗ 桥接：$msg"
-                            }
-                        }
-                    )
-                }
+                
             }
-        }
-
-        if (remote) {
-            if (!tunnel) DsGroupedCard(containerColor = cardBg) {
-                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(Icons.Outlined.Security, null, tint = QuotaGreen, modifier = Modifier.size(22.dp))
-                        Spacer(Modifier.width(10.dp))
-                        Column(Modifier.weight(1f)) {
-                            Text(stringResource(R.string.servers_settings_screen_proxy_access_header_second_layer), fontSize = 14.5.sp, fontWeight = FontWeight.Bold)
-                            Text("可选：为发往反向代理的请求附加校验头，不校验请留空。", fontSize = 11.5.sp, color = subtle)
-                        }
-                    }
-                    DsTextField(
-                        value = edgeName,
-                        onValueChange = { edgeName = it.trim(); saveFeedback = null },
-                        label = stringResource(R.string.servers_settings_screen_header_name),
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                    DsTextField(
-                        value = edgeValue,
-                        onValueChange = { edgeValue = it.trim(); saveFeedback = null },
-                        label = stringResource(R.string.servers_settings_screen_header_value_secret),
-                        placeholder = stringResource(R.string.servers_settings_screen_empty_off),
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        DsButton(
-                            text = stringResource(R.string.servers_settings_screen_generate),
-                            kind = DsButtonKind.OUTLINE,
-                            leadingIcon = Icons.Outlined.Shuffle,
-                            modifier = Modifier.weight(1f),
-                            minHeight = AntiGemDesign.sizes.touchTarget,
-                            onClick = { edgeValue = AuthPreferences.generateEdgeHeaderValue(); saveFeedback = null }
-                        )
-                        DsButton(
-                            text = stringResource(R.string.servers_settings_screen_copy_nginx_rule),
-                            kind = DsButtonKind.OUTLINE,
-                            enabled = edgeValue.isNotBlank(),
-                            leadingIcon = Icons.Outlined.ContentCopy,
-                            modifier = Modifier.weight(1f),
-                            minHeight = AntiGemDesign.sizes.touchTarget,
-                            onClick = {
-                                val nginxVar = "http_" + edgeName.trim().lowercase().replace('-', '_')
-                                val snippet = "map \$$nginxVar \$antigem_key_ok { default 0; \"${edgeValue.trim()}\" 1; }\n\n" +
-                                    "# put this in every server { } block of the bridge and of the hub:\nif (\$antigem_key_ok = 0) { return 444; }"
-                                val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? android.content.ClipboardManager
-                                cm?.setPrimaryClip(android.content.ClipData.newPlainText("nginx rule", snippet))
-                                Toast.makeText(context, context.getString(R.string.settings_nginx_rule_copied), Toast.LENGTH_SHORT).show()
-                            }
-                        )
-                    }
-                }
+            if (remote && AuthPreferences.currentRemoteMode) {
+                RemoteServerCard(cardBg, subtle, onShowLog = {
+                    RemoteServerManager.refreshLog(context)
+                    showServerLog = true
+                })
             }
 
+                }
+                RuntimePage.PATHS -> {
+            DsSettingsGroup(5, containerColor = cardBg) { index ->
+                when (index) {
+                    0 -> RuntimePathField("IDE Bridge", if (remote) remoteBridgeBin else if (phoneChroot) chrootBridgeBin else bridgeBinPath,
+                        if (remote) RemoteServerManager.defaultBridgeBin(remoteInstallDir) else if (phoneChroot) ai.antigem.data.local.chroot.ChrootManager.BRIDGE_IN_CHROOT else authPrefs.getDefaultBridgeBinaryPath()) { value ->
+                        when { remote -> remoteBridgeBin = value; phoneChroot -> chrootBridgeBin = value; else -> bridgeBinPath = value }
+                        saveFeedback = null
+                    }
+                    1 -> RuntimePathField("Antigravity", if (remote) remoteAgyBin else if (phoneChroot) chrootAgyBin else agyBinPath,
+                        if (remote) RemoteServerManager.DEFAULT_AGY_BIN else if (phoneChroot) RemoteServerManager.DEFAULT_AGY_BIN else authPrefs.getDefaultAgyBinaryPath()) { value ->
+                        when { remote -> remoteAgyBin = value; phoneChroot -> chrootAgyBin = value; else -> agyBinPath = value }
+                        saveFeedback = null
+                    }
+                    2 -> RuntimePathField("Claude Code", if (remote) remoteClaudeBin else if (phoneChroot) chrootClaudeBin else claudeBinPath,
+                        if (remote) RemoteServerManager.DEFAULT_CLAUDE_BIN else if (phoneChroot) RemoteServerManager.DEFAULT_CLAUDE_BIN else authPrefs.getDefaultClaudeBinaryPath()) { value ->
+                        when { remote -> remoteClaudeBin = value; phoneChroot -> chrootClaudeBin = value; else -> claudeBinPath = value }
+                        saveFeedback = null
+                    }
+                    3 -> RuntimePathField("OpenCode", if (remote) remoteOpenCodeBin else if (phoneChroot) chrootOpenCodeBin else openCodeBinPath,
+                        if (remote) RemoteServerManager.DEFAULT_OPENCODE_BIN else if (phoneChroot) RemoteServerManager.DEFAULT_OPENCODE_BIN else authPrefs.getDefaultOpenCodeBinaryPath()) { value ->
+                        when { remote -> remoteOpenCodeBin = value; phoneChroot -> chrootOpenCodeBin = value; else -> openCodeBinPath = value }
+                        saveFeedback = null
+                    }
+                    4 -> RuntimePathField("Codex", if (remote) remoteCodexBin else if (phoneChroot) chrootCodexBin else codexBinPath,
+                        if (remote) RemoteServerManager.DEFAULT_CODEX_BIN else if (phoneChroot) RemoteServerManager.DEFAULT_CODEX_BIN else authPrefs.getDefaultCodexBinaryPath()) { value ->
+                        when { remote -> remoteCodexBin = value; phoneChroot -> chrootCodexBin = value; else -> codexBinPath = value }
+                        saveFeedback = null
+                    }
+
+                }
+            }
+            DsSettingsGroup(1, containerColor = cardBg) {
+                DsSettingsRow(title = "恢复默认路径", icon = Icons.Outlined.RestartAlt, onClick = {
+                    when {
+                        remote -> { remoteBridgeBin = ""; remoteAgyBin = ""; remoteClaudeBin = ""; remoteOpenCodeBin = ""; remoteCodexBin = ""; remoteInstallDir = ".antigem" }
+                        phoneChroot -> { chrootBridgeBin = ""; chrootAgyBin = ""; chrootClaudeBin = ""; chrootOpenCodeBin = ""; chrootCodexBin = "" }
+                        else -> { bridgeBinPath = ""; agyBinPath = ""; claudeBinPath = ""; openCodeBinPath = ""; codexBinPath = "" }
+                    }
+                    saveFeedback = null
+                })
+            }
+            if (remote) RuntimeFormCard {
+                DsTextField(value = remoteInstallDir, onValueChange = {
+                    if (remoteBridgeBin == RemoteServerManager.defaultBridgeBin(remoteInstallDir)) remoteBridgeBin = RemoteServerManager.defaultBridgeBin(it)
+                    remoteInstallDir = it; saveFeedback = null
+                }, label = stringResource(R.string.servers_settings_screen_bridge_folder_in_the_server_home), modifier = Modifier.fillMaxWidth())
+            }
+
+                }
+                RuntimePage.SSH -> {
             // ----- SSH -----
             DsGroupedCard(containerColor = cardBg) {
                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(Icons.Outlined.Terminal, null, tint = AppColors.primary, modifier = Modifier.size(22.dp))
+                        Icon(Icons.Outlined.Terminal, null, tint = subtle, modifier = Modifier.size(22.dp))
                         Spacer(Modifier.width(10.dp))
                         Column(Modifier.weight(1f)) {
                             Text(stringResource(R.string.servers_settings_screen_ssh_access), fontSize = 14.5.sp, fontWeight = FontWeight.Bold)
                             Text(stringResource(R.string.servers_settings_screen_used_to_install_start_and_stop_the), fontSize = 11.5.sp, color = subtle)
                         }
                     }
-                    DsHintBanner(
-                        text = "SSH 凭据与私钥保存在本机应用私有存储中，用于远程拉起桥接、终端及端口转发。建议使用非 root 账户并优先使用私钥认证。",
-                        icon = Icons.Outlined.WarningAmber,
-                        tone = DsStatusTone.WARNING
-                    )
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         DsTextField(
                             value = sshHost,
@@ -855,6 +935,10 @@ internal fun ServersSubScreen(
                         modifier = Modifier.fillMaxWidth(),
                         singleLine = true
                     )
+                    var authTab by remember(sshKey.isNotBlank()) { mutableStateOf(if (sshKey.isNotBlank()) "key" else "password") }
+                    Text("认证凭据", style = AntiGemDesign.typography.rowTitle)
+                    SettingsSegments(listOf("password" to "密码", "key" to "私钥"), authTab, { authTab = it })
+                    if (authTab == "password") {
                     DsPasswordField(
                         value = sshPass,
                         onValueChange = { sshPass = it; sshTestStatus = null; saveFeedback = null },
@@ -863,6 +947,14 @@ internal fun ServersSubScreen(
                         hideDescription = "隐藏密码",
                         modifier = Modifier.fillMaxWidth()
                     )
+
+                        if (sshKey.isNotBlank()) {
+                            Hint("已配置私钥，连接时仍可使用私钥。")
+                            DsSettingsRow(title = "移除私钥", destructive = true, onClick = {
+                                sshKey = ""; sshPassphrase = ""; sshTestStatus = null; saveFeedback = null
+                            })
+                        }
+                    } else {
                     DsTextField(
                         value = sshKey,
                         onValueChange = { sshKey = it; sshTestStatus = null; saveFeedback = null },
@@ -903,6 +995,17 @@ internal fun ServersSubScreen(
                             hideDescription = "隐藏口令",
                             modifier = Modifier.fillMaxWidth()
                         )
+                    }
+
+                    DsPasswordField(
+                        value = sshPass,
+                        onValueChange = { sshPass = it; sshTestStatus = null; saveFeedback = null },
+                        label = stringResource(R.string.servers_settings_screen_password_optional_when_a_key_is_set),
+                        showDescription = "显示密码",
+                        hideDescription = "隐藏密码",
+                        modifier = Modifier.fillMaxWidth()
+                    )
+
                     }
                     sshTestStatus?.let {
                         DsHintBanner(text = it, icon = if (it.startsWith("✓")) Icons.Outlined.CheckCircle else Icons.Outlined.ErrorOutline, tone = if (it.startsWith("✓")) DsStatusTone.SUCCESS else DsStatusTone.DANGER)
@@ -949,118 +1052,74 @@ internal fun ServersSubScreen(
                     }
                     Hint(stringResource(R.string.servers_settings_screen_the_server_s_ssh_key_is_pinned))
 
-                    DsHairlineDivider()
-                    DsDisclosureHeader(
-                        title = stringResource(R.string.servers_settings_screen_advanced_server_paths_and_ports),
-                        expanded = showAdvanced,
-                        onToggle = { showAdvanced = !showAdvanced },
-                        compact = true
-                    )
-                    DsExpandableContent(expanded = showAdvanced) {
-                        Column(verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 4.dp)) {
-                            Hint("服务器上的路径（~ 表示 SSH 用户主目录）。请自行上传对应架构的 agy_ide_bridge 并赋予可执行权限。")
-                            DsTextField(remoteBridgeBin, { remoteBridgeBin = it; saveFeedback = null }, label = stringResource(R.string.servers_settings_screen_bridge_binary_on_the_server), placeholder = RemoteServerManager.defaultBridgeBin(remoteInstallDir), modifier = Modifier.fillMaxWidth())
-                            DsTextField(remoteAgyBin, { remoteAgyBin = it; saveFeedback = null }, label = stringResource(R.string.servers_settings_screen_agy_binary_on_the_server), placeholder = RemoteServerManager.DEFAULT_AGY_BIN, modifier = Modifier.fillMaxWidth())
-                            DsTextField(remoteClaudeBin, { remoteClaudeBin = it; saveFeedback = null }, label = stringResource(R.string.servers_settings_screen_claude_binary_on_the_server), placeholder = RemoteServerManager.DEFAULT_CLAUDE_BIN, modifier = Modifier.fillMaxWidth())
-                            DsTextField(remoteOpenCodeBin, { remoteOpenCodeBin = it; saveFeedback = null }, label = stringResource(R.string.servers_settings_screen_opencode_binary_on_the_server), placeholder = RemoteServerManager.DEFAULT_OPENCODE_BIN, modifier = Modifier.fillMaxWidth())
-                            DsTextField(remoteCodexBin, { remoteCodexBin = it; saveFeedback = null }, label = stringResource(R.string.servers_settings_screen_codex_binary_on_the_server), placeholder = RemoteServerManager.DEFAULT_CODEX_BIN, modifier = Modifier.fillMaxWidth())
-                            DsTextField(
-                                value = remoteInstallDir,
-                                onValueChange = {
-                                    if (remoteBridgeBin == RemoteServerManager.defaultBridgeBin(remoteInstallDir)) remoteBridgeBin = RemoteServerManager.defaultBridgeBin(it)
-                                    remoteInstallDir = it; saveFeedback = null
-                                },
-                                label = stringResource(R.string.servers_settings_screen_bridge_folder_in_the_server_home),
-                                modifier = Modifier.fillMaxWidth()
-                            )
-                        }
-                    }
                 }
             }
 
-            val reservedPorts = buildSet {
-                if (tunnel) {
-                    AuthPreferences.normalizeServerUrl(bridgeText, ai.antigem.data.preferences.AppBuildConfig.bridgePort)?.let { runCatching { java.net.URI(it).port }.getOrNull() }?.takeIf { it > 0 }?.let(::add)
-                    AuthPreferences.normalizeServerUrl(hubText, ai.antigem.data.preferences.AppBuildConfig.hubPort)?.let { runCatching { java.net.URI(it).port }.getOrNull() }?.takeIf { it > 0 }?.let(::add)
                 }
-                add(ai.antigem.ui.browser.BrowserExtensionManager.instance.hostPort())
-                add(ai.antigem.data.remote.AndroidLocalBridgeServer.instance.boundPort)
-            }
-            PortForwardsCard(cardBg, subtle, reservedPorts)
-
-            if (AuthPreferences.currentRemoteMode) RemoteServerCard(cardBg, subtle, onShowLog = {
-                RemoteServerManager.refreshLog(context)
-                showServerLog = true
-            })
-        } else if (phoneChroot) {
+                RuntimePage.PROXY -> {
             DsGroupedCard(containerColor = cardBg) {
                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(Icons.Outlined.Terminal, null, tint = AppColors.primary, modifier = Modifier.size(22.dp))
+                        Icon(Icons.Outlined.Security, null, tint = subtle, modifier = Modifier.size(22.dp))
                         Spacer(Modifier.width(10.dp))
                         Column(Modifier.weight(1f)) {
-                            Text("Ubuntu chroot 中的智能体路径", fontSize = 14.5.sp, fontWeight = FontWeight.Bold)
-                            Text("仅供高级使用：留空则使用默认值", fontSize = 11.5.sp, color = subtle)
+                            Text(stringResource(R.string.servers_settings_screen_proxy_access_header_second_layer), fontSize = 14.5.sp, fontWeight = FontWeight.Bold)
+                            Text("可选：为发往反向代理的请求附加校验头，不校验请留空。", fontSize = 11.5.sp, color = subtle)
                         }
                     }
-                    DsTextField(chrootBridgeBin, { chrootBridgeBin = it; saveFeedback = null }, label = "IDE 桥接", placeholder = ai.antigem.data.local.chroot.ChrootManager.BRIDGE_IN_CHROOT, modifier = Modifier.fillMaxWidth())
-                    DsTextField(chrootAgyBin, { chrootAgyBin = it; saveFeedback = null }, label = "AGY Hub（agy）", placeholder = RemoteServerManager.DEFAULT_AGY_BIN, modifier = Modifier.fillMaxWidth())
-                    DsTextField(chrootClaudeBin, { chrootClaudeBin = it; saveFeedback = null }, label = "Claude Code", placeholder = RemoteServerManager.DEFAULT_CLAUDE_BIN, modifier = Modifier.fillMaxWidth())
-                    DsTextField(chrootOpenCodeBin, { chrootOpenCodeBin = it; saveFeedback = null }, label = "OpenCode", placeholder = RemoteServerManager.DEFAULT_OPENCODE_BIN, modifier = Modifier.fillMaxWidth())
-                    DsTextField(chrootCodexBin, { chrootCodexBin = it; saveFeedback = null }, label = "Codex", placeholder = RemoteServerManager.DEFAULT_CODEX_BIN, modifier = Modifier.fillMaxWidth())
-                    DsButton(
-                        text = "重置为默认值",
-                        kind = DsButtonKind.OUTLINE,
-                        leadingIcon = Icons.Outlined.RestartAlt,
-                        modifier = Modifier.fillMaxWidth(),
-                        minHeight = AntiGemDesign.sizes.touchTarget,
-                        onClick = {
-                            chrootBridgeBin = ""; chrootAgyBin = ""; chrootClaudeBin = ""; chrootOpenCodeBin = ""; chrootCodexBin = ""
-                            saveFeedback = "智能体路径已重置为默认值（点击保存以应用）。"
-                            saveIsError = false
-                        }
+                    DsTextField(
+                        value = edgeName,
+                        onValueChange = { edgeName = it.trim(); saveFeedback = null },
+                        label = stringResource(R.string.servers_settings_screen_header_name),
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
                     )
-                }
-            }
-        } else {
-            DsGroupedCard(containerColor = cardBg) {
-                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(Icons.Outlined.Terminal, null, tint = AppColors.primary, modifier = Modifier.size(22.dp))
-                        Spacer(Modifier.width(10.dp))
-                        Column(Modifier.weight(1f)) {
-                            Text("Agclio 中的智能体路径", fontSize = 14.5.sp, fontWeight = FontWeight.Bold)
-                            Text("仅供高级使用：留空则使用默认值", fontSize = 11.5.sp, color = subtle)
-                        }
+                    DsPasswordField(
+                        value = edgeValue,
+                        onValueChange = { edgeValue = it.trim(); saveFeedback = null },
+                        label = stringResource(R.string.servers_settings_screen_header_value_secret),
+                        showDescription = "显示密钥",
+                        hideDescription = "隐藏密钥",
+                        supportingText = stringResource(R.string.servers_settings_screen_empty_off),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        DsButton(
+                            text = stringResource(R.string.servers_settings_screen_generate),
+                            kind = DsButtonKind.OUTLINE,
+                            leadingIcon = Icons.Outlined.Shuffle,
+                            modifier = Modifier.weight(1f),
+                            minHeight = AntiGemDesign.sizes.touchTarget,
+                            onClick = { edgeValue = AuthPreferences.generateEdgeHeaderValue(); saveFeedback = null }
+                        )
+                        DsButton(
+                            text = stringResource(R.string.servers_settings_screen_copy_nginx_rule),
+                            kind = DsButtonKind.OUTLINE,
+                            enabled = edgeValue.isNotBlank(),
+                            leadingIcon = Icons.Outlined.ContentCopy,
+                            modifier = Modifier.weight(1f),
+                            minHeight = AntiGemDesign.sizes.touchTarget,
+                            onClick = {
+                                val nginxVar = "http_" + edgeName.trim().lowercase().replace('-', '_')
+                                val snippet = "map \$$nginxVar \$antigem_key_ok { default 0; \"${edgeValue.trim()}\" 1; }\n\n" +
+                                    "# put this in every server { } block of the bridge and of the hub:\nif (\$antigem_key_ok = 0) { return 444; }"
+                                val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? android.content.ClipboardManager
+                                cm?.setPrimaryClip(android.content.ClipData.newPlainText("nginx rule", snippet))
+                                Toast.makeText(context, context.getString(R.string.settings_nginx_rule_copied), Toast.LENGTH_SHORT).show()
+                            }
+                        )
                     }
-                    DsTextField(bridgeBinPath, { bridgeBinPath = it; saveFeedback = null }, label = stringResource(R.string.servers_settings_screen_ide_bridge_binary_path), placeholder = authPrefs.getDefaultBridgeBinaryPath(), modifier = Modifier.fillMaxWidth())
-                    DsTextField(agyBinPath, { agyBinPath = it; saveFeedback = null }, label = stringResource(R.string.servers_settings_screen_agy_hub_binary_path), placeholder = authPrefs.getDefaultAgyBinaryPath(), modifier = Modifier.fillMaxWidth())
-                    DsTextField(claudeBinPath, { claudeBinPath = it; saveFeedback = null }, label = stringResource(R.string.servers_settings_screen_claude_code_binary_path), placeholder = authPrefs.getDefaultClaudeBinaryPath(), modifier = Modifier.fillMaxWidth())
-                    DsTextField(openCodeBinPath, { openCodeBinPath = it; saveFeedback = null }, label = stringResource(R.string.servers_settings_screen_opencode_binary_path), placeholder = authPrefs.getDefaultOpenCodeBinaryPath(), modifier = Modifier.fillMaxWidth())
-                    DsTextField(codexBinPath, { codexBinPath = it; saveFeedback = null }, label = stringResource(R.string.servers_settings_screen_codex_binary_path), placeholder = authPrefs.getDefaultCodexBinaryPath(), modifier = Modifier.fillMaxWidth())
-                    DsButton(
-                        text = stringResource(R.string.servers_settings_screen_reset_all_to_defaults),
-                        kind = DsButtonKind.OUTLINE,
-                        leadingIcon = Icons.Outlined.RestartAlt,
-                        modifier = Modifier.fillMaxWidth(),
-                        minHeight = AntiGemDesign.sizes.touchTarget,
-                        onClick = {
-                            hubText = AuthPreferences.defaultLocalHubUrl(phoneChroot)
-                            bridgeText = AuthPreferences.defaultLocalBridgeUrl(phoneChroot)
-                            bridgeBinPath = ""; agyBinPath = ""; claudeBinPath = ""; openCodeBinPath = ""; codexBinPath = ""
-                            saveFeedback = "设置已重置为默认值（点击保存以应用）。"
-                            saveIsError = false
-                        }
-                    )
                 }
             }
-        }
 
+
+                }
+                RuntimePage.SECURITY -> {
         // ----- Security token -----
         DsGroupedCard(containerColor = cardBg) {
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(Icons.Outlined.Security, null, tint = AppColors.primary, modifier = Modifier.size(22.dp))
+                    Icon(Icons.Outlined.Security, null, tint = subtle, modifier = Modifier.size(22.dp))
                     Spacer(Modifier.width(10.dp))
                     Column(Modifier.weight(1f)) {
                         Text(stringResource(R.string.servers_settings_screen_security_token_header_obfuscation), fontSize = 14.5.sp, fontWeight = FontWeight.Bold)
@@ -1072,7 +1131,7 @@ internal fun ServersSubScreen(
                         )
                     }
                 }
-                DsTextField(
+                DsPasswordField(
                     value = securityToken,
                     onValueChange = {
                         securityToken = it.take(AuthPreferences.TOKEN_LENGTH).filter { c -> c.isLetterOrDigit() }
@@ -1080,17 +1139,11 @@ internal fun ServersSubScreen(
                     },
                     label = stringResource(R.string.servers_settings_screen_12_character_secret_token),
                     modifier = Modifier.fillMaxWidth(),
-                    singleLine = true,
-                    trailingIcon = {
-                        Text(
-                            "${securityToken.length}/12", fontSize = 11.sp,
-                            color = if (securityToken.length == AuthPreferences.TOKEN_LENGTH) QuotaGreen else subtle,
-                            modifier = Modifier.padding(end = 12.dp)
-                        )
-                    }
+                    showDescription = "显示令牌",
+                    hideDescription = "隐藏令牌",
+                    supportingText = "${securityToken.length}/12 位字符"
                 )
                 val framedHeader = AuthPreferences.buildFramedHeader(securityToken)
-                Text(stringResource(R.string.servers_settings_screen_http_framed_header, framedHeader), fontSize = 11.sp, fontFamily = FontFamily.Monospace, color = subtle)
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     DsButton(
                         text = stringResource(R.string.servers_settings_screen_randomize),
@@ -1109,106 +1162,47 @@ internal fun ServersSubScreen(
                         onClick = {
                             val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? android.content.ClipboardManager
                             clipboard?.setPrimaryClip(android.content.ClipData.newPlainText("Framed Security Header", framedHeader))
-                            Toast.makeText(context, context.getString(R.string.settings_copied_header, framedHeader), Toast.LENGTH_SHORT).show()
+                            Toast.makeText(context, "已复制认证请求头", Toast.LENGTH_SHORT).show()
                         }
                     )
                 }
             }
         }
 
-        saveFeedback?.let {
-            DsHintBanner(
-                text = it,
-                icon = if (saveIsError) Icons.Outlined.ErrorOutline else Icons.Outlined.CheckCircle,
-                tone = if (saveIsError) DsStatusTone.DANGER else DsStatusTone.SUCCESS
-            )
-        }
 
-        DsButton(
-            text = stringResource(R.string.servers_settings_screen_save_server_security_settings),
-            leadingIcon = Icons.Default.Save,
-            modifier = Modifier.fillMaxWidth(),
-            minHeight = 48.dp,
-            onClick = {
-                val hub = AuthPreferences.normalizeServerUrl(hubText, ai.antigem.data.preferences.AppBuildConfig.hubPort)
-                val bridge = AuthPreferences.normalizeServerUrl(bridgeText, ai.antigem.data.preferences.AppBuildConfig.bridgePort)
-                val problem = when {
-                    !remote && phoneChroot && ai.antigem.data.local.chroot.ChrootManager.activeInstall(context) == null ->
-                        "请先安装 Ubuntu chroot（上方「安装或查找」），或选择 Agclio。"
-                    bridge == null -> "IDE 桥接地址无效。"
-                    hub == null -> "AGY Hub 地址无效。"
-                    remote && tunnel && (!AuthPreferences.isLoopbackHost(AuthPreferences.hostOf(bridge)) || !AuthPreferences.isLoopbackHost(AuthPreferences.hostOf(hub))) ->
-                        "SSH 隧道模式下两个地址都用 127.0.0.1，加上服务在服务器上监听的端口，例如 http://127.0.0.1:${ai.antigem.data.preferences.AppBuildConfig.bridgePort}。"
-                    remote && tunnel && (bridge.startsWith("https://") || hub.startsWith("https://")) ->
-                        "SSH 隧道模式下请用 http://（SSH 已经加密连接）。"
-                    remote && tunnel && runCatching { java.net.URI(bridge).port == java.net.URI(hub).port }.getOrDefault(false) ->
-                        "桥接服务和 hub 需要两个不同的端口。"
-                    remote && AuthPreferences.isLoopbackHost(AuthPreferences.hostOf(bridge)) && sshHost.isBlank() ->
-                        "远程服务器需要填写它的地址（不能是 127.0.0.1），或填 SSH 主机。"
-                    remote && sshHost.isBlank() -> "请填写 SSH 主机。"
-                    remote && sshUser.isBlank() -> "请填写 SSH 用户名。"
-                    remote && sshPass.isBlank() && !SshSessionFactory.looksLikePrivateKey(sshKey) -> "请填写 SSH 密码或私钥。"
-                    remote && sshKey.isNotBlank() && !SshSessionFactory.looksLikePrivateKey(sshKey) -> "SSH 密钥不是有效的私钥。"
-                    remote && !tunnel && edgeValue.isNotBlank() && !AuthPreferences.isValidEdgeName(edgeName.trim()) ->
-                        "访问头名称只能包含字母、数字和短横线。"
-                    remote && !tunnel && edgeValue.isNotBlank() && !AuthPreferences.isValidEdgeValue(edgeValue.trim()) ->
-                        "访问头的值必须是 8 到 200 个可见字符，不能包含引号或反斜杠。"
-                    else -> null
                 }
-                if (problem != null || hub == null || bridge == null) {
-                    saveFeedback = problem ?: "请检查地址。"
-                    saveIsError = true
-                    return@DsButton
+                RuntimePage.FORWARDS -> {
+            val reservedPorts = buildSet {
+                if (tunnel) {
+                    AuthPreferences.normalizeServerUrl(bridgeText, ai.antigem.data.preferences.AppBuildConfig.bridgePort)?.let { runCatching { java.net.URI(it).port }.getOrNull() }?.takeIf { it > 0 }?.let(::add)
+                    AuthPreferences.normalizeServerUrl(hubText, ai.antigem.data.preferences.AppBuildConfig.hubPort)?.let { runCatching { java.net.URI(it).port }.getOrNull() }?.takeIf { it > 0 }?.let(::add)
                 }
-                hubText = hub
-                bridgeText = bridge
-                onSaveServerUrls(hub, bridge)
-                val tokenToSave = if (securityToken.length == AuthPreferences.TOKEN_LENGTH) securityToken else AuthPreferences.generateRandomToken()
-                securityToken = tokenToSave
-                coroutineScope.launch {
-                    authPrefs.saveSecurityToken(tokenToSave)
-                    val wasChroot = authPrefs.isChrootModeSync()
-                    authPrefs.saveRemoteModeSync(remote)
-                    authPrefs.saveRemoteTunnelSync(remote && tunnel)
-                    if (!remote) {
-                        if (phoneChroot) ai.antigem.data.local.chroot.ChrootManager.activeInstall(context)?.let {
-                            ai.antigem.data.local.chroot.ChrootManager.activate(context, it)
-                        } else ai.antigem.data.local.chroot.ChrootManager.useTermux(context)
-                    }
-                    if (wasChroot && (remote || !phoneChroot)) ai.antigem.data.local.chroot.ChrootManager.stopBridge(context)
-                    if (remote) {
-                        authPrefs.saveSshSettings(sshHost.trim(), sshPort.toIntOrNull() ?: 22, sshUser.trim(), sshPass)
-                        authPrefs.saveSshKeySync(sshKey, sshPassphrase)
-                        authPrefs.saveRemoteBinariesSync(remoteBridgeBin, remoteAgyBin, remoteClaudeBin, remoteOpenCodeBin, remoteCodexBin)
-                        authPrefs.saveRemoteInstallDirSync(remoteInstallDir)
-                        authPrefs.saveRemoteListenSync(listenBridge, listenHub, listenBind)
-                        authPrefs.saveEdgeHeaderSync(edgeName, edgeValue)
-                    } else {
-                        authPrefs.saveAgyBridgeBinaryPath(bridgeBinPath.trim().ifBlank { authPrefs.getDefaultBridgeBinaryPath() })
-                        authPrefs.saveAgyBinaryPath(agyBinPath.trim().ifBlank { authPrefs.getDefaultAgyBinaryPath() })
-                        authPrefs.saveClaudeBinaryPath(claudeBinPath.trim().ifBlank { authPrefs.getDefaultClaudeBinaryPath() })
-                        authPrefs.saveOpenCodeBinaryPath(openCodeBinPath.trim().ifBlank { authPrefs.getDefaultOpenCodeBinaryPath() })
-                        authPrefs.saveCodexBinaryPath(codexBinPath.trim().ifBlank { authPrefs.getDefaultCodexBinaryPath() })
-                        authPrefs.saveChrootBinariesSync(chrootBridgeBin, chrootAgyBin, chrootClaudeBin, chrootOpenCodeBin, chrootCodexBin)
-                    }
-                }
-                savedSnapshot = snapshot()
-                saveFeedback = "✓ 服务器、连接和安全设置已保存！"
-                saveIsError = false
-                showRestartDialog = true
+                add(ai.antigem.ui.browser.BrowserExtensionManager.instance.hostPort())
+                add(ai.antigem.data.remote.AndroidLocalBridgeServer.instance.boundPort)
             }
-        )
+            PortForwardsCard(cardBg, subtle, reservedPorts)
 
-        DsSectionHeader(stringResource(R.string.agclio_ui_other_settings))
-        DsSettingsGroup(if (canFactoryReset) 2 else 1, containerColor = cardBg) { index ->
-            when (index) {
-                0 -> DsSettingsRow(stringResource(R.string.agclio_ui_runtime_guide),
-                    showChevron = true, onClick = { showGuide = true })
-                1 -> DsSettingsRow(stringResource(R.string.agclio_ui_factory_reset),
-                    destructive = true, showChevron = true, onClick = { showFactoryReset = true })
+
+                }
+                RuntimePage.UBUNTU -> {
+                ai.antigem.ui.settings.chroot.ChrootRuntimeCard(cardBg, cardBorder, onManage = { path ->
+                    if (hasUnsavedChanges) {
+                        runtimePage = null
+                        saveFeedback = "请先应用运行环境配置，再管理 Ubuntu。"
+                        saveIsError = false
+                    } else { runtimePage = null; onManageChroot(path) }
+                }, onInstalled = {
+                    hubText = AuthPreferences.currentHubUrl
+                    bridgeText = AuthPreferences.currentBridgeHttpUrl
+                    runtimePage = null
+                    if (!AuthPreferences.currentRemoteMode && !hasUnsavedChanges) showRestartDialog = true
+                })
+
+                }
             }
         }
     }
+    if (showServerLog) ServerLogDialog(context) { showServerLog = false }
 
     if (showGuide) {
         FeatureGuideDialog(title = "运行环境与远程服务器指南", onDismiss = { showGuide = false }) {
@@ -1234,10 +1228,46 @@ internal fun ServersSubScreen(
 }
 
 @Composable
+private fun RuntimeFormCard(content: @Composable () -> Unit) {
+    SettingsGroupCard {
+        Column(Modifier.padding(SettingsDesign.PageGutter),
+            verticalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.md)) { content() }
+    }
+}
+
+private enum class RuntimePage(val title: String, val icon: androidx.compose.ui.graphics.vector.ImageVector) {
+    CONNECTION("服务连接", Icons.Outlined.Dns),
+    PATHS("智能体路径", Icons.Outlined.Terminal),
+    SSH("SSH 配置", Icons.Outlined.VpnKey),
+    PROXY("代理访问头", Icons.Outlined.Security),
+    FORWARDS("端口转发", Icons.Outlined.SettingsEthernet),
+    SECURITY("安全设置", Icons.Outlined.Security),
+    UBUNTU("Ubuntu 管理", Icons.Outlined.Storage)
+}
+
+@Composable
+private fun RuntimePathField(title: String, value: String, default: String, onChange: (String) -> Unit) {
+    var editing by remember { mutableStateOf(false) }
+    var draft by remember { mutableStateOf("") }
+    DsSettingsRow(title = title, icon = Icons.Outlined.Terminal,
+        trailingText = if (value.isBlank() || value == default) "默认" else "自定义",
+        showChevron = true, onClick = { draft = value; editing = true })
+    if (editing) DsConfirmDialog(title = title,
+        confirmLabel = "确定", dismissLabel = "取消",
+        onConfirm = { onChange(draft.trim()); editing = false },
+        onDismiss = { editing = false }) {
+        DsTextField(value = draft, onValueChange = { draft = it }, label = "二进制文件路径",
+            placeholder = default, modifier = Modifier.fillMaxWidth(), supportingText = "留空使用默认路径")
+    }
+}
+
+@Composable
 private fun PortForwardsCard(cardBg: Color, subtle: Color, reservedPorts: Set<Int>) {
     val context = LocalContext.current
     val prefs = remember(context) { AuthPreferences.getInstance(context) }
     var list by remember { mutableStateOf(prefs.getPortForwardsSync()) }
+    var editing by remember { mutableStateOf<Int?>(null) }
+    var deleting by remember { mutableStateOf<Int?>(null) }
     var serverPort by remember { mutableStateOf("") }
     var localPort by remember { mutableStateOf("") }
     var name by remember { mutableStateOf("") }
@@ -1251,117 +1281,81 @@ private fun PortForwardsCard(cardBg: Color, subtle: Color, reservedPorts: Set<In
         prefs.savePortForwardsSync(next)
         RemoteServerManager.resyncTunnels()
     }
-
-    DsGroupedCard(containerColor = cardBg) {
-        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(Icons.Outlined.Dns, null, tint = AppColors.primary, modifier = Modifier.size(22.dp))
-                Spacer(Modifier.width(10.dp))
-                Column(Modifier.weight(1f)) {
-                    Text(stringResource(R.string.servers_settings_screen_port_forwards_server_this_phone), fontSize = 14.5.sp, fontWeight = FontWeight.Bold)
-                    Text("通过 SSH 将远程服务端口转发到本机 127.0.0.1，修改立即生效。", fontSize = 11.5.sp, color = subtle)
-                }
-            }
-
-            list.forEachIndexed { index, f ->
-                val active = live && tunnels.any { it.startsWith("phone 127.0.0.1:${f.localPort} ") }
-                val failed = live && tunnels.any { it.contains("phone port ${f.localPort} not forwarded") }
-                val dot = when {
-                    !f.enabled -> MaterialTheme.colorScheme.onSurface.copy(alpha = 0.3f)
-                    active -> QuotaGreen
-                    failed -> AppColors.danger
-                    else -> AppColors.warning
-                }
-                val state = when {
-                    !f.enabled -> "已关闭"
-                    active -> "已启用"
-                    failed -> "手机端口打开失败"
-                    !live -> "保存服务器模式后启动"
-                    !ssh.connected -> "等待 SSH 连接"
-                    else -> "正在打开…"
-                }
-                Row(Modifier.fillMaxWidth().padding(vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Surface(Modifier.size(8.dp), shape = CircleShape, color = dot) {}
-                    Spacer(Modifier.width(8.dp))
-                    Column(Modifier.weight(1f)) {
-                        Text(f.name.ifBlank { stringResource(R.string.servers_settings_port_label, f.serverPort) }, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
-                        Text(stringResource(R.string.servers_settings_screen_server_http_127_0_0_1, f.serverPort.toString(), f.localPort.toString(), state), fontSize = 10.5.sp, fontFamily = FontFamily.Monospace, color = subtle)
-                    }
-                    DsIconButton(
-                        icon = Icons.Outlined.ContentCopy,
-                        label = stringResource(R.string.servers_settings_screen_copy_address),
-                        iconSize = 17.dp,
-                        onClick = {
-                            val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? android.content.ClipboardManager
-                            cm?.setPrimaryClip(android.content.ClipData.newPlainText("Forwarded address", "http://127.0.0.1:${f.localPort}"))
-                            Toast.makeText(context, context.getString(R.string.settings_copied_forwarding_address, f.localPort), Toast.LENGTH_SHORT).show()
-                        }
-                    )
-                    DsSwitch(
-                        checked = f.enabled,
-                        onCheckedChange = { on -> persist(list.toMutableList().also { it[index] = f.copy(enabled = on) }) }
-                    )
-                    DsIconButton(
-                        icon = Icons.Outlined.DeleteOutline,
-                        label = stringResource(R.string.browser_screen_remove),
-                        tint = MaterialTheme.colorScheme.error,
-                        iconSize = 19.dp,
-                        onClick = { persist(list.filterIndexed { i, _ -> i != index }) }
-                    )
-                }
-            }
-
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                DsTextField(
-                    value = serverPort,
-                    onValueChange = { serverPort = it.filter(Char::isDigit).take(5); error = null },
-                    label = stringResource(R.string.servers_settings_screen_server_port),
-                    placeholder = "5173",
-                    modifier = Modifier.weight(1f),
-                    singleLine = true,
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number)
-                )
-                DsTextField(
-                    value = localPort,
-                    onValueChange = { localPort = it.filter(Char::isDigit).take(5); error = null },
-                    label = stringResource(R.string.servers_settings_screen_phone_port),
-                    placeholder = serverPort.ifBlank { stringResource(R.string.servers_settings_port_same) },
-                    modifier = Modifier.weight(1f),
-                    singleLine = true,
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number)
-                )
-            }
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                DsTextField(
-                    value = name,
-                    onValueChange = { name = it.take(40); error = null },
-                    label = stringResource(R.string.servers_settings_screen_name_optional),
-                    placeholder = stringResource(R.string.servers_settings_screen_vite_dev_server),
-                    modifier = Modifier.weight(1f),
-                    singleLine = true
-                )
-                DsButton(
-                    text = stringResource(R.string.browser_screen_add),
-                    minHeight = 48.dp,
-                    onClick = {
-                        val sp = serverPort.toIntOrNull()
-                        val lp = localPort.toIntOrNull() ?: sp
-                        error = when {
-                            sp == null || sp !in 1..65535 -> "请输入服务器端口（1-65535）。"
-                            lp == null || lp !in 1024..65535 -> "手机端口需在 1024-65535 之间（更低的端口需要 root）。"
-                            lp in reservedPorts -> "手机端口 $lp 已被应用占用（桥接、hub 或工具）。请换一个手机端口。"
-                            list.any { it.localPort == lp } -> "手机端口 $lp 已在列表中。"
-                            else -> null
-                        }
-                        if (error == null && sp != null && lp != null) {
-                            persist(list + AuthPreferences.PortForward(sp, lp, name.trim(), true))
-                            serverPort = ""; localPort = ""; name = ""
-                        }
-                    }
-                )
-            }
-            error?.let { DsHintBanner(text = it, icon = Icons.Outlined.ErrorOutline, tone = DsStatusTone.DANGER) }
+    fun edit(index: Int) {
+        val item = list.getOrNull(index)
+        serverPort = item?.serverPort?.toString().orEmpty()
+        localPort = item?.localPort?.toString().orEmpty()
+        name = item?.name.orEmpty()
+        error = null
+        editing = index
+    }
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Text("转发规则（${list.size}）", style = AntiGemDesign.typography.rowTitle, modifier = Modifier.weight(1f))
+        DsIconButton(icon = Icons.Outlined.Add, label = "添加转发", onClick = { edit(-1) })
+    }
+    Hint("修改立即生效。")
+    if (list.isEmpty()) DsEmptyState(icon = Icons.Outlined.Dns, title = "暂无端口转发")
+    else DsSettingsGroup(list.size, containerColor = cardBg) { index ->
+        val f = list[index]
+        val active = live && tunnels.any { it.startsWith("phone 127.0.0.1:${f.localPort} ") }
+        val failed = live && tunnels.any { it.contains("phone port ${f.localPort} not forwarded") }
+        val state = when {
+            !f.enabled -> "已关闭"
+            active -> "已启用"
+            failed -> "端口打开失败"
+            !live -> "应用服务器模式后启动"
+            !ssh.connected -> "等待 SSH 连接"
+            else -> "正在打开…"
         }
+        DsSettingsRow(title = f.name.ifBlank { "端口 ${f.serverPort}" },
+            subtitle = "${f.serverPort} → ${f.localPort} · $state",
+            leading = { Surface(Modifier.size(8.dp), shape = CircleShape,
+                color = when { active && f.enabled -> QuotaGreen; failed && f.enabled -> AppColors.danger; f.enabled -> AppColors.warning; else -> subtle }) {} },
+            trailing = { DsSwitch(checked = f.enabled, onCheckedChange = { on ->
+                persist(list.toMutableList().also { it[index] = f.copy(enabled = on) })
+            }) }, showChevron = true, onClick = { edit(index) })
+    }
+    editing?.let { index ->
+        DsConfirmDialog(title = if (index < 0) "添加转发" else "编辑转发", confirmLabel = "保存", dismissLabel = "取消",
+            onDismiss = { editing = null },
+            onConfirm = {
+                val sp = serverPort.toIntOrNull()
+                val lp = localPort.toIntOrNull() ?: sp
+                error = when {
+                    sp == null || sp !in 1..65535 -> "请输入服务器端口（1-65535）。"
+                    lp == null || lp !in 1024..65535 -> "手机端口需在 1024-65535 之间。"
+                    lp in reservedPorts -> "手机端口已被应用占用。"
+                    list.withIndex().any { it.index != index && it.value.localPort == lp } -> "手机端口已在列表中。"
+                    else -> null
+                }
+                if (error == null && sp != null && lp != null) {
+                    val item = AuthPreferences.PortForward(sp, lp, name.trim(), list.getOrNull(index)?.enabled ?: true)
+                    persist(if (index < 0) list + item else list.toMutableList().also { it[index] = item })
+                    editing = null
+                }
+            }) {
+            DsTextField(name, { name = it.take(40) }, label = "名称（可选）")
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                DsTextField(serverPort, { serverPort = it.filter(Char::isDigit).take(5); error = null }, label = "服务器端口",
+                    modifier = Modifier.weight(1f), keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number))
+                DsTextField(localPort, { localPort = it.filter(Char::isDigit).take(5); error = null }, label = "手机端口",
+                    placeholder = serverPort, modifier = Modifier.weight(1f), keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number))
+            }
+            error?.let { DsHintBanner(text = it, tone = DsStatusTone.DANGER) }
+            list.getOrNull(index)?.let { item ->
+                DsSettingsRow(title = "复制地址", icon = Icons.Outlined.ContentCopy, onClick = {
+                    val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? android.content.ClipboardManager
+                    cm?.setPrimaryClip(android.content.ClipData.newPlainText("Forwarded address", "http://127.0.0.1:${item.localPort}"))
+                    Toast.makeText(context, "已复制地址", Toast.LENGTH_SHORT).show()
+                })
+                DsSettingsRow(title = "删除转发", destructive = true, onClick = { editing = null; deleting = index })
+            }
+        }
+    }
+    deleting?.let { index ->
+        DsConfirmDialog(title = "删除端口转发？", confirmLabel = "删除", dismissLabel = "取消", destructive = true,
+            onConfirm = { persist(list.filterIndexed { i, _ -> i != index }); deleting = null },
+            onDismiss = { deleting = null })
     }
 }
 

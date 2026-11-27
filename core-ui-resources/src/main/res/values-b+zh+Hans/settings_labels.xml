@@ -18,8 +18,8 @@
     <string name="settings_section_data_security_subtitle">"备份恢复、项目检查点与数据保护"</string>
     <string name="settings_section_stem_rendering_title">"内容渲染"</string>
     <string name="settings_section_stem_rendering_subtitle">"在聊天中显示化学式、图表、几何图形、仿真、电路和离线 Mermaid 图"</string>
-    <string name="settings_section_servers_title">"智能体运行在哪里"</string>
-    <string name="settings_section_servers_subtitle">"这台手机（AntiGem 或 Ubuntu chroot）或你的服务器，以及应用如何连接到它"</string>
+    <string name="settings_section_servers_title">"运行环境"</string>
+    <string name="settings_section_servers_subtitle">"选择本机环境或远程服务器，管理连接与运行配置"</string>
     <string name="settings_section_webview_extensions_title">"自定义 Agclio 插件"</string>
     <string name="settings_section_webview_extensions_subtitle">"安装和管理插件中的 MCP 工具及技能"</string>
     <string name="settings_section_slash_commands_title">"斜杠命令"</string>

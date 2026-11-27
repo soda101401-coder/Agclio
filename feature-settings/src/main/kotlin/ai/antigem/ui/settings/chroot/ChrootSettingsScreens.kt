@@ -1,5 +1,12 @@
 package ai.antigem.ui.settings.chroot
 
+import ai.antigem.theme.AntiGemDesign
+import ai.antigem.ui.designsystem.DsSettingsGroup
+import ai.antigem.ui.designsystem.DsSettingsRow
+import ai.antigem.ui.designsystem.DsEmptyState
+import androidx.compose.material.icons.outlined.Add
+import androidx.compose.material3.MaterialTheme
+
 import ai.antigem.data.local.LocalEnvironmentManager
 import ai.antigem.data.local.LocalServerManager
 import ai.antigem.data.local.LocalTerminalManager
@@ -105,58 +112,32 @@ fun ChrootRuntimeCard(
             onInstalled(inst)
         }
     }
-    ChrootSection(
-        "Ubuntu chroot",
-        when {
-            !ai.antigem.data.preferences.AppBuildConfig.hasChroot -> "需要已 root 手机及 Agclio chroot 版本（同签名覆盖安装，保留数据）"
-            installs.isEmpty() -> "尚未安装：需要已 root 手机（Magisk、KernelSU 或 APatch）"
-            else -> "通过 root 运行真正的 Ubuntu（apt、glibc、sudo）。点按任一项即可管理"
-        },
-        Icons.Outlined.Storage, AppColors.success, cardBg, cardBorder
-    ) {
-        installs.forEach { inst ->
-            Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                if (installs.size > 1) {
-                    DsRadioButton(
-                        selected = inst.path == activePath,
-                        onClick = { ChrootManager.setSelected(context, inst.path) }
-                    )
-                }
-                Column(Modifier.weight(1f).clickable { onManage(inst.path) }) {
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Text(inst.name, fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold, color = AppColors.onBackground)
-                        val f = found?.firstOrNull { it.path == inst.path }
-                        when {
-                            f == null -> Unit
-                            f.running -> ChrootTag("运行中", AppColors.success)
-                            f.mounted -> ChrootTag("已挂载", AppColors.warning)
-                            else -> ChrootTag("已停止", AppColors.textSecondary)
-                        }
-                        if (inst.path == activePath && AuthPreferences.getInstance(context).isChrootModeSync()) ChrootTag("使用中", AppColors.info)
-                        if (inst.legacy) ChrootTag("第一版", AppColors.warning)
-                    }
-                    Text("${inst.os} · ${inst.user}", fontSize = 11.5.sp, color = AppColors.textSecondary)
-                    Text(inst.path, fontSize = 11.sp, fontFamily = FontFamily.Monospace, color = AppColors.textSecondary)
-                }
-                DsButton(
-                    text = "管理 ›",
-                    kind = DsButtonKind.TEXT,
-                    minHeight = 36.dp,
-                    onClick = { onManage(inst.path) }
-                )
-            }
-            DsHairlineDivider()
+    if (installs.isEmpty()) {
+        DsEmptyState(icon = Icons.Outlined.Storage, title = "尚未安装 Ubuntu",
+            subtitle = if (!ai.antigem.data.preferences.AppBuildConfig.hasChroot)
+                "需要 Root 手机及 Agclio chroot 版本" else "需要 Root 权限")
+    } else {
+        DsSettingsGroup(installs.size, containerColor = cardBg) { index ->
+            val inst = installs[index]
+            val state = found?.firstOrNull { it.path == inst.path }
+            val selected = inst.path == activePath
+            val status = when { state == null -> null; state.running -> "运行中"; state.mounted -> "已挂载"; else -> "已停止" }
+            DsSettingsRow(title = inst.name, icon = Icons.Outlined.Storage,
+                subtitle = listOfNotNull("${inst.os} · ${inst.user}", status, if (inst.legacy) "第一版" else null).joinToString(" · "),
+                trailing = {
+                    if (installs.size > 1) DsRadioButton(selected = selected, onClick = { ChrootManager.setSelected(context, inst.path) })
+                    else if (selected) Text("已选择", style = AntiGemDesign.typography.rowSubtitle,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }, showChevron = true, onClick = { onManage(inst.path) })
         }
-        if (installs.size > 1) ChrootNote("将使用选中的这一项。更改在桥接重启后生效（保存，或下方重启）。")
-        Spacer(Modifier.height(8.dp))
-        DsButton(
-            text = when {
-                !ai.antigem.data.preferences.AppBuildConfig.hasChroot -> "获取 chroot 版本"
-                installs.isEmpty() -> "安装或查找 Ubuntu chroot"
-                else -> "安装另一个 / 查找已有的"
-            },
-            onClick = { showSetup = true }
-        )
+        if (installs.size > 1) ChrootNote("切换环境后，在 Ubuntu 管理中重启桥接使其生效。")
+    }
+    DsSettingsGroup(1, containerColor = cardBg) {
+        DsSettingsRow(title = when {
+            !ai.antigem.data.preferences.AppBuildConfig.hasChroot -> "获取 chroot 版本"
+            installs.isEmpty() -> "安装或查找 Ubuntu"
+            else -> "添加 Ubuntu 环境"
+        }, icon = Icons.Outlined.Add, showChevron = true, onClick = { showSetup = true })
     }
 }
 

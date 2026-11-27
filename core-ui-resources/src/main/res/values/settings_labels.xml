@@ -18,7 +18,7 @@
     <string name="settings_section_data_security_subtitle">"Backups, checkpoints &amp; data protection"</string>
     <string name="settings_section_stem_rendering_title">"Content rendering"</string>
     <string name="settings_section_stem_rendering_subtitle">"Chemistry, graphs, geometry, simulations, circuits and offline Mermaid in chats"</string>
-    <string name="settings_section_servers_title">"Where agents run"</string>
+    <string name="settings_section_servers_title">"Runtime environment"</string>
     <string name="settings_section_servers_subtitle">"This phone (AntiGem or Ubuntu chroot) or your server, and how the app reaches it"</string>
     <string name="settings_section_webview_extensions_title">"Custom Agclio Plugins"</string>
     <string name="settings_section_webview_extensions_subtitle">"Install and manage plugins: MCP tools and skills"</string>

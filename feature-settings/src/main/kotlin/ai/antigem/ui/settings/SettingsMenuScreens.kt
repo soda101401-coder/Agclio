@@ -149,7 +149,9 @@ internal fun ServersSettingsRoute(
     cardBg: Color,
     cardBorder: BorderStroke,
     onInstallTermux: () -> Unit,
-    onManageChroot: (String?) -> Unit
+    onManageChroot: (String?) -> Unit,
+    backRequest: Int = 0,
+    onNavigateBack: () -> Unit = {}
 ) {
     val agyHubUrl by authPrefs.agyHubUrl.collectAsState(initial = AuthPreferences.currentHubUrl)
     val agyBridgeHttpUrl by authPrefs.agyBridgeHttpUrl.collectAsState(initial = AuthPreferences.currentBridgeHttpUrl)
@@ -164,18 +166,16 @@ internal fun ServersSettingsRoute(
         cardBg = cardBg,
         cardBorder = cardBorder,
         onSaveServerUrls = { hubUrl, bridgeUrl ->
-            settingsWriteScope.launch {
-                if (hubUrl.isNotBlank()) {
-                    authPrefs.saveAgyHubUrl(hubUrl.trim())
-                    agyBackend.agyHubClient.clearCsrfToken()
-                }
-                if (bridgeUrl.isNotBlank()) {
-                    authPrefs.saveAgyBridgeHttpUrl(bridgeUrl.trim())
-                }
+            if (hubUrl.isNotBlank()) {
+                authPrefs.saveAgyHubUrl(hubUrl.trim())
+                agyBackend.agyHubClient.clearCsrfToken()
             }
+            if (bridgeUrl.isNotBlank()) authPrefs.saveAgyBridgeHttpUrl(bridgeUrl.trim())
         },
         onInstallTermux = onInstallTermux,
-        onManageChroot = onManageChroot
+        onManageChroot = onManageChroot,
+        backRequest = backRequest,
+        onNavigateBack = onNavigateBack
     )
 }
 
