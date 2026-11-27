@@ -7,4 +7,5 @@
     <string name="app_update_dialog_downloading">"Downloading..."</string>
     <string name="app_update_dialog_downloaded_launching_installer">"Downloaded! Launching installer..."</string>
     <string name="app_update_dialog_download_failed">"Download failed: %1$s"</string>
+    <string name="app_update_dialog_install">Install</string>
 </resources>
