@@ -5,12 +5,12 @@ import ai.antigem.ui.designsystem.DsRoundedIcons
 import ai.antigem.core.resources.R
 import ai.antigem.theme.AntiGemDesign
 import ai.antigem.ui.designsystem.DsButton
-import ai.antigem.ui.designsystem.DsButtonKind
+import ai.antigem.ui.designsystem.DsGroupedCard
+import ai.antigem.ui.designsystem.dsGroupedCanvasColor
 import ai.antigem.ui.designsystem.DsHairlineDivider
 import ai.antigem.ui.designsystem.DsIconButton
 import ai.antigem.ui.designsystem.dsGroupedCardColor
 import androidx.compose.ui.res.stringResource
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -28,15 +28,11 @@ import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontFamily
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import java.io.File
 import java.text.DecimalFormat
 import java.text.NumberFormat
-import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
@@ -125,12 +121,12 @@ fun FileDetailsDialog(
             color = dsGroupedCardColor(),
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 8.dp)
+                .padding(horizontal = AntiGemDesign.spacing.sm)
         ) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(20.dp)
+                    .padding(AntiGemDesign.spacing.lg)
                     .verticalScroll(rememberScrollState())
             ) {
                 // Header: Icon + Name + Badge
@@ -138,136 +134,97 @@ fun FileDetailsDialog(
                     verticalAlignment = Alignment.CenterVertically,
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    Box(
-                        modifier = Modifier
-                            .size(44.dp)
-                            .background(
-                                if (isDir) MaterialTheme.colorScheme.secondaryContainer
-                                else MaterialTheme.colorScheme.primaryContainer,
-                                shape = RoundedCornerShape(10.dp)
-                            ),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(
-                            imageVector = if (isDir) DsRoundedIcons.Folder else DsRoundedIcons.File,
-                            contentDescription = null,
-                            tint = if (isDir) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(24.dp)
-                        )
-                    }
+                    Icon(
+                        imageVector = if (isDir) DsRoundedIcons.Folder else DsRoundedIcons.File,
+                        contentDescription = null,
+                        tint = DsRoundedIcons.foreground(),
+                        modifier = Modifier.size(DsRoundedIcons.fileListSize)
+                    )
+                    Spacer(Modifier.width(AntiGemDesign.spacing.md))
+                    Text(
+                        text = name,
+                        style = MaterialTheme.typography.titleLarge,
+                        modifier = Modifier.weight(1f)
+                    )
+                }
 
-                    Spacer(modifier = Modifier.width(12.dp))
+                Spacer(Modifier.height(AntiGemDesign.spacing.lg))
 
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = name,
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.Bold,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                        Spacer(modifier = Modifier.height(2.dp))
-                        Surface(
-                            shape = RoundedCornerShape(4.dp),
-                            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f)
-                        ) {
-                            Text(
-                                text = if (isDir) "目录" else "文件",
-                                style = MaterialTheme.typography.labelSmall,
-                                fontSize = 10.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
-                            )
+                DsGroupedCard(containerColor = dsGroupedCanvasColor()) {
+                    DetailRow(
+                        icon = Icons.Outlined.Category,
+                        label = stringResource(R.string.file_details_dialog_type),
+                        value = typeName
+                    )
+
+                    DsHairlineDivider()
+
+                    DetailRow(
+                        icon = DsRoundedIcons.FolderOpen,
+                        label = stringResource(R.string.file_details_dialog_location),
+                        value = path,
+                        isMonospace = true,
+                        actionIcon = DsRoundedIcons.Copy,
+                        actionDescription = stringResource(R.string.file_link_handler_copy_path),
+                        onActionClick = {
+                            clipboardManager.setText(AnnotatedString(path))
+                            AppToastHelper.showToast(context.getString(R.string.file_details_dialog_path_copied), ChatToastType.SUCCESS)
+                        }
+                    )
+
+                    DsHairlineDivider()
+
+                    val parentPath = remember(path) { File(path).parent ?: "/" }
+                    DetailRow(
+                        icon = Icons.Outlined.DriveFileMove,
+                        label = stringResource(R.string.file_details_dialog_parent_directory),
+                        value = parentPath,
+                        isMonospace = true
+                    )
+
+                    DsHairlineDivider()
+
+                    val sizeText = remember(isDir, resolvedSize, childCount) {
+                        if (isDir) {
+                            if (childCount != null) "$childCount 项"
+                            else if (resolvedSize > 0) formatDetailedFileSize(resolvedSize)
+                            else "目录"
+                        } else {
+                            formatDetailedFileSize(resolvedSize)
                         }
                     }
-                }
-
-                Spacer(modifier = Modifier.height(16.dp))
-                DsHairlineDivider()
-                Spacer(modifier = Modifier.height(14.dp))
-
-                // Detail Items
-                DetailRow(
-                    icon = Icons.Outlined.Category,
-                    label = stringResource(R.string.file_details_dialog_type),
-                    value = typeName
-                )
-
-                Spacer(modifier = Modifier.height(10.dp))
-
-                DetailRow(
-                    icon = DsRoundedIcons.FolderOpen,
-                    label = stringResource(R.string.file_details_dialog_location),
-                    value = path,
-                    isMonospace = true,
-                    actionIcon = DsRoundedIcons.Copy,
-                    actionDescription = "复制路径",
-                    onActionClick = {
-                        clipboardManager.setText(AnnotatedString(path))
-                        AppToastHelper.showToast("路径已复制到剪贴板", ChatToastType.SUCCESS)
-                    }
-                )
-
-                Spacer(modifier = Modifier.height(10.dp))
-
-                val parentPath = remember(path) { File(path).parent ?: "/" }
-                DetailRow(
-                    icon = Icons.Outlined.DriveFileMove,
-                    label = stringResource(R.string.file_details_dialog_parent_directory),
-                    value = parentPath,
-                    isMonospace = true
-                )
-
-                Spacer(modifier = Modifier.height(10.dp))
-
-                val sizeText = remember(isDir, resolvedSize, childCount) {
-                    if (isDir) {
-                        if (childCount != null) "$childCount 项"
-                        else if (resolvedSize > 0) formatDetailedFileSize(resolvedSize)
-                        else "目录"
-                    } else {
-                        formatDetailedFileSize(resolvedSize)
-                    }
-                }
-                DetailRow(
-                    icon = Icons.Outlined.DataUsage,
-                    label = stringResource(R.string.file_details_dialog_size),
-                    value = sizeText
-                )
-
-                Spacer(modifier = Modifier.height(10.dp))
-
-                DetailRow(
-                    icon = DsRoundedIcons.Security,
-                    label = stringResource(R.string.app_permissions_dialog_permissions),
-                    value = permissionsInfo,
-                    isMonospace = true
-                )
-
-                if (resolvedModTime > 0) {
-                    Spacer(modifier = Modifier.height(10.dp))
-                    val dateFormat = remember { SimpleDateFormat("yyyy年M月d日 HH:mm:ss", Locale.getDefault()) }
                     DetailRow(
-                        icon = Icons.Outlined.Schedule,
-                        label = stringResource(R.string.file_details_dialog_last_modified),
-                        value = dateFormat.format(Date(resolvedModTime))
+                        icon = Icons.Outlined.DataUsage,
+                        label = stringResource(R.string.file_details_dialog_size),
+                        value = sizeText
                     )
-                }
 
-                Spacer(modifier = Modifier.height(20.dp))
+                    DsHairlineDivider()
 
-                // Actions: Close Button
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.End
-                ) {
-                    DsButton(
-                        text = stringResource(R.string.accounts_ui_close),
-                        onClick = onDismiss,
-                        kind = DsButtonKind.SECONDARY
+                    DetailRow(
+                        icon = DsRoundedIcons.Security,
+                        label = stringResource(R.string.app_permissions_dialog_permissions),
+                        value = permissionsInfo,
+                        isMonospace = true
                     )
+
+                    if (resolvedModTime > 0) {
+                        DsHairlineDivider()
+                        val dateFormat = remember { java.text.DateFormat.getDateTimeInstance(java.text.DateFormat.MEDIUM, java.text.DateFormat.MEDIUM) }
+                        DetailRow(
+                            icon = Icons.Outlined.Schedule,
+                            label = stringResource(R.string.file_details_dialog_last_modified),
+                            value = dateFormat.format(Date(resolvedModTime))
+                        )
+                    }
                 }
+                Spacer(Modifier.height(AntiGemDesign.spacing.lg))
+
+                DsButton(
+                    text = stringResource(R.string.accounts_ui_close),
+                    onClick = onDismiss,
+                    modifier = Modifier.fillMaxWidth()
+                )
             }
         }
     }
@@ -283,53 +240,36 @@ private fun DetailRow(
     actionDescription: String? = null,
     onActionClick: (() -> Unit)? = null
 ) {
-    Surface(
-        shape = RoundedCornerShape(8.dp),
-        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f),
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
         modifier = Modifier.fillMaxWidth()
+            .heightIn(min = AntiGemDesign.sizes.touchTarget)
+            .padding(horizontal = AntiGemDesign.spacing.md, vertical = AntiGemDesign.spacing.sm)
     ) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 12.dp, vertical = 10.dp)
+        Icon(icon, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.size(DsRoundedIcons.popoverSize))
+        Spacer(Modifier.width(AntiGemDesign.spacing.md))
+        Column(
+            modifier = Modifier.weight(1f),
+            verticalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.xxs)
         ) {
-            Icon(
-                imageVector = icon,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.size(18.dp)
+            Text(label, style = AntiGemDesign.typography.rowSubtitle,
+                color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(
+                value,
+                style = MaterialTheme.typography.bodyMedium,
+                fontFamily = if (isMonospace) FontFamily.Monospace else MaterialTheme.typography.bodyMedium.fontFamily,
+                color = MaterialTheme.colorScheme.onSurface
             )
-
-            Spacer(modifier = Modifier.width(10.dp))
-
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = label,
-                    style = MaterialTheme.typography.labelSmall,
-                    fontSize = 11.sp,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f)
-                )
-                Spacer(modifier = Modifier.height(1.dp))
-                Text(
-                    text = value,
-                    style = MaterialTheme.typography.bodySmall,
-                    fontSize = 12.5.sp,
-                    fontFamily = if (isMonospace) FontFamily.Monospace else FontFamily.Default,
-                    color = MaterialTheme.colorScheme.onSurface,
-                    lineHeight = 16.sp
-                )
-            }
-
-            if (actionIcon != null && onActionClick != null) {
-                DsIconButton(
-                    icon = actionIcon,
-                    label = actionDescription ?: "",
-                    onClick = onActionClick,
-                    iconSize = 15.dp,
-                    modifier = Modifier.size(28.dp)
-                )
-            }
+        }
+        if (actionIcon != null && onActionClick != null) {
+            DsIconButton(
+                icon = actionIcon,
+                label = actionDescription.orEmpty(),
+                onClick = onActionClick,
+                iconSize = DsRoundedIcons.popoverSize,
+                modifier = Modifier.size(AntiGemDesign.sizes.touchTarget)
+            )
         }
     }
 }
