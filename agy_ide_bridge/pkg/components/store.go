@@ -1,0 +1,117 @@
+// Package components stores verified executable releases independently of
+// runtime roots and caller-owned configuration.
+package components
+
+import (
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"regexp"
+	"strings"
+)
+
+type Store struct {
+	Root string
+}
+
+// Target is the publisher's architecture and ABI variant, including required
+// instruction-set qualifiers such as baseline.
+type Key struct {
+	Name, Target, Version string
+}
+
+var segment = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9._+-]{0,127}$`)
+
+func (s Store) Path(key Key) (string, error) {
+	if !filepath.IsAbs(s.Root) || !segment.MatchString(key.Name) ||
+		!segment.MatchString(key.Target) || !segment.MatchString(key.Version) {
+		return "", errors.New("invalid component store or release key")
+	}
+	return filepath.Join(s.Root, key.Name, key.Target, key.Version, key.Name), nil
+}
+
+func (s Store) Stage() (string, error) {
+	if !filepath.IsAbs(s.Root) {
+		return "", errors.New("invalid component store root")
+	}
+	if err := os.MkdirAll(s.Root, 0700); err != nil {
+		return "", err
+	}
+	return os.MkdirTemp(s.Root, ".stage-")
+}
+
+func requireExecutable(path string) error {
+	entry, err := os.Lstat(path)
+	if err != nil {
+		return err
+	}
+	if !entry.Mode().IsRegular() || entry.Mode().Perm()&0100 == 0 {
+		return fmt.Errorf("invalid component executable: %s", path)
+	}
+	return nil
+}
+
+func (s Store) Active(name, target string) (string, error) {
+	parent, err := s.Path(Key{Name: name, Target: target, Version: "unused"})
+	if err != nil {
+		return "", err
+	}
+	active, err := os.ReadFile(filepath.Join(filepath.Dir(filepath.Dir(parent)), "active"))
+	if err != nil {
+		return "", err
+	}
+	path, err := s.Path(Key{Name: name, Target: target, Version: strings.TrimSpace(string(active))})
+	if err != nil {
+		return "", err
+	}
+	return path, requireExecutable(path)
+}
+
+// Activate changes the version selected for new launches. Existing paths
+// stay usable by already-bound sessions.
+func (s Store) Activate(key Key) error {
+	path, err := s.Path(key)
+	if err != nil {
+		return err
+	}
+	if err := requireExecutable(path); err != nil {
+		return err
+	}
+	parent := filepath.Dir(filepath.Dir(path))
+	index, err := os.CreateTemp(parent, ".active-")
+	if err != nil {
+		return err
+	}
+	defer os.Remove(index.Name())
+	_, writeErr := index.WriteString(key.Version + "\n")
+	if err := errors.Join(writeErr, index.Close()); err != nil {
+		return err
+	}
+	return os.Rename(index.Name(), filepath.Join(parent, "active"))
+}
+
+// Publish accepts only a staged release whose executable has been verified by
+// the installer. The rename publishes it on the same filesystem as the index.
+func (s Store) Publish(key Key, stage string) error {
+	path, err := s.Path(key)
+	if err != nil {
+		return err
+	}
+	if filepath.Dir(stage) != s.Root || !strings.HasPrefix(filepath.Base(stage), ".stage-") {
+		return errors.New("invalid component staging directory")
+	}
+	if err := requireExecutable(filepath.Join(stage, key.Name)); err != nil {
+		return err
+	}
+	parent := filepath.Dir(path)
+	if err := os.MkdirAll(filepath.Dir(parent), 0700); err != nil {
+		return err
+	}
+	if err := os.Rename(stage, parent); err != nil {
+		if existing := requireExecutable(path); existing != nil {
+			return err
+		}
+	}
+	return s.Activate(key)
+}

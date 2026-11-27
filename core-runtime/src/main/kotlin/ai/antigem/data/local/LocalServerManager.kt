@@ -285,6 +285,9 @@ object LocalServerManager {
         }
         foreground.prepare()
         val command = resolveServerCommand(appContext, runtime.executables, bridgeUrl)
+        val launchEnvironment = foreground.launchEnvironment.entries.joinToString(" ", prefix = "env ", postfix = " ") {
+            "${it.key}='${it.value.replace("'", "'\"'\"'")}'"
+        }
 
         _status.value = LocalServerStatus.Starting
 
@@ -294,7 +297,7 @@ object LocalServerManager {
                 initialTitle = "服务器运行器",
                 context = appContext,
                 isSsh = false,
-                initialCommand = "exec $command",
+                initialCommand = "exec $launchEnvironment$command",
                 execShellAfterCommand = false,
                 showExitNotice = false,
                 runtime = environment,

@@ -19,6 +19,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"gemini-server/pkg/components"
 )
 
 // Installing OpenCode from the app. The official v2 installer (https://opencode.ai/v2/install) downloads the npm
@@ -105,8 +107,8 @@ func getJSON(ctx context.Context, u string, out interface{}) error {
 	return json.NewDecoder(io.LimitReader(resp.Body, 8<<20)).Decode(out)
 }
 
-// install downloads the latest OpenCode into ~/.opencode/bin (an update replaces the binary; a running server is
-// restarted on the next request).
+// install uses the configured component store for on-device releases and
+// the existing per-user install location for legacy and remote bridges.
 func (m *Manager) install(ctx context.Context, j *installJob, update bool) error {
 	target, err := installTarget()
 	if err != nil {
@@ -136,7 +138,27 @@ func (m *Manager) install(ctx context.Context, j *installJob, update bool) error
 	}
 	j.logf("Latest version: %s", latest.Version)
 
-	if update {
+	managed := m.components.Root != ""
+	key := components.Key{Name: "opencode", Target: target, Version: latest.Version}
+	if managed {
+		path, err := m.components.Path(key)
+		if err != nil {
+			return err
+		}
+		if strings.TrimPrefix(m.Version(path), "v") == latest.Version {
+			active, _ := m.components.Active(key.Name, key.Target)
+			if err := m.components.Activate(key); err != nil {
+				return err
+			}
+			j.logf("Reusing verified OpenCode %s", latest.Version)
+			if active != path && m.Running() {
+				m.Stop()
+			}
+			return nil
+		}
+	}
+
+	if update && !managed {
 		if bin, err := m.ResolveBinary(); err == nil {
 			if cur := strings.TrimPrefix(m.Version(bin), "v"); cur == latest.Version {
 				j.logf("OpenCode %s is already the latest version.", cur)
@@ -158,8 +180,8 @@ func (m *Manager) install(ctx context.Context, j *installJob, update bool) error
 	if err := getJSON(ctx, metaURL, &meta); err != nil {
 		return fmt.Errorf("no OpenCode %s build for %s: %w", latest.Version, target, err)
 	}
-	if meta.Dist.Tarball == "" {
-		return errors.New("the registry gave no download")
+	if meta.Dist.Tarball == "" || !strings.HasPrefix(meta.Dist.Integrity, "sha512-") {
+		return errors.New("the registry gave no verifiable OpenCode download")
 	}
 	j.logf("Downloading %s", meta.Dist.Tarball)
 
@@ -175,10 +197,17 @@ func (m *Manager) install(ctx context.Context, j *installJob, update bool) error
 	if resp.StatusCode != http.StatusOK {
 		return fmt.Errorf("download: HTTP %d", resp.StatusCode)
 	}
-	if err := os.MkdirAll(m.installDir(), 0700); err != nil {
+	directory := m.installDir()
+	if managed {
+		directory, err = m.components.Stage()
+		if err != nil {
+			return err
+		}
+		defer os.RemoveAll(directory)
+	} else if err := os.MkdirAll(directory, 0700); err != nil {
 		return err
 	}
-	tgz, err := os.CreateTemp(m.installDir(), ".download-*.tgz")
+	tgz, err := os.CreateTemp(directory, ".download-*.tgz")
 	if err != nil {
 		return err
 	}
@@ -228,9 +257,11 @@ func (m *Manager) install(ctx context.Context, j *installJob, update bool) error
 	if err != nil {
 		return err
 	}
+	defer gz.Close()
 	tr := tar.NewReader(gz)
-	dest := filepath.Join(m.installDir(), "opencode")
+	dest := filepath.Join(directory, "opencode")
 	tmp := dest + ".new"
+	defer os.Remove(tmp)
 	found := false
 	for {
 		hdr, err := tr.Next()
@@ -240,7 +271,7 @@ func (m *Manager) install(ctx context.Context, j *installJob, update bool) error
 		if err != nil {
 			return err
 		}
-		if hdr.Name != "package/bin/opencode" {
+		if hdr.Name != "package/bin/opencode" || hdr.Typeflag != tar.TypeReg {
 			continue
 		}
 		f, err := os.OpenFile(tmp, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, 0755)
@@ -252,24 +283,35 @@ func (m *Manager) install(ctx context.Context, j *installJob, update bool) error
 			os.Remove(tmp)
 			return err
 		}
-		f.Close()
+		if err := f.Close(); err != nil {
+			return err
+		}
 		found = true
 		break
 	}
 	if !found {
 		return errors.New("the package has no opencode binary")
 	}
-	// a running server keeps its (old, now unlinked) binary until it restarts
+	// Validate before switching the active executable.
+	v := m.Version(tmp)
+	if strings.TrimPrefix(v, "v") != latest.Version {
+		return fmt.Errorf("OpenCode %s failed its version check for %s", latest.Version, target)
+	}
 	if err := os.Rename(tmp, dest); err != nil {
-		os.Remove(tmp)
 		return err
 	}
-	m.verMu.Lock()
-	m.version = ""
-	m.verMu.Unlock()
-	v := m.Version(dest)
-	if v == "" {
-		return fmt.Errorf("installed %s, but it does not start on this device", dest)
+	if managed {
+		// The release directory contains only the verified executable.
+		if err := tgz.Close(); err != nil {
+			return err
+		}
+		if err := os.Remove(tgz.Name()); err != nil {
+			return err
+		}
+		if err := m.components.Publish(key, directory); err != nil {
+			return err
+		}
+		dest, _ = m.components.Path(key)
 	}
 	j.logf("Installed OpenCode %s at %s", v, dest)
 	if m.Running() {

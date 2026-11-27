@@ -17,6 +17,7 @@ internal sealed interface LocalBridgeRuntime {
     fun isAvailable(): Boolean
 
     interface Foreground : LocalBridgeRuntime {
+        val launchEnvironment: Map<String, String> get() = emptyMap()
         fun syncExecutable(): Boolean
         suspend fun prepare()
     }
@@ -56,6 +57,9 @@ private class TermuxBridgeRuntime(
                 codex = prefs.getCodexBinaryPathSync().trim()
             )
         }
+
+    override val launchEnvironment: Map<String, String>
+        get() = mapOf("AGCLIO_COMPONENTS_DIR" to context.filesDir.resolve("components").absolutePath)
 
     override fun isAvailable() = TermuxBridgeAssets.isAvailable(context)
 
