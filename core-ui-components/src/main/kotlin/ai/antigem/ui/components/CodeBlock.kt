@@ -6,6 +6,8 @@ import ai.antigem.core.resources.R
 import ai.antigem.ui.designsystem.DsHairlineDivider
 import ai.antigem.ui.designsystem.DsIconButton
 import ai.antigem.ui.designsystem.DsIconKind
+import ai.antigem.ui.designsystem.DsSegmentOption
+import ai.antigem.ui.designsystem.DsSlidingSelector
 import androidx.compose.ui.res.stringResource
 import android.annotation.SuppressLint
 import android.content.ClipData
@@ -213,7 +215,7 @@ fun CodeBlock(
             .padding(vertical = 6.dp)
             .clip(RoundedCornerShape(16.dp))
             .background(CodeBlockBgDark)
-            .border(AntiGemDesign.borders.hairline, Color.White.copy(alpha = 0.10f), RoundedCornerShape(16.dp))
+            .border(AntiGemDesign.borders.hairline, AppColors.codeText.copy(alpha = 0.10f), RoundedCornerShape(16.dp))
     ) {
         // Header Bar
         Row(
@@ -248,63 +250,11 @@ fun CodeBlock(
 
             // Interactive Switcher: [Code | Preview] when previewable
             if (isPreviewable) {
-                Row(
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(16.dp))
-                        .background(Color.White.copy(alpha = 0.08f))
-                        .padding(2.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    // Code Tab
-                    Box(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(14.dp))
-                            .background(if (selectedTab == 0) AppColors.primary else Color.Transparent)
-                            .clickable { selectedTab = 0 }
-                            .padding(horizontal = 8.dp, vertical = 3.dp)
-                    ) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Icon(
-                                imageVector = DsRoundedIcons.Code,
-                                contentDescription = null,
-                                tint = if (selectedTab == 0) Color.White else AppColors.codeText.copy(alpha = 0.6f),
-                                modifier = Modifier.size(13.dp)
-                            )
-                            Spacer(modifier = Modifier.width(3.dp))
-                            Text(
-                                text = stringResource(R.string.code_block_code),
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                color = if (selectedTab == 0) Color.White else AppColors.codeText.copy(alpha = 0.6f)
-                            )
-                        }
-                    }
-
-                    // Preview Tab
-                    Box(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(14.dp))
-                            .background(if (selectedTab == 1) AppColors.primary else Color.Transparent)
-                            .clickable { selectedTab = 1 }
-                            .padding(horizontal = 8.dp, vertical = 3.dp)
-                    ) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Icon(
-                                imageVector = DsRoundedIcons.Play,
-                                contentDescription = null,
-                                tint = if (selectedTab == 1) Color.White else AppColors.codeText.copy(alpha = 0.6f),
-                                modifier = Modifier.size(13.dp)
-                            )
-                            Spacer(modifier = Modifier.width(3.dp))
-                            Text(
-                                text = stringResource(R.string.cloud_preview_preview),
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                color = if (selectedTab == 1) Color.White else AppColors.codeText.copy(alpha = 0.6f)
-                            )
-                        }
-                    }
-                }
+                CodePreviewSelector(
+                    selected = selectedTab,
+                    onSelect = { selectedTab = it },
+                    onCodeSurface = true
+                )
 
                 Spacer(modifier = Modifier.width(6.dp))
 
@@ -372,7 +322,7 @@ fun CodeBlock(
             }
         }
 
-        HorizontalDivider(thickness = 0.7.dp, color = Color.White.copy(alpha = 0.08f))
+        HorizontalDivider(thickness = 0.7.dp, color = AppColors.codeText.copy(alpha = 0.08f))
 
         // Body Content
         if (selectedTab == 1 && isPreviewable) {
@@ -433,7 +383,7 @@ fun CodeBlock(
 
             // Subtle Expand/Collapse footer for long code blocks
             if (isLongCode) {
-                HorizontalDivider(thickness = 0.5.dp, color = Color.White.copy(alpha = 0.05f))
+                HorizontalDivider(thickness = 0.5.dp, color = AppColors.codeText.copy(alpha = 0.05f))
                 Surface(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -515,42 +465,11 @@ fun CodeBlock(
                         },
                         actions = {
                             if (isPreviewable) {
-                                Row(
-                                    modifier = Modifier
-                                        .clip(RoundedCornerShape(16.dp))
-                                        .background(MaterialTheme.colorScheme.surfaceVariant)
-                                        .padding(2.dp),
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Box(
-                                        modifier = Modifier
-                                            .clip(RoundedCornerShape(14.dp))
-                                            .background(if (selectedTab == 0) AppColors.primary else Color.Transparent)
-                                            .clickable { selectedTab = 0 }
-                                            .padding(horizontal = 8.dp, vertical = 3.dp)
-                                    ) {
-                                        Text(
-                                            text = stringResource(R.string.code_block_code),
-                                            fontSize = 11.sp,
-                                            fontWeight = FontWeight.SemiBold,
-                                            color = if (selectedTab == 0) Color.White else MaterialTheme.colorScheme.onSurfaceVariant
-                                        )
-                                    }
-                                    Box(
-                                        modifier = Modifier
-                                            .clip(RoundedCornerShape(14.dp))
-                                            .background(if (selectedTab == 1) AppColors.primary else Color.Transparent)
-                                            .clickable { selectedTab = 1 }
-                                            .padding(horizontal = 8.dp, vertical = 3.dp)
-                                    ) {
-                                        Text(
-                                            text = stringResource(R.string.cloud_preview_preview),
-                                            fontSize = 11.sp,
-                                            fontWeight = FontWeight.SemiBold,
-                                            color = if (selectedTab == 1) Color.White else MaterialTheme.colorScheme.onSurfaceVariant
-                                        )
-                                    }
-                                }
+                                CodePreviewSelector(
+                                    selected = selectedTab,
+                                    onSelect = { selectedTab = it },
+                                    onCodeSurface = false
+                                )
 
                                 if (selectedTab == 1) {
                                     DsIconButton(
@@ -652,7 +571,7 @@ fun CodeBlock(
                                 modifier = Modifier
                                     .width(1.dp)
                                     .fillMaxHeight()
-                                    .background(Color.White.copy(alpha = 0.08f))
+                                    .background(AppColors.codeText.copy(alpha = 0.08f))
                             )
 
                             // Syntax-highlighted code
@@ -807,4 +726,30 @@ private fun highlightSyntax(code: String, lang: String): AnnotatedString {
     }
 
     return builder.toAnnotatedString()
+}
+
+@Composable
+private fun CodePreviewSelector(
+    selected: Int,
+    onSelect: (Int) -> Unit,
+    onCodeSurface: Boolean
+) {
+    val colors = MaterialTheme.colorScheme
+    DsSlidingSelector(
+        options = listOf(
+            DsSegmentOption(0, stringResource(R.string.code_block_code)),
+            DsSegmentOption(1, stringResource(R.string.cloud_preview_preview))
+        ),
+        selected = selected,
+        onSelect = onSelect,
+        containerColor = if (onCodeSurface) AppColors.codeText.copy(alpha = 0.08f) else colors.surfaceVariant,
+        indicatorColor = if (onCodeSurface) AppColors.codeText.copy(alpha = 0.16f) else colors.surface,
+        indicatorBorderColor = Color.Transparent,
+        selectedContentColor = if (onCodeSurface) AppColors.codeText else colors.onSurface,
+        unselectedContentColor = if (onCodeSurface) AppColors.codeText.copy(alpha = 0.7f) else colors.onSurfaceVariant,
+        contentPadding = PaddingValues(2.dp),
+        itemSpacing = 2.dp,
+        itemContentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
+        textStyle = MaterialTheme.typography.labelMedium.copy(fontSize = 11.sp)
+    )
 }
