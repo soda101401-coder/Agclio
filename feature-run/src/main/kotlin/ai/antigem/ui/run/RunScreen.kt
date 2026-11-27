@@ -71,6 +71,7 @@ import ai.antigem.ui.designsystem.DsHintBanner
 import ai.antigem.ui.designsystem.DsIcon
 import ai.antigem.ui.designsystem.DsIconKind
 import ai.antigem.ui.designsystem.DsIconButton
+import ai.antigem.ui.designsystem.DsCircleIconButton
 import ai.antigem.ui.designsystem.DsLoadingRow
 import ai.antigem.ui.designsystem.DsPresetChip
 import ai.antigem.ui.designsystem.DsPrimaryPillButton
@@ -619,10 +620,18 @@ private fun CommandRow(
         modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(AntiGemDesign.radii.cardGroup)).combinedClickable(onClick = onRun, onLongClick = { menu = true })
     ) {
         Row(Modifier.padding(start = 10.dp, end = 4.dp, top = 10.dp, bottom = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-            IconButton(onClick = onRun) {
-                Box(Modifier.size(36.dp).clip(CircleShape).background(dsSoftSelectedFill()), contentAlignment = Alignment.Center) {
-                    Icon(DsRoundedIcons.Play, stringResource(R.string.run_screen_run, name.toString()), tint = MaterialTheme.colorScheme.onSurface, modifier = Modifier.size(20.dp))
-                }
+            Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) {
+                DsCircleIconButton(
+                    icon = DsRoundedIcons.Play,
+                    contentDescription = stringResource(R.string.run_screen_run, name.toString()),
+                    onClick = onRun,
+                    size = 36.dp,
+                    iconSize = 20.dp,
+                    containerColor = dsSoftSelectedFill(),
+                    contentColor = MaterialTheme.colorScheme.onSurface,
+                    shadowElevation = 0.dp,
+                    border = null
+                )
             }
             Column(Modifier.weight(1f).padding(horizontal = 6.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(name, style = AntiGemDesign.typography.rowTitle, color = MaterialTheme.colorScheme.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -671,10 +680,18 @@ private fun TemplateRow(t: RunTemplate, onRun: () -> Unit, onAdd: (() -> Unit)?)
         modifier = Modifier.fillMaxWidth()
     ) {
         Row(Modifier.padding(start = 10.dp, end = 4.dp, top = 10.dp, bottom = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-            IconButton(onClick = onRun) {
-                Box(Modifier.size(36.dp).clip(CircleShape).background(dsSoftSelectedFill()), contentAlignment = Alignment.Center) {
-                    Icon(DsRoundedIcons.Play, stringResource(R.string.run_screen_run, t.name.toString()), tint = MaterialTheme.colorScheme.onSurface, modifier = Modifier.size(20.dp))
-                }
+            Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) {
+                DsCircleIconButton(
+                    icon = DsRoundedIcons.Play,
+                    contentDescription = stringResource(R.string.run_screen_run, t.name.toString()),
+                    onClick = onRun,
+                    size = 36.dp,
+                    iconSize = 20.dp,
+                    containerColor = dsSoftSelectedFill(),
+                    contentColor = MaterialTheme.colorScheme.onSurface,
+                    shadowElevation = 0.dp,
+                    border = null
+                )
             }
             Column(Modifier.weight(1f).padding(horizontal = 6.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(t.name, style = AntiGemDesign.typography.rowTitle, color = MaterialTheme.colorScheme.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)
