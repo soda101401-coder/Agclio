@@ -1,5 +1,11 @@
 package ai.antigem.ui.claude
 
+import ai.antigem.ui.designsystem.DsGroupedCard
+
+import ai.antigem.ui.designsystem.DsStatusTone
+
+import ai.antigem.ui.designsystem.DsHintBanner
+
 import ai.antigem.ui.components.ChatToastType
 
 import ai.antigem.ui.components.AppToastHelper
@@ -48,7 +54,6 @@ import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.ErrorOutline
 import androidx.compose.material.icons.outlined.NetworkCheck
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -81,7 +86,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.AnnotatedString
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
@@ -163,7 +167,7 @@ fun ProvidersPage(deps: ClaudeSettingsDeps) {
     val testing = remember { mutableStateMapOf<String, Boolean>() }
     val results = remember { mutableStateMapOf<String, ClaudeProviderTestResult>() }
     LaunchedEffect(Unit) { backend.refreshProviders() }
-    val muted = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.55f)
+    val muted = MaterialTheme.colorScheme.onSurfaceVariant
 
     Text(stringResource(R.string.claude_providers_page_other_anthropic_compatible_apis), style = AntiGemDesign.typography.rowTitle)
     Text(
@@ -172,10 +176,9 @@ fun ProvidersPage(deps: ClaudeSettingsDeps) {
         style = AntiGemDesign.typography.rowSubtitle, color = muted
     )
     // Claude Code speaks only Anthropic's API: other providers work better in OpenCode
-    val oc = AppColors.primary
-    Surface(shape = RoundedCornerShape(12.dp), color = oc.copy(alpha = 0.08f), border = BorderStroke(1.dp, oc.copy(alpha = 0.35f))) {
+    DsGroupedCard {
         Column(Modifier.padding(12.dp).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Text(stringResource(R.string.claude_providers_page_third_party_models_work_better_in_opencode), fontWeight = FontWeight.SemiBold, fontSize = 13.sp, color = oc)
+            Text(stringResource(R.string.claude_providers_page_third_party_models_work_better_in_opencode), style = AntiGemDesign.typography.rowTitle, color = MaterialTheme.colorScheme.onSurface)
             Text(
                 "Claude Code 只支持 Anthropic 的 API，因此这里的提供商必须提供兼容 Anthropic 的端点，工具调用和" +
                     "思考过程可能在中途出错。OpenCode 则按各家自己的格式通信：200+ 内置提供商、任何 " +
@@ -187,9 +190,9 @@ fun ProvidersPage(deps: ClaudeSettingsDeps) {
     }
 
     settingsEndpoint?.let { endpoint ->
-        Surface(shape = RoundedCornerShape(12.dp), color = QuotaAmber.copy(alpha = 0.1f), border = BorderStroke(1.dp, QuotaAmber.copy(alpha = 0.4f))) {
+        DsGroupedCard {
             Column(Modifier.padding(12.dp).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text(stringResource(R.string.claude_providers_page_settings_json_sends_every_chat_to, endpoint.toString()), fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+                DsHintBanner(text = stringResource(R.string.claude_providers_page_settings_json_sends_every_chat_to, endpoint.toString()), tone = DsStatusTone.WARNING)
                 Text(
                     stringResource(R.string.claude_providers_page_then_even_chats_on_claude_s_models),
                     style = AntiGemDesign.typography.rowSubtitle, color = muted
@@ -214,12 +217,12 @@ fun ProvidersPage(deps: ClaudeSettingsDeps) {
     if (conflicts.isNotEmpty() && providers.isNotEmpty()) {
         Text(
             stringResource(R.string.claude_providers_page_settings_json_sets_provider_chats_override_these, (conflicts.joinToString(", ")).toString()),
-            fontSize = 11.sp, color = muted
+            style = AntiGemDesign.typography.rowSubtitle, color = muted
         )
     }
 
     // quick start
-    Text(stringResource(R.string.claude_providers_page_add_a_provider), fontWeight = FontWeight.SemiBold, fontSize = 12.5.sp)
+    Text(stringResource(R.string.claude_providers_page_add_a_provider), style = AntiGemDesign.typography.rowTitle)
     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         PRESETS.filter { it.label != "OpenRouter" || providers.none { p -> p.openrouter } }.forEach { preset ->
             val providerMark = remember(preset.label) {
@@ -347,13 +350,13 @@ private fun ProviderCard(
     onDelete: () -> Unit,
     onTest: () -> Unit
 ) {
-    val muted = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.55f)
+    val muted = MaterialTheme.colorScheme.onSurfaceVariant
     var expanded by remember(p.id) { mutableStateOf(false) }
     ClaudeCard {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 Text(p.name, style = AntiGemDesign.typography.rowTitle)
-                Text(p.base_url, fontSize = 11.sp, fontFamily = FontFamily.Monospace, color = muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(p.base_url, style = AntiGemDesign.typography.codeInline, color = muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
             DsIconButton(icon = DsRoundedIcons.Edit, label = stringResource(R.string.chat_screen_edit), onClick = onEdit)
             DsIconButton(icon = DsRoundedIcons.Delete, label = stringResource(R.string.browser_screen_remove), tint = QuotaRed.copy(alpha = 0.8f), onClick = onDelete)
@@ -368,16 +371,16 @@ private fun ProviderCard(
             if (p.disable_betas) Badge(stringResource(R.string.claude_providers_page_no_betas))
         }
         Spacer(Modifier.size(8.dp))
-        Text(stringResource(R.string.claude_providers_page_models, p.models.size.toString()), fontWeight = FontWeight.SemiBold, fontSize = 12.5.sp)
+        Text(stringResource(R.string.claude_providers_page_models, p.models.size.toString()), style = AntiGemDesign.typography.rowTitle)
         if (p.models.isEmpty()) {
             Text(stringResource(R.string.claude_providers_page_none_yet_open_edit_to_add_model), style = AntiGemDesign.typography.rowSubtitle, color = muted)
         }
         (if (expanded) p.models else p.models.take(5)).forEach { m ->
             Column(Modifier.padding(vertical = 3.dp)) {
-                Text(m.name?.takeIf { it.isNotBlank() } ?: m.id, fontSize = 13.sp)
+                Text(m.name?.takeIf { it.isNotBlank() } ?: m.id, style = AntiGemDesign.typography.rowSubtitle)
                 Text(
                     listOfNotNull(m.id.takeIf { !m.name.isNullOrBlank() }, m.contextLabel(p) ?: "上下文未知", m.thinkingLabel(p)).joinToString(" · "),
-                    fontSize = 10.5.sp, fontFamily = FontFamily.Monospace, color = muted
+                    style = AntiGemDesign.typography.codeInline, color = muted
                 )
             }
         }
@@ -405,7 +408,7 @@ private fun ProviderCard(
 @Composable
 private fun Badge(text: String) {
     Text(
-        text, fontSize = 10.5.sp, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f),
+        text, style = AntiGemDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.onSurfaceVariant,
         modifier = Modifier.clip(RoundedCornerShape(6.dp)).background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.07f)).padding(horizontal = 7.dp, vertical = 3.dp)
     )
 }
@@ -413,20 +416,20 @@ private fun Badge(text: String) {
 @Composable
 private fun TestResultView(r: ClaudeProviderTestResult) {
     val color = if (r.ok) QuotaGreen else QuotaRed
-    Surface(shape = RoundedCornerShape(10.dp), color = color.copy(alpha = 0.1f), border = BorderStroke(1.dp, color.copy(alpha = 0.35f)), modifier = Modifier.fillMaxWidth()) {
+    DsGroupedCard {
         Row(Modifier.padding(10.dp), verticalAlignment = Alignment.Top) {
             Icon(if (r.ok) Icons.Outlined.CheckCircle else Icons.Outlined.ErrorOutline, null, tint = color, modifier = Modifier.size(18.dp))
             Spacer(Modifier.width(8.dp))
             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 if (r.ok) {
-                    Text(stringResource(R.string.claude_providers_page_connected_ms, r.latency_ms.toString()), fontWeight = FontWeight.SemiBold, fontSize = 12.5.sp)
-                    Text(stringResource(R.string.claude_providers_page_answered, r.model.toString(), (if (r.reply.isNotBlank()) ": \"${r.reply.take(60)}\"" else "").toString()), fontSize = 11.5.sp)
+                    Text(stringResource(R.string.claude_providers_page_connected_ms, r.latency_ms.toString()), style = AntiGemDesign.typography.rowTitle)
+                    Text(stringResource(R.string.claude_providers_page_answered, r.model.toString(), (if (r.reply.isNotBlank()) ": \"${r.reply.take(60)}\"" else "").toString()), style = AntiGemDesign.typography.rowSubtitle)
                 } else {
-                    Text(stringResource(R.string.claude_providers_page_connection_failed), fontWeight = FontWeight.SemiBold, fontSize = 12.5.sp)
-                    Text(r.error, fontSize = 11.5.sp)
-                    if (r.hint.isNotBlank()) Text(r.hint, fontSize = 11.5.sp, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f))
+                    Text(stringResource(R.string.claude_providers_page_connection_failed), style = AntiGemDesign.typography.rowTitle)
+                    Text(r.error, style = AntiGemDesign.typography.rowSubtitle)
+                    if (r.hint.isNotBlank()) Text(r.hint, style = AntiGemDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
-                if (r.url.isNotBlank()) Text(r.url, fontSize = 10.sp, fontFamily = FontFamily.Monospace, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.5f))
+                if (r.url.isNotBlank()) Text(r.url, style = AntiGemDesign.typography.codeInline, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
     }
@@ -471,7 +474,7 @@ private fun ProviderEditor(
 ) {
     val isNew = initial.id.isBlank()
     val context = LocalContext.current
-    val muted = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.55f)
+    val muted = MaterialTheme.colorScheme.onSurfaceVariant
     var name by remember { mutableStateOf(initial.name) }
     var baseUrl by remember { mutableStateOf(initial.base_url) }
     var key by remember { mutableStateOf("") }
@@ -610,8 +613,8 @@ private fun ProviderEditor(
             }
         }
     ) {
-                    note?.let { Text(it, fontSize = 12.sp, color = muted) }
-                    error?.let { Text(it, fontSize = 12.5.sp, color = QuotaRed, fontWeight = FontWeight.SemiBold) }
+                    note?.let { Text(it, style = AntiGemDesign.typography.rowSubtitle, color = muted) }
+                    error?.let { DsHintBanner(text = it, tone = DsStatusTone.DANGER) }
 
                     // ---- connection
                     EditorSection("连接", "聊天把请求发到哪里，以及怎样鉴权。") {
@@ -633,7 +636,7 @@ private fun ProviderEditor(
                             supportingText = if (isNew) "sk-…" else stringResource(R.string.claude_providers_page_unchanged, (initial.api_key_hint ?: "saved").toString()),
                             modifier = Modifier.fillMaxWidth()
                         )
-                        Text(stringResource(R.string.claude_providers_page_how_the_key_is_sent), fontSize = 12.sp, color = muted)
+                        Text(stringResource(R.string.claude_providers_page_how_the_key_is_sent), style = AntiGemDesign.typography.rowSubtitle, color = muted)
                         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             listOf("bearer" to "Bearer 令牌", "x-api-key" to "x-api-key 请求头").forEach { (mode, label) ->
                                 DsPresetChip(selected = authMode == mode, onClick = { authMode = mode }, label = label)
@@ -642,7 +645,7 @@ private fun ProviderEditor(
                         Text(
                             if (authMode == "bearer") stringResource(R.string.claude_providers_page_authorization_bearer_key_anthropic_auth_token_used)
                             else stringResource(R.string.claude_providers_page_x_api_key_key_anthropic_api_key),
-                            fontSize = 11.sp, color = muted
+                            style = AntiGemDesign.typography.rowSubtitle, color = muted
                         )
                         DsButton(
                             text = stringResource(R.string.claude_providers_page_test_connection),
@@ -654,7 +657,7 @@ private fun ProviderEditor(
                         )
                         Text(
                             stringResource(R.string.claude_providers_page_sends_one_short_message_to_with_these, (models.firstOrNull()?.id ?: "下面输入的模型 ID").toString()),
-                            fontSize = 11.sp, color = muted
+                            style = AntiGemDesign.typography.rowSubtitle, color = muted
                         )
                         testResult?.let { TestResultView(it) }
                     }
@@ -673,7 +676,7 @@ private fun ProviderEditor(
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 DsSwitch(checked = freeOnly, onCheckedChange = { freeOnly = it })
                                 Spacer(Modifier.width(10.dp))
-                                Text(stringResource(R.string.claude_providers_page_only_free_models_that_can_call_tools), fontSize = 12.5.sp)
+                                Text(stringResource(R.string.claude_providers_page_only_free_models_that_can_call_tools), style = AntiGemDesign.typography.rowSubtitle)
                             }
                         }
                         val canFetch = openRouter || modelsUrl.isNotBlank()
@@ -704,28 +707,18 @@ private fun ProviderEditor(
                             contentColor = AppColors.primary
                         )
                         fetchError?.let { msg ->
-                            Surface(shape = RoundedCornerShape(10.dp), color = QuotaRed.copy(alpha = 0.1f), border = BorderStroke(1.dp, QuotaRed.copy(alpha = 0.35f)), modifier = Modifier.fillMaxWidth()) {
-                                Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                    Text(stringResource(R.string.claude_providers_page_could_not_fetch_the_models), fontWeight = FontWeight.SemiBold, fontSize = 12.5.sp)
-                                    Text(msg, fontSize = 11.5.sp)
-                                }
-                            }
+                            DsHintBanner(text = stringResource(R.string.claude_providers_page_could_not_fetch_the_models) + "\n" + msg, tone = DsStatusTone.DANGER)
                         }
                         fetchNote?.let { msg ->
-                            Surface(shape = RoundedCornerShape(10.dp), color = QuotaAmber.copy(alpha = 0.1f), border = BorderStroke(1.dp, QuotaAmber.copy(alpha = 0.4f)), modifier = Modifier.fillMaxWidth()) {
-                                Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                    Text(stringResource(R.string.claude_providers_page_no_models_to_add), fontWeight = FontWeight.SemiBold, fontSize = 12.5.sp)
-                                    Text(msg, fontSize = 11.5.sp)
-                                }
-                            }
+                            DsHintBanner(text = stringResource(R.string.claude_providers_page_no_models_to_add) + "\n" + msg, tone = DsStatusTone.WARNING)
                         }
-                        if (!canFetch) Text(stringResource(R.string.claude_providers_page_set_a_models_url_to_fetch_the), fontSize = 11.sp, color = muted)
-                        if (isNew && key.isBlank() && canFetch) Text(stringResource(R.string.claude_providers_page_enter_the_api_key_first), fontSize = 11.sp, color = muted)
+                        if (!canFetch) Text(stringResource(R.string.claude_providers_page_set_a_models_url_to_fetch_the), style = AntiGemDesign.typography.rowSubtitle, color = muted)
+                        if (isNew && key.isBlank() && canFetch) Text(stringResource(R.string.claude_providers_page_enter_the_api_key_first), style = AntiGemDesign.typography.rowSubtitle, color = muted)
 
                         models.forEach { m ->
                             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                                 Column(Modifier.weight(1f).clickable { editingModel = m }.padding(vertical = 4.dp)) {
-                                    Text(m.name?.takeIf { it.isNotBlank() } ?: m.id, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    Text(m.name?.takeIf { it.isNotBlank() } ?: m.id, style = AntiGemDesign.typography.rowSubtitle, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                     Text(
                                         listOfNotNull(
                                             m.id.takeIf { !m.name.isNullOrBlank() },
@@ -733,7 +726,7 @@ private fun ProviderEditor(
                                             m.thinkingLabel(draft),
                                             "支持推理".takeIf { m.can_think }
                                         ).joinToString(" · "),
-                                        fontSize = 10.5.sp, fontFamily = FontFamily.Monospace,
+                                        style = AntiGemDesign.typography.codeInline,
                                         color = if (m.contextLabel(draft) != null) muted else QuotaAmber, maxLines = 1, overflow = TextOverflow.Ellipsis
                                     )
                                 }
@@ -776,14 +769,14 @@ private fun ProviderEditor(
                         )
                         Text(
                             stringResource(R.string.claude_providers_page_sonnet_opus_and_subagent_requests_are_always),
-                            fontSize = 11.sp, color = muted
+                            style = AntiGemDesign.typography.rowSubtitle, color = muted
                         )
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Column(Modifier.weight(1f)) {
-                                Text(stringResource(R.string.claude_providers_page_send_a_thinking_budget), fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+                                Text(stringResource(R.string.claude_providers_page_send_a_thinking_budget), style = AntiGemDesign.typography.rowTitle)
                                 Text(
                                     stringResource(R.string.claude_providers_page_off_thinking_in_the_chat_never_sends),
-                                    fontSize = 11.sp, color = muted
+                                    style = AntiGemDesign.typography.rowSubtitle, color = muted
                                 )
                             }
                             DsSwitch(checked = sendThinking, onCheckedChange = { sendThinking = it })
@@ -799,9 +792,9 @@ private fun ProviderEditor(
                         }
                         Text(
                             stringResource(R.string.claude_providers_page_this_is_the_provider_s_default_any),
-                            fontSize = 11.sp, color = muted
+                            style = AntiGemDesign.typography.rowSubtitle, color = muted
                         )
-                        Text(stringResource(R.string.claude_providers_page_defaults_for_models_without_their_own_size), fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+                        Text(stringResource(R.string.claude_providers_page_defaults_for_models_without_their_own_size), style = AntiGemDesign.typography.rowTitle)
                         DsTextField(
                             value = defaultCtxText,
                             onValueChange = { defaultCtxText = it },
@@ -837,8 +830,8 @@ private fun ProviderEditor(
                         )
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Column(Modifier.weight(1f)) {
-                                Text(stringResource(R.string.claude_providers_page_disable_experimental_betas), fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
-                                Text(stringResource(R.string.claude_providers_page_turn_on_if_the_provider_answers_400), fontSize = 11.sp, color = muted)
+                                Text(stringResource(R.string.claude_providers_page_disable_experimental_betas), style = AntiGemDesign.typography.rowTitle)
+                                Text(stringResource(R.string.claude_providers_page_turn_on_if_the_provider_answers_400), style = AntiGemDesign.typography.rowSubtitle, color = muted)
                             }
                             DsSwitch(checked = disableBetas, onCheckedChange = { disableBetas = it })
                         }
@@ -866,9 +859,9 @@ private fun ProviderEditor(
                             placeholder = "CLAUDE_CODE_MAX_OUTPUT_TOKENS=8192",
                             modifier = Modifier.fillMaxWidth()
                         )
-                        Text(stringResource(R.string.claude_providers_page_these_win_over_everything_above_so_they), fontSize = 11.sp, color = muted)
+                        Text(stringResource(R.string.claude_providers_page_these_win_over_everything_above_so_they), style = AntiGemDesign.typography.rowSubtitle, color = muted)
                     }
-                    Text(stringResource(R.string.claude_providers_page_changes_apply_the_next_time_a_chat), fontSize = 11.sp, color = muted)
+                    Text(stringResource(R.string.claude_providers_page_changes_apply_the_next_time_a_chat), style = AntiGemDesign.typography.rowSubtitle, color = muted)
     }
 
     editingModel?.let { m ->
@@ -915,7 +908,7 @@ private fun ProviderEditor(
 private fun EditorSection(title: String, subtitle: String, content: @Composable () -> Unit) {
     ClaudeCard {
         Text(title, style = AntiGemDesign.typography.rowTitle)
-        Text(subtitle, fontSize = 11.5.sp, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.55f))
+        Text(subtitle, style = AntiGemDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.onSurfaceVariant)
         Column(Modifier.padding(top = 10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) { content() }
     }
 }
@@ -923,7 +916,7 @@ private fun EditorSection(title: String, subtitle: String, content: @Composable 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun ModelEditDialog(model: ClaudeProviderModel, provider: ClaudeProvider, onDismiss: () -> Unit, onSave: (ClaudeProviderModel) -> Unit) {
-    val muted = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.55f)
+    val muted = MaterialTheme.colorScheme.onSurfaceVariant
     var name by remember { mutableStateOf(model.name.orEmpty()) }
     var ctx by remember { mutableStateOf(if (model.context_length > 0) model.context_length.toString() else "") }
     var out by remember { mutableStateOf(if (model.max_output_tokens > 0) model.max_output_tokens.toString() else "") }
@@ -968,15 +961,15 @@ private fun ModelEditDialog(model: ClaudeProviderModel, provider: ClaudeProvider
                 placeholder = if (provider.default_max_output > 0) stringResource(R.string.claude_providers_page_default_2, (tokenLabel(provider.default_max_output)).toString()) else stringResource(R.string.claude_providers_page_e_g_8k),
                 modifier = Modifier.fillMaxWidth()
             )
-            Text(stringResource(R.string.claude_chat_controls_thinking), fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
-            if (model.can_think) Text(stringResource(R.string.claude_providers_page_the_provider_s_model_list_says_this), fontSize = 11.sp, color = muted)
+            Text(stringResource(R.string.claude_chat_controls_thinking), style = AntiGemDesign.typography.rowTitle)
+            if (model.can_think) Text(stringResource(R.string.claude_providers_page_the_provider_s_model_list_says_this), style = AntiGemDesign.typography.rowSubtitle, color = muted)
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 listOf("" to "跟随提供商", "off" to "从不发送", "budget" to "自定义预算").forEach { (mode, label) ->
                     DsPresetChip(selected = thinkMode == mode, onClick = { thinkMode = mode }, label = label)
                 }
             }
-            if (thinkMode == "") Text(stringResource(R.string.claude_providers_page_inherits_the_provider, inherited.toString()), fontSize = 11.sp, color = muted)
-            if (thinkMode == "off") Text(stringResource(R.string.claude_providers_page_thinking_in_the_chat_never_sends_a), fontSize = 11.sp, color = muted)
+            if (thinkMode == "") Text(stringResource(R.string.claude_providers_page_inherits_the_provider, inherited.toString()), style = AntiGemDesign.typography.rowSubtitle, color = muted)
+            if (thinkMode == "off") Text(stringResource(R.string.claude_providers_page_thinking_in_the_chat_never_sends_a), style = AntiGemDesign.typography.rowSubtitle, color = muted)
             if (thinkMode == "budget") {
                 DsTextField(
                     value = budgetText,
@@ -1030,10 +1023,10 @@ private fun FetchedModelsDialog(
                         DsCheckbox(checked = added || m.id in picked, onCheckedChange = null, enabled = !added)
                         Spacer(Modifier.width(6.dp))
                         Column(Modifier.weight(1f).padding(vertical = 4.dp)) {
-                            Text(m.name?.takeIf { it.isNotBlank() } ?: m.id, fontSize = 13.sp)
+                            Text(m.name?.takeIf { it.isNotBlank() } ?: m.id, style = AntiGemDesign.typography.rowSubtitle)
                             Text(
                                 listOfNotNull(m.id, m.contextLabel(), "支持推理".takeIf { m.can_think }, "已添加".takeIf { added }).joinToString(" · "),
-                                fontSize = 10.5.sp, fontFamily = FontFamily.Monospace, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.55f)
+                                style = AntiGemDesign.typography.codeInline, color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
                     }
@@ -1072,15 +1065,15 @@ private fun ModelIdField(
         )
         DsAnchoredPopup(expanded = open, onDismissRequest = { open = false }) {
             DsActionItem(
-                text = { Text(stringResource(R.string.claude_providers_page_same_as_the_chat_s_model), fontSize = 13.sp) },
+                text = { Text(stringResource(R.string.claude_providers_page_same_as_the_chat_s_model), style = AntiGemDesign.typography.rowSubtitle) },
                 onClick = { onValueChange(""); open = false }
             )
             models.forEach { m ->
                 DsActionItem(
                     text = {
                         Column {
-                            Text(m.name?.takeIf { it.isNotBlank() } ?: m.id, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            if (!m.name.isNullOrBlank()) Text(m.id, fontSize = 10.5.sp, fontFamily = FontFamily.Monospace, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.55f))
+                            Text(m.name?.takeIf { it.isNotBlank() } ?: m.id, style = AntiGemDesign.typography.rowSubtitle, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            if (!m.name.isNullOrBlank()) Text(m.id, style = AntiGemDesign.typography.codeInline, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                     },
                     onClick = { onValueChange(m.id); open = false }
@@ -1095,7 +1088,7 @@ private fun ModelIdField(
 private fun RawResponseDialog(raw: ClaudeFetchRaw, onDismiss: () -> Unit) {
     val clipboard = LocalClipboardManager.current
     val context = LocalContext.current
-    val muted = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.55f)
+    val muted = MaterialTheme.colorScheme.onSurfaceVariant
     val verdict = when {
         raw.status == 0 -> "服务端没有响应（网络或 URL 有问题）。"
         raw.status !in 200..299 -> "服务端拒绝了请求（HTTP ${raw.status}）：不是应用这边的问题。"
@@ -1122,22 +1115,22 @@ private fun RawResponseDialog(raw: ClaudeFetchRaw, onDismiss: () -> Unit) {
         onDismiss = onDismiss
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text(verdict, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold)
-            Text("GET ${raw.url}", fontSize = 11.sp, fontFamily = FontFamily.Monospace)
-            raw.request_headers.forEach { Text(it, fontSize = 10.5.sp, fontFamily = FontFamily.Monospace, color = muted) }
+            Text(verdict, style = AntiGemDesign.typography.rowTitle)
+            Text("GET ${raw.url}", style = AntiGemDesign.typography.codeInline)
+            raw.request_headers.forEach { Text(it, style = AntiGemDesign.typography.codeInline, color = muted) }
             DsHairlineDivider()
-            Text(stringResource(R.string.claude_providers_page_http_listed_kept, raw.status.toString(), raw.entries.toString(), raw.kept.toString()), fontSize = 11.sp, color = muted)
+            Text(stringResource(R.string.claude_providers_page_http_listed_kept, raw.status.toString(), raw.entries.toString(), raw.kept.toString()), style = AntiGemDesign.typography.rowSubtitle, color = muted)
             if (raw.pages > 0) {
                 Text(
                     stringResource(R.string.claude_providers_page_page_read_pagination, raw.pages.toString(), (if (raw.pages == 1) "" else "s").toString(), (raw.pagination.ifBlank { "无" }).toString()),
-                    fontSize = 11.sp, color = muted
+                    style = AntiGemDesign.typography.rowSubtitle, color = muted
                 )
             }
-            if (raw.paging_error.isNotBlank()) Text(stringResource(R.string.claude_providers_page_stopped_early, raw.paging_error.toString()), fontSize = 11.sp, color = QuotaAmber)
-            Text(stringResource(R.string.claude_providers_page_the_body_below_is_the_first_page), fontSize = 10.5.sp, color = muted)
+            if (raw.paging_error.isNotBlank()) Text(stringResource(R.string.claude_providers_page_stopped_early, raw.paging_error.toString()), style = AntiGemDesign.typography.rowSubtitle, color = QuotaAmber)
+            Text(stringResource(R.string.claude_providers_page_the_body_below_is_the_first_page), style = AntiGemDesign.typography.rowSubtitle, color = muted)
             Surface(shape = RoundedCornerShape(8.dp), color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.06f), modifier = Modifier.fillMaxWidth().heightIn(max = 300.dp)) {
                 Column(Modifier.verticalScroll(rememberScrollState()).horizontalScroll(rememberScrollState()).padding(8.dp)) {
-                    Text(raw.body.ifBlank { "（空响应体）" } + if (raw.truncated) "\n…（已截断）" else "", fontSize = 10.5.sp, fontFamily = FontFamily.Monospace)
+                    Text(raw.body.ifBlank { "（空响应体）" } + if (raw.truncated) "\n…（已截断）" else "", style = AntiGemDesign.typography.codeInline)
                 }
             }
         }
@@ -1171,13 +1164,13 @@ private fun SuggestField(
             }
         )
         DsAnchoredPopup(expanded = open, onDismissRequest = { open = false }) {
-            DsActionItem(text = { Text(autoLabel, fontSize = 13.sp) }, onClick = { onValueChange(""); open = false })
+            DsActionItem(text = { Text(autoLabel, style = AntiGemDesign.typography.rowSubtitle) }, onClick = { onValueChange(""); open = false })
             options.forEach { o ->
                 DsActionItem(
                     text = {
                         Column {
-                            Text(o.path.ifBlank { "（顶层）" }, fontSize = 13.sp, fontFamily = FontFamily.Monospace)
-                            if (o.sample.isNotBlank()) Text(o.sample, fontSize = 10.5.sp, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.55f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text(o.path.ifBlank { "（顶层）" }, style = AntiGemDesign.typography.codeInline)
+                            if (o.sample.isNotBlank()) Text(o.sample, style = AntiGemDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
                     },
                     onClick = { onValueChange(o.path); open = false }
@@ -1199,7 +1192,7 @@ private fun ModelsMappingDialog(
     onDismiss: () -> Unit,
     onApply: (ClaudeModelsMapping) -> Unit
 ) {
-    val muted = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.55f)
+    val muted = MaterialTheme.colorScheme.onSurfaceVariant
     var m by remember { mutableStateOf(initial) }
     val lists = raw?.lists.orEmpty()
     val topKeys = raw?.top_keys.orEmpty()
@@ -1220,12 +1213,12 @@ private fun ModelsMappingDialog(
                 else stringResource(R.string.claude_providers_page_suggestions_come_from_the_last_answer_leave),
                 style = AntiGemDesign.typography.rowSubtitle, color = muted
             )
-            Text(stringResource(R.string.claude_providers_page_where_the_models_are), fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+            Text(stringResource(R.string.claude_providers_page_where_the_models_are), style = AntiGemDesign.typography.rowTitle)
             SuggestField(
                 m.list_path, { m = m.copy(list_path = it) }, "列表路径",
                 lists.map { ClaudeRawKey(it.path, "${it.count} 项" + if (it.strings) "（ID 为纯文本）" else "") }
             )
-            Text(stringResource(R.string.claude_providers_page_fields_of_one_model), fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+            Text(stringResource(R.string.claude_providers_page_fields_of_one_model), style = AntiGemDesign.typography.rowTitle)
             SuggestField(m.id_field, { m = m.copy(id_field = it) }, "ID", itemKeys)
             SuggestField(m.name_field, { m = m.copy(name_field = it) }, "显示名称", itemKeys, "无")
             SuggestField(m.context_field, { m = m.copy(context_field = it) }, "上下文窗口", itemKeys, "无")
@@ -1238,7 +1231,7 @@ private fun ModelsMappingDialog(
                 modifier = Modifier.fillMaxWidth()
             )
 
-            Text(stringResource(R.string.claude_providers_page_pagination), fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+            Text(stringResource(R.string.claude_providers_page_pagination), style = AntiGemDesign.typography.rowTitle)
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 listOf("" to "自动检测", "none" to "不分页", "cursor" to "游标", "token" to "页令牌", "next_url" to "下一页 URL").forEach { (mode, label) ->
                     DsPresetChip(selected = m.pagination == mode, onClick = { m = m.copy(pagination = mode) }, label = label)
@@ -1253,7 +1246,7 @@ private fun ModelsMappingDialog(
                     "token" -> stringResource(R.string.claude_providers_page_the_next_request_sends_the_token_from)
                     else -> stringResource(R.string.claude_providers_page_the_next_request_goes_to_the_url)
                 },
-                fontSize = 11.sp, color = muted
+                style = AntiGemDesign.typography.rowSubtitle, color = muted
             )
             if (m.pagination == "cursor") {
                 SuggestField(m.more_field, { m = m.copy(more_field = it) }, "表示还有下一页的字段", topKeys, "has_more")
@@ -1293,7 +1286,7 @@ private fun ModelsMappingDialog(
                     )
                 }
             }
-            Text(stringResource(R.string.claude_providers_page_at_most_100_pages_20_000_models), fontSize = 10.5.sp, color = muted)
+            Text(stringResource(R.string.claude_providers_page_at_most_100_pages_20_000_models), style = AntiGemDesign.typography.rowSubtitle, color = muted)
             DsButton(
                 text = stringResource(R.string.claude_providers_page_reset),
                 onClick = { m = ClaudeModelsMapping(); sizeText = "" },

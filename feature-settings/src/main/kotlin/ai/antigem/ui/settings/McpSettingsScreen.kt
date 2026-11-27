@@ -53,11 +53,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.font.FontFamily
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 
 /**
  * Settings → Antigravity → MCP Servers: self-contained slice backed directly by
@@ -173,24 +170,18 @@ internal fun McpPresetTile(
 ) {
     Surface(
         shape = RoundedCornerShape(AntiGemDesign.radii.md),
-        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
-        border = BorderStroke(1.dp, if (added) accent.copy(alpha = 0.45f) else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)),
+        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+        border = BorderStroke(AntiGemDesign.borders.hairline, MaterialTheme.colorScheme.outlineVariant),
         modifier = modifier.clip(RoundedCornerShape(AntiGemDesign.radii.md)).clickable(enabled = enabled, onClick = onClick)
     ) {
         Row(Modifier.padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
-            Box(
-                Modifier.size(34.dp).clip(RoundedCornerShape(9.dp)).background(accent.copy(alpha = 0.15f)),
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(icon, contentDescription = null, tint = accent, modifier = Modifier.size(19.dp))
-            }
+            Icon(icon, contentDescription = null, tint = DsRoundedIcons.foreground(), modifier = Modifier.size(DsRoundedIcons.settingsSize))
             Spacer(Modifier.width(9.dp))
             Column(Modifier.weight(1f)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(
                         name,
-                        fontSize = 12.5.sp,
-                        fontWeight = FontWeight.SemiBold,
+                        style = AntiGemDesign.typography.rowTitle,
                         color = MaterialTheme.colorScheme.onSurface,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
@@ -203,8 +194,7 @@ internal fun McpPresetTile(
                 }
                 Text(
                     if (added) addedLabel else subtitle,
-                    fontSize = 10.5.sp,
-                    lineHeight = 13.sp,
+                    style = AntiGemDesign.typography.rowSubtitle,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis
@@ -381,15 +371,13 @@ private fun McpSubScreen(
                         if (isSse && !server.spec?.headers.isNullOrEmpty()) {
                             Text(
                                 text = stringResource(R.string.settings_dialog_headers, server.spec!!.headers.keys.joinToString(", ")),
-                                fontSize = 11.sp,
-                                fontFamily = FontFamily.Monospace,
+                                style = AntiGemDesign.typography.codeInline,
                                 color = AppColors.info
                             )
                         } else if (!isSse && !server.spec?.cwd.isNullOrBlank()) {
                             Text(
                                 text = stringResource(R.string.settings_dialog_cwd, server.spec!!.cwd),
-                                fontSize = 11.sp,
-                                fontFamily = FontFamily.Monospace,
+                                style = AntiGemDesign.typography.codeInline,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
@@ -427,9 +415,9 @@ private fun McpSubScreen(
                                         DsHairlineDivider(Modifier.padding(vertical = 4.dp))
                                         server.tools.forEach { tool ->
                                             Column(modifier = Modifier.padding(vertical = 4.dp)) {
-                                                Text(tool.name, fontSize = 12.sp, fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold, color = AppColors.primary)
+                                                Text(tool.name, style = AntiGemDesign.typography.codeInline, color = AppColors.primary)
                                                 if (tool.description.isNotBlank()) {
-                                                    Text(tool.description, fontSize = 11.5.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 2.dp))
+                                                    Text(tool.description, style = AntiGemDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 2.dp))
                                                 }
                                             }
                                         }
@@ -585,14 +573,14 @@ private fun McpSubScreen(
         FeatureGuideDialog(title = "MCP 使用指南", onDismiss = { showGuide = false }) {
             DsGroupedCard {
                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("传输方式", fontSize = 15.sp, fontWeight = FontWeight.Bold)
+                    DsSectionHeader("传输方式")
                     Hint("• Stdio（本地命令）：在当前运行环境（内置 Termux、Ubuntu chroot 或远程服务器）中拉起子进程并通过标准输入输出通信，例如 npx、python3。")
                     Hint("• SSE / HTTP（远程或本机桥接）：通过 URL 与可选 HTTP 请求头（如 API Key、X-Device-Id）连接服务端。")
                 }
             }
             DsGroupedCard {
                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("配置文件与排查", fontSize = 15.sp, fontWeight = FontWeight.Bold)
+                    DsSectionHeader("配置文件与排查")
                     Mono("~/.gemini/antigravity/mcp_config.json")
                     Hint("• 停用开关可暂时屏蔽某个服务器而保留配置；修改后可点击「测试并刷新」立即重载工具列表。")
                     Hint("• 若提示无法加载或连接失败，请确认本地 IDE 桥接 / AGY Hub 处于在线状态，并检查 Stdio 命令是否在当前运行环境的 PATH 中可用。")
@@ -910,8 +898,7 @@ private fun AddEditMcpServerDialog(
                 ) {
                     Text(
                         text = stringResource(R.string.settings_dialog_server_configuration_json),
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.SemiBold,
+                        style = AntiGemDesign.typography.rowTitle,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                     DsButton(

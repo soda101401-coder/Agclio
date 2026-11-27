@@ -42,9 +42,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import ai.antigem.core.resources.R
 import ai.antigem.domain.model.AgentKind
 import ai.antigem.theme.AntiGemDesign
@@ -62,7 +60,7 @@ fun permissionModeColor(mode: String): Color = when (mode) {
     "auto" -> ai.antigem.theme.AppColors.accentAlt
     "bypassPermissions" -> ai.antigem.theme.AppColors.danger
     "dontAsk" -> ai.antigem.theme.AppColors.warning
-    else -> MaterialTheme.colorScheme.onSurface.copy(alpha = 0.75f)
+    else -> MaterialTheme.colorScheme.onSurfaceVariant
 }
 
 fun permissionModeIcon(mode: String): ImageVector = when (mode) {
@@ -114,24 +112,19 @@ fun PickerOption(
         modifier = Modifier.fillMaxWidth()
     ) {
         Row(Modifier.padding(horizontal = 14.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-            Box(
-                Modifier.size(34.dp).clip(RoundedCornerShape(10.dp)).background(color.copy(alpha = 0.12f)),
-                contentAlignment = Alignment.Center
-            ) {
-                if (leading != null) leading() else if (icon != null) Icon(icon, null, tint = color, modifier = Modifier.size(19.dp))
+            Box(Modifier.size(DsRoundedIcons.settingsSize), contentAlignment = Alignment.Center) {
+                if (leading != null) leading() else if (icon != null) Icon(icon, null, tint = DsRoundedIcons.foreground(), modifier = Modifier.size(DsRoundedIcons.settingsSize))
             }
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(
                     text = title,
-                    fontSize = 15.sp,
-                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                    style = AntiGemDesign.typography.rowTitle,
                     color = MaterialTheme.colorScheme.onSurface
                 )
                 Text(
                     text = description,
-                    fontSize = 12.5.sp,
-                    lineHeight = 17.sp,
+                    style = AntiGemDesign.typography.rowSubtitle,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
@@ -177,9 +170,9 @@ fun ClaudePermissionModeSheet(
         }
         note?.let {
             Row(Modifier.padding(top = 4.dp, start = 4.dp, end = 4.dp), verticalAlignment = Alignment.Top) {
-                Icon(DsRoundedIcons.About, null, tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.45f), modifier = Modifier.size(15.dp))
+                Icon(DsRoundedIcons.About, null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(15.dp))
                 Spacer(Modifier.width(6.dp))
-                Text(it, fontSize = 11.5.sp, lineHeight = 15.sp, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.55f))
+                Text(it, style = AntiGemDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
     }
