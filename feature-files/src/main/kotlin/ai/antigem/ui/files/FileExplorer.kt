@@ -667,7 +667,7 @@ fun FileExplorer(
                                 DsActionItem(text = { Text(stringResource(R.string.explorer_dialogs_copy_to)) }, leadingIcon = { Icon(DsRoundedIcons.Copy, null) }, onClick = { selMenuOpen = false; destRequest = DestRequest(DestOp.COPY, sel, side) })
                                 DsActionItem(text = { Text(stringResource(R.string.explorer_dialogs_move_to)) }, leadingIcon = { Icon(Icons.AutoMirrored.Outlined.DriveFileMove, null) }, onClick = { selMenuOpen = false; destRequest = DestRequest(DestOp.MOVE, sel, side) })
                                 if (sel.size == 1) {
-                                    DsActionItem(text = { Text(stringResource(R.string.agy_cloud_ui_rename)) }, leadingIcon = { Icon(Icons.Outlined.DriveFileRenameOutline, null) }, onClick = { selMenuOpen = false; renameTarget = sel.first() })
+                                    DsActionItem(text = { Text(stringResource(R.string.agy_cloud_ui_rename)) }, leadingIcon = { Icon(DsRoundedIcons.Edit, null) }, onClick = { selMenuOpen = false; renameTarget = sel.first() })
                                     DsActionItem(text = { Text(stringResource(R.string.explorer_dialogs_details)) }, leadingIcon = { Icon(DsRoundedIcons.About, null) }, onClick = { selMenuOpen = false; detailsFor = sel.first() })
                                 }
                                 DsActionItem(text = { Text(stringResource(R.string.file_explorer_copy_paths)) }, leadingIcon = { Icon(DsRoundedIcons.Link, null) }, onClick = {
@@ -1190,7 +1190,7 @@ fun FileExplorer(
     renameTarget?.let { e ->
         NameDialog(
             title = stringResource(R.string.workspace_file_rename),
-            icon = Icons.Outlined.DriveFileRenameOutline,
+            icon = DsRoundedIcons.Edit,
             initial = e.name,
             confirmLabel = stringResource(R.string.workspace_file_rename),
             selectStem = !e.isDir,
