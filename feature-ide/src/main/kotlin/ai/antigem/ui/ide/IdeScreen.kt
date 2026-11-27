@@ -1,5 +1,7 @@
 package ai.antigem.ui.ide
 
+import ai.antigem.ui.designsystem.DsRoundedIcons
+
 import ai.antigem.theme.AppColors
 
 import ai.antigem.core.resources.R
@@ -479,7 +481,7 @@ fun IdeScreen(
                             }
                         }) {
                             Icon(
-                                imageVector = Icons.Default.Menu,
+                                imageVector = DsRoundedIcons.Menu,
                                 contentDescription = stringResource(R.string.ide_screen_toggle_sidebar)
                             )
                         }
@@ -507,7 +509,7 @@ fun IdeScreen(
                                     modifier = Modifier.size(36.dp)
                                 ) {
                                     Icon(
-                                        imageVector = Icons.Default.MoreVert,
+                                        imageVector = DsRoundedIcons.More,
                                         contentDescription = stringResource(R.string.ide_screen_more_editor_options),
                                         modifier = Modifier.size(20.dp)
                                     )
@@ -543,7 +545,7 @@ fun IdeScreen(
                                         text = { Text(stringResource(R.string.ide_screen_find_in_file), fontSize = 13.sp) },
                                         leadingIcon = {
                                             Icon(
-                                                imageVector = Icons.Default.Search,
+                                                imageVector = DsRoundedIcons.Search,
                                                 contentDescription = null,
                                                 modifier = Modifier.size(18.dp)
                                             )
@@ -565,7 +567,7 @@ fun IdeScreen(
                                             },
                                             leadingIcon = {
                                                 Icon(
-                                                    imageVector = if (showSvgSource) Icons.Default.Image else Icons.Default.Code,
+                                                    imageVector = if (showSvgSource) DsRoundedIcons.Image else DsRoundedIcons.Code,
                                                     contentDescription = null,
                                                     modifier = Modifier.size(18.dp)
                                                 )
@@ -588,7 +590,7 @@ fun IdeScreen(
                                 modifier = Modifier.size(36.dp)
                             ) {
                                 Icon(
-                                    imageVector = Icons.AutoMirrored.Filled.Undo,
+                                    imageVector = DsRoundedIcons.Undo,
                                     contentDescription = stringResource(R.string.browser_screen_undo),
                                     tint = if (canUndo && isTextEditable) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.3f),
                                     modifier = Modifier.size(20.dp)
@@ -601,7 +603,7 @@ fun IdeScreen(
                                 modifier = Modifier.size(36.dp)
                             ) {
                                 Icon(
-                                    imageVector = Icons.AutoMirrored.Filled.Redo,
+                                    imageVector = DsRoundedIcons.Redo,
                                     contentDescription = stringResource(R.string.ide_screen_redo),
                                     tint = if (canRedo && isTextEditable) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.3f),
                                     modifier = Modifier.size(20.dp)
@@ -649,7 +651,7 @@ fun IdeScreen(
                                 modifier = Modifier.size(36.dp)
                             ) {
                                 Icon(
-                                    imageVector = Icons.Default.Save,
+                                    imageVector = DsRoundedIcons.Save,
                                     contentDescription = if (isExternal) stringResource(R.string.ide_screen_save_as) else stringResource(R.string.ide_screen_save_file),
                                     tint = if (activeTab.isModified || isExternal) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.35f),
                                     modifier = Modifier.size(20.dp)
@@ -700,7 +702,7 @@ fun IdeScreen(
                                         modifier = Modifier.size(24.dp)
                                     ) {
                                         Icon(
-                                            imageVector = Icons.Default.PlayArrow,
+                                            imageVector = DsRoundedIcons.Play,
                                             contentDescription = if (isCustomMode) stringResource(R.string.ide_screen_run_profile, selectedProfileName.toString()) else stringResource(R.string.ide_screen_run_active_file),
                                             tint = if (isCustomMode) AppColors.info else ai.antigem.theme.AppColors.success,
                                             modifier = Modifier.size(20.dp)
@@ -727,7 +729,7 @@ fun IdeScreen(
                                         .padding(end = 4.dp)
                                 ) {
                                     Icon(
-                                        imageVector = Icons.Default.ArrowDropDown,
+                                        imageVector = DsRoundedIcons.Down,
                                         contentDescription = stringResource(R.string.ide_screen_run_configurations),
                                         tint = if (isCustomMode) AppColors.info else ai.antigem.theme.AppColors.success,
                                         modifier = Modifier.size(18.dp)
@@ -761,7 +763,7 @@ fun IdeScreen(
                                     },
                                     leadingIcon = {
                                         Icon(
-                                            imageVector = Icons.Default.PlayArrow,
+                                            imageVector = DsRoundedIcons.Play,
                                             contentDescription = null,
                                             tint = if (isAutoMode) ai.antigem.theme.AppColors.success else MaterialTheme.colorScheme.onSurfaceVariant,
                                             modifier = Modifier.size(18.dp)
@@ -822,7 +824,7 @@ fun IdeScreen(
                                             },
                                             leadingIcon = {
                                                 Icon(
-                                                    imageVector = Icons.Default.Tune,
+                                                    imageVector = DsRoundedIcons.Appearance,
                                                     contentDescription = null,
                                                     tint = if (isSelected) AppColors.info else MaterialTheme.colorScheme.onSurfaceVariant,
                                                     modifier = Modifier.size(18.dp)
@@ -901,7 +903,7 @@ fun IdeScreen(
                                 DsActionItem(
                                     text = { Text(stringResource(R.string.ide_screen_add_run_configuration), fontSize = 13.sp) },
                                     leadingIcon = {
-                                        Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(18.dp))
+                                        Icon(DsRoundedIcons.Add, contentDescription = null, modifier = Modifier.size(18.dp))
                                     },
                                     onClick = {
                                         showRunMenu = false
@@ -917,7 +919,7 @@ fun IdeScreen(
                                 DsActionItem(
                                     text = { Text(stringResource(R.string.ide_screen_edit_run_json_in_editor), fontSize = 13.sp) },
                                     leadingIcon = {
-                                        Icon(Icons.Default.Code, contentDescription = null, modifier = Modifier.size(18.dp))
+                                        Icon(DsRoundedIcons.Code, contentDescription = null, modifier = Modifier.size(18.dp))
                                     },
                                     onClick = {
                                         showRunMenu = false
@@ -940,7 +942,7 @@ fun IdeScreen(
                             modifier = Modifier.size(36.dp)
                         ) {
                             Icon(
-                                imageVector = Icons.Default.AutoAwesome,
+                                imageVector = DsRoundedIcons.Agent,
                                 contentDescription = stringResource(R.string.ide_screen_ai_chat),
                                 tint = MaterialTheme.colorScheme.primary,
                                 modifier = Modifier.size(20.dp)
@@ -1024,7 +1026,7 @@ fun IdeScreen(
                                     )
                                     Spacer(modifier = Modifier.width(8.dp))
                                     Icon(
-                                        imageVector = Icons.Default.Close,
+                                        imageVector = DsRoundedIcons.Close,
                                         contentDescription = stringResource(R.string.floating_terminal_inspector_close_tab),
                                         tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
                                         modifier = Modifier
@@ -1095,7 +1097,7 @@ fun IdeScreen(
                                     modifier = Modifier.fillMaxSize()
                                 ) {
                                     Icon(
-                                        imageVector = Icons.Default.Search,
+                                        imageVector = DsRoundedIcons.Search,
                                         contentDescription = null,
                                         tint = Color.Gray,
                                         modifier = Modifier.size(16.dp)
@@ -1140,7 +1142,7 @@ fun IdeScreen(
                                             modifier = Modifier.size(24.dp)
                                         ) {
                                             Icon(
-                                                imageVector = Icons.Default.Close,
+                                                imageVector = DsRoundedIcons.Close,
                                                 contentDescription = stringResource(R.string.custom_system_prompt_dialog_clear),
                                                 tint = Color.LightGray,
                                                 modifier = Modifier.size(14.dp)
@@ -1173,7 +1175,7 @@ fun IdeScreen(
                                 modifier = Modifier.size(32.dp)
                             ) {
                                 Icon(
-                                    imageVector = Icons.Default.KeyboardArrowUp,
+                                    imageVector = DsRoundedIcons.Up,
                                     contentDescription = stringResource(R.string.ide_screen_previous_match),
                                     tint = if (searchMatchCount > 0) Color.White else Color.DarkGray,
                                     modifier = Modifier.size(18.dp)
@@ -1187,7 +1189,7 @@ fun IdeScreen(
                                 modifier = Modifier.size(32.dp)
                             ) {
                                 Icon(
-                                    imageVector = Icons.Default.KeyboardArrowDown,
+                                    imageVector = DsRoundedIcons.Down,
                                     contentDescription = stringResource(R.string.ide_screen_next_match),
                                     tint = if (searchMatchCount > 0) Color.White else Color.DarkGray,
                                     modifier = Modifier.size(18.dp)
@@ -1224,7 +1226,7 @@ fun IdeScreen(
                                 modifier = Modifier.size(32.dp)
                             ) {
                                 Icon(
-                                    imageVector = Icons.Default.Close,
+                                    imageVector = DsRoundedIcons.Close,
                                     contentDescription = stringResource(R.string.ide_screen_close_find),
                                     tint = Color.Gray,
                                     modifier = Modifier.size(16.dp)
@@ -1426,7 +1428,7 @@ fun IdeScreen(
                         contentAlignment = Alignment.Center
                     ) {
                         DsEmptyState(
-                            icon = Icons.Default.Code,
+                            icon = DsRoundedIcons.Code,
                             title = stringResource(R.string.ide_screen_select_a_file_from_the_sidebar_to)
                         )
                     }

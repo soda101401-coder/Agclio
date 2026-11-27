@@ -1,5 +1,7 @@
 package ai.antigem.ui.ide
 
+import ai.antigem.ui.designsystem.DsRoundedIcons
+
 import ai.antigem.theme.AppColors
 
 import ai.antigem.core.resources.R
@@ -138,7 +140,7 @@ fun ProjectSidebar(
                     )
                 }
                 Icon(
-                    imageVector = Icons.Default.ArrowDropDown,
+                    imageVector = DsRoundedIcons.Down,
                     contentDescription = null,
                     tint = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -189,7 +191,7 @@ fun ProjectSidebar(
                                             modifier = Modifier.size(24.dp)
                                         ) {
                                             Icon(
-                                                imageVector = Icons.Outlined.Close,
+                                                imageVector = DsRoundedIcons.Close,
                                                 contentDescription = stringResource(R.string.project_sidebar_remove_project),
                                                 tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f),
                                                 modifier = Modifier.size(14.dp)
@@ -209,7 +211,7 @@ fun ProjectSidebar(
                     DsActionItem(
                         text = { Text(stringResource(R.string.project_sidebar_browse_file_manager), color = MaterialTheme.colorScheme.primary) },
                         leadingIcon = {
-                            Icon(Icons.Default.FolderOpen, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                            Icon(DsRoundedIcons.FolderOpen, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
                         },
                         onClick = {
                             projectsDropdownExpanded = false
@@ -219,7 +221,7 @@ fun ProjectSidebar(
                     DsActionItem(
                         text = { Text(stringResource(R.string.project_sidebar_new_project), color = MaterialTheme.colorScheme.primary) },
                         leadingIcon = {
-                            Icon(Icons.Default.Add, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                            Icon(DsRoundedIcons.Add, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
                         },
                         onClick = {
                             projectsDropdownExpanded = false
@@ -255,7 +257,7 @@ fun ProjectSidebar(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Icon(
-                        imageVector = Icons.Default.Folder,
+                        imageVector = DsRoundedIcons.Folder,
                         contentDescription = null,
                         modifier = Modifier.size(14.dp),
                         tint = if (explorerSelected) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant
@@ -288,7 +290,7 @@ fun ProjectSidebar(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Icon(
-                        imageVector = Icons.Default.AltRoute,
+                        imageVector = DsRoundedIcons.Branch,
                         contentDescription = null,
                         modifier = Modifier.size(14.dp),
                         tint = if (gitSelected) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant
@@ -358,7 +360,7 @@ fun ProjectSidebar(
                         modifier = Modifier.size(26.dp)
                     ) {
                         Icon(
-                            imageVector = Icons.Default.CreateNewFolder,
+                            imageVector = DsRoundedIcons.FolderAdd,
                             contentDescription = stringResource(R.string.workspace_folder_browser_dialog_new_folder),
                             tint = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.size(15.dp)
@@ -372,7 +374,7 @@ fun ProjectSidebar(
                         modifier = Modifier.size(26.dp)
                     ) {
                         Icon(
-                            imageVector = Icons.Default.Terminal,
+                            imageVector = DsRoundedIcons.Terminal,
                             contentDescription = stringResource(R.string.floating_terminal_inspector_terminal),
                             tint = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.size(15.dp)
@@ -383,7 +385,7 @@ fun ProjectSidebar(
                         modifier = Modifier.size(26.dp)
                     ) {
                         Icon(
-                            imageVector = Icons.Default.FolderOpen,
+                            imageVector = DsRoundedIcons.FolderOpen,
                             contentDescription = stringResource(R.string.project_sidebar_file_manager),
                             tint = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.size(15.dp)
@@ -394,7 +396,7 @@ fun ProjectSidebar(
                         modifier = Modifier.size(26.dp)
                     ) {
                         Icon(
-                            imageVector = Icons.Default.Refresh,
+                            imageVector = DsRoundedIcons.Refresh,
                             contentDescription = stringResource(R.string.agent_sheet_ui_refresh),
                             tint = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.size(15.dp)
@@ -425,7 +427,7 @@ fun ProjectSidebar(
                         )
                     } else {
                         DsEmptyState(
-                            icon = Icons.Outlined.FolderOpen,
+                            icon = DsRoundedIcons.FolderOpen,
                             title = if (activeProject == null) stringResource(R.string.project_sidebar_open_or_create_a_project_to_view) else stringResource(R.string.project_sidebar_project_is_empty)
                         )
                     }
@@ -600,14 +602,14 @@ fun FileTreeNodeItem(
         ) {
             if (node.isDir) {
                 Icon(
-                    imageVector = if (isExpanded) Icons.Default.KeyboardArrowDown else Icons.Default.KeyboardArrowRight,
+                    imageVector = if (isExpanded) DsRoundedIcons.Down else DsRoundedIcons.Right,
                     contentDescription = null,
                     tint = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.size(16.dp)
                 )
                 Spacer(modifier = Modifier.width(4.dp))
                 Icon(
-                    imageVector = if (isExpanded) Icons.Default.FolderOpen else Icons.Default.Folder,
+                    imageVector = if (isExpanded) DsRoundedIcons.FolderOpen else DsRoundedIcons.Folder,
                     contentDescription = null,
                     tint = MaterialTheme.colorScheme.secondary,
                     modifier = Modifier.size(18.dp)
@@ -642,7 +644,7 @@ fun FileTreeNodeItem(
                     modifier = Modifier.size(24.dp)
                 ) {
                     Icon(
-                        imageVector = Icons.Default.MoreVert,
+                        imageVector = DsRoundedIcons.More,
                         contentDescription = stringResource(R.string.chat_history_drawer_options),
                         tint = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.size(14.dp)
@@ -673,7 +675,7 @@ fun FileTreeNodeItem(
                             text = { Text(stringResource(R.string.workspace_folder_browser_dialog_new_folder), fontSize = 13.5.sp) },
                             leadingIcon = {
                                 Icon(
-                                    imageVector = Icons.Default.CreateNewFolder,
+                                    imageVector = DsRoundedIcons.FolderAdd,
                                     contentDescription = null,
                                     tint = MaterialTheme.colorScheme.secondary,
                                     modifier = Modifier.size(18.dp)
@@ -688,7 +690,7 @@ fun FileTreeNodeItem(
                             text = { Text(stringResource(R.string.floating_terminal_inspector_terminal), fontSize = 13.5.sp) },
                             leadingIcon = {
                                 Icon(
-                                    imageVector = Icons.Default.Terminal,
+                                    imageVector = DsRoundedIcons.Terminal,
                                     contentDescription = null,
                                     tint = ai.antigem.theme.AppColors.success,
                                     modifier = Modifier.size(18.dp)
@@ -721,7 +723,7 @@ fun FileTreeNodeItem(
                             text = { Text(stringResource(R.string.share_text), fontSize = 13.5.sp) },
                             leadingIcon = {
                                 Icon(
-                                    imageVector = Icons.Outlined.Share,
+                                    imageVector = DsRoundedIcons.Share,
                                     contentDescription = null,
                                     tint = AppColors.primary,
                                     modifier = Modifier.size(18.dp)
@@ -744,7 +746,7 @@ fun FileTreeNodeItem(
                         text = { Text(stringResource(R.string.explorer_dialogs_details), fontSize = 13.5.sp) },
                         leadingIcon = {
                             Icon(
-                                imageVector = Icons.Default.Info,
+                                imageVector = DsRoundedIcons.About,
                                 contentDescription = null,
                                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
                                 modifier = Modifier.size(18.dp)
@@ -760,7 +762,7 @@ fun FileTreeNodeItem(
                         text = { Text(stringResource(R.string.browser_screen_delete), fontSize = 13.5.sp) },
                         leadingIcon = {
                             Icon(
-                                imageVector = Icons.Default.DeleteOutline,
+                                imageVector = DsRoundedIcons.Delete,
                                 contentDescription = null,
                                 modifier = Modifier.size(18.dp)
                             )
@@ -802,17 +804,17 @@ fun FileTreeNodeItem(
 fun getFileIcon(filename: String): ImageVector {
     val ext = filename.substringAfterLast('.', "").lowercase()
     return when (ext) {
-        "py" -> Icons.Default.Code
+        "py" -> DsRoundedIcons.Code
         "js", "ts", "jsx", "tsx" -> Icons.Default.Javascript
         "html", "htm" -> Icons.Default.Html
         "css", "scss" -> Icons.Default.Style
         "kt", "java" -> Icons.Default.IntegrationInstructions
         "json" -> Icons.Default.DataObject
-        "md" -> Icons.Default.Description
-        "sh", "bash" -> Icons.Default.Terminal
+        "md" -> DsRoundedIcons.File
+        "sh", "bash" -> DsRoundedIcons.Terminal
         "cpp", "c", "h" -> Icons.Default.Memory
-        "png", "jpg", "jpeg", "svg" -> Icons.Default.Image
-        else -> Icons.Default.InsertDriveFile
+        "png", "jpg", "jpeg", "svg" -> DsRoundedIcons.Image
+        else -> DsRoundedIcons.File
     }
 }
 

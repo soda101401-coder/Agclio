@@ -1,5 +1,7 @@
 package ai.antigem.ui.components
 
+import ai.antigem.ui.designsystem.DsRoundedIcons
+
 import ai.antigem.theme.AppColors
 import ai.antigem.core.resources.R
 import androidx.compose.ui.res.stringResource
@@ -106,7 +108,7 @@ private fun CommandConfirmCard(initial: String, onCancel: () -> Unit, onRun: (St
                     Modifier.size(34.dp).clip(RoundedCornerShape(10.dp)).background(AppColors.primary.copy(alpha = 0.15f)),
                     contentAlignment = Alignment.Center
                 ) {
-                    Icon(Icons.Filled.Terminal, null, tint = AppColors.primary, modifier = Modifier.size(19.dp))
+                    Icon(DsRoundedIcons.Terminal, null, tint = AppColors.primary, modifier = Modifier.size(19.dp))
                 }
                 Spacer(Modifier.width(12.dp))
                 Column {
@@ -165,7 +167,7 @@ private fun CommandConfirmCard(initial: String, onCancel: () -> Unit, onRun: (St
                     text = stringResource(R.string.agy_cloud_ui_run),
                     onClick = run,
                     enabled = canRun,
-                    leadingIcon = Icons.Filled.PlayArrow,
+                    leadingIcon = DsRoundedIcons.Play,
                     containerColor = AppColors.primary,
                     contentColor = Color.White
                 )

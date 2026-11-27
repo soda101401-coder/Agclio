@@ -1,5 +1,7 @@
 package ai.antigem.ui.ide
 
+import ai.antigem.ui.designsystem.DsRoundedIcons
+
 import ai.antigem.core.resources.R
 import androidx.compose.ui.res.stringResource
 import androidx.compose.foundation.background
@@ -72,7 +74,7 @@ fun DaemonLogsDialog(
                 ) {
                     Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
                         Icon(
-                            imageVector = Icons.Default.Terminal,
+                            imageVector = DsRoundedIcons.Terminal,
                             contentDescription = null,
                             tint = MaterialTheme.colorScheme.primary
                         )
@@ -138,7 +140,7 @@ fun DaemonLogsDialog(
                                 }
                             },
                             kind = DsButtonKind.SECONDARY,
-                            leadingIcon = Icons.Default.Refresh,
+                            leadingIcon = DsRoundedIcons.Refresh,
                             minHeight = 36.dp
                         )
                     }
@@ -161,7 +163,7 @@ fun DaemonLogsDialog(
                         if (logs.isEmpty()) {
                             Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                                 DsEmptyState(
-                                    icon = Icons.Default.Terminal,
+                                    icon = DsRoundedIcons.Terminal,
                                     title = stringResource(R.string.daemon_logs_dialog_no_log_entries_yet)
                                 )
                             }
