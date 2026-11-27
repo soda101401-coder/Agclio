@@ -1054,4 +1054,11 @@
     <string name="agclio_memory_project">单项</string>
     <string name="agclio_memory_all_desc">适用于所有对话。</string>
     <string name="agclio_memory_project_desc">仅适用于指定项目文件夹。</string>
+    <string name="agclio_inline_accent">消息强调色</string>
+    <string name="agclio_inline_accent_blue">冷蓝</string>
+    <string name="agclio_inline_accent_teal">深青</string>
+    <string name="agclio_inline_accent_indigo">靛紫</string>
+    <string name="agclio_inline_accent_sky">冰蓝</string>
+    <string name="agclio_inline_accent_mono">黑白</string>
+    <string name="agclio_inline_accent_preview">已检查 `Agclio`、`paseo` 和 `src/theme/tokens.ts`。</string>
 </resources>

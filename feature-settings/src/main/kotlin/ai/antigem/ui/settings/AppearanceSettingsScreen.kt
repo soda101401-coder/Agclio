@@ -5,6 +5,8 @@
 
 package ai.antigem.ui.settings
 
+import ai.antigem.data.preferences.ChatInlineAccent
+import ai.antigem.data.preferences.ChatDisplayPrefs
 import androidx.compose.ui.semantics.Role
 import androidx.compose.foundation.selection.toggleable
 import androidx.annotation.StringRes
@@ -336,12 +338,15 @@ private fun AppearanceSubScreen(
         }
 
         DsSectionHeader(stringResource(R.string.agclio_ui_chat))
-        DsSettingsGroup(2, containerColor = cardBg) { index ->
+        DsSettingsGroup(3, containerColor = cardBg) { index ->
             when (index) {
                 0 -> AppearanceInlineControl(stringResource(R.string.agclio_ui_running_glow)) {
                     ComposerGlowSettingsSection(glow)
                 }
-                1 -> AppearanceDetailRow(stringResource(R.string.agclio_ui_chat_shortcuts), stringResource(R.string.agclio_ui_item_count, chatHeaderItems.size), opened == "chatIcons", { toggle("chatIcons") }) {
+                1 -> AppearanceInlineControl(stringResource(R.string.agclio_inline_accent)) {
+                    ChatInlineAccentSettings()
+                }
+                2 -> AppearanceDetailRow(stringResource(R.string.agclio_ui_chat_shortcuts), stringResource(R.string.agclio_ui_item_count, chatHeaderItems.size), opened == "chatIcons", { toggle("chatIcons") }) {
                     AppearanceShortcutList(chatHeaderItems, onSetChatHeaderItems, floating = false)
                 }
             }
@@ -632,6 +637,34 @@ private fun ComposerGlowSettingsSection(config: ai.antigem.data.preferences.Comp
                 minItemHeight = AntiGemDesign.sizes.touchTarget,
                 textStyle = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
                 onPreviewChange = { previewPreset = it }
+            )
+        }
+    }
+}
+
+@Composable
+private fun ChatInlineAccentSettings() {
+    val selected by ChatDisplayPrefs.inlineAccent.collectAsState()
+    val isDark = isAppInDarkTheme()
+    val options = ChatInlineAccent.entries.map { accent ->
+        accent to stringResource(when (accent) {
+            ChatInlineAccent.BLUE -> R.string.agclio_inline_accent_blue
+            ChatInlineAccent.TEAL -> R.string.agclio_inline_accent_teal
+            ChatInlineAccent.INDIGO -> R.string.agclio_inline_accent_indigo
+            ChatInlineAccent.SKY -> R.string.agclio_inline_accent_sky
+            ChatInlineAccent.MONO -> R.string.agclio_inline_accent_mono
+        })
+    }
+    SettingsSegments(options, selected, ChatDisplayPrefs::setInlineAccent)
+    Surface(
+        shape = RoundedCornerShape(AntiGemDesign.radii.lg),
+        color = MaterialTheme.colorScheme.background,
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        CompositionLocalProvider(ai.antigem.ui.components.LocalChatInlineAccent provides Color(selected.argb(isDark))) {
+            ai.antigem.ui.components.FormattedInlineText(
+                text = stringResource(R.string.agclio_inline_accent_preview),
+                modifier = Modifier.padding(AntiGemDesign.spacing.md)
             )
         }
     }

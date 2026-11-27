@@ -1054,4 +1054,11 @@
     <string name="agclio_memory_project">One project</string>
     <string name="agclio_memory_all_desc">Available in all chats.</string>
     <string name="agclio_memory_project_desc">Available only in the selected project folder.</string>
+    <string name="agclio_inline_accent">Message accent</string>
+    <string name="agclio_inline_accent_blue">Blue</string>
+    <string name="agclio_inline_accent_teal">Teal</string>
+    <string name="agclio_inline_accent_indigo">Indigo</string>
+    <string name="agclio_inline_accent_sky">Sky</string>
+    <string name="agclio_inline_accent_mono">Mono</string>
+    <string name="agclio_inline_accent_preview">Checked `Agclio`, `paseo` and `src/theme/tokens.ts`.</string>
 </resources>

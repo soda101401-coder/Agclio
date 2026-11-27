@@ -1,5 +1,6 @@
 package ai.antigem.ui.components
 
+import androidx.compose.ui.unit.em
 import ai.antigem.theme.AppColors
 
 import ai.antigem.core.resources.R
@@ -2284,8 +2285,12 @@ private val INLINE_MARKDOWN_PATTERN: Pattern = Pattern.compile(
     Pattern.DOTALL or Pattern.CASE_INSENSITIVE
 )
 
+/** Provided only by the chat message timeline (and its live appearance preview). */
+val LocalChatInlineAccent = compositionLocalOf<Color?> { null }
+
 object MarkdownTextCache {
-    private val cache = android.util.LruCache<Int, FormattedInlineResult>(600)
+    private data class CacheKey(val text: String, val strikethrough: Boolean, val dark: Boolean, val accent: Color?)
+    private val cache = android.util.LruCache<CacheKey, FormattedInlineResult>(600)
 
     fun prewarm(text: String, isDark: Boolean = true) {
         getOrCompute(text, isStrikethrough = false, isDark = isDark, density = null, fileLinkHandler = null)
@@ -2296,7 +2301,8 @@ object MarkdownTextCache {
         isStrikethrough: Boolean = false,
         isDark: Boolean = false,
         density: Density? = null,
-        fileLinkHandler: FileLinkHandler? = null
+        fileLinkHandler: FileLinkHandler? = null,
+        inlineAccent: Color? = null
     ): FormattedInlineResult {
         // Fast path for plain text without markdown tokens
         if (!text.contains('*') && !text.contains('_') && !text.contains('`') &&
@@ -2312,9 +2318,9 @@ object MarkdownTextCache {
             return FormattedInlineResult(str, emptyMap())
         }
 
-        val cacheKey = text.hashCode() * 31 + (if (isDark) 1 else 0) * 7 + (if (isStrikethrough) 2 else 0)
+        val cacheKey = CacheKey(text, isStrikethrough, isDark, inlineAccent)
         return cache.get(cacheKey) ?: run {
-            val res = buildRichAnnotatedString(text, isStrikethrough, isDark, density, fileLinkHandler)
+            val res = buildRichAnnotatedString(text, isStrikethrough, isDark, density, fileLinkHandler, inlineAccent = inlineAccent)
             cache.put(cacheKey, res)
             res
         }
@@ -2341,8 +2347,9 @@ fun FormattedInlineText(
     val density = LocalDensity.current
     val fileLinkHandler = LocalFileLinkHandler.current
 
-    val result = remember(text, isStrikethrough, isDark, density, fileLinkHandler) {
-        MarkdownTextCache.getOrCompute(text, isStrikethrough, isDark, density, fileLinkHandler)
+    val inlineAccent = LocalChatInlineAccent.current
+    val result = remember(text, isStrikethrough, isDark, density, fileLinkHandler, inlineAccent) {
+        MarkdownTextCache.getOrCompute(text, isStrikethrough, isDark, density, fileLinkHandler, inlineAccent)
     }
 
     Text(
@@ -2360,7 +2367,8 @@ private fun appendFormattedContent(
     density: Density?,
     fileLinkHandler: FileLinkHandler?,
     inlineContentMap: MutableMap<String, InlineTextContent>,
-    depth: Int
+    depth: Int,
+    inlineAccent: Color?
 ) {
     if (depth >= 3 || (!content.contains('[') && !content.contains('<') && !content.contains('`') &&
         !content.contains('$') && !content.contains('*') && !content.contains('_') &&
@@ -2375,7 +2383,8 @@ private fun appendFormattedContent(
         isDark = isDark,
         density = density,
         fileLinkHandler = fileLinkHandler,
-        depth = depth + 1
+        depth = depth + 1,
+        inlineAccent = inlineAccent
     )
     builder.append(nested.annotatedString)
     inlineContentMap.putAll(nested.inlineContent)
@@ -2387,7 +2396,8 @@ private fun buildRichAnnotatedString(
     isDark: Boolean = false,
     density: Density? = null,
     fileLinkHandler: FileLinkHandler? = null,
-    depth: Int = 0
+    depth: Int = 0,
+    inlineAccent: Color? = null
 ): FormattedInlineResult {
     val t0 = System.nanoTime()
     val builder = AnnotatedString.Builder()
@@ -2441,9 +2451,10 @@ private fun buildRichAnnotatedString(
                 )
                 builder.pushStyle(
                     SpanStyle(
-                        color = ai.antigem.theme.AppColors.accentAlt,
-                        fontWeight = FontWeight.SemiBold,
-                        background = ai.antigem.theme.AppColors.accentAlt.copy(alpha = 0.12f)
+                        color = inlineAccent ?: AppColors.accentAlt,
+                        fontWeight = FontWeight.Medium,
+                        background = if (inlineAccent == null) AppColors.accentAlt.copy(alpha = 0.12f) else Color.Transparent,
+                        textDecoration = if (inlineAccent != null) TextDecoration.Underline else null
                     )
                 )
                 builder.append(" 💬 $displayLabel ")
@@ -2469,13 +2480,15 @@ private fun buildRichAnnotatedString(
                 )
                 builder.pushStyle(
                     SpanStyle(
-                        color = AppColors.primary,
-                        fontWeight = FontWeight.SemiBold,
+                        color = inlineAccent ?: AppColors.primary,
+                        fontWeight = FontWeight.Medium,
                         fontFamily = FontFamily.Monospace,
-                        background = AppColors.primary.copy(alpha = 0.12f)
+                        background = if (inlineAccent == null) AppColors.primary.copy(alpha = 0.12f) else Color.Transparent,
+                        fontSize = if (inlineAccent != null) 0.92.em else androidx.compose.ui.unit.TextUnit.Unspecified,
+                        textDecoration = if (inlineAccent != null) TextDecoration.Underline else null
                     )
                 )
-                builder.append(" $displayLabel ")
+                builder.append(if (inlineAccent == null) " $displayLabel " else displayLabel)
                 builder.pop()
                 builder.pop()
             } else {
@@ -2517,9 +2530,10 @@ private fun buildRichAnnotatedString(
                 )
                 builder.pushStyle(
                     SpanStyle(
-                        color = ai.antigem.theme.AppColors.accentAlt,
-                        fontWeight = FontWeight.SemiBold,
-                        background = ai.antigem.theme.AppColors.accentAlt.copy(alpha = 0.12f)
+                        color = inlineAccent ?: AppColors.accentAlt,
+                        fontWeight = FontWeight.Medium,
+                        background = if (inlineAccent == null) AppColors.accentAlt.copy(alpha = 0.12f) else Color.Transparent,
+                        textDecoration = if (inlineAccent != null) TextDecoration.Underline else null
                     )
                 )
                 builder.append(" 💬 $displayLabel ")
@@ -2540,13 +2554,15 @@ private fun buildRichAnnotatedString(
                 )
                 builder.pushStyle(
                     SpanStyle(
-                        color = AppColors.primary,
-                        fontWeight = FontWeight.SemiBold,
+                        color = inlineAccent ?: AppColors.primary,
+                        fontWeight = FontWeight.Medium,
                         fontFamily = FontFamily.Monospace,
-                        background = AppColors.primary.copy(alpha = 0.12f)
+                        background = if (inlineAccent == null) AppColors.primary.copy(alpha = 0.12f) else Color.Transparent,
+                        fontSize = if (inlineAccent != null) 0.92.em else androidx.compose.ui.unit.TextUnit.Unspecified,
+                        textDecoration = if (inlineAccent != null) TextDecoration.Underline else null
                     )
                 )
-                builder.append(" $displayLabel ")
+                builder.append(if (inlineAccent == null) " $displayLabel " else displayLabel)
                 builder.pop()
                 builder.pop()
             } else {
@@ -2577,9 +2593,10 @@ private fun buildRichAnnotatedString(
             )
             builder.pushStyle(
                 SpanStyle(
-                    color = ai.antigem.theme.AppColors.accentAlt,
-                    fontWeight = FontWeight.SemiBold,
-                    background = ai.antigem.theme.AppColors.accentAlt.copy(alpha = 0.12f)
+                    color = inlineAccent ?: AppColors.accentAlt,
+                        fontWeight = FontWeight.Medium,
+                        background = if (inlineAccent == null) AppColors.accentAlt.copy(alpha = 0.12f) else Color.Transparent,
+                        textDecoration = if (inlineAccent != null) TextDecoration.Underline else null
                 )
             )
             builder.append(" 💬 $displayLabel ")
@@ -2600,13 +2617,15 @@ private fun buildRichAnnotatedString(
             )
             builder.pushStyle(
                 SpanStyle(
-                    color = AppColors.primary,
-                    fontWeight = FontWeight.SemiBold,
-                    fontFamily = FontFamily.Monospace,
-                    background = AppColors.primary.copy(alpha = 0.12f)
+                    color = inlineAccent ?: AppColors.primary,
+                        fontWeight = FontWeight.Medium,
+                        fontFamily = FontFamily.Monospace,
+                        background = if (inlineAccent == null) AppColors.primary.copy(alpha = 0.12f) else Color.Transparent,
+                        fontSize = if (inlineAccent != null) 0.92.em else androidx.compose.ui.unit.TextUnit.Unspecified,
+                        textDecoration = if (inlineAccent != null) TextDecoration.Underline else null
                 )
             )
-            builder.append(" $fileName ")
+            builder.append(if (inlineAccent == null) " $fileName " else fileName)
             builder.pop()
             builder.pop()
         } else if ((fullMatch.startsWith("`") && fullMatch.endsWith("`")) || fullMatch.startsWith("<code", ignoreCase = true)) {
@@ -2634,25 +2653,25 @@ private fun buildRichAnnotatedString(
                 builder.pushStyle(
                     SpanStyle(
                         fontFamily = FontFamily.Monospace,
-                        background = parsedColor.copy(alpha = if (isDark) 0.22f else 0.14f),
-                        fontWeight = FontWeight.Bold,
-                        color = ai.antigem.theme.AppColors.onBackground,
-                        fontSize = 12.5.sp
+                        background = if (inlineAccent == null) parsedColor.copy(alpha = if (isDark) 0.22f else 0.14f) else Color.Transparent,
+                        fontWeight = if (inlineAccent == null) FontWeight.Bold else FontWeight.Medium,
+                        color = inlineAccent ?: AppColors.onBackground,
+                        fontSize = if (inlineAccent == null) 12.5.sp else 0.92.em
                     )
                 )
-                builder.append(" $codeContent ")
+                builder.append(if (inlineAccent == null) " $codeContent " else codeContent)
                 builder.pop()
             } else {
                 builder.pushStyle(
                     SpanStyle(
                         fontFamily = FontFamily.Monospace,
-                        background = ai.antigem.theme.AppColors.warning.copy(alpha = 0.14f),
-                        fontWeight = FontWeight.SemiBold,
-                        color = AppColors.primary,
-                        fontSize = 12.5.sp
+                        background = if (inlineAccent == null) AppColors.warning.copy(alpha = 0.14f) else Color.Transparent,
+                        fontWeight = if (inlineAccent == null) FontWeight.SemiBold else FontWeight.Medium,
+                        color = inlineAccent ?: AppColors.primary,
+                        fontSize = if (inlineAccent == null) 12.5.sp else 0.92.em
                     )
                 )
-                builder.append(" $codeContent ")
+                builder.append(if (inlineAccent == null) " $codeContent " else codeContent)
                 builder.pop()
             }
         } else if ((fullMatch.startsWith("$") && fullMatch.endsWith("$") && fullMatch.length > 2) || (fullMatch.startsWith("\\(") && fullMatch.endsWith("\\)"))) {
@@ -2722,67 +2741,67 @@ private fun buildRichAnnotatedString(
             // Bold Italic ***...***
             val content = fullMatch.removeSurrounding("***")
             builder.pushStyle(SpanStyle(fontWeight = FontWeight.Bold, fontStyle = FontStyle.Italic))
-            appendFormattedContent(builder, content, isDark, density, fileLinkHandler, inlineContentMap, depth)
+            appendFormattedContent(builder, content, isDark, density, fileLinkHandler, inlineContentMap, depth, inlineAccent)
             builder.pop()
         } else if (fullMatch.startsWith("___") && fullMatch.endsWith("___") && fullMatch.length >= 6) {
             // Bold Italic ___...___
             val content = fullMatch.removeSurrounding("___")
             builder.pushStyle(SpanStyle(fontWeight = FontWeight.Bold, fontStyle = FontStyle.Italic))
-            appendFormattedContent(builder, content, isDark, density, fileLinkHandler, inlineContentMap, depth)
+            appendFormattedContent(builder, content, isDark, density, fileLinkHandler, inlineContentMap, depth, inlineAccent)
             builder.pop()
         } else if (fullMatch.startsWith("**") && fullMatch.endsWith("**") && fullMatch.length >= 4) {
             // Bold **...**
             val content = fullMatch.removeSurrounding("**")
             builder.pushStyle(SpanStyle(fontWeight = FontWeight.Bold))
-            appendFormattedContent(builder, content, isDark, density, fileLinkHandler, inlineContentMap, depth)
+            appendFormattedContent(builder, content, isDark, density, fileLinkHandler, inlineContentMap, depth, inlineAccent)
             builder.pop()
         } else if (fullMatch.startsWith("__") && fullMatch.endsWith("__") && fullMatch.length >= 4) {
             // Bold __...__
             val content = fullMatch.removeSurrounding("__")
             builder.pushStyle(SpanStyle(fontWeight = FontWeight.Bold))
-            appendFormattedContent(builder, content, isDark, density, fileLinkHandler, inlineContentMap, depth)
+            appendFormattedContent(builder, content, isDark, density, fileLinkHandler, inlineContentMap, depth, inlineAccent)
             builder.pop()
         } else if (fullMatch.startsWith("<b", ignoreCase = true) || fullMatch.startsWith("<strong", ignoreCase = true)) {
             // HTML Bold <b>...</b> or <strong>...</strong>
             val content = fullMatch.replace(Regex("<[^>]+>"), "")
             builder.pushStyle(SpanStyle(fontWeight = FontWeight.Bold))
-            appendFormattedContent(builder, content, isDark, density, fileLinkHandler, inlineContentMap, depth)
+            appendFormattedContent(builder, content, isDark, density, fileLinkHandler, inlineContentMap, depth, inlineAccent)
             builder.pop()
         } else if (fullMatch.startsWith("~~") && fullMatch.endsWith("~~") && fullMatch.length >= 4) {
             // Strikethrough ~~...~~
             val content = fullMatch.removeSurrounding("~~")
             builder.pushStyle(SpanStyle(textDecoration = TextDecoration.LineThrough, color = Color.Gray))
-            appendFormattedContent(builder, content, isDark, density, fileLinkHandler, inlineContentMap, depth)
+            appendFormattedContent(builder, content, isDark, density, fileLinkHandler, inlineContentMap, depth, inlineAccent)
             builder.pop()
         } else if (fullMatch.startsWith("<u", ignoreCase = true)) {
             // HTML Underline <u>...</u>
             val content = fullMatch.replace(Regex("<[^>]+>"), "")
             builder.pushStyle(SpanStyle(textDecoration = TextDecoration.Underline))
-            appendFormattedContent(builder, content, isDark, density, fileLinkHandler, inlineContentMap, depth)
+            appendFormattedContent(builder, content, isDark, density, fileLinkHandler, inlineContentMap, depth, inlineAccent)
             builder.pop()
         } else if (fullMatch.startsWith("*") && fullMatch.endsWith("*") && fullMatch.length >= 2) {
             // Italic *...*
             val content = fullMatch.removeSurrounding("*")
             builder.pushStyle(SpanStyle(fontStyle = FontStyle.Italic))
-            appendFormattedContent(builder, content, isDark, density, fileLinkHandler, inlineContentMap, depth)
+            appendFormattedContent(builder, content, isDark, density, fileLinkHandler, inlineContentMap, depth, inlineAccent)
             builder.pop()
         } else if (fullMatch.startsWith("_") && fullMatch.endsWith("_") && fullMatch.length >= 2) {
             // Italic _..._
             val content = fullMatch.removeSurrounding("_")
             builder.pushStyle(SpanStyle(fontStyle = FontStyle.Italic))
-            appendFormattedContent(builder, content, isDark, density, fileLinkHandler, inlineContentMap, depth)
+            appendFormattedContent(builder, content, isDark, density, fileLinkHandler, inlineContentMap, depth, inlineAccent)
             builder.pop()
         } else if (fullMatch.startsWith("<i", ignoreCase = true) || fullMatch.startsWith("<em", ignoreCase = true)) {
             // HTML Italic <i>...</i> or <em>...</em>
             val content = fullMatch.replace(Regex("<[^>]+>"), "")
             builder.pushStyle(SpanStyle(fontStyle = FontStyle.Italic))
-            appendFormattedContent(builder, content, isDark, density, fileLinkHandler, inlineContentMap, depth)
+            appendFormattedContent(builder, content, isDark, density, fileLinkHandler, inlineContentMap, depth, inlineAccent)
             builder.pop()
         } else if (fullMatch.startsWith("<s", ignoreCase = true) || fullMatch.startsWith("<del", ignoreCase = true) || fullMatch.startsWith("<strike", ignoreCase = true)) {
             // HTML Strikethrough <s>, <del>, <strike>
             val content = fullMatch.replace(Regex("<[^>]+>"), "")
             builder.pushStyle(SpanStyle(textDecoration = TextDecoration.LineThrough, color = Color.Gray))
-            appendFormattedContent(builder, content, isDark, density, fileLinkHandler, inlineContentMap, depth)
+            appendFormattedContent(builder, content, isDark, density, fileLinkHandler, inlineContentMap, depth, inlineAccent)
             builder.pop()
         } else if (fullMatch.startsWith("<kbd", ignoreCase = true)) {
             // HTML Keyboard Key <kbd>key</kbd>
