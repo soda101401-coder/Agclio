@@ -67,7 +67,12 @@ class LocalPtySession(
     /** False for one-off runs (the Run panel): they show their own status, so no "Press Enter to close tab" line. */
     val showExitNotice: Boolean = true,
     runtime: RuntimeEnvironment? = null,
-    bridgeLog: Boolean = false
+    bridgeLog: Boolean = false,
+    runtimeTerminal: Boolean = false,
+    superviseOwnedTerminal: Boolean = false,
+    internal val persistentTerminalId: String? = null,
+    restoringTerminal: Boolean = false,
+    val hostTarget: HostTerminalTarget? = null
 ) : TerminalSessionClient {
     private val TAG = "AntiGemTerminal"
 
@@ -75,10 +80,24 @@ class LocalPtySession(
     var assignedWindowId: String? = initialWindowId
 
     val runtime: RuntimeEnvironment? =
-        if (isSsh) null else runtime ?: RuntimeEnvironments.current(context)
+        if (isSsh) null else runtime ?: when (hostTarget) {
+            HostTerminalTarget.Android -> RuntimeEnvironments.native(context)
+            is HostTerminalTarget.Linux -> RuntimeEnvironments.independentLinux(context, hostTarget.distro,
+                workspace = hostTarget.workspace)
+            null -> RuntimeEnvironments.current(context)
+        }
 
-    var workingDirectory: String = initialWorkingDir ?: this.runtime?.homePath.orEmpty()
+    var workingDirectory: String = when (hostTarget) {
+        HostTerminalTarget.Android -> AndroidHostRuntime.terminalLaunch(context, initialWorkingDir).cwd
+        is HostTerminalTarget.Linux -> if (hostTarget.workspace == null) "/root" else "/workspace"
+        null -> initialWorkingDir ?: this.runtime?.homePath.orEmpty()
+    }
         private set
+
+    val executionId: String? = if (RustProcessRuntime.packaged(context) && (this.runtime is RuntimeEnvironment.Owned ||
+        (this.runtime is RuntimeEnvironment.Termux && !bridgeLog &&
+            (superviseOwnedTerminal || (runtimeTerminal && TermuxStdioBackends.rustSelected(context)))))
+    ) RustTerminalRuntime.newId() else null
 
     val terminalSession: TerminalSession
 
@@ -143,9 +162,21 @@ class LocalPtySession(
             val safeCols = if (ptyCols > 0) ptyCols else if (LocalTerminalManager.lastKnownCols > 0) LocalTerminalManager.lastKnownCols else 80
             val safeRows = if (ptyRows > 0) ptyRows else if (LocalTerminalManager.lastKnownRows > 0) LocalTerminalManager.lastKnownRows else 24
 
-            val launch = checkNotNull(this.runtime).ptyLaunch(
-                initialWorkingDir, initialCommand, execShellAfterCommand, forceShell, safeCols, safeRows, bridgeLog
-            )
+            val activeRuntime = checkNotNull(this.runtime)
+            val baseLaunch = when (activeRuntime) {
+                is RuntimeEnvironment.Native -> activeRuntime.plan(RuntimeLaunchRequest(
+                    listOf("/system/bin/sh", "-i"), workingDirectory))
+                is RuntimeEnvironment.IndependentLinux -> activeRuntime.plan(RuntimeLaunchRequest(
+                    activeRuntime.terminalArgv(), workingDirectory))
+                else -> activeRuntime.ptyLaunch(
+                    initialWorkingDir, initialCommand, execShellAfterCommand, forceShell, safeCols, safeRows, bridgeLog
+                )
+            }
+            val launch = executionId?.let {
+                if (activeRuntime is RuntimeEnvironment.Owned) RustTerminalRuntime.launchOwned(context, baseLaunch, it)
+                else RustTerminalRuntime.launch(activeRuntime as RuntimeEnvironment.Termux, baseLaunch, it,
+                    persistentTerminalId, restoringTerminal)
+            } ?: baseLaunch
             terminalSession = TerminalSession(
                 launch.executable,
                 launch.cwd,
@@ -974,6 +1005,10 @@ class LocalPtySession(
             sshChannel?.disconnect()
             jschSession?.disconnect()
             val pid = terminalSession.pid
+            if (executionId != null) {
+                if (pid > 0 && terminalSession.isRunning) android.os.Process.sendSignal(pid, 15)
+                return
+            }
             if (pid > 0) {
                 try {
                     android.os.Process.sendSignal(pid, 9)
@@ -1100,22 +1135,54 @@ object LocalTerminalManager {
 
         val ssh = SshPtyEnvironment.selected(context)
         if (ssh == null) {
-            return withContext(Dispatchers.Main) {
-                val primary = LocalPtySession(
-                    id = "session-1",
-                    initialTitle = "1",
-                    context = context.applicationContext,
-                    isSsh = false,
-                    initialCommand = null,
-                    initialCols = lastKnownCols,
-                    initialRows = lastKnownRows,
-                    initialWidthPx = lastKnownWidthPx,
-                    initialHeightPx = lastKnownHeightPx
-                )
-                _sessions.value = listOf(primary)
-                _activeSessionId.value = primary.id
-                Log.d(TAG, "[Manager] Created local non-SSH primary interactive session")
-                listOf(primary)
+            val app = context.applicationContext
+            val runtime = RuntimeEnvironments.current(app)
+            // A clean installation can open a terminal without touching any Termux files.
+            if (runtime is RuntimeEnvironment.Termux && !runtime.isInstalled) {
+                return withContext(Dispatchers.Main.immediate) {
+                    if (_sessions.value.isNotEmpty()) return@withContext _sessions.value
+                    openHostTerminalNow(app, HostTerminalTarget.Android)
+                    _sessions.value
+                }
+            }
+            val recovered = withContext(Dispatchers.IO) {
+                if (RustProcessRuntime.packaged(app)) {
+                    RustTerminalRuntime.pruneRecords(app)
+                }
+                try {
+                    RustTerminalRuntime.discover(runtime)
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (failure: Exception) {
+                    Log.w(TAG, "Could not discover local persistent terminals", failure)
+                    null
+                }
+            }
+            return withContext(Dispatchers.Main.immediate) {
+                if (_sessions.value.isNotEmpty()) return@withContext _sessions.value
+                val ids: List<String?> = recovered.orEmpty().ifEmpty {
+                    listOf(if (recovered != null && RustTerminalRuntime.persistentAvailable(runtime)) {
+                        RustTerminalRuntime.newId()
+                    } else null)
+                }
+                val sessions = ids.mapIndexed { index, id ->
+                    LocalPtySession(
+                        id = id?.let { "session-$it" } ?: "session-1",
+                        initialTitle = (index + 1).toString(),
+                        context = app,
+                        runtime = runtime,
+                        runtimeTerminal = true,
+                        persistentTerminalId = id,
+                        restoringTerminal = id != null && recovered.orEmpty().contains(id),
+                        initialCols = lastKnownCols,
+                        initialRows = lastKnownRows,
+                        initialWidthPx = lastKnownWidthPx,
+                        initialHeightPx = lastKnownHeightPx
+                    )
+                }
+                _sessions.value = sessions
+                _activeSessionId.value = sessions.first().id
+                sessions
             }
         }
 
@@ -1325,13 +1392,70 @@ object LocalTerminalManager {
         }
     }
 
+    fun openAndroidTerminal(context: Context) {
+        managerScope.launch { openHostTerminalNow(context.applicationContext, HostTerminalTarget.Android) }
+    }
+
+    /** Independent Linux terminal; no Termux executable or PRoot-Distro state. */
+    fun openStandaloneLinuxTerminal(context: Context, distro: LinuxTerminalRuntime) {
+        managerScope.launch {
+            val app = context.applicationContext
+            if (!LinuxEnvironmentManager.installed(app, distro) || !LinuxEnvironmentManager.supported(app)) return@launch
+            openHostTerminalNow(app, HostTerminalTarget.Linux(distro))
+        }
+    }
+
+    /** Main-thread session creation, with one immutable host target per tab. */
+    private suspend fun openHostTerminalNow(app: Context, target: HostTerminalTarget, workingDir: String? = null) {
+        val (id, title) = when (target) {
+            HostTerminalTarget.Android -> "android-shell" to "Android · Shell"
+            is HostTerminalTarget.Linux -> "standalone-linux-${target.distro.container}" to "${target.distro.title} · Crest"
+        }
+        val existing = _sessions.value.firstOrNull { it.id == id }
+        if (existing != null && !existing.isExited.value) {
+            _activeSessionId.value = id
+            return
+        }
+        val runtime = if (target is HostTerminalTarget.Linux) withContext(Dispatchers.IO) {
+            val linux = RuntimeEnvironment.IndependentLinux(app, target.distro, LinuxExecPolicy.DEFAULT, target.workspace)
+            val cwd = if (target.workspace == null) "/root" else "/workspace"
+            linux.plan(RuntimeLaunchRequest(linux.terminalArgv(), cwd))
+            linux
+        } else null
+        if (_sessions.value.any { it.id == id && !it.isExited.value }) {
+            _activeSessionId.value = id
+            return
+        }
+        val session = LocalPtySession(
+            id = id,
+            initialTitle = title,
+            context = app,
+            runtime = runtime,
+            hostTarget = target,
+            initialWorkingDir = workingDir,
+            initialCols = lastKnownCols,
+            initialRows = lastKnownRows,
+            initialWidthPx = lastKnownWidthPx,
+            initialHeightPx = lastKnownHeightPx
+        )
+        existing?.close()
+        _sessions.value = _sessions.value.filterNot { it.id == id } + session
+        _activeSessionId.value = id
+    }
+
     /** Open an explicit local Linux tab without switching the global Agent environment. */
-    fun openLinuxTerminal(context: Context, distro: LinuxTerminalRuntime) {
+    fun openLinuxTerminal(
+        context: Context,
+        distro: LinuxTerminalRuntime,
+        executor: LinuxExecutor = LinuxExecutor.PROOT
+    ) {
         managerScope.launch {
             val app = context.applicationContext
             if (SshPtyEnvironment.selected(app) != null || !LocalEnvironmentManager.isTermuxInstalled(app)) return@launch
             if (!android.os.Build.SUPPORTED_ABIS.contains("arm64-v8a")) return@launch
-            val id = "linux-terminal-${distro.container}"
+            if (!LinuxTerminalRuntime.isExecutorPackaged(app, executor)) return@launch
+            val id = "linux-terminal-${distro.container}-${executor.id}"
+            val crest = distro.crestExecutable(app)
             val existing = _sessions.value.firstOrNull { it.id == id }
             if (existing != null && !existing.isExited.value) {
                 _activeSessionId.value = id
@@ -1340,11 +1464,12 @@ object LocalTerminalManager {
             existing?.close()
             val session = LocalPtySession(
                 id = id,
-                initialTitle = distro.title,
+                initialTitle = "${distro.title} · ${executor.title}",
                 context = app,
                 runtime = RuntimeEnvironments.appRuntime(app),
-                initialCommand = distro.launchCommand(),
+                initialCommand = distro.launchCommand(executor, crest.absolutePath),
                 execShellAfterCommand = false,
+                superviseOwnedTerminal = executor == LinuxExecutor.CREST,
                 forceShell = "bash",
                 initialCols = lastKnownCols,
                 initialRows = lastKnownRows,
@@ -1372,8 +1497,19 @@ object LocalTerminalManager {
                 val nextWinIndex = (existingIndices.maxOrNull() ?: _sessions.value.size) + 1
                 val resolvedTitle = sessionTitle ?: if (forceShell == "bash") "Bash $nextWinIndex" else "$nextWinIndex"
                 Log.d(TAG, "[Manager] Creating local session $nextWinIndex (forceShell=$forceShell, title=$resolvedTitle)")
+                val runtime = RuntimeEnvironments.current(context)
+                if (runtime is RuntimeEnvironment.Termux && !runtime.isInstalled && forceShell == null && initialCommand == null) {
+                    openHostTerminalNow(context.applicationContext, HostTerminalTarget.Android, workingDir)
+                    return@launch
+                }
+                val persistentId = if (forceShell == null && initialCommand == null &&
+                    RustTerminalRuntime.persistentAvailable(runtime)
+                ) RustTerminalRuntime.newId() else null
                 val newSession = LocalPtySession(
-                    id = "session-$nextWinIndex-${System.currentTimeMillis() % 10000}",
+                    id = persistentId?.let { "session-$it" } ?: "session-$nextWinIndex-${System.currentTimeMillis() % 10000}",
+                    runtime = runtime,
+                    runtimeTerminal = true,
+                    persistentTerminalId = persistentId,
                     initialTitle = resolvedTitle,
                     context = context.applicationContext,
                     isSsh = false,
@@ -1498,6 +1634,23 @@ object LocalTerminalManager {
             val ctx = newActive?.context
             if (winIdx != null && ctx != null) {
                 saveLastActiveTmuxIndex(ctx, winIdx)
+            }
+        }
+
+        val persistentId = toClose?.persistentTerminalId
+        val runtime = toClose?.runtime as? RuntimeEnvironment.Termux
+        if (persistentId != null && runtime != null) {
+            managerScope.launch(Dispatchers.IO) {
+                withTimeoutOrNull(1_500) {
+                    while (toClose.terminalSession.isRunning) delay(25)
+                }
+                try {
+                    RustTerminalRuntime.remove(runtime, persistentId)
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (failure: Exception) {
+                    Log.w(TAG, "Could not remove persistent terminal $persistentId", failure)
+                }
             }
         }
 

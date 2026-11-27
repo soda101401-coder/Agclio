@@ -23,6 +23,9 @@ import androidx.compose.ui.semantics.Role
 import ai.antigem.core.resources.R
 import ai.antigem.data.local.LocalServerManager
 import ai.antigem.data.local.LocalEnvironmentManager
+import ai.antigem.data.local.LinuxEnvironmentManager
+import ai.antigem.data.local.LinuxTerminalRuntime
+import ai.antigem.data.local.RuntimeEnvironments
 import ai.antigem.data.local.LocalServerStatus
 import ai.antigem.data.preferences.AuthPreferences
 import ai.antigem.data.remote.RemoteServerManager
@@ -186,6 +189,7 @@ internal fun ServersSubScreen(
     cardBorder: BorderStroke,
     onSaveServerUrls: suspend (String, String) -> Unit,
     onInstallTermux: () -> Unit = {},
+    onOpenLocalTerminal: () -> Unit = {},
     onManageChroot: (String) -> Unit = {},
     backRequest: Int = 0,
     onNavigateBack: () -> Unit = {}
@@ -199,11 +203,13 @@ internal fun ServersSubScreen(
 
     var remote by remember { mutableStateOf(AuthPreferences.currentRemoteMode) }
     var tunnel by remember { mutableStateOf(AuthPreferences.currentRemoteMode && AuthPreferences.currentRemoteTunnel) }
+    val savedEnvironment by authPrefs.observeEnvironmentType().collectAsState(authPrefs.getEnvironmentTypeSync())
+    var phoneLinux by remember { mutableStateOf(RuntimeEnvironments.independentDistro(authPrefs.getEnvironmentTypeSync())) }
     var phoneChroot by remember { mutableStateOf(authPrefs.isChrootModeSync()) }
     var showFactoryReset by remember { mutableStateOf(false) }
     val installerState by LocalEnvironmentManager.installerState.collectAsState()
     val builtinInstalled = remember(context, installerState) { LocalEnvironmentManager.isTermuxInstalled(context) }
-    val canFactoryReset = !remote && !phoneChroot && builtinInstalled
+    val canFactoryReset = !remote && !phoneChroot && phoneLinux == null && builtinInstalled
     val ubuntuInstalls by ai.antigem.data.local.chroot.ChrootManager.installs.collectAsState()
     var showGuide by remember { mutableStateOf(false) }
     var hubText by remember { mutableStateOf(currentHubUrl.ifBlank { AuthPreferences.DEFAULT_HUB_URL }) }
@@ -274,7 +280,7 @@ internal fun ServersSubScreen(
     var profileTick by remember { mutableIntStateOf(0) }
 
     fun snapshot() = listOf(
-        remote, tunnel, phoneChroot, hubText.trim(), bridgeText.trim(), bridgeBinPath.trim(), agyBinPath.trim(), claudeBinPath.trim(), openCodeBinPath.trim(), codexBinPath.trim(),
+        remote, tunnel, phoneChroot, phoneLinux?.container, hubText.trim(), bridgeText.trim(), bridgeBinPath.trim(), agyBinPath.trim(), claudeBinPath.trim(), openCodeBinPath.trim(), codexBinPath.trim(),
         chrootBridgeBin.trim(), chrootAgyBin.trim(), chrootClaudeBin.trim(), chrootOpenCodeBin.trim(), chrootCodexBin.trim(),
         securityToken.trim(), sshHost.trim(), sshPort.trim(), sshUser.trim(), sshPass, sshKey.trim(), sshPassphrase,
         remoteBridgeBin.trim(), remoteAgyBin.trim(), remoteClaudeBin.trim(), remoteOpenCodeBin.trim(), remoteCodexBin.trim(), remoteInstallDir.trim(),
@@ -295,6 +301,7 @@ internal fun ServersSubScreen(
             put("listenBridge", listenBridge.trim()); put("listenHub", listenHub.trim()); put("listenBind", listenBind.trim())
         } else {
             put("phoneChroot", phoneChroot)
+            put("phoneLinux", phoneLinux?.let(RuntimeEnvironments::independentSelection))
             put("chrootBridgeBin", chrootBridgeBin.trim()); put("chrootAgyBin", chrootAgyBin.trim())
             put("chrootClaudeBin", chrootClaudeBin.trim()); put("chrootOpenCodeBin", chrootOpenCodeBin.trim()); put("chrootCodexBin", chrootCodexBin.trim())
             put("bridgeBin", bridgeBinPath.trim()); put("agyBin", agyBinPath.trim()); put("claudeBin", claudeBinPath.trim())
@@ -321,6 +328,7 @@ internal fun ServersSubScreen(
             listenBridge = o.optString("listenBridge"); listenHub = o.optString("listenHub"); listenBind = o.optString("listenBind")
         } else {
             phoneChroot = o.optBoolean("phoneChroot", phoneChroot)
+            phoneLinux = RuntimeEnvironments.independentDistro(o.optString("phoneLinux"))
             chrootBridgeBin = o.optString("chrootBridgeBin", chrootBridgeBin)
             chrootAgyBin = o.optString("chrootAgyBin", chrootAgyBin)
             chrootClaudeBin = o.optString("chrootClaudeBin", chrootClaudeBin)
@@ -351,7 +359,8 @@ internal fun ServersSubScreen(
     }
 
     fun selectPhone(chroot: Boolean) {
-        if (!remote && chroot == phoneChroot) return
+        if (!remote && chroot == phoneChroot && phoneLinux == null) return
+        phoneLinux = null
         val wasRemote = remote
         selectMode(false, false)
         phoneChroot = chroot
@@ -549,14 +558,29 @@ internal fun ServersSubScreen(
 
     val subtle = MaterialTheme.colorScheme.onSurfaceVariant
 
+    val linuxStates by LinuxEnvironmentManager.states.collectAsState()
+    val installedDistros = remember(context, linuxStates) {
+        LinuxTerminalRuntime.entries.filter { LinuxEnvironmentManager.installed(context, it) }
+    }
+    val linuxModeLabel = stringResource(R.string.runtime_linux_acp)
     val runtimeModes = listOf(
         Triple("phone", stringResource(R.string.app_name), if (builtinInstalled) "已安装 · 无需 Root" else "未安装 · 无需 Root"),
         Triple("chroot", "Ubuntu chroot", if (ubuntuInstalls.isNotEmpty()) "已安装 · 需要 Root" else "本机 Ubuntu · 需要 Root"),
         Triple("server", stringResource(R.string.agclio_ui_runtime_server), stringResource(R.string.agclio_ui_runtime_server_detail)),
         Triple("tunnel", stringResource(R.string.agclio_ui_runtime_tunnel), stringResource(R.string.agclio_ui_runtime_tunnel_detail))
-    )
-    val runtime = when { !remote && phoneChroot -> "chroot"; !remote -> "phone"; tunnel -> "tunnel"; else -> "server" }
-    val activeRuntime = when { !AuthPreferences.currentRemoteMode && authPrefs.isChrootModeSync() -> "chroot"; !AuthPreferences.currentRemoteMode -> "phone"; AuthPreferences.currentRemoteTunnel -> "tunnel"; else -> "server" }
+    ) + (installedDistros + listOfNotNull(phoneLinux, RuntimeEnvironments.independentDistro(savedEnvironment)))
+        .distinct().map { Triple(RuntimeEnvironments.independentSelection(it), it.title, linuxModeLabel) }
+    val runtime = when {
+        !remote -> phoneLinux?.let(RuntimeEnvironments::independentSelection) ?: if (phoneChroot) "chroot" else "phone"
+        tunnel -> "tunnel"
+        else -> "server"
+    }
+    val activeRuntime = when {
+        !AuthPreferences.currentRemoteMode -> RuntimeEnvironments.independentDistro(savedEnvironment)
+            ?.let(RuntimeEnvironments::independentSelection) ?: if (savedEnvironment == "UBUNTU_CHROOT") "chroot" else "phone"
+        AuthPreferences.currentRemoteTunnel -> "tunnel"
+        else -> "server"
+    }
     val liveBridge = runtime == activeRuntime && bridgeText.trim().trimEnd('/') == currentBridgeUrl.trim().trimEnd('/') && isBridgeOnline
     val liveHub = runtime == activeRuntime && hubText.trim().trimEnd('/') == currentHubUrl.trim().trimEnd('/') && isServerOnline
     var previousInstallerState by remember { mutableStateOf(installerState) }
@@ -576,17 +600,27 @@ internal fun ServersSubScreen(
                 val (target, title, subtitle) = runtimeModes[index]
                 val checked = target == runtime
                 DsSettingsRow(title = title, subtitle = if (checked && runtime != activeRuntime) "$subtitle · 待应用" else subtitle,
-                    modifier = Modifier.selectable(selected = checked, enabled = !applying, role = Role.RadioButton, onClick = {
+                    modifier = Modifier.selectable(selected = checked, enabled = !applying &&
+                        (RuntimeEnvironments.independentDistro(target)?.let {
+                            RuntimeEnvironments.independentLinux(context, it).supportsStdio
+                        } ?: true), role = Role.RadioButton, onClick = {
                         when (target) {
                             "phone" -> selectPhone(false)
                             "chroot" -> selectPhone(true)
                             "server" -> selectMode(true, false)
                             "tunnel" -> selectMode(true, true)
+                            else -> RuntimeEnvironments.independentDistro(target)?.let {
+                                selectPhone(false)
+                                phoneLinux = it
+                            }
                         }
                     }),
-                    icon = if (target == "phone" || target == "chroot") DsRoundedIcons.Terminal else DsRoundedIcons.Server,
+                    icon = if (target != "server" && target != "tunnel") DsRoundedIcons.Terminal else DsRoundedIcons.Server,
                     trailing = { if (checked) Icon(DsRoundedIcons.Check, null, tint = MaterialTheme.colorScheme.onSurface) else Spacer(Modifier.size(24.dp)) })
             }
+        }
+        if (!remote && !phoneChroot && phoneLinux == null) {
+            TermuxStdioBackendSettings(authPrefs, cardBg, enabled = !applying)
         }
         if (!remote && android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.R) {
             val allFilesGranted by rememberStoragePermission()
@@ -604,6 +638,7 @@ internal fun ServersSubScreen(
         }
         DsSectionHeader("当前环境")
         val pages = buildList {
+            if (!remote) add(RuntimePage.LINUX)
             if (!remote && phoneChroot) add(RuntimePage.UBUNTU)
             add(RuntimePage.CONNECTION)
             add(RuntimePage.PATHS)
@@ -613,7 +648,7 @@ internal fun ServersSubScreen(
             if (remote) add(RuntimePage.FORWARDS)
             add(RuntimePage.SECURITY)
         }
-        val needsInstall = !remote && !phoneChroot && !builtinInstalled
+        val needsInstall = !remote && !phoneChroot && phoneLinux == null && !builtinInstalled
         DsSettingsGroup(pages.size + if (needsInstall) 1 else 0, containerColor = cardBg) { index ->
             if (needsInstall && index == 0) {
                 DsSettingsRow(title = "安装运行环境", icon = DsRoundedIcons.Runtime, showChevron = true, onClick = onInstallTermux)
@@ -624,7 +659,7 @@ internal fun ServersSubScreen(
                     RuntimePage.UBUNTU -> ubuntuInstalls.size.toString()
                     else -> null
                 }
-                DsSettingsRow(title = page.title, icon = page.icon, enabled = !applying, showChevron = true,
+                DsSettingsRow(title = if (page == RuntimePage.LINUX) stringResource(R.string.linux_independent_title) else page.title, icon = page.icon, enabled = !applying, showChevron = true,
                     trailing = { if (value != null) Text(value, style = AntiGemDesign.typography.rowSubtitle,
                         color = if (page == RuntimePage.CONNECTION && liveHub && liveBridge) QuotaGreen else subtle) },
                     onClick = { runtimePage = page })
@@ -665,6 +700,8 @@ internal fun ServersSubScreen(
                 val hub = AuthPreferences.normalizeServerUrl(hubText, ai.antigem.data.preferences.AppBuildConfig.hubPort)
                 val bridge = AuthPreferences.normalizeServerUrl(bridgeText, ai.antigem.data.preferences.AppBuildConfig.bridgePort)
                 val problem = when {
+                    !remote && phoneLinux?.let { it !in installedDistros } == true ->
+                        "所选独立 Linux 环境尚未安装。"
                     !remote && phoneChroot && ai.antigem.data.local.chroot.ChrootManager.activeInstall(context) == null ->
                         "请先安装 Ubuntu chroot（上方「安装或查找」），或选择 Agclio。"
                     bridge == null -> "IDE 桥接地址无效。"
@@ -705,7 +742,11 @@ internal fun ServersSubScreen(
                     authPrefs.saveRemoteModeSync(remote)
                     authPrefs.saveRemoteTunnelSync(remote && tunnel)
                     if (!remote) {
-                        if (phoneChroot) ai.antigem.data.local.chroot.ChrootManager.activeInstall(context)?.let {
+                        val independent = phoneLinux
+                        if (independent != null) {
+                            check(RuntimeEnvironments.independentLinux(context, independent).supportsStdio)
+                            authPrefs.setEnvironmentType(RuntimeEnvironments.independentSelection(independent))
+                        } else if (phoneChroot) ai.antigem.data.local.chroot.ChrootManager.activeInstall(context)?.let {
                             ai.antigem.data.local.chroot.ChrootManager.activate(context, it)
                         } else ai.antigem.data.local.chroot.ChrootManager.useTermux(context)
                     }
@@ -751,9 +792,13 @@ internal fun ServersSubScreen(
             SettingsSubPage(title = page.title, onBack = { runtimePage = null }) {
                 BridgeExportContent(cardBg)
             }
+        } else if (page == RuntimePage.LINUX) {
+            SettingsSubPage(title = stringResource(R.string.linux_independent_title), onBack = { runtimePage = null }) {
+                IndependentLinuxSettings(cardBg, onOpenLocalTerminal)
+            }
         } else SettingsEditor(title = page.title, onBack = { runtimePage = null }, onSave = { runtimePage = null }) {
             when (page) {
-                RuntimePage.BRIDGE_EXPORT -> Unit // Read-only page handled above.
+                RuntimePage.BRIDGE_EXPORT, RuntimePage.LINUX -> Unit // Separate pages handled above.
                 RuntimePage.CONNECTION -> {
             if (remote && tunnel) Hint("SSH 隧道使用 127.0.0.1 与服务端监听端口。")
             RuntimeFormCard {
@@ -1267,7 +1312,8 @@ private enum class RuntimePage(val title: String, val icon: androidx.compose.ui.
     PROXY("代理访问头", DsRoundedIcons.Security),
     FORWARDS("端口转发", Icons.Outlined.SettingsEthernet),
     SECURITY("安全设置", DsRoundedIcons.Security),
-    UBUNTU("Ubuntu 管理", DsRoundedIcons.Runtime)
+    UBUNTU("Ubuntu 管理", DsRoundedIcons.Runtime),
+    LINUX("Linux", DsRoundedIcons.Runtime)
 }
 
 @Composable

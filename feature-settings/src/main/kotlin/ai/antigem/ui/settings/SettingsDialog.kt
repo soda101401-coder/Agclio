@@ -111,6 +111,7 @@ enum class SettingsSection(
     AGENT_MEMORY("Agent memory & history", "Preserved historical memories and saved chats (legacy auto-sync paused)", R.string.settings_section_agent_memory_title, R.string.settings_section_agent_memory_subtitle),
     AGENT_HISTORY("Saved chats", "Preserved historical chats: read, edit or remove", R.string.settings_section_agent_history_title, R.string.settings_section_agent_history_subtitle),
     DEV_TOOLS("Developer Tools", "GitHub, ADB, automation & Termux:API", R.string.settings_section_dev_tools_title, R.string.settings_section_dev_tools_subtitle),
+    SHARED_TOOLS("Shared tools", "Independent tool versions", R.string.shared_tools_title, R.string.shared_tools_description),
     GITHUB("GitHub", "Sign in with the GitHub CLI, your repositories and git credentials", R.string.settings_section_github_title, R.string.settings_section_github_subtitle),
     ADB_CONNECT("ADB Connect", "Connect the terminal's adb to this phone over Wireless debugging", R.string.settings_section_adb_connect_title, R.string.settings_section_adb_connect_subtitle),
     ANDROID_AUTOMATION("Android Automation", "Let AI agents see and control this phone", R.string.settings_section_android_automation_title, R.string.settings_section_android_automation_subtitle),
@@ -129,7 +130,7 @@ enum class SettingsSection(
         OPENCODE_PAGE -> OPENCODE
         CODEX_PAGE -> CODEX
         UBUNTU_CHROOT -> SERVERS
-        GITHUB, ADB_CONNECT, ANDROID_AUTOMATION, TERMUX_API -> DEV_TOOLS
+        SHARED_TOOLS, GITHUB, ADB_CONNECT, ANDROID_AUTOMATION, TERMUX_API -> DEV_TOOLS
         BACKUPS, PROJECT_CHECKPOINTS, DATA_SECURITY -> MAIN
         DATA_PROTECTION -> DATA_SECURITY
         CHANGELOG -> ABOUT
@@ -366,13 +367,17 @@ fun SettingsDialog(
                         SettingsSection.EXTENSIONS -> ExtensionsMenuScreen(
                             mcpManager = mcpManager,
                             cardBg = cardBg,
-                            onNavigate = { currentSection = it }
+                            onNavigate = { currentSection = it },
+                            claude = claude?.config, codex = codex, openCode = openCode,
+                            enabledAgents = enabledAgents
                         )
 
                         SettingsSection.DEV_TOOLS -> DevToolsMenuScreen(
                             cardBg = cardBg,
                             onNavigate = { currentSection = it }
                         )
+
+                        SettingsSection.SHARED_TOOLS -> SharedToolsScreen(cardBg)
 
                         SettingsSection.DATA_SECURITY -> DataAndSecurityMenuScreen(
                             isLocalToolsInstalled = remember(context) { RuntimeEnvironments.observeInstalled(context) }
@@ -387,6 +392,7 @@ fun SettingsDialog(
                             cardBg = cardBg,
                             cardBorder = cardBorder,
                             onInstallTermux = onInstallLocalTools,
+                            onOpenLocalTerminal = onOpenLocalTerminal,
                             backRequest = runtimeBackRequest,
                             onNavigateBack = { if (currentSection == SettingsSection.SERVERS) currentSection = SettingsSection.SERVERS.parent },
                             onManageChroot = { path ->

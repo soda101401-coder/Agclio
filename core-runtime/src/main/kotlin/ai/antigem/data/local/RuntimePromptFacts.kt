@@ -19,6 +19,16 @@ data class RuntimePromptFacts(
 
 val RuntimeEnvironment.promptFacts: RuntimePromptFacts
     get() = when (this) {
+        is RuntimeEnvironment.Native -> RuntimePromptFacts(
+            displayName = "Android 原生环境",
+            canReadAppFiles = true,
+            executionNotes = "- Android with Bionic. Use TMPDIR ($temporaryPath) for temporary files. The app runs with its own Android permissions.",
+        )
+        is RuntimeEnvironment.IndependentLinux -> RuntimePromptFacts(
+            displayName = "独立 Linux",
+            canReadAppFiles = false,
+            executionNotes = "- Independent Linux with ${capabilities.libc.name.lowercase()}. Paths are guest paths. A mapped workspace is available at $projectsPath when configured.",
+        )
         is RuntimeEnvironment.Termux -> RuntimePromptFacts(
             displayName = "Agclio 内置环境",
             canReadAppFiles = true,

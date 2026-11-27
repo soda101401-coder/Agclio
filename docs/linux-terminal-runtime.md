@@ -18,3 +18,23 @@
 - https://github.com/docker-library/repo-info/blob/master/repos/alpine/remote/3.23.md
 - https://github.com/docker-library/repo-info/blob/master/repos/fedora/remote/44.md
 - https://github.com/docker-library/repo-info/blob/master/repos/rockylinux/remote/10.md
+
+## Crest-Chroot 实验执行器
+
+预览 APK 同时包含 Crest ARM64 启动器与 Rust 监管程序时，终端标签菜单会为发行版显示 Crest 入口。启动先探测设备，再复用 PRoot-Distro 已安装的同名 rootfs。仅缺镜像时使用原有 APP 内 OCI 安装入口。执行器固定在本次标签和 stdio 启动请求，Agent 不随标签选择切换。Crest 保持默认 SIGSYS 模式，使用其合成 proc/dev。
+
+已实测同一个 Ubuntu 目录在 Crest → PRoot → Crest 间保留文件写入、重命名、相对符号链接及 Git。Android 应用域拒绝真实 hardlink。含 PRoot 私有 .l2s 状态的已使用镜像会在 Crest 启动前报错，保留用 PRoot 打开的路径。两套 hardlink 存储协议需要独立迁移设计。
+
+Crest 原生构建使用 scripts/build-crest-executor.sh。它检查上游 SHA，输出 ARM64 ELF、许可证、上游版本与 SHA-256 清单。CI 核对 APK 实际携带的 ELF。现阶段更新原生启动器通过重新打包并签名 APK，镜像的安装和更新继续走原有入口。
+
+Shroot 的进程管理结合独立 supervisor、pidfd、任务登记、subreaper 和 ptrace EXITKILL。Agclio 的 Rust 监管复用子进程归属与收养机制。在 Crest 的终端和 stdio 路径选择 owned 生命周期，退出或取消会处理被收养的后代，双重 fork 和 setsid 用例已在 Android 真机通过。常驻 tmux 和现有 Agent 继续使用各自既有策略。应用进程死亡与监管进程强杀后的完整回归仍需验证。
+
+Android 17 上按 Default / file-backed / PRoot 交替测量，各运行 10 次。Node 版本查询为 92.8 / 17.4 / 14.2 ms，Bun 为 88.2 / 12.0 / 15.3 ms。包含子进程的 Node 为 132.3 / 46.3 / 54.2 ms，Bun 为 117.5 / 37.8 / 40.6 ms。Crest 的默认 ELF 装载会预读 PT_LOAD 到匿名内存并切换页保护，预读是大二进制启动的主要成本候选。file-backed 走私有文件映射，在此设备消除了大部分差距。先验证应用分发目录与新 Android 策略对可执行文件映射的限制，再考虑启用。实验入口目前沿用默认模式。
+
+## 独立 Linux 安装试验
+
+设置 → 运行环境 → Linux 运行环境直接拉取已固定 SHA-256 的官方单层 OCI 镜像，不依赖 Termux 安装或 PRoot-Distro。校验 manifest、config、ARM64 架构、单层压缩数据长度与摘要；私有 staging 解包完成后原子发布。仅接受现有五个官方镜像。安装可取消，失败不覆盖已安装目录。独立目录为 files/linux-runtimes/<container>/rootfs，旧容器保持原路径。终端从 Android /system/bin/sh 直接调用打包的 Crest 默认模式，经 Rust owned PTY 管理；不改变 Agent 默认执行器。禁止路径穿越、whiteout 和特殊文件；归档符号链接最后创建，硬链接转换为文件副本，不能保证共享 inode。多层 OCI、现有容器迁移、独立 PRoot、备份/删除/更新及包管理器和网络的 APK 真机验收仍待后续。PRoot/Crest 均不是强隔离边界。当前独立入口只用于终端，未宣称 Agent 或完整发行版兼容性。
+
+### 宿主执行与兼容性分工
+
+独立 ARM64 镜像安装不再依赖任何兼容执行器是否存在。AndroidHostRuntime 提供系统 Shell、明确的宿主环境变量与原生 stdio；RustProcessRuntime 负责通用监管、握手及管道，Termux 仅负责自身的路径及环境适配。独立 Linux 的 PTY 和 stdio 共享同一个启动计划，Crest 默认模式只是现阶段实验适配，后续替换兼容组件无需更改镜像安装器和进程管理。Android 原生 Shell 使用 APP UID；没有 Termux 时优先进入系统 Shell，已安装 Termux 时原默认路径不变。旧版无 Rust 的 APK 仍可使用 JNI 直接启动系统 Shell；打包 Rust 时使用 owned PTY。独立 Linux 仍须 Rust/Crest 都可用才允许启动。新增终端不是全局 Agent 切换。待真机核对纯净安装、系统 Shell、独立 Linux 及旧 Termux 路径。

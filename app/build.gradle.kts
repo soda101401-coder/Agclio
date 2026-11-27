@@ -32,6 +32,14 @@ plugins {
 val targetAbi = (findProperty("abi") as String?)?.trim()?.ifEmpty { null } ?: "arm64"
 require(targetAbi == "arm64" || targetAbi == "x86_64") { "-Pabi must be arm64 or x86_64, not $targetAbi" }
 val isX86 = targetAbi == "x86_64"
+val isolatedRuntimePreview = findProperty("isolatedRuntimePreview") == "true"
+val rustRuntimeJniDir = providers.gradleProperty("rustRuntimeJniDir").orNull?.let { path ->
+    rootProject.file(path).also { directory ->
+        require(!isX86 && directory.resolve("arm64-v8a/libagclio_runtime_core.so").isFile) {
+            "-PrustRuntimeJniDir requires a built ARM64 runtime core"
+        }
+    }
+}
 
 // One shared release keystore for CI and every local/agent checkout: an APK can only upgrade over the one
 // already installed when both the applicationId and the signing certificate match. Resolution order:
@@ -64,6 +72,7 @@ android {
     defaultConfig {
         applicationId = "ai.antigcn"
         minSdk = 37
+        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         targetSdk = 28
         versionCode = appVersionCode
         versionName = appVersionName
@@ -78,6 +87,15 @@ android {
 
     // the glibc runtime of this build's CPU (assets/glibc-min-<abi>.tar.xz)
     sourceSets.getByName("main").assets.srcDir("src/abi/$targetAbi/assets")
+    if (!isX86) {
+        sourceSets.getByName("main").jniLibs.srcDir(layout.buildDirectory.get().asFile.resolve("crest/jniLibs"))
+        sourceSets.getByName("main").assets.srcDir(layout.buildDirectory.get().asFile.resolve("crest/assets"))
+        sourceSets.getByName("main").jniLibs.srcDir(layout.buildDirectory.get().asFile.resolve("proot/jniLibs"))
+        sourceSets.getByName("main").assets.srcDir(layout.buildDirectory.get().asFile.resolve("proot/assets"))
+    }
+
+
+    rustRuntimeJniDir?.let { sourceSets.getByName("main").jniLibs.srcDir(it) }
 
     signingConfigs {
         create("release") {
@@ -95,9 +113,9 @@ android {
     // official (ai.antigem) 1236/1237/8767, zh-CN release (ai.antigcn) 1240/1241/8769, debug (ai.antidev, see androidComponents below) 1238/1239/8768
     buildTypes {
         debug {
-            buildConfigField("int", "BRIDGE_PORT", "1238")
-            buildConfigField("int", "HUB_PORT", "1239")
-            buildConfigField("int", "BROWSER_MCP_PORT", "8768")
+            buildConfigField("int", "BRIDGE_PORT", if (isolatedRuntimePreview) "25380" else "1238")
+            buildConfigField("int", "HUB_PORT", if (isolatedRuntimePreview) "25381" else "1239")
+            buildConfigField("int", "BROWSER_MCP_PORT", if (isolatedRuntimePreview) "25382" else "8768")
             // the Linux bridge for the Ubuntu chroot is packed (see hasChroot)
             buildConfigField("boolean", "HAS_CHROOT", "${hasChroot("debug")}")
         }
@@ -143,6 +161,11 @@ android {
     }
 
     packaging {
+      jniLibs {
+        if (!isX86 || rustRuntimeJniDir != null) useLegacyPackaging = true
+        keepDebugSymbols += setOf("**/libcrest_chroot.so", "**/libagclio_proot*.so")
+        if (rustRuntimeJniDir != null) keepDebugSymbols += setOf("**/libagclio_runtime_core.so", "**/libagclio_local_bridge.so")
+      }
       resources {
         excludes += "/META-INF/{AL2.0,LGPL2.1}"
         excludes += "*.xsd"
@@ -600,7 +623,9 @@ androidComponents {
         // have the length of com.termux (10): the Termux packages are rewritten for it byte for byte.
         // TEMPORARY: x86_64 debug builds stay ai.antigcn while the x86_64 rootfs is made on the emulator (its backup
         // must have ai.antigcn paths). Remove `&& !isX86` once that rootfs is hosted.
-        if (variant.buildType == "debug" && !isX86) variant.applicationId.set("ai.antidev")
+        if (variant.buildType == "debug" && !isX86) {
+            variant.applicationId.set(if (isolatedRuntimePreview) "ai.antexec" else "ai.antidev")
+        }
 
         val amBuildType = if (variant.buildType == "release") "release" else "debug"
         val termuxAm = tasks.register<TermuxAmAssetTask>("termuxAm${variant.name.replaceFirstChar { it.uppercase() }}") {

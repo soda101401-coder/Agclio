@@ -63,7 +63,7 @@ object LocalServerManager {
     private const val KEY_DETACHED_BRIDGE_COMMAND = "chroot_bridge_command"
 
     fun hasServerScript(context: Context): Boolean =
-        RuntimeEnvironments.current(context).bridgeRuntime().isAvailable()
+        RuntimeEnvironments.current(context).bridgeRuntime()?.isAvailable() == true
 
     fun saveBridgeToDownloads(context: Context): File? =
         TermuxBridgeAssets.saveBridgeToDownloads(context)
@@ -234,7 +234,7 @@ object LocalServerManager {
             return
         }
 
-        val runtime = environment.bridgeRuntime()
+        val runtime = environment.bridgeRuntime() ?: return
         val previousDetached = detachedRuntime
         val previousEnvironment = previousDetached?.environment ?: existingSession?.runtime
         if (previousEnvironment != null && previousEnvironment.identity != environment.identity) {
@@ -285,6 +285,9 @@ object LocalServerManager {
         }
         foreground.prepare()
         val command = resolveServerCommand(appContext, runtime.executables, bridgeUrl)
+        val launchEnvironment = foreground.launchEnvironment.entries.joinToString(" ", prefix = "env ", postfix = " ") {
+            "${it.key}='${it.value.replace("'", "'\"'\"'")}'"
+        }
 
         _status.value = LocalServerStatus.Starting
 
@@ -294,7 +297,7 @@ object LocalServerManager {
                 initialTitle = "服务器运行器",
                 context = appContext,
                 isSsh = false,
-                initialCommand = "exec $command",
+                initialCommand = "exec $launchEnvironment$command",
                 execShellAfterCommand = false,
                 showExitNotice = false,
                 runtime = environment,

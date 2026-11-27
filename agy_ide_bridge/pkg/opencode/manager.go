@@ -31,6 +31,8 @@ import (
 	"sync"
 	"syscall"
 	"time"
+
+	"gemini-server/pkg/components"
 )
 
 // startTimeout: how long a cold `opencode serve` may take to answer (it is a ~250 MB Bun binary; a phone is slow).
@@ -38,6 +40,8 @@ const startTimeout = 45 * time.Second
 
 // Manager owns the OpenCode server process and serves /api/opencode/.
 type Manager struct {
+	components components.Store
+
 	HomeDir      string
 	WorkspaceDir string
 	// BinPath is the --opencode-bin flag ("" = look it up).
@@ -73,7 +77,7 @@ func NewManager(homeDir, workspaceDir, binPath string) *Manager {
 	if binPath == "~" || strings.HasPrefix(binPath, "~/") {
 		binPath = filepath.Join(homeDir, strings.TrimPrefix(binPath, "~"))
 	}
-	return &Manager{HomeDir: homeDir, WorkspaceDir: workspaceDir, BinPath: binPath}
+	return &Manager{HomeDir: homeDir, WorkspaceDir: workspaceDir, BinPath: binPath, components: components.Store{Root: os.Getenv("AGCLIO_COMPONENTS_DIR")}}
 }
 
 // dataDir holds the bridge's OpenCode files (custom providers and the generated config).
@@ -85,11 +89,22 @@ func (m *Manager) configPath() string { return filepath.Join(m.dataDir(), "openc
 // (the official install script puts it in ~/.opencode/bin, which is often not on the bridge's PATH).
 func (m *Manager) ResolveBinary() (string, error) {
 	candidates := []string{}
-	if m.BinPath != "" {
+	legacyDefault := filepath.Join(m.HomeDir, ".opencode", "bin", "opencode")
+	if m.BinPath != "" && m.BinPath != legacyDefault {
 		candidates = append(candidates, m.BinPath)
 	}
 	if env := os.Getenv("OPENCODE_BIN"); env != "" {
 		candidates = append(candidates, env)
+	}
+	if m.components.Root != "" {
+		if target, err := installTarget(); err == nil {
+			if active, err := m.components.Active("opencode", target); err == nil {
+				candidates = append(candidates, active)
+			}
+		}
+	}
+	if m.BinPath == legacyDefault {
+		candidates = append(candidates, legacyDefault)
 	}
 	if p, err := exec.LookPath("opencode"); err == nil {
 		candidates = append(candidates, p)

@@ -17,6 +17,7 @@ internal sealed interface LocalBridgeRuntime {
     fun isAvailable(): Boolean
 
     interface Foreground : LocalBridgeRuntime {
+        val launchEnvironment: Map<String, String> get() = emptyMap()
         fun syncExecutable(): Boolean
         suspend fun prepare()
     }
@@ -34,10 +35,10 @@ internal data class DetachedBridgePreparation(
     val error: String?
 )
 
-internal fun RuntimeEnvironment.bridgeRuntime(): LocalBridgeRuntime = when (this) {
+internal fun RuntimeEnvironment.bridgeRuntime(): LocalBridgeRuntime? = when (this) {
     is RuntimeEnvironment.Termux -> TermuxBridgeRuntime(this)
     is RuntimeEnvironment.Ubuntu -> UbuntuBridgeRuntime(this)
-    else -> error("A local Bridge requires an on-device runtime")
+    else -> null
 }
 
 private class TermuxBridgeRuntime(
@@ -56,6 +57,9 @@ private class TermuxBridgeRuntime(
                 codex = prefs.getCodexBinaryPathSync().trim()
             )
         }
+
+    override val launchEnvironment: Map<String, String>
+        get() = mapOf("AGCLIO_COMPONENTS_DIR" to context.filesDir.resolve("components").absolutePath)
 
     override fun isAvailable() = TermuxBridgeAssets.isAvailable(context)
 

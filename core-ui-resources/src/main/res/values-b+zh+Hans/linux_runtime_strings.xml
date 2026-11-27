@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="linux_independent_title">Linux 运行环境</string>
+    <string name="linux_independent_detail">独立 Linux 环境（实验）。直接下载官方基础镜像，由 Crest 执行、Rust 监督进程。不改变智能体默认环境或既有 Termux 容器。</string>
+    <string name="linux_independent_unavailable">此 APK 缺少所需的 ARM64 原生执行器。</string>
+    <string name="linux_independent_open">已安装 · 打开终端</string>
+    <string name="linux_independent_install">下载并安装</string>
+    <string name="linux_independent_downloading">当前镜像层下载中 %1$d%% · 点击取消</string>
+    <string name="linux_independent_extracting">解压中 · 点击取消</string>
+    <string name="linux_independent_failed">失败：%1$s · 点击重试</string>
+    <string name="linux_independent_cancelled">已取消 · 点击重试</string>
+    <string name="runtime_linux_acp">本地 ACP 命令行</string>
+</resources>

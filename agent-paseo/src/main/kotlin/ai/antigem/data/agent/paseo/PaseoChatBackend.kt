@@ -51,6 +51,37 @@ class PaseoChatBackend(
 ) {
     private val client = PaseoDaemonClient(app)
     private val localDaemon = PaseoLocalDaemonAccess(app)
+    private val _localService = MutableStateFlow(PaseoLocalServiceStatus())
+    val localService = _localService.asStateFlow()
+
+    fun refreshLocalService() {
+        scope.launch(Dispatchers.IO) {
+            if (_localService.value.installing) return@launch
+            val status = localDaemon.installationStatus()
+            _localService.update { if (it.installing) it else status.copy(error = it.error) }
+        }
+    }
+
+    fun installLocalService() {
+        val before = _localService.value
+        if (before.installing || !before.prerequisitesReady ||
+            !_localService.compareAndSet(before, before.copy(installing = true, error = null, progress = ""))) return
+        scope.launch(Dispatchers.IO) {
+            var failure: String? = null
+            try {
+                localDaemon.installManaged { line ->
+                    _localService.update { it.copy(progress = line.takeLast(240)) }
+                }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                failure = error.message ?: "Paseo installation failed."
+            } finally {
+                _localService.update { it.copy(installing = false, progress = "", error = failure) }
+            }
+            refreshLocalService()
+        }
+    }
     private val connectionPreferences = PaseoConnectionPreferences(app)
     private val _conversations = MutableStateFlow<List<Conversation>>(emptyList())
     val conversations = _conversations.asStateFlow()

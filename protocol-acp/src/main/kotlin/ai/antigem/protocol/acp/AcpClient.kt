@@ -24,8 +24,8 @@ class AcpClient private constructor(
         return requestObject("auth/status", buildJsonObject {}, timeoutMillis = 5_000)
     }
 
-    suspend fun newSession(cwd: String, mcpServers: JsonArray = JsonArray(emptyList())) =
-        sessionSetup("session/new", cwd, mcpServers)
+    suspend fun newSession(cwd: String, mcpServers: JsonArray = JsonArray(emptyList()), metadata: JsonObject? = null) =
+        sessionSetup("session/new", cwd, mcpServers, metadata = metadata)
 
     val canLoadSession: Boolean get() = capabilities["loadSession"] == JsonPrimitive(true)
 
@@ -37,6 +37,7 @@ class AcpClient private constructor(
         sessionId: String,
         cwd: String,
         mcpServers: JsonArray = JsonArray(emptyList()),
+        metadata: JsonObject? = null,
     ): JsonObject {
         val sessionCapabilities = capabilities["sessionCapabilities"] as? JsonObject
         val method = when {
@@ -44,7 +45,7 @@ class AcpClient private constructor(
             sessionCapabilities?.get("resume") is JsonObject -> "session/resume"
             else -> throw IOException("This ACP agent does not support restoring sessions")
         }
-        return sessionSetup(method, cwd, mcpServers, sessionId)
+        return sessionSetup(method, cwd, mcpServers, sessionId, metadata)
     }
 
     private suspend fun sessionSetup(
@@ -52,10 +53,12 @@ class AcpClient private constructor(
         cwd: String,
         mcpServers: JsonArray,
         sessionId: String? = null,
+        metadata: JsonObject? = null,
     ) = requestObject(method, buildJsonObject {
         put("cwd", cwd)
         put("mcpServers", mcpServers)
         if (sessionId != null) put("sessionId", sessionId)
+        if (metadata != null) put("_meta", metadata)
     })
 
     suspend fun prompt(sessionId: String, content: JsonArray): JsonObject =

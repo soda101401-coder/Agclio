@@ -1,0 +1,160 @@
+use serde::{Deserialize, Serialize};
+use std::fs::{self, File, OpenOptions};
+use std::io::{self, Write};
+use std::os::fd::AsRawFd;
+use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
+use std::path::{Path, PathBuf};
+
+#[derive(Clone, Copy, Deserialize, Serialize, PartialEq)]
+#[serde(rename_all = "snake_case")]
+pub enum Phase {
+    Launching,
+    Running,
+    Exited,
+    Cancelled,
+    Failed,
+    Lost,
+}
+
+#[derive(Deserialize, Serialize)]
+pub struct Snapshot {
+    id: String,
+    transport: String,
+    revision: u8,
+    phase: Phase,
+    exit_code: Option<i32>,
+}
+
+pub struct Registration {
+    _lease: File,
+    directory: PathBuf,
+    snapshot: Snapshot,
+}
+
+pub fn valid_id(id: &str) -> bool {
+    id.len() == 32
+        && id
+            .bytes()
+            .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+}
+
+fn directory_id(directory: &Path) -> io::Result<&str> {
+    let id = directory
+        .file_name()
+        .and_then(|name| name.to_str())
+        .filter(|id| valid_id(id));
+    let metadata = fs::symlink_metadata(directory)?;
+    if !directory.is_absolute()
+        || !metadata.is_dir()
+        || metadata.uid() != unsafe { libc::geteuid() }
+        || metadata.mode() & 0o077 != 0
+    {
+        return Err(io::Error::new(
+            io::ErrorKind::PermissionDenied,
+            "session directory is not private",
+        ));
+    }
+    id.ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "invalid execution ID"))
+}
+
+fn lock(lease: &File, mode: libc::c_int) -> io::Result<bool> {
+    if unsafe { libc::flock(lease.as_raw_fd(), mode | libc::LOCK_NB) } == 0 {
+        return Ok(true);
+    }
+    let error = io::Error::last_os_error();
+    if error.kind() == io::ErrorKind::WouldBlock {
+        return Ok(false);
+    }
+    Err(error)
+}
+
+impl Registration {
+    pub fn claim(directory: &Path, mode: &str) -> io::Result<Self> {
+        let id = directory_id(directory)?.to_owned();
+        let lease = OpenOptions::new()
+            .write(true)
+            .create(true)
+            .truncate(false)
+            .mode(0o600)
+            .custom_flags(libc::O_NOFOLLOW)
+            .open(directory.join("lease"))?;
+        if !lock(&lease, libc::LOCK_EX)? || directory.join("status.json").try_exists()? {
+            return Err(io::Error::new(
+                io::ErrorKind::AlreadyExists,
+                "execution ID already claimed",
+            ));
+        }
+        let registration = Self {
+            _lease: lease,
+            directory: directory.to_owned(),
+            snapshot: Snapshot {
+                id,
+                transport: mode.to_owned(),
+                revision: 1,
+                phase: Phase::Launching,
+                exit_code: None,
+            },
+        };
+        registration.save()?;
+        Ok(registration)
+    }
+
+    pub fn transition(&mut self, phase: Phase, exit_code: Option<i32>) -> io::Result<()> {
+        self.snapshot.phase = phase;
+        self.snapshot.exit_code = exit_code;
+        self.snapshot.revision += 1;
+        self.save()
+    }
+
+    fn save(&self) -> io::Result<()> {
+        let temp = self.directory.join("status.tmp");
+        let mut file = OpenOptions::new()
+            .write(true)
+            .create(true)
+            .truncate(true)
+            .mode(0o600)
+            .custom_flags(libc::O_NOFOLLOW)
+            .open(&temp)?;
+        serde_json::to_writer(&mut file, &self.snapshot)?;
+        file.flush()?;
+        fs::rename(temp, self.directory.join("status.json"))
+    }
+}
+
+pub fn complete(
+    registration: Option<&mut Registration>,
+    result: io::Result<(Phase, i32)>,
+) -> io::Result<i32> {
+    if let Some(registration) = registration {
+        match &result {
+            Ok((phase, code)) => registration.transition(*phase, Some(*code))?,
+            Err(_) => registration.transition(Phase::Failed, Some(125))?,
+        }
+    }
+    result.map(|(_, code)| code)
+}
+
+pub fn query(directory: &Path) -> io::Result<Snapshot> {
+    let id = directory_id(directory)?;
+    let lease = OpenOptions::new()
+        .read(true)
+        .custom_flags(libc::O_NOFOLLOW)
+        .open(directory.join("lease"))?;
+    let inactive = lock(&lease, libc::LOCK_SH)?;
+    let status = OpenOptions::new()
+        .read(true)
+        .custom_flags(libc::O_NOFOLLOW)
+        .open(directory.join("status.json"))?;
+    let mut snapshot: Snapshot = serde_json::from_reader(status)?;
+    if snapshot.id != id {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidData,
+            "execution ID mismatch",
+        ));
+    }
+    if inactive && matches!(snapshot.phase, Phase::Launching | Phase::Running) {
+        snapshot.phase = Phase::Lost;
+        snapshot.revision += 1;
+    }
+    Ok(snapshot)
+}

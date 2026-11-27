@@ -1,0 +1,42 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="shared_tools_title">Shared tools</string>
+    <string name="shared_tools_description">Install and update tools independently. Compatible Linux sessions mount the installed version at launch.</string>
+    <string name="shared_tools_install">Install</string>
+    <string name="shared_tools_update">%1$s · Check for updates</string>
+    <string name="shared_tools_cancel">Installing · Tap to cancel</string>
+    <string name="shared_tools_scope">Experimental: independent ARM64 glibc Linux sessions using Crest only. Termux, PRoot, Alpine and existing Agent defaults are unchanged.</string>
+    <string name="shared_tools_languages">Languages &amp; runtimes</string>
+    <string name="shared_tools_commands">Command-line tools</string>
+    <string name="shared_tools_build">Build tools</string>
+    <string name="shared_tools_android">Android development</string>
+    <string name="shared_tools_android_note">Native tools and official Google platform/Java files are stored separately. The NDK component provides Clang and target libraries; SDK root composition, Gradle/ndk-build integration and device builds remain pending.</string>
+    <string name="shared_tools_storage">Installed releases · %1$s</string>
+    <string name="shared_tools_downloaded">Downloaded %1$s</string>
+    <string name="shared_tools_working">Working</string>
+    <string name="shared_tools_loading">Reading</string>
+    <string name="shared_tools_disabled">Disabled</string>
+    <string name="shared_tools_not_installed">Not installed</string>
+    <string name="shared_tools_versions">Installed versions · %1$s</string>
+    <string name="shared_tools_active">Active</string>
+    <string name="shared_tools_activate">Use</string>
+    <string name="shared_tools_check_updates">Check for updates</string>
+    <string name="shared_tools_disable">Disable for new sessions</string>
+    <string name="shared_tools_disable_note">Keep files and running sessions intact.</string>
+    <string name="shared_tools_sdk_license">Android SDK license</string>
+    <string name="shared_tools_sdk_license_note">Read the Google Android SDK license agreement before downloading this official package. Accept only if you agree to its terms.</string>
+    <string name="shared_tools_sdk_terms">Read Google license agreement</string>
+    <string name="shared_tools_sdk_accept">I accept · Download</string>
+    <string name="shared_tools_sdk_cancel">Cancel</string>
+    <string name="shared_tools_sdk_view">SDK directory</string>
+    <string name="shared_tools_sdk_view_note">Linked to installed releases. Runtime mounting and build validation are pending.</string>
+    <string name="shared_tools_sdk_assembled">Assembled</string>
+    <string name="shared_tools_sdk_pending">Incomplete</string>
+    <string name="shared_tools_cached_downloads">Download cache · %1$s</string>
+    <string name="shared_tools_clear_cache">Clear download cache</string>
+    <string name="shared_tools_choose_version">Choose version</string>
+    <string name="shared_tools_online_versions">%1$s versions</string>
+    <string name="shared_tools_online_note">Recent compatible publisher releases. Older releases may no longer receive security updates.</string>
+    <string name="shared_tools_online_installed">Installed</string>
+    <string name="shared_tools_no_online_versions">No compatible versions returned</string>
+</resources>

@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="shared_mcp_title">共享 MCP</string>
+    <string name="shared_mcp_add">添加服务器</string>
+    <string name="shared_mcp_presets">设备工具</string>
+    <string name="shared_mcp_refresh">刷新状态</string>
+    <string name="shared_mcp_loading">正在检查配置…</string>
+    <string name="shared_mcp_failure">操作未能确认，请检查所选运行环境和原生 MCP 配置。</string>
+    <string name="shared_mcp_empty">暂无共享 MCP</string>
+    <string name="shared_mcp_off">未分配</string>
+    <string name="shared_mcp_assigned">已分配到原生配置</string>
+    <string name="shared_mcp_missing">配置已缺失 · 可解除记录</string>
+    <string name="shared_mcp_conflict">原生配置不一致 · 请在 Agent 设置处理</string>
+    <string name="shared_mcp_unavailable">Agent 不可用</string>
+    <string name="shared_mcp_edit">编辑</string>
+    <string name="shared_mcp_remove">移除</string>
+    <string name="shared_mcp_scope">分配作用于当前本机运行环境。工具加载和授权由 Agent 原生处理。编辑共享配置前请先解除分配。</string>
+    <string name="shared_mcp_terminal">终端</string>
+    <string name="shared_mcp_android">Android 自动化</string>
+    <string name="shared_mcp_theme">主题</string>
+</resources>

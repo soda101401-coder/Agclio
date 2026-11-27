@@ -200,6 +200,16 @@ internal object TermuxBridgeAssets {
      */
     private val bridgeUnpackLock = Any()
 
+    /** Use the verified APK bridge as a local installer without initializing Termux. */
+    internal fun componentCommandBinary(context: Context): File = synchronized(bridgeUnpackLock) {
+        val sha = resolveExpectedBridgeSha256(context) ?: throw IOException("Bridge digest unavailable")
+        val existing = File(LocalEnvironmentManager.getBinDir(context), "agy_ide_bridge")
+        if (existing.canExecute() && isFileMatchingSha256(existing, sha)) return@synchronized existing
+        val target = File(context.filesDir, "component-runtime/agy_ide_bridge")
+        syncFileIfDifferent(target, sha, executable = true) { openBinAsset(context, BRIDGE_ASSET) }
+        target
+    }
+
     internal fun ensureBridgeBinary(context: Context): Boolean = synchronized(bridgeUnpackLock) { unpackBridgeIfNeeded(context) }
 
     private fun unpackBridgeIfNeeded(context: Context): Boolean {

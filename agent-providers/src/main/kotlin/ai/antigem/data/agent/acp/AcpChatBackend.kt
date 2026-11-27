@@ -6,6 +6,9 @@ import android.net.Uri
 import android.util.Base64
 import ai.antigem.data.local.RuntimeEnvironment
 import ai.antigem.data.local.RuntimeEnvironments
+import ai.antigem.data.local.RuntimeEnvironmentType
+import ai.antigem.data.local.RuntimeLaunchRequest
+import ai.antigem.data.local.LinuxExecPolicy
 import ai.antigem.data.local.RuntimeStdioProcess
 import ai.antigem.data.agent.codex.CodexPreferences
 import ai.antigem.data.agent.opencode.OpenCodePreferences
@@ -68,6 +71,7 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
         val previousMessageCount: Int = 0,
         val continuationPending: Boolean = false,
         val selectedMode: String? = null,
+        val agyDisabledTools: List<String>? = null,
     )
 
     data class Approval(val request: JsonObject, val reply: CompletableDeferred<JsonObject>, val id: String = UUID.randomUUID().toString())
@@ -225,12 +229,12 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
     private fun launchConfig(
         runtime: RuntimeEnvironment,
         provider: AcpProvider,
-        directory: String,
+        lookupDirectory: String,
         applyPermissionMode: Boolean = false,
     ): LaunchConfig {
         val home = runtime.homePath
         fun find(name: String): String? = runCatching {
-            runtime.resolveExecutable(name, directory, provider.environment)
+            runtime.resolveExecutable(name, lookupDirectory, provider.environment)
         }.getOrNull()
 
         val command = when {
@@ -256,9 +260,36 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
         return LaunchConfig(command, environment)
     }
 
-    private fun launch(runtime: RuntimeEnvironment, provider: AcpProvider, directory: String): RuntimeStdioProcess {
-        val config = launchConfig(runtime, provider, directory, applyPermissionMode = true)
-        return runtime.startStdioProcess(config.command, directory, config.environment)
+    private fun launch(runtime: RuntimeEnvironment, provider: AcpProvider, selection: String): RuntimeStdioProcess {
+        val independent = RuntimeEnvironments.independentDistro(runtime) != null
+        val workspace = if (independent) hostWorkspace(selection) else null
+        val selected = cliRuntime(runtime, provider)
+        val directory = resolveDirectory(selection, runtime)
+        val lookupDir = if (workspace == null) directory else selected.homePath
+        val config = launchConfig(selected, provider, lookupDir, applyPermissionMode = true)
+        val command = if (!independent) config.command else {
+            val executable = try {
+                selected.resolveExecutable(config.command.first(), lookupDir, config.environment)
+            } catch (failure: java.io.IOException) {
+                if (provider.id == "opencode") {
+                    throw java.io.IOException("OpenCode ACP requires an executable installed inside the selected Linux environment for PRoot.", failure)
+                }
+                throw failure
+            }
+            listOf(executable) + config.command.drop(1)
+        }
+        return selected.start(RuntimeLaunchRequest(command, directory, config.environment, workspace))
+    }
+
+    private fun cliRuntime(runtime: RuntimeEnvironment, provider: AcpProvider): RuntimeEnvironment {
+        val distro = RuntimeEnvironments.independentDistro(runtime) ?: return runtime
+        // OpenCode ACP starts a private copy of itself. That self-exec requires PRoot.
+        return if (provider.id == "opencode") RuntimeEnvironments.independentLinux(app, distro, LinuxExecPolicy.KERNEL_EXEC)
+        else runtime
+    }
+
+    private fun hostWorkspace(selection: String): File? = File(selection).takeIf {
+        selection.isNotEmpty() && it.isAbsolute && it.isDirectory && it.canExecute()
     }
 
     data class Discovery(val providers: List<AcpProvider>, val registryAvailable: Boolean)
@@ -270,11 +301,14 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
         val known = AgentKind.entries.mapNotNull { AcpPreferences.builtIn(it) }
         val found = (known + registry.orEmpty()).mapNotNull { provider ->
             currentCoroutineContext().ensureActive()
+            val selected = cliRuntime(runtime, provider)
             val directory = runCatching { resolveDirectory(provider.directory, runtime) }
                 .getOrNull() ?: return@mapNotNull null
-            val config = launchConfig(runtime, provider, directory)
+            val lookupDir = if (RuntimeEnvironments.independentDistro(runtime) != null && hostWorkspace(provider.directory) != null)
+                selected.homePath else directory
+            val config = launchConfig(selected, provider, lookupDir)
             val executable = runCatching {
-                runtime.resolveExecutable(config.command.first(), directory, config.environment)
+                selected.resolveExecutable(config.command.first(), lookupDir, config.environment)
             }.getOrNull() ?: return@mapNotNull null
             provider.copy(
                 command = listOf(executable) + config.command.drop(1),
@@ -290,8 +324,9 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
     suspend fun probe(provider: AcpProvider): Probe = withContext(Dispatchers.IO) {
         val runtime = RuntimeEnvironments.current(app)
         executionUnavailable(runtime)?.let { error(it) }
-        val directory = resolveDirectory(provider.directory, runtime)
-        val launch = launch(runtime, provider, directory)
+        val selection = provider.directory
+        resolveDirectory(selection, runtime)
+        val launch = launch(runtime, provider, selection)
         AcpConnection(
             launch.process,
             onNotification = {},
@@ -322,7 +357,9 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
             sessionId = "",
             workingDirectory = provider.directory.ifBlank { project },
         )
-        mutableSessions.value += conversation.id to SessionState(Transcript(conversation, provider, runtimeId = runtime.id))
+        val toolFilter = if (provider.id == "agy") AcpPreferences.get(app).agyDisabledTools(runtime.id).sorted() else null
+        mutableSessions.value += conversation.id to SessionState(Transcript(conversation, provider, runtimeId = runtime.id,
+            agyDisabledTools = toolFilter))
         return conversation
     }
 
@@ -640,6 +677,9 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
 
     private fun resolveDirectory(selection: String, runtime: RuntimeEnvironment = RuntimeEnvironments.current(app)): String {
         val path = selection.ifEmpty { runtime.homePath }
+        if (runtime.identity.type == RuntimeEnvironmentType.INDEPENDENT_LINUX && hostWorkspace(selection) != null) {
+            return runtime.projectsPath
+        }
         if (runtime.id == RuntimeEnvironments.appRuntime(app).id) {
             val directory = File(path)
             require(directory.isAbsolute && directory.isDirectory && directory.canExecute()) {
@@ -782,7 +822,7 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
         val directory = resolveDirectory(selectedDirectory(conversation), runtime)
         val connection = withContext(NonCancellable + Dispatchers.IO) {
             executionUnavailable(runtime, record)?.let { error(it) }
-            val launch = launch(runtime, record.provider, directory)
+            val launch = launch(runtime, record.provider, selectedDirectory(conversation))
             AcpConnection(
                 launch.process,
                 onNotification = { envelope -> withContext(Dispatchers.Main.immediate) {
@@ -818,7 +858,9 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
             }
             checkAccount(id)
             executionUnavailable(id)?.let { error(it) }
-            val directoryChanged = record.nativeSessionDirectory?.let { it != directory } == true
+            val directoryIdentity = if (runtime.identity.type == RuntimeEnvironmentType.INDEPENDENT_LINUX)
+                hostWorkspace(selectedDirectory(conversation))?.absolutePath ?: directory else directory
+            val directoryChanged = record.nativeSessionDirectory?.let { it != directoryIdentity } == true
             // AGY accepts session/load with a different cwd but still runs commands in the original workspace.
             // OpenCode requires the original directory when loading or resuming.
             val newNativeSession = directoryChanged && (
@@ -826,8 +868,11 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
             )
             executor.restoring = conversation.sessionId.isNotBlank() && !newNativeSession
             executor.replay.clear()
-            var setup = if (executor.restoring) client.restoreSession(conversation.sessionId, directory, record.provider.mcpServers)
-                else client.newSession(directory, record.provider.mcpServers)
+            val metadata = if (record.provider.id == "agy") record.agyDisabledTools?.let {
+                ai.antigem.data.agent.agy.AgyNativeToolsManager.sessionMetadata(it)
+            } else null
+            var setup = if (executor.restoring) client.restoreSession(conversation.sessionId, directory, record.provider.mcpServers, metadata)
+                else client.newSession(directory, record.provider.mcpServers, metadata)
             val sessionId = setup.str("sessionId") ?: conversation.sessionId.takeIf { executor.restoring }
             require(!sessionId.isNullOrBlank()) { "ACP Agent 未返回会话标识" }
             setup = restoreMode(client, record, sessionId, setup)
@@ -847,7 +892,7 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
                         reconcileAcpHistory(transcript.messages.drop(previousCount), replay),
                     initialization = client.initialization,
                     setup = setup,
-                    nativeSessionDirectory = directory,
+                    nativeSessionDirectory = directoryIdentity,
                     previousMessageCount = previousCount,
                     continuationPending = newNativeSession || transcript.continuationPending,
                 ))

@@ -6,6 +6,8 @@ import android.util.Log
 import ai.antigem.data.local.AppRuntimeProcesses
 import ai.antigem.data.local.RuntimeEnvironments
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import org.json.JSONObject
@@ -29,7 +31,9 @@ internal class PaseoLocalDaemonAccess(private val context: Context) {
 
     private val runtime get() = RuntimeEnvironments.appRuntime(context)
     private val androidHome get() = File(runtime.homePath)
-    private val defaultHome get() = File(androidHome, ".paseo")
+    private val managedRoot get() = File(context.filesDir, "components/services/paseo")
+    private val managedHome get() = File(context.filesDir, "service-data/paseo")
+    private val defaultHome get() = if (PaseoManagedInstallation.resolve(managedRoot) != null) managedHome else File(androidHome, ".paseo")
     private val teamHome get() = File(androidHome, ".local/share/antigem-paseo-team/state")
 
     suspend fun connect(
@@ -44,6 +48,47 @@ internal class PaseoLocalDaemonAccess(private val context: Context) {
         return startupMutex.withLock {
             val daemon = discoverRunningDaemon() ?: startOfficialInstallation(findConfiguredHome() ?: defaultHome)
             connectionFor(daemon)
+        }
+    }
+
+    suspend fun installationStatus(): PaseoLocalServiceStatus = withContext(Dispatchers.IO) {
+        val version = PaseoManagedInstallation.resolve(managedRoot)?.version
+        val prerequisites = runtime.isInstalled && listOf("node", "npm", "bash").all {
+            runCatching { runtime.resolveExecutable(it, runtime.homePath, emptyMap()) }.isSuccess
+        }
+        PaseoLocalServiceStatus(version = version,
+            legacyInstalled = version == null && findPaseoCli() != null,
+            prerequisitesReady = prerequisites)
+    }
+
+    suspend fun installManaged(onOutput: (String) -> Unit) = withContext(Dispatchers.IO) {
+        startupMutex.withLock {
+            check(discoverRunningDaemon() == null) { "Stop the local Paseo daemon before changing its installation." }
+            check(installationStatus().prerequisitesReady) { "The Termux runtime requires Node.js, npm and bash." }
+            val dataHome = findConfiguredHome() ?: managedHome
+            val script = File.createTempFile("paseo-install-", ".sh", context.cacheDir)
+            try {
+                context.assets.open("bin/paseo-team").use { input ->
+                    script.outputStream().use { input.copyTo(it) }
+                }
+                val bash = runtime.resolveExecutable("bash", runtime.homePath, emptyMap())
+                val result = runtime.executeCommand(
+                    command = "${shellQuote(bash)} ${shellQuote(script.absolutePath)} install ${PaseoManagedInstallation.COMPATIBLE_VERSION}",
+                    timeoutSeconds = 1800,
+                    customEnv = mapOf(
+                        "PASEO_TEAM_ROOT" to managedRoot.absolutePath,
+                        "PASEO_TEAM_HOME" to dataHome.absolutePath,
+                        "npm_config_registry" to "https://registry.npmjs.org"
+                    ),
+                    onOutputLine = onOutput
+                )
+                check(result.exitCode == 0 && PaseoManagedInstallation.resolve(managedRoot)?.version ==
+                    PaseoManagedInstallation.COMPATIBLE_VERSION) {
+                    result.output.takeLast(1200).ifBlank { "Paseo installation failed." }
+                }
+            } finally {
+                script.delete()
+            }
         }
     }
 
@@ -205,6 +250,7 @@ internal class PaseoLocalDaemonAccess(private val context: Context) {
         add(teamHome)
         System.getenv("PASEO_HOME")?.takeIf(String::isNotBlank)?.let { add(File(it)) }
         add(File(androidHome, ".paseo"))
+        add(managedHome)
     }.mapNotNull { candidate ->
         runCatching { candidate.canonicalFile }.getOrNull()?.takeIf(::isInsideAndroidHome)
     }.distinctBy(::canonicalAppPath)
@@ -246,6 +292,9 @@ internal class PaseoLocalDaemonAccess(private val context: Context) {
     }
 
     private fun findPaseoCli(): File? {
+        PaseoManagedInstallation.resolve(managedRoot)?.let { return it.cli }
+        val legacyRoot = File(androidHome, ".local/share/antigem-paseo-team")
+        PaseoManagedInstallation.resolve(legacyRoot)?.let { return it.cli }
         val userCli = File(androidHome, ".local/bin/paseo")
         if (userCli.isFile) return userCli
         val installed = runCatching {
@@ -267,7 +316,7 @@ internal class PaseoLocalDaemonAccess(private val context: Context) {
         }
         val homeArgument = shellQuote(paseoHome.absolutePath)
         val cli = findPaseoCli()
-            ?: error("未找到 Paseo CLI，请按 Paseo 的 Android 安装说明安装兼容的运行时。")
+            ?: error("未找到 Paseo CLI，请在 Paseo 设置中下载本机服务。")
         val command = "PASEO_HOME=$homeArgument node ${shellQuote(cli.absolutePath)} daemon start --home $homeArgument --timeout 90"
         val result = runtime.executeCommandLive(command)
         if (result.exitCode != 0) {
@@ -301,7 +350,7 @@ internal class PaseoLocalDaemonAccess(private val context: Context) {
     private fun isInsideAndroidHome(path: File): Boolean {
         val parent = canonicalAppPath(androidHome)
         val child = canonicalAppPath(path)
-        return child.startsWith("$parent${File.separator}")
+        return child.startsWith("$parent${File.separator}") || child == canonicalAppPath(managedHome)
     }
 
     private fun samePath(left: File, right: File): Boolean =

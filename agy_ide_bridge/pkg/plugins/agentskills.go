@@ -66,6 +66,8 @@ type agentSkill struct {
 	Path        string       `json:"path"`
 	Kind        string       `json:"kind"` // skill | plugin (a Claude Code plugin folder, loaded as <name>@skills-dir)
 	Source      *SkillSource `json:"source,omitempty"`
+	Assigned    []string     `json:"assigned,omitempty"`
+	Shared      bool         `json:"shared,omitempty"`
 }
 
 type repoSkill struct {
@@ -80,6 +82,8 @@ type repoSkill struct {
 // skillsDir is where [agent] loads the user's own skills from.
 func (a *AgentSkills) skillsDir(agent string) (string, error) {
 	switch agent {
+	case "shared":
+		return a.sharedSkillsDir(), nil
 	case "claude":
 		if d := os.Getenv("CLAUDE_CONFIG_DIR"); d != "" {
 			return filepath.Join(d, "skills"), nil
@@ -123,6 +127,7 @@ func (a *AgentSkills) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		Paths   []string `json:"paths"`
 		Replace bool     `json:"replace"`
 		ID      string   `json:"id"`
+		Enabled bool     `json:"enabled"`
 	}
 	if err := json.NewDecoder(io.LimitReader(r.Body, 1<<20)).Decode(&body); err != nil {
 		replyErr(w, errors.New("invalid JSON body"))
@@ -152,6 +157,12 @@ func (a *AgentSkills) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, map[string]interface{}{"success": true, "id": body.ID})
 	case "/remove":
 		if err := a.remove(body.Agent, body.ID); err != nil {
+			replyErr(w, err)
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]interface{}{"success": true})
+	case "/assign":
+		if err := a.assignShared(body.Agent, body.ID, body.Enabled); err != nil {
 			replyErr(w, err)
 			return
 		}
@@ -213,6 +224,11 @@ func (a *AgentSkills) list(agent, dir string) []agentSkill {
 		} else {
 			continue
 		}
+		if agent == "shared" {
+			s.Assigned = a.sharedAssignments(e.Name())
+		} else {
+			s.Shared = a.isSharedLink(p, e.Name())
+		}
 		out = append(out, s)
 	}
 	sort.Slice(out, func(i, j int) bool { return strings.ToLower(out[i].Name) < strings.ToLower(out[j].Name) })
@@ -252,6 +268,9 @@ func (a *AgentSkills) remove(agent, id string) error {
 	target := filepath.Join(dir, id)
 	a.mu.Lock()
 	defer a.mu.Unlock()
+	if agent == "shared" && len(a.sharedAssignments(id)) > 0 {
+		return fmt.Errorf("Disable %s for all agents before removing it", id)
+	}
 	fi, err := os.Lstat(target)
 	if err != nil {
 		return fmt.Errorf("%s is not installed", id)
@@ -270,6 +289,9 @@ func (a *AgentSkills) update(agent, id string) error {
 	if !folderPattern.MatchString(id) {
 		return fmt.Errorf("Invalid skill name: %s", id)
 	}
+	if agent != "shared" && a.isSharedLink(filepath.Join(dir, id), id) {
+		return fmt.Errorf("Update this skill in the shared library")
+	}
 	src := readSkillSource(filepath.Join(dir, id))
 	if src == nil {
 		return fmt.Errorf("%s was not added from GitHub, so there is nothing to update it from", id)
@@ -280,6 +302,78 @@ func (a *AgentSkills) update(agent, id string) error {
 	}
 	_, _, err = a.installDirs(agent, Repo{owner, name, src.Ref}, []string{src.Path}, map[string]string{src.Path: id}, true)
 	return err
+}
+
+// Shared storage is outside every agent's discovery directory. The bridge
+// resolves links in its own runtime; no remote or guest path is guessed.
+var sharedSkillAgents = []string{"claude", "codex", "agy", "opencode"}
+
+func (a *AgentSkills) sharedSkillsDir() string {
+	if root := os.Getenv("AGCLIO_COMPONENTS_DIR"); filepath.IsAbs(root) {
+		return filepath.Join(root, "skills")
+	}
+	return filepath.Join(a.home, ".agclio", "skills")
+}
+
+func (a *AgentSkills) isSharedLink(target, id string) bool {
+	link, err := os.Readlink(target)
+	if err != nil {
+		return false
+	}
+	if !filepath.IsAbs(link) {
+		link = filepath.Join(filepath.Dir(target), link)
+	}
+	return filepath.Clean(link) == filepath.Clean(filepath.Join(a.sharedSkillsDir(), id))
+}
+
+func (a *AgentSkills) sharedAssignments(id string) []string {
+	var assigned []string
+	for _, agent := range sharedSkillAgents {
+		if dir, err := a.skillsDir(agent); err == nil && a.isSharedLink(filepath.Join(dir, id), id) {
+			assigned = append(assigned, agent)
+		}
+	}
+	return assigned
+}
+
+func (a *AgentSkills) assignShared(agent, id string, enabled bool) error {
+	if agent == "shared" || !folderPattern.MatchString(id) || id == "." || id == ".." {
+		return fmt.Errorf("Invalid skill assignment")
+	}
+	dir, err := a.skillsDir(agent)
+	if err != nil {
+		return err
+	}
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	source := filepath.Join(a.sharedSkillsDir(), id)
+	target := filepath.Join(dir, id)
+	if !enabled {
+		if a.isSharedLink(target, id) {
+			return os.Remove(target)
+		}
+		if _, err := os.Lstat(target); os.IsNotExist(err) {
+			return nil
+		}
+		return fmt.Errorf("Refusing to remove a non-shared skill: %s", id)
+	}
+	fi, err := os.Lstat(source)
+	if err != nil || !fi.IsDir() || fi.Mode()&os.ModeSymlink != 0 {
+		return fmt.Errorf("Shared skill %s not found", id)
+	}
+	if fi, err := os.Lstat(filepath.Join(source, skillFile)); err != nil || !fi.Mode().IsRegular() {
+		return fmt.Errorf("Shared skill %s has no regular SKILL.md", id)
+	}
+	if a.isSharedLink(target, id) {
+		return nil
+	}
+	if _, err := os.Lstat(target); !os.IsNotExist(err) {
+		return fmt.Errorf("A different skill already uses the name %s", id)
+	}
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return err
+	}
+	return os.Symlink(source, target)
 }
 
 // ---- GitHub sources ----
@@ -849,6 +943,18 @@ func (a *AgentSkills) installDirs(agent string, r Repo, dirs []string, ids map[s
 	defer a.mu.Unlock()
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return nil, nil, err
+	}
+	for _, s := range skills {
+		target := filepath.Join(dir, s.ID)
+		if agent != "shared" && a.isSharedLink(target, s.ID) {
+			return nil, nil, fmt.Errorf("Disable shared skill %s before replacing it", s.ID)
+		}
+		if agent == "shared" && len(a.sharedAssignments(s.ID)) > 0 {
+			src := readSkillSource(target)
+			if src == nil || !strings.EqualFold(src.Repo, r.slug()) || src.Path != s.Path {
+				return nil, nil, fmt.Errorf("Disable shared skill %s for all agents before replacing its source", s.ID)
+			}
+		}
 	}
 	if !replace {
 		var clash []string

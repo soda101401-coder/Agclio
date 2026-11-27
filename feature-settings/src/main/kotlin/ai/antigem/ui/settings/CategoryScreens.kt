@@ -256,8 +256,14 @@ internal fun NotificationsSettingsScreen(cardBg: Color) {
 internal fun ExtensionsMenuScreen(
     mcpManager: ai.antigem.data.agent.agy.AgyMcpManager,
     cardBg: Color,
-    onNavigate: (SettingsSection) -> Unit
+    onNavigate: (SettingsSection) -> Unit,
+    claude: ai.antigem.data.agent.claude.ClaudeConfigManager?,
+    codex: ai.antigem.data.agent.codex.CodexChatBackend?,
+    openCode: ai.antigem.data.agent.opencode.OpenCodeChatBackend?,
+    enabledAgents: Set<ai.antigem.domain.model.AgentKind>
 ) {
+    var showSharedMcp by remember { mutableStateOf(false) }
+    var showSharedSkills by remember { mutableStateOf(false) }
     val mcpServers by mcpManager.mcpServers.collectAsState()
     val activeMcp = mcpServers.count { it.isEnabled }
     val c = AppColors
@@ -276,28 +282,27 @@ internal fun ExtensionsMenuScreen(
     ) {
         SettingsRowGroup(
             items = listOf(
+                SettingsRowItem(DsRoundedIcons.Mcp, c.primary, stringResource(R.string.shared_mcp_title)) { showSharedMcp = true },
                 SettingsRowItem(
                     DsRoundedIcons.Mcp,
                     c.info,
-                    stringResource(SettingsSection.MCP.titleRes),
+                    "Antigravity · MCP",
                     value = mcpValue,
                     valueColor = mcpColor
                 ) { onNavigate(SettingsSection.MCP) },
+                SettingsRowItem(DsRoundedIcons.Skills, c.primary, "共享技能") { showSharedSkills = true },
                 SettingsRowItem(
                     DsRoundedIcons.Skills,
                     c.accentPink,
-                    stringResource(SettingsSection.SKILLS_PLUGINS.titleRes)
+                    "Antigravity · " + stringResource(SettingsSection.SKILLS_PLUGINS.titleRes)
                 ) { onNavigate(SettingsSection.SKILLS_PLUGINS) }
             ),
             cardBg = cardBg
         )
-        Text(
-            stringResource(R.string.agclio_extensions_scope),
-            style = AntiGemDesign.typography.rowSubtitle,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(horizontal = AntiGemDesign.spacing.xs)
-        )
+        Hint(stringResource(R.string.agclio_extensions_scope))
     }
+    if (showSharedSkills) AgentSkillsSubPage(null, c.primary, "共享技能", onDismiss = { showSharedSkills = false })
+    if (showSharedMcp) SharedMcpSubPage(mcpManager, claude, codex, openCode, enabledAgents) { showSharedMcp = false }
 }
 
 /** Settings → 开发工具：GitHub、ADB、Android 自动化与 Termux:API。 */
@@ -316,6 +321,8 @@ internal fun DevToolsMenuScreen(
     SettingsRowList(
         cardBg = cardBg,
         groups = listOf(
+            listOf(SettingsRowItem(DsRoundedIcons.Runtime, AppColors.primary,
+                stringResource(R.string.shared_tools_title)) { onNavigate(SettingsSection.SHARED_TOOLS) }),
             listOfNotNull(githubRow),
             listOfNotNull(
                 deviceTools.automation,

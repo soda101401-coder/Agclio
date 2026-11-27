@@ -37,6 +37,8 @@ func (m *Manager) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		m.serveWS(w, r)
 	case path == "/rpc" && r.Method == http.MethodPost:
 		m.handleRPC(w, r)
+	case path == "/cloud" && r.Method == http.MethodPost:
+		m.handleCloud(w, r)
 	case path == "/requests" && r.Method == http.MethodGet:
 		writeJSON(w, http.StatusOK, map[string]interface{}{"success": true, "requests": m.PendingRequests()})
 	case strings.HasPrefix(path, "/requests/") && strings.HasSuffix(path, "/reply") && r.Method == http.MethodPost:

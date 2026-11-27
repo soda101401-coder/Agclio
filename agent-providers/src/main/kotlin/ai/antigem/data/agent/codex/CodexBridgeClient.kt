@@ -97,8 +97,8 @@ class CodexBridgeClient(private val bridge: AgyBridgeService = AgyBridgeService.
     /** A cold app-server start can take a while on a phone (the bridge waits up to 45 s). */
     private val client by lazy { bridge.client.newBuilder().readTimeout(150, TimeUnit.SECONDS).build() }
 
-    private suspend fun execute(request: Request): String = withContext(Dispatchers.IO) {
-        client.newCall(request).execute().use { resp ->
+    private suspend fun execute(request: Request, http: okhttp3.OkHttpClient = client): String = withContext(Dispatchers.IO) {
+        http.newCall(request).execute().use { resp ->
             val text = resp.body?.string().orEmpty()
             val isJson = text.trimStart().let { it.startsWith("{") || it.startsWith("[") }
             if (resp.code == 404 && !isJson) throw CodexUnavailableException("这个服务器还不支持 Codex，请更新并重启服务器。", outdated = true)
@@ -112,6 +112,17 @@ class CodexBridgeClient(private val bridge: AgyBridgeService = AgyBridgeService.
 
     private fun post(path: String, body: JsonElement) =
         Request.Builder().url(url(path)).post(CodexJson.encodeToString(JsonElement.serializer(), body).toRequestBody(jsonType)).build()
+
+    // Cloud uses the same server-side CLI account, without automatic retries of submissions.
+    private val cloudHttp by lazy { client.newBuilder().retryOnConnectionFailure(false)
+        .callTimeout(110, TimeUnit.SECONDS).build() }
+
+    suspend fun cloud(body: JsonObject): CodexCloudResult {
+        val reply = CodexJson.parseToJsonElement(execute(post("/cloud", body), cloudHttp)).obj()
+            ?: error("Invalid Codex Cloud response")
+        if (reply.bool("success") != true) error(reply.str("error") ?: "Codex Cloud unavailable")
+        return CodexJson.decodeFromJsonElement(CodexCloudResult.serializer(), checkNotNull(reply["result"]))
+    }
 
     // ---- Codex protocol (relayed)
 

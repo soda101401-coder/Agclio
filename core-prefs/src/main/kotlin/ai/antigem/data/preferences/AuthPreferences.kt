@@ -324,6 +324,12 @@ class AuthPreferences(context: Context) {
 
     private val syncPrefs = context.getSharedPreferences("anti_gem_sync_prefs", Context.MODE_PRIVATE)
 
+    fun useRustStdioSync(): Boolean = syncPrefs.getBoolean("rust_stdio_backend", false)
+
+    fun setUseRustStdio(useRust: Boolean) {
+        syncPrefs.edit().putBoolean("rust_stdio_backend", useRust).apply()
+    }
+
     init {
         if (processStateHydrated.compareAndSet(false, true)) {
             val savedHub = syncPrefs.getString("agy_hub_url", null)
@@ -645,7 +651,11 @@ class AuthPreferences(context: Context) {
 
     fun isRemoteModeSync(): Boolean = currentRemoteMode
 
-    fun isChrootModeSync(): Boolean = syncPrefs.getString("environment_type", "TERMUX") == "UBUNTU_CHROOT"
+    fun getEnvironmentTypeSync(): String = syncPrefs.getString("environment_type", "TERMUX") ?: "TERMUX"
+
+    fun isChrootModeSync(): Boolean = getEnvironmentTypeSync() == "UBUNTU_CHROOT"
+
+    fun observeEnvironmentType(): Flow<String> = observeSyncPreference("environment_type", ::getEnvironmentTypeSync)
 
     fun observeRemoteMode(): Flow<Boolean> = observeSyncPreference("remote_mode", ::isRemoteModeSync)
 
