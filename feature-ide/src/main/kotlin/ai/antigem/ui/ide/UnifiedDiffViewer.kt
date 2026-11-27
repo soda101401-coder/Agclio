@@ -161,9 +161,9 @@ fun UnifiedDiffViewer(
                     icon = DsRoundedIcons.Edit,
                     label = stringResource(R.string.unified_diff_viewer_open_current_file_editable),
                     onClick = onOpenCurrentFile,
-                    modifier = Modifier.size(30.dp),
+                    modifier = Modifier.size(36.dp),
                     tint = ai.antigem.theme.AppColors.success,
-                    iconSize = 17.dp
+                    iconSize = DsRoundedIcons.toolbarSize
                 )
 
                 // 2. Open Revision / Commit File (Read-Only)
@@ -171,9 +171,9 @@ fun UnifiedDiffViewer(
                     icon = DsRoundedIcons.History,
                     label = stringResource(R.string.unified_diff_viewer_open_revision_file_read_only),
                     onClick = onOpenHistoricalFile,
-                    modifier = Modifier.size(30.dp),
+                    modifier = Modifier.size(36.dp),
                     tint = AppColors.primary,
-                    iconSize = 18.dp
+                    iconSize = DsRoundedIcons.toolbarSize
                 )
 
                 // Close Button
@@ -181,9 +181,9 @@ fun UnifiedDiffViewer(
                     icon = DsRoundedIcons.Close,
                     label = stringResource(R.string.unified_diff_viewer_close_diff),
                     onClick = onClose,
-                    modifier = Modifier.size(30.dp),
+                    modifier = Modifier.size(36.dp),
                     tint = ai.antigem.theme.AppColors.editorMuted,
-                    iconSize = 18.dp
+                    iconSize = DsRoundedIcons.toolbarSize
                 )
             }
         }
