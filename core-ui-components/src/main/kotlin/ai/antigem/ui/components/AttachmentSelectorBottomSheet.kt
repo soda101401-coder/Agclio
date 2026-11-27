@@ -6,7 +6,6 @@ import android.view.Gravity
 import androidx.compose.animation.core.Animatable
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Box
-import androidx.compose.ui.text.font.FontWeight
 import ai.antigem.ui.designsystem.ApplyPlainPopoverWindow
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
@@ -32,9 +31,7 @@ import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.unit.sp
 import ai.antigem.core.resources.R
 import androidx.compose.ui.res.stringResource
 
@@ -54,11 +51,14 @@ fun AttachmentSelectorBottomSheet(
     onOpenMcp: (() -> Unit)? = null
 ) {
     val reducedMotion = AntiGemDesign.reducedMotion
+    val menuPadding = AntiGemDesign.spacing.sm
+    val maxWidth = (androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp.dp - menuPadding * 2).coerceAtLeast(1.dp).coerceAtMost(220.dp)
     val visibility = remember { Animatable(if (reducedMotion) 1f else 0f) }
     var afterClose by remember { mutableStateOf<(() -> Unit)?>(null) }
+    var closeDelivered by remember { mutableStateOf(false) }
     val dismiss by rememberUpdatedState(onDismiss)
     fun close(action: () -> Unit = {}) {
-        if (afterClose == null) afterClose = action
+        if (afterClose == null && !closeDelivered) afterClose = action
     }
 
     LaunchedEffect(afterClose, reducedMotion) {
@@ -70,8 +70,11 @@ fun AttachmentSelectorBottomSheet(
             if (!reducedMotion) {
                 visibility.animateTo(0f, AppMotion.popoverReveal(open = false))
             }
-            dismiss()
-            action()
+            if (!closeDelivered) {
+                closeDelivered = true
+                dismiss()
+                action()
+            }
         }
     }
 
@@ -93,11 +96,11 @@ fun AttachmentSelectorBottomSheet(
                 val progress = visibility.value
                 alpha = progress
                 translationY = if (reducedMotion) 0f else AppMotion.PopoverRevealOffsetDp.dp.toPx() * (1f - progress)
-            }.padding(8.dp)
+            }.padding(menuPadding)
         ) {
             DsFloatingPopover(
-                modifier = Modifier.widthIn(min = 132.dp, max = 220.dp).width(IntrinsicSize.Max),
-                contentPadding = PaddingValues(horizontal = 5.dp, vertical = 6.dp),
+                modifier = Modifier.widthIn(min = minOf(132.dp, maxWidth), max = maxWidth).width(IntrinsicSize.Max),
+                contentPadding = PaddingValues(horizontal = AntiGemDesign.spacing.xs, vertical = AntiGemDesign.spacing.xs),
                 backdrop = true
             ) {
                 AttachmentAction(stringResource(R.string.agclio_attachment_menu_camera), DsRoundedIcons.Camera, afterClose == null) { close { onTakePhoto() } }
@@ -105,7 +108,7 @@ fun AttachmentSelectorBottomSheet(
                 AttachmentAction(stringResource(R.string.agclio_attachment_menu_file), DsRoundedIcons.File, afterClose == null) { close { onPickFile() } }
                 AttachmentAction(stringResource(R.string.agclio_attachment_menu_workspace), DsRoundedIcons.Folder, afterClose == null) { close { (onOpenWorkspace ?: onPickFromFiles).invoke() } }
                 if (onOpenSkills != null || onOpenMcp != null) {
-                    DsHairlineDivider(modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp))
+                    DsHairlineDivider(modifier = Modifier.padding(horizontal = AntiGemDesign.spacing.sm, vertical = AntiGemDesign.spacing.xs))
                 }
                 if (onOpenSkills != null) {
                     AttachmentAction(stringResource(R.string.agclio_attachment_menu_skills), DsRoundedIcons.Skills, afterClose == null) { close { onOpenSkills() } }
@@ -122,9 +125,9 @@ fun AttachmentSelectorBottomSheet(
 @Composable
 private fun AttachmentAction(title: String, icon: ImageVector, enabled: Boolean, onClick: () -> Unit) {
     DsActionItem(
-        text = { Text(title, fontSize = 16.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis) },
-        leadingIcon = { Icon(icon, null, modifier = Modifier.size(24.dp)) },
-        leadingIconSize = 24.dp,
+        text = { Text(title) },
+        leadingIcon = { Icon(icon, null, modifier = Modifier.size(DsRoundedIcons.popoverSize)) },
+        leadingIconSize = DsRoundedIcons.popoverSize,
         enabled = enabled,
         onClick = onClick
     )
