@@ -1,5 +1,7 @@
 package ai.antigem.ui.settings.chroot
 
+import ai.antigem.ui.designsystem.DsRoundedIcons
+
 import ai.antigem.data.local.LocalEnvironmentManager
 import ai.antigem.data.local.chroot.ChrootBind
 import ai.antigem.data.local.chroot.ChrootManager
@@ -107,7 +109,7 @@ internal fun ChrootFoldersEditor(user: String, binds: List<ChrootBind>, onChange
         DsButton(
             text = "添加文件夹",
             kind = DsButtonKind.OUTLINE,
-            leadingIcon = Icons.Outlined.Add,
+            leadingIcon = DsRoundedIcons.Add,
             minHeight = 38.dp,
             modifier = Modifier.padding(top = 6.dp),
             onClick = { adding = true; source = ""; target = ""; targetEdited = false; readOnly = false; pickError = null }
@@ -133,7 +135,7 @@ internal fun ChrootFoldersEditor(user: String, binds: List<ChrootBind>, onChange
                 DsButton(
                     text = "浏览…",
                     kind = DsButtonKind.OUTLINE,
-                    leadingIcon = Icons.Outlined.FolderOpen,
+                    leadingIcon = DsRoundedIcons.FolderOpen,
                     minHeight = 36.dp,
                     onClick = { picker.launch(null) }
                 )

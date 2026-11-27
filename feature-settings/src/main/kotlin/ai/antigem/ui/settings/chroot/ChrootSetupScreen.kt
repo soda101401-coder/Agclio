@@ -1,5 +1,7 @@
 package ai.antigem.ui.settings.chroot
 
+import ai.antigem.ui.designsystem.DsRoundedIcons
+
 import ai.antigem.data.local.chroot.ChrootBind
 import ai.antigem.data.local.chroot.ChrootConfig
 import ai.antigem.data.local.chroot.ChrootDnsMode
@@ -341,7 +343,7 @@ fun ChrootSetupScreen(
                 InstallProgress(state.step, state.progress, state.detail, state.done, state.error, state.result != null, logs)
             } else {
                 // ---------------- the phone
-                ChrootSection("这台手机", "root、挂载工具与可用空间", Icons.Outlined.Search) {
+                ChrootSection("这台手机", "root、挂载工具与可用空间", DsRoundedIcons.Search) {
                     when {
                         checking -> DsLoadingRow("正在检查（请接受 root 管理器的授权请求）…")
                         probe == null -> Text("尚未检查", fontSize = 12.5.sp, color = AppColors.textSecondary)
@@ -427,7 +429,7 @@ fun ChrootSetupScreen(
                 }
 
                 // ---------------- source
-                ChrootSection("来源", "Ubuntu rootfs 从哪里来", Icons.Outlined.Cloud) {
+                ChrootSection("来源", "Ubuntu rootfs 从哪里来", DsRoundedIcons.Cloud) {
                     ChrootRadioRow(
                         "Agclio Ubuntu（预构建）",
                         "已预装 sudo、git、curl、Node.js、Python 和 Android 相关修复的 Ubuntu 24.04：起步最快。",
@@ -454,7 +456,7 @@ fun ChrootSetupScreen(
                         DsButton(
                             text = if (fileUri == null) "选择文件" else fileName.ifBlank { "已选择" },
                             kind = DsButtonKind.OUTLINE,
-                            leadingIcon = Icons.Outlined.FolderOpen,
+                            leadingIcon = DsRoundedIcons.FolderOpen,
                             minHeight = 38.dp,
                             onClick = { filePicker.launch(arrayOf("*/*")) }
                         )
@@ -482,7 +484,7 @@ fun ChrootSetupScreen(
                 }
 
                 // ---------------- user
-                ChrootSection("用户", "桥接、智能体和终端所使用的普通用户（它会获得 Agclio 自己的 uid）", Icons.Outlined.Person) {
+                ChrootSection("用户", "桥接、智能体和终端所使用的普通用户（它会获得 Agclio 自己的 uid）", DsRoundedIcons.Account) {
                     if (source == SourceChoice.FILE) ChrootNote("还原 Agclio 备份时会保留备份中的用户（及其设置）：这些字段仅用于其他 rootfs 文件。", AppColors.info)
                     DsTextField(
                         value = user,
@@ -507,7 +509,7 @@ fun ChrootSetupScreen(
                 }
 
                 // ---------------- options
-                ChrootSection("选项", "这些都可以稍后在 chroot 自己的页面中修改", Icons.Outlined.Settings) {
+                ChrootSection("选项", "这些都可以稍后在 chroot 自己的页面中修改", DsRoundedIcons.Settings) {
                     ChrootSwitchRow("手机存储挂载到 /sdcard", "chroot 内可访问你的文件（Download、DCIM 等）", mountSdcard) { mountSdcard = it }
                     if (mountSdcard) ChrootSwitchRow("只读", "chroot 中的程序可以读取手机文件，但无法修改或删除", sdcardRo) { sdcardRo = it }
                     if (mountSdcard) ChrootSwitchRow(

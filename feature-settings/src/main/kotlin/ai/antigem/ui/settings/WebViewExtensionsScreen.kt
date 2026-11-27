@@ -1,5 +1,7 @@
 package ai.antigem.ui.settings
 
+import ai.antigem.ui.designsystem.DsRoundedIcons
+
 import androidx.compose.material.icons.outlined.Refresh
 
 import ai.antigem.ui.designsystem.DsSettingsRow
@@ -133,7 +135,7 @@ fun WebViewExtensionsScreen(onChanged: () -> Unit) {
             DsExpandableContent(expanded = showErrors) {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     errors.forEach { DsHintBanner(text = it, tone = DsStatusTone.DANGER) }
-                    AgentSettingAction("重试", Icons.Outlined.Refresh, enabled = !busy) {
+                    AgentSettingAction("重试", DsRoundedIcons.Refresh, enabled = !busy) {
                         runOperation { manager.refreshExtensions(); null }
                     }
                 }
@@ -149,12 +151,12 @@ fun WebViewExtensionsScreen(onChanged: () -> Unit) {
         }
         DsSettingsGroup(1) {
             AgentSettingAction(stringResource(R.string.web_view_extensions_screen_install_zip),
-                Icons.Outlined.Download, enabled = !busy, busy = busy) { update = null; picker.launch(arrayOf("*/*")) }
+                DsRoundedIcons.Download, enabled = !busy, busy = busy) { update = null; picker.launch(arrayOf("*/*")) }
         }
         PluginRepositories.installProgress?.let { PluginInstallProgress(it) }
         if (manager.extensions.isEmpty()) {
             DsEmptyState(
-                icon = Icons.Outlined.Extension,
+                icon = DsRoundedIcons.Extensions,
                 title = stringResource(R.string.web_view_extensions_screen_no_plugins_installed_choose_a_zip_containing)
             )
         }
@@ -179,7 +181,7 @@ fun WebViewExtensionsScreen(onChanged: () -> Unit) {
                         }
                         if (exporting == extension.id) Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator(Modifier.size(22.dp), strokeWidth = 2.dp) }
                         else DsIconButton(
-                            icon = Icons.Outlined.Download,
+                            icon = DsRoundedIcons.Download,
                             label = stringResource(R.string.web_view_extensions_screen_download_as_zip),
                             enabled = exporting == null,
                             onClick = {
@@ -194,7 +196,7 @@ fun WebViewExtensionsScreen(onChanged: () -> Unit) {
                             }
                         )
                         DsIconButton(
-                            icon = Icons.Outlined.Delete,
+                            icon = DsRoundedIcons.Delete,
                             label = stringResource(R.string.browser_screen_remove),
                             tint = MaterialTheme.colorScheme.error,
                             enabled = !busy,
@@ -332,7 +334,7 @@ fun WebViewExtensionMcpPicker(onDismiss: () -> Unit, onSelect: (BrowserExtension
             val available = manager.extensions.filter { it.isEnabled && (it.toolCount > 0 || it.skillCount > 0) }
             if (available.isEmpty()) {
                 DsEmptyState(
-                    icon = Icons.Outlined.Extension,
+                    icon = DsRoundedIcons.Extensions,
                     title = stringResource(R.string.web_view_extensions_screen_enable_or_install_a_plugin_in_settings)
                 )
             } else {

@@ -1,5 +1,7 @@
 package ai.antigem.ui.settings
 
+import ai.antigem.ui.designsystem.DsRoundedIcons
+
 import ai.antigem.core.resources.R
 import androidx.compose.ui.res.stringResource
 import android.content.ClipData
@@ -163,7 +165,7 @@ fun SetupWithAiDialog(source: String, agent: AgentKind, reason: String?, onDismi
         ) {
             Column(Modifier.padding(16.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(Icons.Outlined.AutoAwesome, null, tint = accent, modifier = Modifier.size(20.dp))
+                    Icon(DsRoundedIcons.Agent, null, tint = accent, modifier = Modifier.size(20.dp))
                     Spacer(Modifier.width(8.dp))
                     Text(stringResource(R.string.setup_with_ai_dialog_set_up_with_ai), fontWeight = FontWeight.Bold, fontSize = 17.sp)
                 }
@@ -217,7 +219,7 @@ fun SetupWithAiDialog(source: String, agent: AgentKind, reason: String?, onDismi
                             modifier = Modifier.align(Alignment.TopEnd).padding(6.dp)
                         ) {
                             DsIconButton(
-                                icon = if (copied) Icons.Outlined.Check else Icons.Outlined.ContentCopy,
+                                icon = if (copied) DsRoundedIcons.Check else DsRoundedIcons.Copy,
                                 label = stringResource(R.string.copy_text),
                                 onClick = {
                                     copyText(context, prompt)
@@ -255,7 +257,7 @@ fun SetupWithAiLink(accent: Color, onClick: () -> Unit) {
         text = stringResource(R.string.setup_with_ai_dialog_set_up_with_ai),
         onClick = onClick,
         kind = DsButtonKind.TEXT,
-        leadingIcon = Icons.Outlined.AutoAwesome,
+        leadingIcon = DsRoundedIcons.Agent,
         contentColor = accent,
         minHeight = 36.dp
     )

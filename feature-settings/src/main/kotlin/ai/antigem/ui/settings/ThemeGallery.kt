@@ -1,5 +1,7 @@
 package ai.antigem.ui.settings
 
+import ai.antigem.ui.designsystem.DsRoundedIcons
+
 import ai.antigem.core.resources.R
 import androidx.compose.ui.res.stringResource
 import androidx.compose.foundation.background
@@ -161,7 +163,7 @@ internal fun ThemeCard(t: AppTheme, selected: Boolean, cardBg: Color, modifier: 
                 if (!t.builtIn) Text(stringResource(R.string.theme_gallery_custom), fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.55f))
             }
             if (onDelete != null) {
-                Icon(Icons.Outlined.Delete, stringResource(R.string.browser_screen_delete), tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.55f),
+                Icon(DsRoundedIcons.Delete, stringResource(R.string.browser_screen_delete), tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.55f),
                     modifier = Modifier.size(18.dp).clip(CircleShape).clickable { onDelete() })
                 Spacer(Modifier.width(4.dp))
             }

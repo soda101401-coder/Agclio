@@ -1,5 +1,7 @@
 package ai.antigem.ui.settings
 
+import ai.antigem.ui.designsystem.DsRoundedIcons
+
 import ai.antigem.ui.designsystem.DsSettingsGroup
 import ai.antigem.ui.designsystem.DsSettingsRow
 import ai.antigem.ui.designsystem.DsSectionHeader
@@ -199,7 +201,7 @@ private fun StemGuideDialog(onDismiss: () -> Unit) {
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     DsIconButton(
-                        icon = Icons.Default.Close,
+                        icon = DsRoundedIcons.Close,
                         label = stringResource(R.string.accounts_ui_close),
                         onClick = onDismiss,
                         modifier = Modifier.size(36.dp)
