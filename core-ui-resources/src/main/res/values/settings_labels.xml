@@ -36,7 +36,7 @@
     <string name="settings_section_termux_only_subtitle">"Works with the Termux environment"</string>
     <string name="settings_section_backups_title">"Backups &amp; Restore"</string>
     <string name="settings_section_backups_subtitle">"Backup rootfs environment and AGY chat histories"</string>
-    <string name="settings_section_data_protection_title">"Data Loss Protection"</string>
+    <string name="settings_section_data_protection_title">"Data protection"</string>
     <string name="settings_section_data_protection_subtitle">"Uninstall shield &amp; App Info clear data protection"</string>
     <string name="settings_section_project_checkpoints_title">"Project checkpoints"</string>
     <string name="settings_section_project_checkpoints_subtitle">"Go back to before any chat message: files restored with a preview"</string>
