@@ -63,10 +63,10 @@ object SharedTools {
     fun supported(context: Context): Boolean =
         Build.SUPPORTED_ABIS.firstOrNull() == "arm64-v8a" && AndroidHostRuntime.rustAvailable(context)
 
-    private fun target(root: File, tool: SharedTool): File? = runCatching {
+    private fun target(root: File, componentId: String): File? = runCatching {
         val store = File(checkNotNull(root.parentFile).canonicalFile, root.name)
         if (!Files.isDirectory(store.toPath(), NOFOLLOW_LINKS)) return@runCatching null
-        val target = File(store, "${tool.id}/$TARGET")
+        val target = File(store, "$componentId/$TARGET")
         target.takeIf { it.canonicalFile == it.absoluteFile && Files.isDirectory(it.toPath(), NOFOLLOW_LINKS) }
     }.getOrNull()
 
@@ -84,11 +84,32 @@ object SharedTools {
             executable.canonicalFile != executable.absoluteFile) null else release
     }.getOrNull()
 
+    private fun activeVersion(target: File): String? {
+        val index = File(target, "active")
+        if (!Files.isRegularFile(index.toPath(), NOFOLLOW_LINKS) || index.length() !in 1L..129L) return null
+        return index.readText().trim().takeIf(segment::matches)
+    }
+
     internal fun activeRelease(root: File, tool: SharedTool): File? = runCatching {
-        val target = target(root, tool) ?: return@runCatching null
-        val active = File(target, "active")
-        if (!Files.isRegularFile(active.toPath(), NOFOLLOW_LINKS) || active.length() !in 1L..129L) return@runCatching null
-        verifiedRelease(target, tool, active.readText().trim())
+        val target = target(root, tool.id) ?: return@runCatching null
+        val version = activeVersion(target) ?: return@runCatching null
+        verifiedRelease(target, tool, version)
+    }.getOrNull()
+
+    // Go components.Store publishes this release only after verifying the npm archive.
+    private fun bindCli(root: File, id: String, entrypoint: String, libc: RuntimeLibc): Mount? = runCatching {
+        val target = target(root, id) ?: return@runCatching null
+        val version = activeVersion(target) ?: return@runCatching null
+        val release = File(target, version)
+        val entry = File(release, entrypoint)
+        if (!Files.isDirectory(release.toPath(), NOFOLLOW_LINKS) ||
+            !Files.isRegularFile(entry.toPath(), NOFOLLOW_LINKS) || !entry.canExecute() ||
+            release.canonicalFile != release.absoluteFile || entry.canonicalFile != entry.absoluteFile ||
+            ':' in release.path || '\n' in release.path) return@runCatching null
+        val elf = RuntimeElf.read(entry) ?: return@runCatching null
+        if (elf.abi != "arm64-v8a" || elf.libc != libc) return@runCatching null
+        val guest = "/opt/agclio/cli/$id"
+        Mount(release.absolutePath, guest, File(guest, entrypoint).parent ?: return@runCatching null)
     }.getOrNull()
 
     fun version(context: Context, tool: SharedTool): String? = activeRelease(root(context), tool)?.name
@@ -118,7 +139,7 @@ object SharedTools {
                     Files.isRegularFile(it.toPath(), NOFOLLOW_LINKS)
             }.sumOf { it.length() }
         }.getOrDefault(0L)
-        val directory = target(root, tool) ?: return SharedToolInventory(null, emptyList(), cacheBytes)
+        val directory = target(root, tool.id) ?: return SharedToolInventory(null, emptyList(), cacheBytes)
         val releases = directory.listFiles().orEmpty().mapNotNull { file ->
             verifiedRelease(directory, tool, file.name)?.let {
                 runCatching { SharedToolRelease(it.name, releaseBytes(it)) }.getOrNull()
@@ -139,7 +160,7 @@ object SharedTools {
      * existing processes can keep their immutable binding while new launches select another version.
      */
     internal fun selectRelease(root: File, tool: SharedTool, version: String?) {
-        val directory = target(root, tool) ?: throw IOException("Component not installed")
+        val directory = target(root, tool.id) ?: throw IOException("Component not installed")
         val active = File(directory, "active").toPath()
         if (version == null) {
             Files.deleteIfExists(active)
@@ -257,11 +278,11 @@ object SharedTools {
 
     fun cancel(tool: SharedTool) { synchronized(lock) { jobs[tool]?.cancel() } }
 
-    internal data class Mount(val source: String, val guest: String)
+    internal data class Mount(val source: String, val guest: String, val pathEntry: String = "$guest/bin")
 
     /** A single launch snapshot: paths and mounts cannot disagree during an update. */
     internal data class Binding(val mounts: List<Mount>, val sdk: SharedAndroidSdk.Layout? = null) {
-        fun path(base: String): String = (mounts.map { "${it.guest}/bin" } + listOfNotNull(sdk?.let { "${it.guestRoot}/build-tools/36.0.0" }) + base).joinToString(":")
+        fun path(base: String): String = (mounts.map(Mount::pathEntry) + listOfNotNull(sdk?.let { "${it.guestRoot}/build-tools/36.0.0" }) + base).joinToString(":")
         fun encodedMounts(): String = (mounts + sdk?.mounts.orEmpty()).joinToString("\n") { "${it.source}:${it.guest}" }
         fun guestRoot(tool: SharedTool): String = mounts.firstOrNull {
             it.guest == "/opt/agclio/tools/${tool.id}"
@@ -283,7 +304,8 @@ object SharedTools {
             require(':' !in release.path && '\n' !in release.path)
             Mount(release.absolutePath, "/opt/agclio/tools/${tool.id}")
         }
-        return Binding(mounts, SharedAndroidSdk.layout(root, active))
+        val cli = listOfNotNull(bindCli(root, "opencode", "opencode", distro.libc))
+        return Binding(cli + mounts, SharedAndroidSdk.layout(root, active))
     }
 
     internal fun binding(context: Context, distro: LinuxTerminalRuntime, policy: LinuxExecPolicy): Binding =
