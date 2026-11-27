@@ -321,12 +321,10 @@ internal fun DevToolsMenuScreen(
     SettingsRowList(
         cardBg = cardBg,
         groups = listOf(
+            listOfNotNull(githubRow, androidDevRow, reaRow),
             listOfNotNull(
-                githubRow,
-                deviceTools.adb,
                 deviceTools.automation,
-                reaRow,
-                androidDevRow,
+                deviceTools.adb,
                 if (!chrootRunsPhone()) {
                     SettingsRowItem(
                         Icons.Outlined.Cable,

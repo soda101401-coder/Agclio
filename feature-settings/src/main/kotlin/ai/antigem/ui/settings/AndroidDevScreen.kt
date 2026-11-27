@@ -1,5 +1,8 @@
 package ai.antigem.ui.settings
 
+import ai.antigem.ui.designsystem.DsSettingsRow
+import ai.antigem.ui.designsystem.DsSettingsGroup
+
 import ai.antigem.core.resources.R
 import ai.antigem.data.adb.AdbConnectManager
 import ai.antigem.data.androiddev.AndroidDevManager
@@ -80,11 +83,12 @@ fun AndroidDevScreen(
     }
 
     var confirm by remember { mutableStateOf<String?>(null) }
-    var showInstallSteps by remember(state.anyReady) { mutableStateOf(!state.anyReady) }
+    var page by remember { mutableStateOf<String?>(null) }
+    var chosenFramework by remember { mutableStateOf(Framework.KOTLIN) }
     var showGuide by remember { mutableStateOf(false) }
 
     Column(
-        Modifier.fillMaxSize().bouncyVerticalScroll(rememberScrollState()).padding(16.dp),
+        Modifier.fillMaxSize().bouncyVerticalScroll(rememberScrollState()).padding(SettingsDesign.PageGutter),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         IntroCard(state, cardBg)
@@ -110,72 +114,55 @@ fun AndroidDevScreen(
             return@Column
         }
 
-        if (state.anyReady) {
-            DsGroupedCard(containerColor = cardBg) {
-                Column(Modifier.padding(horizontal = 8.dp, vertical = 4.dp)) {
-                    DsDisclosureHeader(
-                        title = "工具链安装与组件更新",
-                        summary = "${Framework.entries.count { state.ready(it) }}/${Framework.entries.size} 就绪",
-                        expanded = showInstallSteps,
-                        onToggle = { showInstallSteps = !showInstallSteps }
-                    )
-                }
+        SettingsSectionTitle("开发框架")
+        DevToolMenu(Framework.entries.map { framework ->
+            DevToolEntry(framework.label, Icons.Outlined.Code,
+                if (state.ready(framework)) "已就绪" else "未就绪", state.ready(framework)) {
+                chosenFramework = framework
+                page = "安装与更新"
             }
+        }, cardBg)
+        SettingsSectionTitle("工具链")
+        DevToolMenu(listOf(
+            DevToolEntry("安装与更新", Icons.Outlined.Download, state.filesUpdate?.let { "可更新" } ?: state.filesVersion?.let { "v$it" }) { page = "安装与更新" },
+            DevToolEntry("组件管理", Icons.Outlined.Build, "${state.installed.size}/${Component.entries.size}") { page = "组件管理" },
+            DevToolEntry("测试构建", Icons.Outlined.PlayArrow, state.testApks.size.takeIf { it > 0 }?.toString()) { page = "测试构建" },
+            DevToolEntry("环境诊断", Icons.Outlined.HealthAndSafety) { page = "环境诊断" },
+            DevToolEntry("技能与插件", Icons.Outlined.Extension) { page = "技能与插件" },
+            DevToolEntry("ADB 连接", Icons.Outlined.PhonelinkSetup, if (adb.connectedDevice != null) "已连接" else "未连接", adb.connectedDevice != null, onClick = onOpenAdbConnect)
+        ), cardBg)
+        DevToolMenu(buildList {
+            add(DevToolEntry("使用指南", Icons.Outlined.MenuBook) { showGuide = true })
+            if (state.installed.any { it == Component.SDK || it == Component.FLUTTER || it == Component.LAUNCHER })
+                add(DevToolEntry("存储管理", Icons.Outlined.Storage) { page = "存储管理" })
+        }, cardBg)
+        if (busy) {
+            DsLoadingRow(state.progress ?: state.task.orEmpty())
+            DsButton(text = stringResource(R.string.chat_input_bar_stop), kind = DsButtonKind.OUTLINE, onClick = AndroidDevManager::stop)
         }
-
-        DsExpandableContent(expanded = !state.anyReady || showInstallSteps || busy || state.filesUpdate != null) {
-            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                // Step 1: setup files
-                StepCard(
-                    1, stringResource(R.string.android_dev_screen_setup_files),
-                    when {
-                        state.filesUpdate != null -> stringResource(R.string.claude_settings_screen_update)
-                        state.filesVersion != null -> "v${state.filesVersion}"
-                        else -> null
-                    },
-                    cardBg, cardBorder,
-                    badgeColor = if (state.filesUpdate != null) Amber else QuotaGreen
-                ) {
-                    Hint(stringResource(R.string.android_dev_screen_the_setup_script_android_setup_sh_and))
-                    DevSourceRow(state.source, enabled = !busy)
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        when {
-                            state.filesVersion == null -> DsButton(
-                                text = stringResource(R.string.android_dev_screen_get_setup_files),
-                                enabled = !busy,
-                                leadingIcon = Icons.Outlined.Download,
-                                onClick = AndroidDevManager::downloadSetupFiles
-                            )
-                            state.filesUpdate != null -> DsButton(
-                                text = stringResource(R.string.android_dev_screen_update_to_v, state.filesUpdate.toString()),
-                                enabled = !busy,
-                                leadingIcon = Icons.Outlined.Download,
-                                onClick = AndroidDevManager::downloadSetupFiles
-                            )
-                            else -> DsButton(
-                                text = stringResource(R.string.android_dev_screen_download_again),
-                                enabled = !busy,
-                                kind = DsButtonKind.OUTLINE,
-                                onClick = AndroidDevManager::downloadSetupFiles
-                            )
-                        }
-                        if (state.filesVersion != null && state.filesUpdate == null) {
-                            DsButton(
-                                text = stringResource(R.string.android_dev_screen_check_for_update),
-                                enabled = !busy,
-                                kind = DsButtonKind.TEXT,
-                                onClick = AndroidDevManager::checkForUpdate
-                            )
-                        }
+        if (page == null) DevToolLog(state.log)
+    }
+    page?.let { selected ->
+        SettingsSubPage(title = selected, onBack = { page = null }) {
+            when (selected) {
+                "安装与更新" -> {
+                    DevToolSetupFiles(cardBg, state.filesVersion?.toString(), state.filesUpdate?.toString(),
+                        state.source, AndroidDevManager.DEFAULT_SOURCE, busy,
+                        stringResource(R.string.android_dev_screen_the_setup_script_android_setup_sh_and),
+                        onSource = { AndroidDevManager.setSource(it); AndroidDevManager.checkForUpdate() },
+                        onDownload = AndroidDevManager::downloadSetupFiles, onCheck = AndroidDevManager::checkForUpdate) {
+                        TaskOutput(state, "files")
                     }
-                    TaskOutput(state, "files")
+                    InstallStep(state, cardBg, cardBorder, chosenFramework)
                 }
-
-                // Step 2: frameworks & components
-                InstallStep(state, cardBg, cardBorder)
-            }
-        }
-
+                "组件管理" -> {
+                    DsSettingsGroup(Component.entries.size, containerColor = cardBg) { index ->
+                        PartRow(Component.entries[index], state, checked = false, busy = busy, onCheck = null)
+                    }
+                    if (isInstallTask(state.task) || isInstallTask(state.logTask)) BatchProgress(state)
+                    if (isInstallTask(state.task)) DsButton(text = stringResource(R.string.chat_input_bar_stop), kind = DsButtonKind.OUTLINE, onClick = AndroidDevManager::stop)
+                }
+                "测试构建" -> {
         // Step 3: test build
         StepCard(
             3,
@@ -191,19 +178,9 @@ fun AndroidDevScreen(
             }
         }
 
-        SkillCard(state, busy, cardBg, cardBorder, onOpenPlugins)
 
-        DevInfoCard("装到这台手机上", cardBg, cardBorder, pill = if (adb.connectedDevice != null) "adb 已连接" to QuotaGreen else "可选" to MaterialTheme.colorScheme.primary) {
-            Hint(stringResource(R.string.android_dev_screen_the_install_buttons_above_open_android_s))
-            val device = adb.connectedDevice
-            if (device != null) Mono("adb 已连接：${device.serial}")
-            else DsButton(
-                text = stringResource(R.string.android_dev_screen_set_up_adb_connect),
-                kind = DsButtonKind.OUTLINE,
-                onClick = onOpenAdbConnect
-            )
-        }
-
+                }
+                "环境诊断" -> {
         DevInfoCard("检查工具", cardBg, cardBorder) {
             Hint("列出 Ubuntu 中各工具版本：Java、SDK 平台、aapt2、adb、Node.js、Flutter、CMake。")
             DsButton(
@@ -216,13 +193,12 @@ fun AndroidDevScreen(
             TaskOutput(state, "doctor")
         }
 
-        FeatureGuideRow(
-            title = "Android 开发使用指南",
-            subtitle = "adev 命令用法、项目路径约束、终端手动安装与示例",
-            onClick = { showGuide = true }
-        )
 
-        RemoveCard(state, busy, cardBg, cardBorder) { confirm = it }
+                }
+                "技能与插件" -> SkillCard(state, busy, cardBg, cardBorder) { page = null; onOpenPlugins() }
+                "存储管理" -> RemoveCard(state, busy, cardBg, cardBorder, initiallyOpen = true) { confirm = it }
+            }
+        }
     }
 
     confirm?.let { what ->
@@ -339,43 +315,11 @@ private fun IntroCard(state: AndroidDevManager.State, cardBg: Color) {
     }
 }
 
-@Composable
-private fun DevSourceRow(source: String, enabled: Boolean) {
-    var editing by remember { mutableStateOf(false) }
-    var text by remember(source) { mutableStateOf(source) }
-    var error by remember { mutableStateOf<String?>(null) }
-    if (!editing) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(stringResource(R.string.android_dev_screen_from, source.toString()), fontSize = 12.sp, fontFamily = FontFamily.Monospace, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f))
-            DsButton(text = stringResource(R.string.android_dev_screen_change), enabled = enabled, kind = DsButtonKind.TEXT, minHeight = 34.dp, onClick = { editing = true })
-        }
-        return
-    }
-    DsTextField(
-        value = text,
-        onValueChange = { text = it; error = null },
-        singleLine = true,
-        label = stringResource(R.string.android_dev_screen_owner_repo_branch),
-        isError = error != null,
-        supportingText = error ?: stringResource(R.string.android_dev_screen_a_fork_of_the_antigem_plugins_repository),
-        modifier = Modifier.fillMaxWidth()
-    )
-    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        DsButton(text = stringResource(R.string.claude_providers_page_save), onClick = {
-            runCatching { AndroidDevManager.setSource(text) }
-                .onSuccess { editing = false; AndroidDevManager.checkForUpdate() }
-                .onFailure { error = it.message }
-        })
-        DsButton(text = stringResource(R.string.android_dev_screen_default), kind = DsButtonKind.TEXT, onClick = { text = AndroidDevManager.DEFAULT_SOURCE })
-        DsButton(text = stringResource(R.string.accounts_ui_cancel), kind = DsButtonKind.TEXT, onClick = { editing = false; text = source })
-    }
-}
-
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun InstallStep(state: AndroidDevManager.State, cardBg: Color, cardBorder: BorderStroke) {
+private fun InstallStep(state: AndroidDevManager.State, cardBg: Color, cardBorder: BorderStroke, initialFramework: Framework) {
     val busy = state.busy
-    val frameworks = remember { mutableStateListOf(Framework.KOTLIN) }
+    val frameworks = remember(initialFramework) { mutableStateListOf(initialFramework) }
     val extras = remember { mutableStateListOf<Component>() }
     val wanted = (frameworks.flatMap { AndroidDevManager.componentsFor(it) } + extras).distinct()
     val plan = AndroidDevManager.plan(wanted)
@@ -390,25 +334,26 @@ private fun InstallStep(state: AndroidDevManager.State, cardBg: Color, cardBorde
         Hint(stringResource(R.string.android_dev_screen_pick_what_you_want_to_build_everything))
 
         Text(stringResource(R.string.android_dev_screen_what_will_you_build), fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-        Framework.entries.forEach { f ->
+        DsSettingsGroup(Framework.entries.size, containerColor = cardBg) { index ->
+            val f = Framework.entries[index]
             FrameworkRow(f, state, f in frameworks, busy) { on ->
                 if (on) frameworks.add(f) else frameworks.remove(f)
             }
         }
         Text(stringResource(R.string.android_dev_screen_extras), fontSize = 13.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 4.dp))
-        listOf(Component.ADB, Component.NDK).forEach { c ->
+        DsSettingsGroup(2, containerColor = cardBg) { index ->
+            val c = listOf(Component.ADB, Component.NDK)[index]
             PartRow(c, state, checked = c in extras, busy = busy) { on -> if (on) extras.add(c) else extras.remove(c) }
         }
 
         if (isInstallTask(state.task) || isInstallTask(state.logTask)) BatchProgress(state)
         if (!busy) {
-            if (plan.isNotEmpty()) Hint(stringResource(R.string.android_dev_screen_installs_part, plan.size.toString(), (if (plan.size == 1) "" else "s").toString(), (plan.joinToString(", ") { it.label }).toString()))
+            if (plan.isNotEmpty()) Hint("将安装 ${plan.size} 个组件：${plan.joinToString(", ") { it.label }}")
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 DsButton(
                     text = if (plan.isEmpty()) stringResource(R.string.android_dev_screen_nothing_to_install) else stringResource(R.string.android_dev_screen_install_selected, plan.size.toString()),
                     enabled = plan.isNotEmpty(),
-                    leadingIcon = Icons.Outlined.Download,
-                    onClick = { AndroidDevManager.installAll(plan) }
+                                        onClick = { AndroidDevManager.installAll(plan) }
                 )
             }
             if (!state.filesReady) Hint(stringResource(R.string.android_dev_screen_the_setup_files_are_downloaded_first))
@@ -417,23 +362,11 @@ private fun InstallStep(state: AndroidDevManager.State, cardBg: Color, cardBorde
             DsButton(
                 text = stringResource(R.string.chat_input_bar_stop),
                 kind = DsButtonKind.DANGER,
-                leadingIcon = Icons.Outlined.StopCircle,
-                onClick = AndroidDevManager::stop
+                                onClick = AndroidDevManager::stop
             )
         }
 
-        var showParts by remember { mutableStateOf(false) }
-        DsDisclosureHeader(
-            title = if (showParts) stringResource(R.string.android_dev_screen_hide_the_parts) else stringResource(R.string.android_dev_screen_all_parts_install_repair_or_update_one),
-            expanded = showParts,
-            onToggle = { showParts = !showParts },
-            compact = true
-        )
-        DsExpandableContent(expanded = showParts) {
-            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Component.entries.forEach { c -> PartRow(c, state, checked = false, busy = busy, onCheck = null) }
-            }
-        }
+
     }
 }
 
@@ -441,18 +374,16 @@ private fun InstallStep(state: AndroidDevManager.State, cardBg: Color, cardBorde
 private fun FrameworkRow(f: Framework, state: AndroidDevManager.State, checked: Boolean, busy: Boolean, onCheck: (Boolean) -> Unit) {
     val ready = state.ready(f)
     val missing = AndroidDevManager.componentsFor(f).filter { it !in state.installed }
-    Surface(shape = RoundedCornerShape(AntiGemDesign.radii.sm), color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.03f)) {
-        Row(Modifier.fillMaxWidth().clickable(enabled = !busy && !ready) { onCheck(!checked) }.padding(horizontal = 6.dp, vertical = 6.dp), verticalAlignment = Alignment.Top) {
-            if (ready) Icon(Icons.Outlined.CheckCircle, stringResource(R.string.android_dev_screen_ready), tint = QuotaGreen, modifier = Modifier.padding(12.dp).size(22.dp))
-            else DsCheckbox(checked = checked, enabled = !busy, onCheckedChange = onCheck)
-            Column(Modifier.weight(1f).padding(top = 10.dp, end = 8.dp, bottom = 4.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text(f.label, fontSize = 13.5.sp, fontWeight = FontWeight.Medium)
-                Text(
-                    if (ready) stringResource(R.string.android_dev_screen_ready) else stringResource(R.string.android_dev_screen_needs, f.size.toString(), (missing.joinToString(", ") { it.label }).toString()),
-                    fontSize = 11.5.sp, color = if (ready) QuotaGreen else MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                Text(f.description, fontSize = 11.5.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
+    Column {
+        DsSettingsRow(title = f.label, subtitle = if (ready) "已就绪" else f.size.toString(),
+            leading = {
+                if (ready) Icon(Icons.Outlined.CheckCircle, null, tint = QuotaGreen)
+                else DsCheckbox(checked = checked, enabled = !busy, onCheckedChange = onCheck)
+            },
+            enabled = !busy || ready, onClick = if (!busy && !ready) ({ onCheck(!checked) }) else null)
+        if (checked && !ready) Column(Modifier.padding(horizontal = SettingsDesign.PageGutter, vertical = 6.dp)) {
+            Hint(f.description)
+            if (missing.isNotEmpty()) Hint("需要：${missing.joinToString(", ") { it.label }}")
         }
     }
 }
@@ -461,48 +392,14 @@ private fun FrameworkRow(f: Framework, state: AndroidDevManager.State, checked: 
 private fun PartRow(c: Component, state: AndroidDevManager.State, checked: Boolean, busy: Boolean, onCheck: ((Boolean) -> Unit)?) {
     val installed = c in state.installed
     val running = state.installing == c
-    var expanded by remember { mutableStateOf(false) }
-    Surface(shape = RoundedCornerShape(AntiGemDesign.radii.sm), color = MaterialTheme.colorScheme.onSurface.copy(alpha = if (running) 0.08f else 0.03f)) {
-        Column(Modifier.fillMaxWidth().clickable { expanded = !expanded }.padding(horizontal = 6.dp, vertical = 4.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                when {
-                    installed -> Icon(Icons.Outlined.CheckCircle, stringResource(R.string.claude_settings_screen_installed), tint = QuotaGreen, modifier = Modifier.padding(12.dp).size(22.dp))
-                    onCheck != null -> DsCheckbox(checked = checked, enabled = !busy, onCheckedChange = onCheck)
-                    else -> Icon(Icons.Outlined.RadioButtonUnchecked, stringResource(R.string.android_dev_screen_not_installed), tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.35f), modifier = Modifier.padding(12.dp).size(22.dp))
-                }
-                Column(Modifier.weight(1f)) {
-                    Text(c.label, fontSize = 13.5.sp, fontWeight = FontWeight.Medium)
-                    Text(
-                        if (state.chroot && c == Component.CONTAINER) "这台手机的运行环境" else c.size + when {
-                            running -> " · 安装中…"
-                            installed -> " · 已安装"
-                            else -> ""
-                        },
-                        fontSize = 11.5.sp,
-                        color = if (running) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-                if (running) {
-                    CircularProgressIndicator(Modifier.padding(end = 12.dp).size(18.dp), strokeWidth = 2.dp)
-                } else if (!(state.chroot && c == Component.CONTAINER)) {
-                    DsButton(
-                        text = if (installed) (if (c == Component.FLUTTER) stringResource(R.string.claude_settings_screen_update) else stringResource(R.string.android_dev_screen_reinstall)) else stringResource(R.string.claude_settings_screen_install),
-                        enabled = !busy,
-                        kind = DsButtonKind.TEXT,
-                        minHeight = 34.dp,
-                        onClick = { AndroidDevManager.install(c) }
-                    )
-                }
-            }
-            if (expanded || running) {
-                Text(c.description, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(start = 12.dp, end = 12.dp, bottom = 8.dp))
-                val missing = c.needs.filter { it !in state.installed }
-                if (missing.isNotEmpty() && !installed) {
-                    Text(stringResource(R.string.android_dev_screen_also_installs, (missing.joinToString(", ") { it.label }).toString()), fontSize = 11.5.sp, color = Amber, modifier = Modifier.padding(start = 12.dp, bottom = 8.dp))
-                }
-            }
-        }
-    }
+    val missing = c.needs.filter { it !in state.installed }
+    DevToolPartRow(c.label, if (state.chroot && c == Component.CONTAINER) "当前运行环境" else c.size +
+        when { running -> " · 安装中"; installed -> " · 已安装"; else -> "" },
+        c.description, installed, running, checked, busy,
+        missing.takeIf { it.isNotEmpty() && !installed }?.let { "同时安装：${it.joinToString(", ") { item -> item.label }}" },
+        onCheck = onCheck, actionLabel = if (state.chroot && c == Component.CONTAINER) null else
+            stringResource(if (installed) (if (c == Component.FLUTTER) R.string.claude_settings_screen_update else R.string.android_dev_screen_reinstall) else R.string.claude_settings_screen_install),
+        onAction = { AndroidDevManager.install(c) })
 }
 
 @Composable
@@ -560,7 +457,7 @@ private fun BatchProgress(state: AndroidDevManager.State) {
             DsLoadingRow(statusText)
         }
     }
-    if (isInstallTask(state.logTask) && state.log.isNotEmpty()) LogBox(state.log)
+    if (isInstallTask(state.logTask) && state.log.isNotEmpty()) DevToolLog(state.log)
 }
 
 @Composable
@@ -570,7 +467,7 @@ private fun TaskOutput(state: AndroidDevManager.State, task: String) {
         DsLoadingRow(statusText)
         DsButton(text = stringResource(R.string.chat_input_bar_stop), kind = DsButtonKind.OUTLINE, onClick = AndroidDevManager::stop)
     }
-    if (state.logTask == task && state.log.isNotEmpty()) LogBox(state.log)
+    if (state.logTask == task && state.log.isNotEmpty()) DevToolLog(state.log)
 }
 
 @Composable
@@ -602,9 +499,9 @@ private fun SkillCard(state: AndroidDevManager.State, busy: Boolean, cardBg: Col
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun RemoveCard(state: AndroidDevManager.State, busy: Boolean, cardBg: Color, @Suppress("UNUSED_PARAMETER") cardBorder: BorderStroke, onConfirm: (String) -> Unit) {
+private fun RemoveCard(state: AndroidDevManager.State, busy: Boolean, cardBg: Color, @Suppress("UNUSED_PARAMETER") cardBorder: BorderStroke, initiallyOpen: Boolean = false, onConfirm: (String) -> Unit) {
     if (state.installed.none { it == Component.SDK || it == Component.FLUTTER || it == Component.LAUNCHER }) return
-    var open by remember { mutableStateOf(false) }
+    var open by remember { mutableStateOf(initiallyOpen) }
     DsGroupedCard(containerColor = cardBg) {
         Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             DsDisclosureHeader(
@@ -615,7 +512,7 @@ private fun RemoveCard(state: AndroidDevManager.State, busy: Boolean, cardBg: Co
             DsExpandableContent(expanded = open) {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.padding(horizontal = 4.dp)) {
                     Hint(
-                        if (state.chroot) "你的项目永远不会被删除。Ubuntu chroot 本身在它自己的页面删除（智能体运行位置 → Ubuntu chroot）。"
+                        if (state.chroot) "你的项目永远不会被删除。Ubuntu chroot 本身在它自己的页面删除（运行环境 → Ubuntu chroot）。"
                         else "你的项目永远不会被删除。Ubuntu 容器本身在 REA 页面移除（删除容器），因为两者共用它。"
                     )
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {

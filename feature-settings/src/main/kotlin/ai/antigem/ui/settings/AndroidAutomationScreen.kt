@@ -71,11 +71,12 @@ fun AndroidAutomationScreen(cardBg: Color, cardBorder: BorderStroke, onOpenAdbCo
     var enablingViaRoot by remember { mutableStateOf(false) }
     var pendingEnableAction by remember { mutableStateOf<(() -> Unit)?>(null) }
     var showGuide by remember { mutableStateOf(false) }
+    var showAuthorization by remember { mutableStateOf(false) }
     val enabling = enablingViaAdb || enablingViaShizuku || enablingViaRoot
     val adbDevice = adb.connectedDevice
 
     Column(
-        Modifier.fillMaxSize().bouncyVerticalScroll(rememberScrollState()).padding(16.dp),
+        Modifier.fillMaxSize().bouncyVerticalScroll(rememberScrollState()).padding(SettingsDesign.PageGutter),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         val (tint, title) = when {
@@ -83,13 +84,33 @@ fun AndroidAutomationScreen(cardBg: Color, cardBorder: BorderStroke, onOpenAdbCo
             enabledInSettings -> Amber to stringResource(R.string.agclio_ui_accessibility_not_running)
             else -> MaterialTheme.colorScheme.onSurfaceVariant to stringResource(R.string.agclio_ui_accessibility_not_granted)
         }
-        DsSettingsGroup(1, containerColor = cardBg) {
-            DsSettingsRow(stringResource(R.string.android_automation_screen_accessibility_service),
-                icon = Icons.Outlined.TouchApp, trailing = {
-                    Text(title, color = tint, style = AntiGemDesign.typography.rowSubtitle)
-                })
+        val screenshots = AndroidAutomation.canTakeScreenshots()
+        DsSettingsGroup(3, containerColor = cardBg) { index ->
+            when (index) {
+                0 -> DsSettingsRow(stringResource(R.string.android_automation_screen_accessibility_service),
+                    icon = Icons.Outlined.TouchApp, trailing = { Text(title, color = tint, style = AntiGemDesign.typography.rowSubtitle) },
+                    showChevron = true, onClick = { showAuthorization = true })
+                1 -> DsSettingsRow(stringResource(R.string.android_automation_screen_screenshots),
+                    icon = Icons.Outlined.PhotoCamera,
+                    subtitle = if (screenshots) stringResource(R.string.agclio_ui_screenshot_protected)
+                        else stringResource(R.string.android_automation_screen_android_10_and_older_can_t_take),
+                    trailingText = if (screenshots && running) stringResource(R.string.agclio_ui_available)
+                        else stringResource(R.string.agclio_ui_unavailable))
+                2 -> DsSettingsRow(stringResource(R.string.android_automation_screen_adb_optional),
+                    icon = Icons.Outlined.PhonelinkSetup,
+                    trailingText = if (adbDevice != null) stringResource(R.string.connection_status_connected) else stringResource(R.string.settings_dialog_not_connected),
+                    showChevron = true, onClick = onOpenAdbConnect, subtitle = adbDevice?.serial)
+            }
         }
 
+        FeatureGuideRow(
+            title = "Android 自动化使用指南",
+            subtitle = "MCP 接入方式、可用工具列表与受限设置排查",
+            onClick = { showGuide = true }
+        )
+    }
+
+    if (showAuthorization) SettingsSubPage(title = stringResource(R.string.android_automation_screen_accessibility_service), onBack = { showAuthorization = false }) {
         DsHintBanner(
             text = stringResource(R.string.agclio_ui_accessibility_risk),
             icon = Icons.Outlined.WarningAmber,
@@ -100,17 +121,17 @@ fun AndroidAutomationScreen(cardBg: Color, cardBorder: BorderStroke, onOpenAdbCo
             Column(Modifier.fillMaxWidth().padding(AntiGemDesign.spacing.lg),
                 verticalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.sm)) {
             if (!running) {
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    DsButton(
-                        text = stringResource(R.string.android_automation_screen_open_accessibility),
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    AgentSettingAction(
+                        title = stringResource(R.string.android_automation_screen_open_accessibility), icon = Icons.Outlined.Settings,
                         onClick = { pendingEnableAction = { AndroidAutomation.openAccessibilitySettings(context) } }
                     )
                     if (adbDevice != null) {
-                        DsButton(
-                            text = if (enablingViaAdb) stringResource(R.string.android_automation_screen_turning_on) else stringResource(R.string.android_automation_screen_turn_on_with_adb),
+                        AgentSettingAction(
+                            icon = Icons.Outlined.PhonelinkSetup,
+                            title = if (enablingViaAdb) stringResource(R.string.android_automation_screen_turning_on) else stringResource(R.string.android_automation_screen_turn_on_with_adb),
                             enabled = !enabling,
-                            loading = enablingViaAdb,
-                            kind = DsButtonKind.OUTLINE,
+                            busy = enablingViaAdb,
                             onClick = {
                                 pendingEnableAction = {
                                     enablingViaAdb = true; adbError = null
@@ -123,16 +144,15 @@ fun AndroidAutomationScreen(cardBg: Color, cardBorder: BorderStroke, onOpenAdbCo
                         )
                     }
                     when (shizuku) {
-                        ShizukuAutomation.Status.UNAUTHORIZED -> DsButton(
-                            text = "授予 Shizuku 权限",
-                            kind = DsButtonKind.OUTLINE,
+                        ShizukuAutomation.Status.UNAUTHORIZED -> AgentSettingAction(
+                            title = "授予 Shizuku 权限", icon = Icons.Outlined.Security,
                             onClick = { shizukuError = ShizukuAutomation.requestPermission().exceptionOrNull()?.message }
                         )
-                        ShizukuAutomation.Status.READY -> DsButton(
-                            text = if (enablingViaShizuku) "正在开启…" else "通过 Shizuku 开启",
+                        ShizukuAutomation.Status.READY -> AgentSettingAction(
+                            icon = Icons.Outlined.Security,
+                            title = if (enablingViaShizuku) "正在开启…" else "通过 Shizuku 开启",
                             enabled = !enabling,
-                            loading = enablingViaShizuku,
-                            kind = DsButtonKind.OUTLINE,
+                            busy = enablingViaShizuku,
                             onClick = {
                                 pendingEnableAction = {
                                     enablingViaShizuku = true
@@ -156,11 +176,11 @@ fun AndroidAutomationScreen(cardBg: Color, cardBorder: BorderStroke, onOpenAdbCo
                         )
                         else -> Unit
                     }
-                    DsButton(
-                        text = if (enablingViaRoot) "正在开启…" else "通过 Root 开启",
+                    AgentSettingAction(
+                        icon = Icons.Outlined.AdminPanelSettings,
+                        title = if (enablingViaRoot) "正在开启…" else "通过 Root 开启",
                         enabled = !enabling,
-                        loading = enablingViaRoot,
-                        kind = DsButtonKind.OUTLINE,
+                        busy = enablingViaRoot,
                         onClick = {
                             pendingEnableAction = {
                                 enablingViaRoot = true
@@ -179,7 +199,7 @@ fun AndroidAutomationScreen(cardBg: Color, cardBorder: BorderStroke, onOpenAdbCo
                 Hint(shizuku.label)
                 shizukuError?.let { DsHintBanner(text = it, icon = Icons.Outlined.ErrorOutline, tone = DsStatusTone.DANGER) }
                 adbError?.let { DsHintBanner(text = it, icon = Icons.Outlined.ErrorOutline, tone = DsStatusTone.DANGER) }
-                DsHintBanner(
+                if (android.os.Build.VERSION.SDK_INT >= 33) DsHintBanner(
                     text = stringResource(R.string.agclio_ui_restricted_settings),
                     icon = Icons.Outlined.Info,
                     tone = DsStatusTone.WARNING,
@@ -194,34 +214,13 @@ fun AndroidAutomationScreen(cardBg: Color, cardBorder: BorderStroke, onOpenAdbCo
                     }
                 )
             } else {
-                DsButton(
-                    text = stringResource(R.string.android_automation_screen_turn_off_in_accessibility),
-                    onClick = { AndroidAutomation.openAccessibilitySettings(context) },
-                    kind = DsButtonKind.OUTLINE
-                )
+                AgentSettingAction(title = stringResource(R.string.android_automation_screen_turn_off_in_accessibility),
+                    icon = Icons.Outlined.Settings, onClick = { AndroidAutomation.openAccessibilitySettings(context) })
             }
             }
         }
 
-        val screenshots = AndroidAutomation.canTakeScreenshots()
-        DsSettingsGroup(2, containerColor = cardBg) { index ->
-            when (index) {
-                0 -> DsSettingsRow(stringResource(R.string.android_automation_screen_screenshots),
-                    subtitle = if (screenshots) stringResource(R.string.agclio_ui_screenshot_protected)
-                        else stringResource(R.string.android_automation_screen_android_10_and_older_can_t_take),
-                    trailingText = if (screenshots && running) stringResource(R.string.agclio_ui_available)
-                        else stringResource(R.string.agclio_ui_unavailable))
-                1 -> DsSettingsRow(stringResource(R.string.android_automation_screen_adb_optional),
-                    trailingText = if (adbDevice != null) stringResource(R.string.connection_status_connected) else stringResource(R.string.settings_dialog_not_connected),
-                    showChevron = true, onClick = onOpenAdbConnect, subtitle = adbDevice?.serial)
-            }
-        }
 
-        FeatureGuideRow(
-            title = "Android 自动化使用指南",
-            subtitle = "MCP 接入方式、可用工具列表与受限设置排查",
-            onClick = { showGuide = true }
-        )
     }
 
     pendingEnableAction?.let { action ->

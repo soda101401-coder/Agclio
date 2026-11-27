@@ -100,8 +100,8 @@
     <string name="settings_skill_plugin_count">"%1$d 项技能 · %2$d 个插件"</string>
     <string name="settings_termux_api_app">"Termux:API 应用"</string>
     <string name="settings_termux_no_app">"无需安装应用"</string>
-    <string name="settings_termux_builtin_desc">"AntiGem 可处理剪贴板、提示消息、手电筒、振动、文字转语音、电量、音量及通知。位置、相机、传感器、短信等其他命令会提示需要安装 AntiGem 的 Termux:API 应用。"</string>
-    <string name="settings_termux_external_title">"AntiGem 的 Termux:API 应用"</string>
+    <string name="settings_termux_builtin_desc">"Agclio 可处理剪贴板、提示消息、手电筒、振动、文字转语音、电量、音量及通知。位置、相机、传感器、短信等其他命令会提示需要安装 Agclio 的 Termux:API 应用。"</string>
+    <string name="settings_termux_external_title">"Agclio 的 Termux:API 应用"</string>
     <string name="settings_termux_external_desc">"所有 termux-* 命令均由此应用（%1$s）处理。"</string>
     <string name="settings_termux_package">"termux-api 软件包"</string>
     <string name="settings_termux_package_desc">"终端中的 termux-* 命令"</string>

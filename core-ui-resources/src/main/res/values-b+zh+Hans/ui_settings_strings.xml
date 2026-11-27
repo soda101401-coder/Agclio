@@ -14,13 +14,13 @@
     <string name="adb_connect_screen_wireless_debugging_needs_android_11_or_newer">"无线调试需要 Android 11 或更高版本。在此手机上，从计算机运行一次“adb tcpip 5555”，然后连接到下面的 localhost 端口 5555。"</string>
     <string name="adb_connect_screen_open_about_phone_and_tap_build_number">"打开“关于手机”并点击“版本号”7 次以解锁“开发者选项”。"</string>
     <string name="adb_connect_screen_in_developer_options_turn_on_wireless_debugging">"在开发者选项中，打开无线调试。你的手机必须连接 Wi-Fi。"</string>
-    <string name="adb_connect_screen_ready_wireless_debugging_uses_a_new_port">"准备好。无线调试每次开启时都会使用一个新端口；AntiGem 为你找到它。"</string>
+    <string name="adb_connect_screen_ready_wireless_debugging_uses_a_new_port">"准备好。无线调试每次开启时都会使用一个新端口；Agclio 为你找到它。"</string>
     <string name="adb_connect_screen_open_wireless_debugging">"打开无线调试"</string>
     <string name="adb_connect_screen_open_about_phone">"打开关于手机"</string>
     <string name="adb_connect_screen_pair_this_device">"与此设备配对"</string>
     <string name="adb_connect_screen_paired">"已配对"</string>
     <string name="adb_connect_screen_once">"仅一次"</string>
-    <string name="adb_connect_screen_notifications_are_off_for_antigem_the_pairing">"AntiGem 的通知已关闭。配对代码会在通知中输入，因此请先允许它们。"</string>
+    <string name="adb_connect_screen_notifications_are_off_for_antigem_the_pairing">"Agclio 的通知已关闭。配对代码会在通知中输入，因此请先允许它们。"</string>
     <string name="adb_connect_screen_allow_notifications">"允许通知"</string>
     <string name="adb_connect_screen_pair_again">"再次配对"</string>
     <string name="adb_connect_screen_start_pairing">"开始配对"</string>
@@ -28,7 +28,7 @@
     <string name="adb_connect_screen_auto">"自动"</string>
     <string name="adb_connect_screen_leave_the_port_empty_to_find_it">"将端口留空即可自动找到它（仅限此手机）。对于其他设备，输入其 IP 和端口。"</string>
     <string name="adb_connect_screen_reconnect_automatically">"自动重新连接"</string>
-    <string name="adb_connect_screen_when_wireless_debugging_turns_on_again_for">"当无线调试再次打开时，例如 Wi-Fi 重新连接后，AntiGem 会找到新端口并在运行时进行连接。"</string>
+    <string name="adb_connect_screen_when_wireless_debugging_turns_on_again_for">"当无线调试再次打开时，例如 Wi-Fi 重新连接后，Agclio 会找到新端口并在运行时进行连接。"</string>
     <string name="adb_connect_screen_devices">"设备"</string>
     <string name="adb_connect_screen_use_it_in_the_terminal">"在终端中使用它"</string>
     <string name="adb_connect_screen_stay_in_settings_while_you_do_this">"执行此操作时请留在“设置”中。一旦你离开，Android 就会关闭配对对话框。"</string>
@@ -105,9 +105,9 @@
     <string name="android_automation_screen_adds_what_accessibility_can_t_do_pressing">"添加了辅助功能无法执行的操作：按任意键、安装、卸载和强制停止应用程序以及运行 adb shell 命令。"</string>
     <string name="android_automation_screen_open_adb_connect">"打开 ADB 连接"</string>
     <string name="android_automation_screen_then_add_the_mcp">"然后添加 MCP"</string>
-    <string name="android_dev_screen_the_tools_install_into_antigem_s_terminal">"这些工具安装到 AntiGem 的终端中。在“设置”→“终端和外壳”中安装它，然后返回此处。"</string>
+    <string name="android_dev_screen_the_tools_install_into_antigem_s_terminal">"这些工具安装到 Agclio 的终端中。在「运行环境」中安装内置终端，然后返回此处。"</string>
     <string name="android_dev_screen_setup_files">"安装文件"</string>
-    <string name="android_dev_screen_the_setup_script_android_setup_sh_and">安装脚本（android-setup.sh）和 adev 命令不属于应用本身。需要时，应用会从 AntiGem 插件仓库下载它们。</string>
+    <string name="android_dev_screen_the_setup_script_android_setup_sh_and">安装脚本（android-setup.sh）和 adev 命令不属于应用本身。需要时，应用会从 Agclio 插件仓库下载它们。</string>
     <string name="android_dev_screen_get_setup_files">"获取安装文件"</string>
     <string name="android_dev_screen_update_to_v">"更新至 v %1$s"</string>
     <string name="android_dev_screen_download_again">"再次下载"</string>
@@ -129,7 +129,7 @@
     <string name="android_dev_screen_from">"来自 %1$s"</string>
     <string name="android_dev_screen_change">"改变"</string>
     <string name="android_dev_screen_owner_repo_branch">"所有者/repo@branch"</string>
-    <string name="android_dev_screen_a_fork_of_the_antigem_plugins_repository">"AntiGem 插件仓库的一个分支，用于测试对设置的更改。"</string>
+    <string name="android_dev_screen_a_fork_of_the_antigem_plugins_repository">"Agclio 插件仓库的一个分支，用于测试对设置的更改。"</string>
     <string name="android_dev_screen_default">"默认"</string>
     <string name="android_dev_screen_of_ready">"%1$s 或 %2$s 准备就绪"</string>
     <string name="android_dev_screen_pick_what_you_want_to_build_everything">"选择你想要构建的内容。它所需的一切都已为你安装，一个又一个。"</string>
@@ -139,7 +139,7 @@
     <string name="android_dev_screen_nothing_to_install">"没有什么可安装的"</string>
     <string name="android_dev_screen_install_selected">"安装选定的（%1$s）"</string>
     <string name="android_dev_screen_the_setup_files_are_downloaded_first">"首先下载安装文件。"</string>
-    <string name="android_dev_screen_keep_antigem_open_the_screen_stays_on">"保持 AntiGem 打开：运行时屏幕保持打开状态。中途停车是安全的；再次安装该部件即可完成。"</string>
+    <string name="android_dev_screen_keep_antigem_open_the_screen_stays_on">"保持 Agclio 打开：运行时屏幕保持打开状态。中途停止是安全的；再次安装该部件即可完成。"</string>
     <string name="android_dev_screen_hide_the_parts">"隐藏零件"</string>
     <string name="android_dev_screen_all_parts_install_repair_or_update_one">"所有部件（安装、修理或更新一个）"</string>
     <string name="android_dev_screen_needs">"%1$s ·需要 %2$s"</string>
@@ -155,7 +155,7 @@
     <string name="android_dev_screen_install_kotlin_java_above_first">请先安装上方的 Kotlin/Java。</string>
     <string name="android_dev_screen_adev_runs_a_command_in_the_container">"adev 在当前文件夹中的 PATH 上使用 Java、SDK、Gradle、Flutter 和 Node.js 的容器中运行命令。adev-new 还制作了 Flutter（颤振）和 React Native（rn）项目。将项目保存在 Termux 主目录中，而不是共享存储上。"</string>
     <string name="android_dev_screen_try_in_chat">"在聊天中尝试"</string>
-    <string name="android_dev_screen_a_skills_only_plugin_from_the_antigem">"来自 AntiGem 插件仓库的仅限技能的插件。它教智能体检查设置，安装缺少的内容（首先询问你），使用 adev-new 创建项目，使用 adev 构建，安装 APK 并修复在手机上构建的常见错误。"</string>
+    <string name="android_dev_screen_a_skills_only_plugin_from_the_antigem">"来自 Agclio 插件仓库的仅限技能的插件。它教智能体检查设置，安装缺少的内容（首先询问你），使用 adev-new 创建项目，使用 adev 构建，安装 APK 并修复在手机上构建的常见错误。"</string>
     <string name="android_dev_screen_update_skill">"更新技能"</string>
     <string name="android_dev_screen_install_skill">"安装技巧"</string>
     <string name="android_dev_screen_plugins">"插件"</string>
@@ -227,7 +227,7 @@
     <string name="git_hub_screen_sign_in_with_your_browser_github_shows">"使用浏览器登录：GitHub 显示一个简短的代码进行确认，然后 git、终端和你的智能体可以使用你的仓库，也可以是私有仓库。"</string>
     <string name="git_hub_screen_sign_in_with_browser">"使用浏览器登录"</string>
     <string name="git_hub_screen_your_one_time_code">"你的一次性代码"</string>
-    <string name="git_hub_screen_1_tap_the_button_below_the_code">"1. 点击下面的按钮：复制代码并打开 GitHub。\n2. 粘贴代码并批准 AntiGem 的访问。\n3.回到这里；登录自行完成。"</string>
+    <string name="git_hub_screen_1_tap_the_button_below_the_code">"1. 点击下面的按钮：复制代码并打开 GitHub。\n2. 粘贴代码并批准 Agclio 的访问。\n3.回到这里；登录自行完成。"</string>
     <string name="git_hub_screen_copy_code_open_github">"复制代码并打开 GitHub"</string>
     <string name="git_hub_screen_hide_token_sign_in">"隐藏令牌登录"</string>
     <string name="git_hub_screen_use_a_personal_access_token_instead">"请改用个人访问令牌"</string>
@@ -399,8 +399,8 @@
     <string name="rea_groups_screen_no_tools_match">"没有匹配的工具。"</string>
     <string name="rea_groups_screen_not_in_the_installed_rea_s_tool">"不在已安装的 REA 的工具列表中"</string>
     <string name="rea_groups_screen_what_it_is_for_optional">"它的用途是什么（可选）"</string>
-    <string name="rea_screen_rea_installs_into_antigem_s_terminal_install">"REA 安装到 AntiGem 的终端中。在“设置”→“终端和外壳”中安装它，然后返回此处。"</string>
-    <string name="rea_screen_rea_s_setup_scripts_rea_setup_sh">"REA 的设置脚本（rea-setup.sh、rea-mcp 启动器和默认工具组）不是应用程序的一部分。当你需要它们时，可以从 AntiGem 插件仓库下载它们。"</string>
+    <string name="rea_screen_rea_installs_into_antigem_s_terminal_install">"REA 安装到 Agclio 的终端中。在「运行环境」中安装内置终端，然后返回此处。"</string>
+    <string name="rea_screen_rea_s_setup_scripts_rea_setup_sh">"REA 的设置脚本（rea-setup.sh、rea-mcp 启动器和默认工具组）不是应用程序的一部分。当你需要它们时，可以从 Agclio 插件仓库下载它们。"</string>
     <string name="rea_screen_groups">"%1$s 组"</string>
     <string name="rea_screen_rea_has_over_200_tools_tool_groups">"REA 有 200 多种工具。工具组决定每个 REA 服务器允许智能体使用哪些工具；在直接显示其工具的服务器上，每个工具还会消耗每个请求的上下文。从内置组开始并随时更改它们：添加或删除工具，或创建你自己的工具。"</string>
     <string name="rea_screen_the_default_groups_come_with_the_setup">"默认组随安装文件一起提供。"</string>
@@ -412,7 +412,7 @@
     <string name="rea_screen_run_health_check">"运行健康检查"</string>
     <string name="rea_screen_rea_s_phone_tools_installed_apps_pulling">"REA 的手机工具（安装的应用程序、拉取 APK、logcat、屏幕截图、启动应用程序）使用 adb。安装上面的 adb，然后将终端的 adb 通过无线调试连接到此手机上。如果没有它，智能体仍然可以读取已安装应用程序的 APK：pm path &lt;package&gt; 给出路径。"</string>
     <string name="rea_screen_reverse_engineering_with_rea">"使用 REA 进行逆向工程"</string>
-    <string name="rea_screen_let_agents_take_apart_android_apps_apk">"让智能体拆解 Android 应用（APK、Flutter、React Native）和原生代码：反编译类、读取清单和资源、检查 .so 库、查看已安装的应用。REA 是开源的 MCP 服务器，AntiGem 会在终端内的 Ubuntu 容器（proot-distro）中运行它。"</string>
+    <string name="rea_screen_let_agents_take_apart_android_apps_apk">"让智能体拆解 Android 应用（APK、Flutter、React Native）和原生代码：反编译类、读取清单和资源、检查 .so 库、查看已安装的应用。REA 是开源的 MCP 服务器，Agclio 会在终端内的 Ubuntu 容器（proot-distro）中运行它。"</string>
     <string name="rea_screen_install_only_the_parts_you_need_everything">"仅安装你需要的部件。APK 分析的所有内容大约需要 1 GB。"</string>
     <string name="rea_screen_about_rea_github_com_morluto_rea">关于 REA（github.com/morluto/rea）</string>
     <string name="rea_screen_pick_the_parts_you_need_and_install">"选择你需要的部件并将它们安装在一起，或者一次安装一个，每个部件上都有按钮。零件需要的任何内容都会为你添加。"</string>
@@ -424,7 +424,7 @@
     <string name="rea_screen_it_also_asks_which_tool_groups_the">"它还询问智能体可以使用哪些工具组（步骤 3）。你可以将 REA 添加到多个智能体，每个都有自己的选择。"</string>
     <string name="rea_screen_another_agent_or_by_hand">"另一个智能体，或者手工"</string>
     <string name="rea_screen_add_a_stdio_local_command_mcp_server">"使用此命令和这些环境变量添加 stdio（本地命令） MCP 服务器。REA_MODE 是懒惰的（按需）或直接的；REA_GROUPS 是所有或组 ID，例如 core、android。"</string>
-    <string name="rea_screen_a_skills_only_plugin_from_the_antigem">"来自 AntiGem 插件仓库的仅限技能的插件。它教智能体如何很好地使用 REA （安装的应用程序、拆分 APK、Flutter、React Native、本机代码），检查 REA 是否正常工作并告诉你要修复什么，以及如果你更喜欢此页面，则如何从终端安装 REA。"</string>
+    <string name="rea_screen_a_skills_only_plugin_from_the_antigem">"来自 Agclio 插件仓库的仅限技能的插件。它教智能体如何很好地使用 REA （安装的应用程序、拆分 APK、Flutter、React Native、本机代码），检查 REA 是否正常工作并告诉你要修复什么，以及如果你更喜欢此页面，则如何从终端安装 REA。"</string>
     <string name="rea_screen_to_give_an_agent_the_skill_type">"要赋予智能体技能，请在其聊天中输入 /plu: 并选择 REA，或使用自定义插件 MCP 预设 → REA 在该智能体的 MCP 设置中添加插件。"</string>
     <string name="rea_screen_prefer_the_terminal_or_setting_up_claude">"喜欢终端，还是设置 Claude Code、OpenCode 或 Codex？这些步骤与命令相同。"</string>
     <string name="rea_screen_each_step_can_be_run_again_to">"每个步骤都可以再次运行以修复或更新它。REA 技能插件也为智能体提供了这些步骤，因此你也可以要求智能体为你安装 REA。"</string>

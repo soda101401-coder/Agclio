@@ -506,88 +506,38 @@ internal fun TermuxApiSubScreen(cardBg: Color, cardBorder: BorderStroke) {
         scope.launch(Dispatchers.IO) { env.setTermuxApiProvider(context, newMode) }
     }
 
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .bouncyVerticalScroll(rememberScrollState())
-            .padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp)
-    ) {
-        Card(
-            modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(14.dp),
-            colors = CardDefaults.cardColors(containerColor = cardBg),
-            border = cardBorder
-        ) {
-            Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Text(
-                    text = stringResource(R.string.settings_dialog_who_handles_the_termux_commands_termux_toast),
-                    fontSize = 12.sp,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+    Column(Modifier.fillMaxSize().bouncyVerticalScroll(rememberScrollState()).padding(SettingsDesign.PageGutter),
+        verticalArrangement = Arrangement.spacedBy(SettingsDesign.GroupSpacing)) {
+        SettingsGroupCard(color = cardBg) {
+            Column(Modifier.padding(SettingsDesign.PageGutter), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text("命令处理方式", style = AntiGemDesign.typography.rowTitle)
+                DsSlidingSelector(
+                    options = listOf(
+                        DsSegmentOption(env.TERMUX_API_PROVIDER_BUILTIN, stringResource(R.string.custom_slash_commands_screen_built_in)),
+                        DsSegmentOption(env.TERMUX_API_PROVIDER_EXTERNAL, "独立应用", enabled = appInstalled || mode == env.TERMUX_API_PROVIDER_EXTERNAL)
+                    ), selected = mode, onSelect = { selected ->
+                        if (selected == env.TERMUX_API_PROVIDER_BUILTIN || appInstalled) choose(selected)
+                    }, modifier = Modifier.fillMaxWidth(), style = DsSlidingSelectorStyle.HighContrast, equalWidth = true
                 )
-                TermuxApiModeOption(
-                    selected = mode == env.TERMUX_API_PROVIDER_BUILTIN,
-                    title = stringResource(R.string.custom_slash_commands_screen_built_in),
-                    tag = stringResource(R.string.settings_termux_no_app),
-                    description = stringResource(R.string.settings_termux_builtin_desc),
-                    enabled = true,
-                    onClick = { choose(env.TERMUX_API_PROVIDER_BUILTIN) }
-                )
-                TermuxApiModeOption(
-                    selected = mode == env.TERMUX_API_PROVIDER_EXTERNAL,
-                    title = stringResource(R.string.settings_termux_external_title),
-                    tag = if (appInstalled) null else stringResource(R.string.android_dev_screen_install_it_first),
-                    description = stringResource(R.string.settings_termux_external_desc, apiApp),
-                    enabled = appInstalled || mode == env.TERMUX_API_PROVIDER_EXTERNAL,
-                    onClick = { choose(env.TERMUX_API_PROVIDER_EXTERNAL) }
-                )
+                Hint(if (mode == env.TERMUX_API_PROVIDER_BUILTIN) stringResource(R.string.settings_termux_builtin_desc)
+                    else stringResource(R.string.settings_termux_external_desc, apiApp))
                 if (mode == env.TERMUX_API_PROVIDER_EXTERNAL && !appInstalled) {
-                    Text(
-                        text = stringResource(R.string.settings_dialog_the_app_isn_t_installed_termux_commands),
-                        fontSize = 11.5.sp,
-                        color = ai.antigem.theme.AppColors.warning
-                    )
+                    DsHintBanner(text = stringResource(R.string.settings_dialog_the_app_isn_t_installed_termux_commands), tone = DsStatusTone.WARNING)
                 }
             }
         }
-
-        Card(
-            modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(14.dp),
-            colors = CardDefaults.cardColors(containerColor = cardBg),
-            border = cardBorder
-        ) {
-            Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                TermuxApiStatusRow(
-                    title = stringResource(R.string.settings_termux_package),
-                    detail = stringResource(R.string.settings_termux_package_desc),
-                    installed = packageInstalled
-                ) {
-                    DsButton(
-                        text = stringResource(R.string.claude_settings_screen_install),
-                        onClick = { activeCommandExecution = context.getString(R.string.settings_termux_install_title) to "pkg install -y termux-api" },
-                        kind = DsButtonKind.OUTLINE,
-                        minHeight = 36.dp
-                    )
-                }
-                TermuxApiStatusRow(
-                    title = stringResource(R.string.settings_termux_external_title),
-                    detail = stringResource(R.string.settings_termux_external_status, apiApp),
-                    installed = appInstalled
-                ) {
-                    DsButton(
-                        text = stringResource(R.string.settings_dialog_get_the_app),
-                        onClick = {
-                            try {
-                                context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/santoshkurmi/termux-api/releases")))
-                            } catch (_: Exception) {}
-                        },
-                        kind = DsButtonKind.OUTLINE,
-                        minHeight = 36.dp
-                    )
-                }
+        SettingsSectionTitle("安装状态")
+        DevToolMenu(listOf(
+            DevToolEntry("termux-api", Icons.Outlined.Terminal, if (packageInstalled) "已安装" else "未安装",
+                packageInstalled, statusOnly = packageInstalled) {
+                activeCommandExecution = context.getString(R.string.settings_termux_install_title) to "pkg install -y termux-api"
+            },
+            DevToolEntry("Termux:API 独立应用", Icons.Outlined.PhoneAndroid, if (appInstalled) "已安装" else "未安装",
+                appInstalled, statusOnly = appInstalled) {
+                try { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/santoshkurmi/termux-api/releases"))) }
+                catch (_: Exception) {}
             }
-        }
+        ), cardBg)
     }
 
     activeCommandExecution?.let { (title, cmd) ->
@@ -602,62 +552,3 @@ internal fun TermuxApiSubScreen(cardBg: Color, cardBorder: BorderStroke) {
         )
     }
 }
-
-/** One choice of the Termux:API page: radio button, title (with an optional tag) and what it does. */
-@Composable
-private fun TermuxApiModeOption(
-    selected: Boolean,
-    title: String,
-    tag: String?,
-    description: String,
-    enabled: Boolean,
-    onClick: () -> Unit
-) {
-    Surface(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(10.dp))
-            .alpha(if (enabled) 1f else 0.55f)
-            .clickable(enabled = enabled, onClick = onClick),
-        shape = RoundedCornerShape(10.dp),
-        color = if (selected) AppColors.primary.copy(alpha = 0.12f) else MaterialTheme.colorScheme.surface,
-        border = BorderStroke(1.dp, if (selected) AppColors.primary else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.12f))
-    ) {
-        Row(modifier = Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
-            DsRadioButton(selected = selected, onClick = onClick, enabled = enabled)
-            Spacer(modifier = Modifier.width(8.dp))
-            Column {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(title, fontWeight = FontWeight.Bold, fontSize = 13.5.sp, color = MaterialTheme.colorScheme.onSurface)
-                    if (tag != null) {
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text(tag, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = AppColors.primary)
-                    }
-                }
-                Text(description, fontSize = 11.5.sp, lineHeight = 15.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-        }
-    }
-}
-
-/** Installed or not, with an action ([action]) shown only when it isn't. */
-@Composable
-private fun TermuxApiStatusRow(title: String, detail: String, installed: Boolean, action: @Composable () -> Unit) {
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        Column(modifier = Modifier.weight(1f)) {
-            Text(title, fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface)
-            Text(detail, fontSize = 11.5.sp, lineHeight = 15.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            Text(
-                if (installed) stringResource(R.string.claude_settings_screen_installed) else stringResource(R.string.android_dev_screen_not_installed),
-                fontSize = 11.5.sp,
-                fontWeight = FontWeight.SemiBold,
-                color = if (installed) QuotaGreen else MaterialTheme.colorScheme.onSurfaceVariant
-            )
-        }
-        if (!installed) {
-            Spacer(modifier = Modifier.width(10.dp))
-            action()
-        }
-    }
-}
-

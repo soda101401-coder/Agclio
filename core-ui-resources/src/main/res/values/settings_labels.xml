@@ -100,8 +100,8 @@
     <string name="settings_skill_plugin_count">"%1$d skills · %2$d plugins"</string>
     <string name="settings_termux_api_app">"Termux:API app"</string>
     <string name="settings_termux_no_app">"No app needed"</string>
-    <string name="settings_termux_builtin_desc">"AntiGem handles clipboard, toast, torch, vibration, text to speech, battery, volume and notifications. Other commands (location, camera, sensors, SMS, …) say they need AntiGem's Termux:API app."</string>
-    <string name="settings_termux_external_title">"AntiGem's Termux:API app"</string>
+    <string name="settings_termux_builtin_desc">"Agclio handles clipboard, toast, torch, vibration, text to speech, battery, volume and notifications. Other commands (location, camera, sensors, SMS, …) say they need Agclio's Termux:API app."</string>
+    <string name="settings_termux_external_title">"Agclio's Termux:API app"</string>
     <string name="settings_termux_external_desc">"Every termux-* command goes to the app (%1$s), all of them supported."</string>
     <string name="settings_termux_package">"termux-api package"</string>
     <string name="settings_termux_package_desc">"The termux-* commands, in the terminal"</string>

@@ -1,5 +1,8 @@
 package ai.antigem.ui.settings
 
+import ai.antigem.ui.designsystem.DsSettingsRow
+import ai.antigem.ui.designsystem.DsSettingsGroup
+
 import ai.antigem.core.resources.R
 import ai.antigem.data.rea.ReaManager
 import ai.antigem.theme.AntiGemDesign
@@ -115,8 +118,8 @@ private fun GroupList(
     var showUngrouped by rememberSaveable { mutableStateOf(false) }
     LazyColumn(
         Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(16.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp)
+        contentPadding = PaddingValues(SettingsDesign.PageGutter),
+        verticalArrangement = Arrangement.spacedBy(SettingsDesign.GroupSpacing)
     ) {
         item {
             DsGroupedCard(containerColor = cardBg) {
@@ -162,7 +165,12 @@ private fun GroupList(
                 }
             }
         }
-        items(state.groups, key = { it.id }) { g -> GroupCard(g, state, cardBg, onOpen = { onOpen(g.id) }, onDialog = onDialog) }
+        if (state.groups.isNotEmpty()) item {
+            DsSettingsGroup(state.groups.size, containerColor = cardBg) { index ->
+                val g = state.groups[index]
+                key(g.id) { GroupCard(g, state, cardBg, onOpen = { onOpen(g.id) }, onDialog = onDialog) }
+            }
+        }
         if (state.ungrouped.isNotEmpty()) {
             item {
                 DsGroupedCard(containerColor = cardBg) {
@@ -204,21 +212,10 @@ private fun GroupCard(
     var menu by remember { mutableStateOf(false) }
     val tokens = state.tokensFor(listOf(g.id))
     val unknown = if (state.tools.isNotEmpty()) g.tools.count { it !in state.toolsByName } else 0
-    DsGroupedCard(containerColor = cardBg, modifier = Modifier.clickable(onClick = onOpen)) {
-        Row(Modifier.fillMaxWidth().padding(start = 16.dp, top = 12.dp, bottom = 12.dp, end = 4.dp), verticalAlignment = Alignment.Top) {
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text(g.name, fontSize = 14.sp, fontWeight = FontWeight.Bold)
-                    if (g.builtin) Pill(stringResource(R.string.custom_slash_commands_screen_built_in), MaterialTheme.colorScheme.primary)
-                    else Pill(stringResource(R.string.rea_groups_screen_yours), QuotaGreen)
-                }
-                Text(
-                    "${g.tools.size} 个工具" + (tokens?.let { " · ≈${formatTokens(it)} token" } ?: "") + " · id ${g.id}",
-                    fontSize = 11.5.sp, color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                if (g.description.isNotBlank()) Text(g.description, fontSize = 12.sp, maxLines = 3, overflow = TextOverflow.Ellipsis, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.78f))
-                if (unknown > 0) Text(stringResource(R.string.rea_groups_screen_tools_this_rea_version_doesn_t_have, unknown.toString()), fontSize = 11.5.sp, color = Amber)
-            }
+    DsSettingsRow(title = g.name, icon = Icons.Outlined.Category,
+            subtitle = "${g.tools.size} 个工具" + (tokens?.let { " · ≈${formatTokens(it)} token" } ?: "") +
+                (if (unknown > 0) " · $unknown 个工具不可用" else ""),
+            trailing = {
             Box {
                 DsIconButton(
                     icon = Icons.Default.MoreVert,
@@ -233,9 +230,9 @@ private fun GroupCard(
                     }
                     DsActionItem(text = { Text(stringResource(R.string.browser_screen_delete)) }, destructive = true, onClick = { menu = false; onDialog(GroupDialog.Delete(g)) })
                 }
+
             }
-        }
-    }
+            }, showChevron = true, onClick = onOpen)
 }
 
 @Composable
@@ -401,14 +398,8 @@ private fun ToolRow(name: String, checked: Boolean, tool: ReaManager.Tool?, also
 private fun GroupInfoDialog(title: String, name0: String, description0: String, onDismiss: () -> Unit, onSave: (String, String) -> Unit) {
     var name by remember { mutableStateOf(name0) }
     var description by remember { mutableStateOf(description0) }
-    DsConfirmDialog(
-        title = title,
-        confirmLabel = stringResource(R.string.claude_providers_page_save),
-        dismissLabel = stringResource(R.string.accounts_ui_cancel),
-        confirmEnabled = name.isNotBlank(),
-        onConfirm = { onSave(name, description) },
-        onDismiss = onDismiss
-    ) {
+    SettingsEditor(title = title, canSave = name.isNotBlank(),
+        onSave = { onSave(name, description) }, onBack = onDismiss) {
         DsTextField(value = name, onValueChange = { name = it.take(60) }, singleLine = true, label = stringResource(R.string.browser_screen_name), modifier = Modifier.fillMaxWidth())
         DsTextField(value = description, onValueChange = { description = it.take(300) }, label = stringResource(R.string.rea_groups_screen_what_it_is_for_optional), singleLine = false, minLines = 2, modifier = Modifier.fillMaxWidth())
     }

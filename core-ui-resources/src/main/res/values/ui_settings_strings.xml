@@ -14,13 +14,13 @@
     <string name="adb_connect_screen_wireless_debugging_needs_android_11_or_newer">"Wireless debugging needs Android 11 or newer. On this phone, run \"adb tcpip 5555\" from a computer once, then connect to localhost port 5555 below."</string>
     <string name="adb_connect_screen_open_about_phone_and_tap_build_number">"Open About phone and tap Build number 7 times to unlock Developer options."</string>
     <string name="adb_connect_screen_in_developer_options_turn_on_wireless_debugging">"In Developer options, turn on Wireless debugging. Your phone must be on Wi-Fi."</string>
-    <string name="adb_connect_screen_ready_wireless_debugging_uses_a_new_port">"Ready. Wireless debugging uses a new port each time it turns on; AntiGem finds it for you."</string>
+    <string name="adb_connect_screen_ready_wireless_debugging_uses_a_new_port">"Ready. Wireless debugging uses a new port each time it turns on; Agclio finds it for you."</string>
     <string name="adb_connect_screen_open_wireless_debugging">"Open Wireless debugging"</string>
     <string name="adb_connect_screen_open_about_phone">"Open About phone"</string>
     <string name="adb_connect_screen_pair_this_device">"Pair this device"</string>
     <string name="adb_connect_screen_paired">"Paired"</string>
     <string name="adb_connect_screen_once">"Once"</string>
-    <string name="adb_connect_screen_notifications_are_off_for_antigem_the_pairing">"Notifications are off for AntiGem. The pairing code is entered in a notification, so allow them first."</string>
+    <string name="adb_connect_screen_notifications_are_off_for_antigem_the_pairing">"Notifications are off for Agclio. The pairing code is entered in a notification, so allow them first."</string>
     <string name="adb_connect_screen_allow_notifications">"Allow notifications"</string>
     <string name="adb_connect_screen_pair_again">"Pair again"</string>
     <string name="adb_connect_screen_start_pairing">"Start pairing"</string>
@@ -28,7 +28,7 @@
     <string name="adb_connect_screen_auto">"Auto"</string>
     <string name="adb_connect_screen_leave_the_port_empty_to_find_it">"Leave the port empty to find it automatically (this phone only). For another device, enter its IP and port."</string>
     <string name="adb_connect_screen_reconnect_automatically">"Reconnect automatically"</string>
-    <string name="adb_connect_screen_when_wireless_debugging_turns_on_again_for">"When Wireless debugging turns on again, for example after Wi-Fi reconnects, AntiGem finds the new port and connects while it's running."</string>
+    <string name="adb_connect_screen_when_wireless_debugging_turns_on_again_for">"When Wireless debugging turns on again, for example after Wi-Fi reconnects, Agclio finds the new port and connects while it's running."</string>
     <string name="adb_connect_screen_devices">"Devices"</string>
     <string name="adb_connect_screen_use_it_in_the_terminal">"Use it in the terminal"</string>
     <string name="adb_connect_screen_stay_in_settings_while_you_do_this">"Stay in Settings while you do this. Android closes the pairing dialog as soon as you leave it."</string>
@@ -105,9 +105,9 @@
     <string name="android_automation_screen_adds_what_accessibility_can_t_do_pressing">"Adds what accessibility can't do: pressing any key, installing, uninstalling and force-stopping apps, and running adb shell commands."</string>
     <string name="android_automation_screen_open_adb_connect">"Open ADB Connect"</string>
     <string name="android_automation_screen_then_add_the_mcp">"Then add the MCP"</string>
-    <string name="android_dev_screen_the_tools_install_into_antigem_s_terminal">"The tools install into AntiGem's terminal. Install it in Settings → Terminal &amp; Shell, then come back here."</string>
+    <string name="android_dev_screen_the_tools_install_into_antigem_s_terminal">"The tools install into Agclio's terminal. Install the built-in environment in Runtime environment, then come back here."</string>
     <string name="android_dev_screen_setup_files">"Setup files"</string>
-    <string name="android_dev_screen_the_setup_script_android_setup_sh_and">"The setup script (android-setup.sh) and the adev commands are not part of the app. They are downloaded from the AntiGem plugins repository when you need them."</string>
+    <string name="android_dev_screen_the_setup_script_android_setup_sh_and">"The setup script (android-setup.sh) and the adev commands are not part of the app. They are downloaded from the Agclio plugins repository when you need them."</string>
     <string name="android_dev_screen_get_setup_files">"Get setup files"</string>
     <string name="android_dev_screen_update_to_v">"Update to v%1$s"</string>
     <string name="android_dev_screen_download_again">"Download again"</string>
@@ -129,7 +129,7 @@
     <string name="android_dev_screen_from">"From %1$s"</string>
     <string name="android_dev_screen_change">"Change"</string>
     <string name="android_dev_screen_owner_repo_branch">"owner/repo@branch"</string>
-    <string name="android_dev_screen_a_fork_of_the_antigem_plugins_repository">"A fork of the AntiGem plugins repository, for testing changes to the setup."</string>
+    <string name="android_dev_screen_a_fork_of_the_antigem_plugins_repository">"A fork of the Agclio plugins repository, for testing changes to the setup."</string>
     <string name="android_dev_screen_default">"Default"</string>
     <string name="android_dev_screen_of_ready">"%1$s of %2$s ready"</string>
     <string name="android_dev_screen_pick_what_you_want_to_build_everything">"Pick what you want to build. Everything it needs is installed for you, one part after another."</string>
@@ -139,7 +139,7 @@
     <string name="android_dev_screen_nothing_to_install">"Nothing to install"</string>
     <string name="android_dev_screen_install_selected">"Install selected (%1$s)"</string>
     <string name="android_dev_screen_the_setup_files_are_downloaded_first">"The setup files are downloaded first."</string>
-    <string name="android_dev_screen_keep_antigem_open_the_screen_stays_on">"Keep AntiGem open: the screen stays on while this runs. Stopping half way is safe; install the part again to finish it."</string>
+    <string name="android_dev_screen_keep_antigem_open_the_screen_stays_on">"Keep Agclio open: the screen stays on while this runs. Stopping half way is safe; install the part again to finish it."</string>
     <string name="android_dev_screen_hide_the_parts">"Hide the parts"</string>
     <string name="android_dev_screen_all_parts_install_repair_or_update_one">"All parts (install, repair or update one)"</string>
     <string name="android_dev_screen_needs">"%1$s · needs %2$s"</string>
@@ -155,7 +155,7 @@
     <string name="android_dev_screen_install_kotlin_java_above_first">"Install Kotlin / Java above first."</string>
     <string name="android_dev_screen_adev_runs_a_command_in_the_container">"adev runs a command in the container with Java, the SDK, Gradle, Flutter and Node.js on PATH, in the current folder. adev-new also makes Flutter (flutter) and React Native (rn) projects. Keep projects in the Termux home, not on shared storage."</string>
     <string name="android_dev_screen_try_in_chat">"Try in chat"</string>
-    <string name="android_dev_screen_a_skills_only_plugin_from_the_antigem">"A skills-only plugin from the AntiGem plugins repository. It teaches agents to check the setup, install what is missing (asking you first), create projects with adev-new, build with adev, install the APK and fix the usual errors of building on a phone."</string>
+    <string name="android_dev_screen_a_skills_only_plugin_from_the_antigem">"A skills-only plugin from the Agclio plugins repository. It teaches agents to check the setup, install what is missing (asking you first), create projects with adev-new, build with adev, install the APK and fix the usual errors of building on a phone."</string>
     <string name="android_dev_screen_update_skill">"Update skill"</string>
     <string name="android_dev_screen_install_skill">"Install skill"</string>
     <string name="android_dev_screen_plugins">"Plugins"</string>
@@ -227,7 +227,7 @@
     <string name="git_hub_screen_sign_in_with_your_browser_github_shows">"Sign in with your browser: GitHub shows a short code to confirm, then git, the terminal and your agents can use your repositories, private ones too."</string>
     <string name="git_hub_screen_sign_in_with_browser">"Sign in with browser"</string>
     <string name="git_hub_screen_your_one_time_code">"Your one-time code"</string>
-    <string name="git_hub_screen_1_tap_the_button_below_the_code">"1. Tap the button below: the code is copied and GitHub opens.\n2. Paste the code and approve AntiGem's access.\n3. Come back here; sign-in finishes by itself."</string>
+    <string name="git_hub_screen_1_tap_the_button_below_the_code">"1. Tap the button below: the code is copied and GitHub opens.\n2. Paste the code and approve Agclio's access.\n3. Come back here; sign-in finishes by itself."</string>
     <string name="git_hub_screen_copy_code_open_github">"Copy code &amp; open GitHub"</string>
     <string name="git_hub_screen_hide_token_sign_in">"Hide token sign-in"</string>
     <string name="git_hub_screen_use_a_personal_access_token_instead">"Use a personal access token instead"</string>
@@ -399,8 +399,8 @@
     <string name="rea_groups_screen_no_tools_match">"No tools match."</string>
     <string name="rea_groups_screen_not_in_the_installed_rea_s_tool">"Not in the installed REA's tool list"</string>
     <string name="rea_groups_screen_what_it_is_for_optional">"What it is for (optional)"</string>
-    <string name="rea_screen_rea_installs_into_antigem_s_terminal_install">"REA installs into AntiGem's terminal. Install it in Settings → Terminal &amp; Shell, then come back here."</string>
-    <string name="rea_screen_rea_s_setup_scripts_rea_setup_sh">"REA's setup scripts (rea-setup.sh, the rea-mcp launcher and the default tool groups) are not part of the app. They are downloaded from the AntiGem plugins repository when you need them."</string>
+    <string name="rea_screen_rea_installs_into_antigem_s_terminal_install">"REA installs into Agclio's terminal. Install the built-in environment in Runtime environment, then come back here."</string>
+    <string name="rea_screen_rea_s_setup_scripts_rea_setup_sh">"REA's setup scripts (rea-setup.sh, the rea-mcp launcher and the default tool groups) are not part of the app. They are downloaded from the Agclio plugins repository when you need them."</string>
     <string name="rea_screen_groups">"%1$s groups"</string>
     <string name="rea_screen_rea_has_over_200_tools_tool_groups">"REA has over 200 tools. Tool groups decide which tools each REA server lets the agent use; on a server that shows its tools directly, every tool also costs context on each request. Start with the built-in groups and change them any time: add or remove tools, or create your own."</string>
     <string name="rea_screen_the_default_groups_come_with_the_setup">"The default groups come with the setup files."</string>
@@ -412,7 +412,7 @@
     <string name="rea_screen_run_health_check">"Run health check"</string>
     <string name="rea_screen_rea_s_phone_tools_installed_apps_pulling">"REA's phone tools (installed apps, pulling APKs, logcat, screenshots, starting apps) use adb. Install adb above, then connect the terminal's adb to this phone once over Wireless debugging. Without it, agents can still read installed apps' APKs: pm path &lt;package&gt; gives the path."</string>
     <string name="rea_screen_reverse_engineering_with_rea">"Reverse engineering with REA"</string>
-    <string name="rea_screen_let_agents_take_apart_android_apps_apk">"Let agents take apart Android apps (APK, Flutter, React Native) and native code: decompile classes, read manifests and resources, inspect .so libraries, look at installed apps. REA is an open-source MCP server; AntiGem runs it in an Ubuntu container (proot-distro) inside the terminal."</string>
+    <string name="rea_screen_let_agents_take_apart_android_apps_apk">"Let agents take apart Android apps (APK, Flutter, React Native) and native code: decompile classes, read manifests and resources, inspect .so libraries, look at installed apps. REA is an open-source MCP server; Agclio runs it in an Ubuntu container (proot-distro) inside the terminal."</string>
     <string name="rea_screen_install_only_the_parts_you_need_everything">"Install only the parts you need. Everything for APK analysis takes about 1 GB."</string>
     <string name="rea_screen_about_rea_github_com_morluto_rea">"About REA (github.com/morluto/rea)"</string>
     <string name="rea_screen_pick_the_parts_you_need_and_install">"Pick the parts you need and install them together, or install them one at a time with the button on each. Anything a part needs is added for you."</string>
@@ -424,7 +424,7 @@
     <string name="rea_screen_it_also_asks_which_tool_groups_the">"It also asks which tool groups the agent may use (step 3). You can add REA to several agents, each with its own choice."</string>
     <string name="rea_screen_another_agent_or_by_hand">"Another agent, or by hand"</string>
     <string name="rea_screen_add_a_stdio_local_command_mcp_server">"Add a stdio (local command) MCP server with this command and these environment variables. REA_MODE is lazy (on demand) or direct; REA_GROUPS is all or group ids such as core,android."</string>
-    <string name="rea_screen_a_skills_only_plugin_from_the_antigem">"A skills-only plugin from the AntiGem plugins repository. It teaches agents how to use REA well (installed apps, split APKs, Flutter, React Native, native code), to check that REA works and tell you what to fix, and how to install REA from the terminal if you prefer that to this page."</string>
+    <string name="rea_screen_a_skills_only_plugin_from_the_antigem">"A skills-only plugin from the Agclio plugins repository. It teaches agents how to use REA well (installed apps, split APKs, Flutter, React Native, native code), to check that REA works and tell you what to fix, and how to install REA from the terminal if you prefer that to this page."</string>
     <string name="rea_screen_to_give_an_agent_the_skill_type">"To give an agent the skill, type /plu: in its chat and pick REA, or add the plugin in that agent's MCP settings with the Custom Plugin MCP preset → REA."</string>
     <string name="rea_screen_prefer_the_terminal_or_setting_up_claude">"Prefer the terminal, or setting up Claude Code, OpenCode or Codex? These are the same steps as commands."</string>
     <string name="rea_screen_each_step_can_be_run_again_to">"Each step can be run again to repair or update it. The REA skill plugin gives agents these steps too, so you can also ask an agent to install REA for you."</string>
