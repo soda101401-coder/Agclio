@@ -2,7 +2,6 @@ package ai.antigem.ui.components
 
 import ai.antigem.ui.designsystem.DsRoundedIcons
 
-import ai.antigem.theme.AppColors
 import ai.antigem.core.resources.R
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
@@ -25,10 +24,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import ai.antigem.data.daemon.IdeApiClient
 import ai.antigem.data.daemon.ProjectItem
@@ -100,7 +97,7 @@ fun WorkspaceFolderBrowserDialog(
             Column(
                 modifier = Modifier
                     .fillMaxSize()
-                    .padding(16.dp)
+                    .padding(AntiGemDesign.spacing.lg)
             ) {
                 // Header: Back/Up + Path + Refresh
                 Row(
@@ -116,24 +113,24 @@ fun WorkspaceFolderBrowserDialog(
                             }
                         },
                         enabled = parentPath.isNotBlank() && !isLoading,
-                        tint = if (parentPath.isNotBlank()) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.3f)
+                        tint = MaterialTheme.colorScheme.onSurface,
+                        iconSize = DsRoundedIcons.toolbarSize
                     )
 
                     Column(
                         modifier = Modifier
                             .weight(1f)
-                            .padding(horizontal = 4.dp)
+                            .padding(horizontal = AntiGemDesign.spacing.xs)
                     ) {
                         Text(
                             text = stringResource(R.string.workspace_folder_browser_dialog_browse_folders),
-                            fontSize = 15.sp,
-                            fontWeight = FontWeight.Bold,
+                            style = MaterialTheme.typography.titleMedium,
                             color = MaterialTheme.colorScheme.onSurface
                         )
                         Text(
                             text = currentPath,
-                            fontSize = 11.5.sp,
-                            color = MaterialTheme.colorScheme.primary,
+                            style = AntiGemDesign.typography.rowSubtitle,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
@@ -143,7 +140,8 @@ fun WorkspaceFolderBrowserDialog(
                         icon = DsRoundedIcons.Refresh,
                         label = stringResource(R.string.agent_sheet_ui_refresh),
                         onClick = { loadDir(currentPath) },
-                        enabled = !isLoading
+                        enabled = !isLoading,
+                        iconSize = DsRoundedIcons.toolbarSize
                     )
 
                     DsIconButton(
@@ -154,11 +152,12 @@ fun WorkspaceFolderBrowserDialog(
                             showNewFolderDialog = true
                         },
                         enabled = !isLoading,
-                        tint = AppColors.primary
+                        tint = MaterialTheme.colorScheme.onSurface,
+                        iconSize = DsRoundedIcons.toolbarSize
                     )
                 }
 
-                DsHairlineDivider(modifier = Modifier.padding(vertical = 8.dp))
+                DsHairlineDivider(modifier = Modifier.padding(vertical = AntiGemDesign.spacing.sm))
 
                 // Body: Directory listing
                 Box(
@@ -179,16 +178,16 @@ fun WorkspaceFolderBrowserDialog(
                             Box(
                                 modifier = Modifier
                                     .fillMaxSize()
-                                    .padding(16.dp),
+                                    .padding(AntiGemDesign.spacing.lg),
                                 contentAlignment = Alignment.Center
                             ) {
                                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
                                     Text(
                                         text = errorMessage ?: "",
                                         color = MaterialTheme.colorScheme.error,
-                                        fontSize = 12.5.sp
+                                        style = AntiGemDesign.typography.rowSubtitle
                                     )
-                                    Spacer(modifier = Modifier.height(10.dp))
+                                    Spacer(modifier = Modifier.height(AntiGemDesign.spacing.sm))
                                     DsButton(
                                         text = stringResource(R.string.chat_screen_retry),
                                         onClick = { loadDir(currentPath) }
@@ -210,7 +209,7 @@ fun WorkspaceFolderBrowserDialog(
                         else -> {
                             LazyColumn(
                                 modifier = Modifier.fillMaxSize(),
-                                verticalArrangement = Arrangement.spacedBy(2.dp)
+                                verticalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.xxs)
                             ) {
                                 items(directories, key = { it.path }) { dir ->
                                     DsCompactRow(
@@ -219,7 +218,8 @@ fun WorkspaceFolderBrowserDialog(
                                         leading = {
                                             DsIcon(
                                                 kind = DsIconKind.Folder,
-                                                tint = AppColors.primary
+                                                tint = DsRoundedIcons.foreground(),
+                                                size = AntiGemDesign.iconSizes.lg
                                             )
                                         },
                                         modifier = Modifier.clip(RoundedCornerShape(AntiGemDesign.radii.sm))
@@ -230,7 +230,7 @@ fun WorkspaceFolderBrowserDialog(
                     }
                 }
 
-                Spacer(modifier = Modifier.height(12.dp))
+                Spacer(modifier = Modifier.height(AntiGemDesign.spacing.md))
 
                 // Bottom Actions
                 DsActionPair(
