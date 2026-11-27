@@ -6,6 +6,7 @@ import ai.antigem.data.local.SharedTools
 import ai.antigem.ui.designsystem.DsRoundedIcons
 import ai.antigem.ui.designsystem.DsSettingsGroup
 import ai.antigem.ui.designsystem.DsSettingsRow
+import ai.antigem.ui.designsystem.DsSectionHeader
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.padding
@@ -27,8 +28,14 @@ internal fun SharedToolsScreen(cardBg: Color) {
     Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Text(stringResource(R.string.shared_tools_description), style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant)
-        DsSettingsGroup(SharedTool.entries.size, containerColor = cardBg) { index ->
-            val tool = SharedTool.entries[index]
+        val groups = listOf(
+            R.string.shared_tools_languages to listOf(SharedTool.NODE, SharedTool.PYTHON, SharedTool.BUN, SharedTool.GO, SharedTool.JAVA),
+            R.string.shared_tools_commands to listOf(SharedTool.RIPGREP, SharedTool.JQ, SharedTool.FD)
+        )
+        groups.forEach { (label, tools) ->
+            DsSectionHeader(stringResource(label))
+            DsSettingsGroup(tools.size, containerColor = cardBg) { index ->
+            val tool = tools[index]
             val state = states[tool]
             val version = SharedTools.version(context, tool)
             val busy = state?.running == true
@@ -40,6 +47,7 @@ internal fun SharedToolsScreen(cardBg: Color) {
             DsSettingsRow(title = tool.title, subtitle = "${tool.source} · $action",
                 icon = DsRoundedIcons.Download, enabled = SharedTools.supported(context), showChevron = false,
                 onClick = { if (busy) SharedTools.cancel(tool) else SharedTools.install(context, tool) })
+            }
         }
         SharedTool.entries.forEach { tool ->
             val state = states[tool]

@@ -2,6 +2,7 @@ package components
 
 import (
  "archive/tar"
+ "archive/zip"
  "compress/gzip"
  "context"
  "crypto/sha256"
@@ -71,7 +72,96 @@ func latestTool(ctx context.Context,name string)(toolRelease,error){
     }
    }
   }
+ default:
+  return githubTool(ctx,name)
  };return toolRelease{},fmt.Errorf("no official release for %s",name)
+}
+
+
+// Each release source is an allowlisted publisher and exact ARM64 asset.
+// GitHub's release digest is required; no fallback to unsigned bytes.
+type githubSource struct {
+ repo, pattern string
+}
+var githubSources = map[string]githubSource{
+ "bun":{"oven-sh/bun", "^bun-linux-aarch64\\.zip$"},
+ "python":{"astral-sh/python-build-standalone", "^cpython-3\\.12\\.[0-9]+\\+[0-9]+-aarch64-unknown-linux-gnu-install_only_stripped\\.tar\\.gz$"},
+ "java":{"adoptium/temurin21-binaries", "^OpenJDK21U-jdk_aarch64_linux_hotspot_[0-9._]+\\.tar\\.gz$"},
+ "rg":{"BurntSushi/ripgrep", "^ripgrep-[0-9.]+-aarch64-unknown-linux-gnu\\.tar\\.gz$"},
+ "jq":{"jqlang/jq", "^jq-linux-arm64$"},
+ "fd":{"sharkdp/fd", "^fd-v[0-9.]+-aarch64-unknown-linux-gnu\\.tar\\.gz$"},
+}
+func knownTool(name string) bool {
+ _,ok:=githubSources[name]
+ return name=="node"||name=="go"||ok
+}
+func githubTool(ctx context.Context,name string)(toolRelease,error){
+ source,ok:=githubSources[name];if !ok{return toolRelease{},fmt.Errorf("unknown tool %s",name)}
+ body,err:=toolText(ctx,"https://api.github.com/repos/"+source.repo+"/releases/latest");if err!=nil{return toolRelease{},err}
+ var release struct {
+  Tag string `json:"tag_name"`
+  Assets []struct {
+   Name string
+   Digest string
+   URL string `json:"browser_download_url"`
+  }
+ }
+ if err=json.Unmarshal([]byte(body),&release);err!=nil{return toolRelease{},err}
+ if !segment.MatchString(release.Tag){return toolRelease{},fmt.Errorf("invalid release tag")}
+ re:=regexp.MustCompile(source.pattern)
+ for _,a:=range release.Assets{
+  sha:=strings.TrimPrefix(a.Digest,"sha256:")
+  if !re.MatchString(a.Name)||a.Digest!="sha256:"+sha||!checksum.MatchString(sha)||
+    !strings.HasPrefix(a.URL,"https://github.com/"+source.repo+"/releases/download/"){continue}
+  version:=release.Tag
+  prefix:=strings.TrimSuffix(a.Name,".tar.gz")
+  switch name{
+  case "python":
+   version=strings.TrimPrefix(strings.SplitN(a.Name,"-aarch64-",2)[0],"cpython-")
+   prefix="python"
+  case "java":prefix=release.Tag
+  case "bun":prefix="bun-linux-aarch64"
+  case "jq":prefix=""
+  }
+  if !segment.MatchString(version){return toolRelease{},fmt.Errorf("invalid version")}
+  return toolRelease{version,a.URL,sha,prefix},nil
+ }
+ return toolRelease{},fmt.Errorf("no verified ARM64 asset for %s",name)
+}
+
+// Only portable tools with a verified upstream binary use this path.
+// Preserve complete SDK/runtime archives; normalize standalone commands to bin/.
+func extractTool(ctx context.Context,name string,rel toolRelease,archive,stage string)error{
+ switch name{
+ case "bun":
+  z,err:=zip.OpenReader(archive);if err!=nil{return err};defer z.Close()
+  for _,f:=range z.File{
+   if f.Name!=rel.prefix+"/bun"||!f.Mode().IsRegular(){continue}
+   if f.UncompressedSize64>uint64(maxToolExpanded){return fmt.Errorf("zip exceeds limit")}
+   in,err:=f.Open();if err!=nil{return err}
+   defer in.Close()
+   return writeToolBinary(in,stage,name)
+  }
+  return fmt.Errorf("missing bun executable")
+ case "jq":
+  f,err:=os.Open(archive);if err!=nil{return err};defer f.Close()
+  return writeToolBinary(f,stage,name)
+ default:
+  if err:=unpackTool(ctx,archive,stage,rel.prefix);err!=nil{return err}
+  if name=="rg"||name=="fd"{
+   bin:=filepath.Join(stage,"bin")
+   if err:=os.MkdirAll(bin,0700);err!=nil{return err}
+   return os.Rename(filepath.Join(stage,name),filepath.Join(bin,name))
+  }
+  return nil
+ }
+}
+func writeToolBinary(in io.Reader,stage,name string)error{
+ dir:=filepath.Join(stage,"bin");if err:=os.MkdirAll(dir,0700);err!=nil{return err}
+ out,err:=os.OpenFile(filepath.Join(dir,name),os.O_CREATE|os.O_EXCL|os.O_WRONLY,0700);if err!=nil{return err}
+ n,err:=io.Copy(out,io.LimitReader(in,maxToolExpanded+1));closeErr:=out.Close()
+ if err!=nil{return err};if closeErr!=nil{return closeErr}
+ if n>maxToolExpanded||n==0{return fmt.Errorf("invalid executable size")};return nil
 }
 
 // Extract into an empty private stage. Defer links until regular entries
@@ -126,7 +216,7 @@ func installTool(ctx context.Context,s Store,name string,log io.Writer)error{
  if err!=nil{return err};if closeErr!=nil{return closeErr}
  if hex.EncodeToString(hash.Sum(nil))!=rel.sha{return fmt.Errorf("official SHA-256 mismatch")}
  fmt.Fprintln(log,"Verified; extracting")
- if err=unpackTool(ctx,file.Name(),stage,rel.prefix);err!=nil{return err}
+ if err=extractTool(ctx,name,rel,file.Name(),stage);err!=nil{return err}
  if err=os.WriteFile(filepath.Join(stage,".agclio-source-sha256"),[]byte(rel.sha+"\n"),0600);err!=nil{return err}
  if err=ctx.Err();err!=nil{return err}
  if err=s.Publish(key,stage);err!=nil{return err}
@@ -135,8 +225,8 @@ func installTool(ctx context.Context,s Store,name string,log io.Writer)error{
 
 // ToolMain is a local installer subcommand, never an HTTP endpoint.
 func ToolMain(args []string,stdout,stderr io.Writer)int{
- if len(args)!=2||(args[1]!="node"&&args[1]!="go")||!filepath.IsAbs(args[0]){
-  fmt.Fprintln(stderr,"usage: component-tool <absolute-store> <node|go>");return 2
+ if len(args)!=2||!knownTool(args[1])||!filepath.IsAbs(args[0]){
+  fmt.Fprintln(stderr,"usage: component-tool <absolute-store> <tool>");return 2
  }
  ctx,cancel:=signal.NotifyContext(context.Background(),os.Interrupt,syscall.SIGTERM);defer cancel()
  if err:=installTool(ctx,Store{Root:args[0]},args[1],stdout);err!=nil{fmt.Fprintln(stderr,err);return 1};return 0

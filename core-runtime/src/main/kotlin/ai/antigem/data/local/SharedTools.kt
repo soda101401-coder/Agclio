@@ -9,9 +9,15 @@ import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
-enum class SharedTool(val id: String, val title: String, val source: String) {
+enum class SharedTool(val id: String, val title: String, val source: String, val executable: String = id) {
     NODE("node", "Node.js / npm", "nodejs.org"),
-    GO("go", "Go", "go.dev")
+    PYTHON("python", "Python 3.12 / pip", "Astral python-build-standalone", "python3.12"),
+    BUN("bun", "Bun", "oven-sh/bun"),
+    GO("go", "Go", "go.dev"),
+    JAVA("java", "Java 21 / JDK", "Eclipse Adoptium"),
+    RIPGREP("rg", "ripgrep", "BurntSushi/ripgrep"),
+    JQ("jq", "jq", "jqlang/jq"),
+    FD("fd", "fd", "sharkdp/fd")
 }
 
 data class SharedToolState(val running: Boolean = false, val message: String = "", val failed: Boolean = false)
@@ -42,7 +48,7 @@ object SharedTools {
         val version = active.readText().trim()
         if (!segment.matches(version)) return@runCatching null
         val release = File(target, version)
-        val executable = File(release, "bin/${tool.id}")
+        val executable = File(release, "bin/${tool.executable}")
         val marker = File(release, ".agclio-source-sha256")
         if (!Files.isDirectory(release.toPath(), NOFOLLOW_LINKS) ||
             !Files.isRegularFile(executable.toPath(), NOFOLLOW_LINKS) || !executable.canExecute() ||

@@ -354,6 +354,9 @@ object LinuxEnvironmentManager {
             --env TERM=xterm-256color --env TMPDIR=/tmp "${'$'}rootfs" "${'$'}@"
         if [ -n "${'$'}workspace" ]; then set -- --bind "${'$'}workspace:/workspace" "${'$'}@"; fi
         if [ -n "${'$'}resolver" ]; then set -- --bind "${'$'}resolver:/etc/resolv.conf:ro" "${'$'}@"; fi
+        if [ -n "${'$'}{AGCLIO_GUEST_JAVA_HOME:-}" ]; then
+            set -- --env "JAVA_HOME=${'$'}AGCLIO_GUEST_JAVA_HOME" "${'$'}@"
+        fi
         oldifs=${'$'}IFS
         IFS='
 '
@@ -451,7 +454,8 @@ object LinuxEnvironmentManager {
             root.absolutePath, mappedWorkspace, resolver) + command.toTypedArray()
         val environment = AndroidHostRuntime.environment(context) + mapOf(
             "AGCLIO_GUEST_TOOL_PATH" to guestPath,
-            "AGCLIO_GUEST_TOOL_MOUNTS" to tools.encodedMounts()
+            "AGCLIO_GUEST_TOOL_MOUNTS" to tools.encodedMounts(),
+            "AGCLIO_GUEST_JAVA_HOME" to (tools.mounts.firstOrNull { it.guest == "/opt/agclio/tools/java" }?.guest ?: "")
         )
         return LocalPtyLaunch("/system/bin/sh", context.filesDir.absolutePath, args,
             environment.map { "${it.key}=${it.value}" }.toTypedArray())

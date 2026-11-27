@@ -6,4 +6,6 @@
     <string name="shared_tools_update">%1$s · Check for updates</string>
     <string name="shared_tools_cancel">Installing · Tap to cancel</string>
     <string name="shared_tools_scope">Experimental: independent ARM64 glibc Linux sessions using Crest only. Termux, PRoot, Alpine and existing Agent defaults are unchanged.</string>
+    <string name="shared_tools_languages">Languages &amp; runtimes</string>
+    <string name="shared_tools_commands">Command-line tools</string>
 </resources>
