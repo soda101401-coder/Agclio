@@ -2,7 +2,7 @@ name: Shared component checks
 
 on:
   push:
-    branches: [feature/cli-components, main]
+    branches: [feature/cli-components, feature/unified-runtime-core, main]
     paths:
       - 'agy_ide_bridge/pkg/components/**'
       - 'agy_ide_bridge/pkg/plugins/**'
