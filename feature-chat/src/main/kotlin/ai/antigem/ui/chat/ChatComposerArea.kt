@@ -451,61 +451,50 @@ internal fun ChatComposerArea(
                                 else -> "选择工作区"
                             }
                         }
-                        val density = LocalDensity.current
-                        val reducedMotion = AntiGemDesign.reducedMotion
-                        val panelHeight = (androidx.compose.ui.platform.LocalConfiguration.current.screenHeightDp.dp * 0.55f)
-                            .coerceAtMost(420.dp)
+                        val screenHeight = androidx.compose.ui.platform.LocalConfiguration.current.screenHeightDp.dp
+                        val panelHeight = (screenHeight * 0.55f).coerceAtMost(420.dp)
                         BoxWithConstraints(
                             Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 3.dp),
                             contentAlignment = Alignment.BottomEnd
                         ) {
-                            val panelWidth = if (composerWidthPx > 0) with(density) { composerWidthPx.toDp() }.coerceAtMost(maxWidth)
-                                else maxWidth
-                            Box(Modifier.width(panelWidth), contentAlignment = Alignment.BottomEnd) {
+                            val panelWidth = maxWidth.coerceAtMost(400.dp)
+                            Box(contentAlignment = Alignment.BottomEnd) {
                                 Surface(
-                                    shape = RoundedCornerShape(AntiGemDesign.radii.composer),
-                                    color = MaterialTheme.colorScheme.surface,
-                                    // Fixed edge for both sizes; no elevation jump during expansion.
+                                    onClick = {
+                                        focusManager.clearFocus(force = true)
+                                        keyboardController?.hide()
+                                        workspaceExpanded = !workspaceExpanded
+                                    },
+                                    shape = RoundedCornerShape(999.dp),
+                                    color = if (workspaceExpanded) MaterialTheme.colorScheme.surfaceContainerHigh
+                                        else MaterialTheme.colorScheme.surface,
                                     border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                                     shadowElevation = 0.dp
                                 ) {
-                                    AnimatedContent(
-                                        targetState = workspaceExpanded,
-                                        contentAlignment = Alignment.BottomEnd,
-                                        transitionSpec = {
-                                            val transition = AppMotion.Transitions.capsuleContent(reducedMotion)
-                                            transition using SizeTransform(clip = true) { _, _ ->
-                                                if (reducedMotion) androidx.compose.animation.core.snap()
-                                                else AppMotion.Springs.snappy()
-                                            }
-                                        },
-                                        label = "workspace_capsule_expand"
-                                    ) { expanded ->
-                                        if (expanded) {
-                                            Box(Modifier.width(panelWidth).heightIn(max = panelHeight)) {
-                                                workspacePicker { workspaceExpanded = false }
-                                            }
-                                        } else {
-                                            Row(
-                                                modifier = Modifier.clip(RoundedCornerShape(999.dp))
-                                                    .clickable {
-                                                        focusManager.clearFocus(force = true)
-                                                        keyboardController?.hide()
-                                                        workspaceExpanded = true
-                                                    }
-                                                    .padding(horizontal = 12.dp, vertical = 8.dp),
-                                                horizontalArrangement = Arrangement.spacedBy(5.dp),
-                                                verticalAlignment = Alignment.CenterVertically
-                                            ) {
-                                                Icon(DsRoundedIcons.Folder, null, Modifier.size(14.dp),
-                                                    tint = MaterialTheme.colorScheme.onSurfaceVariant)
-                                                Text(bottomWorkspaceName, fontSize = 13.sp, fontWeight = FontWeight.Medium,
-                                                    color = MaterialTheme.colorScheme.onSurface, maxLines = 1,
-                                                    overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = panelWidth * 0.65f))
-                                                Icon(DsRoundedIcons.Up, null, Modifier.size(15.dp),
-                                                    tint = MaterialTheme.colorScheme.onSurfaceVariant)
-                                            }
-                                        }
+                                    Row(
+                                        modifier = Modifier.heightIn(min = 40.dp).padding(horizontal = 12.dp, vertical = 8.dp),
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Icon(DsRoundedIcons.Folder, null, Modifier.size(18.dp),
+                                            tint = MaterialTheme.colorScheme.onSurface)
+                                        Text(bottomWorkspaceName, fontSize = 13.sp, fontWeight = FontWeight.Medium,
+                                            color = MaterialTheme.colorScheme.onSurface, maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = panelWidth * 0.65f))
+                                        Icon(if (workspaceExpanded) DsRoundedIcons.Down else DsRoundedIcons.Up,
+                                            contentDescription = null, modifier = Modifier.size(15.dp),
+                                            tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    }
+                                }
+                                ai.antigem.ui.designsystem.DsAnchoredPopup(
+                                    expanded = workspaceExpanded,
+                                    onDismissRequest = { workspaceExpanded = false },
+                                    maxMenuWidth = panelWidth,
+                                    preferAbove = true,
+                                    scrollContent = false
+                                ) {
+                                    Box(Modifier.width(panelWidth).heightIn(max = panelHeight)) {
+                                        workspacePicker { workspaceExpanded = false }
                                     }
                                 }
                             }

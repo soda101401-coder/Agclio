@@ -9,13 +9,6 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.ui.text.font.FontWeight
 import ai.antigem.ui.designsystem.ApplyPlainPopoverWindow
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.AutoAwesome
-import androidx.compose.material.icons.outlined.Description
-import androidx.compose.material.icons.outlined.Folder
-import androidx.compose.material.icons.outlined.Hub
-import androidx.compose.material.icons.outlined.Image
-import androidx.compose.material.icons.outlined.PhotoCamera
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -30,10 +23,18 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import ai.antigem.theme.AntiGemDesign
 import ai.antigem.theme.AppMotion
-import ai.antigem.ui.designsystem.DsChoiceRow
+import ai.antigem.ui.designsystem.DsActionItem
 import ai.antigem.ui.designsystem.DsFloatingPopover
 import ai.antigem.ui.designsystem.DsHairlineDivider
-import ai.antigem.ui.designsystem.dsAdaptivePopoverWidth
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.IntrinsicSize
+import androidx.compose.foundation.layout.size
+import androidx.compose.material3.Icon
+import androidx.compose.material3.Text
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.unit.sp
 import ai.antigem.core.resources.R
 import androidx.compose.ui.res.stringResource
 
@@ -95,69 +96,36 @@ fun AttachmentSelectorBottomSheet(
             }.padding(8.dp)
         ) {
             DsFloatingPopover(
-                modifier = Modifier.dsAdaptivePopoverWidth(260.dp),
-                contentPadding = PaddingValues(AntiGemDesign.spacing.sm),
+                modifier = Modifier.widthIn(min = 132.dp, max = 220.dp).width(IntrinsicSize.Max),
+                contentPadding = PaddingValues(horizontal = 5.dp, vertical = 6.dp),
                 backdrop = true
             ) {
-            DsChoiceRow(
-                title = stringResource(R.string.agclio_attachment_menu_camera),
-                selected = false,
-                titleFontWeight = FontWeight.SemiBold,
-                icon = Icons.Outlined.PhotoCamera,
-                enabled = afterClose == null,
-                onClick = { close { onTakePhoto() } }
-            )
-            DsChoiceRow(
-                title = stringResource(R.string.agclio_attachment_menu_gallery),
-                selected = false,
-                titleFontWeight = FontWeight.SemiBold,
-                icon = DsRoundedIcons.Image,
-                enabled = afterClose == null,
-                onClick = { close { onPickImage() } }
-            )
-            DsChoiceRow(
-                title = stringResource(R.string.agclio_attachment_menu_file),
-                selected = false,
-                titleFontWeight = FontWeight.SemiBold,
-                icon = DsRoundedIcons.File,
-                enabled = afterClose == null,
-                onClick = { close { onPickFile() } }
-            )
-            DsChoiceRow(
-                title = stringResource(R.string.agclio_attachment_menu_workspace),
-                selected = false,
-                titleFontWeight = FontWeight.SemiBold,
-                icon = DsRoundedIcons.Folder,
-                enabled = afterClose == null,
-                onClick = { close { (onOpenWorkspace ?: onPickFromFiles).invoke() } }
-            )
-
-            if (onOpenSkills != null || onOpenMcp != null) {
-                DsHairlineDivider(modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp))
-            }
-
-            if (onOpenSkills != null) {
-                DsChoiceRow(
-                    title = stringResource(R.string.agclio_attachment_menu_skills),
-                    selected = false,
-                titleFontWeight = FontWeight.SemiBold,
-                    icon = DsRoundedIcons.Skills,
-                    enabled = afterClose == null,
-                    onClick = { close { onOpenSkills() } }
-                )
-            }
-
-            if (onOpenMcp != null) {
-                DsChoiceRow(
-                    title = "MCP",
-                    selected = false,
-                titleFontWeight = FontWeight.SemiBold,
-                    icon = DsRoundedIcons.Mcp,
-                    enabled = afterClose == null,
-                    onClick = { close { onOpenMcp() } }
-                )
-            }
+                AttachmentAction(stringResource(R.string.agclio_attachment_menu_camera), DsRoundedIcons.Camera, afterClose == null) { close { onTakePhoto() } }
+                AttachmentAction(stringResource(R.string.agclio_attachment_menu_gallery), DsRoundedIcons.Image, afterClose == null) { close { onPickImage() } }
+                AttachmentAction(stringResource(R.string.agclio_attachment_menu_file), DsRoundedIcons.File, afterClose == null) { close { onPickFile() } }
+                AttachmentAction(stringResource(R.string.agclio_attachment_menu_workspace), DsRoundedIcons.Folder, afterClose == null) { close { (onOpenWorkspace ?: onPickFromFiles).invoke() } }
+                if (onOpenSkills != null || onOpenMcp != null) {
+                    DsHairlineDivider(modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp))
+                }
+                if (onOpenSkills != null) {
+                    AttachmentAction(stringResource(R.string.agclio_attachment_menu_skills), DsRoundedIcons.Skills, afterClose == null) { close { onOpenSkills() } }
+                }
+                if (onOpenMcp != null) {
+                    AttachmentAction("MCP", DsRoundedIcons.Mcp, afterClose == null) { close { onOpenMcp() } }
+                }
             }
         }
     }
+}
+
+
+@Composable
+private fun AttachmentAction(title: String, icon: ImageVector, enabled: Boolean, onClick: () -> Unit) {
+    DsActionItem(
+        text = { Text(title, fontSize = 16.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis) },
+        leadingIcon = { Icon(icon, null, modifier = Modifier.size(24.dp)) },
+        leadingIconSize = 24.dp,
+        enabled = enabled,
+        onClick = onClick
+    )
 }

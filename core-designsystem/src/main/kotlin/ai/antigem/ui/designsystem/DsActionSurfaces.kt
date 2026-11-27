@@ -53,7 +53,8 @@ fun DsActionItem(
     trailingIcon: (@Composable () -> Unit)? = null,
     enabled: Boolean = true,
     destructive: Boolean = false,
-    selected: Boolean? = null
+    selected: Boolean? = null,
+    leadingIconSize: Dp = 20.dp
 ) {
     val baseColor = if (destructive) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface
     val contentColor = if (enabled) baseColor else baseColor.copy(alpha = AntiGemDesign.alpha.disabled)
@@ -76,7 +77,7 @@ fun DsActionItem(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 if (leadingIcon != null) {
-                    Box(Modifier.size(20.dp), contentAlignment = Alignment.Center) { leadingIcon() }
+                    Box(Modifier.size(leadingIconSize), contentAlignment = Alignment.Center) { leadingIcon() }
                     Spacer(Modifier.width(AntiGemDesign.spacing.md))
                 }
                 Box(Modifier.weight(1f)) { text() }
@@ -105,6 +106,8 @@ fun DsAnchoredPopup(
     onClosed: (() -> Unit)? = null,
     focusable: Boolean = true,
     fitContent: Boolean = false,
+    preferAbove: Boolean = false,
+    scrollContent: Boolean = true,
     content: @Composable ColumnScope.() -> Unit
 ) {
     val transition = remember { MutableTransitionState(false) }
@@ -123,7 +126,7 @@ fun DsAnchoredPopup(
     val padding = AntiGemDesign.spacing.sm
     val edge = with(density) { padding.roundToPx() }
     var origin by remember { mutableStateOf(TransformOrigin.Center) }
-    val provider = remember(edge) {
+    val provider = remember(edge, preferAbove) {
         object : PopupPositionProvider {
             override fun calculatePosition(anchorBounds: IntRect, windowSize: IntSize,
                 layoutDirection: LayoutDirection, popupContentSize: IntSize): IntOffset {
@@ -133,7 +136,10 @@ fun DsAnchoredPopup(
                     else anchorBounds.left - edge).coerceIn(0, (windowSize.width - width).coerceAtLeast(0))
                 val below = anchorBounds.top - edge
                 val above = anchorBounds.bottom - height + edge
-                val y = (if (below + height <= windowSize.height) below else above)
+                val y = (if (preferAbove) {
+                    val aboveAnchor = anchorBounds.top - height + edge
+                    if (aboveAnchor >= 0) aboveAnchor else anchorBounds.bottom - edge
+                } else if (below + height <= windowSize.height) below else above)
                     .coerceIn(0, (windowSize.height - height).coerceAtLeast(0))
                 // Anchor pivot is expressed in the animated card's local bounds (outer shadow inset excluded).
                 val cardWidth = (width - 2 * edge).coerceAtLeast(1)
@@ -166,7 +172,7 @@ fun DsAnchoredPopup(
                     ) {
                         Column(
                             Modifier.heightIn(max = maxHeight)
-                                .verticalScroll(rememberScrollState())
+                                .then(if (scrollContent) Modifier.verticalScroll(rememberScrollState()) else Modifier)
                                 .padding(vertical = AntiGemDesign.spacing.xs),
                             content = content
                         )
