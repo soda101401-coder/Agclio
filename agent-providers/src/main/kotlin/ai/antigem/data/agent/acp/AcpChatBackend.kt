@@ -225,11 +225,12 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
     private fun launchConfig(
         runtime: RuntimeEnvironment,
         provider: AcpProvider,
+        directory: String,
         applyPermissionMode: Boolean = false,
     ): LaunchConfig {
         val home = runtime.homePath
         fun find(name: String): String? = runCatching {
-            runtime.resolveExecutable(name, home)
+            runtime.resolveExecutable(name, directory, provider.environment)
         }.getOrNull()
 
         val command = when {
@@ -256,7 +257,7 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
     }
 
     private fun launch(runtime: RuntimeEnvironment, provider: AcpProvider, directory: String): RuntimeStdioProcess {
-        val config = launchConfig(runtime, provider, applyPermissionMode = true)
+        val config = launchConfig(runtime, provider, directory, applyPermissionMode = true)
         return runtime.startStdioProcess(config.command, directory, config.environment)
     }
 
@@ -266,13 +267,14 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
         val runtime = RuntimeEnvironments.current(app)
         executionUnavailable(runtime)?.let { error(it) }
         val registry = runCatching { AcpRegistry.fetch() }.getOrNull()
-        val home = runtime.homePath
         val known = AgentKind.entries.mapNotNull { AcpPreferences.builtIn(it) }
         val found = (known + registry.orEmpty()).mapNotNull { provider ->
             currentCoroutineContext().ensureActive()
-            val config = launchConfig(runtime, provider)
+            val directory = runCatching { resolveDirectory(provider.directory, runtime) }
+                .getOrNull() ?: return@mapNotNull null
+            val config = launchConfig(runtime, provider, directory)
             val executable = runCatching {
-                runtime.resolveExecutable(config.command.first(), home, config.environment)
+                runtime.resolveExecutable(config.command.first(), directory, config.environment)
             }.getOrNull() ?: return@mapNotNull null
             provider.copy(
                 command = listOf(executable) + config.command.drop(1),
@@ -288,7 +290,7 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
     suspend fun probe(provider: AcpProvider): Probe = withContext(Dispatchers.IO) {
         val runtime = RuntimeEnvironments.current(app)
         executionUnavailable(runtime)?.let { error(it) }
-        val directory = provider.directory.ifBlank { runtime.homePath }
+        val directory = resolveDirectory(provider.directory, runtime)
         val launch = launch(runtime, provider, directory)
         AcpConnection(
             launch.process,
