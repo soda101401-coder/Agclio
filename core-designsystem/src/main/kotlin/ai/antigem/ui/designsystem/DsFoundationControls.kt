@@ -10,6 +10,7 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.text.BasicTextField
@@ -252,6 +253,53 @@ fun DsSearchField(
         } else null,
         shape = CircleShape,
         colors = dsTextFieldColors(surface)
+    )
+}
+
+/** Compact, borderless pill search for drawers; the modifier applies to the editable node. */
+@Composable
+fun DsPillSearchField(
+    value: String,
+    onValueChange: (String) -> Unit,
+    placeholder: String,
+    clearDescription: String,
+    modifier: Modifier = Modifier,
+    onSearch: () -> Unit
+) {
+    val colors = MaterialTheme.colorScheme
+    BasicTextField(
+        value = value,
+        onValueChange = onValueChange,
+        modifier = modifier,
+        singleLine = true,
+        textStyle = MaterialTheme.typography.bodyMedium.copy(color = colors.onSurface),
+        cursorBrush = SolidColor(colors.onSurface),
+        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+        keyboardActions = KeyboardActions(onSearch = { onSearch() }),
+        decorationBox = { input ->
+            Row(
+                Modifier.fillMaxWidth().heightIn(min = 48.dp).clip(CircleShape)
+                    .background(dsGroupedCardColor()).padding(start = 12.dp, end = if (value.isBlank()) 12.dp else 2.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Icon(DsRoundedIcons.Search, null, Modifier.size(22.dp), tint = colors.onSurfaceVariant)
+                Box(Modifier.weight(1f).padding(vertical = 8.dp)) {
+                    if (value.isEmpty()) Text(placeholder, style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant)
+                    input()
+                }
+                if (value.isNotEmpty()) {
+                    DsIconButton(
+                        icon = DsRoundedIcons.Close,
+                        label = clearDescription,
+                        onClick = { onValueChange("") },
+                        modifier = Modifier.size(40.dp),
+                        tint = colors.onSurfaceVariant,
+                        iconSize = 16.dp
+                    )
+                }
+            }
+        }
     )
 }
 
