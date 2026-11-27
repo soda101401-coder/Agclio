@@ -362,6 +362,12 @@ object LinuxEnvironmentManager {
                 --env "GIT_TEMPLATE_DIR=${'$'}AGCLIO_GUEST_GIT_ROOT/share/git-core/templates" \
                 --env "GIT_SSL_CAINFO=${'$'}AGCLIO_GUEST_GIT_ROOT/ssl/cacert.pem" "${'$'}@"
         fi
+        if [ -n "${'$'}{AGCLIO_GUEST_ANDROID_SDK:-}" ]; then
+            set -- --env "ANDROID_HOME=${'$'}AGCLIO_GUEST_ANDROID_SDK" --env "ANDROID_SDK_ROOT=${'$'}AGCLIO_GUEST_ANDROID_SDK" "${'$'}@"
+        fi
+        if [ -n "${'$'}{AGCLIO_GUEST_ANDROID_NDK:-}" ]; then
+            set -- --env "ANDROID_NDK_HOME=${'$'}AGCLIO_GUEST_ANDROID_NDK" "${'$'}@"
+        fi
         oldifs=${'$'}IFS
         IFS='
 '
@@ -461,7 +467,9 @@ object LinuxEnvironmentManager {
             "AGCLIO_GUEST_TOOL_PATH" to guestPath,
             "AGCLIO_GUEST_TOOL_MOUNTS" to tools.encodedMounts(),
             "AGCLIO_GUEST_JAVA_HOME" to tools.guestRoot(SharedTool.JAVA),
-            "AGCLIO_GUEST_GIT_ROOT" to tools.guestRoot(SharedTool.GIT)
+            "AGCLIO_GUEST_GIT_ROOT" to tools.guestRoot(SharedTool.GIT),
+            "AGCLIO_GUEST_ANDROID_SDK" to tools.sdk?.guestRoot.orEmpty(),
+            "AGCLIO_GUEST_ANDROID_NDK" to tools.sdk?.guestNdkBuild.orEmpty()
         )
         return LocalPtyLaunch("/system/bin/sh", context.filesDir.absolutePath, args,
             environment.map { "${it.key}=${it.value}" }.toTypedArray())

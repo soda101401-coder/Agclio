@@ -260,9 +260,9 @@ object SharedTools {
     internal data class Mount(val source: String, val guest: String)
 
     /** A single launch snapshot: paths and mounts cannot disagree during an update. */
-    internal data class Binding(val mounts: List<Mount>) {
-        fun path(base: String): String = (mounts.map { "${it.guest}/bin" } + base).joinToString(":")
-        fun encodedMounts(): String = mounts.joinToString("\n") { "${it.source}:${it.guest}" }
+    internal data class Binding(val mounts: List<Mount>, val sdk: SharedAndroidSdk.Layout? = null) {
+        fun path(base: String): String = (mounts.map { "${it.guest}/bin" } + listOfNotNull(sdk?.let { "${it.guestRoot}/build-tools/36.0.0" }) + base).joinToString(":")
+        fun encodedMounts(): String = (mounts + sdk?.mounts.orEmpty()).joinToString("\n") { "${it.source}:${it.guest}" }
         fun guestRoot(tool: SharedTool): String = mounts.firstOrNull {
             it.guest == "/opt/agclio/tools/${tool.id}"
         }?.guest.orEmpty()
@@ -275,13 +275,15 @@ object SharedTools {
      */
     internal fun binding(root: File, distro: LinuxTerminalRuntime, policy: LinuxExecPolicy): Binding {
         if (distro == LinuxTerminalRuntime.ALPINE || policy != LinuxExecPolicy.DEFAULT) return Binding(emptyList())
-        // SDK data is prepared for the later SDK-root composer, not PATH injection.
-        return Binding(SharedTool.entries.filterNot { it.sdkData }.mapNotNull { tool ->
-            activeRelease(root, tool)?.let {
-                require(':' !in it.path && '\n' !in it.path)
-                Mount(it.absolutePath, "/opt/agclio/tools/${tool.id}")
-            }
-        })
+        // Resolve each selected release once for both ordinary tools and the SDK view.
+        val active = SharedTool.entries.mapNotNull { tool ->
+            activeRelease(root, tool)?.let { tool to it }
+        }.toMap()
+        val mounts = active.filterKeys { !it.sdkData }.map { (tool, release) ->
+            require(':' !in release.path && '\n' !in release.path)
+            Mount(release.absolutePath, "/opt/agclio/tools/${tool.id}")
+        }
+        return Binding(mounts, SharedAndroidSdk.layout(root, active))
     }
 
     internal fun binding(context: Context, distro: LinuxTerminalRuntime, policy: LinuxExecPolicy): Binding =
