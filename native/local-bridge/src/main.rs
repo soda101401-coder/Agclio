@@ -1,4 +1,5 @@
 mod auth;
+mod server_info;
 
 use axum::{extract::State, middleware, routing::any, Json, Router};
 use chrono::{SecondsFormat, Utc};
@@ -9,9 +10,13 @@ use std::{
     io::{self, Write},
     net::{Ipv4Addr, SocketAddrV4},
     path::Path,
-    time::Instant,
+    sync::Arc,
+    time::{Duration, Instant},
 };
-use tokio::{net::TcpListener, sync::oneshot};
+use tokio::{
+    net::TcpListener,
+    sync::{oneshot, Notify},
+};
 
 #[derive(Serialize)]
 struct Health {
@@ -36,6 +41,8 @@ fn version() -> String {
 struct BridgeState {
     version: String,
     started: Instant,
+    info: Arc<server_info::ServerInfo>,
+    shutdown_requested: Arc<Notify>,
 }
 
 fn timestamp() -> String {
@@ -69,6 +76,14 @@ async fn status(State(state): State<BridgeState>) -> Json<serde_json::Value> {
     }))
 }
 
+async fn request_shutdown(State(state): State<BridgeState>) -> Json<serde_json::Value> {
+    state.shutdown_requested.notify_one();
+    Json(serde_json::json!({
+        "success": true,
+        "message": "antiGem Go server is shutting down..."
+    }))
+}
+
 #[derive(Serialize)]
 struct Ready {
     protocol: &'static str,
@@ -90,16 +105,22 @@ async fn main() -> Result<(), Box<dyn Error>> {
     };
 
     let listener = TcpListener::bind(SocketAddrV4::new(Ipv4Addr::LOCALHOST, port.parse()?)).await?;
+    let address = listener.local_addr()?;
+    let shutdown_requested = Arc::new(Notify::new());
     let mut app = Router::new().route("/api/health", any(health));
     if let Some(auth) = auth {
         let protected = Router::new()
             .route("/api/status", any(status))
+            .route("/api/server/info", any(server_info::info))
+            .route("/api/shutdown", any(request_shutdown))
             .route_layer(middleware::from_fn_with_state(auth, auth::require_auth));
         app = app.merge(protected);
     }
     let app = app.with_state(BridgeState {
         version: version(),
         started: Instant::now(),
+        info: Arc::new(server_info::ServerInfo::new(address)),
+        shutdown_requested: shutdown_requested.clone(),
     });
     let (parent_closed, shutdown) = oneshot::channel();
     std::thread::Builder::new()
@@ -110,7 +131,7 @@ async fn main() -> Result<(), Box<dyn Error>> {
         })?;
     let ready = Ready {
         protocol: "agclio-bridge-v1",
-        port: listener.local_addr()?.port(),
+        port: address.port(),
         pid: std::process::id(),
     };
     {
@@ -123,6 +144,11 @@ async fn main() -> Result<(), Box<dyn Error>> {
     tokio::select! {
         result = async { axum::serve(listener, app).await } => result?,
         _ = shutdown => {},
+        _ = async {
+            shutdown_requested.notified().await;
+            // Match the Go bridge's response window before ending the listener.
+            tokio::time::sleep(Duration::from_millis(100)).await;
+        } => {},
     }
     Ok(())
 }
