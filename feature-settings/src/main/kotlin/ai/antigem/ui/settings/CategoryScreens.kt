@@ -258,6 +258,7 @@ internal fun ExtensionsMenuScreen(
     cardBg: Color,
     onNavigate: (SettingsSection) -> Unit
 ) {
+    var showSharedSkills by remember { mutableStateOf(false) }
     val mcpServers by mcpManager.mcpServers.collectAsState()
     val activeMcp = mcpServers.count { it.isEnabled }
     val c = AppColors
@@ -283,6 +284,7 @@ internal fun ExtensionsMenuScreen(
                     value = mcpValue,
                     valueColor = mcpColor
                 ) { onNavigate(SettingsSection.MCP) },
+                SettingsRowItem(DsRoundedIcons.Skills, c.primary, "共享技能") { showSharedSkills = true },
                 SettingsRowItem(
                     DsRoundedIcons.Skills,
                     c.accentPink,
@@ -292,12 +294,13 @@ internal fun ExtensionsMenuScreen(
             cardBg = cardBg
         )
         Text(
-            "此处管理全局/AGY 扩展；Claude Code、OpenCode、Codex 的专属 MCP 与技能请在对应 Agent 设置内配置。",
+            "共享技能只下载一次，按 Agent 启用。各 Agent 的专属插件与原有配置仍独立保留。",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.padding(horizontal = 4.dp)
         )
     }
+    if (showSharedSkills) AgentSkillsSubPage(null, c.primary, "共享技能", onDismiss = { showSharedSkills = false })
 }
 
 /** Settings → 开发工具：GitHub、ADB、Android 自动化与 Termux:API。 */
