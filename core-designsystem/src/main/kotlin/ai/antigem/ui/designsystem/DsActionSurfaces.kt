@@ -39,6 +39,10 @@ import androidx.compose.ui.window.PopupProperties
 import androidx.compose.foundation.BorderStroke
 import kotlinx.coroutines.launch
 
+/** Menu width follows its longest option, bounded by the available window and menu cap. */
+fun Modifier.dsAdaptivePopoverWidth(maxWidth: Dp = 320.dp): Modifier =
+    widthIn(min = minOf(112.dp, maxWidth), max = maxWidth).width(IntrinsicSize.Max)
+
 /** Shared action row for anchored cards and mobile action sheets. */
 @Composable
 fun DsActionItem(
@@ -147,8 +151,7 @@ fun DsAnchoredPopup(
                     DsFloatingPopover(
                         // Measure the longest option (including leading/trailing slots) before
                         // imposing the common row width. The viewport still bounds long labels.
-                        modifier = Modifier.widthIn(min = minOf(112.dp, maxWidth), max = maxWidth)
-                            .width(IntrinsicSize.Max),
+                        modifier = Modifier.dsAdaptivePopoverWidth(maxWidth),
                         contentPadding = PaddingValues(0.dp)
                     ) {
                         Column(
