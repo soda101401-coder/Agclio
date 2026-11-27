@@ -398,25 +398,28 @@ object LinuxEnvironmentManager {
 
     private fun prootPlan(
         context: Context, root: File, argv: List<String>, workspace: String, resolver: String,
-        guestCwd: String, guestEnv: Map<String, String>
+        guestCwd: String, guestEnv: Map<String, String>, compatibility: Boolean, libc: RuntimeLibc
     ): LocalPtyLaunch {
         val native = File(context.applicationInfo.nativeLibraryDir)
         val executable = checkNotNull(prootExecutable(context)) { "This command requires the packaged kernel-exec backend" }
         val loader = File(native, "libagclio_proot_loader.so")
 
+        val effectiveGuestEnv = if (compatibility && libc == RuntimeLibc.GLIBC && guestEnv["GLIBC_TUNABLES"] == null)
+            guestEnv + ("GLIBC_TUNABLES" to "glibc.pthread.rseq=0")
+        else guestEnv
         val args = buildList {
             addAll(listOf("proot", "-r", root.absolutePath, "-b", "/dev", "-b", "/proc"))
             if (workspace.isNotEmpty()) addAll(listOf("-b", "$workspace:/workspace"))
             if (resolver.isNotEmpty()) addAll(listOf("-b", "$resolver:/etc/resolv.conf"))
             addAll(listOf("-w", guestCwd, "/usr/bin/env", "-i"))
-            addAll(guestEnv.map { (key, value) -> "$key=$value" })
+            addAll(effectiveGuestEnv.map { (key, value) -> "$key=$value" })
             addAll(argv)
         }
         val environment = AndroidHostRuntime.environment(context) + mapOf(
             "PROOT_LOADER" to loader.absolutePath,
             "PROOT_TMP_DIR" to context.cacheDir.absolutePath,
             "LD_LIBRARY_PATH" to native.absolutePath
-        )
+        ) + if (compatibility) mapOf("PROOT_NO_SECCOMP" to "1") else emptyMap()
         return LocalPtyLaunch(executable.absolutePath, context.filesDir.absolutePath,
             args.toTypedArray(), environment.map { "${it.key}=${it.value}" }.toTypedArray())
     }
@@ -472,25 +475,40 @@ object LinuxEnvironmentManager {
                 put("ANDROID_SDK_ROOT", sdk.guestRoot)
                 sdk.guestNdkBuild?.let { put("ANDROID_NDK_HOME", it) }
             }
-            putAll(request.environment)
         }
         val command = guestArgv(request.argv)
         if (policy == LinuxExecPolicy.KERNEL_EXEC) {
-            require((tools.mounts.isEmpty() && tools.sdk == null)) { "PRoot does not provide read-only shared mounts" }
-            return prootPlan(context, root, command, workspace, resolver, guestCwd, guestEnv)
+            require(tools.mounts.isEmpty() && tools.sdk == null) { "PRoot does not provide read-only shared mounts" }
+            val executor = checkNotNull(prootExecutable(context)) { "The packaged PRoot executor is unavailable" }
+            val loader = File(executor.parentFile, "libagclio_proot_loader.so")
+            val compatibility = LinuxCompatibility.prootMode(context, root, executor, loader) { mode, probe ->
+                prootPlan(context, root, probe, "", resolver, "/", guestEnv, mode, distro.libc)
+            }
+            return prootPlan(context, root, command, workspace, resolver, guestCwd,
+                guestEnv + request.environment, compatibility, distro.libc)
         }
         require(supported(context)) { "Crest-Chroot is unavailable" }
-        val args = buildList {
-            addAll(listOf("sh", "-c", crestSelectionScript, "sh",
-                distro.crestExecutable(context).absolutePath, root.absolutePath, "--work-dir", guestCwd))
-            guestEnv.forEach { (key, value) -> addAll(listOf("--env", "$key=$value")) }
-            if (workspace.isNotEmpty()) addAll(listOf("--bind", "$workspace:/workspace"))
-            if (resolver.isNotEmpty()) addAll(listOf("--bind", "$resolver:/etc/resolv.conf:ro"))
-            (tools.mounts + tools.sdk?.mounts.orEmpty()).forEach { addAll(listOf("--bind", "${it.source}:${it.guest}:ro")) }
-            add(root.absolutePath)
-            addAll(command)
+        val crest = distro.crestExecutable(context)
+        fun crestPlan(argv: List<String>, environment: Map<String, String>, cwd: String, mappedWorkspace: String): LocalPtyLaunch {
+            val args = buildList {
+                addAll(listOf("sh", "-c", crestSelectionScript, "sh",
+                    crest.absolutePath, root.absolutePath, "--work-dir", cwd))
+                environment.forEach { (key, value) -> addAll(listOf("--env", "$key=$value")) }
+                if (mappedWorkspace.isNotEmpty()) addAll(listOf("--bind", "$mappedWorkspace:/workspace"))
+                if (resolver.isNotEmpty()) addAll(listOf("--bind", "$resolver:/etc/resolv.conf:ro"))
+                (tools.mounts + tools.sdk?.mounts.orEmpty()).forEach { addAll(listOf("--bind", "${it.source}:${it.guest}:ro")) }
+                add(root.absolutePath)
+                addAll(argv)
+            }
+            return LocalPtyLaunch("/system/bin/sh", context.filesDir.absolutePath, args.toTypedArray(),
+                AndroidHostRuntime.environment(context).map { "${it.key}=${it.value}" }.toTypedArray())
         }
-        return LocalPtyLaunch("/system/bin/sh", context.filesDir.absolutePath, args.toTypedArray(),
-            AndroidHostRuntime.environment(context).map { "${it.key}=${it.value}" }.toTypedArray())
+        val node = tools.mounts.firstOrNull { it.guest == tools.guestRoot(SharedTool.NODE) }
+        val nodeEnvironment = node?.let {
+            LinuxCompatibility.nodeEnvironment(context, root, crest, File(it.source, "bin/node"), "${it.guest}/bin/node") { probe, flags ->
+                crestPlan(probe, guestEnv + flags, "/root", "")
+            }
+        }.orEmpty()
+        return crestPlan(command, guestEnv + nodeEnvironment + request.environment, guestCwd, workspace)
     }
 }

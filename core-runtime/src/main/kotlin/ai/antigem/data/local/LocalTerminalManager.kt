@@ -80,11 +80,11 @@ class LocalPtySession(
     var assignedWindowId: String? = initialWindowId
 
     val runtime: RuntimeEnvironment? =
-        if (isSsh) null else when (hostTarget) {
+        if (isSsh) null else runtime ?: when (hostTarget) {
             HostTerminalTarget.Android -> RuntimeEnvironments.native(context)
             is HostTerminalTarget.Linux -> RuntimeEnvironments.independentLinux(context, hostTarget.distro,
                 workspace = hostTarget.workspace)
-            null -> runtime ?: RuntimeEnvironments.current(context)
+            null -> RuntimeEnvironments.current(context)
         }
 
     var workingDirectory: String = when (hostTarget) {
@@ -1406,7 +1406,7 @@ object LocalTerminalManager {
     }
 
     /** Main-thread session creation, with one immutable host target per tab. */
-    private fun openHostTerminalNow(app: Context, target: HostTerminalTarget, workingDir: String? = null) {
+    private suspend fun openHostTerminalNow(app: Context, target: HostTerminalTarget, workingDir: String? = null) {
         val (id, title) = when (target) {
             HostTerminalTarget.Android -> "android-shell" to "Android · Shell"
             is HostTerminalTarget.Linux -> "standalone-linux-${target.distro.container}" to "${target.distro.title} · Crest"
@@ -1416,10 +1416,21 @@ object LocalTerminalManager {
             _activeSessionId.value = id
             return
         }
+        val runtime = if (target is HostTerminalTarget.Linux) withContext(Dispatchers.IO) {
+            val linux = RuntimeEnvironment.IndependentLinux(app, target.distro, LinuxExecPolicy.DEFAULT, target.workspace)
+            val cwd = if (target.workspace == null) "/root" else "/workspace"
+            linux.plan(RuntimeLaunchRequest(linux.terminalArgv(), cwd))
+            linux
+        } else null
+        if (_sessions.value.any { it.id == id && !it.isExited.value }) {
+            _activeSessionId.value = id
+            return
+        }
         val session = LocalPtySession(
             id = id,
             initialTitle = title,
             context = app,
+            runtime = runtime,
             hostTarget = target,
             initialWorkingDir = workingDir,
             initialCols = lastKnownCols,
