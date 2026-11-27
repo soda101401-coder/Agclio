@@ -328,37 +328,6 @@ internal fun ChatTopBar(
                     }
                 }
 
-                // Floating Agent dropdown popover (Scheme 1)
-                if (showAgentDropdown && orderedAgents.isNotEmpty()) {
-                    TopBarAgentDropdownPopover(
-                        agents = orderedAgents,
-                        selectedAgent = activeAgent,
-                        onSelect = { agent ->
-                            showAgentDropdown = false
-                            handlePickAgent(agent)
-                        },
-                        onDismiss = { showAgentDropdown = false }
-                    )
-                }
-
-                // Floating Workspace dropdown popover (Scheme 1)
-                if (showWorkspaceDropdown) {
-                    TopBarWorkspaceDropdownPopover(
-                        workspaces = recentWorkspaces,
-                        selectedPath = currentWorkspacePath,
-                        onSelectPath = { path ->
-                            if (viewModel.selectChatWorkspace(ProjectItem(name = File(path).name.ifBlank { path }, path = path))) {
-                                showWorkspaceDropdown = false
-                            }
-                        },
-                        onOpenFullPicker = {
-                            showWorkspaceDropdown = false
-                            if (isPaseoChat && !paseoDraft) onOpenPaseoWorkspaceDialog() else onOpenProjectPicker()
-                        },
-                        onDismiss = { showWorkspaceDropdown = false }
-                    )
-                }
-
                 if (navStyle == ai.antigem.data.preferences.ChatNavStyle.COLLAPSIBLE_CAPSULE_BOTTOM_WORKSPACE) {
                     // 方案二：顶部原地折叠胶囊导航 + 底部工作区
                     val reducedMotion = AntiGemDesign.reducedMotion
@@ -536,90 +505,114 @@ internal fun ChatTopBar(
                     }
                 } else {
                     // 方案一：单行悬浮导航（居中 CLI 名称下拉 + 工作区下拉）
-                    Column(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.Center
-                    ) {
-                        Row(
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(10.dp))
-                                .clickable {
-                                    if (orderedAgents.isNotEmpty()) {
-                                        showAgentDropdown = true
-                                    } else if (showStatusDot) {
-                                        statusMenuOpen = true
-                                    }
-                                }
-                                .padding(horizontal = 8.dp, vertical = 1.dp),
-                            verticalAlignment = Alignment.CenterVertically
+                    Box {
+                        Column(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.Center
                         ) {
-                            Text(
-                                text = activeAgentLabel,
-                                fontSize = 18.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = MaterialTheme.colorScheme.onSurface,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                            if (orderedAgents.isNotEmpty()) {
-                                Spacer(Modifier.width(2.dp))
-                                Icon(
-                                    imageVector = DsRoundedIcons.Down,
-                                    contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    modifier = Modifier.size(17.dp)
-                                )
-                            }
-                        }
-                        Box {
                             Row(
                                 modifier = Modifier
-                                    .clip(RoundedCornerShape(999.dp))
+                                    .clip(RoundedCornerShape(10.dp))
                                     .clickable {
-                                        if (isPaseoChat && !paseoDraft) {
-                                            onOpenPaseoWorkspaceDialog()
-                                        } else if (currentConv?.acpProvider != null) {
-                                            onOpenProjectPicker()
-                                        } else if (recentWorkspaces.isNotEmpty()) {
-                                            showWorkspaceDropdown = true
-                                        } else {
-                                            onOpenProjectPicker()
+                                        if (orderedAgents.isNotEmpty()) {
+                                            showAgentDropdown = true
+                                        } else if (showStatusDot) {
+                                            statusMenuOpen = true
                                         }
                                     }
                                     .padding(horizontal = 8.dp, vertical = 1.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Icon(
-                                    imageVector = DsRoundedIcons.Folder,
-                                    contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    modifier = Modifier.size(13.dp)
-                                )
-                                Spacer(Modifier.width(4.dp))
                                 Text(
-                                    text = displayedProjectName,
-                                    fontSize = 12.5.sp,
-                                    fontWeight = FontWeight.Medium,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    text = activeAgentLabel,
+                                    fontSize = 18.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.onSurface,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
                                 )
-                                Icon(
-                                    imageVector = DsRoundedIcons.Down,
-                                    contentDescription = stringResource(R.string.chat_screen_choose_project),
-                                    modifier = Modifier.size(14.dp),
-                                    tint = MaterialTheme.colorScheme.onSurfaceVariant
+                                if (orderedAgents.isNotEmpty()) {
+                                    Spacer(Modifier.width(2.dp))
+                                    Icon(
+                                        imageVector = DsRoundedIcons.Down,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.size(17.dp)
+                                    )
+                                }
+                            }
+                            Box {
+                                Row(
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(999.dp))
+                                        .clickable {
+                                            if (isPaseoChat && !paseoDraft) {
+                                                onOpenPaseoWorkspaceDialog()
+                                            } else if (currentConv?.acpProvider != null) {
+                                                onOpenProjectPicker()
+                                            } else if (recentWorkspaces.isNotEmpty()) {
+                                                showWorkspaceDropdown = true
+                                            } else {
+                                                onOpenProjectPicker()
+                                            }
+                                        }
+                                        .padding(horizontal = 8.dp, vertical = 1.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Icon(
+                                        imageVector = DsRoundedIcons.Folder,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.size(13.dp)
+                                    )
+                                    Spacer(Modifier.width(4.dp))
+                                    Text(
+                                        text = displayedProjectName,
+                                        fontSize = 12.5.sp,
+                                        fontWeight = FontWeight.Medium,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    Icon(
+                                        imageVector = DsRoundedIcons.Down,
+                                        contentDescription = stringResource(R.string.chat_screen_choose_project),
+                                        modifier = Modifier.size(14.dp),
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                                TopBarWorkspaceDropdownPopover(
+                                    expanded = showWorkspaceDropdown,
+                                    workspaces = recentWorkspaces,
+                                    selectedPath = currentWorkspacePath,
+                                    onSelectPath = { path ->
+                                        if (!viewModel.selectChatWorkspace(ProjectItem(name = File(path).name.ifBlank { path }, path = path))) {
+                                            showWorkspaceDropdown = true
+                                        }
+                                    },
+                                    onOpenFullPicker = {
+                                        if (isPaseoChat && !paseoDraft) onOpenPaseoWorkspaceDialog() else onOpenProjectPicker()
+                                    },
+                                    onDismiss = { showWorkspaceDropdown = false }
+                                )
+                                ai.antigem.ui.agents.AgentStatusMenu(
+                                    entries = agentEntries,
+                                    expanded = statusMenuOpen,
+                                    onDismiss = { statusMenuOpen = false },
+                                    onOpenServerLogs = { onOpenLocalServerOutput() },
+                                    onRestartServer = { ai.antigem.data.local.LocalServerManager.restartServer(context) }
                                 )
                             }
-                            ai.antigem.ui.agents.AgentStatusMenu(
-                                entries = agentEntries,
-                                expanded = statusMenuOpen,
-                                onDismiss = { statusMenuOpen = false },
-                                onOpenServerLogs = { onOpenLocalServerOutput() },
-                                onRestartServer = { ai.antigem.data.local.LocalServerManager.restartServer(context) }
-                            )
                         }
+                        // Anchor the Agent menu below the whole title area so it does not cover the workspace trigger.
+                        TopBarAgentDropdownPopover(
+                            expanded = showAgentDropdown && orderedAgents.isNotEmpty(),
+                            agents = orderedAgents,
+                            selectedAgent = activeAgent,
+                            onSelect = handlePickAgent,
+                            onDismiss = { showAgentDropdown = false }
+                        )
                     }
                 }
             },
@@ -772,191 +765,172 @@ private val ComposeNewChatIcon: androidx.compose.ui.graphics.vector.ImageVector 
     }.build()
 }
 
+/** Top-bar choices reuse the anchored material and keep their actions pending until exit completes. */
+@Composable
+private fun TopBarDropdownPopup(
+    expanded: Boolean,
+    onDismiss: () -> Unit,
+    content: @Composable ColumnScope.(Boolean, (() -> Unit) -> Unit) -> Unit
+) {
+    var pendingAction by remember { mutableStateOf<(() -> Unit)?>(null) }
+    val closeWithAction: (() -> Unit) -> Unit = { action ->
+        if (expanded && pendingAction == null) {
+            pendingAction = action
+            onDismiss()
+        }
+    }
+    DsAnchoredPopup(
+        expanded = expanded,
+        onDismissRequest = onDismiss,
+        maxMenuWidth = 320.dp,
+        fitContent = true,
+        belowAnchor = true,
+        onClosed = {
+            val action = pendingAction
+            pendingAction = null
+            action?.invoke()
+        }
+    ) {
+        Column(Modifier.padding(horizontal = 8.dp, vertical = 4.dp)) {
+            content(expanded && pendingAction == null, closeWithAction)
+        }
+    }
+}
+
 @Composable
 private fun TopBarAgentDropdownPopover(
+    expanded: Boolean,
     agents: List<ai.antigem.domain.model.AgentKind>,
     selectedAgent: ai.antigem.domain.model.AgentKind,
     onSelect: (ai.antigem.domain.model.AgentKind) -> Unit,
     onDismiss: () -> Unit,
 ) {
-    val reducedMotion = AntiGemDesign.reducedMotion
-    var visible by remember { mutableStateOf(false) }
-    LaunchedEffect(Unit) { visible = true }
-
-    androidx.compose.ui.window.Dialog(
-        onDismissRequest = onDismiss,
-        properties = androidx.compose.ui.window.DialogProperties(
-            usePlatformDefaultWidth = false,
-            decorFitsSystemWindows = true
-        )
-    ) {
-        ai.antigem.ui.designsystem.ApplyPlainPopoverWindow(
-            gravity = android.view.Gravity.TOP or android.view.Gravity.CENTER_HORIZONTAL,
-            xOffsetDp = 0.dp,
-            yOffsetDp = 64.dp
-        )
-        AnimatedVisibility(
-            visible = visible,
-            enter = AppMotion.Transitions.popoverEnter(reducedMotion),
-            exit = AppMotion.Transitions.popoverExit(reducedMotion)
-        ) {
-            ai.antigem.ui.designsystem.DsFloatingPopover(
-                modifier = Modifier.widthIn(min = 120.dp, max = 320.dp).width(IntrinsicSize.Max),
-                contentPadding = PaddingValues(8.dp),
-                backdrop = true
+    TopBarDropdownPopup(expanded, onDismiss) { interactive, closeWithAction ->
+        agents.forEach { agent ->
+            val isSelected = agent == selectedAgent
+            val label = when (agent) {
+                ai.antigem.domain.model.AgentKind.AGY -> "AGY"
+                ai.antigem.domain.model.AgentKind.OPENCODE -> "OpenCode"
+                ai.antigem.domain.model.AgentKind.CODEX -> "Codex"
+                ai.antigem.domain.model.AgentKind.CLAUDE -> "Claude"
+            }
+            Surface(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(14.dp))
+                    .clickable(enabled = interactive) { closeWithAction { onSelect(agent) } },
+                shape = RoundedCornerShape(14.dp),
+                color = if (isSelected) ai.antigem.ui.designsystem.dsSoftSelectedFill() else Color.Transparent
             ) {
-                    agents.forEach { agent ->
-                        val isSelected = agent == selectedAgent
-                        val label = when (agent) {
-                            ai.antigem.domain.model.AgentKind.AGY -> "AGY"
-                            ai.antigem.domain.model.AgentKind.OPENCODE -> "OpenCode"
-                            ai.antigem.domain.model.AgentKind.CODEX -> "Codex"
-                            ai.antigem.domain.model.AgentKind.CLAUDE -> "Claude"
-                        }
-                        Surface(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(14.dp))
-                                .clickable { onSelect(agent) },
-                            shape = RoundedCornerShape(14.dp),
-                            color = if (isSelected) ai.antigem.ui.designsystem.dsSoftSelectedFill() else Color.Transparent
-                        ) {
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = 14.dp, vertical = 13.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                ai.antigem.ui.components.AgentBrandLogo(
-                                    agent = agent,
-                                    size = 20.dp,
-                                    tone = ai.antigem.ui.components.BrandLogoTone.AdaptiveMonochrome
-                                )
-                                Spacer(Modifier.width(12.dp))
-                                Text(
-                                    text = label,
-                                    fontSize = 16.sp,
-                                    fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
-                                    color = MaterialTheme.colorScheme.onSurface,
-                                    modifier = Modifier.weight(1f)
-                                )
-                                Spacer(Modifier.width(8.dp))
-                                Box(Modifier.size(AntiGemDesign.iconSizes.md), contentAlignment = Alignment.Center) {
-                                    if (isSelected) ai.antigem.ui.designsystem.DsSelectionCheck()
-                                }
-                            }
-                        }
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 14.dp, vertical = 13.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    ai.antigem.ui.components.AgentBrandLogo(
+                        agent = agent,
+                        size = 20.dp,
+                        tone = ai.antigem.ui.components.BrandLogoTone.AdaptiveMonochrome
+                    )
+                    Spacer(Modifier.width(12.dp))
+                    Text(
+                        text = label,
+                        fontSize = 16.sp,
+                        fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier.weight(1f)
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    Box(Modifier.size(AntiGemDesign.iconSizes.md), contentAlignment = Alignment.Center) {
+                        if (isSelected) ai.antigem.ui.designsystem.DsSelectionCheck()
                     }
                 }
             }
         }
     }
+}
 
 @Composable
 private fun TopBarWorkspaceDropdownPopover(
+    expanded: Boolean,
     workspaces: List<Pair<String, String>>,
     selectedPath: String,
     onSelectPath: (String) -> Unit,
     onOpenFullPicker: () -> Unit,
     onDismiss: () -> Unit,
 ) {
-    val reducedMotion = AntiGemDesign.reducedMotion
-    var visible by remember { mutableStateOf(false) }
-    LaunchedEffect(Unit) { visible = true }
-
-    androidx.compose.ui.window.Dialog(
-        onDismissRequest = onDismiss,
-        properties = androidx.compose.ui.window.DialogProperties(
-            usePlatformDefaultWidth = false,
-            decorFitsSystemWindows = true
-        )
-    ) {
-        ai.antigem.ui.designsystem.ApplyPlainPopoverWindow(
-            gravity = android.view.Gravity.TOP or android.view.Gravity.CENTER_HORIZONTAL,
-            yOffsetDp = 56.dp
-        )
-        AnimatedVisibility(
-            visible = visible,
-            enter = AppMotion.Transitions.popoverEnter(reducedMotion),
-            exit = AppMotion.Transitions.popoverExit(reducedMotion)
-        ) {
-            ai.antigem.ui.designsystem.DsFloatingPopover(
-                modifier = Modifier.padding(8.dp).widthIn(min = 120.dp, max = 320.dp).width(IntrinsicSize.Max),
-                contentPadding = PaddingValues(8.dp),
-                backdrop = true
+    TopBarDropdownPopup(expanded, onDismiss) { interactive, closeWithAction ->
+        workspaces.forEach { (path, name) ->
+            val isSelected = path == selectedPath
+            Surface(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(14.dp))
+                    .clickable(enabled = interactive) { closeWithAction { onSelectPath(path) } },
+                shape = RoundedCornerShape(14.dp),
+                color = if (isSelected) ai.antigem.ui.designsystem.dsSoftSelectedFill() else Color.Transparent
             ) {
-                    workspaces.forEach { (path, name) ->
-                        val isSelected = path == selectedPath
-                        Surface(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(14.dp))
-                                .clickable { onSelectPath(path) },
-                            shape = RoundedCornerShape(14.dp),
-                            color = if (isSelected) ai.antigem.ui.designsystem.dsSoftSelectedFill() else Color.Transparent
-                        ) {
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = 14.dp, vertical = 13.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Icon(
-                                    imageVector = DsRoundedIcons.Folder,
-                                    contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.onSurface,
-                                    modifier = Modifier.size(19.dp)
-                                )
-                                Spacer(Modifier.width(12.dp))
-                                Text(
-                                    text = name,
-                                    fontSize = 15.5.sp,
-                                    fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
-                                    color = MaterialTheme.colorScheme.onSurface,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                    modifier = Modifier.weight(1f)
-                                )
-                                Spacer(Modifier.width(8.dp))
-                                Box(Modifier.size(AntiGemDesign.iconSizes.md), contentAlignment = Alignment.Center) {
-                                    if (isSelected) ai.antigem.ui.designsystem.DsSelectionCheck()
-                                }
-                            }
-                        }
-                    }
-                    ai.antigem.ui.designsystem.DsHairlineDivider(
-                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 14.dp, vertical = 13.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(
+                        imageVector = DsRoundedIcons.Folder,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier.size(19.dp)
                     )
-                    Surface(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(14.dp))
-                            .clickable(onClick = onOpenFullPicker),
-                        shape = RoundedCornerShape(14.dp),
-                        color = Color.Transparent
-                    ) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 14.dp, vertical = 12.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Icon(
-                                imageVector = DsRoundedIcons.FolderOpen,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.size(18.dp)
-                            )
-                            Spacer(Modifier.width(12.dp))
-                            Text(
-                                text = "项目目录",
-                                fontSize = 15.sp,
-                                fontWeight = FontWeight.Medium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
+                    Spacer(Modifier.width(12.dp))
+                    Text(
+                        text = name,
+                        fontSize = 15.5.sp,
+                        fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f)
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    Box(Modifier.size(AntiGemDesign.iconSizes.md), contentAlignment = Alignment.Center) {
+                        if (isSelected) ai.antigem.ui.designsystem.DsSelectionCheck()
                     }
                 }
             }
         }
+        ai.antigem.ui.designsystem.DsHairlineDivider(
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+        )
+        Surface(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(14.dp))
+                .clickable(enabled = interactive) { closeWithAction(onOpenFullPicker) },
+            shape = RoundedCornerShape(14.dp),
+            color = Color.Transparent
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 14.dp, vertical = 12.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Icon(
+                    imageVector = DsRoundedIcons.FolderOpen,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(18.dp)
+                )
+                Spacer(Modifier.width(12.dp))
+                Text(
+                    text = "项目目录",
+                    fontSize = 15.sp,
+                    fontWeight = FontWeight.Medium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        }
     }
+}
