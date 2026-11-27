@@ -238,7 +238,7 @@ fun WorkspaceFolderBrowserDialog(
                     primaryLabel = stringResource(R.string.workspace_folder_browser_dialog_choose_this_folder),
                     onSecondary = onDismiss,
                     onPrimary = {
-                        val folderName = File(currentPath).name.ifBlank { context.getString(R.string.workspace_picker_title) }
+                        val folderName = File(currentPath).name.ifBlank { "Workspace" }
                         onSelectFolder(ProjectItem(name = folderName, path = currentPath))
                     },
                     primaryEnabled = !isLoading && errorMessage == null && currentPath.isNotBlank() && currentPath != "~"
