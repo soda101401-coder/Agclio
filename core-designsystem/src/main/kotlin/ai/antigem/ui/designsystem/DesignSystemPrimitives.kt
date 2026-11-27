@@ -613,7 +613,8 @@ fun DsPresetChip(
     label: String,
     selected: Boolean,
     onClick: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    leadingIcon: ImageVector? = null
 ) {
     val interaction = remember { MutableInteractionSource() }
     val fill by animateColorAsState(
@@ -633,13 +634,22 @@ fun DsPresetChip(
         ),
         modifier = modifier.pressScaleFeedback(interaction)
     ) {
-        Text(
-            text = label,
-            fontSize = 13.5.sp,
-            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
-            color = MaterialTheme.colorScheme.onSurface,
-            modifier = Modifier.padding(horizontal = 16.dp, vertical = 9.dp)
-        )
+        Row(
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 9.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.xs)
+        ) {
+            if (leadingIcon != null) {
+                Icon(leadingIcon, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(14.dp))
+            }
+            Text(
+                text = label,
+                fontSize = 13.5.sp,
+                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                color = MaterialTheme.colorScheme.onSurface
+            )
+        }
     }
 }
 
@@ -1001,7 +1011,9 @@ fun DsIconButton(
     modifier: Modifier = Modifier,
     tint: Color = MaterialTheme.colorScheme.onSurfaceVariant,
     iconSize: Dp = AntiGemDesign.iconSizes.md,
-    enabled: Boolean = true
+    enabled: Boolean = true,
+    loading: Boolean = false,
+    loadingIndicatorSize: Dp = iconSize
 ) {
     val interactionSource = remember { MutableInteractionSource() }
     IconButton(
@@ -1010,6 +1022,14 @@ fun DsIconButton(
         enabled = enabled,
         interactionSource = interactionSource
     ) {
-        Icon(icon, contentDescription = label, tint = tint, modifier = Modifier.size(iconSize))
+        if (loading && !AntiGemDesign.reducedMotion) {
+            androidx.compose.material3.CircularProgressIndicator(
+                modifier = Modifier.size(loadingIndicatorSize),
+                strokeWidth = AntiGemDesign.borders.strong,
+                color = tint
+            )
+        } else {
+            Icon(icon, contentDescription = label, tint = tint, modifier = Modifier.size(iconSize))
+        }
     }
 }
