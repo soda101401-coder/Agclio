@@ -31,7 +31,7 @@ enum class SharedTool(val id: String, val title: String, val source: String, val
     CMAKE("cmake", "CMake", "Kitware/CMake"),
     NINJA("ninja", "Ninja", "ninja-build/ninja"),
     GRADLE("gradle", "Gradle", "Gradle"),
-    ANDROID_BUILD_TOOLS("android-build-tools", "Android ARM64 build-tools", "Commit451 · AOSP rebuild", "aapt2"),
+    ANDROID_BUILD_TOOLS("android-build-tools", "Android ARM64 Build-tools 36", "Commit451 · AOSP rebuild", "aapt2"),
     ANDROID_PLATFORM_36("android-platform-36", "Android SDK Platform 36", "Google", "platforms/android-36/android.jar", true),
     ANDROID_PLATFORM_37_1("android-platform-37-1", "Android SDK Platform 37.1", "Google", "platforms/android-37.1/android.jar", true),
     ANDROID_JAVA_TOOLS("android-java-tools", "Android Build-tools 36 · D8 / apksigner", "Google", "build-tools/36.0.0/lib/d8.jar", true),

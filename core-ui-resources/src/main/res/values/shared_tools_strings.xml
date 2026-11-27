@@ -28,4 +28,8 @@
     <string name="shared_tools_sdk_terms">Read Google license agreement</string>
     <string name="shared_tools_sdk_accept">I accept · Download</string>
     <string name="shared_tools_sdk_cancel">Cancel</string>
+    <string name="shared_tools_sdk_view">SDK directory</string>
+    <string name="shared_tools_sdk_view_note">Linked to installed releases. Runtime mounting and build validation are pending.</string>
+    <string name="shared_tools_sdk_assembled">Assembled</string>
+    <string name="shared_tools_sdk_pending">Incomplete</string>
 </resources>

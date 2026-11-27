@@ -1,6 +1,7 @@
 package ai.antigem.ui.settings
 
 import ai.antigem.core.resources.R
+import ai.antigem.data.local.SharedAndroidSdk
 import ai.antigem.data.local.SharedTool
 import ai.antigem.data.local.SharedTools
 import ai.antigem.ui.designsystem.DsRoundedIcons
@@ -41,6 +42,9 @@ internal fun SharedToolsScreen(cardBg: Color) {
     val inventory by produceState<Map<SharedTool, ai.antigem.data.local.SharedToolInventory>?>(null, revisions) {
         value = SharedTools.inventory(context)
     }
+    val sdkStatus by produceState<SharedAndroidSdk.SdkStatus?>(null, revisions) {
+        value = SharedAndroidSdk.prepare(context)
+    }
     var expanded by remember { mutableStateOf<SharedTool?>(null) }
     var licenseTool by remember { mutableStateOf<SharedTool?>(null) }
     val uriHandler = LocalUriHandler.current
@@ -77,6 +81,22 @@ internal fun SharedToolsScreen(cardBg: Color) {
             if (label == R.string.shared_tools_android) {
                 Text(stringResource(R.string.shared_tools_android_note), style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
+                val sdk = sdkStatus
+                val missing = sdk?.missing.orEmpty()
+                DsSettingsGroup(1, containerColor = cardBg) {
+                    DsSettingsRow(title = stringResource(R.string.shared_tools_sdk_view),
+                        subtitle = when {
+                            sdk == null -> stringResource(R.string.shared_tools_loading)
+                            sdk.error != null -> sdk.error
+                            missing.isNotEmpty() -> missing.joinToString(" · ") { it.title }
+                            else -> stringResource(R.string.shared_tools_sdk_view_note)
+                        },
+                        trailingText = when {
+                            sdk == null -> null
+                            sdk.assembled -> stringResource(R.string.shared_tools_sdk_assembled)
+                            else -> stringResource(R.string.shared_tools_sdk_pending)
+                        })
+                }
             }
             DsSettingsGroup(tools.size, containerColor = cardBg) { index ->
                 val tool = tools[index]

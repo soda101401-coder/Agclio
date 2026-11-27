@@ -9,11 +9,14 @@ import (
 
 var androidBuildCommands=[]string{"aapt2","aidl","zipalign","split-select"}
 
+// Keep native and Google Java build-tools on the same SDK revision.
+const androidBuildTag="platform-tools-36.0.0"
+
 // Native ARM64 rebuilds from AOSP; these are not Google's full SDK.
 // The four assets must be from one release, with all digests present.
 func androidBuildReleases(ctx context.Context)([]toolRelease,error){
  const repo="Commit451/android-arm-build-tools"
- body,err:=toolText(ctx,"https://api.github.com/repos/"+repo+"/releases/latest")
+ body,err:=toolText(ctx,"https://api.github.com/repos/"+repo+"/releases/tags/"+androidBuildTag)
  if err!=nil{return nil,err}
  return parseAndroidBuildReleases(body)
 }
@@ -28,7 +31,7 @@ func parseAndroidBuildReleases(body string)([]toolRelease,error){
   }
  }
  if err:=json.Unmarshal([]byte(body),&release);err!=nil{return nil,err}
- if !segment.MatchString(release.Tag){return nil,fmt.Errorf("invalid Android build tools release")}
+ if release.Tag!=androidBuildTag{return nil,fmt.Errorf("invalid Android build tools release")}
  var results []toolRelease
  for _,command:=range androidBuildCommands{
   found:=false

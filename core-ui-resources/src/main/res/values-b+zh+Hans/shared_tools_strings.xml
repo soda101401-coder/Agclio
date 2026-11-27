@@ -28,4 +28,8 @@
     <string name="shared_tools_sdk_terms">查看 Google 官方许可协议</string>
     <string name="shared_tools_sdk_accept">同意并下载</string>
     <string name="shared_tools_sdk_cancel">取消</string>
+    <string name="shared_tools_sdk_view">SDK 目录</string>
+    <string name="shared_tools_sdk_view_note">已引用安装版本，待运行环境挂载及构建验证。</string>
+    <string name="shared_tools_sdk_assembled">已组装</string>
+    <string name="shared_tools_sdk_pending">待完善</string>
 </resources>
