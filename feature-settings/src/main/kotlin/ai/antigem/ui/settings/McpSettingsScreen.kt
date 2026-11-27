@@ -5,6 +5,7 @@
 
 package ai.antigem.ui.settings
 
+import androidx.compose.material.icons.outlined.Hub
 import ai.antigem.ui.designsystem.DsSettingsGroup
 import ai.antigem.ui.designsystem.DsSettingsRow
 import ai.antigem.ui.designsystem.DsSectionHeader
@@ -371,7 +372,7 @@ private fun McpSubScreen(
                         modifier = Modifier.fillMaxWidth().padding(14.dp),
                         verticalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
-                        DsSettingsRow(title = server.name, icon = Icons.Outlined.Extension,
+                        DsSettingsRow(title = server.name, icon = Icons.Outlined.Hub,
                             trailing = {
                                 DsStatusPill(label = statusLabel, tone = statusTone)
                                 DsSwitch(server.isEnabled, { onToggleServer(server.name, it) })
@@ -547,9 +548,8 @@ private fun McpSubScreen(
                             val found = p.spec?.let { existing(it) }
                             DsSettingsRow(title = p.name, icon = p.icon,
                                 trailing = {
-                                    Icon(if (found != null || p.added) Icons.Default.Check else Icons.Default.Add,
-                                        contentDescription = null,
-                                        tint = if (found != null || p.added) QuotaGreen else MaterialTheme.colorScheme.onSurfaceVariant)
+                                    if (found != null || p.added) ai.antigem.ui.designsystem.DsSelectionCheck()
+                                    else Icon(Icons.Default.Add, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
                                 },
                                 onClick = {
                                     showPresets = false

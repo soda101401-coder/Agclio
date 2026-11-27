@@ -1,5 +1,7 @@
 package ai.antigem.ui.codex
 
+import ai.antigem.ui.designsystem.DsStatusTone
+import ai.antigem.ui.designsystem.DsHintBanner
 import ai.antigem.ui.settings.McpDraft
 import ai.antigem.ui.settings.splitMcpCommand
 import ai.antigem.ui.settings.AgentMcpServerEditor
@@ -188,16 +190,10 @@ fun CodexMcpPage(backend: CodexChatBackend, onOpenRea: () -> Unit = {}, onOpenRe
                     else -> srv.status to MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f)
                 }
                 val c = srv.config
-                Row(Modifier.padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Icon(Icons.Outlined.Hub, null, tint = AppColors.primary, modifier = Modifier.size(18.dp))
-                    Spacer(Modifier.width(8.dp))
-                    Column(Modifier.weight(1f)) {
-                        Text(srv.name, fontWeight = FontWeight.SemiBold, fontSize = 13.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-
-                        Text(label.orEmpty(), fontSize = 11.sp, color = color)
-                        srv.error?.let { Text(it, fontSize = 10.5.sp, color = MaterialTheme.colorScheme.error, maxLines = 2, overflow = TextOverflow.Ellipsis) }
-                    }
-                    DsButton(
+                DsSettingsRow(
+                    title = srv.name, icon = Icons.Outlined.Hub, subtitle = label.orEmpty(),
+                    trailing = { Row(verticalAlignment = Alignment.CenterVertically) {
+                        DsButton(
                         text = stringResource(R.string.chat_screen_edit),
                         kind = DsButtonKind.TEXT,
                         onClick = {
@@ -227,6 +223,10 @@ fun CodexMcpPage(backend: CodexChatBackend, onOpenRea: () -> Unit = {}, onOpenRe
                             }
                         }
                     )
+                    } }
+                )
+                srv.error?.takeIf { it.isNotBlank() }?.let {
+                    DsHintBanner(text = it, tone = DsStatusTone.DANGER)
                 }
             }
         }

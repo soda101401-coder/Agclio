@@ -1,5 +1,6 @@
 package ai.antigem.ui.claude
 
+import ai.antigem.ui.designsystem.DsDisclosureHeader
 import ai.antigem.ui.settings.AgentMcpHeader
 import ai.antigem.ui.settings.AgentMcpPresets
 import ai.antigem.ui.settings.AgentMcpPresetUi
@@ -665,20 +666,10 @@ private fun McpPage(deps: ClaudeSettingsDeps, onOpenRea: () -> Unit, onOpenReaGr
         val target = cfgStr("url") ?: listOfNotNull(cfgStr("command"),
             (cfg?.get("args") as? kotlinx.serialization.json.JsonArray)?.joinToString(" ") { (it as? JsonPrimitive)?.content.orEmpty() }).joinToString(" ").trim()
         SettingsContentCard {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Box(Modifier.size(32.dp).clip(RoundedCornerShape(8.dp)).background(transportColor(transport).copy(alpha = 0.12f)), contentAlignment = Alignment.Center) {
-                    Icon(Icons.Outlined.Extension, null, tint = transportColor(transport), modifier = Modifier.size(18.dp))
-                }
-                Spacer(Modifier.width(10.dp))
-                Column(Modifier.weight(1f)) {
-                    Text(srv.name, fontWeight = FontWeight.Bold, fontSize = 14.5.sp)
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                        TransportBadge(transport)
-                        Badge(statusLabel, statusColor)
-                        (srv.scope ?: srv.source)?.let { Hint(scopeLabel(it)) }
-                    }
-                }
-                when {
+            DsSettingsRow(
+                title = srv.name, icon = Icons.Outlined.Hub,
+                subtitle = listOfNotNull(transport, statusLabel, (srv.scope ?: srv.source)?.let { scopeLabel(it) }).joinToString(" · "),
+                trailing = { when {
                     op != null -> CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp, color = AppColors.primary)
                     srv.scope in setOf("user", "project", "local") -> DsIconButton(
                         icon = Icons.Outlined.Delete,
@@ -686,8 +677,8 @@ private fun McpPage(deps: ClaudeSettingsDeps, onOpenRea: () -> Unit, onOpenReaGr
                         tint = QuotaRed.copy(alpha = 0.8f),
                         onClick = { toDelete = srv }
                     )
-                }
-            }
+                } }
+            )
             if (target.isNotBlank()) {
                 Spacer(Modifier.height(8.dp))
                 Surface(Modifier.fillMaxWidth(), shape = RoundedCornerShape(8.dp), color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f)) {
@@ -710,14 +701,13 @@ private fun McpPage(deps: ClaudeSettingsDeps, onOpenRea: () -> Unit, onOpenReaGr
             if (srv.tools.isNotEmpty()) {
                 val open = srv.name in expandedTools
                 Spacer(Modifier.height(6.dp))
-                Row(
-                    Modifier.fillMaxWidth().clip(RoundedCornerShape(6.dp)).clickable { expandedTools = if (open) expandedTools - srv.name else expandedTools + srv.name }.padding(vertical = 4.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(stringResource(R.string.claude_settings_screen_tools, srv.tools.size.toString()), fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = AppColors.primary, modifier = Modifier.weight(1f))
-                    Text(if (open) stringResource(R.string.claude_settings_screen_hide) else stringResource(R.string.claude_settings_screen_show), fontSize = 11.5.sp, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.55f))
-                }
-                if (open) {
+                DsDisclosureHeader(
+                    title = stringResource(R.string.claude_settings_screen_tools, srv.tools.size.toString()),
+                    expanded = open,
+                    onToggle = { expandedTools = if (open) expandedTools - srv.name else expandedTools + srv.name },
+                    compact = true
+                )
+                DsExpandableContent(expanded = open) {
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         srv.tools.forEach { tool ->
                             Surface(shape = RoundedCornerShape(5.dp), color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)) {

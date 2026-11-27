@@ -1,5 +1,7 @@
 package ai.antigem.ui.opencode
 
+import ai.antigem.ui.designsystem.DsStatusTone
+import ai.antigem.ui.designsystem.DsHintBanner
 import ai.antigem.ui.settings.McpDraft
 import ai.antigem.ui.settings.splitMcpCommand
 import ai.antigem.ui.settings.AgentMcpServerEditor
@@ -183,19 +185,10 @@ fun OpenCodeMcpPage(backend: OpenCodeChatBackend, onOpenRea: () -> Unit = {}, on
                 null -> "下次聊天时连接" to MaterialTheme.colorScheme.onSurface.copy(alpha = 0.5f)
                 else -> srv.status to MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f)
             }
-            Row(Modifier.padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                Icon(Icons.Outlined.Hub, null, tint = AppColors.primary, modifier = Modifier.size(18.dp))
-                Spacer(Modifier.width(8.dp))
-                Column(Modifier.weight(1f)) {
-                    Text(srv.name, fontWeight = FontWeight.SemiBold, fontSize = 13.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-
-                    Text(
-                        label + if (!srv.saved) " · 来自你的 OpenCode 配置" else "",
-                        fontSize = 11.sp, color = color
-                    )
-                    srv.error?.let { Text(it, fontSize = 10.5.sp, color = MaterialTheme.colorScheme.error, maxLines = 2, overflow = TextOverflow.Ellipsis) }
-                }
-                if (srv.saved) {
+            DsSettingsRow(
+                title = srv.name, icon = Icons.Outlined.Hub, subtitle = label + if (!srv.saved) " · 来自你的 OpenCode 配置" else "",
+                trailing = { Row(verticalAlignment = Alignment.CenterVertically) {
+                    if (srv.saved) {
                     DsButton(
                         text = stringResource(R.string.chat_screen_edit),
                         kind = DsButtonKind.TEXT,
@@ -227,6 +220,10 @@ fun OpenCodeMcpPage(backend: OpenCodeChatBackend, onOpenRea: () -> Unit = {}, on
                         }
                     )
                 }
+                } }
+            )
+            srv.error?.takeIf { it.isNotBlank() }?.let {
+                DsHintBanner(text = it, tone = DsStatusTone.DANGER)
             }
         }
     }

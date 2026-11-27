@@ -392,11 +392,9 @@ private fun MemoryEditor(
     var confirmDelete by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
 
-    DsConfirmDialog(
+    SettingsEditor(
         title = if (isNew) stringResource(R.string.agent_memory_screen_new_memory) else stringResource(R.string.agent_memory_screen_edit_memory),
-        confirmLabel = if (saving) stringResource(R.string.claude_providers_page_saving) else stringResource(R.string.claude_providers_page_save),
-        dismissLabel = stringResource(R.string.accounts_ui_cancel),
-        onConfirm = {
+        onSave = {
             saving = true
             error = null
             scope.launch {
@@ -417,11 +415,10 @@ private fun MemoryEditor(
                 }
             }
         },
-        onDismiss = { if (!saving) onDismiss() },
-        confirmEnabled = !saving && name.isNotBlank() && text.isNotBlank() && (!oneProject || project.isNotBlank()),
-        properties = DialogProperties(usePlatformDefaultWidth = false)
+        onBack = { if (!saving) onDismiss() },
+        canSave = !saving && name.isNotBlank() && text.isNotBlank() && (!oneProject || project.isNotBlank())
     ) {
-        Column(Modifier.fillMaxWidth().heightIn(max = 460.dp).verticalScroll(rememberScrollState())) {
+        Column(Modifier.fillMaxWidth()) {
             DsTextField(
                 value = name,
                 onValueChange = { name = it },

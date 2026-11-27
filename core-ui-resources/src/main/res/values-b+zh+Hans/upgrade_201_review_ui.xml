@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="review_ui_theme_system">自动（系统）</string>
+    <string name="review_ui_theme_system">自动</string>
     <string name="review_ui_theme_light">浅色</string>
     <string name="review_ui_theme_dark">深色</string>
     <string name="review_ui_never">从不</string>

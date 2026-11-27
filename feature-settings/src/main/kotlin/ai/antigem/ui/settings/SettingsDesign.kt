@@ -197,7 +197,7 @@ internal fun SettingsSubPage(
                     if (onSave != null) DsButton(
                         text = stringResource(R.string.claude_providers_page_save),
                         onClick = onSave,
-                        kind = DsButtonKind.PRIMARY,
+                        kind = DsButtonKind.TEXT,
                         enabled = canSave,
                         minHeight = 36.dp
                     )
@@ -413,8 +413,8 @@ internal fun AgentMcpPresets(items: List<AgentMcpPresetUi>) {
             val item = items[i]
             DsSettingsRow(title = item.name, subtitle = item.description, icon = item.icon,
                 trailing = {
-                    Icon(if (item.added) Icons.Outlined.Check else Icons.Outlined.Add, null,
-                        tint = if (item.added) ai.antigem.theme.QuotaGreen else MaterialTheme.colorScheme.onSurfaceVariant)
+                    if (item.added) DsSelectionCheck()
+                    else Icon(Icons.Outlined.Add, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
                 }, enabled = item.enabled, onClick = item.onClick)
         }
     }

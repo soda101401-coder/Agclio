@@ -199,10 +199,6 @@ private fun ThemesSubScreen(
             .padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        ai.antigem.ui.designsystem.DsSectionHeader(
-            title = stringResource(R.string.settings_dialog_color_theme)
-        )
-
         val themes = listOf(
             Triple("SYSTEM", stringResource(R.string.review_ui_theme_system), Icons.Outlined.BrightnessAuto),
             Triple("LIGHT", stringResource(R.string.review_ui_theme_light), Icons.Outlined.LightMode),
@@ -590,8 +586,7 @@ private fun AppearanceShortcutList(items: List<String>, onSetItems: (List<String
             else -> Icons.Outlined.ChatBubbleOutline
         }
         val order = current.indexOf(id)
-        val contentColor = if (checked) MaterialTheme.colorScheme.onSurface
-            else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f)
+        val contentColor = MaterialTheme.colorScheme.onSurface
         val moveTint = MaterialTheme.colorScheme.onSurface
         val disabledMoveTint = moveTint.copy(alpha = AntiGemDesign.alpha.disabled)
         key(id) {
