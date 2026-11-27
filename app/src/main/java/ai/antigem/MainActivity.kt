@@ -82,7 +82,7 @@ class MainActivity : ComponentActivity() {
         }
         runStartupStep("IdeDaemonManager") { ai.antigem.data.daemon.IdeDaemonManager.init(this) }
         runStartupStep("LocalTerminalBridge") { ai.antigem.data.local.LocalTerminalBridge.instance.init(this) }
-        // NotesRepository & ExplorerPrefs initialize on demand in NotesScreen/NotesMcp and FileExplorer.
+        // ExplorerPrefs initializes on demand in FileExplorer.
         // temporary video / attachment / share copies left from earlier runs
         lifecycleScope.launch(kotlinx.coroutines.Dispatchers.IO) {
             runStartupStep("CacheJanitor") { ai.antigem.data.files.CacheJanitor.trimAll(applicationContext, force = true) }
@@ -116,7 +116,6 @@ class MainActivity : ComponentActivity() {
                 when (chatViewModel.requestedViewMode.value) {
                     "IDE" -> AppViewMode.IDE
                     "TERMINAL" -> AppViewMode.TERMINAL
-                    "NOTES" -> AppViewMode.NOTES
                     "FILES" -> AppViewMode.FILES
                     "RUN" -> AppViewMode.RUN
                     else -> AppViewMode.CHAT
@@ -346,22 +345,6 @@ class MainActivity : ComponentActivity() {
                                             onClose = {
                                                 if (activeMode == AppViewMode.TERMINAL) goBack()
                                             }
-                                        )
-                                    }
-                                }
-
-                                val notesState = rememberSaveableStateHolder()
-                                val pageTransition = AppMotion.Transitions.pageSwitch(LocalReducedMotion.current)
-                                AnimatedVisibility(
-                                    visible = currentViewMode == AppViewMode.NOTES,
-                                    modifier = Modifier.fillMaxSize().dsMaterialSource(currentViewMode == AppViewMode.NOTES),
-                                    enter = pageTransition.targetContentEnter,
-                                    exit = pageTransition.initialContentExit
-                                ) {
-                                    notesState.SaveableStateProvider(AppRoute.Notes.toString()) {
-                                        ai.antigem.ui.notes.NotesScreen(
-                                            isVisible = currentViewMode == AppViewMode.NOTES,
-                                            onClose = { goBack() }
                                         )
                                     }
                                 }

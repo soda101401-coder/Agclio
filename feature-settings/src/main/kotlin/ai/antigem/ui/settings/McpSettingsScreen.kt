@@ -503,7 +503,6 @@ private fun McpSubScreen(
                     McpPreset("终端", "在终端中运行命令", DsRoundedIcons.Terminal, QuotaGreen, localSpec("terminal_mcp", "/terminal")),
                     McpPreset("Android", "点击、输入并读取这台手机", DsRoundedIcons.Device, AppColors.accentTeal,
                         localSpec(bridge.ANDROID_AUTOMATION_MCP_NAME, "/android")),
-                    McpPreset("笔记与待办", "读取并编辑你的笔记", Icons.Outlined.EditNote, AppColors.warning, localSpec(bridge.NOTES_MCP_NAME, "/notes")),
                     McpPreset("主题", "创建并切换应用主题", Icons.Outlined.Palette, AppColors.accentAlt, localSpec(bridge.THEME_MCP_NAME, "/theme")),
                     McpPreset("Stitch", "Google Stitch UI 设计 · API key", Icons.Outlined.Palette, AppColors.accentPink,
                         ai.antigem.domain.model.McpServerSpec(serverName = "stitch", serverUrl = "https://stitch.googleapis.com/mcp", headers = mapOf("X-Goog-Api-Key" to "")))

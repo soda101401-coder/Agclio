@@ -120,14 +120,6 @@ class AntiGemApplication : Application(), coil.ImageLoaderFactory {
             ai.antigem.ui.settings.WhatsNewCard(cardBg = bg, cardBorder = border, onClick = onClick)
         }
         ai.antigem.data.remote.LocalMcpRegistry.register(object : ai.antigem.data.remote.LocalMcpEndpointProvider {
-            override val endpoint = ai.antigem.data.remote.AndroidLocalBridgeServer.McpEndpoint.NOTES
-            override fun instructions(context: android.content.Context?): String = ai.antigem.data.notes.NotesMcp.INSTRUCTIONS
-            override suspend fun tools(context: android.content.Context) = ai.antigem.data.notes.NotesMcp.tools()
-            override fun canHandleTool(toolName: String): Boolean = toolName.startsWith("notes_")
-            override suspend fun callTool(context: android.content.Context, toolName: String, args: org.json.JSONObject) =
-                ai.antigem.data.notes.NotesMcp.call(context, toolName, args)
-        })
-        ai.antigem.data.remote.LocalMcpRegistry.register(object : ai.antigem.data.remote.LocalMcpEndpointProvider {
             override val endpoint = ai.antigem.data.remote.AndroidLocalBridgeServer.McpEndpoint.THEME
             override fun instructions(context: android.content.Context?): String = ai.antigem.theme.ThemeMcp.INSTRUCTIONS
             override suspend fun tools(context: android.content.Context) = ai.antigem.theme.ThemeMcp.tools()

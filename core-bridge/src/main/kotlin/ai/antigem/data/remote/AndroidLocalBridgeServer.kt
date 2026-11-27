@@ -16,20 +16,18 @@ import java.util.concurrent.Executors
 
 /**
  * Embedded Local Bridge Server providing JSON-RPC 2.0 MCP and REST APIs
- * for Live Terminal Control, Android Automation, Notes, and Theme MCP endpoints.
+ * for Live Terminal Control, Android Automation and Theme MCP endpoints.
  */
 class AndroidLocalBridgeServer private constructor() {
 
     enum class McpEndpoint(val serverName: String) {
         TERMINAL("terminal_mcp"),
         ANDROID("android_automation_mcp"),
-        NOTES("notes_mcp"),
         THEME("theme_mcp"),
     }
 
     companion object {
         const val ANDROID_AUTOMATION_MCP_NAME = "android_automation_mcp"
-        const val NOTES_MCP_NAME = "notes_mcp"
         const val THEME_MCP_NAME = "theme_mcp"
         private const val TAG = "AndroidBridgeServer"
         private const val MAX_HEADER_BYTES = 64 * 1024
@@ -227,7 +225,6 @@ class AndroidLocalBridgeServer private constructor() {
                 when {
                     path == "/terminal" -> handleMcpHttp(McpEndpoint.TERMINAL, method, body, out)
                     path == "/android" -> handleMcpHttp(McpEndpoint.ANDROID, method, body, out)
-                    path == "/notes" -> handleMcpHttp(McpEndpoint.NOTES, method, body, out)
                     path == "/theme" -> handleMcpHttp(McpEndpoint.THEME, method, body, out)
                     path == "/api/health" -> {
                         val res = JSONObject().apply {
@@ -252,7 +249,7 @@ class AndroidLocalBridgeServer private constructor() {
             if (out != null && req != null && !out.used) {
                 runCatching {
                     val path = req.rawPath.substringBefore("?")
-                    if (path == "/terminal" || path == "/android" || path == "/notes" || path == "/theme") {
+                    if (path == "/terminal" || path == "/android" || path == "/theme") {
                         val id = runCatching { JSONObject(req.body).opt("id") }.getOrNull()
                         sendResponse(out, 200, "application/json", jsonRpcError(id, -32603, "Internal error: ${t.message ?: t.javaClass.simpleName}").toString())
                     } else {

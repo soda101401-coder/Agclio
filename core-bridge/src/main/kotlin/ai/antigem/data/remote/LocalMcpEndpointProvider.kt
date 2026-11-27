@@ -6,7 +6,7 @@ import org.json.JSONObject
 import java.util.concurrent.ConcurrentHashMap
 
 /**
- * Pluggable MCP endpoint provider registered by app-level modules (Notes, Theme, etc.)
+ * Pluggable MCP endpoint provider registered by app-level modules (Theme, etc.)
  * so [AndroidLocalBridgeServer] focuses on HTTP/JSON-RPC transport, auth, and dispatch.
  */
 interface LocalMcpEndpointProvider {
