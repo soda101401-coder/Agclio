@@ -1,5 +1,7 @@
 package ai.antigem.ui.components
 
+import ai.antigem.ui.designsystem.DsRoundedIcons
+
 import androidx.compose.ui.unit.em
 import ai.antigem.theme.AppColors
 
@@ -408,7 +410,7 @@ fun MarkdownAlertView(
             lightBg = ai.antigem.theme.AppColors.infoContainer,
             darkBg = ai.antigem.theme.AppColors.info.copy(alpha = 0.13f),
             defaultTitle = "备注",
-            icon = Icons.Outlined.Info
+            icon = DsRoundedIcons.About
         )
         AlertType.TIP -> AlertStyle(
             accentColor = ai.antigem.theme.AppColors.success,
@@ -747,7 +749,7 @@ fun MermaidDiagramView(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Icon(
-                    imageVector = Icons.Outlined.AutoAwesome,
+                    imageVector = DsRoundedIcons.Agent,
                     contentDescription = null,
                     tint = AppColors.primary,
                     modifier = Modifier.size(15.dp)
@@ -815,14 +817,14 @@ fun MermaidDiagramView(
                 ) {
                     if (isCopied) {
                         Icon(
-                            imageVector = Icons.Default.Check,
+                            imageVector = DsRoundedIcons.Check,
                             contentDescription = stringResource(R.string.code_block_copied),
                             tint = QuotaGreen,
                             modifier = Modifier.size(15.dp)
                         )
                     } else {
                         Icon(
-                            imageVector = Icons.Outlined.ContentCopy,
+                            imageVector = DsRoundedIcons.Copy,
                             contentDescription = stringResource(R.string.copy_text),
                             tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f),
                             modifier = Modifier.size(15.dp)
@@ -837,7 +839,7 @@ fun MermaidDiagramView(
                     modifier = Modifier.size(28.dp)
                 ) {
                     Icon(
-                        imageVector = Icons.Outlined.OpenInFull,
+                        imageVector = DsRoundedIcons.Fullscreen,
                         contentDescription = stringResource(R.string.agent_tool_call_card_expand),
                         tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f),
                         modifier = Modifier.size(15.dp)
@@ -952,7 +954,7 @@ fun MermaidFullscreenDialog(
                         modifier = Modifier.size(36.dp)
                     ) {
                         Icon(
-                            imageVector = Icons.Default.Close,
+                            imageVector = DsRoundedIcons.Close,
                             contentDescription = stringResource(R.string.accounts_ui_close),
                             tint = MaterialTheme.colorScheme.onSurface
                         )
@@ -1016,7 +1018,7 @@ fun MermaidFullscreenDialog(
                             modifier = Modifier.size(32.dp)
                         ) {
                             Icon(
-                                imageVector = Icons.Outlined.ZoomOut,
+                                imageVector = DsRoundedIcons.ZoomOut,
                                 contentDescription = stringResource(R.string.markdown_content_zoom_out),
                                 tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f),
                                 modifier = Modifier.size(18.dp)
@@ -1028,7 +1030,7 @@ fun MermaidFullscreenDialog(
                             modifier = Modifier.size(32.dp)
                         ) {
                             Icon(
-                                imageVector = Icons.Outlined.ZoomIn,
+                                imageVector = DsRoundedIcons.ZoomIn,
                                 contentDescription = stringResource(R.string.markdown_content_zoom_in),
                                 tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f),
                                 modifier = Modifier.size(18.dp)
@@ -1065,14 +1067,14 @@ fun MermaidFullscreenDialog(
                     ) {
                         if (isCopied) {
                             Icon(
-                                imageVector = Icons.Default.Check,
+                                imageVector = DsRoundedIcons.Check,
                                 contentDescription = stringResource(R.string.code_block_copied),
                                 tint = QuotaGreen,
                                 modifier = Modifier.size(18.dp)
                             )
                         } else {
                             Icon(
-                                imageVector = Icons.Outlined.ContentCopy,
+                                imageVector = DsRoundedIcons.Copy,
                                 contentDescription = stringResource(R.string.copy_text),
                                 tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f),
                                 modifier = Modifier.size(18.dp)
@@ -1326,7 +1328,7 @@ fun MarkdownDetailsView(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Icon(
-                    imageVector = Icons.Default.ExpandMore,
+                    imageVector = DsRoundedIcons.Down,
                     contentDescription = if (isExpanded) stringResource(R.string.agent_tool_call_card_collapse) else stringResource(R.string.agent_tool_call_card_expand),
                     tint = AppColors.primary,
                     modifier = Modifier
@@ -1500,7 +1502,7 @@ fun AgentErrorCard(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Icon(
-                        imageVector = Icons.Default.ExpandMore,
+                        imageVector = DsRoundedIcons.Down,
                         contentDescription = if (isExpanded) stringResource(R.string.agent_tool_call_card_collapse) else stringResource(R.string.agent_tool_call_card_expand),
                         tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f),
                         modifier = Modifier
@@ -1828,7 +1830,7 @@ fun YouTubeVideoView(
                         contentAlignment = Alignment.Center
                     ) {
                         Icon(
-                            imageVector = Icons.Filled.PlayArrow,
+                            imageVector = DsRoundedIcons.Play,
                             contentDescription = "YouTube",
                             tint = Color.White,
                             modifier = Modifier.size(16.dp)
@@ -1854,7 +1856,7 @@ fun YouTubeVideoView(
                             modifier = Modifier.size(28.dp)
                         ) {
                             Icon(
-                                imageVector = Icons.Filled.Close,
+                                imageVector = DsRoundedIcons.Close,
                                 contentDescription = stringResource(R.string.markdown_content_close_player),
                                 tint = MaterialTheme.colorScheme.error.copy(alpha = 0.85f),
                                 modifier = Modifier.size(16.dp)
@@ -1873,7 +1875,7 @@ fun YouTubeVideoView(
                         modifier = Modifier.size(28.dp)
                     ) {
                         Icon(
-                            imageVector = Icons.Outlined.OpenInNew,
+                            imageVector = DsRoundedIcons.External,
                             contentDescription = stringResource(R.string.markdown_content_open_in_youtube),
                             tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f),
                             modifier = Modifier.size(16.dp)
@@ -1927,7 +1929,7 @@ fun YouTubeVideoView(
                     ) {
                         Box(contentAlignment = Alignment.Center) {
                             Icon(
-                                imageVector = Icons.Filled.PlayArrow,
+                                imageVector = DsRoundedIcons.Play,
                                 contentDescription = stringResource(R.string.markdown_content_play_video),
                                 tint = Color.White,
                                 modifier = Modifier.size(26.dp)

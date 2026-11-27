@@ -1,5 +1,7 @@
 package ai.antigem.ui.components
 
+import ai.antigem.ui.designsystem.DsRoundedIcons
+
 import ai.antigem.core.resources.R
 import ai.antigem.data.daemon.ProjectItem
 import ai.antigem.theme.AntiGemDesign
@@ -125,10 +127,10 @@ fun ProjectPickerContent(
 ) {
     val colors = MaterialTheme.colorScheme
     val actions = buildList<Triple<ImageVector, String, () -> Unit>> {
-        if (editable) add(Triple(Icons.Outlined.FolderOpen, "打开文件夹", onBrowseFolder))
+        if (editable) add(Triple(DsRoundedIcons.FolderOpen, "打开文件夹", onBrowseFolder))
         onCloneRepo?.takeIf { editable }?.let { add(Triple(Icons.Outlined.CloudDownload, "Git 仓库", it)) }
         onCreateCloud?.let { add(Triple(Icons.Outlined.CloudUpload, "新建云项目", it)) }
-        onManageWorkspaces?.let { add(Triple(Icons.Outlined.Settings, "管理工作区", it)) }
+        onManageWorkspaces?.let { add(Triple(DsRoundedIcons.Settings, "管理工作区", it)) }
     }
     Column(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 6.dp)) {
         Row(Modifier.fillMaxWidth().padding(start = 8.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -139,14 +141,14 @@ fun ProjectPickerContent(
             )
             if (onRefresh != null) {
                 DsIconButton(
-                    icon = Icons.Default.Refresh,
+                    icon = DsRoundedIcons.Refresh,
                     label = stringResource(R.string.agent_sheet_ui_refresh),
                     onClick = onRefresh,
                     tint = colors.onSurfaceVariant
                 )
             }
             DsIconButton(
-                icon = if (inline) Icons.Outlined.KeyboardArrowDown else DsIconKind.Close.vector,
+                icon = if (inline) DsRoundedIcons.Down else DsIconKind.Close.vector,
                 label = stringResource(R.string.accounts_ui_close),
                 onClick = onDismiss,
                 tint = colors.onSurfaceVariant
@@ -180,7 +182,7 @@ fun ProjectPickerContent(
             itemsIndexed(listedProjects, key = { _, project -> project.path }) { index, project ->
                 WorkspacePickerRow(
                     title = project.name.ifBlank { File(project.path).name.ifBlank { project.path } },
-                    description = null, icon = Icons.Outlined.Folder,
+                    description = null, icon = DsRoundedIcons.Folder,
                     selected = !cloudSelected && activeProject?.path == project.path,
                     index = index, count = listedProjects.size, enabled = editable
                 ) {
@@ -268,6 +270,6 @@ fun WorkspacePickerRow(
                     maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }
-        if (selected) Icon(Icons.Outlined.Check, null, Modifier.size(20.dp), tint = colors.onSurface)
+        if (selected) Icon(DsRoundedIcons.Check, null, Modifier.size(20.dp), tint = colors.onSurface)
     }
 }

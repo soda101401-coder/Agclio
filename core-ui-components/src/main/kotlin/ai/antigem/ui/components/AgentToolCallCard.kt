@@ -1,5 +1,7 @@
 package ai.antigem.ui.components
 
+import ai.antigem.ui.designsystem.DsRoundedIcons
+
 import ai.antigem.theme.AppMotion
 import ai.antigem.theme.LocalReducedMotion
 
@@ -289,7 +291,7 @@ fun AgentToolCallCard(
                         contentAlignment = Alignment.Center
                     ) {
                         Icon(
-                            imageVector = Icons.Default.Stop,
+                            imageVector = DsRoundedIcons.Stop,
                             contentDescription = stringResource(R.string.agent_tool_call_card_stop_command),
                             tint = ai.antigem.theme.AppColors.danger,
                             modifier = Modifier.size(13.dp)
@@ -299,7 +301,7 @@ fun AgentToolCallCard(
 
                 Spacer(modifier = Modifier.width(6.dp))
                 Icon(
-                    imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                    imageVector = DsRoundedIcons.Right,
                     contentDescription = if (isExpanded) stringResource(R.string.agent_tool_call_card_collapse) else stringResource(R.string.agent_tool_call_card_expand),
                     tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f),
                     modifier = Modifier
@@ -406,7 +408,7 @@ fun AgentToolCallCard(
                                 modifier = Modifier.size(26.dp)
                             ) {
                                 Icon(
-                                    imageVector = Icons.Default.Fullscreen,
+                                    imageVector = DsRoundedIcons.Fullscreen,
                                     contentDescription = stringResource(R.string.agent_tool_call_card_full_view),
                                     tint = MaterialTheme.colorScheme.onSurfaceVariant,
                                     modifier = Modifier.size(16.dp)
@@ -428,7 +430,7 @@ fun AgentToolCallCard(
                                 modifier = Modifier.size(26.dp)
                             ) {
                                 Icon(
-                                    imageVector = Icons.Default.Download,
+                                    imageVector = DsRoundedIcons.Download,
                                     contentDescription = stringResource(R.string.agent_tool_call_card_download_image),
                                     tint = MaterialTheme.colorScheme.onSurfaceVariant,
                                     modifier = Modifier.size(16.dp)
@@ -510,7 +512,7 @@ fun AgentToolCallCard(
                             modifier = Modifier.size(24.dp)
                         ) {
                             Icon(
-                                imageVector = Icons.Outlined.ContentCopy,
+                                imageVector = DsRoundedIcons.Copy,
                                 contentDescription = stringResource(R.string.agent_tool_call_card_copy_output),
                                 tint = Color.Gray,
                                 modifier = Modifier.size(13.dp)

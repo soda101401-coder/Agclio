@@ -181,11 +181,11 @@ fun DsSearchField(
         enabled = enabled,
         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
         keyboardActions = KeyboardActions(onSearch = { onSearch?.invoke() }),
-        leadingIcon = { Icon(Icons.Outlined.Search, contentDescription = null, tint = colors.onSurfaceVariant) },
+        leadingIcon = { Icon(DsRoundedIcons.Search, contentDescription = null, tint = colors.onSurfaceVariant) },
         trailingIcon = if (value.isNotEmpty()) {
             {
                 IconButton(onClick = { onValueChange("") }, enabled = enabled) {
-                    Icon(Icons.Outlined.Close, contentDescription = clearDescription)
+                    Icon(DsRoundedIcons.Close, contentDescription = clearDescription)
                 }
             }
         } else null,
@@ -221,7 +221,7 @@ fun DsPasswordField(
         trailingIcon = {
             IconButton(onClick = { revealed = !revealed }, enabled = enabled) {
                 Icon(
-                    if (revealed) Icons.Outlined.VisibilityOff else Icons.Outlined.Visibility,
+                    if (revealed) DsRoundedIcons.EyeOff else DsRoundedIcons.Eye,
                     contentDescription = if (revealed) hideDescription else showDescription
                 )
             }
@@ -312,7 +312,7 @@ fun DsSlider(
 /** Bare selection mark shared with menus; the host retains selection semantics. */
 @Composable
 fun DsSelectionCheck(enabled: Boolean = true) {
-    Icon(Icons.Default.Check, contentDescription = null,
+    Icon(DsRoundedIcons.Check, contentDescription = null,
         tint = MaterialTheme.colorScheme.onSurface.copy(alpha = if (enabled) 1f else AntiGemDesign.alpha.disabled),
         modifier = Modifier.size(AntiGemDesign.iconSizes.md))
 }
