@@ -561,7 +561,7 @@ private fun FolderRow(
                 Icon(Icons.Filled.UnfoldMore, stringResource(R.string.run_screen_change_folder), tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(20.dp))
             }
         }
-        DsAnchoredPopup(expanded = menu, onDismissRequest = { menu = false }, maxMenuWidth = 300.dp) {
+        DsAnchoredPopup(expanded = menu, onDismissRequest = { menu = false }) {
             val seen = mutableSetOf<String>()
             val choices = buildList {
                 activeProjectPath?.let { add(it to "IDE 项目") }
@@ -626,7 +626,7 @@ private fun CommandRow(
             }
             Box {
                 IconButton(onClick = { menu = true }) { Icon(Icons.Filled.MoreVert, stringResource(R.string.text_selection_more), tint = MaterialTheme.colorScheme.onSurfaceVariant) }
-                DsAnchoredPopup(expanded = menu, onDismissRequest = { menu = false }, maxMenuWidth = 220.dp) {
+                DsAnchoredPopup(expanded = menu, onDismissRequest = { menu = false }) {
                     DsActionItem(leadingIcon = { DsIcon(DsIconKind.Edit) }, text = { Text(stringResource(R.string.chat_screen_edit)) }, onClick = { menu = false; onEdit() })
                     DsActionItem(leadingIcon = { DsIcon(DsIconKind.Copy) }, text = { Text(stringResource(R.string.explorer_dialogs_duplicate)) }, onClick = { menu = false; onDuplicate() })
                     DsActionItem(leadingIcon = { DsIcon(DsIconKind.Delete, tint = MaterialTheme.colorScheme.error) }, text = { Text(stringResource(R.string.browser_screen_delete)) }, destructive = true, onClick = { menu = false; confirmDelete = true })
