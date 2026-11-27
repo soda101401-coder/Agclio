@@ -69,6 +69,8 @@ object DsRoundedIcons {
     val Memory by lazy { outline("Memory", "M8.5 4C5 4 3.5 7 5 9.5C1 12 4 17 7 17C7 22 12 22 12 18V6C12 2.5 8.5 2 8.5 4ZM15.5 4C19 4 20.5 7 19 9.5C23 12 20 17 17 17C17 22 12 22 12 18") }
     val Context by lazy { outline("Context", "M5.5 4H15Q18 4 18 7V15Q18 18 15 18H5.5Q3 18 3 15.5V6.5Q3 4 5.5 4ZM7 9H14M7 13H11M21 8V18Q21 21 18 21H8") }
     val Search by lazy { outline("Search", "M16 10A6.5 6.5 0 1 1 3 10A6.5 6.5 0 1 1 16 10ZM14.5 15L20.5 21") }
+    val CaseSensitive by lazy { outline("CaseSensitive", "M3 18L8 6L13 18M5 14H11M21 18V10M21 12Q19 9 16.5 11Q14 13 15.5 16Q17 19 21 16") }
+    val Diff by lazy { outline("Diff", "M4 5.5H20M4 12H10M7 9V15M14 12H20M4 18.5H20") }
     val Back by lazy { outline("Back", "M10 5L3.5 12L10 19M4 12H20.5", mirror = true) }
     val Forward by lazy { outline("Forward", "M14 5L20.5 12L14 19M20 12H3.5", mirror = true) }
     val Close by lazy { outline("Close", "M6 6L18 18M18 6L6 18") }
