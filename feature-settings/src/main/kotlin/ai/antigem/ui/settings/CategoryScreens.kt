@@ -271,8 +271,8 @@ internal fun ExtensionsMenuScreen(
         Modifier
             .fillMaxSize()
             .bouncyVerticalScroll(rememberScrollState())
-            .padding(AntiGemDesign.spacing.md),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
+            .padding(SettingsDesign.PageGutter),
+        verticalArrangement = Arrangement.spacedBy(SettingsDesign.GroupSpacing)
     ) {
         SettingsRowGroup(
             items = listOf(
@@ -292,10 +292,10 @@ internal fun ExtensionsMenuScreen(
             cardBg = cardBg
         )
         Text(
-            "此处管理全局/AGY 扩展；Claude Code、OpenCode、Codex 的专属 MCP 与技能请在对应 Agent 设置内配置。",
-            style = MaterialTheme.typography.bodySmall,
+            stringResource(R.string.agclio_extensions_scope),
+            style = AntiGemDesign.typography.rowSubtitle,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(horizontal = 4.dp)
+            modifier = Modifier.padding(horizontal = AntiGemDesign.spacing.xs)
         )
     }
 }

@@ -7,8 +7,6 @@ import ai.antigem.ui.designsystem.DsSettingsGroup
 import ai.antigem.ui.designsystem.DsSettingsRow
 import ai.antigem.ui.designsystem.DsExpandableContent
 import ai.antigem.ui.designsystem.DsEmptyState
-import androidx.compose.material.icons.outlined.Add
-import androidx.compose.material.icons.outlined.Psychology
 
 import ai.antigem.core.resources.R
 import androidx.compose.ui.res.stringResource
@@ -27,10 +25,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Delete
-import androidx.compose.material.icons.outlined.Refresh
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -71,6 +65,8 @@ import ai.antigem.ui.designsystem.DsConfirmDialog
 import ai.antigem.ui.designsystem.DsHairlineDivider
 import ai.antigem.ui.designsystem.DsIconButton
 import ai.antigem.ui.designsystem.DsLoadingRow
+import ai.antigem.ui.designsystem.DsHintBanner
+import ai.antigem.ui.designsystem.DsSectionHeader
 import ai.antigem.ui.designsystem.DsStatusPill
 import ai.antigem.ui.designsystem.DsStatusTone
 import ai.antigem.ui.designsystem.DsTextField
@@ -82,12 +78,12 @@ private fun toast(msg: String, ok: Boolean = true) =
 
 @Composable
 private fun PanelTitle(text: String) {
-    Text(text, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+    DsSectionHeader(title = text)
 }
 
 @Composable
 private fun PanelHint(text: String, modifier: Modifier = Modifier) {
-    Text(text, fontSize = 11.5.sp, lineHeight = 15.sp, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f), modifier = modifier)
+    Text(text, style = AntiGemDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = modifier)
 }
 
 /** What the plugin formats a repository holds mean for [agent], when it has no skills to add. */
@@ -195,9 +191,9 @@ private fun AgentSkillsContent(agent: AgentKind, accent: Color, showAdd: Boolean
                 loading = inspecting
             )
         }
-        if (inspecting) DsLoadingRow(label = "正在仓库中查找技能…")
+        if (inspecting) DsLoadingRow(label = stringResource(R.string.agclio_skills_inspecting))
         findError?.let {
-            Text(it, fontSize = 12.sp, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(top = 6.dp))
+            DsHintBanner(text = it, tone = DsStatusTone.DANGER)
             SetupWithAiLink(accent) { aiSetup = source.trim() to it }
         }
 
@@ -298,18 +294,20 @@ private fun AgentSkillsContent(agent: AgentKind, accent: Color, showAdd: Boolean
                 PanelTitle("你的技能" + (skills?.let { "（${it.size}）" } ?: ""))
                 // The storage path is secondary to the installed count.
             }
-            if (loading) CircularProgressIndicator(Modifier.padding(12.dp).size(16.dp), strokeWidth = 2.dp, color = accent)
-            else if (loadError != null) DsIconButton(
-                icon = DsRoundedIcons.Refresh,
-                label = "重试",
-                onClick = { scope.launch { reload() } }
-            )
         }
         AgentCliPath(dir, title = "技能目录")
-        loadError?.let { Text(it, fontSize = 12.sp, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(top = 4.dp)) }
+        if (!loading) loadError?.let {
+            DsHintBanner(
+                text = it,
+                tone = DsStatusTone.DANGER,
+                actionLabel = stringResource(R.string.agclio_skills_retry),
+                onAction = { if (!loading) scope.launch { reload() } }
+            )
+        }
         val list = skills
         when {
-            list == null && loadError == null -> DsLoadingRow(label = "加载中…")
+            loading || (list == null && loadError == null) ->
+                DsLoadingRow(label = stringResource(R.string.agclio_skills_loading))
             list != null && list.isEmpty() -> DsEmptyState(icon = DsRoundedIcons.Skills, title = "暂无已安装技能")
         }
         val query = skillQuery.trim()
@@ -345,9 +343,10 @@ private fun AgentSkillsContent(agent: AgentKind, accent: Color, showAdd: Boolean
                     )
                 }
                 if (op != null) {
-                    CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp, color = accent)
-                    Spacer(Modifier.width(6.dp))
-                    Text(if (op == "update") stringResource(R.string.claude_settings_screen_updating) else stringResource(R.string.claude_settings_screen_removing), fontSize = 11.5.sp, color = accent)
+                    DsLoadingRow(label = stringResource(
+                        if (op == "update") R.string.claude_settings_screen_updating
+                        else R.string.claude_settings_screen_removing
+                    ))
                 } else {
                     if (s.source != null) DsIconButton(
                         icon = DsRoundedIcons.Refresh,
@@ -470,7 +469,7 @@ fun AgyGitHubPluginDialog(accent: Color, onInstalled: () -> Unit, onDismiss: () 
                 keyboardActions = KeyboardActions(onDone = { install() }),
                 modifier = Modifier.fillMaxWidth()
             )
-            if (installing) DsLoadingRow(label = "正在下载并安装…")
+            if (installing) DsLoadingRow(label = stringResource(R.string.agclio_skills_installing))
             if (failed) SetupWithAiLink(accent) { aiSetup = source.trim() to output?.lines()?.firstOrNull() }
             output?.let {
                 Spacer(Modifier.height(10.dp))

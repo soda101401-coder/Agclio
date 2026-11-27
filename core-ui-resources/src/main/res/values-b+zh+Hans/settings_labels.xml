@@ -202,4 +202,9 @@
     <string name="settings_terminal_cursor_block">方块 ▪</string>
     <string name="settings_terminal_cursor_underline">下划线 _</string>
     <string name="settings_terminal_cursor_bar">竖线 |</string>
+    <string name="agclio_skills_retry">重试</string>
+    <string name="agclio_skills_loading">正在加载已安装技能…</string>
+    <string name="agclio_skills_inspecting">正在仓库中查找技能…</string>
+    <string name="agclio_skills_installing">正在下载并安装…</string>
+    <string name="agclio_extensions_scope">此处管理全局/AGY 扩展；Claude Code、OpenCode、Codex 的专属 MCP 与技能请在对应 Agent 设置内配置。</string>
 </resources>

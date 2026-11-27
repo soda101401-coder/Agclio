@@ -202,4 +202,9 @@
     <string name="settings_terminal_cursor_block">Block ▪</string>
     <string name="settings_terminal_cursor_underline">Underline _</string>
     <string name="settings_terminal_cursor_bar">Bar |</string>
+    <string name="agclio_skills_retry">Retry</string>
+    <string name="agclio_skills_loading">Loading installed skills…</string>
+    <string name="agclio_skills_inspecting">Searching the repository for skills…</string>
+    <string name="agclio_skills_installing">Downloading and installing…</string>
+    <string name="agclio_extensions_scope">Manage global/AGY extensions here. Configure Claude Code, OpenCode and Codex MCP servers and skills in their respective Agent settings.</string>
 </resources>
