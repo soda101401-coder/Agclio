@@ -104,10 +104,11 @@ internal fun SharedToolsScreen(cardBg: Color) {
                 val info = inventory?.get(tool)
                 val version = info?.active
                 val busy = state?.running == true
+                val downloadedBytes = state?.downloadedBytes
                 val opened = expanded == tool
                 val status = when {
-                    busy && state?.downloadedBytes != null -> stringResource(R.string.shared_tools_downloaded,
-                        Formatter.formatFileSize(context, state.downloadedBytes))
+                    busy && downloadedBytes != null -> stringResource(R.string.shared_tools_downloaded,
+                        Formatter.formatFileSize(context, downloadedBytes))
                     busy -> stringResource(R.string.shared_tools_working)
                     inventory == null -> stringResource(R.string.shared_tools_loading)
                     version != null -> version
