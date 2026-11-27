@@ -364,13 +364,15 @@ private fun InstalledPluginsTabView(
                 fontWeight = FontWeight.SemiBold,
                 color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.8f)
             )
-            IconButton(onClick = onRefresh, modifier = Modifier.size(32.dp)) {
-                if (isLoading) {
-                    CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp, color = AppColors.info)
-                } else {
-                    Icon(DsRoundedIcons.Refresh, contentDescription = stringResource(R.string.agent_sheet_ui_refresh), modifier = Modifier.size(18.dp))
-                }
-            }
+            DsIconButton(
+                icon = DsRoundedIcons.Refresh,
+                label = stringResource(R.string.agent_sheet_ui_refresh),
+                onClick = onRefresh,
+                modifier = Modifier.size(32.dp),
+                iconSize = 18.dp,
+                loading = isLoading,
+                loadingIndicatorSize = 16.dp
+            )
         }
 
         if (isLoading && plugins.isEmpty()) {
@@ -518,26 +520,17 @@ private fun InstalledPluginCard(
                     }
                 }
 
-                IconButton(
+                DsIconButton(
+                    icon = DsRoundedIcons.Delete,
+                    label = stringResource(R.string.skills_and_plugins_sub_screen_delete_plugin_2),
                     onClick = { showDeleteConfirmDialog = true },
                     enabled = !isDeleting,
-                    modifier = Modifier.size(32.dp)
-                ) {
-                    if (isDeleting) {
-                        CircularProgressIndicator(
-                            modifier = Modifier.size(16.dp),
-                            strokeWidth = 2.dp,
-                            color = MaterialTheme.colorScheme.error
-                        )
-                    } else {
-                        Icon(
-                            DsRoundedIcons.Delete,
-                            contentDescription = stringResource(R.string.skills_and_plugins_sub_screen_delete_plugin_2),
-                            tint = MaterialTheme.colorScheme.error.copy(alpha = 0.8f),
-                            modifier = Modifier.size(18.dp)
-                        )
-                    }
-                }
+                    modifier = Modifier.size(32.dp),
+                    tint = MaterialTheme.colorScheme.error,
+                    iconSize = 18.dp,
+                    loading = isDeleting,
+                    loadingIndicatorSize = 16.dp
+                )
             }
 
             DsSettingsRow(title = "插件详情", showChevron = true, onClick = { expanded = !expanded })
@@ -603,13 +596,15 @@ private fun GooglePluginsStoreTabView(
                 fontWeight = FontWeight.SemiBold,
                 color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.8f)
             )
-            IconButton(onClick = onRefresh, modifier = Modifier.size(32.dp)) {
-                if (isLoading) {
-                    CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp, color = AppColors.info)
-                } else {
-                    Icon(DsRoundedIcons.Refresh, contentDescription = stringResource(R.string.agent_sheet_ui_refresh), modifier = Modifier.size(18.dp))
-                }
-            }
+            DsIconButton(
+                icon = DsRoundedIcons.Refresh,
+                label = stringResource(R.string.agent_sheet_ui_refresh),
+                onClick = onRefresh,
+                modifier = Modifier.size(32.dp),
+                iconSize = 18.dp,
+                loading = isLoading,
+                loadingIndicatorSize = 16.dp
+            )
         }
 
         if (isLoading && catalog.isEmpty()) {
