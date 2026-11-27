@@ -674,7 +674,7 @@ fun ChatInputBar(
                         }
                     }
 
-                    // 4. Embedded subtle context-capacity progress line (72% width, 1.75dp height, 7dp from bottom edge)
+                    // 4. Embedded subtle context-capacity progress line (72% width, 2.5dp height, 7dp from bottom edge)
                     if (contextState != null) {
                         EmbeddedContextProgressLine(
                             contextState = contextState,
@@ -753,7 +753,7 @@ private fun EmbeddedContextProgressLine(
         Box(
             modifier = Modifier
                 .fillMaxWidth(0.72f)
-                .height(1.75.dp)
+                .height(2.5.dp)
                 .clip(CircleShape)
                 .background(trackColor)
         ) {
