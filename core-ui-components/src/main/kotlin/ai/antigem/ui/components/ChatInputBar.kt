@@ -1,6 +1,7 @@
 package ai.antigem.ui.components
 
 import ai.antigem.ui.designsystem.DsRoundedIcons
+import ai.antigem.ui.designsystem.DsIconButton
 
 import ai.antigem.core.resources.R
 import androidx.compose.ui.res.stringResource
@@ -448,17 +449,14 @@ fun ChatInputBar(
                                         }
 
                                         Spacer(modifier = Modifier.width(2.dp))
-                                        IconButton(
+                                        DsIconButton(
+                                            icon = DsRoundedIcons.Close,
+                                            label = stringResource(R.string.browser_screen_remove),
                                             onClick = { onRemoveAttachment(att.id) },
-                                            modifier = Modifier.size(24.dp).padding(end = 4.dp)
-                                        ) {
-                                            Icon(
-                                                imageVector = DsRoundedIcons.Close,
-                                                contentDescription = stringResource(R.string.browser_screen_remove),
-                                                tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f),
-                                                modifier = Modifier.size(13.dp)
-                                            )
-                                        }
+                                            modifier = Modifier.size(24.dp).padding(end = 4.dp),
+                                            tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f),
+                                            iconSize = 13.dp
+                                        )
                                     }
                                 }
                             }
