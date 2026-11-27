@@ -45,40 +45,9 @@ func toolText(ctx context.Context,url string)(string,error){
  var b strings.Builder;err:=toolGet(ctx,url,8<<20,&b);return b.String(),err
 }
 func latestTool(ctx context.Context,name string)(toolRelease,error){
- switch name{
- case "node":
-  body,err:=toolText(ctx,"https://nodejs.org/dist/index.json");if err!=nil{return toolRelease{},err}
-  var versions []struct{Version string; LTS any; Files []string}
-  if err=json.Unmarshal([]byte(body),&versions);err!=nil{return toolRelease{},err}
-  for _,v:=range versions{
-   if _,ok:=v.LTS.(string);!ok||!nodeVersion.MatchString(v.Version){continue}
-   found:=false;for _,f:=range v.Files{if f=="linux-arm64"{found=true}}
-   if !found{continue}
-   prefix:="node-"+v.Version+"-linux-arm64";base:="https://nodejs.org/dist/"+v.Version+"/"
-   sums,err:=toolText(ctx,base+"SHASUMS256.txt");if err!=nil{return toolRelease{},err}
-   for _,line:=range strings.Split(sums,"\n"){
-    fields:=strings.Fields(line);if len(fields)==2&&fields[1]==prefix+".tar.gz"&&checksum.MatchString(fields[0]){
-     return toolRelease{v.Version,base+fields[1],fields[0],prefix},nil
-    }
-   };return toolRelease{},fmt.Errorf("Node checksum missing")
-  }
- case "go":
-  body,err:=toolText(ctx,"https://go.dev/dl/?mode=json");if err!=nil{return toolRelease{},err}
-  var versions []struct{Version string;Stable bool;Files []struct{Filename,OS,Arch,Kind,SHA256 string}}
-  if err=json.Unmarshal([]byte(body),&versions);err!=nil{return toolRelease{},err}
-  for _,v:=range versions{
-   if !v.Stable||!goVersion.MatchString(v.Version){continue}
-   for _,f:=range v.Files{
-    if f.OS=="linux"&&f.Arch=="arm64"&&f.Kind=="archive"&&f.Filename==v.Version+".linux-arm64.tar.gz"&&checksum.MatchString(f.SHA256){
-     return toolRelease{v.Version,"https://go.dev/dl/"+f.Filename,f.SHA256,"go"},nil
-    }
-   }
-  }
- default:
-  return githubTool(ctx,name)
- };return toolRelease{},fmt.Errorf("no official release for %s",name)
+ if versionedTool(name){return resolveToolVersion(ctx,name,"")}
+ return githubTool(ctx,name)
 }
-
 
 // Each release source is an allowlisted publisher and exact ARM64 asset.
 // GitHub's release digest is required; no fallback to unsigned bytes.
@@ -321,11 +290,18 @@ func verifyToolArchive(ctx context.Context,filename string,digest hash.Hash,expe
  return n<=limit&&hex.EncodeToString(digest.Sum(nil))==expected,nil
 }
 func installTool(ctx context.Context,s Store,name string,log io.Writer)error{
+ return installToolVersion(ctx,s,name,"",log)
+}
+func installToolVersion(ctx context.Context,s Store,name,requested string,log io.Writer)error{
  work,err:=openToolWorkspace(s,name)
  if err!=nil{return err}
  defer work.close()
  var releases []toolRelease
- if name=="rust"{
+ if requested!=""{
+  var rel toolRelease
+  rel,err=resolveToolVersion(ctx,name,requested)
+  releases=[]toolRelease{rel}
+ }else if name=="rust"{
   releases,err=rustReleases(ctx)
  }else if name=="android-build-tools"{
   releases,err=androidBuildReleases(ctx)
@@ -354,7 +330,8 @@ func installTool(ctx context.Context,s Store,name string,log io.Writer)error{
  if marker,e:=os.ReadFile(filepath.Join(dir,".agclio-source-sha256"));e==nil&&strings.TrimSpace(string(marker))==sourceHash&&requireComponent(name,bin)==nil{
   fmt.Fprintf(log,"Reusing %s %s\n",name,key.Version)
   if err=s.Activate(key);err!=nil{return err}
-  return work.clearArchives()
+  if err=work.clearArchives();err!=nil{fmt.Fprintf(log,"Cache cleanup: %v\n",err)}
+  return nil
  }
  if _,e:=os.Lstat(dir);!os.IsNotExist(e){return fmt.Errorf("existing unverified release; refusing overwrite")}
  stage,err:=os.MkdirTemp(s.Root,work.stagePrefix());if err!=nil{return err};defer os.RemoveAll(stage)
@@ -396,7 +373,7 @@ func installTool(ctx context.Context,s Store,name string,log io.Writer)error{
 // ToolMain is a local installer subcommand, never an HTTP endpoint.
 func ToolMain(args []string,stdout,stderr io.Writer)int{
  if len(args)<2||len(args)>3||!knownTool(args[1])||!filepath.IsAbs(args[0]){
-  fmt.Fprintln(stderr,"usage: component-tool <absolute-store> <tool> [--accept-android-sdk-license]");return 2
+  fmt.Fprintln(stderr,"usage: component-tool <absolute-store> <tool> [--accept-android-sdk-license|--clear-cache|--list-versions|--version=VERSION]");return 2
  }
  if len(args)==3&&args[2]=="--clear-cache"{
   work,err:=openToolWorkspace(Store{Root:args[0]},args[1])
@@ -404,10 +381,22 @@ func ToolMain(args []string,stdout,stderr io.Writer)int{
   if err!=nil{fmt.Fprintln(stderr,err);return 1}
   fmt.Fprintln(stdout,"Download cache cleared");return 0
  }
+ ctx,cancel:=signal.NotifyContext(context.Background(),os.Interrupt,syscall.SIGTERM);defer cancel()
+ if len(args)==3&&args[2]=="--list-versions"{
+  choices,err:=onlineToolVersions(ctx,args[1])
+  if err!=nil{fmt.Fprintln(stderr,err);return 1}
+  for _,choice:=range choices{fmt.Fprintln(stdout,"AGCLIO_TOOL_VERSION "+choice.version)}
+  return 0
+ }
+ if len(args)==3&&strings.HasPrefix(args[2],"--version="){
+  version:=strings.TrimPrefix(args[2],"--version=")
+  if !versionedTool(args[1])||!segment.MatchString(version){fmt.Fprintln(stderr,"invalid or unsupported tool version");return 2}
+  if err:=installToolVersion(ctx,Store{Root:args[0]},args[1],version,stdout);err!=nil{fmt.Fprintln(stderr,err);return 1}
+  return 0
+ }
  _,sdk:=sdkPackages[args[1]]
  if (sdk&&(len(args)!=3||args[2]!="--accept-android-sdk-license"))||(!sdk&&len(args)!=2){
   fmt.Fprintln(stderr,"explicit Android SDK license acceptance required for Google packages");return 2
  }
- ctx,cancel:=signal.NotifyContext(context.Background(),os.Interrupt,syscall.SIGTERM);defer cancel()
  if err:=installTool(ctx,Store{Root:args[0]},args[1],stdout);err!=nil{fmt.Fprintln(stderr,err);return 1};return 0
 }
