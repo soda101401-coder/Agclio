@@ -1,4 +1,5 @@
 mod auth;
+mod opencode_proxy;
 mod server_info;
 
 use axum::{extract::State, middleware, routing::any, Json, Router};
@@ -94,27 +95,45 @@ struct Ready {
 #[tokio::main(flavor = "current_thread")]
 async fn main() -> Result<(), Box<dyn Error>> {
     let args: Vec<_> = env::args().skip(1).collect();
-    let (port, auth) = match args.as_slice() {
-        [flag, port] if flag == "--port" => (port, None),
-        [flag, port, token_flag, token_file]
+    let (port, auth, opencode) = match args.as_slice() {
+        [flag, port] if flag == "--port" => (port, None, None),
+        [flag, port, token_flag, token_file, rest @ ..]
             if flag == "--port" && token_flag == "--token-file" =>
         {
-            (port, Some(auth::Auth::from_file(Path::new(token_file))?))
+            let upstream = match rest {
+                [] => None,
+                [port_flag, upstream_port, credential_flag, credential_file]
+                    if port_flag == "--opencode-port" && credential_flag == "--opencode-password-file" =>
+                {
+                    Some(opencode_proxy::OpenCodeProxy::new(upstream_port.parse()?, Path::new(credential_file))?)
+                }
+                _ => return Err("invalid OpenCode upstream arguments".into()),
+            };
+            (port, Some(auth::Auth::from_file(Path::new(token_file))?), upstream)
         }
-        _ => return Err("usage: agclio-local-bridge --port PORT [--token-file PATH]".into()),
+        _ => return Err("usage: agclio-local-bridge --port PORT [--token-file PATH [--opencode-port PORT --opencode-password-file PATH]]".into()),
     };
 
     let listener = TcpListener::bind(SocketAddrV4::new(Ipv4Addr::LOCALHOST, port.parse()?)).await?;
     let address = listener.local_addr()?;
+    if opencode
+        .as_ref()
+        .is_some_and(|upstream| upstream.port() == address.port())
+    {
+        return Err("OpenCode upstream cannot be the bridge itself".into());
+    }
     let shutdown_requested = Arc::new(Notify::new());
     let mut app = Router::new().route("/api/health", any(health));
     if let Some(auth) = auth {
-        let protected = Router::new()
+        let mut protected = Router::new()
             .route("/api/status", any(status))
             .route("/api/server/info", any(server_info::info))
-            .route("/api/shutdown", any(request_shutdown))
-            .route_layer(middleware::from_fn_with_state(auth, auth::require_auth));
-        app = app.merge(protected);
+            .route("/api/shutdown", any(request_shutdown));
+        if let Some(upstream) = opencode {
+            protected = protected.merge(opencode_proxy::routes(upstream));
+        }
+        app = app
+            .merge(protected.route_layer(middleware::from_fn_with_state(auth, auth::require_auth)));
     }
     let app = app.with_state(BridgeState {
         version: version(),

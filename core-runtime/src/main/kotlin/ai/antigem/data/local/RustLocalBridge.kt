@@ -34,8 +34,15 @@ object RustLocalBridge {
 
     fun packaged(context: Context): Boolean = RustProcessRuntime.packaged(context) && executable(context).canExecute()
 
+    class OpenCodeUpstream(val port: Int, val passwordFile: File) {
+        init {
+            require(port in 1..65535) { "Invalid OpenCode port" }
+            require(passwordFile.isAbsolute && passwordFile.isFile) { "Missing OpenCode password file" }
+        }
+    }
+
     /** Blocking startup. The caller owns the session and closes it on a worker thread. */
-    fun start(context: Context, workspace: File? = null): Session {
+    fun start(context: Context, workspace: File? = null, opencode: OpenCodeUpstream? = null): Session {
         val app = context.applicationContext
         check(packaged(app)) { "Rust local bridge is unavailable in this APK" }
         require(workspace == null || (workspace.isAbsolute && workspace.isDirectory)) { "Invalid bridge workspace" }
@@ -48,10 +55,16 @@ object RustLocalBridge {
                 put("PATH", "/system/bin")
                 workspace?.let { put("WORKSPACE_DIR", it.absolutePath) }
             }
+            val argv = buildList {
+                addAll(listOf(executable(app).absolutePath, "--port", "0", "--token-file", tokenFile.absolutePath))
+                opencode?.let {
+                    addAll(listOf("--opencode-port", it.port.toString(), "--opencode-password-file", it.passwordFile.absolutePath))
+                }
+            }
             val handle = RuntimeExecutions.start {
                 RustProcessRuntime.start(
                     app,
-                    listOf(executable(app).absolutePath, "--port", "0", "--token-file", tokenFile.absolutePath),
+                    argv,
                     app.filesDir, env, redirectErrorStream = false, ownedTree = true
                 )
             }
