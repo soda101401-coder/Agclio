@@ -754,7 +754,7 @@ private fun TopBarAgentDropdownPopover(
             exit = AppMotion.Transitions.popoverExit(reducedMotion)
         ) {
             ai.antigem.ui.designsystem.DsFloatingPopover(
-                modifier = Modifier.width(232.dp),
+                modifier = Modifier.widthIn(min = 120.dp, max = 320.dp).width(IntrinsicSize.Max),
                 contentPadding = PaddingValues(8.dp)
             ) {
                     agents.forEach { agent ->
@@ -792,13 +792,9 @@ private fun TopBarAgentDropdownPopover(
                                     color = MaterialTheme.colorScheme.onSurface,
                                     modifier = Modifier.weight(1f)
                                 )
-                                if (isSelected) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.Check,
-                                        contentDescription = null,
-                                        tint = MaterialTheme.colorScheme.onSurface,
-                                        modifier = Modifier.size(19.dp)
-                                    )
+                                Spacer(Modifier.width(8.dp))
+                                Box(Modifier.size(AntiGemDesign.iconSizes.md), contentAlignment = Alignment.Center) {
+                                    if (isSelected) ai.antigem.ui.designsystem.DsSelectionCheck()
                                 }
                             }
                         }
@@ -837,10 +833,8 @@ private fun TopBarWorkspaceDropdownPopover(
             exit = AppMotion.Transitions.popoverExit(reducedMotion)
         ) {
             ai.antigem.ui.designsystem.DsFloatingPopover(
-                modifier = Modifier.padding(8.dp).width(232.dp),
-                contentPadding = PaddingValues(8.dp),
-                containerColor = MaterialTheme.colorScheme.surface,
-                shadowElevation = 2.dp
+                modifier = Modifier.padding(8.dp).widthIn(min = 120.dp, max = 320.dp).width(IntrinsicSize.Max),
+                contentPadding = PaddingValues(8.dp)
             ) {
                     workspaces.forEach { (path, name) ->
                         val isSelected = path == selectedPath
@@ -874,14 +868,9 @@ private fun TopBarWorkspaceDropdownPopover(
                                     overflow = TextOverflow.Ellipsis,
                                     modifier = Modifier.weight(1f)
                                 )
-                                if (isSelected) {
-                                    Spacer(Modifier.width(8.dp))
-                                    Icon(
-                                        imageVector = Icons.Rounded.Check,
-                                        contentDescription = null,
-                                        tint = MaterialTheme.colorScheme.onSurface,
-                                        modifier = Modifier.size(19.dp)
-                                    )
+                                Spacer(Modifier.width(8.dp))
+                                Box(Modifier.size(AntiGemDesign.iconSizes.md), contentAlignment = Alignment.Center) {
+                                    if (isSelected) ai.antigem.ui.designsystem.DsSelectionCheck()
                                 }
                             }
                         }

@@ -186,7 +186,7 @@ fun OpenCodeMcpPage(backend: OpenCodeChatBackend, onOpenRea: () -> Unit = {}, on
                 else -> srv.status to MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f)
             }
             DsSettingsRow(
-                title = srv.name, icon = Icons.Outlined.Hub, subtitle = label + if (!srv.saved) " · 来自你的 OpenCode 配置" else "",
+                title = srv.name, leading = { Icon(Icons.Outlined.Hub, contentDescription = null, tint = color) }, subtitle = label + if (!srv.saved) " · 来自你的 OpenCode 配置" else "",
                 trailing = { Row(verticalAlignment = Alignment.CenterVertically) {
                     if (srv.saved) {
                     DsButton(

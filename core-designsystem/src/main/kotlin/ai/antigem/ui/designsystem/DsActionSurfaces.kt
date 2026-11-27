@@ -67,10 +67,12 @@ fun DsActionItem(
                     Spacer(Modifier.width(AntiGemDesign.spacing.md))
                 }
                 Box(Modifier.weight(1f)) { text() }
-                if (trailingIcon != null || selected == true) {
+                if (trailingIcon != null || selected != null) {
                     Spacer(Modifier.width(AntiGemDesign.spacing.md))
                     if (trailingIcon != null) trailingIcon()
-                    else DsSelectionCheck(enabled)
+                    else Box(Modifier.size(AntiGemDesign.iconSizes.md), contentAlignment = Alignment.Center) {
+                        if (selected == true) DsSelectionCheck(enabled)
+                    }
                 }
             }
         }
@@ -88,6 +90,7 @@ fun DsAnchoredPopup(
     onDismissRequest: () -> Unit,
     maxMenuWidth: Dp = 320.dp,
     onClosed: (() -> Unit)? = null,
+    fitContent: Boolean = false,
     content: @Composable ColumnScope.() -> Unit
 ) {
     val transition = remember { MutableTransitionState(false) }
@@ -142,7 +145,8 @@ fun DsAnchoredPopup(
                     val maxHeight = (screenHeight - padding * 2).coerceAtLeast(56.dp).coerceAtMost(560.dp)
                     val maxWidth = (screenWidth - padding * 2).coerceAtLeast(56.dp).coerceAtMost(maxMenuWidth.coerceAtLeast(56.dp))
                     DsFloatingPopover(
-                        modifier = Modifier.widthIn(min = minOf(200.dp, maxWidth), max = maxWidth),
+                        modifier = if (fitContent) Modifier.widthIn(min = minOf(120.dp, maxWidth), max = maxWidth).width(IntrinsicSize.Max)
+                        else Modifier.widthIn(min = minOf(200.dp, maxWidth), max = maxWidth),
                         contentPadding = PaddingValues(0.dp)
                     ) {
                         Column(
@@ -183,7 +187,7 @@ fun <T> DsAnchoredChoiceRow(
             Icon(Icons.Default.KeyboardArrowDown, contentDescription = null,
                 tint = MaterialTheme.colorScheme.onSurfaceVariant)
         }
-        DsAnchoredPopup(expanded, onDismissRequest = { expanded = false }) {
+        DsAnchoredPopup(expanded, onDismissRequest = { expanded = false }, fitContent = true) {
             Column(Modifier.selectableGroup()) {
                 options.forEach { option ->
                     DsActionItem(text = { Text(option.label) }, selected = option.value == selected,

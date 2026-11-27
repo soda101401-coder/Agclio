@@ -190,18 +190,14 @@ private fun EntryEditor(
             maxLines = 12,
             modifier = Modifier.fillMaxWidth()
         )
-        Column(Modifier.selectableGroup(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text(
-                stringResource(R.string.global_context_screen_when_to_send),
-                style = MaterialTheme.typography.titleSmall
+        Column(verticalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.sm)) {
+            Text(stringResource(R.string.global_context_screen_when_to_send), style = MaterialTheme.typography.titleSmall)
+            SettingsSegments(
+                listOf(false to stringResource(R.string.agclio_context_first), true to stringResource(R.string.agclio_context_every)),
+                everyMessage, { everyMessage = it }
             )
-            DsSettingsGroup(2) { index ->
-                if (index == 0) {
-                    WhenOption("每个聊天的首条消息", "大多数情况足够用。你修改后会自动再发一次。", !everyMessage) { everyMessage = false }
-                } else {
-                    WhenOption("每条消息", "适合那些智能体绝不能忘的规则，长聊天里也一样。每次会多花几个 token。", everyMessage) { everyMessage = true }
-                }
-            }
+            Text(stringResource(if (everyMessage) R.string.agclio_context_every_desc else R.string.agclio_context_first_desc),
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         if (!isNew) {
             DsButton(
@@ -226,22 +222,3 @@ private fun EntryEditor(
     }
 }
 
-@Composable
-private fun WhenOption(title: String, subtitle: String, selected: Boolean, onSelect: () -> Unit) {
-    Row(
-        Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(10.dp))
-            .selectable(selected = selected, role = Role.RadioButton, onClick = onSelect)
-            .heightIn(min = 56.dp)
-            .padding(horizontal = 16.dp, vertical = 12.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        DsRadioButton(selected = selected, onClick = null)
-        Spacer(Modifier.width(12.dp))
-        Column(Modifier.weight(1f)) {
-            Text(title, fontSize = 14.sp)
-            Text(subtitle, fontSize = 11.5.sp, lineHeight = 15.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        }
-    }
-}

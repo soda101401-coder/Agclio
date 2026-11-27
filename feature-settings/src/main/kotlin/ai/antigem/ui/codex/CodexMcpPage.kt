@@ -191,7 +191,7 @@ fun CodexMcpPage(backend: CodexChatBackend, onOpenRea: () -> Unit = {}, onOpenRe
                 }
                 val c = srv.config
                 DsSettingsRow(
-                    title = srv.name, icon = Icons.Outlined.Hub, subtitle = label.orEmpty(),
+                    title = srv.name, leading = { Icon(Icons.Outlined.Hub, contentDescription = null, tint = color) }, subtitle = label.orEmpty(),
                     trailing = { Row(verticalAlignment = Alignment.CenterVertically) {
                         DsButton(
                         text = stringResource(R.string.chat_screen_edit),

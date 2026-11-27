@@ -667,7 +667,7 @@ private fun McpPage(deps: ClaudeSettingsDeps, onOpenRea: () -> Unit, onOpenReaGr
             (cfg?.get("args") as? kotlinx.serialization.json.JsonArray)?.joinToString(" ") { (it as? JsonPrimitive)?.content.orEmpty() }).joinToString(" ").trim()
         SettingsContentCard {
             DsSettingsRow(
-                title = srv.name, icon = Icons.Outlined.Hub,
+                title = srv.name, leading = { Icon(Icons.Outlined.Hub, contentDescription = null, tint = statusColor) },
                 subtitle = listOfNotNull(transport, statusLabel, (srv.scope ?: srv.source)?.let { scopeLabel(it) }).joinToString(" · "),
                 trailing = { when {
                     op != null -> CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp, color = AppColors.primary)

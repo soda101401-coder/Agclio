@@ -5,6 +5,8 @@
 
 package ai.antigem.ui.settings
 
+import androidx.compose.ui.semantics.Role
+import androidx.compose.foundation.selection.toggleable
 import androidx.annotation.StringRes
 import ai.antigem.theme.AppColors
 import ai.antigem.core.resources.R
@@ -589,9 +591,14 @@ private fun AppearanceShortcutList(items: List<String>, onSetItems: (List<String
         val contentColor = MaterialTheme.colorScheme.onSurface
         val moveTint = MaterialTheme.colorScheme.onSurface
         val disabledMoveTint = moveTint.copy(alpha = AntiGemDesign.alpha.disabled)
+        val canToggle = !checked || !floating || current.size > 1
         key(id) {
             Row(
-                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                    .toggleable(value = checked, enabled = canToggle, role = Role.Checkbox) { select ->
+                        if (select) onSetItems(current + id)
+                        else if (!floating || current.size > 1) onSetItems(current.filterNot { it == id })
+                    },
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Icon(
@@ -629,11 +636,8 @@ private fun AppearanceShortcutList(items: List<String>, onSetItems: (List<String
                 }
                 DsCheckbox(
                     checked = checked,
-                    onCheckedChange = { select ->
-                        if (select) onSetItems(current + id)
-                        else if (!floating || current.size > 1) onSetItems(current.filterNot { it == id })
-                    },
-                    enabled = !checked || !floating || current.size > 1
+                    onCheckedChange = null,
+                    enabled = canToggle
                 )
             }
         }

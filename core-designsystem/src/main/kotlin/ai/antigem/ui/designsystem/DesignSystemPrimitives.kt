@@ -534,14 +534,9 @@ fun DsChoiceRow(
                 )
             }
         }
-        if (selected) {
-            Spacer(Modifier.width(8.dp))
-            Icon(
-                imageVector = Icons.Rounded.Check,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.onSurface,
-                modifier = Modifier.size(19.dp)
-            )
+        Spacer(Modifier.width(8.dp))
+        Box(Modifier.size(AntiGemDesign.iconSizes.md), contentAlignment = Alignment.Center) {
+            if (selected) DsSelectionCheck(enabled)
         }
     }
 }
