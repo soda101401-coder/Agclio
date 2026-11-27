@@ -152,14 +152,12 @@ import ai.antigem.ui.designsystem.DsSlidingSelectorStyle
 
 
 /**
- * Chat top bar: drawer/back button, two-line conversation title + project/workspace/status subtitle,
- * screen-awake indicator, and configurable header shortcut icons.
+ * Chat top bar: drawer, Agent navigation, workspace selection, context usage and new chat.
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 internal fun ChatTopBar(
     viewModel: ChatViewModel,
-    isInFloatingWindow: Boolean,
     drawerState: DrawerState,
     listState: LazyListState,
     currentConv: Conversation?,
@@ -173,27 +171,14 @@ internal fun ChatTopBar(
     conversationDirectory: String,
     usesAppProject: Boolean,
     cloudProjects: List<ai.antigem.data.agent.agy.AgyCloud.CloudProject>,
-    chatHeaderItems: List<String>,
     agentEntries: List<ai.antigem.ui.agents.AgentStatusEntry>,
     systemConnectionState: ai.antigem.data.remote.SystemConnectionState,
     isDevModeEnabled: Boolean,
     isLocalToolsInstalled: Boolean,
-    isLocalToolsEnabled: Boolean,
-    useSshTerminal: Boolean,
-    isAnyGenerationOrTaskActive: Boolean,
-    screenAwakeReasons: List<String>,
-    screenAwakeInfoOpen: Boolean,
-    onSetScreenAwakeInfoOpen: (Boolean) -> Unit,
     isAtBottom: Boolean,
     conversationBackStack: List<String>,
     onClearConversationBackStack: () -> Unit,
     onNavigateBackConversation: () -> Unit,
-    onOpenFullScreen: () -> Unit,
-    onMinimizeWindow: () -> Unit,
-    onNavigateToIde: () -> Unit,
-    onNavigateToTerminal: () -> Unit,
-    onNavigateToNotes: (() -> Unit)?,
-    onNavigateToFiles: (() -> Unit)?,
     onOpenProjectPicker: () -> Unit,
     onOpenPaseoWorkspaceDialog: () -> Unit,
     onOpenChatTelemetry: () -> Unit,
@@ -203,14 +188,10 @@ internal fun ChatTopBar(
     contextState: ContextWindowState = ContextWindowState.EMPTY,
     sessionUsage: SessionUsageSummary = SessionUsageSummary.EMPTY,
     onOpenLocalServerOutput: () -> Unit,
-    onOpenLocalToolsInstall: () -> Unit,
-    modelLabel: String = "",
-    reasoningLabel: String = "",
     onOpenDisplayPolicy: () -> Unit = {},
     onOpenNativeCliTui: () -> Unit = {},
     enabledAgents: Set<ai.antigem.domain.model.AgentKind> = emptySet(),
     newChatAgent: ai.antigem.domain.model.AgentKind = ai.antigem.domain.model.AgentKind.AGY,
-    isFreshNewChat: Boolean = false,
     onPickAgent: (ai.antigem.domain.model.AgentKind) -> Unit = {}
 ) {
     val context = LocalContext.current
@@ -693,25 +674,6 @@ internal fun ChatTopBar(
                         iconSize = 19.dp,
                         contentColor = MaterialTheme.colorScheme.onSurface
                     )
-                    // Floating window controls
-                    if (isInFloatingWindow) {
-                        DsCircleIconButton(
-                            icon = DsRoundedIcons.Remove,
-                            contentDescription = stringResource(R.string.chat_screen_minimize_to_bubble),
-                            onClick = onMinimizeWindow,
-                            size = 40.dp,
-                            iconSize = 19.dp,
-                            contentColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.8f)
-                        )
-                        DsCircleIconButton(
-                            icon = DsRoundedIcons.External,
-                            contentDescription = stringResource(R.string.chat_screen_open_full_screen),
-                            onClick = onOpenFullScreen,
-                            size = 40.dp,
-                            iconSize = 19.dp,
-                            contentColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.85f)
-                        )
-                    }
                     if (isDevModeEnabled) {
                         DsCircleIconButton(
                             icon = Icons.Outlined.Analytics,

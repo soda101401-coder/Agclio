@@ -1496,8 +1496,6 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
     val groupChatsByWorkspace: StateFlow<Boolean> = authPrefs.groupChatsByWorkspace
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), false)
 
-    val chatHeaderItems: StateFlow<List<String>> = authPrefs.chatHeaderItems
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), authPrefs.getChatHeaderItemsSync())
 
     fun setGroupChatsByWorkspace(enabled: Boolean) {
         viewModelScope.launch {

@@ -92,7 +92,6 @@ import ai.antigem.ui.components.LiveSummarizingCard
 import ai.antigem.ui.components.MessageBubble
 import ai.antigem.ui.components.RawPayloadDialog
 import ai.antigem.ui.components.LocalTerminalDialog
-import ai.antigem.ui.components.LocalTerminalContent
 import ai.antigem.ui.settings.LocalToolsInstallDialog
 import ai.antigem.ui.drawer.ChatHistoryDrawer
 import ai.antigem.ui.models.ModelSelectorBottomSheet
@@ -315,7 +314,6 @@ internal fun BoxScope.ChatUtilityDialogsHost(
     onTakePhotoClick: () -> Unit,
     photoPickerLauncher: androidx.activity.compose.ManagedActivityResultLauncher<String, List<android.net.Uri>>,
     filePickerLauncher: androidx.activity.compose.ManagedActivityResultLauncher<String, List<android.net.Uri>>,
-    isInFloatingWindow: Boolean,
     agentStepPending: Boolean,
     launcherStepPending: Boolean,
     setupSteps: Int,
@@ -393,22 +391,9 @@ internal fun BoxScope.ChatUtilityDialogsHost(
 
     // Fully Working Local Terminal (Termux Shell with close button above)
     if (showLocalTerminalDialog) {
-        if (isInFloatingWindow) {
-            Surface(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .zIndex(100f),
-                color = MaterialTheme.colorScheme.background
-            ) {
-                LocalTerminalContent(
-                    onClose = { onDismissLocalTerminal() }
-                )
-            }
-        } else {
-            LocalTerminalDialog(
-                onDismiss = { onDismissLocalTerminal() }
-            )
-        }
+        LocalTerminalDialog(
+            onDismiss = { onDismissLocalTerminal() }
+        )
     }
 
     // Local Server Output & Logs Dialog

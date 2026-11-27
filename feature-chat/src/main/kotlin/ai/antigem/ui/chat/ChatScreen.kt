@@ -85,13 +85,8 @@ enum class ScrollDirection { UP, DOWN }
 @Composable
 fun ChatScreen(
     viewModel: ChatViewModel = viewModel(),
-    isInFloatingWindow: Boolean = false,
-    onOpenFullScreen: () -> Unit = {},
-    onMinimizeWindow: () -> Unit = {},
     onNavigateToIde: () -> Unit = {},
     onNavigateToTerminal: () -> Unit = {},
-    // null where that screen doesn't exist (the floating chat window): its header icon is then hidden
-    onNavigateToNotes: (() -> Unit)? = null,
     onNavigateToFiles: (() -> Unit)? = null
 ) {
     val context = LocalContext.current
@@ -183,7 +178,6 @@ fun ChatScreen(
             ai.antigem.ui.components.AppToastHelper.showToast(it, ai.antigem.ui.components.ChatToastType.INFO)
         }
     }
-    val isFreshNewChat = currentConv == null || currentConv?.title == "New Chat"
     val pickAgent: (ai.antigem.domain.model.AgentKind) -> Unit = { agent -> viewModel.setNewChatAgent(agent) }
     val claudeBackend = viewModel.claudeBackend
     val claudePending by claudeBackend.pendingPermissions.collectAsState()
@@ -256,13 +250,10 @@ fun ChatScreen(
     val capsuleLongPress by ai.antigem.data.preferences.ChatNavStylePrefs.longPressAction.collectAsState()
     val showTopContext = showContextUsage && contextPosition == ai.antigem.data.preferences.ContextIndicatorPosition.TOP_CAPSULE && contextNavStyle == ai.antigem.data.preferences.ChatNavStyle.COLLAPSIBLE_CAPSULE_BOTTOM_WORKSPACE
     val showArchivedChats by viewModel.showArchivedChats.collectAsState()
-    val chatHeaderItems by viewModel.chatHeaderItems.collectAsState()
     val hasSeenTerminalLauncherOnboarding by viewModel.authPreferences.hasSeenTerminalLauncherOnboarding.collectAsState(initial = true)
     val systemConnectionState by viewModel.systemConnectionState.collectAsState()
     val isNetworkConnected by viewModel.isNetworkConnectedState.collectAsState()
     val isAnyGenerationOrTaskActive by viewModel.isAnyGenerationOrTaskActive.collectAsState()
-    val screenAwakeReasons by viewModel.screenAwakeReasons.collectAsState()
-    var screenAwakeInfoOpen by remember { mutableStateOf(false) }
 
     DisposableEffect(isAnyGenerationOrTaskActive) {
         val window = (context as? Activity)?.window
@@ -628,14 +619,12 @@ fun ChatScreen(
         }
     }
     // Run panel → "Send to chat": a run's command and output land in the message box (added after any draft), not sent
-    if (!isInFloatingWindow) {
-        val runHandoff by ai.antigem.data.run.RunPanel.chatHandoff.collectAsState()
-        LaunchedEffect(runHandoff) {
-            val text = runHandoff ?: return@LaunchedEffect
-            val current = inputState.text.toString()
-            inputState.setTextAndPlaceCursorAtEnd(if (current.isBlank()) text else current.trimEnd() + "\n\n" + text)
-            ai.antigem.data.run.RunPanel.chatHandoff.value = null
-        }
+    val runHandoff by ai.antigem.data.run.RunPanel.chatHandoff.collectAsState()
+    LaunchedEffect(runHandoff) {
+        val text = runHandoff ?: return@LaunchedEffect
+        val current = inputState.text.toString()
+        inputState.setTextAndPlaceCursorAtEnd(if (current.isBlank()) text else current.trimEnd() + "\n\n" + text)
+        ai.antigem.data.run.RunPanel.chatHandoff.value = null
     }
     // The `/` and `@` popups depend only on the command / mention being typed, so ordinary typing doesn't redraw this screen
     val slashTrigger by remember {
@@ -1253,7 +1242,6 @@ fun ChatScreen(
     val chatTopBar: @Composable () -> Unit = {
         ChatTopBar(
             viewModel = viewModel,
-            isInFloatingWindow = isInFloatingWindow,
             drawerState = drawerState,
             listState = listState,
             currentConv = currentConv,
@@ -1267,27 +1255,14 @@ fun ChatScreen(
             conversationDirectory = conversationDirectory,
             usesAppProject = usesAppProject,
             cloudProjects = cloudProjects,
-            chatHeaderItems = chatHeaderItems,
             agentEntries = agentEntries,
             systemConnectionState = systemConnectionState,
             isDevModeEnabled = isDevModeEnabled,
             isLocalToolsInstalled = isLocalToolsInstalled,
-            isLocalToolsEnabled = isLocalToolsEnabled,
-            useSshTerminal = useSshTerminal,
-            isAnyGenerationOrTaskActive = isAnyGenerationOrTaskActive,
-            screenAwakeReasons = screenAwakeReasons,
-            screenAwakeInfoOpen = screenAwakeInfoOpen,
-            onSetScreenAwakeInfoOpen = { screenAwakeInfoOpen = it },
             isAtBottom = isAtBottom,
             conversationBackStack = conversationBackStack,
             onClearConversationBackStack = { conversationBackStack.clear() },
             onNavigateBackConversation = navigateBackConversation,
-            onOpenFullScreen = onOpenFullScreen,
-            onMinimizeWindow = onMinimizeWindow,
-            onNavigateToIde = onNavigateToIde,
-            onNavigateToTerminal = onNavigateToTerminal,
-            onNavigateToNotes = onNavigateToNotes,
-            onNavigateToFiles = onNavigateToFiles,
             onOpenProjectPicker = { showProjectPickerDialog = true },
             onOpenPaseoWorkspaceDialog = { showPaseoWorkspaceDialog = true },
             onOpenChatTelemetry = { showChatTelemetryDialog = true },
@@ -1297,18 +1272,10 @@ fun ChatScreen(
             contextState = activeContextState,
             sessionUsage = activeSessionUsage,
             onOpenLocalServerOutput = { showLocalServerOutputDialog = true },
-            onOpenLocalToolsInstall = { showLocalToolsInstallDialog = true },
-            modelLabel = ai.antigem.ui.components.shortModelName(currentModel.displayName.ifBlank { selectedModelId }),
-            reasoningLabel = when {
-                isCodexChat -> viewModel.codexBackend.effort.collectAsState().value
-                isOpenCodeChat -> viewModel.openCodeBackend.variant.collectAsState().value.orEmpty()
-                else -> thinkingPref.level.label.takeIf { thinkingPref.isEnabled }.orEmpty()
-            },
             onOpenDisplayPolicy = { showDisplayPolicySheet = true },
             onOpenNativeCliTui = { showNativeCliTerminal = true },
             enabledAgents = enabledAgents,
             newChatAgent = newChatAgent,
-            isFreshNewChat = isFreshNewChat,
             onPickAgent = pickAgent
         )
     }
@@ -1718,7 +1685,7 @@ fun ChatScreen(
     // agent choice so the two never show at once). The steps are numbered while both are still to do.
     val agentStepPending = !hasChosenAgents &&
         (isLocalToolsInstalled || AuthPreferences.currentRemoteMode)
-    val launcherStepPending = !hasSeenTerminalLauncherOnboarding && !isInFloatingWindow
+    val launcherStepPending = !hasSeenTerminalLauncherOnboarding
     var setupSteps by remember { mutableStateOf(0) }
     LaunchedEffect(agentStepPending, launcherStepPending) {
         if (agentStepPending && launcherStepPending) setupSteps = 2
@@ -1928,7 +1895,6 @@ fun ChatScreen(
         onTakePhotoClick = onTakePhotoClick,
         photoPickerLauncher = photoPickerLauncher,
         filePickerLauncher = filePickerLauncher,
-        isInFloatingWindow = isInFloatingWindow,
         agentStepPending = agentStepPending,
         launcherStepPending = launcherStepPending,
         setupSteps = setupSteps,

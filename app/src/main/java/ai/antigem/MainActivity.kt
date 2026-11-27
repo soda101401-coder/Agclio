@@ -298,9 +298,6 @@ class MainActivity : ComponentActivity() {
                                         onNavigateToTerminal = {
                                             navigateToRoute(AppRoute.Terminal)
                                         },
-                                        onNavigateToNotes = {
-                                            navigateToRoute(AppRoute.Notes)
-                                        },
                                         onNavigateToFiles = {
                                             navigateToRoute(AppRoute.Files)
                                         }

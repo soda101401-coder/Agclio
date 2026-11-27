@@ -5,12 +5,9 @@
 
 package ai.antigem.ui.settings
 
-import ai.antigem.ui.designsystem.DsRoundedIcons
 
 import ai.antigem.data.preferences.ChatInlineAccent
 import ai.antigem.data.preferences.ChatDisplayPrefs
-import androidx.compose.ui.semantics.Role
-import androidx.compose.foundation.selection.toggleable
 import androidx.annotation.StringRes
 import ai.antigem.theme.AppColors
 import ai.antigem.core.resources.R
@@ -20,9 +17,6 @@ import ai.antigem.ui.components.bouncyVerticalScroll
 import ai.antigem.ui.components.composerActiveBorderGlow
 import ai.antigem.ui.designsystem.DsButton
 import ai.antigem.ui.designsystem.DsButtonKind
-import ai.antigem.ui.designsystem.DsCheckbox
-import ai.antigem.ui.designsystem.DsHairlineDivider
-import ai.antigem.ui.designsystem.DsIconButton
 import ai.antigem.ui.designsystem.DsRadioButton
 import ai.antigem.ui.designsystem.DsSlider
 import ai.antigem.ui.designsystem.DsSwitch
@@ -76,7 +70,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
@@ -140,8 +133,7 @@ internal fun ThemesSettingsScreen(
 
 /**
  * Settings → Appearance: self-contained slice backed directly by [AuthPreferences].
- * Consumers (ChatScreen, MainActivity floating switcher) subscribe independently to the
- * same DataStore single source of truth so updates sync immediately across screens.
+ * Chat display preferences are shared with the active chat screen.
  */
 @Composable
 internal fun AppearanceSettingsScreen(
@@ -150,7 +142,6 @@ internal fun AppearanceSettingsScreen(
     cardBorder: BorderStroke
 ) {
     val chatFontScale by authPrefs.chatFontScale.collectAsState(initial = 1.0f)
-    val chatHeaderItems by authPrefs.chatHeaderItems.collectAsState(initial = listOf("newchat"))
 
     AppearanceSubScreen(
         authPrefs = authPrefs,
@@ -159,10 +150,6 @@ internal fun AppearanceSettingsScreen(
         cardBorder = cardBorder,
         onSetChatFontScale = { scale ->
             settingsWriteScope.launch { authPrefs.saveChatFontScale(scale) }
-        },
-        chatHeaderItems = chatHeaderItems,
-        onSetChatHeaderItems = { items ->
-            settingsWriteScope.launch { authPrefs.saveChatHeaderItems(items) }
         }
     )
 }
@@ -219,9 +206,7 @@ private fun AppearanceSubScreen(
     chatFontScale: Float,
     cardBg: Color,
     cardBorder: BorderStroke,
-    onSetChatFontScale: (Float) -> Unit,
-    chatHeaderItems: List<String>,
-    onSetChatHeaderItems: (List<String>) -> Unit
+    onSetChatFontScale: (Float) -> Unit
 ) {
     val navCtx = LocalContext.current
     LaunchedEffect(navCtx) { ai.antigem.data.preferences.ChatNavStylePrefs.ensureInit(navCtx) }
@@ -361,16 +346,13 @@ private fun AppearanceSubScreen(
         }
 
         DsSectionHeader(stringResource(R.string.agclio_ui_chat))
-        DsSettingsGroup(3, containerColor = cardBg) { index ->
+        DsSettingsGroup(2, containerColor = cardBg) { index ->
             when (index) {
                 0 -> AppearanceInlineControl(stringResource(R.string.agclio_ui_running_glow)) {
                     ComposerGlowSettingsSection(glow)
                 }
                 1 -> AppearanceInlineControl(stringResource(R.string.agclio_inline_accent)) {
                     ChatInlineAccentSettings()
-                }
-                2 -> AppearanceDetailRow(stringResource(R.string.agclio_ui_chat_shortcuts), stringResource(R.string.agclio_ui_item_count, chatHeaderItems.size), opened == "chatIcons", { toggle("chatIcons") }) {
-                    AppearanceShortcutList(chatHeaderItems, onSetChatHeaderItems)
                 }
             }
         }
@@ -411,123 +393,6 @@ private fun AppearanceInlineControl(
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         content()
-    }
-}
-
-@Composable
-private fun AppearanceDetailRow(
-    title: String, value: String, expanded: Boolean, onToggle: () -> Unit,
-    content: @Composable ColumnScope.() -> Unit
-) {
-    Column(Modifier.fillMaxWidth()) {
-        DsSettingsRow(title, trailingText = value, onClick = onToggle, trailing = {
-            Icon(if (expanded) DsRoundedIcons.Up else DsRoundedIcons.Down,
-                contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
-        })
-        DsExpandableContent(expanded) {
-            Column(
-                Modifier.fillMaxWidth().padding(
-                    start = AntiGemDesign.spacing.lg,
-                    end = AntiGemDesign.spacing.lg,
-                    bottom = AntiGemDesign.spacing.sm
-                )
-            ) {
-                DsHairlineDivider()
-                Spacer(Modifier.height(AntiGemDesign.spacing.xs))
-                content()
-            }
-        }
-    }
-}
-
-/** Chat header shortcut ordering and selection UI. */
-@Composable
-private fun AppearanceShortcutList(items: List<String>, onSetItems: (List<String>) -> Unit) {
-    val available = listOf("newchat", "ide", "terminal", "notes", "files", "run")
-    val current = items.filter { it in available }
-    val displayed = current + available.filterNot { it in current }
-    fun move(index: Int, target: Int) {
-        if (index !in current.indices || target !in current.indices) return
-        val next = current.toMutableList()
-        val value = next.removeAt(index)
-        next.add(target, value)
-        onSetItems(next)
-    }
-    displayed.forEach { id ->
-        val checked = id in current
-        val label = when (id) {
-            "chat" -> stringResource(R.string.review_ui_item_chat)
-            "newchat" -> stringResource(R.string.review_ui_item_new_chat)
-            "ide" -> "IDE"
-            "terminal" -> stringResource(R.string.review_ui_item_terminal)
-            "notes" -> stringResource(R.string.review_ui_item_notes)
-            "files" -> stringResource(R.string.agclio_ui_files)
-            "run" -> stringResource(R.string.agclio_ui_run)
-            else -> id
-        }
-        val icon = when (id) {
-            "newchat" -> Icons.Outlined.AddComment
-            "ide" -> DsRoundedIcons.Code
-            "terminal" -> DsRoundedIcons.Terminal
-            "notes" -> Icons.Outlined.EditNote
-            "files" -> DsRoundedIcons.FolderOpen
-            "run" -> Icons.Outlined.PlayCircle
-            else -> DsRoundedIcons.Chat
-        }
-        val order = current.indexOf(id)
-        val contentColor = MaterialTheme.colorScheme.onSurface
-        val moveTint = MaterialTheme.colorScheme.onSurface
-        val disabledMoveTint = moveTint.copy(alpha = AntiGemDesign.alpha.disabled)
-        val canToggle = true
-        key(id) {
-            Row(
-                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
-                    .toggleable(value = checked, enabled = canToggle, role = Role.Checkbox) { select ->
-                        if (select) onSetItems(current + id)
-                        else onSetItems(current.filterNot { it == id })
-                    },
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Icon(
-                    imageVector = icon,
-                    contentDescription = null,
-                    tint = contentColor,
-                    modifier = Modifier.size(22.dp)
-                )
-                Spacer(Modifier.width(AntiGemDesign.spacing.sm))
-                Text(
-                    text = label,
-                    style = AntiGemDesign.typography.rowTitle,
-                    color = contentColor,
-                    modifier = Modifier.weight(1f),
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis
-                )
-                if (checked) {
-                    val canMoveUp = order > 0
-                    val canMoveDown = order < current.lastIndex
-                    DsIconButton(
-                        icon = DsRoundedIcons.Up,
-                        label = stringResource(R.string.settings_dialog_move_up),
-                        onClick = { move(order, order - 1) },
-                        enabled = canMoveUp,
-                        tint = if (canMoveUp) moveTint else disabledMoveTint
-                    )
-                    DsIconButton(
-                        icon = DsRoundedIcons.Down,
-                        label = stringResource(R.string.settings_dialog_move_down),
-                        onClick = { move(order, order + 1) },
-                        enabled = canMoveDown,
-                        tint = if (canMoveDown) moveTint else disabledMoveTint
-                    )
-                }
-                DsCheckbox(
-                    checked = checked,
-                    onCheckedChange = null,
-                    enabled = canToggle
-                )
-            }
-        }
     }
 }
 

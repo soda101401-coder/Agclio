@@ -80,7 +80,6 @@ class AuthPreferences(context: Context) {
         val GROUP_CHATS_BY_WORKSPACE = androidx.datastore.preferences.core.booleanPreferencesKey("group_chats_by_workspace")
         val SHOW_MODEL_QUOTA = androidx.datastore.preferences.core.booleanPreferencesKey("show_model_quota")
         val SHOW_CONTEXT_USAGE = androidx.datastore.preferences.core.booleanPreferencesKey("show_context_usage")
-        val CHAT_HEADER_ITEMS = stringPreferencesKey("chat_header_items")
         val SECURITY_TOKEN = stringPreferencesKey("security_token")
         val AGY_BRIDGE_BINARY_PATH = stringPreferencesKey("agy_bridge_binary_path")
         val AGY_BINARY_PATH = stringPreferencesKey("agy_binary_path")
@@ -978,22 +977,6 @@ class AuthPreferences(context: Context) {
         context.dataStore.edit { prefs ->
             prefs[DEFAULT_APPROVAL_SCOPE] = scope
         }
-    }
-
-    /** Shortcut icons in the chat's top bar, in order ("newchat", "ide", "terminal", "notes", "files"); may be empty. */
-    val chatHeaderItems: Flow<List<String>> = context.dataStore.data
-        .map { parseNavigationItems(it[CHAT_HEADER_ITEMS] ?: syncPrefs.getString("chat_header_items", "newchat") ?: "newchat") }
-
-    fun getChatHeaderItemsSync(): List<String> =
-        parseNavigationItems(syncPrefs.getString("chat_header_items", "newchat") ?: "newchat")
-
-    private fun parseNavigationItems(raw: String): List<String> =
-        raw.split(",").map { it.trim() }.filter { it.isNotEmpty() && it != "browser" }.distinct()
-
-    suspend fun saveChatHeaderItems(items: List<String>) {
-        val raw = items.joinToString(",")
-        syncPrefs.edit().putString("chat_header_items", raw).apply()
-        context.dataStore.edit { it[CHAT_HEADER_ITEMS] = raw }
     }
 
     val securityToken: Flow<String> = context.dataStore.data.map {
