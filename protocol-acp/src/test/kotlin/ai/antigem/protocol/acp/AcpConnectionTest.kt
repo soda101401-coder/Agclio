@@ -105,25 +105,25 @@ class AcpConnectionTest {
                 read -r initialization
                 printf '%s\n' '{"jsonrpc":"2.0","id":1,"result":{"protocolVersion":1,"agentCapabilities":$capability}}'
                 read -r request
-                case "$request" in
+                case "${'$'}request" in
                     *'"method":"session/new"'*'"_meta":{"antigravity":{"disabledTools":["run_command"]}}'*) ;;
                     *) exit 11 ;;
                 esac
                 printf '%s\n' '{"jsonrpc":"2.0","id":2,"result":{"sessionId":"s"}}'
                 read -r request
-                case "$request" in
+                case "${'$'}request" in
                     *'"method":"session/$restoreMethod"'*'"_meta":{"antigravity":{"disabledTools":["run_command"]}}'*) ;;
                     *) exit 12 ;;
                 esac
                 printf '%s\n' '{"jsonrpc":"2.0","id":3,"result":{"sessionId":"s"}}'
                 read -r request
-                case "$request" in
+                case "${'$'}request" in
                     *'"method":"session/new"'*'"_meta"'*) exit 13 ;;
                     *'"method":"session/new"'*) ;;
                     *) exit 14 ;;
                 esac
                 printf '%s\n' '{"jsonrpc":"2.0","id":4,"result":{"sessionId":"native"}}'
-            """.replace("$capability", capability).replace("$restoreMethod", restoreMethod))
+            """)
             val metadata = kotlinx.serialization.json.Json.parseToJsonElement(
                 """{"antigravity":{"disabledTools":["run_command"]}}"""
             ) as JsonObject
