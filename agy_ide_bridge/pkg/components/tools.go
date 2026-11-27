@@ -277,28 +277,54 @@ func (p *toolProgress) Write(b []byte)(int,error){
  return len(b),nil
 }
 
-// Download every archive through the same bounded checksum-verified path.
-func downloadAndExtract(ctx context.Context,s Store,rel toolRelease,log io.Writer,extract func(string)error)error{
- file,err:=os.CreateTemp(s.Root,".tool-download-");if err!=nil{return err};defer os.Remove(file.Name())
- var digest hash.Hash = sha256.New()
- expected:=rel.sha
- if strings.HasPrefix(expected,"sha1:"){
-  digest=sha1.New()
-  expected=strings.TrimPrefix(expected,"sha1:")
+// Reuse only fully downloaded, checksum-verified archives. An interrupted
+// response is never promoted to the cache. Recheck cached bytes before use.
+func downloadAndExtract(ctx context.Context,work *toolWorkspace,rel toolRelease,log io.Writer,extract func(string)error)error{
+ expected:=strings.TrimPrefix(rel.sha,"sha1:")
+ if !checksum.MatchString(expected)&&!(strings.HasPrefix(rel.sha,"sha1:")&&sdkSHA1.MatchString(expected)){
+  return fmt.Errorf("invalid publisher checksum")
  }
- fmt.Fprintf(log,"Downloading %s\n",rel.url)
- progress:=&toolProgress{out:log}
+ var digest hash.Hash=sha256.New()
+ if strings.HasPrefix(rel.sha,"sha1:"){digest=sha1.New()}
  limit:=int64(maxToolArchive)
  if rel.prefix=="ndk-arm64"||rel.prefix=="ndk-official"{limit=maxNDKArchive}
- err=toolGet(ctx,rel.url,limit,io.MultiWriter(file,digest,progress));closeErr:=file.Close()
+ cache:=filepath.Join(work.dir,"archive-"+expected)
+ if info,e:=os.Lstat(cache);e==nil{
+  if !info.Mode().IsRegular(){return fmt.Errorf("invalid cached archive")}
+  valid,e:=verifyToolArchive(ctx,cache,digest,expected,limit)
+  if e!=nil{return e}
+  if valid{
+   fmt.Fprintln(log,"Reusing verified download; extracting")
+   return extract(cache)
+  }
+  if e=os.Remove(cache);e!=nil{return e}
+ }else if !os.IsNotExist(e){return e}
+ digest.Reset()
+ file,err:=os.CreateTemp(work.dir,".partial-");if err!=nil{return err};defer os.Remove(file.Name())
+ fmt.Fprintf(log,"Downloading %s\n",rel.url)
+ progress:=&toolProgress{out:log}
+ err=toolGet(ctx,rel.url,limit,io.MultiWriter(file,digest,progress))
+ closeErr:=file.Close()
  if err!=nil{return err};if closeErr!=nil{return closeErr}
  if hex.EncodeToString(digest.Sum(nil))!=expected{return fmt.Errorf("publisher archive checksum mismatch")}
+ if err=ctx.Err();err!=nil{return err}
+ if err=os.Rename(file.Name(),cache);err!=nil{return err}
+ fmt.Fprintf(log,"AGCLIO_DOWNLOAD_BYTES %d\n",progress.bytes)
  fmt.Fprintln(log,"Verified; extracting")
- return extract(file.Name())
+ return extract(cache)
+}
+func verifyToolArchive(ctx context.Context,filename string,digest hash.Hash,expected string,limit int64)(bool,error){
+ file,err:=os.Open(filename);if err!=nil{return false,err};defer file.Close()
+ digest.Reset()
+ n,err:=io.Copy(digest,io.LimitReader(contextReader{ctx,file},limit+1))
+ if err!=nil{return false,err}
+ return n<=limit&&hex.EncodeToString(digest.Sum(nil))==expected,nil
 }
 func installTool(ctx context.Context,s Store,name string,log io.Writer)error{
+ work,err:=openToolWorkspace(s,name)
+ if err!=nil{return err}
+ defer work.close()
  var releases []toolRelease
- var err error
  if name=="rust"{
   releases,err=rustReleases(ctx)
  }else if name=="android-build-tools"{
@@ -316,6 +342,7 @@ func installTool(ctx context.Context,s Store,name string,log io.Writer)error{
  }
  if err!=nil{return err}
  if len(releases)==0{return fmt.Errorf("empty release")}
+ if err=work.keepArchives(releases);err!=nil{return err}
  sourceHash:=releases[0].sha
  if len(releases)>1||strings.HasPrefix(sourceHash,"sha1:"){
   hash:=sha256.New()
@@ -325,12 +352,14 @@ func installTool(ctx context.Context,s Store,name string,log io.Writer)error{
  key:=Key{Name:name,Target:toolTarget,Version:releases[0].version}
  dir,err:=s.releaseDir(key);if err!=nil{return err};bin,err:=s.Path(key);if err!=nil{return err}
  if marker,e:=os.ReadFile(filepath.Join(dir,".agclio-source-sha256"));e==nil&&strings.TrimSpace(string(marker))==sourceHash&&requireComponent(name,bin)==nil{
-  fmt.Fprintf(log,"Reusing %s %s\n",name,key.Version);return s.Activate(key)
+  fmt.Fprintf(log,"Reusing %s %s\n",name,key.Version)
+  if err=s.Activate(key);err!=nil{return err}
+  return work.clearArchives()
  }
  if _,e:=os.Lstat(dir);!os.IsNotExist(e){return fmt.Errorf("existing unverified release; refusing overwrite")}
- stage,err:=s.Stage();if err!=nil{return err};defer os.RemoveAll(stage)
+ stage,err:=os.MkdirTemp(s.Root,work.stagePrefix());if err!=nil{return err};defer os.RemoveAll(stage)
  for _,rel:=range releases{
-  err=downloadAndExtract(ctx,s,rel,log,func(archive string)error{
+  err=downloadAndExtract(ctx,work,rel,log,func(archive string)error{
    if name=="rust"{return extractRust(ctx,rel,archive,stage)}
    if name=="android-build-tools"{
     f,e:=os.Open(archive);if e!=nil{return e};defer f.Close()
@@ -358,13 +387,22 @@ func installTool(ctx context.Context,s Store,name string,log io.Writer)error{
  if err=os.WriteFile(filepath.Join(stage,".agclio-source-sha256"),[]byte(sourceHash+"\n"),0600);err!=nil{return err}
  if err=ctx.Err();err!=nil{return err}
  if err=s.Publish(key,stage);err!=nil{return err}
- fmt.Fprintf(log,"Installed %s %s\n",name,key.Version);return nil
+ fmt.Fprintf(log,"Installed %s %s\n",name,key.Version)
+ // Publishing succeeded; cache cleanup is best-effort, not an install failure.
+ if err=work.clearArchives();err!=nil{fmt.Fprintf(log,"Cache cleanup: %v\n",err)}
+ return nil
 }
 
 // ToolMain is a local installer subcommand, never an HTTP endpoint.
 func ToolMain(args []string,stdout,stderr io.Writer)int{
  if len(args)<2||len(args)>3||!knownTool(args[1])||!filepath.IsAbs(args[0]){
   fmt.Fprintln(stderr,"usage: component-tool <absolute-store> <tool> [--accept-android-sdk-license]");return 2
+ }
+ if len(args)==3&&args[2]=="--clear-cache"{
+  work,err:=openToolWorkspace(Store{Root:args[0]},args[1])
+  if err==nil{defer work.close();err=work.clearArchives()}
+  if err!=nil{fmt.Fprintln(stderr,err);return 1}
+  fmt.Fprintln(stdout,"Download cache cleared");return 0
  }
  _,sdk:=sdkPackages[args[1]]
  if (sdk&&(len(args)!=3||args[2]!="--accept-android-sdk-license"))||(!sdk&&len(args)!=2){

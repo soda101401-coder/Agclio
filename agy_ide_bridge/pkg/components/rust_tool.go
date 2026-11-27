@@ -57,7 +57,7 @@ func extractRust(ctx context.Context,rel toolRelease,archive,stage string)error{
  }
  if component==""{return fmt.Errorf("unexpected Rust archive")}
  if component=="rust-std"{component+="-"+rustHost}
- temp,err:=os.MkdirTemp(filepath.Dir(stage),".rust-payload-");if err!=nil{return err};defer os.RemoveAll(temp)
+ temp,err:=os.MkdirTemp(stage,".rust-payload-");if err!=nil{return err};defer os.RemoveAll(temp)
  if err=unpackTool(ctx,archive,temp,rel.prefix);err!=nil{return err}
  payload:=filepath.Join(temp,component)
  info,err:=os.Lstat(payload);if err!=nil||!info.IsDir(){return fmt.Errorf("missing Rust component %s",component)}
