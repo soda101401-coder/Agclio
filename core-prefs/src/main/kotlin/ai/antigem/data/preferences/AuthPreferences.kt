@@ -333,6 +333,12 @@ class AuthPreferences(context: Context) {
 
     private val syncPrefs = context.getSharedPreferences("anti_gem_sync_prefs", Context.MODE_PRIVATE)
 
+    fun useRustStdioSync(): Boolean = syncPrefs.getBoolean("rust_stdio_backend", false)
+
+    fun setUseRustStdio(useRust: Boolean) {
+        syncPrefs.edit().putBoolean("rust_stdio_backend", useRust).apply()
+    }
+
     init {
         if (processStateHydrated.compareAndSet(false, true)) {
             val savedHub = syncPrefs.getString("agy_hub_url", null)

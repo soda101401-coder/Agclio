@@ -18,3 +18,15 @@
 - https://github.com/docker-library/repo-info/blob/master/repos/alpine/remote/3.23.md
 - https://github.com/docker-library/repo-info/blob/master/repos/fedora/remote/44.md
 - https://github.com/docker-library/repo-info/blob/master/repos/rockylinux/remote/10.md
+
+## Crest-Chroot 实验执行器
+
+预览 APK 同时包含 Crest ARM64 启动器与 Rust 监管程序时，终端标签菜单会为发行版显示 Crest 入口。启动先探测设备，再复用 PRoot-Distro 已安装的同名 rootfs。仅缺镜像时使用原有 APP 内 OCI 安装入口。执行器固定在本次标签和 stdio 启动请求，Agent 不随标签选择切换。Crest 保持默认 SIGSYS 模式，使用其合成 proc/dev。
+
+已实测同一个 Ubuntu 目录在 Crest → PRoot → Crest 间保留文件写入、重命名、相对符号链接及 Git。Android 应用域拒绝真实 hardlink。含 PRoot 私有 .l2s 状态的已使用镜像会在 Crest 启动前报错，保留用 PRoot 打开的路径。两套 hardlink 存储协议需要独立迁移设计。
+
+Crest 原生构建使用 scripts/build-crest-executor.sh。它检查上游 SHA，输出 ARM64 ELF、许可证、上游版本与 SHA-256 清单。CI 核对 APK 实际携带的 ELF。现阶段更新原生启动器通过重新打包并签名 APK，镜像的安装和更新继续走原有入口。
+
+Shroot 的进程管理结合独立 supervisor、pidfd、任务登记、subreaper 和 ptrace EXITKILL。Agclio 的 Rust 监管复用子进程归属与收养机制。在 Crest 的终端和 stdio 路径选择 owned 生命周期，退出或取消会处理被收养的后代，双重 fork 和 setsid 用例已在 Android 真机通过。常驻 tmux 和现有 Agent 继续使用各自既有策略。应用进程死亡与监管进程强杀后的完整回归仍需验证。
+
+Android 17 上按 Default / file-backed / PRoot 交替测量，各运行 10 次。Node 版本查询为 92.8 / 17.4 / 14.2 ms，Bun 为 88.2 / 12.0 / 15.3 ms。包含子进程的 Node 为 132.3 / 46.3 / 54.2 ms，Bun 为 117.5 / 37.8 / 40.6 ms。Crest 的默认 ELF 装载会预读 PT_LOAD 到匿名内存并切换页保护，预读是大二进制启动的主要成本候选。file-backed 走私有文件映射，在此设备消除了大部分差距。先验证应用分发目录与新 Android 策略对可执行文件映射的限制，再考虑启用。实验入口目前沿用默认模式。

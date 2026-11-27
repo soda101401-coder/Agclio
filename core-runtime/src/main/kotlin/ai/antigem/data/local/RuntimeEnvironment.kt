@@ -69,7 +69,7 @@ sealed class RuntimeEnvironment {
         workingDir: String,
         overrides: Map<String, String> = emptyMap(),
         redirectErrorStream: Boolean = false
-    ): RuntimeStdioProcess = unsupported()
+    ): RuntimeExecutionHandle = unsupported()
 
     open suspend fun executeCommand(
         command: String,
@@ -113,8 +113,11 @@ sealed class RuntimeEnvironment {
                     requiresRootForLaunch = false,
                     canOpenHostFiles = true,
                     supportsPty = installed,
-                    supportsStdio = installed && File(bin, "bash").canExecute() &&
-                        File("/system/bin/setsid").canExecute()
+                    supportsStdio = installed && if (TermuxStdioBackends.rustSelected(context)) {
+                        TermuxStdioBackends.rustPackaged(context)
+                    } else {
+                        File(bin, "bash").canExecute() && File("/system/bin/setsid").canExecute()
+                    }
                 )
             }
 
@@ -134,7 +137,7 @@ sealed class RuntimeEnvironment {
 
         override fun startStdioProcess(
             argv: List<String>, workingDir: String, overrides: Map<String, String>, redirectErrorStream: Boolean
-        ): RuntimeStdioProcess = TermuxProcessEnvironment.startStdioProcess(
+        ): RuntimeExecutionHandle = TermuxProcessEnvironment.startStdioProcess(
             context, argv, File(workingDir), overrides, redirectErrorStream
         )
 
@@ -204,7 +207,10 @@ sealed interface RuntimeEnvironmentHealth {
 object RuntimeEnvironments {
     fun initialize(context: Context) = ChrootManager.init(context.applicationContext)
 
-    fun onAppExit(context: Context) = current(context).onAppExit()
+    fun onAppExit(context: Context) {
+        RuntimeExecutions.onAppExit()
+        current(context).onAppExit()
+    }
 
     /** Phone runtime for local Bridge and terminal sessions. Remote connections are independent. */
     fun current(context: Context): RuntimeEnvironment {

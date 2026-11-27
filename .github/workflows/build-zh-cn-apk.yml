@@ -39,14 +39,52 @@ jobs:
           yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
           "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-36" "platforms;android-37.1" "build-tools;36.0.0"
 
+      - name: Build and test Rust execution core
+        run: |
+          set -euo pipefail
+          rustup toolchain install 1.92.0 --profile minimal --target aarch64-linux-android
+          export RUSTUP_TOOLCHAIN=1.92.0
+          cargo build --locked --manifest-path native/runtime-core/Cargo.toml
+          python3 native/runtime-core/smoke.py native/runtime-core/target/debug/agclio-runtime-core
+          sdkmanager="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          "$sdkmanager" "ndk;28.2.13676358"
+          export ANDROID_NDK_HOME="$ANDROID_HOME/ndk/28.2.13676358"
+          rustc --version
+          bash native/runtime-core/build-android.sh "$RUNNER_TEMP/agclio-rust-jni"
+
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v4
+
+      - name: Build pinned Crest-Chroot launcher
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y gcc-aarch64-linux-gnu
+          crest="$RUNNER_TEMP/crest-chroot"
+          git init "$crest"
+          git -C "$crest" fetch --depth=1 https://github.com/Crest-IDE/Crest-Chroot.git 1ccad611c9c5156e3cdefcb3e2a569a01672fe47
+          git -C "$crest" checkout --detach FETCH_HEAD
+          bash scripts/build-crest-executor.sh "$crest" "$PWD/app/build/crest"
+
+      - name: Upload Crest-Chroot bundle and checksums
+        uses: actions/upload-artifact@v4
+        with:
+          name: crest-chroot-arm64
+          path: |
+            app/build/crest/jniLibs/
+            app/build/crest/LICENSE
+            app/build/crest/NOTICE
+            app/build/crest/source.txt
+            app/build/crest/SHA256SUMS
 
       - name: Build ARM64 debug APK
         run: |
           set -euo pipefail
-          ./gradlew :app:assembleDebug
+          ./gradlew :app:assembleDebug -PrustRuntimeJniDir="$RUNNER_TEMP/agclio-rust-jni"
           apk=app/build/outputs/apk/debug/antiGem-debug.apk
+          unzip -p "$apk" lib/arm64-v8a/libcrest_chroot.so | cmp - app/build/crest/jniLibs/arm64-v8a/libcrest_chroot.so
+          python3 native/runtime-core/verify_elf.py \
+            "$RUNNER_TEMP/agclio-rust-jni/arm64-v8a/libagclio_runtime_core.so" "$apk"
           badging=$("$ANDROID_HOME/build-tools/36.0.0/aapt2" dump badging "$apk")
           grep -Fq "package: name='ai.antidev'" <<< "$badging"
           grep -Fxq "native-code: 'arm64-v8a'" <<< "$badging"
@@ -61,7 +99,7 @@ jobs:
 
       # Do not mask failures: the APK is a build artifact, not proof of regression-test success.
       - name: Run Debug Unit Tests
-        run: ./gradlew :app:testDebugUnitTest
+        run: ./gradlew :core-runtime:testDebugUnitTest :app:testDebugUnitTest -PrustRuntimeJniDir="$RUNNER_TEMP/agclio-rust-jni"
 
       - name: Upload Test Evidence
         if: always()
@@ -70,6 +108,7 @@ jobs:
           name: unit-tests-arm64
           path: |
             app/build/test-results/testDebugUnitTest/
+            core-runtime/build/test-results/testDebugUnitTest/
             app/build/reports/tests/testDebugUnitTest/
           if-no-files-found: warn
           retention-days: 7
