@@ -3,10 +3,10 @@ package ai.antigem.ui.components
 import ai.antigem.theme.AntiGemDesign
 import ai.antigem.theme.AppColors
 import ai.antigem.core.resources.R
-import ai.antigem.ui.designsystem.DsButton
+import ai.antigem.ui.designsystem.DsActionPair
+import ai.antigem.ui.designsystem.DsRoundedIcons
+import ai.antigem.ui.designsystem.dsGroupedCardColor
 import ai.antigem.ui.designsystem.DsPresetChip
-import ai.antigem.ui.designsystem.DsButtonKind
-import ai.antigem.ui.designsystem.DsIconKind
 import androidx.compose.ui.res.stringResource
 import android.content.ClipData
 import android.content.ClipboardManager
@@ -19,18 +19,12 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.WrapText
-import androidx.compose.material.icons.outlined.ContentCopy
-import androidx.compose.material.icons.outlined.DataObject
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.font.FontFamily
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import org.json.JSONArray
 import org.json.JSONObject
@@ -64,17 +58,17 @@ fun RawPayloadDialog(
     Dialog(onDismissRequest = onDismiss) {
         Surface(
             shape = RoundedCornerShape(AntiGemDesign.radii.sheet),
-            color = MaterialTheme.colorScheme.surface,
+            color = dsGroupedCardColor(),
             border = BorderStroke(AntiGemDesign.borders.hairline, MaterialTheme.colorScheme.outlineVariant),
             modifier = Modifier
                 .fillMaxWidth(0.98f)
                 .fillMaxHeight(0.86f)
-                .padding(8.dp)
+                .padding(AntiGemDesign.spacing.sm)
         ) {
             Column(
                 modifier = Modifier
                     .fillMaxSize()
-                    .padding(16.dp)
+                    .padding(AntiGemDesign.spacing.lg)
             ) {
                 // Header
                 Row(
@@ -87,16 +81,15 @@ fun RawPayloadDialog(
                         modifier = Modifier.weight(1f)
                     ) {
                         Icon(
-                            imageVector = Icons.Outlined.DataObject,
+                            imageVector = DsRoundedIcons.Code,
                             contentDescription = null,
                             tint = AppColors.primary,
-                            modifier = Modifier.size(22.dp)
+                            modifier = Modifier.size(DsRoundedIcons.popoverSize)
                         )
-                        Spacer(modifier = Modifier.width(8.dp))
+                        Spacer(modifier = Modifier.width(AntiGemDesign.spacing.sm))
                         Text(
                             text = stringResource(R.string.raw_payload_dialog_raw_request_payload),
-                            fontSize = 16.sp,
-                            fontWeight = FontWeight.Bold,
+                            style = MaterialTheme.typography.titleMedium,
                             color = MaterialTheme.colorScheme.onSurface
                         )
                     }
@@ -110,20 +103,20 @@ fun RawPayloadDialog(
                     )
                 }
 
-                Spacer(modifier = Modifier.height(6.dp))
+                Spacer(modifier = Modifier.height(AntiGemDesign.spacing.xs))
                 Text(
                     text = stringResource(R.string.raw_payload_dialog_formatted_json_payload_transmitted_to_google_cloudcode),
-                    fontSize = 11.5.sp,
+                    style = AntiGemDesign.typography.rowSubtitle,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
 
-                Spacer(modifier = Modifier.height(10.dp))
+                Spacer(modifier = Modifier.height(AntiGemDesign.spacing.sm))
 
                 // JSON Content Box
                 Surface(
-                    shape = RoundedCornerShape(10.dp),
-                    color = ai.antigem.theme.AppColors.terminalBg,
-                    border = BorderStroke(1.dp, Color.White.copy(alpha = 0.08f)),
+                    shape = RoundedCornerShape(AntiGemDesign.radii.md),
+                    color = AppColors.codeBg,
+                    border = BorderStroke(AntiGemDesign.borders.hairline, AppColors.codeText.copy(alpha = AntiGemDesign.alpha.hairlineBorder)),
                     modifier = Modifier
                         .fillMaxWidth()
                         .weight(1f)
@@ -131,12 +124,12 @@ fun RawPayloadDialog(
                     val boxModifier = if (wrapLines) {
                         Modifier
                             .fillMaxSize()
-                            .padding(12.dp)
+                            .padding(AntiGemDesign.spacing.md)
                             .verticalScroll(verticalScroll)
                     } else {
                         Modifier
                             .fillMaxSize()
-                            .padding(12.dp)
+                            .padding(AntiGemDesign.spacing.md)
                             .verticalScroll(verticalScroll)
                             .horizontalScroll(horizontalScroll)
                     }
@@ -144,42 +137,25 @@ fun RawPayloadDialog(
                     Box(modifier = boxModifier) {
                         Text(
                             text = prettyJson,
-                            fontSize = 11.5.sp,
-                            lineHeight = 16.5.sp,
-                            fontFamily = FontFamily.Monospace,
-                            color = ai.antigem.theme.AppColors.accentTeal,
+                            style = AntiGemDesign.typography.codeBlock,
+                            color = AppColors.codeText,
                             modifier = Modifier.fillMaxWidth()
                         )
                     }
                 }
 
-                Spacer(modifier = Modifier.height(12.dp))
+                Spacer(modifier = Modifier.height(AntiGemDesign.spacing.md))
 
-                // Bottom Actions
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    DsButton(
-                        text = stringResource(R.string.raw_payload_dialog_copy_json),
-                        onClick = {
-                            val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                            clipboard.setPrimaryClip(ClipData.newPlainText("Raw Payload JSON", prettyJson))
-                            AppToastHelper.showToast("格式化 JSON 已复制到剪贴板", ChatToastType.SUCCESS)
-                        },
-                        kind = DsButtonKind.SECONDARY,
-                        leadingIcon = DsIconKind.Copy.vector,
-                        containerColor = ai.antigem.theme.AppColors.editorPanel,
-                        contentColor = Color.White
-                    )
-
-                    DsButton(
-                        text = stringResource(R.string.accounts_ui_close),
-                        onClick = onDismiss,
-                        kind = DsButtonKind.PRIMARY
-                    )
-                }
+                DsActionPair(
+                    secondaryLabel = stringResource(R.string.accounts_ui_close),
+                    primaryLabel = stringResource(R.string.raw_payload_dialog_copy_json),
+                    onSecondary = onDismiss,
+                    onPrimary = {
+                        val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                        clipboard.setPrimaryClip(ClipData.newPlainText("Raw Payload JSON", prettyJson))
+                        AppToastHelper.showToast("格式化 JSON 已复制到剪贴板", ChatToastType.SUCCESS)
+                    }
+                )
             }
         }
     }
