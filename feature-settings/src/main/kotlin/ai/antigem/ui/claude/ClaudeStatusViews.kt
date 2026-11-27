@@ -1,5 +1,7 @@
 package ai.antigem.ui.claude
 
+import ai.antigem.theme.AntiGemDesign
+
 import ai.antigem.core.resources.R
 import androidx.compose.ui.res.stringResource
 import androidx.compose.foundation.layout.Column
@@ -10,7 +12,6 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import ai.antigem.data.agent.claude.ClaudeStatus
 import ai.antigem.ui.designsystem.DsGroupedCard
 import ai.antigem.ui.designsystem.DsHintBanner
@@ -57,7 +58,7 @@ fun ClaudeStartupNotice(text: String, modifier: Modifier = Modifier) {
             DsLoadingRow(label = text)
             Text(
                 stringResource(R.string.claude_status_views_the_first_message_of_a_chat_starts),
-                fontSize = 11.5.sp,
+                style = AntiGemDesign.typography.rowSubtitle,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
         }

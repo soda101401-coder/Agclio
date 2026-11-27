@@ -28,7 +28,6 @@ import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.ExpandLess
 import androidx.compose.material.icons.outlined.ExpandMore
 import androidx.compose.material.icons.outlined.Refresh
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -214,7 +213,7 @@ fun CodexPluginsPage(backend: CodexChatBackend) {
         if (d == null) {
             Column(Modifier.padding(SettingsDesign.PageGutter)) {
                 if (error != null) {
-                    Text(error!!, fontSize = 12.5.sp, color = MaterialTheme.colorScheme.error)
+                    Text(error!!, style = AntiGemDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.error)
                     Spacer(Modifier.height(8.dp))
                     DsButton(
                         text = stringResource(R.string.checkpoint_restore_sheet_try_again),
@@ -244,8 +243,8 @@ fun CodexPluginsPage(backend: CodexChatBackend) {
             Modifier.fillMaxSize(), state = listState,
             contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            if (error != null) item(key = "error") { Text(error!!, fontSize = 12.sp, color = MaterialTheme.colorScheme.error) }
-            d.loadErrors.forEachIndexed { i, e -> item(key = "le$i") { Text(e, fontSize = 11.5.sp, color = MaterialTheme.colorScheme.error) } }
+            if (error != null) item(key = "error") { Text(error!!, style = AntiGemDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.error) }
+            d.loadErrors.forEachIndexed { i, e -> item(key = "le$i") { Text(e, style = AntiGemDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.error) } }
             when (tab) {
                 0 -> {
                     if (installed.isEmpty()) item(key = "none") { Hint(stringResource(R.string.codex_plugins_page_no_plugins_installed_find_some_in_discover)) }
@@ -427,24 +426,19 @@ fun CodexPluginsPage(backend: CodexChatBackend) {
 
 @Composable
 private fun Hint(text: String) {
-    Text(text, fontSize = 11.5.sp, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.55f))
+    Text(text, style = AntiGemDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.onSurfaceVariant)
 }
 
 @Composable
 private fun Progress(action: String) {
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp, color = AppColors.primary)
-        Spacer(Modifier.width(6.dp))
-        Text(
-            when (action) {
+    DsLoadingRow(
+        when (action) {
                 "install" -> stringResource(R.string.claude_settings_screen_installing)
                 "uninstall", "remove" -> stringResource(R.string.claude_settings_screen_removing)
                 "update" -> stringResource(R.string.claude_settings_screen_updating)
                 else -> stringResource(R.string.claude_settings_screen_working)
-            },
-            fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold, color = AppColors.primary
-        )
-    }
+            }
+    )
 }
 
 @Composable
@@ -458,8 +452,8 @@ private fun PluginCard(p: CxPlugin, op: String?, action: @Composable () -> Unit)
             if (op != null) Progress(op)
             else if (p.installed) DsStatusPill(label = stringResource(R.string.claude_settings_screen_installed), tone = DsStatusTone.SUCCESS)
         }
-        if (p.description.isNotBlank()) Text(p.description, fontSize = 11.5.sp, maxLines = 3, overflow = TextOverflow.Ellipsis,
-            color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.65f))
+        if (p.description.isNotBlank()) Text(p.description, style = AntiGemDesign.typography.rowSubtitle, maxLines = 3, overflow = TextOverflow.Ellipsis,
+            color = MaterialTheme.colorScheme.onSurfaceVariant)
         if (op == null) Row(Modifier.padding(top = 6.dp)) { action() }
     }
 }

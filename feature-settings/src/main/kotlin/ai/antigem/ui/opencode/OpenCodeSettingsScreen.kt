@@ -1,5 +1,7 @@
 package ai.antigem.ui.opencode
 
+import ai.antigem.ui.designsystem.DsSectionHeader
+
 import ai.antigem.ui.designsystem.DsRoundedIcons
 
 import ai.antigem.ui.settings.AgentSettingAction
@@ -21,7 +23,6 @@ import ai.antigem.ui.settings.SettingsRowList
 import ai.antigem.core.resources.R
 import ai.antigem.ui.settings.SettingsContentCard
 import androidx.compose.ui.res.stringResource
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -63,7 +64,6 @@ import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import ai.antigem.ui.designsystem.DsButton
 import ai.antigem.ui.designsystem.DsPresetChip
@@ -92,7 +92,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
@@ -242,7 +241,7 @@ fun OpenCodeSettingsScreen(
                     Text("OpenCode", style = AntiGemDesign.typography.rowTitle)
                     Text(
                         listOfNotNull(state.label, status?.version, if (status?.running == true) "服务运行中" else null).joinToString(" · "),
-                        fontSize = 12.sp,
+                        style = AntiGemDesign.typography.rowSubtitle,
                         color = agentStatusColor(state)
                     )
                 }
@@ -255,7 +254,7 @@ fun OpenCodeSettingsScreen(
                 Text(
                     "服务器上未安装 OpenCode（使用本地服务器时即为本机）。" +
                         "在此安装：应用会把官方版本（约 250 MB）下载到 ~/.opencode/bin。",
-                    fontSize = 12.5.sp, lineHeight = 17.sp
+                    style = AntiGemDesign.typography.rowSubtitle
                 )
             }
             if (state == OpenCodeState.NOT_INSTALLED || state == OpenCodeState.READY) {
@@ -273,8 +272,8 @@ fun OpenCodeSettingsScreen(
                 if (state == OpenCodeState.NOT_INSTALLED) {
                     Text(
                         stringResource(R.string.open_code_settings_screen_or_in_a_terminal_on_the_server),
-                        fontSize = 11.sp, fontFamily = FontFamily.Monospace,
-                        color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.5f), modifier = Modifier.padding(top = 6.dp)
+                        style = AntiGemDesign.typography.codeInline,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 6.dp)
                     )
                 }
             }
@@ -340,7 +339,7 @@ fun OpenCodeSettingsScreen(
             )
             Text(
                 stringResource(R.string.open_code_settings_screen_build_makes_changes_plan_only_reads_and),
-                fontSize = 11.5.sp, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f), modifier = Modifier.padding(top = 6.dp)
+                style = AntiGemDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 6.dp)
             )
         }
 
@@ -352,11 +351,11 @@ fun OpenCodeSettingsScreen(
         // ---- custom endpoints
         // ---- manual: any OpenAI- / Anthropic-compatible API by its address (on the same page as the providers)
         if (page == OpenCodeSettingsPage.PROVIDERS) SettingsContentCard {
-            Text(stringResource(R.string.open_code_settings_screen_manual), fontWeight = FontWeight.Bold, fontSize = 14.sp)
+            Text(stringResource(R.string.open_code_settings_screen_manual), style = AntiGemDesign.typography.rowTitle)
             Text(
                 "任何兼容 OpenAI 的 API（Ollama、LM Studio、vLLM、LiteLLM、公司自建网关……）或兼容 Anthropic 的 API，" +
                     "按地址添加。服务器必须能访问到它。",
-                fontSize = 12.sp, lineHeight = 16.sp, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f)
+                style = AntiGemDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.onSurfaceVariant
             )
             customs.forEach { p ->
                 DsHairlineDivider(Modifier.padding(vertical = 8.dp))
@@ -364,14 +363,14 @@ fun OpenCodeSettingsScreen(
                     Icon(DsRoundedIcons.Cloud, null, tint = AppColors.primary, modifier = Modifier.size(18.dp))
                     Spacer(Modifier.width(8.dp))
                     Column(Modifier.weight(1f)) {
-                        Text(p.name, fontWeight = FontWeight.SemiBold, fontSize = 13.5.sp)
+                        Text(p.name, style = AntiGemDesign.typography.rowTitle)
                         Text(
                             "${if (p.kind == "anthropic") "Anthropic" else "OpenAI"} 兼容 · ${p.models.size} 个模型" +
                                 p.models.count { it.images }.let { if (it > 0) " · $it 个支持图片" else "" } +
                                 (p.api_key_hint?.let { " · 密钥 $it" } ?: if (p.has_api_key) " · 已设密钥" else ""),
-                            fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.55f)
+                            style = AntiGemDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
-                        Text(p.base_url, fontSize = 10.5.sp, fontFamily = FontFamily.Monospace, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.45f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(p.base_url, style = AntiGemDesign.typography.codeInline, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                     DsIconButton(icon = DsRoundedIcons.Edit, label = stringResource(R.string.chat_screen_edit), onClick = { editing = p })
                     DsIconButton(
@@ -417,10 +416,7 @@ fun OpenCodeSettingsScreen(
 
 @Composable
 private fun SectionTitle(text: String) {
-    Text(
-        text.uppercase(), fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.8.sp,
-        color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.5f), modifier = Modifier.padding(start = 4.dp, top = 4.dp)
-    )
+    DsSectionHeader(text)
 }
 
 /** Which of a provider's models the list shows. */
@@ -515,7 +511,7 @@ private fun CustomProviderDialog(backend: OpenCodeChatBackend, initial: OpenCode
         }
     }
 
-    val dim = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.55f)
+    val dim = MaterialTheme.colorScheme.onSurfaceVariant
     ai.antigem.ui.settings.SettingsSubPage(
         title = if (isNew) "添加自定义服务商" else "编辑 ${initial.name}",
         onBack = { if (!saving) onDismiss() },
@@ -523,7 +519,7 @@ private fun CustomProviderDialog(backend: OpenCodeChatBackend, initial: OpenCode
         canSave = !saving && name.isNotBlank() && baseUrl.isNotBlank() && models.isNotEmpty(),
         scrollContent = false
     ) {
-                error?.let { Text(it, color = MaterialTheme.colorScheme.error, fontSize = 12.sp, modifier = Modifier.padding(horizontal = 18.dp, vertical = 2.dp)) }
+                error?.let { Text(it, color = MaterialTheme.colorScheme.error, style = AntiGemDesign.typography.rowSubtitle, modifier = Modifier.padding(horizontal = 18.dp, vertical = 2.dp)) }
 
                 LazyColumn(Modifier.weight(1f).fillMaxWidth(), contentPadding = PaddingValues(bottom = AntiGemDesign.spacing.lg)) {
                     item(key = "fields") {
@@ -569,7 +565,7 @@ private fun CustomProviderDialog(backend: OpenCodeChatBackend, initial: OpenCode
                     item(key = "models-header") {
                         Column(Modifier.padding(top = 14.dp)) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
-                                Text("模型", fontWeight = FontWeight.SemiBold, fontSize = 15.sp, modifier = Modifier.weight(1f))
+                                Text("模型", style = AntiGemDesign.typography.rowTitle, modifier = Modifier.weight(1f))
                                 DsButton(
                                     text = if (fetching) "正在获取…" else "从端点获取",
                                     onClick = { fetch() },
@@ -581,7 +577,7 @@ private fun CustomProviderDialog(backend: OpenCodeChatBackend, initial: OpenCode
                             }
                             Text(
                                 "勾选要添加的模型，可调整图片、推理和工具支持。获取模型时会尝试识别这些能力。",
-                                fontSize = 11.sp, lineHeight = 14.sp, color = dim
+                                style = AntiGemDesign.typography.rowSubtitle, color = dim
                             )
                             Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 6.dp)) {
                                 DsTextField(
@@ -628,7 +624,7 @@ private fun CustomProviderDialog(backend: OpenCodeChatBackend, initial: OpenCode
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Text(
                                     "已添加 ${models.size} 个" + if (shown.size != rows.size) " · 显示 ${shown.size} 个" else "",
-                                    fontSize = 11.5.sp, color = dim, modifier = Modifier.weight(1f)
+                                    style = AntiGemDesign.typography.rowSubtitle, color = dim, modifier = Modifier.weight(1f)
                                 )
                                 DsButton(
                                     text = if (allShownAdded) "取消勾选当前结果" else "勾选当前结果",
@@ -651,7 +647,7 @@ private fun CustomProviderDialog(backend: OpenCodeChatBackend, initial: OpenCode
                         )
                     }
                     if (rows.isNotEmpty() && shown.isEmpty()) item(key = "none") {
-                        Text("没有匹配的模型", fontSize = 12.5.sp, color = dim, modifier = Modifier.padding(vertical = 12.dp))
+                        Text("没有匹配的模型", style = AntiGemDesign.typography.rowSubtitle, color = dim, modifier = Modifier.padding(vertical = 12.dp))
                     }
                 }
     }
@@ -660,14 +656,14 @@ private fun CustomProviderDialog(backend: OpenCodeChatBackend, initial: OpenCode
 /** One model of a custom provider: ticked = added; an added one shows its capability chips. */
 @Composable
 private fun ProviderModelRow(model: OpenCodeCustomModel, added: OpenCodeCustomModel?, onToggle: () -> Unit, onChange: (OpenCodeCustomModel) -> Unit) {
-    val dim = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.5f)
+    val dim = MaterialTheme.colorScheme.onSurfaceVariant
     val cur = added ?: model
     Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(AntiGemDesign.radii.sm)).clickable(onClick = onToggle)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             DsCheckbox(checked = added != null, onCheckedChange = { onToggle() })
             Column(Modifier.weight(1f)) {
                 val title = model.name?.takeIf { it.isNotBlank() && it != model.id }
-                Text(title ?: model.id, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(title ?: model.id, style = AntiGemDesign.typography.rowSubtitle, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 // not added yet: what it can do, so the list can be read before ticking
                 val facts = listOfNotNull(
                     model.id.takeIf { title != null },
@@ -676,7 +672,7 @@ private fun ProviderModelRow(model: OpenCodeCustomModel, added: OpenCodeCustomMo
                     if (added == null) "推理".takeIf { cur.reasoning } else null,
                     if (added == null) "无工具支持".takeIf { cur.no_tools } else null
                 )
-                if (facts.isNotEmpty()) Text(facts.joinToString(" · "), fontSize = 10.5.sp, color = dim, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                if (facts.isNotEmpty()) Text(facts.joinToString(" · "), style = AntiGemDesign.typography.rowSubtitle, color = dim, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }
         if (added != null) ModelCapabilityChips(added, onChange, Modifier.padding(start = 48.dp, bottom = 6.dp))
@@ -693,7 +689,7 @@ private fun ModelCapabilityChips(model: OpenCodeCustomModel, onChange: (OpenCode
         CapabilityChip("工具", Icons.Outlined.Build, !model.no_tools) { onChange(model.copy(no_tools = !it)) }
         model.detected?.takeIf { it.isNotBlank() }?.let {
             Text(
-                "自动识别：$it", fontSize = 10.5.sp, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.45f),
+                "自动识别：$it", style = AntiGemDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.align(Alignment.CenterVertically)
             )
         }

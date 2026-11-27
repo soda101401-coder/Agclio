@@ -197,7 +197,7 @@ fun CodexSettingsScreen(
                             account != null -> listOfNotNull(account?.email, account?.plan?.replaceFirstChar { it.uppercase() }?.let { "$it 套餐" }).joinToString(" · ").ifBlank { "已登录" }
                             else -> state.label
                         },
-                        fontSize = 12.sp,
+                        style = AntiGemDesign.typography.rowSubtitle,
                         color = agentStatusColor(state)
                     )
                 }
@@ -210,13 +210,13 @@ fun CodexSettingsScreen(
                     Spacer(Modifier.height(10.dp))
                     val loginCode = l.code
                     if (loginCode != null) {
-                        Text(stringResource(R.string.codex_settings_screen_open_the_link_sign_in_with_your), fontSize = 12.5.sp, lineHeight = 17.sp)
+                        Text(stringResource(R.string.codex_settings_screen_open_the_link_sign_in_with_your), style = AntiGemDesign.typography.rowSubtitle)
                         SelectionContainer {
-                            Text(loginCode, fontSize = 26.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace, color = AppColors.primary,
+                            Text(loginCode, fontSize = 26.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace, color = MaterialTheme.colorScheme.onSurface,
                                 modifier = Modifier.padding(vertical = 8.dp))
                         }
                     } else {
-                        Text(stringResource(R.string.codex_settings_screen_finish_signing_in_in_your_browser_codex), fontSize = 12.5.sp, lineHeight = 17.sp)
+                        Text(stringResource(R.string.codex_settings_screen_finish_signing_in_in_your_browser_codex), style = AntiGemDesign.typography.rowSubtitle)
                     }
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         DsButton(
@@ -231,14 +231,14 @@ fun CodexSettingsScreen(
                             kind = DsButtonKind.TEXT
                         )
                     }
-                    Text(l.url, fontSize = 10.5.sp, fontFamily = FontFamily.Monospace, maxLines = 2, overflow = TextOverflow.Ellipsis,
-                        color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.5f))
+                    Text(l.url, style = AntiGemDesign.typography.codeInline, maxLines = 2, overflow = TextOverflow.Ellipsis,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 state == CodexState.SIGNED_OUT -> {
                     Spacer(Modifier.height(8.dp))
                     Text(
                         stringResource(R.string.codex_settings_screen_sign_in_with_the_chatgpt_account_whose),
-                        fontSize = 12.5.sp, lineHeight = 17.sp
+                        style = AntiGemDesign.typography.rowSubtitle
                     )
                     Spacer(Modifier.height(10.dp))
                     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -257,7 +257,7 @@ fun CodexSettingsScreen(
                     Text(
                         if (remote) stringResource(R.string.codex_settings_screen_the_server_is_remote_you_get_a)
                         else stringResource(R.string.codex_settings_screen_use_a_code_works_when_the_browser),
-                        fontSize = 11.sp, lineHeight = 15.sp, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.55f),
+                        style = AntiGemDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.padding(top = 6.dp)
                     )
                 }
@@ -274,10 +274,10 @@ fun CodexSettingsScreen(
             SettingsContentCard {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
-                        Text(stringResource(R.string.codex_settings_screen_usage_limits), fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                        Text(stringResource(R.string.codex_settings_screen_usage_limits), style = AntiGemDesign.typography.rowTitle)
                         (limits?.plan ?: account?.plan)?.let {
                             Text(stringResource(R.string.codex_settings_screen_plan_every_codex_model_counts_toward_the, (it.replaceFirstChar { c -> c.uppercase() }).toString()),
-                                fontSize = 11.5.sp, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f))
+                                style = AntiGemDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                     }
                     DsIconButton(icon = DsRoundedIcons.Refresh, label = stringResource(R.string.agent_sheet_ui_refresh), onClick = { scope.launch { backend.refreshRateLimits() } })
@@ -287,9 +287,9 @@ fun CodexSettingsScreen(
                 when {
                     lim == null -> Text(
                         if (state == CodexState.READY) stringResource(R.string.codex_settings_screen_no_usage_information_yet) else stringResource(R.string.codex_settings_screen_sign_in_to_codex_to_see_your),
-                        fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f)
+                        style = AntiGemDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
-                    lim.primary == null && lim.secondary == null -> Text(stringResource(R.string.codex_settings_screen_no_limits_reported_for_this_account), fontSize = 12.sp)
+                    lim.primary == null && lim.secondary == null -> Text(stringResource(R.string.codex_settings_screen_no_limits_reported_for_this_account), style = AntiGemDesign.typography.rowSubtitle)
                     else -> {
                         lim.primary?.let { LimitRow(it) }
                         lim.secondary?.let { Spacer(Modifier.height(10.dp)); LimitRow(it) }
@@ -323,7 +323,7 @@ fun CodexSettingsScreen(
                 Text(
                     if (status?.termux_package == true) stringResource(R.string.codex_settings_screen_codex_is_not_installed_on_this_phone)
                     else stringResource(R.string.codex_settings_screen_codex_is_not_installed_on_the_server),
-                    fontSize = 12.5.sp, lineHeight = 17.sp
+                    style = AntiGemDesign.typography.rowSubtitle
                 )
             }
             Spacer(Modifier.height(10.dp))
@@ -393,5 +393,5 @@ private fun LimitRow(w: CodexLimitWindow) {
         fraction = used.takeIf { it.isFinite() },
         tone = tone
     )
-    resets?.let { Text(it, fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.55f), modifier = Modifier.padding(top = 3.dp)) }
+    resets?.let { Text(it, style = AntiGemDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 3.dp)) }
 }

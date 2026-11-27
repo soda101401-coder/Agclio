@@ -1,5 +1,7 @@
 package ai.antigem.ui.claude
 
+import ai.antigem.ui.designsystem.DsSectionHeader
+
 import ai.antigem.ui.components.AppToastHelper
 
 import ai.antigem.ui.designsystem.DsRoundedIcons
@@ -35,7 +37,6 @@ import ai.antigem.ui.components.bouncyVerticalScroll
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -84,7 +85,6 @@ import androidx.compose.material.icons.outlined.Psychology
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Security
 import androidx.compose.material.icons.outlined.Tune
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -115,7 +115,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
@@ -240,12 +239,12 @@ fun ClaudeSettingsScreen(
 
 @Composable
 private fun SectionTitle(text: String) {
-    Text(text, fontWeight = FontWeight.Bold, fontSize = 14.sp, modifier = Modifier.padding(top = 4.dp))
+    DsSectionHeader(text)
 }
 
 @Composable
 private fun Hint(text: String) {
-    Text(text, fontSize = 11.5.sp, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.55f))
+    Text(text, style = AntiGemDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.onSurfaceVariant)
 }
 
 private fun activeProjectPath(): String? =
@@ -278,12 +277,12 @@ private fun AccountPage(deps: ClaudeSettingsDeps) {
         when (state) {
             ClaudeStatus.CHECKING -> DsLoadingRow(stringResource(R.string.bridge_ui_checking))
             ClaudeStatus.BRIDGE_OFFLINE, ClaudeStatus.BRIDGE_OUTDATED, ClaudeStatus.ERROR -> {
-                Text(state.label, color = agentStatusColor(state), fontWeight = FontWeight.SemiBold, fontSize = 12.5.sp)
+                Text(state.label, color = agentStatusColor(state), style = AntiGemDesign.typography.rowTitle)
                 statusError?.let { Hint(it) }
             }
-            ClaudeStatus.NOT_INSTALLED -> Text(stringResource(R.string.claude_settings_screen_claude_code_not_found_on_this_device), fontSize = 12.5.sp, color = agentStatusColor(state))
+            ClaudeStatus.NOT_INSTALLED -> Text(stringResource(R.string.claude_settings_screen_claude_code_not_found_on_this_device), style = AntiGemDesign.typography.rowSubtitle, color = agentStatusColor(state))
             else -> {
-                Text(status?.version ?: stringResource(R.string.claude_settings_screen_installed), fontSize = 13.sp)
+                Text(status?.version ?: stringResource(R.string.claude_settings_screen_installed), style = AntiGemDesign.typography.rowSubtitle)
                 AgentCliPath(status?.bin_path)
             }
         }
@@ -312,7 +311,7 @@ private fun AccountPage(deps: ClaudeSettingsDeps) {
                 }
                 Spacer(Modifier.width(10.dp))
                 Column(Modifier.weight(1f)) {
-                    Text(auth.email ?: stringResource(R.string.claude_settings_screen_signed_in), fontWeight = FontWeight.SemiBold, fontSize = 13.5.sp)
+                    Text(auth.email ?: stringResource(R.string.claude_settings_screen_signed_in), style = AntiGemDesign.typography.rowTitle)
                     Hint(listOfNotNull(auth.subscriptionType?.let { "套餐：${it.replaceFirstChar { c -> c.uppercase() }}" },
                         auth.authMethod?.let { "通过 $it" }).joinToString(" · "))
                 }
@@ -347,8 +346,8 @@ private fun AccountPage(deps: ClaudeSettingsDeps) {
                         }
                     )
                 }
-                if (usageRefreshing) CircularProgressIndicator(Modifier.padding(12.dp).size(20.dp), strokeWidth = 2.dp, color = AppColors.primary)
-                else DsIconButton(icon = DsRoundedIcons.Refresh, label = stringResource(R.string.claude_settings_screen_refresh_usage), onClick = { deps.account.refreshUsage(force = true) })
+                DsIconButton(icon = DsRoundedIcons.Refresh, label = stringResource(R.string.claude_settings_screen_refresh_usage),
+                    loading = usageRefreshing, enabled = !usageRefreshing, onClick = { deps.account.refreshUsage(force = true) })
             }
             usageError?.let { DsHintBanner(text = stringResource(R.string.claude_settings_screen_could_not_update, it.toString()), tone = DsStatusTone.DANGER) }
             val u = usage ?: return@SettingsContentCard
@@ -532,7 +531,7 @@ private fun PermissionsPage(deps: ClaudeSettingsDeps) {
             if (rules.isEmpty()) Hint(stringResource(R.string.claude_settings_screen_no_rules))
             rules.forEach { rule ->
                 Row(Modifier.fillMaxWidth().padding(vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text(rule, fontFamily = FontFamily.Monospace, fontSize = 12.sp, modifier = Modifier.weight(1f), maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    Text(rule, style = AntiGemDesign.typography.codeInline, modifier = Modifier.weight(1f), maxLines = 2, overflow = TextOverflow.Ellipsis)
                     DsIconButton(
                         icon = DsRoundedIcons.Delete,
                         label = stringResource(R.string.browser_screen_remove),
@@ -610,8 +609,8 @@ private fun McpPage(deps: ClaudeSettingsDeps) {
             srv.status == "pending" -> QuotaAmber to "启动中"
             srv.status == "failed" -> QuotaRed to "失败"
             srv.status == "needs-auth" -> QuotaAmber to "需要登录"
-            srv.status == "disabled" -> MaterialTheme.colorScheme.onSurface.copy(alpha = 0.45f) to "已停用"
-            else -> MaterialTheme.colorScheme.onSurface.copy(alpha = 0.45f) to srv.status.ifBlank { "未知" }.replaceFirstChar { it.uppercase() }
+            srv.status == "disabled" -> MaterialTheme.colorScheme.onSurfaceVariant to "已停用"
+            else -> MaterialTheme.colorScheme.onSurfaceVariant to srv.status.ifBlank { "未知" }.replaceFirstChar { it.uppercase() }
         }
         val cfg = srv.config
         fun cfgStr(key: String) = (cfg?.get(key) as? JsonPrimitive)?.content
@@ -635,8 +634,8 @@ private fun McpPage(deps: ClaudeSettingsDeps) {
             Column(Modifier.padding(horizontal = SettingsDesign.PageGutter, vertical = AntiGemDesign.spacing.sm)) {
             if (target.isNotBlank()) {
                 Surface(Modifier.fillMaxWidth(), shape = RoundedCornerShape(AntiGemDesign.radii.sm), color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f)) {
-                    Text(if (transport == "stdio") "> $target" else stringResource(R.string.claude_settings_screen_url, target.toString()), fontSize = 11.5.sp, fontFamily = FontFamily.Monospace,
-                        maxLines = 2, overflow = TextOverflow.Ellipsis, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.8f),
+                    Text(if (transport == "stdio") "> $target" else stringResource(R.string.claude_settings_screen_url, target.toString()), style = AntiGemDesign.typography.codeInline,
+                        maxLines = 2, overflow = TextOverflow.Ellipsis, color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp))
                 }
             }
@@ -647,7 +646,7 @@ private fun McpPage(deps: ClaudeSettingsDeps) {
                     Modifier.fillMaxWidth().clip(RoundedCornerShape(AntiGemDesign.radii.sm)).clickable { expandedErrors = if (open) expandedErrors - srv.name else expandedErrors + srv.name },
                     shape = RoundedCornerShape(AntiGemDesign.radii.sm), color = QuotaRed.copy(alpha = 0.08f)
                 ) {
-                    Text(err, fontSize = 11.5.sp, color = QuotaRed, maxLines = if (open) Int.MAX_VALUE else 2, overflow = TextOverflow.Ellipsis,
+                    Text(err, style = AntiGemDesign.typography.rowSubtitle, color = QuotaRed, maxLines = if (open) Int.MAX_VALUE else 2, overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp))
                 }
             }
@@ -664,7 +663,7 @@ private fun McpPage(deps: ClaudeSettingsDeps) {
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         srv.tools.forEach { tool ->
                             Surface(shape = RoundedCornerShape(AntiGemDesign.radii.xs), color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)) {
-                                Text(tool.name, fontSize = 10.5.sp, fontFamily = FontFamily.Monospace, modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp))
+                                Text(tool.name, style = AntiGemDesign.typography.codeInline, modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp))
                             }
                         }
                     }
@@ -760,15 +759,11 @@ private fun AddMcpDialog(
         }
     ) {
         Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            error?.let {
-                Surface(shape = RoundedCornerShape(AntiGemDesign.radii.sm), color = QuotaRed.copy(alpha = 0.08f), modifier = Modifier.fillMaxWidth()) {
-                    Text(it, fontSize = 12.sp, color = QuotaRed, modifier = Modifier.padding(8.dp))
-                }
-            }
+            error?.let { DsHintBanner(text = it, tone = DsStatusTone.DANGER) }
             DsTextField(value = name, onValueChange = { name = it.trim() }, label = stringResource(R.string.browser_screen_name), modifier = Modifier.fillMaxWidth())
-            Text(stringResource(R.string.claude_settings_screen_transport), fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+            Text(stringResource(R.string.claude_settings_screen_transport), style = AntiGemDesign.typography.rowTitle)
             ai.antigem.ui.settings.SettingsSegments(listOf("stdio" to "Stdio", "http" to "HTTP", "sse" to "SSE"), transport, { transport = it })
-            Text(stringResource(R.string.claude_settings_screen_available_in), fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+            Text(stringResource(R.string.claude_settings_screen_available_in), style = AntiGemDesign.typography.rowTitle)
             ai.antigem.ui.settings.SettingsSegments(
                 listOf("user" to "所有项目", "local" to "本项目（仅我）", "project" to "本项目（.mcp.json）")
                     .filter { it.first == "user" || cwd != null }, scope, { scope = it })
@@ -922,7 +917,7 @@ private fun PluginsPage(deps: ClaudeSettingsDeps) {
                         SettingsContentCard {
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Column(Modifier.weight(1f)) {
-                                    Text(p.name.ifBlank { p.key }, fontWeight = FontWeight.SemiBold, fontSize = 13.5.sp)
+                                    Text(p.name.ifBlank { p.key }, style = AntiGemDesign.typography.rowTitle)
                                     Hint(listOfNotNull(p.version?.let { "v$it" }, p.scope, p.key.substringAfter('@', "").takeIf { it.isNotBlank() }).joinToString(" · "))
                                 }
                                 val pEnabled = p.enabled
@@ -932,8 +927,8 @@ private fun PluginsPage(deps: ClaudeSettingsDeps) {
                                     onCheckedChange = { deps.config.pluginAction(if (it) "enable" else "disable", ClaudePluginAction(plugin = p.key, scope = p.scope)) }
                                 )
                             }
-                            if (p.description.isNotBlank()) Text(p.description, fontSize = 11.5.sp, maxLines = 3, overflow = TextOverflow.Ellipsis,
-                                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.65f))
+                            if (p.description.isNotBlank()) Text(p.description, style = AntiGemDesign.typography.rowSubtitle, maxLines = 3, overflow = TextOverflow.Ellipsis,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant)
                             Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.padding(top = 6.dp)) {
                                 DsButton(
                                     text = stringResource(R.string.claude_settings_screen_update),
@@ -969,7 +964,7 @@ private fun PluginsPage(deps: ClaudeSettingsDeps) {
                         SettingsContentCard {
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Column(Modifier.weight(1f)) {
-                                    Text(p.name, fontWeight = FontWeight.SemiBold, fontSize = 13.5.sp)
+                                    Text(p.name, style = AntiGemDesign.typography.rowTitle)
                                     Hint(listOfNotNull(p.category, p.key.substringAfter('@', "").takeIf { it.isNotBlank() }).joinToString(" · "))
                                 }
                                 when {
@@ -982,8 +977,8 @@ private fun PluginsPage(deps: ClaudeSettingsDeps) {
                                     )
                                 }
                             }
-                            if (p.description.isNotBlank()) Text(p.description, fontSize = 11.5.sp, maxLines = 3, overflow = TextOverflow.Ellipsis,
-                                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.65f))
+                            if (p.description.isNotBlank()) Text(p.description, style = AntiGemDesign.typography.rowSubtitle, maxLines = 3, overflow = TextOverflow.Ellipsis,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                     }
                 }
@@ -1029,7 +1024,7 @@ private fun PluginsPage(deps: ClaudeSettingsDeps) {
                                         verticalAlignment = Alignment.CenterVertically
                                     ) {
                                         Column(Modifier.weight(1f)) {
-                                            Text(m.name, fontWeight = FontWeight.SemiBold, fontSize = 13.5.sp)
+                                            Text(m.name, style = AntiGemDesign.typography.rowTitle)
                                             Hint(listOfNotNull("${plugins.size} 个插件", listOfNotNull(m.repo, m.url, m.source).firstOrNull()).joinToString(" · "))
                                         }
                                         Icon(if (open) DsRoundedIcons.Up else DsRoundedIcons.Down, if (open) stringResource(R.string.claude_settings_screen_hide_plugins) else stringResource(R.string.claude_settings_screen_show_plugins))
@@ -1073,7 +1068,7 @@ private fun PluginsPage(deps: ClaudeSettingsDeps) {
                                 SettingsContentCard(Modifier.padding(start = 12.dp)) {
                                     Row(verticalAlignment = Alignment.CenterVertically) {
                                         Column(Modifier.weight(1f)) {
-                                            Text(p.name, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+                                            Text(p.name, style = AntiGemDesign.typography.rowTitle)
                                             p.category?.let { Hint(it) }
                                         }
                                         when {
@@ -1086,8 +1081,8 @@ private fun PluginsPage(deps: ClaudeSettingsDeps) {
                                             )
                                         }
                                     }
-                                    if (p.description.isNotBlank()) Text(p.description, fontSize = 11.5.sp, maxLines = 2, overflow = TextOverflow.Ellipsis,
-                                        color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.65f))
+                                    if (p.description.isNotBlank()) Text(p.description, style = AntiGemDesign.typography.rowSubtitle, maxLines = 2, overflow = TextOverflow.Ellipsis,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant)
                                 }
                             }
                         }
@@ -1113,11 +1108,8 @@ private fun sameMarketSource(m: ai.antigem.data.agent.claude.ClaudeMarketplace, 
 /** The running (or queued) action of one plugin / marketplace. */
 @Composable
 private fun PluginProgress(action: String) {
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp, color = AppColors.primary)
-        Spacer(Modifier.width(6.dp))
-        Text(
-            when (action) {
+    DsLoadingRow(
+        when (action) {
                 "install" -> stringResource(R.string.claude_settings_screen_installing)
                 "uninstall" -> stringResource(R.string.claude_settings_screen_removing)
                 "enable" -> stringResource(R.string.claude_settings_screen_enabling)
@@ -1125,10 +1117,8 @@ private fun PluginProgress(action: String) {
                 "update", "marketplace-update" -> stringResource(R.string.claude_settings_screen_updating)
                 "marketplace-remove" -> stringResource(R.string.claude_settings_screen_removing)
                 else -> stringResource(R.string.claude_settings_screen_working)
-            },
-            fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold, color = AppColors.primary
-        )
-    }
+            }
+    )
 }
 
 // ======================================================================== Memory
@@ -1159,7 +1149,7 @@ private fun MemoryPage(deps: ClaudeSettingsDeps) {
         Spacer(Modifier.height(8.dp))
         val m = memory
         if (m == null) {
-            CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp, color = AppColors.primary)
+            DsLoadingRow(stringResource(R.string.bridge_ui_checking))
         } else {
             Hint(
                 (if (scope == "user") "所有项目都在用 · " else "只在 $projectName 里用 · ") +
@@ -1195,8 +1185,8 @@ private fun MemoryPage(deps: ClaudeSettingsDeps) {
         }
         val a = auto
         when {
-            a == null -> CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp, color = AppColors.primary)
-            a.error != null -> Text(a.error.orEmpty(), fontSize = 12.sp, color = QuotaRed)
+            a == null -> DsLoadingRow(stringResource(R.string.bridge_ui_checking))
+            a.error != null -> DsHintBanner(text = a.error.orEmpty(), tone = DsStatusTone.DANGER)
             a.files.isEmpty() -> Hint(stringResource(R.string.claude_settings_screen_no_notes_yet_ask_claude_to_remember))
             else -> {
                 AgentCliPath(a.dir, title = "记忆目录")
@@ -1208,7 +1198,7 @@ private fun MemoryPage(deps: ClaudeSettingsDeps) {
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Column(Modifier.weight(1f)) {
-                            Text(f.name, fontWeight = FontWeight.SemiBold, fontSize = 13.sp, fontFamily = FontFamily.Monospace)
+                            Text(f.name, style = AntiGemDesign.typography.codeInline)
                             Hint(java.text.SimpleDateFormat("d MMM yyyy, HH:mm", java.util.Locale.getDefault()).format(java.util.Date(f.modified)))
                         }
                         DsIconButton(
@@ -1220,7 +1210,7 @@ private fun MemoryPage(deps: ClaudeSettingsDeps) {
                     }
                     if (open) {
                         Surface(shape = RoundedCornerShape(AntiGemDesign.radii.sm), color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.05f), modifier = Modifier.fillMaxWidth()) {
-                            Text(f.content, fontFamily = FontFamily.Monospace, fontSize = 11.sp, modifier = Modifier.padding(8.dp))
+                            Text(f.content, style = AntiGemDesign.typography.codeBlock, color = MaterialTheme.colorScheme.onSurface, modifier = Modifier.padding(AntiGemDesign.spacing.sm))
                         }
                     }
                 }
@@ -1258,7 +1248,7 @@ private fun AdvancedPage(deps: ClaudeSettingsDeps) {
 
     Hint(stringResource(R.string.claude_settings_screen_every_claude_code_setting_lives_here_permissions))
     AgentCliPath(path, title = "配置文件路径")
-    error?.let { Text(it, color = QuotaRed, fontSize = 12.sp) }
+    error?.let { Text(it, color = QuotaRed, style = AntiGemDesign.typography.rowSubtitle) }
     DsTextField(
         value = text,
         onValueChange = {
@@ -1270,7 +1260,7 @@ private fun AdvancedPage(deps: ClaudeSettingsDeps) {
         modifier = Modifier.fillMaxWidth().heightIn(min = 320.dp),
         isError = parseError != null
     )
-    parseError?.let { Text(it, color = QuotaRed, fontSize = 12.sp) }
+    parseError?.let { Text(it, color = QuotaRed, style = AntiGemDesign.typography.rowSubtitle) }
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         DsButton(
             text = stringResource(R.string.browser_screen_reload),

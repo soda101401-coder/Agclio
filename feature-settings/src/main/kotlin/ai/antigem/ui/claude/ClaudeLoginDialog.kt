@@ -1,5 +1,7 @@
 package ai.antigem.ui.claude
 
+import ai.antigem.theme.AntiGemDesign
+
 import ai.antigem.theme.AppColors
 import ai.antigem.core.resources.R
 import androidx.compose.ui.res.stringResource
@@ -36,9 +38,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import ai.antigem.data.agent.claude.ClaudeAccountManager
 
 /**
@@ -103,8 +103,8 @@ fun ClaudeLoginDialog(account: ClaudeAccountManager, onDismiss: () -> Unit) {
             if (l == null) {
                 Text(
                     stringResource(R.string.claude_login_dialog_choose_how_you_pay_for_claude_you),
-                    fontSize = 13.5.sp,
-                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.75f)
+                    style = AntiGemDesign.typography.rowSubtitle,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
                 DsButton(
                     text = stringResource(R.string.claude_login_dialog_anthropic_console_api_billing),
@@ -129,8 +129,8 @@ fun ClaudeLoginDialog(account: ClaudeAccountManager, onDismiss: () -> Unit) {
                 } else {
                     Text(
                         stringResource(R.string.claude_login_dialog_after_approving_claude_shows_a_code_paste),
-                        fontSize = 12.5.sp,
-                        color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.75f)
+                        style = AntiGemDesign.typography.rowSubtitle,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                     DsTextField(
                         value = code,

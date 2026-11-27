@@ -1,5 +1,7 @@
 package ai.antigem.ui.claude
 
+import ai.antigem.ui.designsystem.DsStatusPill
+
 import ai.antigem.ui.designsystem.DsRoundedIcons
 
 import ai.antigem.theme.AppColors
@@ -34,10 +36,8 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import android.content.Context
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import ai.antigem.core.resources.R
 import ai.antigem.theme.AntiGemDesign
 import ai.antigem.theme.QuotaAmber
@@ -61,7 +61,7 @@ fun ClaudeNavCard(
     subtitle: String,
     badge: String? = null,
     badgeColor: Color = AppColors.primary,
-    tint: Color = AppColors.primary,
+    @Suppress("UNUSED_PARAMETER") tint: Color = AppColors.primary,
     onClick: () -> Unit
 ) {
     DsGroupedCard {
@@ -72,10 +72,7 @@ fun ClaudeNavCard(
                 .padding(16.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Box(
-                Modifier.size(38.dp).clip(RoundedCornerShape(10.dp)).background(tint.copy(alpha = 0.12f)),
-                contentAlignment = Alignment.Center
-            ) { Icon(icon, null, tint = tint, modifier = Modifier.size(20.dp)) }
+            Icon(icon, null, tint = DsRoundedIcons.foreground(), modifier = Modifier.size(DsRoundedIcons.settingsSize))
             Spacer(Modifier.width(14.dp))
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(title, style = AntiGemDesign.typography.rowTitle, color = MaterialTheme.colorScheme.onSurface)
@@ -86,12 +83,7 @@ fun ClaudeNavCard(
             }
             if (badge != null) {
                 Spacer(Modifier.width(8.dp))
-                Surface(shape = RoundedCornerShape(AntiGemDesign.radii.pill), color = badgeColor.copy(alpha = 0.12f)) {
-                    Text(
-                        badge, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = badgeColor,
-                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
-                    )
-                }
+                DsStatusPill(label = badge, dotColor = badgeColor)
             }
             Spacer(Modifier.width(6.dp))
             Icon(DsRoundedIcons.Right, null, tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.55f), modifier = Modifier.size(20.dp))
@@ -157,7 +149,7 @@ fun ControlChip(
                 Icon(icon, null, tint = color, modifier = Modifier.size(14.dp))
                 Spacer(Modifier.width(4.dp))
             }
-            Text(text, fontSize = 12.sp, fontWeight = FontWeight.Medium, color = color, maxLines = 1)
+            Text(text, style = MaterialTheme.typography.labelMedium, color = color, maxLines = 1)
         }
     }
 }
