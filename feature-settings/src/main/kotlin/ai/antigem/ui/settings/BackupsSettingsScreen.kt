@@ -224,10 +224,10 @@ internal fun FactoryResetDialogs(show: Boolean, onShown: () -> Unit) {
             properties = DialogProperties(dismissOnBackPress = false, dismissOnClickOutside = false)
         ) {
             Surface(
-                shape = RoundedCornerShape(20.dp),
+                shape = RoundedCornerShape(ai.antigem.theme.AntiGemDesign.radii.sheet),
                 color = MaterialTheme.colorScheme.surface,
-                tonalElevation = 10.dp,
-                border = BorderStroke(1.dp, Color.Red.copy(alpha = 0.35f)),
+                tonalElevation = 0.dp,
+                border = BorderStroke(ai.antigem.theme.AntiGemDesign.borders.hairline, MaterialTheme.colorScheme.outlineVariant),
                 modifier = Modifier.fillMaxWidth(0.92f)
             ) {
                 Column(
@@ -239,14 +239,14 @@ internal fun FactoryResetDialogs(show: Boolean, onShown: () -> Unit) {
                         modifier = Modifier
                             .size(64.dp)
                             .clip(CircleShape)
-                            .background(Color.Red.copy(alpha = 0.12f)),
+                            .background(MaterialTheme.colorScheme.error.copy(alpha = 0.12f)),
                         contentAlignment = Alignment.Center
                     ) {
                         Text(
                             text = "${countdownSeconds}s",
                             fontSize = 24.sp,
                             fontWeight = FontWeight.ExtraBold,
-                            color = Color.Red,
+                            color = MaterialTheme.colorScheme.error,
                             fontFamily = FontFamily.Monospace
                         )
                     }
@@ -269,7 +269,7 @@ internal fun FactoryResetDialogs(show: Boolean, onShown: () -> Unit) {
                     CircularProgressIndicator(
                         modifier = Modifier.size(32.dp),
                         strokeWidth = 3.dp,
-                        color = Color.Red
+                        color = MaterialTheme.colorScheme.error
                     )
                 }
             }

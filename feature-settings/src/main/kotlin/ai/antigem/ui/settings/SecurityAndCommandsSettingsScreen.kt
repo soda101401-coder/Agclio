@@ -12,6 +12,8 @@ import ai.antigem.ui.designsystem.DsExpandableContent
 import ai.antigem.ui.designsystem.DsDisclosureHeader
 
 import ai.antigem.ui.designsystem.DsGroupedCard
+import ai.antigem.ui.designsystem.DsCard
+import ai.antigem.ui.designsystem.dsSoftSelectedFill
 
 import ai.antigem.ui.designsystem.DsSettingsRow
 
@@ -402,11 +404,10 @@ private fun CommandsSubScreen(
                     DsLoadingRow(label = stringResource(R.string.settings_dialog_connecting_to_agy_hub_loading_permissions))
                 }
             } else {
-                Card(
+                DsCard(
                     modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(16.dp),
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.2f)),
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.4f))
+                    containerColor = cardBg,
+                    contentPadding = PaddingValues(0.dp)
                 ) {
                     Column(
                         modifier = Modifier.padding(24.dp),
@@ -585,10 +586,10 @@ private fun CommandsSubScreen(
                 else -> false
             }
 
-            Card(
+            DsCard(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(12.dp))
+                    .clip(RoundedCornerShape(AntiGemDesign.radii.cardGroup))
                     .clickable {
                         when (presetKey) {
                             "DEFAULT" -> {
@@ -608,14 +609,9 @@ private fun CommandsSubScreen(
                             }
                         }
                     },
-                shape = RoundedCornerShape(12.dp),
-                colors = CardDefaults.cardColors(
-                    containerColor = if (isSelected) AppColors.primary.copy(alpha = 0.08f) else cardBg
-                ),
-                border = BorderStroke(
-                    if (isSelected) 1.5.dp else 1.dp,
-                    if (isSelected) AppColors.primary else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f)
-                )
+                containerColor = if (isSelected) dsSoftSelectedFill() else cardBg,
+                borderColor = if (isSelected) MaterialTheme.colorScheme.onSurface.copy(alpha = 0.24f) else MaterialTheme.colorScheme.outlineVariant,
+                contentPadding = PaddingValues(0.dp)
             ) {
                 Column(modifier = Modifier.padding(14.dp)) {
                     Row(
@@ -948,11 +944,10 @@ private fun CommandsSubScreen(
         } else {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 filteredRules.forEach { rule ->
-                    Card(
+                    DsCard(
                         modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(12.dp),
-                        colors = CardDefaults.cardColors(containerColor = cardBg),
-                        border = cardBorder
+                        containerColor = cardBg,
+                        contentPadding = PaddingValues(0.dp)
                     ) {
                         Column(modifier = Modifier.padding(12.dp)) {
                             Row(
@@ -1124,14 +1119,13 @@ private fun CommandsSubScreen(
                 projectsList.forEach { project ->
                     var projectExpanded by remember { mutableStateOf(false) }
 
-                    Card(
+                    DsCard(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clip(RoundedCornerShape(12.dp))
+                            .clip(RoundedCornerShape(AntiGemDesign.radii.cardGroup))
                             .clickable { projectExpanded = !projectExpanded },
-                        shape = RoundedCornerShape(12.dp),
-                        colors = CardDefaults.cardColors(containerColor = cardBg),
-                        border = cardBorder
+                        containerColor = cardBg,
+                        contentPadding = PaddingValues(0.dp)
                     ) {
                         Column(modifier = Modifier.padding(14.dp)) {
                             Row(

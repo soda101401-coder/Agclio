@@ -297,9 +297,9 @@ internal fun TerminalSettingsScreen(
             SettingsContentCard {
                 Surface(
                     modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(14.dp),
-                    color = Color(0xFF181818),
-                    contentColor = Color(0xFFFDFDFD)
+                    shape = RoundedCornerShape(ai.antigem.theme.AntiGemDesign.radii.md),
+                    color = ai.antigem.theme.AppColors.terminalBg,
+                    contentColor = ai.antigem.theme.AppColors.terminalFg
                 ) {
                     val cursor = when (cursorStyleState) {
                         "BLOCK" -> "█"
