@@ -1,6 +1,7 @@
 package ai.antigem.ui.components
 
 import ai.antigem.ui.designsystem.DsRoundedIcons
+import ai.antigem.ui.designsystem.DsIconButton
 
 import ai.antigem.theme.AppMotion
 import ai.antigem.theme.LocalReducedMotion
@@ -401,25 +402,24 @@ fun AgentToolCallCard(
                             Text(
                                 text = stringResource(R.string.agent_tool_call_card_tap_image_to_enlarge_double_tap_zoom),
                                 fontSize = 11.sp,
-                                color = Color.Gray,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 modifier = Modifier.weight(1f)
                             )
 
-                            IconButton(
+                            DsIconButton(
+                                icon = DsRoundedIcons.Fullscreen,
+                                label = stringResource(R.string.agent_tool_call_card_full_view),
                                 onClick = { showFullScreenViewer = true },
-                                modifier = Modifier.size(26.dp)
-                            ) {
-                                Icon(
-                                    imageVector = DsRoundedIcons.Fullscreen,
-                                    contentDescription = stringResource(R.string.agent_tool_call_card_full_view),
-                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    modifier = Modifier.size(16.dp)
-                                )
-                            }
+                                modifier = Modifier.size(26.dp),
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                iconSize = 16.dp
+                            )
 
                             val snackbarHostState = LocalSnackbarHostState.current
                             val coroutineScope = rememberCoroutineScope()
-                            IconButton(
+                            DsIconButton(
+                                icon = DsRoundedIcons.Download,
+                                label = stringResource(R.string.agent_tool_call_card_download_image),
                                 onClick = {
                                     ImageDownloadHelper.downloadImage(
                                         context = context,
@@ -429,15 +429,10 @@ fun AgentToolCallCard(
                                         snackbarHostState = snackbarHostState
                                     )
                                 },
-                                modifier = Modifier.size(26.dp)
-                            ) {
-                                Icon(
-                                    imageVector = DsRoundedIcons.Download,
-                                    contentDescription = stringResource(R.string.agent_tool_call_card_download_image),
-                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    modifier = Modifier.size(16.dp)
-                                )
-                            }
+                                modifier = Modifier.size(26.dp),
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                iconSize = 16.dp
+                            )
                         }
                     }
                 }
@@ -512,22 +507,19 @@ fun AgentToolCallCard(
                                 modifier = Modifier.size(32.dp), iconSize = 16.dp
                             )
                         }
-                        IconButton(
+                        DsIconButton(
+                            icon = DsRoundedIcons.Copy,
+                            label = stringResource(R.string.agent_tool_call_card_copy_output),
                             onClick = {
                                 val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
                                 val clip = ClipData.newPlainText("Tool Output", toolCall.output)
                                 clipboard.setPrimaryClip(clip)
                                 AppToastHelper.showToast("输出已复制", ChatToastType.SUCCESS)
                             },
-                            modifier = Modifier.size(24.dp)
-                        ) {
-                            Icon(
-                                imageVector = DsRoundedIcons.Copy,
-                                contentDescription = stringResource(R.string.agent_tool_call_card_copy_output),
-                                tint = Color.Gray,
-                                modifier = Modifier.size(13.dp)
-                            )
-                        }
+                            modifier = Modifier.size(24.dp),
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            iconSize = 13.dp
+                        )
                     }
 
                     Spacer(modifier = Modifier.height(6.dp))
@@ -581,7 +573,7 @@ fun AgentToolCallCard(
                             text = emptyMessage,
                             fontFamily = FontFamily.Monospace,
                             fontSize = 11.sp,
-                            color = Color.Gray
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     } else {
                         Text(
