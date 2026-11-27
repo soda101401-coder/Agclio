@@ -79,7 +79,7 @@ fun WorkspaceFolderBrowserDialog(
                 parentPath = res.parentPath
                 directories = res.directories
             } else {
-                errorMessage = "无法读取目录。请确认 IDE 桥接服务正在运行。"
+                errorMessage = context.getString(R.string.workspace_picker_folder_read_error)
             }
             isLoading = false
         }
@@ -238,7 +238,7 @@ fun WorkspaceFolderBrowserDialog(
                     primaryLabel = stringResource(R.string.workspace_folder_browser_dialog_choose_this_folder),
                     onSecondary = onDismiss,
                     onPrimary = {
-                        val folderName = File(currentPath).name.ifBlank { "Workspace" }
+                        val folderName = File(currentPath).name.ifBlank { context.getString(R.string.workspace_picker_title) }
                         onSelectFolder(ProjectItem(name = folderName, path = currentPath))
                     },
                     primaryEnabled = !isLoading && errorMessage == null && currentPath.isNotBlank() && currentPath != "~"
@@ -274,7 +274,7 @@ fun WorkspaceFolderBrowserDialog(
             DsTextField(
                 value = newFolderName,
                 onValueChange = { newFolderName = it },
-                placeholder = "文件夹名",
+                placeholder = stringResource(R.string.workspace_picker_folder_name),
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth()
             )
