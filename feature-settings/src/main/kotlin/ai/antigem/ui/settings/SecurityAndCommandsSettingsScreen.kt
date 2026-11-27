@@ -189,6 +189,7 @@ internal fun DataProtectionSubScreen(
     var isAdminActive by remember { mutableStateOf(AntiGemDeviceAdminReceiver.isAdminActive(context)) }
     var isShieldEnabled by remember { mutableStateOf(ManageSpaceActivity.isShieldEnabled(context)) }
     var showAdmin by remember { mutableStateOf(false) }
+    var showSpace by remember { mutableStateOf(false) }
     var showGuide by remember { mutableStateOf(false) }
     var showHelp by remember { mutableStateOf(false) }
     var showDeactivateAdminDialog by remember { mutableStateOf(false) }
@@ -238,10 +239,7 @@ internal fun DataProtectionSubScreen(
         }
         DsSettingsGroup(1, containerColor = cardBg) {
             DsSettingsRow(stringResource(R.string.settings_dialog_open_space_manager_preview), icon = Icons.Outlined.Storage,
-                showChevron = true, onClick = {
-                    try { context.startActivity(Intent(context, ManageSpaceActivity::class.java)) }
-                    catch (e: Exception) { Toast.makeText(context, context.getString(R.string.settings_space_manager_failed, e.message), Toast.LENGTH_SHORT).show() }
-                })
+                showChevron = true, onClick = { showSpace = true })
         }
         DsSettingsGroup(1, containerColor = cardBg) {
             DsSettingsRow(guideTitle, icon = Icons.Outlined.MenuBook, showChevron = true, onClick = { showGuide = true })
@@ -296,6 +294,18 @@ internal fun DataProtectionSubScreen(
                 scope.launch { delay(300); isAdminActive = AntiGemDeviceAdminReceiver.isAdminActive(context) }
             },
             onDismiss = { showDeactivateAdminDialog = false }, destructive = true
+        )
+    }
+    if (showSpace) SettingsSubPage(
+        title = stringResource(R.string.settings_dialog_open_space_manager_preview),
+        onBack = { showSpace = false }, scrollContent = false
+    ) {
+        ManageSpaceScreen(
+            onBack = { showSpace = false },
+            onFactoryReset = {
+                (context.getSystemService(Context.ACTIVITY_SERVICE) as? android.app.ActivityManager)?.clearApplicationUserData()
+            },
+            showHeader = false
         )
     }
     if (showGuide) SettingsSubPage(title = guideTitle, onBack = { showGuide = false }) {
