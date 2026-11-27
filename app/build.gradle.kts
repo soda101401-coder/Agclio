@@ -86,8 +86,8 @@ android {
     // the glibc runtime of this build's CPU (assets/glibc-min-<abi>.tar.xz)
     sourceSets.getByName("main").assets.srcDir("src/abi/$targetAbi/assets")
     if (!isX86) {
-        sourceSets.getByName("main").jniLibs.srcDir(layout.buildDirectory.dir("crest/jniLibs"))
-        sourceSets.getByName("main").assets.srcDir(layout.buildDirectory.dir("crest/assets"))
+        sourceSets.getByName("main").jniLibs.srcDir(layout.buildDirectory.get().asFile.resolve("crest/jniLibs"))
+        sourceSets.getByName("main").assets.srcDir(layout.buildDirectory.get().asFile.resolve("crest/assets"))
     }
 
 
