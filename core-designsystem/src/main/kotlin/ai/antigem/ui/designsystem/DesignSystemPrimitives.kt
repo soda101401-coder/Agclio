@@ -10,6 +10,9 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.remember
 
 import androidx.compose.foundation.BorderStroke
@@ -378,6 +381,27 @@ fun DsPrimaryPillButton(
         text = text, onClick = onClick, modifier = modifier, enabled = enabled,
         leadingIcon = leadingIcon, containerColor = containerColor, contentColor = contentColor,
         minHeight = AntiGemDesign.sizes.primaryPillHeight
+    )
+}
+
+/** Workspace/chat/editor header: shared slots keep compact content and native system insets. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun DsWorkspaceTopBar(
+    title: @Composable () -> Unit,
+    navigationIcon: @Composable () -> Unit,
+    modifier: Modifier = Modifier,
+    expandedHeight: Dp = 64.dp,
+    containerColor: Color = MaterialTheme.colorScheme.background,
+    actions: @Composable RowScope.() -> Unit = {}
+) {
+    TopAppBar(
+        title = title,
+        navigationIcon = navigationIcon,
+        actions = actions,
+        modifier = modifier,
+        expandedHeight = expandedHeight,
+        colors = TopAppBarDefaults.topAppBarColors(containerColor = containerColor)
     )
 }
 
