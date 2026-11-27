@@ -1,5 +1,9 @@
 package ai.antigem.ui.components
 
+import ai.antigem.theme.AppMotion
+
+import ai.antigem.theme.LocalReducedMotion
+
 import ai.antigem.ui.designsystem.DsRoundedIcons
 
 import ai.antigem.theme.AppColors
@@ -14,10 +18,6 @@ import android.content.ClipboardManager
 import android.content.Context
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.*
-import androidx.compose.animation.expandVertically
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -169,8 +169,8 @@ fun MessageBubble(
                 // Action icons shown on tap/press below sent user message
                 AnimatedVisibility(
                     visible = showUserActions,
-                    enter = fadeIn() + expandVertically(),
-                    exit = fadeOut() + shrinkVertically()
+                    enter = AppMotion.Transitions.expand(LocalReducedMotion.current),
+                    exit = AppMotion.Transitions.collapse(LocalReducedMotion.current)
                 ) {
                     Row(
                         modifier = Modifier.padding(top = 4.dp, end = 2.dp),
@@ -492,8 +492,8 @@ fun UserMessageBubble(
         // Action icons shown on tap/press below sent user message
         AnimatedVisibility(
             visible = showUserActions,
-            enter = fadeIn() + expandVertically(),
-            exit = fadeOut() + shrinkVertically()
+            enter = AppMotion.Transitions.expand(LocalReducedMotion.current),
+            exit = AppMotion.Transitions.collapse(LocalReducedMotion.current)
         ) {
             Row(
                 modifier = Modifier.padding(top = 4.dp, end = 2.dp),
