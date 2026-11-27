@@ -1,6 +1,7 @@
 package ai.antigem.ui.models
 
 import ai.antigem.ui.designsystem.DsRoundedIcons
+import ai.antigem.ui.designsystem.DsBottomSheet
 
 import ai.antigem.core.resources.R
 import ai.antigem.domain.model.QuotaWindowUi
@@ -87,14 +88,14 @@ fun ModelChoiceSheet(
             }
         }
     }
-    ModalBottomSheet(
+    DsBottomSheet(
         modifier = if (composerWidth != null) Modifier else Modifier.padding(horizontal = SettingsDesign.PageGutter),
         sheetMaxWidth = composerWidth ?: 640.dp,
-        onDismissRequest = { if (!closing) dismiss() },
+        onDismiss = { if (!closing) dismiss() },
+        skipPartiallyExpanded = true,
         sheetState = sheetState,
         containerColor = ai.antigem.ui.designsystem.dsGroupedCanvasColor(),
         contentColor = colors.onBackground,
-        tonalElevation = 0.dp,
         shape = RoundedCornerShape(ai.antigem.theme.AntiGemDesign.radii.composer),
         contentWindowInsets = { WindowInsets(0, 0, 0, 0) }
     ) {

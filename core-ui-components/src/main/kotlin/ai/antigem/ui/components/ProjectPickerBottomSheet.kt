@@ -17,8 +17,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 import ai.antigem.ui.designsystem.DsIconButton
+import ai.antigem.ui.designsystem.DsFloatingPopover
 import ai.antigem.ui.designsystem.DsIconKind
-import ai.antigem.ui.designsystem.dsGroupedCardColor
 import ai.antigem.ui.designsystem.dsSoftSelectedFill
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -32,8 +32,6 @@ import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.CloudDownload
-import androidx.compose.foundation.BorderStroke
-import ai.antigem.theme.isAppInDarkTheme
 import androidx.compose.material.icons.outlined.CloudUpload
 import androidx.compose.material.icons.outlined.Folder
 import androidx.compose.material.icons.outlined.FolderOpen
@@ -42,7 +40,6 @@ import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
@@ -86,13 +83,11 @@ fun ProjectPickerDialog(
             contentAlignment = Alignment.Center
         ) {
             val panelWidth = (maxWidth - 32.dp).coerceIn(0.dp, 400.dp)
-            Surface(
-                shape = RoundedCornerShape(AntiGemDesign.radii.composer),
-                color = dsGroupedCardColor(),
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                shadowElevation = if (isAppInDarkTheme()) 0.dp else 4.dp,
-                tonalElevation = 0.dp,
-                modifier = Modifier.width(panelWidth).heightIn(max = maxHeight * 0.88f)
+            DsFloatingPopover(
+                modifier = Modifier.width(panelWidth).heightIn(max = maxHeight * 0.88f),
+                contentPadding = PaddingValues(0.dp),
+                cornerRadius = AntiGemDesign.radii.composer,
+                backdrop = true
             ) {
                 ProjectPickerContent(
                     projects = projects, activeProject = activeProject, onSelectProject = onSelectProject,

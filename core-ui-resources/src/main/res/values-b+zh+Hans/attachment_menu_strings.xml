@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="agclio_attachment_menu_camera">摄像头</string>
+    <string name="agclio_attachment_menu_gallery">图库</string>
+    <string name="agclio_attachment_menu_file">文件</string>
+    <string name="agclio_attachment_menu_workspace">工作区</string>
+    <string name="agclio_attachment_menu_skills">技能</string>
+</resources>

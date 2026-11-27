@@ -1,6 +1,7 @@
 package ai.antigem.ui.designsystem
 
 import ai.antigem.theme.ThemeManager
+import ai.antigem.theme.AntiGemDesign
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.compositionLocalOf
@@ -45,10 +46,11 @@ fun Modifier.dsMaterialBackdrop(shape: Shape, base: Color): Modifier {
     val state = LocalMaterialBackdrop.current
     if (!ThemeManager.frostedGlassEnabled || state == null) return this
     val radius = ThemeManager.glassBlurRadius.dp
-    val style = remember(base, radius) {
+    val tintAlpha = AntiGemDesign.alpha.glassSurface
+    val style = remember(base, radius, tintAlpha) {
         HazeBlurStyle {
             backgroundColor(base.copy(alpha = 1f))
-            colorEffects(listOf(HazeColorEffect.tint(base.copy(alpha = 0.76f))))
+            colorEffects(listOf(HazeColorEffect.tint(base.copy(alpha = tintAlpha))))
             blurRadius(radius)
             noiseFactor(0f)
             fallbackColorEffect(HazeColorEffect.tint(base.copy(alpha = 1f)))

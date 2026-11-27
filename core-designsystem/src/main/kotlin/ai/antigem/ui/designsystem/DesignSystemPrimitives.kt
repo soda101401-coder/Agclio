@@ -458,6 +458,7 @@ fun DsFloatingPopover(
         modifier = if (glass) modifier.dsMaterialBackdrop(shape, base) else modifier,
         shape = shape,
         color = if (glass) Color.Transparent else base,
+        contentColor = MaterialTheme.colorScheme.onSurface,
         border = BorderStroke(
             AntiGemDesign.borders.hairline,
             MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)

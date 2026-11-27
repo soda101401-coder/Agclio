@@ -20,3 +20,9 @@
 `core-navigation` 的 `AppPageNavDisplay` 使用 Navigation 3 的 `predictivePopTransitionSpec`，由系统手势驱动上一级页面预览、确认和取消。`AppMotion.Transitions.predictivePop` 定义前景页面由 100% 缩小至 92% 并淡出，上一级页面在下方显现。设置分区首先接入，标题与正文同层过渡，继续沿用原有 `SettingsSection.parent` 返回语义；减少动态效果时禁用缩放及淡出。主工作区、设置根页退出和浮层的返回策略仍须单独验证与迁移，不改变其现有关闭行为。
 
 真机检查：左右边缘拖动、停留与反向撤销、快速确认、连续返回、页面标题同步、父级滚动状态、系统返回键、减少动效、弹窗优先级。
+
+## 统一界面材质
+
+外观页的标准 / 磨砂玻璃及模糊半径由 ThemeManager 持久化。公共悬浮菜单、通知、模型与工作区浮层以及附件菜单通过 DsFloatingPopover 选择材质；实时背景采样由 DsMaterialHost / dsMaterialSource 管理，DsMaterialBackdrop 使用 Haze 2.1 的显式来源并在来源不可用时清除保留输出。无来源及关闭磨砂时采用实体材质。背景色和透明度沿用主题令牌，前景文字始终清晰。大型底部面板保持实体阅读表面，统一使用 DsBottomSheet，按场景保留宽度、形状与系统 Insets。终端、编辑器及正文不直接施加模糊。
+
+构建前需验证 Kotlin/Compose 编译与 Haze 依赖，实机检查标准材质、深浅色、窗口切换、滚动、IME、退出动画及渲染负载；此规范不代表已通过真机验收。

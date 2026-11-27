@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="agclio_attachment_menu_camera">Camera</string>
+    <string name="agclio_attachment_menu_gallery">Gallery</string>
+    <string name="agclio_attachment_menu_file">File</string>
+    <string name="agclio_attachment_menu_workspace">Workspace</string>
+    <string name="agclio_attachment_menu_skills">Skills</string>
+</resources>

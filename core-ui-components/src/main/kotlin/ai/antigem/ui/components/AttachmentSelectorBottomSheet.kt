@@ -10,7 +10,6 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.ui.text.font.FontWeight
 import ai.antigem.ui.designsystem.ApplyPlainPopoverWindow
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.Description
@@ -35,12 +34,13 @@ import ai.antigem.theme.AppMotion
 import ai.antigem.ui.designsystem.DsChoiceRow
 import ai.antigem.ui.designsystem.DsFloatingPopover
 import ai.antigem.ui.designsystem.DsHairlineDivider
-import ai.antigem.ui.designsystem.dsGroupedCardColor
-import androidx.compose.material3.MaterialTheme
+import ai.antigem.ui.designsystem.dsAdaptivePopoverWidth
+import ai.antigem.core.resources.R
+import androidx.compose.ui.res.stringResource
 
 /**
  * Grok-inspired narrow anchored floating quick-action popover above the composer's [+] button.
- * Zero background dimming (clear backdrop), compact 176dp width, crisp monochrome items.
+ * Zero background dimming, adaptive width, shared menu material.
  */
 @Composable
 fun AttachmentSelectorBottomSheet(
@@ -96,13 +96,12 @@ fun AttachmentSelectorBottomSheet(
             }.padding(8.dp)
         ) {
             DsFloatingPopover(
-                modifier = Modifier.width(176.dp),
-                contentPadding = PaddingValues(6.dp),
-                containerColor = dsGroupedCardColor(),
-                cornerRadius = AntiGemDesign.radii.composer
+                modifier = Modifier.dsAdaptivePopoverWidth(260.dp),
+                contentPadding = PaddingValues(AntiGemDesign.spacing.sm),
+                backdrop = true
             ) {
             DsChoiceRow(
-                title = "摄像头",
+                title = stringResource(R.string.agclio_attachment_menu_camera),
                 selected = false,
                 titleFontWeight = FontWeight.SemiBold,
                 icon = Icons.Outlined.PhotoCamera,
@@ -110,7 +109,7 @@ fun AttachmentSelectorBottomSheet(
                 onClick = { close { onTakePhoto() } }
             )
             DsChoiceRow(
-                title = "图库",
+                title = stringResource(R.string.agclio_attachment_menu_gallery),
                 selected = false,
                 titleFontWeight = FontWeight.SemiBold,
                 icon = DsRoundedIcons.Image,
@@ -118,7 +117,7 @@ fun AttachmentSelectorBottomSheet(
                 onClick = { close { onPickImage() } }
             )
             DsChoiceRow(
-                title = "文件",
+                title = stringResource(R.string.agclio_attachment_menu_file),
                 selected = false,
                 titleFontWeight = FontWeight.SemiBold,
                 icon = DsRoundedIcons.File,
@@ -126,7 +125,7 @@ fun AttachmentSelectorBottomSheet(
                 onClick = { close { onPickFile() } }
             )
             DsChoiceRow(
-                title = "工作区",
+                title = stringResource(R.string.agclio_attachment_menu_workspace),
                 selected = false,
                 titleFontWeight = FontWeight.SemiBold,
                 icon = DsRoundedIcons.Folder,
@@ -140,7 +139,7 @@ fun AttachmentSelectorBottomSheet(
 
             if (onOpenSkills != null) {
                 DsChoiceRow(
-                    title = "技能",
+                    title = stringResource(R.string.agclio_attachment_menu_skills),
                     selected = false,
                 titleFontWeight = FontWeight.SemiBold,
                     icon = DsRoundedIcons.Skills,
