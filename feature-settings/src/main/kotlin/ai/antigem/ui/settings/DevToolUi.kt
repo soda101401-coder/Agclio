@@ -50,7 +50,7 @@ internal fun DevToolSource(source: String, defaultSource: String, enabled: Boole
     var editing by remember { mutableStateOf(false) }
     var draft by remember(source) { mutableStateOf(source) }
     var error by remember { mutableStateOf<String?>(null) }
-    DsSettingsRow(title = "下载来源", subtitle = source, icon = Icons.Outlined.Download,
+    DsSettingsRow(title = "下载来源", subtitle = source, icon = DsRoundedIcons.Download,
         enabled = enabled, showChevron = true, onClick = { draft = source; error = null; editing = true })
     if (editing) SettingsEditor(title = "下载来源", onBack = { editing = false },
         canSave = draft.isNotBlank() && enabled,
@@ -70,7 +70,7 @@ internal fun DevToolSetupFiles(cardBg: Color, version: String?, update: String?,
     onSource: (String) -> Unit, onDownload: () -> Unit, onCheck: () -> Unit,
     output: @Composable () -> Unit) {
     SettingsGroupCard(color = cardBg) {
-        Column(Modifier.padding(SettingsDesign.PageGutter), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Column(Modifier.padding(SettingsDesign.PageGutter), verticalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.md)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text("安装文件", style = AntiGemDesign.typography.rowTitle, modifier = Modifier.weight(1f))
                 Text(version?.let { "v$it" } ?: "未下载", style = AntiGemDesign.typography.rowSubtitle,
@@ -85,7 +85,7 @@ internal fun DevToolSetupFiles(cardBg: Color, version: String?, update: String?,
             }, enabled = !busy, kind = if (version == null || update != null) DsButtonKind.PRIMARY else DsButtonKind.OUTLINE,
                 onClick = onDownload, modifier = Modifier.fillMaxWidth())
             if (version != null && update == null) AgentSettingAction(
-                title = stringResource(R.string.android_dev_screen_check_for_update), icon = Icons.Outlined.Refresh,
+                title = stringResource(R.string.android_dev_screen_check_for_update), icon = DsRoundedIcons.Refresh,
                 enabled = !busy, onClick = onCheck)
             output()
         }
@@ -106,13 +106,13 @@ internal fun DevToolPartRow(title: String, detail: String, description: String, 
                     else -> androidx.compose.material3.Icon(Icons.Outlined.RadioButtonUnchecked, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }, trailing = {
-                if (running) androidx.compose.material3.CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
-                else if (actionLabel != null) DsButton(text = actionLabel, kind = DsButtonKind.TEXT,
-                    enabled = !busy, minHeight = 34.dp, onClick = onAction)
+                if (!running && actionLabel != null) DsButton(text = actionLabel, kind = DsButtonKind.TEXT,
+                    enabled = !busy, onClick = onAction)
             }, showChevron = true, onClick = { expanded = !expanded })
         DsExpandableContent(expanded = expanded || running) {
-            Column(Modifier.padding(start = SettingsDesign.PageGutter, end = SettingsDesign.PageGutter, bottom = 12.dp),
-                verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Column(Modifier.padding(start = SettingsDesign.PageGutter, end = SettingsDesign.PageGutter, bottom = AntiGemDesign.spacing.md),
+                verticalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.xs)) {
+                if (running) DsLoadingRow(label = stringResource(R.string.agclio_cli_running, title))
                 Hint(description)
                 missing?.let { Hint(it) }
             }

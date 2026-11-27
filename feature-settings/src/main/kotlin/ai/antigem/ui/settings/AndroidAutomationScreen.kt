@@ -4,6 +4,7 @@ import ai.antigem.ui.designsystem.DsRoundedIcons
 
 import ai.antigem.core.resources.R
 import ai.antigem.ui.designsystem.DsSettingsRow
+import ai.antigem.ui.designsystem.DsSectionHeader
 import ai.antigem.ui.designsystem.DsSettingsGroup
 import ai.antigem.theme.AntiGemDesign
 import ai.antigem.data.adb.AdbConnectManager
@@ -37,9 +38,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -79,7 +77,7 @@ fun AndroidAutomationScreen(cardBg: Color, cardBorder: BorderStroke, onOpenAdbCo
 
     Column(
         Modifier.fillMaxSize().bouncyVerticalScroll(rememberScrollState()).padding(SettingsDesign.PageGutter),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
+        verticalArrangement = Arrangement.spacedBy(SettingsDesign.GroupSpacing)
     ) {
         val (tint, title) = when {
             running -> QuotaGreen to stringResource(R.string.agclio_ui_accessibility_enabled)
@@ -93,13 +91,13 @@ fun AndroidAutomationScreen(cardBg: Color, cardBorder: BorderStroke, onOpenAdbCo
                     icon = Icons.Outlined.TouchApp, trailing = { Text(title, color = tint, style = AntiGemDesign.typography.rowSubtitle) },
                     showChevron = true, onClick = { showAuthorization = true })
                 1 -> DsSettingsRow(stringResource(R.string.android_automation_screen_screenshots),
-                    icon = Icons.Outlined.PhotoCamera,
+                    icon = DsRoundedIcons.Camera,
                     subtitle = if (screenshots) stringResource(R.string.agclio_ui_screenshot_protected)
                         else stringResource(R.string.android_automation_screen_android_10_and_older_can_t_take),
                     trailingText = if (screenshots && running) stringResource(R.string.agclio_ui_available)
                         else stringResource(R.string.agclio_ui_unavailable))
                 2 -> DsSettingsRow(stringResource(R.string.android_automation_screen_adb_optional),
-                    icon = Icons.Outlined.PhonelinkSetup,
+                    icon = DsRoundedIcons.Device,
                     trailingText = if (adbDevice != null) stringResource(R.string.connection_status_connected) else stringResource(R.string.settings_dialog_not_connected),
                     showChevron = true, onClick = onOpenAdbConnect, subtitle = adbDevice?.serial)
             }
@@ -123,14 +121,14 @@ fun AndroidAutomationScreen(cardBg: Color, cardBorder: BorderStroke, onOpenAdbCo
             Column(Modifier.fillMaxWidth().padding(AntiGemDesign.spacing.lg),
                 verticalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.sm)) {
             if (!running) {
-                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Column(verticalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.xxs)) {
                     AgentSettingAction(
-                        title = stringResource(R.string.android_automation_screen_open_accessibility), icon = Icons.Outlined.Settings,
+                        title = stringResource(R.string.android_automation_screen_open_accessibility), icon = DsRoundedIcons.Settings,
                         onClick = { pendingEnableAction = { AndroidAutomation.openAccessibilitySettings(context) } }
                     )
                     if (adbDevice != null) {
                         AgentSettingAction(
-                            icon = Icons.Outlined.PhonelinkSetup,
+                            icon = DsRoundedIcons.Device,
                             title = if (enablingViaAdb) stringResource(R.string.android_automation_screen_turning_on) else stringResource(R.string.android_automation_screen_turn_on_with_adb),
                             enabled = !enabling,
                             busy = enablingViaAdb,
@@ -147,11 +145,11 @@ fun AndroidAutomationScreen(cardBg: Color, cardBorder: BorderStroke, onOpenAdbCo
                     }
                     when (shizuku) {
                         ShizukuAutomation.Status.UNAUTHORIZED -> AgentSettingAction(
-                            title = "授予 Shizuku 权限", icon = Icons.Outlined.Security,
+                            title = "授予 Shizuku 权限", icon = DsRoundedIcons.Security,
                             onClick = { shizukuError = ShizukuAutomation.requestPermission().exceptionOrNull()?.message }
                         )
                         ShizukuAutomation.Status.READY -> AgentSettingAction(
-                            icon = Icons.Outlined.Security,
+                            icon = DsRoundedIcons.Security,
                             title = if (enablingViaShizuku) "正在开启…" else "通过 Shizuku 开启",
                             enabled = !enabling,
                             busy = enablingViaShizuku,
@@ -179,7 +177,7 @@ fun AndroidAutomationScreen(cardBg: Color, cardBorder: BorderStroke, onOpenAdbCo
                         else -> Unit
                     }
                     AgentSettingAction(
-                        icon = Icons.Outlined.AdminPanelSettings,
+                        icon = DsRoundedIcons.Security,
                         title = if (enablingViaRoot) "正在开启…" else "通过 Root 开启",
                         enabled = !enabling,
                         busy = enablingViaRoot,
@@ -217,7 +215,7 @@ fun AndroidAutomationScreen(cardBg: Color, cardBorder: BorderStroke, onOpenAdbCo
                 )
             } else {
                 AgentSettingAction(title = stringResource(R.string.android_automation_screen_turn_off_in_accessibility),
-                    icon = Icons.Outlined.Settings, onClick = { AndroidAutomation.openAccessibilitySettings(context) })
+                    icon = DsRoundedIcons.Settings, onClick = { AndroidAutomation.openAccessibilitySettings(context) })
             }
             }
         }
@@ -243,14 +241,14 @@ fun AndroidAutomationScreen(cardBg: Color, cardBorder: BorderStroke, onOpenAdbCo
     if (showGuide) {
         FeatureGuideDialog(title = "Android 自动化使用指南", onDismiss = { showGuide = false }) {
             DsGroupedCard {
-                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("接入智能体（MCP）", fontSize = 15.sp, fontWeight = FontWeight.Bold)
+                Column(Modifier.padding(SettingsDesign.PageGutter), verticalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.sm)) {
+                    DsSectionHeader("接入智能体（MCP）")
                     Hint("在「设置 → MCP 服务器（Antigravity）」或「Claude Code → MCP 服务器」中点击「Android」预设即可添加。未开启无障碍服务前，MCP 服务器会拒绝连接并提示缺失权限。")
                 }
             }
             DsGroupedCard {
-                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("可用工具", fontSize = 15.sp, fontWeight = FontWeight.Bold)
+                Column(Modifier.padding(SettingsDesign.PageGutter), verticalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.sm)) {
+                    DsSectionHeader("可用工具")
                     val toolNames = remember {
                         AndroidAutomation.tools().let { t ->
                             (0 until t.length()).joinToString(" · ") { t.getJSONObject(it).getString("name").removePrefix("android_") }
@@ -260,8 +258,8 @@ fun AndroidAutomationScreen(cardBg: Color, cardBorder: BorderStroke, onOpenAdbCo
                 }
             }
             DsGroupedCard {
-                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("权限与排查", fontSize = 15.sp, fontWeight = FontWeight.Bold)
+                Column(Modifier.padding(SettingsDesign.PageGutter), verticalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.sm)) {
+                    DsSectionHeader("权限与排查")
                     Hint("• Android 13+ 侧载安装的应用默认受限：前往系统「应用信息 → 右上角 ⋮ → 允许受限设置」后再开启无障碍服务。")
                     Hint("• 截图功能依赖 Android 11+ 无障碍截图能力，受 FLAG_SECURE 保护的页面无法截取。")
                     Hint("• 可选连接 ADB 以补充无障碍无法执行的系统按键或 shell 操作。")

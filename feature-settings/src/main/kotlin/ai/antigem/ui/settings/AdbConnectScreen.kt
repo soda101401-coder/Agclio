@@ -21,6 +21,7 @@ import ai.antigem.ui.designsystem.DsIconKind
 import ai.antigem.ui.designsystem.DsLoadingRow
 import ai.antigem.ui.designsystem.DsPageFrame
 import ai.antigem.ui.designsystem.DsSettingsRow
+import ai.antigem.ui.designsystem.DsSectionHeader
 import ai.antigem.ui.designsystem.DsStatusPill
 import ai.antigem.ui.designsystem.DsStatusTone
 import ai.antigem.ui.designsystem.DsSwitch
@@ -48,15 +49,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.font.FontFamily
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.window.DialogWindowProvider
@@ -96,7 +93,7 @@ fun AdbConnectScreen(cardBg: Color, cardBorder: BorderStroke) {
 
     Column(
         Modifier.fillMaxSize().bouncyVerticalScroll(rememberScrollState()).padding(SettingsDesign.PageGutter),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
+        verticalArrangement = Arrangement.spacedBy(SettingsDesign.GroupSpacing)
     ) {
         StatusCard(state, cardBg)
 
@@ -122,7 +119,7 @@ fun AdbConnectScreen(cardBg: Color, cardBorder: BorderStroke) {
         StepCard(4, stringResource(R.string.agy_cloud_ui_connect), if (connected != null) stringResource(R.string.connection_status_connected) else null, cardBg, cardBorder) {
             var host by remember(state.host) { mutableStateOf(state.host) }
             var port by remember { mutableStateOf("") }
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.sm)) {
                 DsTextField(
                     value = host,
                     onValueChange = { host = it.trim() },
@@ -141,7 +138,7 @@ fun AdbConnectScreen(cardBg: Color, cardBorder: BorderStroke) {
                 )
             }
             Hint(stringResource(R.string.adb_connect_screen_leave_the_port_empty_to_find_it))
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.md)) {
                 DsButton(
                     text = stringResource(R.string.agy_cloud_ui_connect),
                     enabled = installed && state.busy == null,
@@ -166,10 +163,10 @@ fun AdbConnectScreen(cardBg: Color, cardBorder: BorderStroke) {
             DsHairlineDivider()
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
-                    Text(stringResource(R.string.adb_connect_screen_reconnect_automatically), fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold)
+                    Text(stringResource(R.string.adb_connect_screen_reconnect_automatically), style = AntiGemDesign.typography.rowTitle)
                     Hint(stringResource(R.string.adb_connect_screen_when_wireless_debugging_turns_on_again_for))
                 }
-                Spacer(Modifier.width(8.dp))
+                Spacer(Modifier.width(AntiGemDesign.spacing.sm))
                 DsSwitch(checked = state.autoReconnect, onCheckedChange = AdbConnectManager::setAutoReconnect)
             }
         }
@@ -179,7 +176,7 @@ fun AdbConnectScreen(cardBg: Color, cardBorder: BorderStroke) {
         } else ai.antigem.ui.designsystem.DsSettingsGroup(state.devices.size, containerColor = cardBg) { index ->
             val device = state.devices[index]
             DsSettingsRow(title = device.serial, icon = DsRoundedIcons.Device, trailing = {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.sm)) {
                     DsStatusPill(device.state, if (device.state == "device") DsStatusTone.SUCCESS else DsStatusTone.WARNING)
                     DsIconButton(icon = Icons.Outlined.LinkOff, label = stringResource(R.string.agy_cloud_ui_disconnect),
                         onClick = { AdbConnectManager.disconnect(device.serial) })
@@ -189,8 +186,8 @@ fun AdbConnectScreen(cardBg: Color, cardBorder: BorderStroke) {
 
         if (connected != null) {
             DsGroupedCard(containerColor = cardBg) {
-                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text(stringResource(R.string.adb_connect_screen_use_it_in_the_terminal), fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                Column(Modifier.padding(SettingsDesign.PageGutter), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    DsSectionHeader(stringResource(R.string.adb_connect_screen_use_it_in_the_terminal))
                     Mono("adb devices\nadb shell\nadb install app.apk")
                 }
             }
@@ -213,7 +210,7 @@ fun AdbConnectScreen(cardBg: Color, cardBorder: BorderStroke) {
                 state.adbInstalled == null -> DsLoadingRow(stringResource(R.string.adb_connect_screen_checking_the_terminal_for_adb))
                 installed && !state.installing -> Mono(state.adbVersion ?: "adb")
                 state.adbBroken != null && !state.installing -> {
-                    Text(stringResource(R.string.adb_connect_screen_adb_is_installed_but_can_t_start), fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.error)
+                    DsHintBanner(text = stringResource(R.string.adb_connect_screen_adb_is_installed_but_can_t_start), tone = DsStatusTone.DANGER)
                     Mono(state.adbBroken!!)
                     Hint(stringResource(R.string.adb_connect_screen_usually_a_library_it_needs_such_as))
                     DsButton(
@@ -295,7 +292,7 @@ fun AdbConnectScreen(cardBg: Color, cardBorder: BorderStroke) {
             }
             PairingStatus(state.pairing, state.host)
             val pairingActive = state.pairing !is Pairing.Idle && state.pairing !is Pairing.Paired
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.sm)) {
                 if (pairingActive) {
                     DsButton(
                         text = stringResource(R.string.chat_input_bar_stop),
@@ -363,7 +360,7 @@ internal fun StepCard(
     content: @Composable ColumnScope.() -> Unit
 ) {
     DsGroupedCard(containerColor = cardBg) {
-        Column(Modifier.fillMaxWidth().padding(SettingsDesign.PageGutter), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Column(Modifier.fillMaxWidth().padding(SettingsDesign.PageGutter), verticalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.md)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(title, style = AntiGemDesign.typography.rowTitle, modifier = Modifier.weight(1f))
                 badge?.let { Text(it, style = AntiGemDesign.typography.rowSubtitle, color = badgeColor) }
@@ -375,7 +372,7 @@ internal fun StepCard(
 
 @Composable
 private fun PairingSteps() {
-    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.xs)) {
         listOf(
             "点「开始配对」。会出现一条通知，并打开无线调试。",
             "点「使用配对码配对设备」。",
@@ -383,7 +380,7 @@ private fun PairingSteps() {
         ).forEachIndexed { i, text -> Hint("${i + 1}. $text") }
         Text(
             stringResource(R.string.adb_connect_screen_stay_in_settings_while_you_do_this),
-            fontSize = 12.sp, color = Amber, fontWeight = FontWeight.Medium
+            style = AntiGemDesign.typography.rowSubtitle, color = Amber
         )
     }
 }
@@ -413,9 +410,9 @@ private fun ManualPairing(enabled: Boolean) {
         compact = true
     )
     DsExpandableContent(expanded = open) {
-        Column(verticalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.padding(top = 4.dp)) {
+        Column(verticalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.md), modifier = Modifier.padding(top = 4.dp)) {
             Hint(stringResource(R.string.adb_connect_screen_use_this_on_a_split_screen_or))
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.sm)) {
                 DsTextField(
                     value = port,
                     onValueChange = { port = it.filter(Char::isDigit).take(5) },
@@ -449,9 +446,9 @@ internal fun CheckRow(label: String, on: Boolean) {
             if (on) Icons.Outlined.CheckCircle else Icons.Outlined.RadioButtonUnchecked, null,
             tint = if (on) QuotaGreen else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.35f), modifier = Modifier.size(18.dp)
         )
-        Spacer(Modifier.width(8.dp))
-        Text(label, fontSize = 13.sp, modifier = Modifier.weight(1f))
-        Text(if (on) "已开启" else stringResource(R.string.adb_connect_screen_off), fontSize = 12.sp, color = if (on) QuotaGreen else MaterialTheme.colorScheme.onSurfaceVariant)
+        Spacer(Modifier.width(AntiGemDesign.spacing.sm))
+        Text(label, style = AntiGemDesign.typography.rowTitle, modifier = Modifier.weight(1f))
+        Text(if (on) "已开启" else stringResource(R.string.adb_connect_screen_off), style = AntiGemDesign.typography.rowSubtitle, color = if (on) QuotaGreen else MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
 
@@ -462,22 +459,25 @@ internal fun Pill(text: String, color: Color) {
 
 @Composable
 internal fun Hint(text: String) =
-    Text(text, fontSize = 12.sp, lineHeight = 17.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    Text(text, style = AntiGemDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.onSurfaceVariant)
 
 @Composable
 internal fun Mono(text: String) = Surface(shape = RoundedCornerShape(AntiGemDesign.radii.sm), color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.05f)) {
-    Text(text, fontFamily = FontFamily.Monospace, fontSize = 12.sp, modifier = Modifier.fillMaxWidth().padding(10.dp))
+    Text(text, style = AntiGemDesign.typography.codeInline, modifier = Modifier.fillMaxWidth().padding(AntiGemDesign.spacing.sm))
 }
 
 @Composable
 internal fun LogBox(lines: List<String>) {
     val scroll = rememberScrollState()
-    LaunchedEffect(lines.size) { scroll.animateScrollTo(scroll.maxValue) }
+    val reducedMotion = AntiGemDesign.reducedMotion
+    LaunchedEffect(lines.size, reducedMotion) {
+        if (reducedMotion) scroll.scrollTo(scroll.maxValue) else scroll.animateScrollTo(scroll.maxValue)
+    }
     Box(
         Modifier.fillMaxWidth().heightIn(max = 180.dp).clip(RoundedCornerShape(AntiGemDesign.radii.sm))
-            .background(AppColors.terminalBg).verticalScroll(scroll).padding(10.dp)
+            .background(AppColors.terminalBg).verticalScroll(scroll).padding(AntiGemDesign.spacing.sm)
     ) {
-        Text(lines.joinToString("\n"), fontFamily = FontFamily.Monospace, fontSize = 10.5.sp, color = AppColors.editorText, lineHeight = 14.sp)
+        Text(lines.joinToString("\n"), style = AntiGemDesign.typography.codeBlock, color = AppColors.terminalFg)
     }
 }
 
