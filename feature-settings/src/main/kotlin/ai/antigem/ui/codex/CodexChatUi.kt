@@ -1,5 +1,7 @@
 package ai.antigem.ui.codex
 
+import ai.antigem.ui.designsystem.DsRoundedIcons
+
 import ai.antigem.theme.AppColors
 import ai.antigem.core.resources.R
 import ai.antigem.ui.models.modelMatches
@@ -66,7 +68,7 @@ fun codexApprovalItems(context: android.content.Context, pending: List<CodexPend
                 ApprovalItem(
                     key = p.key,
                     agent = AgentKind.CODEX,
-                    icon = if (network != null) Icons.Outlined.Language else Icons.Outlined.Terminal,
+                    icon = if (network != null) Icons.Outlined.Language else DsRoundedIcons.Terminal,
                     title = if (network != null) context.getString(R.string.codex_chat_ui_allow_network_access) else context.getString(R.string.codex_chat_ui_run_command),
                     subtitle = network?.let { "${it.str("protocol").orEmpty()} ${it.str("host").orEmpty()}".trim() } ?: prm.str("cwd"),
                     preview = command.takeIf { it.isNotBlank() }?.let { "$ $it" },
@@ -104,7 +106,7 @@ fun codexApprovalItems(context: android.content.Context, pending: List<CodexPend
             "item/permissions/requestApproval" -> ApprovalItem(
                 key = p.key,
                 agent = AgentKind.CODEX,
-                icon = Icons.Outlined.Lock,
+                icon = DsRoundedIcons.Lock,
                 title = context.getString(R.string.codex_chat_ui_grant_more_access),
                 subtitle = prm.str("cwd"),
                 preview = prm.o("permissions")?.toString(),
@@ -116,7 +118,7 @@ fun codexApprovalItems(context: android.content.Context, pending: List<CodexPend
             "mcpServer/elicitation/request" -> ApprovalItem(
                 key = p.key,
                 agent = AgentKind.CODEX,
-                icon = Icons.Outlined.Extension,
+                icon = DsRoundedIcons.Extensions,
                 title = prm.str("title") ?: context.getString(R.string.codex_chat_ui_mcp_server_asks, prm.str("serverName") ?: context.getString(R.string.codex_chat_ui_mcp_server_default)),
                 subtitle = prm.str("serverName"),
                 target = prm.str("url"),
@@ -127,7 +129,7 @@ fun codexApprovalItems(context: android.content.Context, pending: List<CodexPend
             else -> ApprovalItem(
                 key = p.key,
                 agent = AgentKind.CODEX,
-                icon = Icons.Outlined.Shield,
+                icon = DsRoundedIcons.Security,
                 title = context.getString(R.string.codex_chat_ui_allow_this),
                 subtitle = p.method,
                 reason = reason,
@@ -161,7 +163,7 @@ fun codexModeColor(mode: String): androidx.compose.ui.graphics.Color = when (mod
 }
 
 fun codexModeIcon(mode: String): ImageVector = when (mode) {
-    CodexPreferences.MODE_READ_ONLY -> Icons.Outlined.Lock
+    CodexPreferences.MODE_READ_ONLY -> DsRoundedIcons.Lock
     CodexPreferences.MODE_ASK -> Icons.Outlined.PanTool
     CodexPreferences.MODE_FULL -> Icons.Outlined.WarningAmber
     else -> Icons.Outlined.VerifiedUser
@@ -228,7 +230,7 @@ fun CodexModelSheet(backend: CodexChatBackend, onOpenSettings: () -> Unit, onDis
             }
         }
         item("account") {
-            ModelChoiceAction(stringResource(R.string.codex_chat_ui_codex_account_and_settings), Icons.Outlined.Settings) {
+            ModelChoiceAction(stringResource(R.string.codex_chat_ui_codex_account_and_settings), DsRoundedIcons.Settings) {
                 onDismiss()
                 onOpenSettings()
             }

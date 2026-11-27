@@ -1,5 +1,7 @@
 package ai.antigem.ui.models
 
+import ai.antigem.ui.designsystem.DsRoundedIcons
+
 import ai.antigem.theme.AppColors
 
 import ai.antigem.core.resources.R
@@ -157,7 +159,7 @@ fun ThinkingSelectorBottomSheet(
                         Spacer(modifier = Modifier.weight(1f))
 
                         Icon(
-                            imageVector = Icons.Outlined.Check,
+                            imageVector = DsRoundedIcons.Check,
                             contentDescription = stringResource(R.string.project_picker_bottom_sheet_selected),
                             tint = MaterialTheme.colorScheme.onSurface,
                             modifier = Modifier.size(18.dp)

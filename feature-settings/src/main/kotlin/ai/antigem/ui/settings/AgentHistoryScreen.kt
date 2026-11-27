@@ -1,5 +1,7 @@
 package ai.antigem.ui.settings
 
+import ai.antigem.ui.designsystem.DsRoundedIcons
+
 import ai.antigem.ui.designsystem.DsSettingsGroup
 import ai.antigem.ui.designsystem.DsSettingsRow
 import ai.antigem.theme.AntiGemDesign
@@ -140,7 +142,7 @@ fun AgentHistoryScreen() {
         }
         if (chats.isEmpty() && !loading && loadError == null) {
             DsEmptyState(
-                icon = Icons.Outlined.History,
+                icon = DsRoundedIcons.History,
                 title = stringResource(R.string.agent_history_screen_no_saved_chats_yet)
             )
         }

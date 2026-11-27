@@ -1,5 +1,7 @@
 package ai.antigem.ui.settings
 
+import ai.antigem.ui.designsystem.DsRoundedIcons
+
 import ai.antigem.core.resources.R
 import ai.antigem.data.adb.AdbConnectManager
 import ai.antigem.data.adb.AdbConnectManager.Pairing
@@ -134,7 +136,7 @@ fun AdbConnectScreen(cardBg: Color, cardBorder: BorderStroke) {
                     DsButton(
                         text = "安装 adb 和 fastboot",
                         onClick = AdbConnectManager::installAdb,
-                        leadingIcon = Icons.Outlined.Download
+                        leadingIcon = DsRoundedIcons.Download
                     )
                 }
                 !state.installing -> {
@@ -142,7 +144,7 @@ fun AdbConnectScreen(cardBg: Color, cardBorder: BorderStroke) {
                     DsButton(
                         text = stringResource(R.string.adb_connect_screen_install_android_tools),
                         onClick = AdbConnectManager::installAdb,
-                        leadingIcon = Icons.Outlined.Download
+                        leadingIcon = DsRoundedIcons.Download
                     )
                 }
             }
@@ -313,7 +315,7 @@ private fun StatusCard(state: AdbConnectManager.State, cardBg: Color, cardBorder
     val busy = state.busy
     val (icon, tint, title, subtitle) = when {
         state.adbBroken != null -> Quad(Icons.Outlined.ErrorOutline, MaterialTheme.colorScheme.error, "ADB 无法启动", "点下方「修复 ADB」")
-        state.adbInstalled == false -> Quad(Icons.Outlined.Download, Amber, "未安装 ADB", "在下方安装即可开始")
+        state.adbInstalled == false -> Quad(DsRoundedIcons.Download, Amber, "未安装 ADB", "在下方安装即可开始")
         connected != null -> Quad(Icons.Outlined.PhonelinkSetup, QuotaGreen, "已连接", connected.serial)
         busy != null -> Quad(Icons.Outlined.Sync, MaterialTheme.colorScheme.primary, "连接中…", busy)
         else -> Quad(Icons.Outlined.PhonelinkErase, MaterialTheme.colorScheme.onSurface.copy(alpha = 0.5f), "未连接",
@@ -331,7 +333,7 @@ private fun StatusCard(state: AdbConnectManager.State, cardBg: Color, cardBorder
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             if (state.refreshing) CircularProgressIndicator(Modifier.padding(12.dp).size(22.dp), strokeWidth = 2.dp)
-            else DsIconButton(icon = Icons.Outlined.Refresh, label = stringResource(R.string.agent_sheet_ui_refresh), onClick = { AdbConnectManager.refreshAndConnect() })
+            else DsIconButton(icon = DsRoundedIcons.Refresh, label = stringResource(R.string.agent_sheet_ui_refresh), onClick = { AdbConnectManager.refreshAndConnect() })
         }
     }
 }
@@ -357,7 +359,7 @@ internal fun StepCard(
                         .background(if (done) QuotaGreen else MaterialTheme.colorScheme.primary.copy(alpha = 0.12f)),
                     contentAlignment = Alignment.Center
                 ) {
-                    if (done) Icon(Icons.Default.Check, null, tint = Color.White, modifier = Modifier.size(16.dp))
+                    if (done) Icon(DsRoundedIcons.Check, null, tint = Color.White, modifier = Modifier.size(16.dp))
                     else Text("$number", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
                 }
                 Spacer(Modifier.width(12.dp))
@@ -389,7 +391,7 @@ private fun PairingStatus(pairing: Pairing, host: String) {
     when (pairing) {
         Pairing.Idle -> return
         Pairing.Searching -> DsLoadingRow("正在等待配对弹窗…")
-        is Pairing.Ready -> DsHintBanner(text = "已在端口 ${pairing.port} 找到配对弹窗。请在通知里输入配对码。", icon = Icons.Outlined.Info, tone = DsStatusTone.NEUTRAL)
+        is Pairing.Ready -> DsHintBanner(text = "已在端口 ${pairing.port} 找到配对弹窗。请在通知里输入配对码。", icon = DsRoundedIcons.About, tone = DsStatusTone.NEUTRAL)
         is Pairing.InProgress -> DsLoadingRow("正在与 $host:${pairing.port} 配对…")
         Pairing.Paired -> DsHintBanner(text = "已配对。这台手机上不用再做一次了。", icon = Icons.Outlined.CheckCircle, tone = DsStatusTone.SUCCESS)
         is Pairing.Failed -> DsHintBanner(text = pairing.message, icon = Icons.Outlined.ErrorOutline, tone = DsStatusTone.DANGER)

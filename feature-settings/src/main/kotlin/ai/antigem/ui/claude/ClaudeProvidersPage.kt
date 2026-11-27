@@ -1,5 +1,7 @@
 package ai.antigem.ui.claude
 
+import ai.antigem.ui.designsystem.DsRoundedIcons
+
 import ai.antigem.ui.settings.SettingsDesign
 import ai.antigem.ui.designsystem.DsSlidingSelectorStyle
 
@@ -352,8 +354,8 @@ private fun ProviderCard(
                 Text(p.name, style = AntiGemDesign.typography.rowTitle)
                 Text(p.base_url, fontSize = 11.sp, fontFamily = FontFamily.Monospace, color = muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
-            DsIconButton(icon = Icons.Outlined.Edit, label = stringResource(R.string.chat_screen_edit), onClick = onEdit)
-            DsIconButton(icon = Icons.Outlined.Delete, label = stringResource(R.string.browser_screen_remove), tint = QuotaRed.copy(alpha = 0.8f), onClick = onDelete)
+            DsIconButton(icon = DsRoundedIcons.Edit, label = stringResource(R.string.chat_screen_edit), onClick = onEdit)
+            DsIconButton(icon = DsRoundedIcons.Delete, label = stringResource(R.string.browser_screen_remove), tint = QuotaRed.copy(alpha = 0.8f), onClick = onDelete)
         }
         FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             p.api_key_hint?.let { Badge(stringResource(R.string.claude_providers_page_key, it.toString())) }
@@ -689,7 +691,7 @@ private fun ProviderEditor(
                             Spacer(Modifier.width(4.dp))
                             fetchRaw?.let { raw ->
                                 DsIconButton(
-                                    icon = Icons.Outlined.Code,
+                                    icon = DsRoundedIcons.Code,
                                     label = stringResource(R.string.claude_providers_page_show_the_raw_response),
                                     tint = if (raw.status in 200..299) AppColors.primary else QuotaAmber,
                                     onClick = { showRaw = true }
@@ -744,8 +746,8 @@ private fun ProviderEditor(
                                     enabled = !testing,
                                     contentColor = AppColors.primary
                                 )
-                                DsIconButton(icon = Icons.Outlined.Edit, label = stringResource(R.string.claude_providers_page_edit_model), iconSize = 16.dp, modifier = Modifier.size(32.dp), onClick = { editingModel = m })
-                                DsIconButton(icon = Icons.Outlined.Close, label = stringResource(R.string.claude_providers_page_remove_model), iconSize = 16.dp, modifier = Modifier.size(32.dp), onClick = { models = models - m })
+                                DsIconButton(icon = DsRoundedIcons.Edit, label = stringResource(R.string.claude_providers_page_edit_model), iconSize = 16.dp, modifier = Modifier.size(32.dp), onClick = { editingModel = m })
+                                DsIconButton(icon = DsRoundedIcons.Close, label = stringResource(R.string.claude_providers_page_remove_model), iconSize = 16.dp, modifier = Modifier.size(32.dp), onClick = { models = models - m })
                             }
                         }
                         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -756,7 +758,7 @@ private fun ProviderEditor(
                                 modifier = Modifier.weight(1f)
                             )
                             DsIconButton(
-                                icon = Icons.Outlined.Add,
+                                icon = DsRoundedIcons.Add,
                                 label = stringResource(R.string.claude_providers_page_add_model),
                                 tint = AppColors.primary,
                                 enabled = newModel.isNotBlank() && newModel.none { it.isWhitespace() } && models.none { it.id == newModel.trim() },
@@ -1066,7 +1068,7 @@ private fun ModelIdField(
             trailingIcon = if (models.isNotEmpty()) {
                 {
                     DsIconButton(
-                        icon = Icons.Filled.ArrowDropDown,
+                        icon = DsRoundedIcons.Down,
                         label = stringResource(R.string.claude_providers_page_choose_from_the_provider_s_models),
                         onClick = { open = !open }
                     )
@@ -1167,7 +1169,7 @@ private fun SuggestField(
             modifier = Modifier.fillMaxWidth(),
             trailingIcon = {
                 DsIconButton(
-                    icon = Icons.Filled.ArrowDropDown,
+                    icon = DsRoundedIcons.Down,
                     label = stringResource(R.string.claude_providers_page_choose),
                     onClick = { open = !open }
                 )

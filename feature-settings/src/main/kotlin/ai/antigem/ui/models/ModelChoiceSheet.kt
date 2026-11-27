@@ -1,5 +1,7 @@
 package ai.antigem.ui.models
 
+import ai.antigem.ui.designsystem.DsRoundedIcons
+
 import ai.antigem.core.resources.R
 import ai.antigem.domain.model.QuotaWindowUi
 import kotlinx.coroutines.launch
@@ -110,7 +112,7 @@ fun ModelChoiceSheet(
                 actions()
                 if (canSearch) {
                     ai.antigem.ui.designsystem.DsIconButton(
-                        icon = if (searchOpen) Icons.Outlined.Close else Icons.Outlined.Search,
+                        icon = if (searchOpen) DsRoundedIcons.Close else DsRoundedIcons.Search,
                         label = stringResource(R.string.open_code_model_sheet_search_models_or_providers),
                         tint = colors.onSurfaceVariant,
                         enabled = !closing,
@@ -126,7 +128,7 @@ fun ModelChoiceSheet(
                     }
                 } else {
                     ai.antigem.ui.designsystem.DsIconButton(
-                        icon = Icons.Outlined.Refresh,
+                        icon = DsRoundedIcons.Refresh,
                         label = stringResource(R.string.agent_sheet_ui_refresh),
                         tint = colors.onSurfaceVariant,
                         enabled = !closing,
@@ -250,9 +252,9 @@ fun ModelChoiceRow(
                 )
             }
             when {
-                selected -> Icon(Icons.Outlined.Check, null, Modifier.size(20.dp), tint = colors.onSurface)
+                selected -> Icon(DsRoundedIcons.Check, null, Modifier.size(20.dp), tint = colors.onSurface)
                 expandable -> Icon(
-                    if (expanded) Icons.Outlined.KeyboardArrowUp else Icons.Outlined.KeyboardArrowDown,
+                    if (expanded) DsRoundedIcons.Up else DsRoundedIcons.Down,
                     null,
                     Modifier.size(20.dp),
                     tint = colors.onSurfaceVariant
@@ -264,7 +266,7 @@ fun ModelChoiceRow(
 }
 
 @Composable
-internal fun ModelChoiceAction(label: String, icon: ImageVector = Icons.Outlined.Add, onClick: () -> Unit) {
+internal fun ModelChoiceAction(label: String, icon: ImageVector = DsRoundedIcons.Add, onClick: () -> Unit) {
     Row(
         Modifier.fillMaxWidth().padding(top = SettingsDesign.GroupSpacing)
             .clip(RoundedCornerShape(ModelCorner)).background(MaterialTheme.colorScheme.surface)
@@ -275,7 +277,7 @@ internal fun ModelChoiceAction(label: String, icon: ImageVector = Icons.Outlined
     ) {
         Icon(icon, null, Modifier.size(24.dp))
         Text(label, Modifier.weight(1f), fontSize = 16.sp, lineHeight = 21.sp)
-        Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, Modifier.size(20.dp),
+        Icon(DsRoundedIcons.Right, null, Modifier.size(20.dp),
             tint = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
