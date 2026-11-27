@@ -215,14 +215,14 @@ fun CodeBlock(
             .fillMaxWidth()
             .padding(vertical = 6.dp)
             .clip(RoundedCornerShape(16.dp))
-            .background(CodeBlockBgDark)
+            .background(AppColors.codeBg)
             .border(AntiGemDesign.borders.hairline, AppColors.codeText.copy(alpha = 0.10f), RoundedCornerShape(16.dp))
     ) {
         // Header Bar
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .background(CodeBlockBgDark.copy(alpha = 0.95f))
+                .background(AppColors.codeBg.copy(alpha = 0.95f))
                 .padding(horizontal = 12.dp, vertical = 6.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
@@ -389,7 +389,7 @@ fun CodeBlock(
                     modifier = Modifier
                         .fillMaxWidth()
                         .clickable { toggleExpand() },
-                    color = CodeBlockBgDark.copy(alpha = 0.7f)
+                    color = AppColors.codeBg.copy(alpha = 0.7f)
                 ) {
                     Row(
                         modifier = Modifier
@@ -549,7 +549,7 @@ fun CodeBlock(
                         Row(
                             modifier = Modifier
                                 .fillMaxSize()
-                                .background(CodeBlockBgDark)
+                                .background(AppColors.codeBg)
                                 .verticalScroll(modalVerticalScroll)
                         ) {
                             // Line numbers gutter
