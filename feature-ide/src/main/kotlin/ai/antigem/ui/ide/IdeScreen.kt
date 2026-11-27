@@ -414,8 +414,8 @@ fun IdeScreen(
                             icon = DsRoundedIcons.FolderOpen,
                             contentDescription = stringResource(R.string.workspace_ide_open_project_or_file),
                             onClick = { coroutineScope.launch { if (drawerState.isClosed) drawerState.open() else drawerState.close() } },
-                            size = 40.dp,
-                            iconSize = 19.dp,
+                            size = AntiGemDesign.sizes.topBarCircleButton,
+                            iconSize = DsRoundedIcons.toolbarSize,
                             contentColor = MaterialTheme.colorScheme.onSurface
                         )
                     },
@@ -443,7 +443,7 @@ fun IdeScreen(
                                     onClick = { showMoreOptionsMenu = true },
                                     modifier = Modifier.size(36.dp),
                                     tint = MaterialTheme.colorScheme.onSurface,
-                                    iconSize = 20.dp
+                                    iconSize = DsRoundedIcons.toolbarSize
                                 )
 
                                 DsAnchoredPopup(
@@ -520,8 +520,8 @@ fun IdeScreen(
                                 label = stringResource(R.string.browser_screen_undo),
                                 onClick = { currentEditorView?.undo() },
                                 modifier = Modifier.size(36.dp),
-                                tint = if (canUndo && isTextEditable) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.3f),
-                                iconSize = 20.dp,
+                                tint = MaterialTheme.colorScheme.onSurface,
+                                iconSize = DsRoundedIcons.toolbarSize,
                                 enabled = canUndo && isTextEditable
                             )
 
@@ -530,8 +530,8 @@ fun IdeScreen(
                                 label = stringResource(R.string.ide_screen_redo),
                                 onClick = { currentEditorView?.redo() },
                                 modifier = Modifier.size(36.dp),
-                                tint = if (canRedo && isTextEditable) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.3f),
-                                iconSize = 20.dp,
+                                tint = MaterialTheme.colorScheme.onSurface,
+                                iconSize = DsRoundedIcons.toolbarSize,
                                 enabled = canRedo && isTextEditable
                             )
                         }
@@ -577,7 +577,7 @@ fun IdeScreen(
                                 enabled = activeTab.isModified || isExternal,
                                 modifier = Modifier.size(36.dp),
                                 tint = if (activeTab.isModified || isExternal) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.35f),
-                                iconSize = 20.dp
+                                iconSize = DsRoundedIcons.toolbarSize
                             )
                         }
 
@@ -622,7 +622,7 @@ fun IdeScreen(
                                         },
                                         modifier = Modifier.size(34.dp),
                                         tint = MaterialTheme.colorScheme.onSurface,
-                                        iconSize = 20.dp
+                                        iconSize = DsRoundedIcons.toolbarSize
                                     )
                                     if (isCustomMode) {
                                         Box(
@@ -857,7 +857,7 @@ fun IdeScreen(
                             onClick = onNavigateToChat,
                             modifier = Modifier.size(36.dp),
                             tint = MaterialTheme.colorScheme.primary,
-                            iconSize = 20.dp
+                            iconSize = DsRoundedIcons.toolbarSize
                         )
                     },
                     containerColor = MaterialTheme.colorScheme.background
@@ -946,7 +946,7 @@ fun IdeScreen(
                                         },
                                         modifier = Modifier.size(24.dp),
                                         tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
-                                        iconSize = 14.dp
+                                        iconSize = DsRoundedIcons.fileTreeSize
                                     )
                                 }
                             }
@@ -1077,7 +1077,7 @@ fun IdeScreen(
                                 },
                                 modifier = Modifier.size(32.dp),
                                 tint = AppColors.editorMuted,
-                                iconSize = 16.dp
+                                iconSize = DsRoundedIcons.fileTreeSize
                             )
                         }
                     }
