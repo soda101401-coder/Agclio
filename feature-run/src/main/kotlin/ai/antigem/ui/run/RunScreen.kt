@@ -70,6 +70,7 @@ import ai.antigem.ui.designsystem.DsHairlineDivider
 import ai.antigem.ui.designsystem.DsHintBanner
 import ai.antigem.ui.designsystem.DsIcon
 import ai.antigem.ui.designsystem.DsIconKind
+import ai.antigem.ui.designsystem.DsIconButton
 import ai.antigem.ui.designsystem.DsLoadingRow
 import ai.antigem.ui.designsystem.DsPresetChip
 import ai.antigem.ui.designsystem.DsPrimaryPillButton
@@ -328,9 +329,13 @@ private fun PanelHeader(
             .padding(start = 6.dp, end = 14.dp, top = 8.dp, bottom = 8.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        IconButton(onClick = onClose) {
-            Icon(DsRoundedIcons.Back, stringResource(R.string.agent_approval_panel_back), tint = MaterialTheme.colorScheme.onSurface)
-        }
+        DsIconButton(
+            icon = DsRoundedIcons.Back,
+            label = stringResource(R.string.agent_approval_panel_back),
+            onClick = onClose,
+            tint = MaterialTheme.colorScheme.onSurface,
+            iconSize = 24.dp
+        )
         Box(
             Modifier.size(34.dp).clip(RoundedCornerShape(AntiGemDesign.radii.sm)).background(dsSoftSelectedFill()),
             contentAlignment = Alignment.Center
@@ -627,7 +632,13 @@ private fun CommandRow(
                 }
             }
             Box {
-                IconButton(onClick = { menu = true }) { Icon(DsRoundedIcons.More, stringResource(R.string.text_selection_more), tint = MaterialTheme.colorScheme.onSurfaceVariant) }
+                DsIconButton(
+                    icon = DsRoundedIcons.More,
+                    label = stringResource(R.string.text_selection_more),
+                    onClick = { menu = true },
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    iconSize = 24.dp
+                )
                 DsAnchoredPopup(expanded = menu, onDismissRequest = { menu = false }, maxMenuWidth = 220.dp) {
                     DsActionItem(leadingIcon = { DsIcon(DsIconKind.Edit) }, text = { Text(stringResource(R.string.chat_screen_edit)) }, onClick = { menu = false; onEdit() })
                     DsActionItem(leadingIcon = { DsIcon(DsIconKind.Copy) }, text = { Text(stringResource(R.string.explorer_dialogs_duplicate)) }, onClick = { menu = false; onDuplicate() })
@@ -676,7 +687,13 @@ private fun TemplateRow(t: RunTemplate, onRun: () -> Unit, onAdd: (() -> Unit)?)
                 }
             }
             if (onAdd != null) {
-                IconButton(onClick = onAdd) { Icon(Icons.Outlined.BookmarkAdd, stringResource(R.string.run_screen_save_to_this_project), tint = MaterialTheme.colorScheme.onSurfaceVariant) }
+                DsIconButton(
+                    icon = DsRoundedIcons.Save,
+                    label = stringResource(R.string.run_screen_save_to_this_project),
+                    onClick = onAdd,
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    iconSize = 24.dp
+                )
             }
         }
     }
@@ -832,9 +849,14 @@ private fun RunsView(
                             overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.widthIn(max = 160.dp)
                         )
-                        IconButton(onClick = { RunManager.remove(run.id) }, modifier = Modifier.size(30.dp)) {
-                            Icon(DsRoundedIcons.Close, if (run.status == RunStatus.RUNNING) stringResource(R.string.run_screen_stop_and_close) else stringResource(R.string.accounts_ui_close), tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(15.dp))
-                        }
+                        DsIconButton(
+                            icon = DsRoundedIcons.Close,
+                            label = if (run.status == RunStatus.RUNNING) stringResource(R.string.run_screen_stop_and_close) else stringResource(R.string.accounts_ui_close),
+                            onClick = { RunManager.remove(run.id) },
+                            modifier = Modifier.size(30.dp),
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            iconSize = 15.dp
+                        )
                     }
                 }
             }
@@ -868,13 +890,21 @@ private fun RunsView(
                     }
                 }
             } else {
-                IconButton(onClick = { onSendToChat(selected) }) {
-                    Icon(Icons.Outlined.ForwardToInbox, stringResource(R.string.run_screen_send_output_to_chat), tint = if (selected.status == RunStatus.FAILED) AppColors.danger else MaterialTheme.colorScheme.onSurfaceVariant)
-                }
+                DsIconButton(
+                    icon = DsRoundedIcons.Send,
+                    label = stringResource(R.string.run_screen_send_output_to_chat),
+                    onClick = { onSendToChat(selected) },
+                    tint = if (selected.status == RunStatus.FAILED) AppColors.danger else MaterialTheme.colorScheme.onSurfaceVariant,
+                    iconSize = 24.dp
+                )
             }
-            IconButton(onClick = { RunManager.restart(context, selected.id) }) {
-                Icon(DsRoundedIcons.Refresh, stringResource(R.string.run_screen_run_again), tint = MaterialTheme.colorScheme.onSurface)
-            }
+            DsIconButton(
+                icon = DsRoundedIcons.Refresh,
+                label = stringResource(R.string.run_screen_run_again),
+                onClick = { RunManager.restart(context, selected.id) },
+                tint = MaterialTheme.colorScheme.onSurface,
+                iconSize = 24.dp
+            )
         }
         if (selected.status == RunStatus.FAILED) {
             Surface(
@@ -883,7 +913,7 @@ private fun RunsView(
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Row(Modifier.padding(horizontal = 12.dp, vertical = 7.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Icon(Icons.Outlined.ForwardToInbox, null, tint = AppColors.danger, modifier = Modifier.size(16.dp))
+                    Icon(DsRoundedIcons.Send, null, tint = AppColors.danger, modifier = Modifier.size(16.dp))
                     Spacer(Modifier.width(8.dp))
                     Text(stringResource(R.string.run_screen_failed_send_the_output_to_the_chat), fontSize = 12.sp, color = AppColors.danger)
                 }
