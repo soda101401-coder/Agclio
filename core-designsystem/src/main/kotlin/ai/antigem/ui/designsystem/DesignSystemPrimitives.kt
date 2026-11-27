@@ -78,15 +78,13 @@ fun dsGroupedCanvasColor(): Color = MaterialTheme.colorScheme.surfaceContainerLo
 @Composable
 fun dsGroupedCardColor(): Color = AppColors.card
 
-/** 高对比度主操作填充色（浅色 #000000，深色 #FDFDFD）。 */
+/** 主操作使用当前主题的配对语义色；内置主题保持黑白高对比度。 */
 @Composable
-fun dsHighContrastFill(): Color =
-    if (isAppInDarkTheme()) Color(0xFFFDFDFD) else Color(0xFF000000)
+fun dsHighContrastFill(): Color = MaterialTheme.colorScheme.primary
 
-/** 高对比度主操作文字/图标色（浅色 #FDFDFD，深色 #111111）。 */
+/** 与主操作填充色配对的文字与图标色。 */
 @Composable
-fun dsOnHighContrastFill(): Color =
-    if (isAppInDarkTheme()) Color(0xFF111111) else Color(0xFFFDFDFD)
+fun dsOnHighContrastFill(): Color = MaterialTheme.colorScheme.onPrimary
 
 /** 柔和选中高亮底色。 */
 @Composable
@@ -325,7 +323,7 @@ fun DsCircleIconButton(
     modifier: Modifier = Modifier,
     size: Dp = AntiGemDesign.sizes.topBarCircleButton,
     iconSize: Dp = 20.dp,
-    containerColor: Color = if (isAppInDarkTheme()) MaterialTheme.colorScheme.surfaceContainerHigh else Color(0xFFF4F4F5),
+    containerColor: Color = MaterialTheme.colorScheme.surfaceContainerHigh,
     contentColor: Color = MaterialTheme.colorScheme.onSurface,
     shadowElevation: Dp = if (isAppInDarkTheme()) 0.dp else 1.dp,
     border: BorderStroke? = if (isAppInDarkTheme()) BorderStroke(0.5.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)) else null,
