@@ -30,7 +30,6 @@ import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.Code
 import androidx.compose.material.icons.outlined.Compress
 import androidx.compose.material.icons.outlined.Description
-import androidx.compose.material.icons.outlined.Difference
 import androidx.compose.material.icons.outlined.ExpandLess
 import androidx.compose.material.icons.outlined.ExpandMore
 import androidx.compose.material.icons.outlined.Hub
@@ -355,10 +354,10 @@ fun FileDiffCard(
                 summary = diffStatSummary,
                 leading = {
                     Icon(
-                        imageVector = Icons.Outlined.Difference,
+                        imageVector = DsRoundedIcons.Diff,
                         contentDescription = null,
                         tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.size(17.dp)
+                        modifier = Modifier.size(DsRoundedIcons.messageSize)
                     )
                 },
                 modifier = Modifier.padding(horizontal = AntiGemDesign.spacing.xs)
