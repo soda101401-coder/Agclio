@@ -98,7 +98,7 @@ var githubSources = map[string]githubSource{
 }
 func knownTool(name string) bool {
  _,ok:=githubSources[name]
- return name=="node"||name=="go"||ok
+ return name=="node"||name=="go"||name=="rust"||ok
 }
 func githubTool(ctx context.Context,name string)(toolRelease,error){
  source,ok:=githubSources[name];if !ok{return toolRelease{},fmt.Errorf("unknown tool %s",name)}
@@ -258,23 +258,53 @@ func unpackTool(ctx context.Context,archive,stage,prefix string)error{
  for _,l:=range links{if err=os.Symlink(l.target,l.file);err!=nil{return err}}
  return nil
 }
-func installTool(ctx context.Context,s Store,name string,log io.Writer)error{
- rel,err:=latestTool(ctx,name);if err!=nil{return err}
- key:=Key{Name:name,Target:toolTarget,Version:rel.version}
- dir,err:=s.releaseDir(key);if err!=nil{return err};bin,err:=s.Path(key);if err!=nil{return err}
- if marker,e:=os.ReadFile(filepath.Join(dir,".agclio-source-sha256"));e==nil&&strings.TrimSpace(string(marker))==rel.sha&&requireExecutable(bin)==nil{
-  fmt.Fprintf(log,"Reusing %s %s\n",name,key.Version);return s.Activate(key)
- }
- if _,e:=os.Lstat(dir);!os.IsNotExist(e){return fmt.Errorf("existing unverified release; refusing overwrite")}
- stage,err:=s.Stage();if err!=nil{return err};defer os.RemoveAll(stage)
+// Download every archive through the same bounded checksum-verified path.
+func downloadAndExtract(ctx context.Context,s Store,rel toolRelease,log io.Writer,extract func(string)error)error{
  file,err:=os.CreateTemp(s.Root,".tool-download-");if err!=nil{return err};defer os.Remove(file.Name())
- hash:=sha256.New();fmt.Fprintf(log,"Downloading %s %s\n",name,key.Version)
+ hash:=sha256.New();fmt.Fprintf(log,"Downloading %s\n",rel.url)
  err=toolGet(ctx,rel.url,maxToolArchive,io.MultiWriter(file,hash));closeErr:=file.Close()
  if err!=nil{return err};if closeErr!=nil{return closeErr}
  if hex.EncodeToString(hash.Sum(nil))!=rel.sha{return fmt.Errorf("official SHA-256 mismatch")}
  fmt.Fprintln(log,"Verified; extracting")
- if err=extractTool(ctx,name,rel,file.Name(),stage);err!=nil{return err}
- if err=os.WriteFile(filepath.Join(stage,".agclio-source-sha256"),[]byte(rel.sha+"\n"),0600);err!=nil{return err}
+ return extract(file.Name())
+}
+func installTool(ctx context.Context,s Store,name string,log io.Writer)error{
+ var releases []toolRelease
+ var err error
+ if name=="rust"{
+  releases,err=rustReleases(ctx)
+ }else{
+  var rel toolRelease
+  rel,err=latestTool(ctx,name)
+  releases=[]toolRelease{rel}
+ }
+ if err!=nil{return err}
+ if len(releases)==0{return fmt.Errorf("empty release")}
+ sourceHash:=releases[0].sha
+ if len(releases)>1{
+  hash:=sha256.New()
+  for _,rel:=range releases{fmt.Fprintln(hash,rel.sha)}
+  sourceHash=hex.EncodeToString(hash.Sum(nil))
+ }
+ key:=Key{Name:name,Target:toolTarget,Version:releases[0].version}
+ dir,err:=s.releaseDir(key);if err!=nil{return err};bin,err:=s.Path(key);if err!=nil{return err}
+ if marker,e:=os.ReadFile(filepath.Join(dir,".agclio-source-sha256"));e==nil&&strings.TrimSpace(string(marker))==sourceHash&&requireExecutable(bin)==nil{
+  fmt.Fprintf(log,"Reusing %s %s\n",name,key.Version);return s.Activate(key)
+ }
+ if _,e:=os.Lstat(dir);!os.IsNotExist(e){return fmt.Errorf("existing unverified release; refusing overwrite")}
+ stage,err:=s.Stage();if err!=nil{return err};defer os.RemoveAll(stage)
+ for _,rel:=range releases{
+  err=downloadAndExtract(ctx,s,rel,log,func(archive string)error{
+   if name=="rust"{return extractRust(ctx,rel,archive,stage)}
+   return extractTool(ctx,name,rel,archive,stage)
+  })
+  if err!=nil{return err}
+ }
+ if name=="rust"{
+  if err=requireExecutable(filepath.Join(stage,"bin","cargo"));err!=nil{return err}
+  if info,e:=os.Stat(filepath.Join(stage,"lib","rustlib",rustHost,"lib"));e!=nil||!info.IsDir(){return fmt.Errorf("missing Rust standard library")}
+ }
+ if err=os.WriteFile(filepath.Join(stage,".agclio-source-sha256"),[]byte(sourceHash+"\n"),0600);err!=nil{return err}
  if err=ctx.Err();err!=nil{return err}
  if err=s.Publish(key,stage);err!=nil{return err}
  fmt.Fprintf(log,"Installed %s %s\n",name,key.Version);return nil

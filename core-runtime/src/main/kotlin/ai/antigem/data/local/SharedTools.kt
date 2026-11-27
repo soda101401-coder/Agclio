@@ -14,6 +14,7 @@ enum class SharedTool(val id: String, val title: String, val source: String, val
     PYTHON("python", "Python 3.12 / pip", "Astral python-build-standalone", "python3.12"),
     BUN("bun", "Bun", "oven-sh/bun"),
     GO("go", "Go", "go.dev"),
+    RUST("rust", "Rust / Cargo", "static.rust-lang.org", "rustc"),
     JAVA("java", "Java 21 / JDK", "Eclipse Adoptium"),
     GIT("git", "Git / Git LFS", "GitHub Desktop · Dugite"),
     RIPGREP("rg", "ripgrep", "BurntSushi/ripgrep"),
