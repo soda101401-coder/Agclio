@@ -1,5 +1,11 @@
 package ai.antigem.ui.chat
 
+import ai.antigem.ui.designsystem.DsIconButton
+
+import ai.antigem.ui.designsystem.DsButtonKind
+
+import ai.antigem.ui.designsystem.DsButton
+
 import ai.antigem.ui.designsystem.DsActionItem
 
 import ai.antigem.ui.designsystem.DsAnchoredPopup
@@ -24,10 +30,8 @@ import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.Shield
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -133,7 +137,7 @@ fun PaseoModelSelectorSheet(
 internal fun PaseoSubmissionStatus(submission: PaseoSubmission, canRestore: Boolean, onRestore: () -> Unit) {
     Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp), horizontalAlignment = Alignment.End) {
         if (submission.failed) {
-            TextButton(onClick = onRestore, enabled = canRestore) { Text("未确认送达 · 恢复到输入框") }
+            DsButton(text = "未确认送达 · 恢复到输入框", onClick = onRestore, enabled = canRestore, kind = DsButtonKind.TEXT)
         } else {
             Text(
                 if (submission.accepted) "已提交 · 正在同步" else "发送中…",
@@ -179,9 +183,7 @@ internal fun PaseoComposerActions(
     if (onToggleCompletedSteps == null && onDelegate == null && activeTurnBehavior == null && usage == null) return
     var expanded by remember { mutableStateOf(false) }
     Box {
-        IconButton(onClick = { expanded = true }, modifier = Modifier.size(36.dp)) {
-            Icon(DsRoundedIcons.MoreHorizontal, contentDescription = "更多聊天操作")
-        }
+        DsIconButton(icon = DsRoundedIcons.MoreHorizontal, label = "更多聊天操作", onClick = { expanded = true }, modifier = Modifier.size(36.dp))
         DsAnchoredPopup(expanded, onDismissRequest = { expanded = false }) {
             onToggleCompletedSteps?.let { toggle ->
                 DsActionItem(
