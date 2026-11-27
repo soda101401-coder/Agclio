@@ -22,7 +22,7 @@ const ndkHostSHA="4c0b810194744c7b542e72a0daf456c0b3eb460b565d83ab032ceb59e5735c
 
 func ndkReleases(ctx context.Context)([]toolRelease,error){
  donor,err:=googleSDKRelease(ctx,"android-ndk-28");if err!=nil{return nil,err}
- version:=ndkRevision+"-v1.0.0-"+strings.TrimPrefix(donor.sha,"sha1:")[:12]
+ version:=ndkRevision+"-v1.0.0-build2-"+strings.TrimPrefix(donor.sha,"sha1:")[:12]
  donor.version=version
  donor.prefix="ndk-official"
  return []toolRelease{{version,ndkHostURL,ndkHostSHA,"ndk-arm64"},donor},nil
@@ -38,14 +38,15 @@ func extractNDKPart(ctx context.Context,rel toolRelease,archive,stage string)err
  return fmt.Errorf("unexpected NDK package")
 }
 
-// Only target data and version metadata are taken from Google's x86 host
-// ZIP. Do not run any host programs or copy any x86 host bin/libexec.
+// Restore portable build scripts and target data, never donor host tools.
 func ndkDonorDestination(name string)(string,bool){
  name=strings.TrimSuffix(name,"/")
  if !strings.HasPrefix(name,"android-ndk-r28c/"){return "",false}
  rel:=strings.TrimPrefix(name,"android-ndk-r28c/")
  if rel==""||path.Clean(rel)!=rel||strings.Contains(rel,"\\")||path.IsAbs(rel){return "",false}
- if rel=="source.properties"||rel=="NOTICE"||rel=="NOTICE.toolchain"||strings.HasPrefix(rel,"meta/"){
+ if rel=="source.properties"||rel=="NOTICE"||rel=="NOTICE.toolchain"||rel=="ndk-build"||
+  rel=="meta"||strings.HasPrefix(rel,"meta/")||rel=="build"||strings.HasPrefix(rel,"build/")||
+  rel=="sources"||strings.HasPrefix(rel,"sources/"){
   return ndkBase+"/"+rel,true
  }
  if !strings.HasPrefix(rel,ndkDonor){return "",false}
@@ -99,13 +100,22 @@ func extractNDKDonor(ctx context.Context,archive,stage string)error{
   if !f.Mode().IsRegular()||f.UncompressedSize64>uint64(maxToolExpanded)-total{return fmt.Errorf("invalid or oversized NDK entry")}
   total+=f.UncompressedSize64
   in,e:=f.Open();if e!=nil{return e}
-  // Target libraries and headers are data, not host executables.
-  out,e:=os.OpenFile(dest,os.O_CREATE|os.O_EXCL|os.O_WRONLY,0600)
+  mode:=os.FileMode(0600)
+  script:=rel==ndkBase+"/ndk-build"||strings.HasPrefix(rel,ndkBase+"/build/")
+  if script&&(f.Mode().Perm()&0111!=0||rel==ndkBase+"/ndk-build"){mode=0700}
+  out,e:=os.OpenFile(dest,os.O_CREATE|os.O_EXCL|os.O_WRONLY,mode)
   if e!=nil{in.Close();return e}
   n,copyErr:=io.Copy(out,io.LimitReader(in,int64(f.UncompressedSize64)+1))
   closeErr:=out.Close();in.Close()
   if copyErr!=nil{return copyErr};if closeErr!=nil{return closeErr}
   if uint64(n)!=f.UncompressedSize64{return fmt.Errorf("NDK entry size mismatch")}
+  if script{
+   input,e:=os.Open(dest);if e!=nil{return e}
+   var magic [4]byte
+   count,e:=io.ReadFull(input,magic[:]);input.Close()
+   if e!=nil&&e!=io.EOF&&e!=io.ErrUnexpectedEOF{return e}
+   if count==4&&string(magic[:])=="\x7fELF"{return fmt.Errorf("unexpected host ELF in NDK build scripts")}
+  }
  }
  for _,l:=range links{if err=os.Symlink(l.target,l.dest);err!=nil{return err}}
  return nil

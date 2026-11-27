@@ -9,10 +9,10 @@ import (
 )
 
 func TestNDKDonorSelection(t *testing.T){
- for _,name:=range []string{"android-ndk-r28c/source.properties","android-ndk-r28c/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/include/stdio.h","android-ndk-r28c/toolchains/llvm/prebuilt/linux-x86_64/lib/clang/19/lib/linux/libclang_rt.a"}{
+ for _,name:=range []string{"android-ndk-r28c/source.properties","android-ndk-r28c/ndk-build","android-ndk-r28c/build/core/init.mk","android-ndk-r28c/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/include/stdio.h","android-ndk-r28c/toolchains/llvm/prebuilt/linux-x86_64/lib/clang/19/lib/linux/libclang_rt.a"}{
   if _,ok:=ndkDonorDestination(name);!ok{t.Fatal(name)}
  }
- for _,name:=range []string{"android-ndk-r28c/toolchains/llvm/prebuilt/linux-x86_64/bin/clang","android-ndk-r28c/toolchains/llvm/prebuilt/linux-x86_64/lib/../../bin/clang","android-ndk-r28c/ndk-build","android-ndk-r28c/prebuilt/linux-x86_64/bin/make"}{
+ for _,name:=range []string{"android-ndk-r28c/toolchains/llvm/prebuilt/linux-x86_64/bin/clang","android-ndk-r28c/toolchains/llvm/prebuilt/linux-x86_64/lib/../../bin/clang","android-ndk-r28c/shader-tools/linux-x86_64/glslc","android-ndk-r28c/prebuilt/linux-x86_64/bin/make"}{
   if _,ok:=ndkDonorDestination(name);ok{t.Fatal("host file accepted",name)}
  }
 }

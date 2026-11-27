@@ -351,7 +351,10 @@ func installTool(ctx context.Context,s Store,name string,log io.Writer)error{
    if err=requireExecutable(filepath.Join(stage,"bin",command));err!=nil{return err}
   }
  }
- if name=="android-ndk-28"{if err=validateNDK(stage);err!=nil{return err}}
+ if name=="android-ndk-28"{
+  if err=adaptNDKBuild(stage);err!=nil{return err}
+  if err=validateNDK(stage);err!=nil{return err}
+ }
  if err=os.WriteFile(filepath.Join(stage,".agclio-source-sha256"),[]byte(sourceHash+"\n"),0600);err!=nil{return err}
  if err=ctx.Err();err!=nil{return err}
  if err=s.Publish(key,stage);err!=nil{return err}
