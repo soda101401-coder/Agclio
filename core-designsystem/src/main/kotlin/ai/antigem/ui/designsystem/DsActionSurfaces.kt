@@ -61,7 +61,10 @@ fun DsActionItem(
     CompositionLocalProvider(LocalContentColor provides contentColor) {
         ProvideTextStyle(MaterialTheme.typography.bodyMedium.copy(fontSize = 15.sp, fontWeight = FontWeight.Medium)) {
             Row(
-                modifier = Modifier.fillMaxWidth().then(action)
+                modifier = Modifier.fillMaxWidth()
+                    .clip(RoundedCornerShape(AntiGemDesign.radii.md))
+                    .background(if (selected == true) dsSoftSelectedFill() else Color.Transparent)
+                    .then(action)
                     .heightIn(min = AntiGemDesign.sizes.touchTarget)
                     .padding(horizontal = AntiGemDesign.spacing.md, vertical = AntiGemDesign.spacing.xs),
                 verticalAlignment = Alignment.CenterVertically
@@ -95,6 +98,7 @@ fun DsAnchoredPopup(
     onDismissRequest: () -> Unit,
     maxMenuWidth: Dp = 320.dp,
     onClosed: (() -> Unit)? = null,
+    focusable: Boolean = true,
     content: @Composable ColumnScope.() -> Unit
 ) {
     val transition = remember { MutableTransitionState(false) }
@@ -139,7 +143,7 @@ fun DsAnchoredPopup(
     if (expanded || transition.currentState || !transition.isIdle) {
         Popup(popupPositionProvider = provider,
             onDismissRequest = { if (expanded) onDismissRequest() },
-            properties = PopupProperties(focusable = true)) {
+            properties = PopupProperties(focusable = focusable)) {
             Box(Modifier.padding(padding)) {
                 AnimatedVisibility(visibleState = transition,
                     enter = AppMotion.Transitions.popoverEnter(reduced, origin),
