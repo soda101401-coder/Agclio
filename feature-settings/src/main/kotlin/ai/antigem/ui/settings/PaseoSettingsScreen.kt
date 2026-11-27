@@ -1,5 +1,20 @@
 package ai.antigem.ui.settings
 
+import androidx.compose.material3.Icon
+import androidx.compose.material.icons.outlined.Link
+import androidx.compose.material.icons.outlined.Delete
+import androidx.compose.material.icons.outlined.Edit
+import androidx.compose.material.icons.outlined.Refresh
+import androidx.compose.material.icons.outlined.Add
+import androidx.compose.material.icons.outlined.Settings
+import androidx.compose.material.icons.outlined.Hub
+import ai.antigem.ui.designsystem.DsEmptyState
+import ai.antigem.ui.designsystem.DsSelectionCheck
+import ai.antigem.ui.designsystem.DsExpandableContent
+import ai.antigem.ui.designsystem.DsDisclosureHeader
+import ai.antigem.ui.designsystem.DsSectionHeader
+import ai.antigem.ui.designsystem.DsSettingsRow
+import ai.antigem.ui.designsystem.DsSettingsGroup
 import ai.antigem.theme.AntiGemDesign
 
 import ai.antigem.data.agent.paseo.PaseoAuthMode
@@ -9,27 +24,19 @@ import ai.antigem.data.agent.paseo.PaseoHostInput
 import ai.antigem.data.agent.paseo.PaseoStartupPolicy
 import ai.antigem.ui.components.bouncyVerticalScroll
 import ai.antigem.ui.designsystem.DsAnchoredChoiceRow
-import ai.antigem.ui.designsystem.DsButton
-import ai.antigem.ui.designsystem.DsButtonKind
 import ai.antigem.ui.designsystem.DsConfirmDialog
 import ai.antigem.ui.designsystem.DsGroupedCard
 import ai.antigem.ui.designsystem.DsHairlineDivider
 import ai.antigem.ui.designsystem.DsHintBanner
 import ai.antigem.ui.designsystem.DsPasswordField
-import ai.antigem.ui.designsystem.DsPresetChip
 import ai.antigem.ui.designsystem.DsSegmentOption
-import ai.antigem.ui.designsystem.DsSlidingSelector
 import ai.antigem.ui.designsystem.DsStatusPill
 import ai.antigem.ui.designsystem.DsStatusTone
 import ai.antigem.ui.designsystem.DsSwitch
 import ai.antigem.ui.designsystem.DsTextField
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -50,9 +57,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -103,250 +108,167 @@ fun PaseoSettingsScreen(backend: PaseoChatBackend) {
         .ifBlank { providers.firstOrNull { it.available }?.id.orEmpty() }
     val selectedProvider = providers.firstOrNull { it.id == selectedProviderId }
 
-    var page by rememberSaveable { mutableStateOf(PaseoSettingsPage.CONNECTION) }
-    val pageScroll = key(page) { rememberScrollState() }
-    Column(Modifier.fillMaxSize()) {
-        DsSlidingSelector(
-            options = remember {
-                PaseoSettingsPage.entries.map { item ->
-                    DsSegmentOption(value = item, label = item.label)
+    var page by rememberSaveable { mutableStateOf<PaseoSettingsPage?>(null) }
+    var expandedHosts by remember { mutableStateOf(emptySet<String>()) }
+    Column(
+        Modifier.fillMaxSize().bouncyVerticalScroll(rememberScrollState()).padding(SettingsDesign.PageGutter),
+        verticalArrangement = Arrangement.spacedBy(SettingsDesign.GroupSpacing)
+    ) {
+        DsSettingsGroup(1) {
+            DsSettingsRow(
+                title = "Paseo",
+                subtitle = saved.endpoint.takeIf { it.isNotBlank() },
+                icon = Icons.Outlined.Hub,
+                trailing = {
+                    DsStatusPill(if (connected) "已连接" else "未连接",
+                        tone = if (connected) DsStatusTone.SUCCESS else DsStatusTone.NEUTRAL)
                 }
-            },
-            selected = page,
-            onSelect = { page = it },
-            modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
-            equalWidth = true,
-            contentPadding = PaddingValues(4.dp),
-            itemSpacing = 2.dp,
-            itemContentPadding = PaddingValues(horizontal = 8.dp, vertical = 9.dp),
-            minItemHeight = 38.dp
-        )
-        Column(
-            Modifier.weight(1f).bouncyVerticalScroll(pageScroll).padding(SettingsDesign.PageGutter),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
+            )
+        }
+        error?.takeIf(String::isNotBlank)?.let {
+            DsHintBanner(text = it, tone = DsStatusTone.DANGER)
+        }
+        DsSettingsGroup(PaseoSettingsPage.entries.size) { index ->
+            val item = PaseoSettingsPage.entries[index]
+            DsSettingsRow(
+                title = item.label,
+                icon = when (item) {
+                    PaseoSettingsPage.CONNECTION -> Icons.Outlined.Link
+                    PaseoSettingsPage.MODELS -> Icons.Outlined.Settings
+                    PaseoSettingsPage.DIAGNOSTICS -> Icons.Outlined.Info
+                },
+                showChevron = true,
+                onClick = { page = item }
+            )
+        }
+        FeatureGuideRow(title = "Paseo 使用指南", subtitle = "连接、启动与工具委派", onClick = { showGuide = true })
+    }
+
+    page?.let { currentPage ->
+        SettingsSubPage(title = currentPage.label, onBack = { page = null }) {
             error?.takeIf(String::isNotBlank)?.let {
-                DsHintBanner(text = it, icon = Icons.Outlined.ErrorOutline, tone = DsStatusTone.DANGER)
+                DsHintBanner(text = it, tone = DsStatusTone.DANGER)
             }
 
-            if (page == PaseoSettingsPage.CONNECTION) {
-                PaseoSection("本机连接与远程 Hosts", "自动发现本机 Daemon，或保存与切换远程 Paseo Host") {
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                        Text(
-                            if (saved.mode == PaseoConnectionMode.AUTO) "本机自动发现" else "手动 Host",
-                            fontWeight = FontWeight.SemiBold,
-                            modifier = Modifier.weight(1f)
-                        )
-                        DsStatusPill(
-                            label = if (connected) "已连接" else "未连接",
-                            tone = if (connected) DsStatusTone.SUCCESS else DsStatusTone.NEUTRAL
-                        )
-                    }
-                    Mono(saved.endpoint)
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        DsButton(
-                            text = if (showLocalEditor) "收起配置" else "编辑连接",
-                            onClick = { showLocalEditor = !showLocalEditor },
-                            kind = DsButtonKind.OUTLINE,
-                            minHeight = 38.dp
-                        )
-                        DsButton(
-                            text = "测试连接",
-                            onClick = backend::testConnection,
-                            kind = DsButtonKind.OUTLINE,
-                            minHeight = 38.dp
-                        )
-                        DsButton(
-                            text = "重新连接",
-                            onClick = backend::reconnect,
-                            kind = DsButtonKind.OUTLINE,
-                            minHeight = 38.dp
-                        )
-                    }
+            if (currentPage == PaseoSettingsPage.CONNECTION) {
+                DsSectionHeader("Daemon 连接")
+                DsGroupedCard {
+                    DsSettingsRow(
+                        title = if (saved.mode == PaseoConnectionMode.AUTO) "本机自动发现" else "手动 Host",
+                        subtitle = saved.endpoint,
+                        icon = Icons.Outlined.Link,
+                        trailing = {
+                            DsStatusPill(if (connected) "已连接" else "未连接",
+                                tone = if (connected) DsStatusTone.SUCCESS else DsStatusTone.NEUTRAL)
+                        }
+                    )
+                    DsHairlineDivider()
+                    DsSettingsRow(title = "编辑连接", icon = Icons.Outlined.Edit, showChevron = true, onClick = {
+                        mode = saved.mode
+                        endpoint = saved.endpoint
+                        auth = saved.authMode
+                        dataDirectory = saved.dataDirectory
+                        password = ""
+                        localSaveError = null
+                        showLocalEditor = true
+                    })
+                    DsHairlineDivider()
+                    DsSettingsRow(title = "测试连接", icon = Icons.Outlined.Info, onClick = backend::testConnection)
+                    DsHairlineDivider()
+                    DsSettingsRow(title = "重新连接", icon = Icons.Outlined.Refresh, onClick = backend::reconnect)
+                }
+                connectionTest?.let { result ->
+                    DsHintBanner(text = result.message, tone = when (result.success) {
+                        true -> DsStatusTone.SUCCESS
+                        false -> DsStatusTone.DANGER
+                        null -> DsStatusTone.NEUTRAL
+                    })
+                }
 
-                    connectionTest?.let { result ->
-                        DsHintBanner(
-                            text = result.message,
-                            icon = Icons.Outlined.Info,
-                            tone = when (result.success) {
-                                true -> DsStatusTone.SUCCESS
-                                false -> DsStatusTone.DANGER
-                                null -> DsStatusTone.NEUTRAL
-                            }
-                        )
-                    }
-
-                    if (showLocalEditor) {
-                        DsHairlineDivider()
-                        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                            DsPresetChip("自动发现", mode == PaseoConnectionMode.AUTO, onClick = { mode = PaseoConnectionMode.AUTO })
-                            DsPresetChip("手动地址", mode == PaseoConnectionMode.MANUAL, onClick = { mode = PaseoConnectionMode.MANUAL })
-                        }
-                        DsTextField(
-                            value = endpoint,
-                            onValueChange = { endpoint = it },
-                            label = "Daemon WebSocket 地址",
-                            singleLine = true
-                        )
-                        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                            DsPresetChip("Local Credential", auth == PaseoAuthMode.LOCAL_CREDENTIAL, onClick = { auth = PaseoAuthMode.LOCAL_CREDENTIAL })
-                            DsPresetChip("Daemon 密码", auth == PaseoAuthMode.PASSWORD, onClick = { auth = PaseoAuthMode.PASSWORD })
-                            DsPresetChip("本机无认证", auth == PaseoAuthMode.NONE, onClick = { auth = PaseoAuthMode.NONE })
-                        }
-                        if (auth == PaseoAuthMode.PASSWORD) {
-                            DsPasswordField(
-                                value = password,
-                                onValueChange = { password = it },
-                                label = "Daemon 密码",
-                                showDescription = "显示密码",
-                                hideDescription = "隐藏密码"
-                            )
-                        }
-                        if (auth == PaseoAuthMode.LOCAL_CREDENTIAL) {
-                            DsTextField(
-                                value = dataDirectory,
-                                onValueChange = { dataDirectory = it },
-                                label = "Paseo 数据目录",
-                                singleLine = true
-                            )
-                        }
-                        localSaveError?.let {
-                            DsHintBanner(text = it, icon = Icons.Outlined.ErrorOutline, tone = DsStatusTone.DANGER)
-                        }
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            DsButton(
-                                text = "保存并连接",
-                                onClick = {
-                                    localSaveError = if (mode == PaseoConnectionMode.MANUAL && !isValidWsEndpoint(endpoint)) {
-                                        "地址必须是有效的 ws:// 或 wss:// 地址"
-                                    } else null
-                                    if (localSaveError == null) {
-                                        runCatching {
-                                            backend.saveConnectionConfig(
-                                                saved.copy(
-                                                    mode = mode,
-                                                    endpoint = endpoint.trim(),
-                                                    authMode = auth,
-                                                    dataDirectory = dataDirectory.trim(),
-                                                    password = password.ifBlank { saved.password }
-                                                )
-                                            )
-                                        }.onSuccess { showLocalEditor = false }.onFailure { localSaveError = it.message }
-                                    }
-                                }
-                            )
-                            DsButton(
-                                text = "取消",
-                                onClick = { showLocalEditor = false },
-                                kind = DsButtonKind.TEXT
-                            )
-                        }
-                    }
-
-                    if (hosts.isNotEmpty()) {
-                        DsHairlineDivider()
-                        hosts.forEach { host ->
+                DsSectionHeader("远程 Hosts")
+                if (hosts.isEmpty()) {
+                    DsEmptyState(icon = Icons.Outlined.Hub, title = "暂无远程 Host")
+                } else {
+                    DsGroupedCard {
+                        hosts.forEachIndexed { index, host ->
+                            if (index > 0) DsHairlineDivider()
                             val isSelected = selection.hostId == host.registrationId
-                            Column(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                                    Text(host.label ?: host.targetDescription, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
-                                    DsStatusPill(
-                                        label = if (isSelected) "已选择 · ${host.status}" else host.status,
-                                        tone = if (isSelected) DsStatusTone.SUCCESS else if (host.enabled) DsStatusTone.NEUTRAL else DsStatusTone.WARNING
-                                    )
+                            val expanded = host.registrationId in expandedHosts
+                            DsDisclosureHeader(
+                                title = host.label ?: host.targetDescription,
+                                expanded = expanded,
+                                onToggle = {
+                                    expandedHosts = if (expanded) expandedHosts - host.registrationId else expandedHosts + host.registrationId
+                                },
+                                summary = if (isSelected) "当前 · ${host.status}" else host.status,
+                                leading = { Icon(Icons.Outlined.Hub, contentDescription = null) }
+                            )
+                            DsExpandableContent(expanded = expanded) {
+                                Column(Modifier.padding(horizontal = AntiGemDesign.spacing.md, vertical = AntiGemDesign.spacing.sm),
+                                    verticalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.sm)) {
+                                    Mono(host.targetDescription)
+                                    host.error?.let { DsHintBanner(text = it, tone = DsStatusTone.DANGER) }
                                 }
-                                Text(host.targetDescription, style = MaterialTheme.typography.bodySmall, fontFamily = FontFamily.Monospace, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                host.error?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error) }
-                                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                    DsButton(
-                                        text = if (isSelected) "当前 Host" else "切换",
-                                        kind = if (isSelected) DsButtonKind.SECONDARY else DsButtonKind.OUTLINE,
-                                        minHeight = 36.dp,
-                                        onClick = {
-                                            backend.selectHost(host.registrationId)
-                                            backend.refreshHosts()
-                                        }
-                                    )
-                                    DsButton(
-                                        text = "编辑",
-                                        kind = DsButtonKind.TEXT,
-                                        minHeight = 36.dp,
-                                        onClick = {
-                                            editingHostId = host.registrationId
-                                            hostLabel = host.label.orEmpty()
-                                            hostConnection = host.targetDescription
-                                            hostFormError = null
-                                            showHostDialog = true
-                                        }
-                                    )
-                                    DsButton(
-                                        text = "删除",
-                                        kind = DsButtonKind.TEXT,
-                                        contentColor = MaterialTheme.colorScheme.error,
-                                        minHeight = 36.dp,
-                                        onClick = { hostToDelete = host.registrationId to (host.label ?: host.targetDescription) }
-                                    )
-                                }
+                                DsSettingsRow(
+                                    title = if (isSelected) "当前 Host" else "切换 Host",
+                                    icon = Icons.Outlined.Hub,
+                                    trailing = if (isSelected) { { DsSelectionCheck() } } else null,
+                                    enabled = !isSelected,
+                                    onClick = {
+                                        backend.selectHost(host.registrationId)
+                                        backend.refreshHosts()
+                                    }
+                                )
+                                DsSettingsRow(title = "编辑", icon = Icons.Outlined.Edit, showChevron = true, onClick = {
+                                    editingHostId = host.registrationId
+                                    hostLabel = host.label.orEmpty()
+                                    hostConnection = host.targetDescription
+                                    hostFormError = null
+                                    showHostDialog = true
+                                })
+                                DsSettingsRow(title = "删除", icon = Icons.Outlined.Delete, destructive = true, onClick = {
+                                    hostToDelete = host.registrationId to (host.label ?: host.targetDescription)
+                                })
                             }
-                            DsHairlineDivider()
                         }
                     }
-
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        DsButton(
-                            text = "添加 Host",
-                            kind = DsButtonKind.OUTLINE,
-                            minHeight = 38.dp,
-                            onClick = {
-                                editingHostId = null
-                                hostLabel = ""
-                                hostConnection = ""
-                                hostFormError = null
-                                showHostDialog = true
-                            }
-                        )
-                        DsButton(
-                            text = "刷新 Hosts",
-                            kind = DsButtonKind.TEXT,
-                            minHeight = 38.dp,
-                            onClick = backend::refreshHosts
-                        )
-                    }
+                }
+                DsSettingsGroup(2) { index ->
+                    if (index == 0) DsSettingsRow(title = "添加 Host", icon = Icons.Outlined.Add, showChevron = true, onClick = {
+                        editingHostId = null
+                        hostLabel = ""
+                        hostConnection = ""
+                        hostFormError = null
+                        showHostDialog = true
+                    })
+                    else DsSettingsRow(title = "刷新 Hosts", icon = Icons.Outlined.Refresh, onClick = backend::refreshHosts)
                 }
 
-                PaseoSection("启动策略", "控制 Agclio 是否自动拉起本机 Paseo Daemon") {
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        DsPresetChip("发现 / 按需连接", saved.startupPolicy == PaseoStartupPolicy.DISCOVERY_ONLY, onClick = {
-                            backend.setStartupPolicy(PaseoStartupPolicy.DISCOVERY_ONLY)
-                        })
-                        DsPresetChip("随 Agclio 启动", saved.startupPolicy == PaseoStartupPolicy.MANAGED, onClick = {
-                            backend.setStartupPolicy(PaseoStartupPolicy.MANAGED)
-                        })
-                    }
-                    if (saved.startupPolicy == PaseoStartupPolicy.MANAGED) {
-                        DsHintBanner(
-                            text = "已开启托管启动：Agclio 启动终端环境时将优先复用匹配 Daemon，无运行实例且未被手动停止时自动拉起后台进程。",
-                            icon = Icons.Outlined.WarningAmber,
-                            tone = DsStatusTone.WARNING
-                        )
-                    } else {
-                        Hint("仅在需要时自动发现并连接已有 Daemon，不会接管或自动启动本机进程。")
-                    }
+                DsSectionHeader("启动策略")
+                SettingsContentCard {
+                    SettingsSegments(
+                        listOf(PaseoStartupPolicy.DISCOVERY_ONLY to "按需", PaseoStartupPolicy.MANAGED to "随应用"),
+                        saved.startupPolicy, backend::setStartupPolicy
+                    )
+                    Text(
+                        if (saved.startupPolicy == PaseoStartupPolicy.MANAGED)
+                            "启动终端环境时复用匹配 Daemon；无运行实例且未被手动停止时自动启动。"
+                        else "按需发现并连接已有 Daemon。",
+                        style = AntiGemDesign.typography.rowSubtitle,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
                 }
-
                 key(saved.mode, saved.endpoint, saved.dataDirectory) {
                     PaseoToolsSetting(backend, connected)
                 }
-
-                FeatureGuideRow(
-                    title = "Paseo 使用指南",
-                    subtitle = "连接模式、启动策略与跨 Provider 工具委派说明",
-                    onClick = { showGuide = true }
-                )
             }
 
-            if (page == PaseoSettingsPage.DIAGNOSTICS) {
-                PaseoSection("连接与能力诊断", "协议版本、认证状态与 Daemon 特性") {
+            if (currentPage == PaseoSettingsPage.DIAGNOSTICS) {
+                DsSectionHeader("连接与能力诊断")
+                SettingsContentCard {
+                    if (diagnostic == null) {
+                        DsEmptyState(icon = Icons.Outlined.Info, title = "暂无诊断信息")
+                    } else {
                     Text("模式：${diagnostic?.mode ?: mode} · 地址：${diagnostic?.endpoint ?: endpoint}", style = MaterialTheme.typography.bodyMedium)
                     Text(
                         "Daemon：${if (diagnostic?.daemonOnline == true) "在线" else "离线"} · 握手：${if (diagnostic?.handshakeSuccessful == true) "成功" else "未成功"} · 认证：${if (diagnostic?.authenticationSuccessful == true) "成功" else "未确认"}",
@@ -369,11 +291,13 @@ fun PaseoSettingsScreen(backend: PaseoChatBackend) {
                     diagnostic?.error?.let {
                         DsHintBanner(text = "原因：$it", icon = Icons.Outlined.ErrorOutline, tone = DsStatusTone.DANGER)
                     }
+                    }
                 }
             }
 
-            if (page == PaseoSettingsPage.MODELS) {
-                PaseoSection("新 Agent 默认配置", "显式选择 Provider、模型和 Agent Profile") {
+            if (currentPage == PaseoSettingsPage.MODELS) {
+                DsSectionHeader("新 Agent 默认配置")
+                DsGroupedCard {
                     PaseoChoice("Provider", providers.filter { it.available }.map { it.id }, selectedProviderId) { value ->
                         provider = value
                         model = ""
@@ -399,16 +323,58 @@ fun PaseoSettingsScreen(backend: PaseoChatBackend) {
         }
     }
 
+    if (showLocalEditor) {
+        SettingsEditor(
+            title = "编辑连接",
+            onBack = { showLocalEditor = false },
+            canSave = mode == PaseoConnectionMode.AUTO || endpoint.isNotBlank(),
+            onSave = {
+                localSaveError = if (mode == PaseoConnectionMode.MANUAL && !isValidWsEndpoint(endpoint)) {
+                    "地址必须是有效的 ws:// 或 wss:// 地址"
+                } else null
+                if (localSaveError == null) {
+                    runCatching {
+                        backend.saveConnectionConfig(saved.copy(
+                            mode = mode,
+                            endpoint = endpoint.trim(),
+                            authMode = auth,
+                            dataDirectory = dataDirectory.trim(),
+                            password = password.ifBlank { saved.password }
+                        ))
+                    }.onSuccess { showLocalEditor = false }.onFailure { localSaveError = it.message }
+                }
+            }
+        ) {
+            DsSectionHeader("连接模式")
+            SettingsSegments(listOf(PaseoConnectionMode.AUTO to "自动", PaseoConnectionMode.MANUAL to "手动"), mode, { mode = it })
+            DsTextField(value = endpoint, onValueChange = { endpoint = it }, label = "Daemon WebSocket 地址", singleLine = true)
+            DsSectionHeader("认证方式")
+            SettingsSegments(listOf(
+                PaseoAuthMode.LOCAL_CREDENTIAL to "本地凭据",
+                PaseoAuthMode.PASSWORD to "密码",
+                PaseoAuthMode.NONE to "无认证"
+            ), auth, { auth = it })
+            if (auth == PaseoAuthMode.PASSWORD) {
+                DsPasswordField(value = password, onValueChange = { password = it }, label = "Daemon 密码",
+                    showDescription = "显示密码", hideDescription = "隐藏密码")
+            }
+            if (auth == PaseoAuthMode.LOCAL_CREDENTIAL) {
+                DsTextField(value = dataDirectory, onValueChange = { dataDirectory = it }, label = "Paseo 数据目录", singleLine = true)
+            }
+            localSaveError?.let { DsHintBanner(text = it, tone = DsStatusTone.DANGER) }
+        }
+    }
+
     if (showHostDialog) {
-        DsConfirmDialog(
+        SettingsEditor(
             title = if (editingHostId == null) "添加 Paseo Host" else "编辑 Paseo Host",
-            confirmLabel = "保存",
-            dismissLabel = "取消",
-            onConfirm = {
+            onBack = { showHostDialog = false },
+            canSave = hostConnection.isNotBlank(),
+            onSave = {
                 val conn = hostConnection.trim()
                 if (conn.isBlank()) {
                     hostFormError = "请输入连接地址"
-                    return@DsConfirmDialog
+                    return@SettingsEditor
                 }
                 val targetId = editingHostId
                 if (targetId == null) {
@@ -417,8 +383,7 @@ fun PaseoSettingsScreen(backend: PaseoChatBackend) {
                     backend.updateHost(targetId, label = hostLabel.trim().ifBlank { null }, connection = conn)
                 }
                 showHostDialog = false
-            },
-            onDismiss = { showHostDialog = false }
+            }
         ) {
             DsTextField(value = hostLabel, onValueChange = { hostLabel = it }, label = "名称（可选）", singleLine = true)
             DsTextField(value = hostConnection, onValueChange = { hostConnection = it; hostFormError = null }, label = "连接字符串 / 地址", singleLine = true, isError = hostFormError != null, supportingText = hostFormError)
@@ -493,41 +458,30 @@ private fun PaseoToolsSetting(backend: PaseoChatBackend, connected: Boolean) {
         enabled = null
         if (connected) load()
     }
-    PaseoSection("允许 Agent 使用 Paseo 工具", "允许 Agent 跨 Provider 委派。改动在下次创建、恢复或重载会话时生效。") {
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-            Text(if (!connected) "请先连接 Daemon" else if (enabled == null) "工具状态未确认" else "注入 Paseo 工具")
-            DsSwitch(
-                checked = enabled == true,
-                enabled = connected && enabled != null && !busy,
-                onCheckedChange = { next -> scope.launch { load(next) } }
-            )
-        }
-        failure?.let {
-            DsHintBanner(
-                text = it,
-                icon = Icons.Outlined.ErrorOutline,
-                tone = DsStatusTone.DANGER,
-                actionLabel = if (connected && !busy) "重新读取" else null,
-                onAction = if (connected && !busy) { { scope.launch { load() } } } else null
-            )
-        }
+    DsSettingsGroup(1) {
+        DsSettingsRow(
+            title = "注入 Paseo 工具",
+            subtitle = if (!connected) "请先连接 Daemon" else if (busy) "正在读取或保存" else if (enabled == null) "工具状态未确认" else "跨 Provider 委派，下次创建、恢复或重载会话生效",
+            trailing = {
+                DsSwitch(checked = enabled == true, enabled = connected && enabled != null && !busy,
+                    onCheckedChange = { next -> scope.launch { load(next) } })
+            }
+        )
+    }
+    failure?.let {
+        DsHintBanner(
+            text = it,
+            icon = Icons.Outlined.ErrorOutline,
+            tone = DsStatusTone.DANGER,
+            actionLabel = if (connected && !busy) "重新读取" else null,
+            onAction = if (connected && !busy) { { scope.launch { load() } } } else null
+        )
     }
 }
 
 private fun isValidWsEndpoint(endpoint: String): Boolean {
     val uri = runCatching { URI(endpoint.trim()) }.getOrNull() ?: return false
     return uri.scheme in setOf("ws", "wss") && !uri.host.isNullOrBlank()
-}
-
-@Composable
-private fun PaseoSection(title: String, subtitle: String, content: @Composable ColumnScope.() -> Unit) {
-    DsGroupedCard {
-        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Text(title, style = AntiGemDesign.typography.rowTitle)
-            if (subtitle.isNotBlank()) Text(subtitle, style = AntiGemDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            content()
-        }
-    }
 }
 
 @Composable

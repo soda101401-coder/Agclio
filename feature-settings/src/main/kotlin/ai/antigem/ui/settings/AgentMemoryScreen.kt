@@ -392,11 +392,9 @@ private fun MemoryEditor(
     var confirmDelete by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
 
-    DsConfirmDialog(
+    SettingsEditor(
         title = if (isNew) stringResource(R.string.agent_memory_screen_new_memory) else stringResource(R.string.agent_memory_screen_edit_memory),
-        confirmLabel = if (saving) stringResource(R.string.claude_providers_page_saving) else stringResource(R.string.claude_providers_page_save),
-        dismissLabel = stringResource(R.string.accounts_ui_cancel),
-        onConfirm = {
+        onSave = {
             saving = true
             error = null
             scope.launch {
@@ -417,11 +415,10 @@ private fun MemoryEditor(
                 }
             }
         },
-        onDismiss = { if (!saving) onDismiss() },
-        confirmEnabled = !saving && name.isNotBlank() && text.isNotBlank() && (!oneProject || project.isNotBlank()),
-        properties = DialogProperties(usePlatformDefaultWidth = false)
+        onBack = { if (!saving) onDismiss() },
+        canSave = !saving && name.isNotBlank() && text.isNotBlank() && (!oneProject || project.isNotBlank())
     ) {
-        Column(Modifier.fillMaxWidth().heightIn(max = 460.dp).verticalScroll(rememberScrollState())) {
+        Column(Modifier.fillMaxWidth()) {
             DsTextField(
                 value = name,
                 onValueChange = { name = it },
@@ -450,13 +447,21 @@ private fun MemoryEditor(
                 modifier = Modifier.fillMaxWidth()
             )
             Spacer(Modifier.height(14.dp))
-            Text(stringResource(R.string.agent_memory_screen_mode), fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-            MemoryOption("始终", "每个聊天都会完整带上它。", always) { always = true }
-            MemoryOption("被动", "相关时列出；智能体需要时才读取。", !always) { always = false }
+            Text(stringResource(R.string.agent_memory_screen_mode), style = MaterialTheme.typography.titleSmall)
+            SettingsSegments(
+                listOf(true to stringResource(R.string.agclio_memory_always), false to stringResource(R.string.agclio_memory_passive)),
+                always, { always = it }
+            )
+            Text(stringResource(if (always) R.string.agclio_memory_always_desc else R.string.agclio_memory_passive_desc),
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             Spacer(Modifier.height(10.dp))
-            Text(stringResource(R.string.agent_memory_screen_scope), fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-            MemoryOption("所有项目", "任何聊天都能用到。", !oneProject) { oneProject = false }
-            MemoryOption("单个项目", "只有该项目文件夹里的聊天能用。", oneProject) { oneProject = true }
+            Text(stringResource(R.string.agent_memory_screen_scope), style = MaterialTheme.typography.titleSmall)
+            SettingsSegments(
+                listOf(false to stringResource(R.string.agclio_memory_all), true to stringResource(R.string.agclio_memory_project)),
+                oneProject, { oneProject = it }
+            )
+            Text(stringResource(if (oneProject) R.string.agclio_memory_project_desc else R.string.agclio_memory_all_desc),
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             if (oneProject) {
                 Spacer(Modifier.height(6.dp))
                 DsTextField(
@@ -471,15 +476,10 @@ private fun MemoryEditor(
                     Spacer(Modifier.height(6.dp))
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                         knownProjects.forEach { p ->
-                            FilterChip(
+                            ai.antigem.ui.designsystem.DsPresetChip(
+                                label = p.trimEnd('/').substringAfterLast('/').ifBlank { p },
                                 selected = p == project.trim(),
-                                onClick = { project = p },
-                                label = {
-                                    Text(
-                                        p.trimEnd('/').substringAfterLast('/').ifBlank { p },
-                                        fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis
-                                    )
-                                }
+                                onClick = { project = p }
                             )
                         }
                     }
@@ -526,24 +526,6 @@ private fun MemoryEditor(
             onDismiss = { confirmDelete = false },
             destructive = true
         )
-    }
-}
-
-@Composable
-private fun MemoryOption(title: String, subtitle: String, selected: Boolean, onSelect: () -> Unit) {
-    Row(
-        Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(10.dp))
-            .selectable(selected = selected, onClick = onSelect)
-            .padding(vertical = 4.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        DsRadioButton(selected = selected, onClick = onSelect)
-        Column(Modifier.weight(1f)) {
-            Text(title, fontSize = 14.sp)
-            Text(subtitle, fontSize = 11.5.sp, lineHeight = 15.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        }
     }
 }
 

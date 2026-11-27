@@ -5,6 +5,10 @@
 
 package ai.antigem.ui.settings
 
+import ai.antigem.data.preferences.ChatInlineAccent
+import ai.antigem.data.preferences.ChatDisplayPrefs
+import androidx.compose.ui.semantics.Role
+import androidx.compose.foundation.selection.toggleable
 import androidx.annotation.StringRes
 import ai.antigem.theme.AppColors
 import ai.antigem.core.resources.R
@@ -198,16 +202,11 @@ private fun ThemesSubScreen(
             .padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        ai.antigem.ui.designsystem.DsSectionHeader(
-            title = stringResource(R.string.settings_dialog_color_theme)
-        )
-
         val themes = listOf(
             Triple("SYSTEM", stringResource(R.string.review_ui_theme_system), Icons.Outlined.BrightnessAuto),
             Triple("LIGHT", stringResource(R.string.review_ui_theme_light), Icons.Outlined.LightMode),
             Triple("DARK", stringResource(R.string.review_ui_theme_dark), Icons.Outlined.DarkMode)
         )
-        val themeIcons = remember(themes) { themes.associate { it.first to it.third } }
         val themeOptions = remember(themes) {
             themes.map { (mode, label, _) ->
                 ai.antigem.ui.designsystem.DsSegmentOption(value = mode, label = label)
@@ -222,40 +221,8 @@ private fun ThemesSubScreen(
         }
 
         ai.antigem.ui.designsystem.DsGroupedCard {
-            Box(modifier = Modifier.fillMaxWidth().padding(12.dp)) {
-                ai.antigem.ui.designsystem.DsSlidingSelector(
-                    style = ai.antigem.ui.designsystem.DsSlidingSelectorStyle.HighContrast,
-                    options = themeOptions,
-                    selected = normalizedThemeMode,
-                    onSelect = onSetThemeMode,
-                    equalWidth = true,
-                    contentPadding = PaddingValues(4.dp),
-                    itemSpacing = 4.dp,
-                    itemContentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp),
-                    minItemHeight = 42.dp
-                ) { option, _, contentColor ->
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        themeIcons[option.value]?.let { icon ->
-                            Icon(
-                                imageVector = icon,
-                                contentDescription = null,
-                                tint = contentColor,
-                                modifier = Modifier.size(16.dp)
-                            )
-                        }
-                        Text(
-                            text = option.label,
-                            fontSize = 13.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            color = contentColor,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-                }
+            Box(Modifier.fillMaxWidth().padding(AntiGemDesign.spacing.md)) {
+                SettingsSegments(themeOptions.map { it.value to it.label }, normalizedThemeMode, onSetThemeMode)
             }
         }
     }
@@ -322,23 +289,7 @@ private fun AppearanceSubScreen(
                                 stringResource(R.string.agclio_ui_nav_capsule_workspace)
                             )
                         )
-                    ai.antigem.ui.designsystem.DsSlidingSelector(
-                        style = ai.antigem.ui.designsystem.DsSlidingSelectorStyle.HighContrast,
-                        options = navStyleOptions,
-                        selected = navStyle,
-                        onSelect = { style ->
-                            ai.antigem.data.preferences.ChatNavStylePrefs.setStyle(navCtx, style)
-                        },
-                        equalWidth = true,
-                        contentPadding = PaddingValues(4.dp),
-                        itemSpacing = 4.dp,
-                        itemContentPadding = PaddingValues(horizontal = 8.dp, vertical = 9.dp),
-                        minItemHeight = 40.dp,
-                        textStyle = MaterialTheme.typography.labelMedium.copy(
-                            fontSize = 12.5.sp,
-                            fontWeight = FontWeight.SemiBold
-                        )
-                    )
+                    SettingsSegments(navStyleOptions.map { it.value to it.label }, navStyle, { style -> ai.antigem.data.preferences.ChatNavStylePrefs.setStyle(navCtx, style) })
                 }
                 1 -> AppearanceInlineControl(stringResource(R.string.agclio_ui_message_display)) {
                     val displayModeOptions = listOf(
@@ -346,21 +297,7 @@ private fun AppearanceSubScreen(
                             ai.antigem.ui.designsystem.DsSegmentOption(ai.antigem.domain.model.ChatDisplayMode.STANDARD, stringResource(R.string.agclio_ui_display_standard)),
                             ai.antigem.ui.designsystem.DsSegmentOption(ai.antigem.domain.model.ChatDisplayMode.DETAILED, stringResource(R.string.agclio_ui_display_detailed))
                         )
-                    ai.antigem.ui.designsystem.DsSlidingSelector(
-                        style = ai.antigem.ui.designsystem.DsSlidingSelectorStyle.HighContrast,
-                        options = displayModeOptions,
-                        selected = displayPolicy.mode,
-                        onSelect = { mode -> ai.antigem.data.preferences.ChatDisplayPrefs.setMode(mode) },
-                        equalWidth = true,
-                        contentPadding = PaddingValues(4.dp),
-                        itemSpacing = 4.dp,
-                        itemContentPadding = PaddingValues(horizontal = 10.dp, vertical = 9.dp),
-                        minItemHeight = 40.dp,
-                        textStyle = MaterialTheme.typography.labelMedium.copy(
-                            fontSize = 13.sp,
-                            fontWeight = FontWeight.SemiBold
-                        )
-                    )
+                    SettingsSegments(displayModeOptions.map { it.value to it.label }, displayPolicy.mode, { mode -> ai.antigem.data.preferences.ChatDisplayPrefs.setMode(mode) })
                 }
                 2 -> AppearanceInlineControl(stringResource(R.string.agclio_ui_chat_font), "${(chatFontScale * 100).toInt()}%") {
                     DsSlider(
@@ -400,12 +337,15 @@ private fun AppearanceSubScreen(
         }
 
         DsSectionHeader(stringResource(R.string.agclio_ui_chat))
-        DsSettingsGroup(2, containerColor = cardBg) { index ->
+        DsSettingsGroup(3, containerColor = cardBg) { index ->
             when (index) {
                 0 -> AppearanceInlineControl(stringResource(R.string.agclio_ui_running_glow)) {
                     ComposerGlowSettingsSection(glow)
                 }
-                1 -> AppearanceDetailRow(stringResource(R.string.agclio_ui_chat_shortcuts), stringResource(R.string.agclio_ui_item_count, chatHeaderItems.size), opened == "chatIcons", { toggle("chatIcons") }) {
+                1 -> AppearanceInlineControl(stringResource(R.string.agclio_inline_accent)) {
+                    ChatInlineAccentSettings()
+                }
+                2 -> AppearanceDetailRow(stringResource(R.string.agclio_ui_chat_shortcuts), stringResource(R.string.agclio_ui_item_count, chatHeaderItems.size), opened == "chatIcons", { toggle("chatIcons") }) {
                     AppearanceShortcutList(chatHeaderItems, onSetChatHeaderItems, floating = false)
                 }
             }
@@ -465,21 +405,7 @@ private fun AppearanceSubScreen(
                         ai.antigem.ui.designsystem.DsSegmentOption(10, "10s"),
                         ai.antigem.ui.designsystem.DsSegmentOption(15, "15s")
                     )
-                    ai.antigem.ui.designsystem.DsSlidingSelector(
-                        style = ai.antigem.ui.designsystem.DsSlidingSelectorStyle.HighContrast,
-                        options = timeouts,
-                        selected = floatingSwitcherAutoCollapseSec,
-                        onSelect = onSetFloatingSwitcherAutoCollapseSec,
-                        equalWidth = true,
-                        contentPadding = PaddingValues(3.dp),
-                        itemSpacing = 2.dp,
-                        itemContentPadding = PaddingValues(horizontal = 4.dp, vertical = 7.dp),
-                        minItemHeight = 34.dp,
-                        textStyle = MaterialTheme.typography.labelSmall.copy(
-                            fontSize = 11.5.sp,
-                            fontWeight = FontWeight.SemiBold
-                        )
-                    )
+                    SettingsSegments(timeouts.map { it.value to it.label }, floatingSwitcherAutoCollapseSec, onSetFloatingSwitcherAutoCollapseSec)
 
                 }
                 2 -> AppearanceDetailRow(stringResource(R.string.agclio_ui_icon_order), stringResource(R.string.agclio_ui_item_count, floatingSwitcherItems.size), opened == "floatingIcons", { toggle("floatingIcons") }) {
@@ -589,13 +515,17 @@ private fun AppearanceShortcutList(items: List<String>, onSetItems: (List<String
             else -> Icons.Outlined.ChatBubbleOutline
         }
         val order = current.indexOf(id)
-        val contentColor = if (checked) MaterialTheme.colorScheme.onSurface
-            else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f)
+        val contentColor = MaterialTheme.colorScheme.onSurface
         val moveTint = MaterialTheme.colorScheme.onSurface
         val disabledMoveTint = moveTint.copy(alpha = AntiGemDesign.alpha.disabled)
+        val canToggle = !checked || !floating || current.size > 1
         key(id) {
             Row(
-                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                    .toggleable(value = checked, enabled = canToggle, role = Role.Checkbox) { select ->
+                        if (select) onSetItems(current + id)
+                        else if (!floating || current.size > 1) onSetItems(current.filterNot { it == id })
+                    },
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Icon(
@@ -633,11 +563,8 @@ private fun AppearanceShortcutList(items: List<String>, onSetItems: (List<String
                 }
                 DsCheckbox(
                     checked = checked,
-                    onCheckedChange = { select ->
-                        if (select) onSetItems(current + id)
-                        else if (!floating || current.size > 1) onSetItems(current.filterNot { it == id })
-                    },
-                    enabled = !checked || !floating || current.size > 1
+                    onCheckedChange = null,
+                    enabled = canToggle
                 )
             }
         }
@@ -709,6 +636,34 @@ private fun ComposerGlowSettingsSection(config: ai.antigem.data.preferences.Comp
                 minItemHeight = AntiGemDesign.sizes.touchTarget,
                 textStyle = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
                 onPreviewChange = { previewPreset = it }
+            )
+        }
+    }
+}
+
+@Composable
+private fun ChatInlineAccentSettings() {
+    val selected by ChatDisplayPrefs.inlineAccent.collectAsState()
+    val isDark = isAppInDarkTheme()
+    val options = ChatInlineAccent.entries.map { accent ->
+        accent to stringResource(when (accent) {
+            ChatInlineAccent.BLUE -> R.string.agclio_inline_accent_blue
+            ChatInlineAccent.TEAL -> R.string.agclio_inline_accent_teal
+            ChatInlineAccent.INDIGO -> R.string.agclio_inline_accent_indigo
+            ChatInlineAccent.SKY -> R.string.agclio_inline_accent_sky
+            ChatInlineAccent.MONO -> R.string.agclio_inline_accent_mono
+        })
+    }
+    SettingsSegments(options, selected, ChatDisplayPrefs::setInlineAccent)
+    Surface(
+        shape = RoundedCornerShape(AntiGemDesign.radii.lg),
+        color = MaterialTheme.colorScheme.background,
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        CompositionLocalProvider(ai.antigem.ui.components.LocalChatInlineAccent provides Color(selected.argb(isDark))) {
+            ai.antigem.ui.components.FormattedInlineText(
+                text = stringResource(R.string.agclio_inline_accent_preview),
+                modifier = Modifier.padding(AntiGemDesign.spacing.md)
             )
         }
     }

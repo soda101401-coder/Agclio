@@ -11,9 +11,20 @@ import kotlinx.coroutines.flow.asStateFlow
  * Persistent user preferences for unified chat message display density and block visibility.
  * Decoupled from raw session history, model context, and backend persistence.
  */
+enum class ChatInlineAccent(val lightArgb: Long, val darkArgb: Long) {
+    BLUE(0xFF2E66D4L, 0xFF7AA2F7L),
+    TEAL(0xFF0F766EL, 0xFF5EEAD4L),
+    INDIGO(0xFF4F46E5L, 0xFFA5B4FCL),
+    SKY(0xFF0284C7L, 0xFF38BDF8L),
+    MONO(0xFF18181BL, 0xFFF4F4F5L);
+
+    fun argb(isDark: Boolean): Long = if (isDark) darkArgb else lightArgb
+}
+
 object ChatDisplayPrefs {
     private const val PREFS_NAME = "chat_display_policy"
     private const val KEY_MODE = "mode"
+    private const val KEY_INLINE_ACCENT = "inline_accent"
     private const val KEY_SHOW_THINKING = "show_thinking"
     private const val KEY_SHOW_TOOL_CALLS = "show_tool_calls"
     private const val KEY_SHOW_TOOL_RESULTS = "show_tool_results"
@@ -25,11 +36,16 @@ object ChatDisplayPrefs {
     private val _policy = MutableStateFlow(ChatDisplayPolicy.forMode(ChatDisplayMode.STANDARD))
     val policy: StateFlow<ChatDisplayPolicy> = _policy.asStateFlow()
 
+    private val _inlineAccent = MutableStateFlow(ChatInlineAccent.BLUE)
+    val inlineAccent: StateFlow<ChatInlineAccent> = _inlineAccent.asStateFlow()
+
     @Synchronized
     fun init(context: Context) {
         if (prefs != null) return
         val sp = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         prefs = sp
+        val accentName = sp.getString(KEY_INLINE_ACCENT, ChatInlineAccent.BLUE.name)
+        _inlineAccent.value = ChatInlineAccent.entries.firstOrNull { it.name == accentName } ?: ChatInlineAccent.BLUE
         val modeName = sp.getString(KEY_MODE, ChatDisplayMode.STANDARD.name)
         val mode = ChatDisplayMode.entries.firstOrNull { it.name == modeName } ?: ChatDisplayMode.STANDARD
         val defaults = ChatDisplayPolicy.forMode(mode)
@@ -40,6 +56,11 @@ object ChatDisplayPrefs {
             showToolResults = sp.getBoolean(KEY_SHOW_TOOL_RESULTS, defaults.showToolResults),
             showIntermediateText = sp.getBoolean(KEY_SHOW_INTERMEDIATE, defaults.showIntermediateText)
         )
+    }
+
+    fun setInlineAccent(accent: ChatInlineAccent) {
+        _inlineAccent.value = accent
+        prefs?.edit()?.putString(KEY_INLINE_ACCENT, accent.name)?.apply()
     }
 
     fun setMode(mode: ChatDisplayMode) {

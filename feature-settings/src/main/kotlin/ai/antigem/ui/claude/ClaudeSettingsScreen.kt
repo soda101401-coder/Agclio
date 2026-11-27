@@ -1,5 +1,8 @@
 package ai.antigem.ui.claude
 
+import ai.antigem.ui.designsystem.DsHintBanner
+import ai.antigem.ui.designsystem.DsGroupedCard
+import ai.antigem.ui.designsystem.DsDisclosureHeader
 import ai.antigem.ui.settings.AgentMcpHeader
 import ai.antigem.ui.settings.AgentMcpPresets
 import ai.antigem.ui.settings.AgentMcpPresetUi
@@ -266,7 +269,9 @@ private fun AccountPage(deps: ClaudeSettingsDeps) {
 
     SettingsContentCard {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("Claude Code CLI", fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+            ai.antigem.ui.components.AgentBrandLogo(agent = ai.antigem.domain.model.AgentKind.CLAUDE, size = 32.dp, tone = ai.antigem.ui.components.BrandLogoTone.BrandColor, contentDescription = "Claude Code")
+            Spacer(Modifier.width(12.dp))
+            Text("Claude Code CLI", style = AntiGemDesign.typography.rowTitle, modifier = Modifier.weight(1f))
             DsIconButton(icon = Icons.Outlined.Refresh, label = stringResource(R.string.agent_sheet_ui_refresh), onClick = { deps.account.refreshStatus() })
         }
         when (state) {
@@ -291,19 +296,7 @@ private fun AccountPage(deps: ClaudeSettingsDeps) {
                 enabled = !running, busy = running) { deps.config.startCliJob("update") }
         }
         job?.let { j ->
-            Spacer(Modifier.height(8.dp))
-            Text(
-                "${j.kind}: " + if (j.running) "运行中…" else "已完成（退出码 ${j.exit_code}）",
-                fontSize = 12.sp,
-                color = if (!j.running && j.exit_code != 0) QuotaRed else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f)
-            )
-            Surface(shape = RoundedCornerShape(8.dp), color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.05f), modifier = Modifier.fillMaxWidth()) {
-                Text(
-                    j.log.lines().takeLast(30).joinToString("\n"),
-                    fontFamily = FontFamily.Monospace, fontSize = 10.5.sp,
-                    modifier = Modifier.heightIn(max = 220.dp).verticalScroll(rememberScrollState()).padding(8.dp)
-                )
-            }
+            ai.antigem.ui.settings.AgentCliJobFeedback(j.kind, j.running, j.exit_code, j.log)
         }
     }
 
@@ -640,14 +633,7 @@ private fun McpPage(deps: ClaudeSettingsDeps, onOpenRea: () -> Unit, onOpenReaGr
 
     when {
         servers.isEmpty() && loading && ops.isEmpty() -> SettingsContentCard {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp, color = AppColors.primary)
-                Spacer(Modifier.width(10.dp))
-                Column {
-                    Text(stringResource(R.string.claude_settings_screen_checking_mcp_servers), fontWeight = FontWeight.SemiBold, fontSize = 13.5.sp)
-                    Hint(stringResource(R.string.claude_settings_screen_claude_code_starts_each_server_to_list))
-                }
-            }
+            DsLoadingRow(stringResource(R.string.claude_settings_screen_checking_mcp_servers))
         }
         servers.isEmpty() && ops.isEmpty() -> SettingsContentCard {
             DsEmptyState(
@@ -674,21 +660,11 @@ private fun McpPage(deps: ClaudeSettingsDeps, onOpenRea: () -> Unit, onOpenReaGr
         val transport = cfgStr("type") ?: if (cfgStr("url") != null) "http" else "stdio"
         val target = cfgStr("url") ?: listOfNotNull(cfgStr("command"),
             (cfg?.get("args") as? kotlinx.serialization.json.JsonArray)?.joinToString(" ") { (it as? JsonPrimitive)?.content.orEmpty() }).joinToString(" ").trim()
-        SettingsContentCard {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Box(Modifier.size(32.dp).clip(RoundedCornerShape(8.dp)).background(transportColor(transport).copy(alpha = 0.12f)), contentAlignment = Alignment.Center) {
-                    Icon(Icons.Outlined.Extension, null, tint = transportColor(transport), modifier = Modifier.size(18.dp))
-                }
-                Spacer(Modifier.width(10.dp))
-                Column(Modifier.weight(1f)) {
-                    Text(srv.name, fontWeight = FontWeight.Bold, fontSize = 14.5.sp)
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                        TransportBadge(transport)
-                        Badge(statusLabel, statusColor)
-                        (srv.scope ?: srv.source)?.let { Hint(scopeLabel(it)) }
-                    }
-                }
-                when {
+        DsGroupedCard {
+            DsSettingsRow(
+                title = srv.name, leading = { Icon(Icons.Outlined.Hub, contentDescription = null, tint = statusColor) },
+                subtitle = listOfNotNull(transport, statusLabel, (srv.scope ?: srv.source)?.let { scopeLabel(it) }).joinToString(" · "),
+                trailing = { when {
                     op != null -> CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp, color = AppColors.primary)
                     srv.scope in setOf("user", "project", "local") -> DsIconButton(
                         icon = Icons.Outlined.Delete,
@@ -696,10 +672,10 @@ private fun McpPage(deps: ClaudeSettingsDeps, onOpenRea: () -> Unit, onOpenReaGr
                         tint = QuotaRed.copy(alpha = 0.8f),
                         onClick = { toDelete = srv }
                     )
-                }
-            }
+                } }
+            )
+            Column(Modifier.padding(horizontal = SettingsDesign.PageGutter, vertical = AntiGemDesign.spacing.sm)) {
             if (target.isNotBlank()) {
-                Spacer(Modifier.height(8.dp))
                 Surface(Modifier.fillMaxWidth(), shape = RoundedCornerShape(8.dp), color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f)) {
                     Text(if (transport == "stdio") "> $target" else stringResource(R.string.claude_settings_screen_url, target.toString()), fontSize = 11.5.sp, fontFamily = FontFamily.Monospace,
                         maxLines = 2, overflow = TextOverflow.Ellipsis, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.8f),
@@ -720,14 +696,13 @@ private fun McpPage(deps: ClaudeSettingsDeps, onOpenRea: () -> Unit, onOpenReaGr
             if (srv.tools.isNotEmpty()) {
                 val open = srv.name in expandedTools
                 Spacer(Modifier.height(6.dp))
-                Row(
-                    Modifier.fillMaxWidth().clip(RoundedCornerShape(6.dp)).clickable { expandedTools = if (open) expandedTools - srv.name else expandedTools + srv.name }.padding(vertical = 4.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(stringResource(R.string.claude_settings_screen_tools, srv.tools.size.toString()), fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = AppColors.primary, modifier = Modifier.weight(1f))
-                    Text(if (open) stringResource(R.string.claude_settings_screen_hide) else stringResource(R.string.claude_settings_screen_show), fontSize = 11.5.sp, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.55f))
-                }
-                if (open) {
+                DsDisclosureHeader(
+                    title = stringResource(R.string.claude_settings_screen_tools, srv.tools.size.toString()),
+                    expanded = open,
+                    onToggle = { expandedTools = if (open) expandedTools - srv.name else expandedTools + srv.name },
+                    compact = true
+                )
+                DsExpandableContent(expanded = open) {
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         srv.tools.forEach { tool ->
                             Surface(shape = RoundedCornerShape(5.dp), color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)) {
@@ -736,6 +711,7 @@ private fun McpPage(deps: ClaudeSettingsDeps, onOpenRea: () -> Unit, onOpenReaGr
                         }
                     }
                 }
+            }
             }
         }
     }

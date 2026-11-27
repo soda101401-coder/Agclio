@@ -1,5 +1,9 @@
 package ai.antigem.ui.files
 
+import ai.antigem.ui.designsystem.DsSlidingSelectorStyle
+import ai.antigem.ui.designsystem.DsSegmentOption
+import ai.antigem.ui.designsystem.DsSlidingSelector
+import ai.antigem.ui.designsystem.DsActionItem
 import ai.antigem.core.resources.R
 import androidx.compose.ui.res.stringResource
 import androidx.compose.foundation.BorderStroke
@@ -722,96 +726,86 @@ internal fun ArchiveSheet(entry: ExplorerEntry, onExtractHere: () -> Unit, onExt
 
 // ---------------- sort & view ----------------
 
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
-internal fun ViewOptionsSheet(settings: ExplorerSettings, onChange: ((ExplorerSettings) -> ExplorerSettings) -> Unit, onForgetChoices: () -> Unit, rememberedCount: Int, onDismiss: () -> Unit) {
-    DsBottomSheet(onDismiss = onDismiss) {
-        Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(bottom = 28.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Text(stringResource(R.string.explorer_dialogs_sort_view), fontSize = 20.sp, fontWeight = FontWeight.SemiBold)
-            Text(stringResource(R.string.explorer_dialogs_sort_by), fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 8.dp))
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                SortBy.entries.forEach { s ->
-                    DsPresetChip(
-                        label = stringResource(when (s) {
-                            SortBy.NAME -> R.string.browser_screen_name
-                            SortBy.DATE -> R.string.workspace_file_sort_date
-                            SortBy.SIZE -> R.string.file_details_dialog_size
-                            SortBy.TYPE -> R.string.file_details_dialog_type
-                        }),
-                        selected = settings.sortBy == s,
-                        onClick = { onChange { it.copy(sortBy = s) } }
-                    )
-                }
-            }
-            ai.antigem.ui.designsystem.DsSlidingSelector(
-                options = listOf(
-                    ai.antigem.ui.designsystem.DsSegmentOption(false, stringResource(R.string.explorer_dialogs_ascending)),
-                    ai.antigem.ui.designsystem.DsSegmentOption(true, stringResource(R.string.explorer_dialogs_descending))
-                ),
-                selected = settings.descending,
-                onSelect = { desc -> onChange { it.copy(descending = desc) } },
-                modifier = Modifier.padding(top = 4.dp),
-                equalWidth = true,
-                contentPadding = PaddingValues(4.dp),
-                itemSpacing = 4.dp,
-                itemContentPadding = PaddingValues(horizontal = 8.dp, vertical = 9.dp),
-                minItemHeight = 38.dp
+internal fun ViewOptionsContent(
+    settings: ExplorerSettings,
+    pickingFolder: Boolean,
+    onChange: ((ExplorerSettings) -> ExplorerSettings) -> Unit,
+    onForgetChoices: () -> Unit,
+    rememberedCount: Int
+) {
+    Column(Modifier.widthIn(min = 220.dp), verticalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.xs)) {
+        Text(stringResource(R.string.explorer_dialogs_sort_view),
+            style = AntiGemDesign.typography.rowTitle,
+            modifier = Modifier.padding(horizontal = AntiGemDesign.spacing.md, vertical = AntiGemDesign.spacing.sm))
+        Text(stringResource(R.string.explorer_dialogs_sort_by),
+            style = AntiGemDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(horizontal = AntiGemDesign.spacing.md))
+        SortBy.entries.forEach { sort ->
+            DsActionItem(
+                text = { Text(stringResource(when (sort) {
+                    SortBy.NAME -> R.string.browser_screen_name
+                    SortBy.DATE -> R.string.workspace_file_sort_date
+                    SortBy.SIZE -> R.string.agclio_explorer_size_count
+                    SortBy.TYPE -> R.string.file_details_dialog_type
+                })) },
+                leadingIcon = { Icon(when (sort) {
+                    SortBy.NAME -> Icons.Outlined.SortByAlpha
+                    SortBy.DATE -> Icons.Outlined.Schedule
+                    SortBy.SIZE -> Icons.Outlined.Sort
+                    SortBy.TYPE -> Icons.Outlined.Description
+                }, contentDescription = null) },
+                selected = settings.sortBy == sort,
+                onClick = { onChange { it.copy(sortBy = sort) } }
             )
-            Text(stringResource(R.string.explorer_dialogs_layout), fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 8.dp))
-            ai.antigem.ui.designsystem.DsSlidingSelector(
+        }
+        DsHairlineDivider()
+        Column(Modifier.fillMaxWidth().padding(horizontal = AntiGemDesign.spacing.md),
+            verticalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.sm)) {
+            Text(stringResource(R.string.agclio_explorer_sort_direction),
+                style = AntiGemDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            DsSlidingSelector(
                 options = listOf(
-                    ai.antigem.ui.designsystem.DsSegmentOption(false, stringResource(R.string.explorer_dialogs_list)),
-                    ai.antigem.ui.designsystem.DsSegmentOption(true, stringResource(R.string.explorer_dialogs_grid))
-                ),
-                selected = settings.grid,
-                onSelect = { grid -> onChange { it.copy(grid = grid) } },
-                equalWidth = true,
-                contentPadding = PaddingValues(4.dp),
-                itemSpacing = 4.dp,
-                itemContentPadding = PaddingValues(horizontal = 8.dp, vertical = 9.dp),
-                minItemHeight = 38.dp
-            ) { option, _, contentColor ->
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    Icon(
-                        imageVector = if (option.value) Icons.Outlined.GridView else Icons.Outlined.ViewList,
-                        contentDescription = null,
-                        tint = contentColor,
-                        modifier = Modifier.size(17.dp)
-                    )
-                    Text(
-                        text = option.label,
-                        fontSize = 13.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = contentColor,
-                        maxLines = 1
-                    )
-                }
-            }
-            SwitchRow(stringResource(R.string.workspace_file_folders_first), settings.foldersFirst) { v -> onChange { it.copy(foldersFirst = v) } }
-            SwitchRow(stringResource(R.string.workspace_file_show_hidden), settings.showHidden, stringResource(R.string.workspace_file_hidden_help)) { v -> onChange { it.copy(showHidden = v) } }
-            SwitchRow(stringResource(R.string.workspace_file_thumbnails), settings.thumbnails) { v -> onChange { it.copy(thumbnails = v) } }
-            if (rememberedCount > 0) {
-                DsButton(
-                    text = stringResource(R.string.explorer_dialogs_forget_always_open_with_choices, rememberedCount.toString()),
-                    onClick = onForgetChoices,
-                    kind = DsButtonKind.TEXT
-                )
-            }
+                    DsSegmentOption(false, stringResource(R.string.explorer_dialogs_ascending)),
+                    DsSegmentOption(true, stringResource(R.string.explorer_dialogs_descending))
+                ), selected = settings.descending, onSelect = { desc -> onChange { it.copy(descending = desc) } },
+                modifier = Modifier.fillMaxWidth(), equalWidth = true, style = DsSlidingSelectorStyle.HighContrast
+            )
+            Text(stringResource(R.string.explorer_dialogs_layout),
+                style = AntiGemDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            DsSlidingSelector(
+                options = listOf(
+                    DsSegmentOption(false, stringResource(R.string.explorer_dialogs_list)),
+                    DsSegmentOption(true, stringResource(R.string.explorer_dialogs_grid))
+                ), selected = settings.grid, onSelect = { grid -> onChange { it.copy(grid = grid) } },
+                modifier = Modifier.fillMaxWidth(), equalWidth = true, style = DsSlidingSelectorStyle.HighContrast
+            )
         }
-    }
-}
-
-@Composable
-private fun SwitchRow(title: String, checked: Boolean, subtitle: String? = null, onChange: (Boolean) -> Unit) {
-    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).clickable { onChange(!checked) }.padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-        Column(Modifier.weight(1f)) {
-            Text(title, fontSize = 15.sp)
-            if (subtitle != null) Text(subtitle, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        DsHairlineDivider()
+        DsActionItem(
+            text = { Text(stringResource(R.string.workspace_file_folders_first)) },
+            leadingIcon = { ExplorerFolderIcon(20.dp) },
+            trailingIcon = { DsCheckbox(checked = pickingFolder || settings.foldersFirst, onCheckedChange = null) },
+            enabled = !pickingFolder,
+            onClick = { onChange { it.copy(foldersFirst = !it.foldersFirst) } }
+        )
+        DsActionItem(
+            text = { Text(stringResource(R.string.workspace_file_show_hidden)) },
+            leadingIcon = { Icon(Icons.Outlined.Visibility, contentDescription = null) },
+            trailingIcon = { DsCheckbox(checked = settings.showHidden, onCheckedChange = null) },
+            onClick = { onChange { it.copy(showHidden = !it.showHidden) } }
+        )
+        DsActionItem(
+            text = { Text(stringResource(R.string.workspace_file_thumbnails)) },
+            leadingIcon = { Icon(Icons.Outlined.Image, contentDescription = null) },
+            trailingIcon = { DsCheckbox(checked = settings.thumbnails, onCheckedChange = null) },
+            onClick = { onChange { it.copy(thumbnails = !it.thumbnails) } }
+        )
+        if (rememberedCount > 0) {
+            DsHairlineDivider()
+            DsActionItem(text = { Text(stringResource(R.string.explorer_dialogs_forget_always_open_with_choices, rememberedCount.toString())) },
+                onClick = onForgetChoices)
         }
-        DsSwitch(checked = checked, onCheckedChange = onChange)
     }
 }
 

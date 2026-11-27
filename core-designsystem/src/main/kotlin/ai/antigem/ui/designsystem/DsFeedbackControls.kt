@@ -175,3 +175,16 @@ fun DsDisclosureHeader(
             tint = colors.onSurfaceVariant, modifier = Modifier.size(AntiGemDesign.iconSizes.md).rotate(rotation))
     }
 }
+
+/** Unknown duration: no percentage; reduced motion uses a static track and status label. */
+@Composable
+fun DsIndeterminateProgress(label: String, modifier: Modifier = Modifier) {
+    Column(modifier, verticalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.sm)) {
+        Text(label, style = AntiGemDesign.typography.rowSubtitle)
+        if (AntiGemDesign.reducedMotion) {
+            Box(Modifier.fillMaxWidth().height(AntiGemDesign.borders.strong).background(dsSoftSelectedFill()))
+        } else {
+            LinearProgressIndicator(modifier = Modifier.fillMaxWidth(), color = dsHighContrastFill(), trackColor = dsSoftSelectedFill())
+        }
+    }
+}

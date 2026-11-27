@@ -369,7 +369,10 @@ internal fun ChatTimeline(
                         val chatWebViewCache = remember(currentConv?.id) { ai.antigem.ui.components.ChatWebViewCache(context) }
                         DisposableEffect(chatWebViewCache) { onDispose { chatWebViewCache.close() } }
 
+                        val inlineAccent by ai.antigem.data.preferences.ChatDisplayPrefs.inlineAccent.collectAsState()
+                        val inlineAccentColor = Color(inlineAccent.argb(isAppInDarkTheme()))
                         CompositionLocalProvider(
+                            ai.antigem.ui.components.LocalChatInlineAccent provides inlineAccentColor,
                             androidx.compose.ui.platform.LocalDensity provides customDensity,
                             ai.antigem.ui.components.LocalQuestionPanelActive provides true,
                             ai.antigem.ui.components.LocalChatWebViewCache provides chatWebViewCache

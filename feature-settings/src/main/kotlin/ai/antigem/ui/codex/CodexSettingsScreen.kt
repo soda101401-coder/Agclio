@@ -188,7 +188,7 @@ fun CodexSettingsScreen(
         // ---- account
         if (page == CodexSettingsPage.ACCOUNT) SettingsContentCard {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                ai.antigem.ui.agents.AgentMark(AgentKind.CODEX, size = 40.dp)
+                ai.antigem.ui.components.AgentBrandLogo(agent = ai.antigem.domain.model.AgentKind.CODEX, size = 32.dp, tone = ai.antigem.ui.components.BrandLogoTone.BrandColor, contentDescription = "Codex")
                 Spacer(Modifier.width(12.dp))
                 Column(Modifier.weight(1f)) {
                     Text("Codex", fontWeight = FontWeight.Bold, fontSize = 15.sp)
@@ -307,7 +307,7 @@ fun CodexSettingsScreen(
         // ---- server
         if (page == CodexSettingsPage.SERVER) SettingsContentCard {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                ai.antigem.ui.agents.AgentMark(ai.antigem.domain.model.AgentKind.CODEX, size = 40.dp)
+                ai.antigem.ui.components.AgentBrandLogo(agent = ai.antigem.domain.model.AgentKind.CODEX, size = 32.dp, tone = ai.antigem.ui.components.BrandLogoTone.BrandColor, contentDescription = "Codex")
                 Spacer(Modifier.width(12.dp))
                 Column(Modifier.weight(1f)) {
                     Text("Codex", style = AntiGemDesign.typography.rowTitle)
@@ -354,22 +354,7 @@ fun CodexSettingsScreen(
                     }
                 })
             job?.let { j ->
-                Spacer(Modifier.height(8.dp))
-                Text(
-                    (if (j.kind == "update") "更新" else "安装") + "：" + when {
-                        j.running -> "运行中…"
-                        j.exit_code == 0 -> "完成"
-                        else -> "失败"
-                    },
-                    fontSize = 12.sp,
-                    color = if (!j.running && j.exit_code != 0) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f)
-                )
-                Text(
-                    j.log.trim().lines().takeLast(14).joinToString("\n"),
-                    fontSize = 10.5.sp, fontFamily = FontFamily.Monospace, lineHeight = 14.sp,
-                    modifier = Modifier.fillMaxWidth().padding(top = 4.dp).clip(RoundedCornerShape(8.dp))
-                        .background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.05f)).padding(8.dp)
-                )
+                ai.antigem.ui.settings.AgentCliJobFeedback(j.kind, j.running, j.exit_code, j.log)
             }
             status?.error?.takeIf { state != CodexState.READY }?.let {
                 Spacer(Modifier.height(6.dp))

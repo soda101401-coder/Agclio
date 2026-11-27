@@ -125,6 +125,8 @@ fun AgyCliCard(modifier: Modifier = Modifier) {
     DsGroupedCard(modifier = modifier.fillMaxWidth()) {
         Column(Modifier.padding(14.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
+                ai.antigem.ui.components.AgentBrandLogo(agent = ai.antigem.domain.model.AgentKind.AGY, size = 32.dp, tone = ai.antigem.ui.components.BrandLogoTone.BrandColor, contentDescription = "Antigravity")
+                Spacer(Modifier.width(12.dp))
                 Text("Antigravity CLI", style = AntiGemDesign.typography.rowTitle, modifier = Modifier.weight(1f))
                 if (checking) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
                 else DsIconButton(icon = Icons.Outlined.Refresh, label = stringResource(R.string.agent_sheet_ui_refresh), onClick = { BridgeInfo.refreshAgyCli() })
@@ -166,19 +168,7 @@ fun AgyCliCard(modifier: Modifier = Modifier) {
                 }
             }
             job?.let { j ->
-                Spacer(Modifier.height(8.dp))
-                Text(
-                    "${j.kind}: " + if (j.running) stringResource(R.string.main_ui_running) else stringResource(R.string.main_ui_finished_exit, j.exitCode.toString()),
-                    fontSize = 12.sp,
-                    color = if (!j.running && j.exitCode != 0) Color.Red else subtle
-                )
-                Surface(shape = RoundedCornerShape(8.dp), color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.05f), modifier = Modifier.fillMaxWidth()) {
-                    Text(
-                        j.log.lines().takeLast(30).joinToString("\n"),
-                        fontFamily = FontFamily.Monospace, fontSize = 10.5.sp,
-                        modifier = Modifier.heightIn(max = 200.dp).verticalScroll(rememberScrollState()).padding(8.dp)
-                    )
-                }
+                ai.antigem.ui.settings.AgentCliJobFeedback(j.kind, j.running, j.exitCode, j.log)
             }
             DsSettingsRow(title = stringResource(R.string.agclio_agent_cli_details), showChevron = true,
                 onClick = { showDetails = !showDetails })

@@ -1,5 +1,9 @@
 package ai.antigem.ui.opencode
 
+import ai.antigem.ui.designsystem.DsLoadingRow
+import ai.antigem.ui.designsystem.DsGroupedCard
+import ai.antigem.ui.designsystem.DsStatusTone
+import ai.antigem.ui.designsystem.DsHintBanner
 import ai.antigem.ui.settings.McpDraft
 import ai.antigem.ui.settings.splitMcpCommand
 import ai.antigem.ui.settings.AgentMcpServerEditor
@@ -78,7 +82,6 @@ import ai.antigem.data.agent.opencode.a
 import ai.antigem.data.agent.opencode.o
 import ai.antigem.data.agent.opencode.str
 import ai.antigem.theme.QuotaGreen
-import ai.antigem.ui.claude.ClaudeCard
 import ai.antigem.ui.components.AppToastHelper
 import ai.antigem.ui.components.ChatToastType
 import kotlinx.coroutines.launch
@@ -167,13 +170,14 @@ fun OpenCodeMcpPage(backend: OpenCodeChatBackend, onOpenRea: () -> Unit = {}, on
     }
 
     AgentMcpHeader(servers.size, loading, { scope.launch { reload() } }, { draft = McpDraft() })
-    ClaudeCard {
-        error?.let { Text(it, fontSize = 11.5.sp, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(top = 4.dp)) }
-        if (servers.isEmpty() && error == null) {
-            DsEmptyState(icon = Icons.Outlined.Hub, title = "暂无 MCP 服务器")
+    DsGroupedCard {
+        error?.let { DsHintBanner(text = it, tone = DsStatusTone.DANGER, modifier = Modifier.padding(SettingsDesign.PageGutter)) }
+        when {
+            servers.isEmpty() && loading -> DsLoadingRow(label = "正在加载 MCP 服务器…", modifier = Modifier.padding(SettingsDesign.PageGutter))
+            servers.isEmpty() && error == null -> DsEmptyState(icon = Icons.Outlined.Hub, title = "暂无 MCP 服务器")
         }
         servers.forEachIndexed { i, srv ->
-            if (i > 0) DsHairlineDivider(Modifier.padding(vertical = 6.dp))
+            if (i > 0) DsHairlineDivider()
             val (label, color) = when (srv.status) {
                 "connected" -> "已连接" to AppColors.success
                 "failed" -> "失败" to MaterialTheme.colorScheme.error
@@ -183,19 +187,10 @@ fun OpenCodeMcpPage(backend: OpenCodeChatBackend, onOpenRea: () -> Unit = {}, on
                 null -> "下次聊天时连接" to MaterialTheme.colorScheme.onSurface.copy(alpha = 0.5f)
                 else -> srv.status to MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f)
             }
-            Row(Modifier.padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                Icon(Icons.Outlined.Hub, null, tint = AppColors.primary, modifier = Modifier.size(18.dp))
-                Spacer(Modifier.width(8.dp))
-                Column(Modifier.weight(1f)) {
-                    Text(srv.name, fontWeight = FontWeight.SemiBold, fontSize = 13.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-
-                    Text(
-                        label + if (!srv.saved) " · 来自你的 OpenCode 配置" else "",
-                        fontSize = 11.sp, color = color
-                    )
-                    srv.error?.let { Text(it, fontSize = 10.5.sp, color = MaterialTheme.colorScheme.error, maxLines = 2, overflow = TextOverflow.Ellipsis) }
-                }
-                if (srv.saved) {
+            DsSettingsRow(
+                title = srv.name, leading = { Icon(Icons.Outlined.Hub, contentDescription = null, tint = color) }, subtitle = label + if (!srv.saved) " · 来自你的 OpenCode 配置" else "",
+                trailing = { Row(verticalAlignment = Alignment.CenterVertically) {
+                    if (srv.saved) {
                     DsButton(
                         text = stringResource(R.string.chat_screen_edit),
                         kind = DsButtonKind.TEXT,
@@ -227,6 +222,10 @@ fun OpenCodeMcpPage(backend: OpenCodeChatBackend, onOpenRea: () -> Unit = {}, on
                         }
                     )
                 }
+                } }
+            )
+            srv.error?.takeIf { it.isNotBlank() }?.let {
+                DsHintBanner(text = it, tone = DsStatusTone.DANGER)
             }
         }
     }

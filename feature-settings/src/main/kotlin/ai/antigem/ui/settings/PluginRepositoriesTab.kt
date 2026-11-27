@@ -227,7 +227,7 @@ internal fun PluginInstallProgress(progress: ai.antigem.ui.browser.RepoInstallPr
         if (fraction != null) {
             DsProgress(progress = fraction, label = "$label · ${(fraction * 100).toInt()}%")
         } else {
-            DsLoadingRow(label = label)
+            ai.antigem.ui.designsystem.DsIndeterminateProgress(label = label)
         }
         if (progress.note.isNotBlank()) Text(progress.note, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.error)
     }

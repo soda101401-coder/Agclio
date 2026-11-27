@@ -236,7 +236,7 @@ fun OpenCodeSettingsScreen(
         // ---- server
         if (page == OpenCodeSettingsPage.SERVER) SettingsContentCard {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                ai.antigem.ui.agents.AgentMark(ai.antigem.domain.model.AgentKind.OPENCODE, size = 40.dp)
+                ai.antigem.ui.components.AgentBrandLogo(agent = ai.antigem.domain.model.AgentKind.OPENCODE, size = 32.dp, tone = ai.antigem.ui.components.BrandLogoTone.BrandColor, contentDescription = "OpenCode")
                 Spacer(Modifier.width(12.dp))
                 Column(Modifier.weight(1f)) {
                     Text("OpenCode", fontWeight = FontWeight.Bold, fontSize = 15.sp)
@@ -268,22 +268,7 @@ fun OpenCodeSettingsScreen(
                         enabled = !jobRunning && !restarting, busy = jobRunning) { backend.startCliJob("update") }
                 }
                 job?.let { j ->
-                    Spacer(Modifier.height(8.dp))
-                    Text(
-                        (if (j.kind == "update") "更新" else "安装") + "：" + when {
-                            j.running -> "运行中…"
-                            j.exit_code == 0 -> "完成"
-                            else -> "失败"
-                        },
-                        fontSize = 12.sp,
-                        color = if (!j.running && j.exit_code != 0) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f)
-                    )
-                    Text(
-                        j.log.trim().lines().takeLast(14).joinToString("\n"),
-                        fontSize = 10.5.sp, fontFamily = FontFamily.Monospace, lineHeight = 14.sp,
-                        modifier = Modifier.fillMaxWidth().padding(top = 4.dp).clip(RoundedCornerShape(8.dp))
-                            .background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.05f)).padding(8.dp)
-                    )
+                    ai.antigem.ui.settings.AgentCliJobFeedback(j.kind, j.running, j.exit_code, j.log)
                 }
                 if (state == OpenCodeState.NOT_INSTALLED) {
                     Text(
@@ -531,30 +516,16 @@ private fun CustomProviderDialog(backend: OpenCodeChatBackend, initial: OpenCode
     }
 
     val dim = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.55f)
-    Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-        Surface(
-            shape = RoundedCornerShape(18.dp), color = MaterialTheme.colorScheme.surface,
-            modifier = Modifier.fillMaxWidth(0.96f).fillMaxHeight(0.94f)
-        ) {
-            Column(Modifier.fillMaxSize()) {
-                // title and Save stay put while the list scrolls
-                Row(Modifier.fillMaxWidth().padding(start = 4.dp, end = 12.dp, top = 6.dp, bottom = 2.dp), verticalAlignment = Alignment.CenterVertically) {
-                    DsIconButton(icon = Icons.Outlined.Close, label = "关闭", onClick = onDismiss)
-                    Text(
-                        if (isNew) "添加自定义服务商" else "编辑 ${initial.name}",
-                        fontWeight = FontWeight.Bold, fontSize = 17.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f)
-                    )
-                    DsButton(
-                        text = if (saving) "正在保存…" else "保存",
-                        onClick = { save() },
-                        kind = DsButtonKind.PRIMARY,
-                        enabled = !saving && name.isNotBlank() && baseUrl.isNotBlank() && models.isNotEmpty(),
-                        loading = saving
-                    )
-                }
+    ai.antigem.ui.settings.SettingsSubPage(
+        title = if (isNew) "添加自定义服务商" else "编辑 ${initial.name}",
+        onBack = { if (!saving) onDismiss() },
+        onSave = { save() },
+        canSave = !saving && name.isNotBlank() && baseUrl.isNotBlank() && models.isNotEmpty(),
+        scrollContent = false
+    ) {
                 error?.let { Text(it, color = MaterialTheme.colorScheme.error, fontSize = 12.sp, modifier = Modifier.padding(horizontal = 18.dp, vertical = 2.dp)) }
 
-                LazyColumn(Modifier.weight(1f).fillMaxWidth(), contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 24.dp)) {
+                LazyColumn(Modifier.weight(1f).fillMaxWidth(), contentPadding = PaddingValues(bottom = AntiGemDesign.spacing.lg)) {
                     item(key = "fields") {
                         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             DsTextField(value = name, onValueChange = { name = it }, label = "名称", modifier = Modifier.fillMaxWidth())
@@ -683,8 +654,6 @@ private fun CustomProviderDialog(backend: OpenCodeChatBackend, initial: OpenCode
                         Text("没有匹配的模型", fontSize = 12.5.sp, color = dim, modifier = Modifier.padding(vertical = 12.dp))
                     }
                 }
-            }
-        }
     }
 }
 
