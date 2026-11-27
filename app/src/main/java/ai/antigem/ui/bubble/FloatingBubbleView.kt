@@ -1,5 +1,7 @@
 package ai.antigem.ui.bubble
 
+import ai.antigem.ui.designsystem.DsRoundedIcons
+
 import ai.antigem.theme.AppColors
 import ai.antigem.core.resources.R
 import androidx.compose.ui.res.stringResource
@@ -129,7 +131,7 @@ fun FloatingBubbleContent(
                     modifier = Modifier.fillMaxSize()
                 ) {
                     Icon(
-                        imageVector = Icons.Default.AutoAwesome,
+                        imageVector = DsRoundedIcons.Agent,
                         contentDescription = stringResource(R.string.floating_bubble_view_ai_assistant_bubble),
                         tint = MaterialTheme.colorScheme.primary,
                         modifier = Modifier.size(28.dp)

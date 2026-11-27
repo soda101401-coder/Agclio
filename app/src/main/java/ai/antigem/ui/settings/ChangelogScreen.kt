@@ -1,5 +1,7 @@
 package ai.antigem.ui.settings
 
+import ai.antigem.ui.designsystem.DsRoundedIcons
+
 import ai.antigem.core.resources.R
 import androidx.compose.ui.res.stringArrayResource
 import androidx.compose.ui.res.stringResource
@@ -69,7 +71,7 @@ private fun ChangeKind.color(): Color = when (this) {
 }
 
 private fun ChangeKind.icon(): ImageVector = when (this) {
-    ChangeKind.NEW -> Icons.Outlined.AutoAwesome
+    ChangeKind.NEW -> DsRoundedIcons.Agent
     ChangeKind.FIXED -> Icons.Outlined.Build
     ChangeKind.IMPROVED -> Icons.Outlined.Bolt
     ChangeKind.REMOVED -> Icons.Outlined.RemoveCircleOutline
@@ -264,7 +266,7 @@ private fun VersionCard(
                 }
                 Spacer(Modifier.weight(1f))
                 Icon(
-                    Icons.Outlined.ExpandMore, if (expanded) stringResource(R.string.agent_tool_call_card_collapse) else stringResource(R.string.agent_tool_call_card_expand),
+                    DsRoundedIcons.Down, if (expanded) stringResource(R.string.agent_tool_call_card_collapse) else stringResource(R.string.agent_tool_call_card_expand),
                     tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(22.dp).rotate(chevron)
                 )
             }
@@ -382,7 +384,7 @@ internal fun WhatsNewCard(cardBg: Color, cardBorder: BorderStroke, onClick: () -
                     Text(stringResource(R.string.changelog_screen_what_s_new_in_v, current.versionName.toString()), fontSize = 14.5.sp, fontWeight = FontWeight.Bold)
                     current.dateLabel?.let { Text(it, fontSize = 11.5.sp, color = MaterialTheme.colorScheme.onSurfaceVariant) }
                 }
-                Icon(Icons.Outlined.ChevronRight, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                Icon(DsRoundedIcons.Right, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             localizedChanges(current).take(2).forEach { line -> ChangeRow(line.text, line.kind) }
             Text(
