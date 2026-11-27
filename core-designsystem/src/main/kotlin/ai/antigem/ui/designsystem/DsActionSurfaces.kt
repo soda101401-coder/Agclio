@@ -155,7 +155,8 @@ fun DsAnchoredPopup(
                     DsFloatingPopover(
                         modifier = if (fitContent) Modifier.widthIn(min = minOf(120.dp, maxWidth), max = maxWidth).width(IntrinsicSize.Max)
                         else Modifier.widthIn(min = minOf(200.dp, maxWidth), max = maxWidth),
-                        contentPadding = PaddingValues(0.dp)
+                        contentPadding = PaddingValues(0.dp),
+                        backdrop = true
                     ) {
                         Column(
                             Modifier.heightIn(max = maxHeight)

@@ -43,6 +43,21 @@ object ThemeManager {
     var isDark by mutableStateOf(false)
         private set
 
+    var frostedGlassEnabled by mutableStateOf(false)
+        private set
+    var glassBlurRadius by mutableStateOf(20)
+        private set
+
+    fun selectFrostedGlass(enabled: Boolean) {
+        frostedGlassEnabled = enabled
+        prefs?.edit()?.putBoolean("frosted_glass", enabled)?.apply()
+    }
+
+    fun updateGlassRadius(radius: Int) {
+        glassBlurRadius = radius.coerceIn(12, 32)
+        prefs?.edit()?.putInt("glass_blur_radius", glassBlurRadius)?.apply()
+    }
+
     private class Resolved(val theme: AppTheme, val map: Map<String, Long>, val scheme: ColorScheme, val colors: ThemeColors)
     // by identity: built-in themes never change, an edited custom theme is a new object
     private val cache = java.util.IdentityHashMap<AppTheme, Resolved>()
@@ -53,6 +68,8 @@ object ThemeManager {
         appContext = context.applicationContext
         val p = context.applicationContext.getSharedPreferences("app_themes", Context.MODE_PRIVATE)
         prefs = p
+        frostedGlassEnabled = p.getBoolean("frosted_glass", false)
+        glassBlurRadius = p.getInt("glass_blur_radius", 20).coerceIn(12, 32)
         customThemes = runCatching { parseList(p.getString("custom", null)) }.getOrDefault(emptyList())
         lightId = p.getString("light_id", null) ?: BuiltInThemes.LIGHT_DEFAULT
         darkId = p.getString("dark_id", null) ?: BuiltInThemes.DARK_DEFAULT

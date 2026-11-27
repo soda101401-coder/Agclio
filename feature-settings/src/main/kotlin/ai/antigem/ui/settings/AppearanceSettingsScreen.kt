@@ -278,8 +278,31 @@ private fun AppearanceSubScreen(
         verticalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.lg)
     ) {
         DsSectionHeader(stringResource(R.string.agclio_ui_general))
-        DsSettingsGroup(3, containerColor = cardBg) { index ->
+        DsSettingsGroup(4, containerColor = cardBg) { index ->
             when (index) {
+                3 -> AppearanceInlineControl(stringResource(R.string.agclio_material_title)) {
+                    val manager = ai.antigem.theme.ThemeManager
+                    SettingsSegments(
+                        listOf(
+                            false to stringResource(R.string.agclio_material_standard),
+                            true to stringResource(R.string.agclio_material_frosted)
+                        ),
+                        manager.frostedGlassEnabled,
+                        manager::selectFrostedGlass
+                    )
+                    if (manager.frostedGlassEnabled) {
+                        Text(
+                            stringResource(R.string.agclio_material_strength, manager.glassBlurRadius),
+                            style = AntiGemDesign.typography.rowSubtitle
+                        )
+                        DsSlider(
+                            value = manager.glassBlurRadius.toFloat(),
+                            onValueChange = { manager.updateGlassRadius(kotlin.math.round(it).toInt()) },
+                            valueRange = 12f..32f,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    }
+                }
                 0 -> AppearanceInlineControl(stringResource(R.string.agclio_ui_top_navigation)) {
                     val navStyleOptions = listOf(
                             ai.antigem.ui.designsystem.DsSegmentOption(

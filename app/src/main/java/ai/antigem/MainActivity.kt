@@ -21,6 +21,8 @@ import androidx.compose.ui.graphics.toArgb
 import androidx.lifecycle.lifecycleScope
 import kotlinx.coroutines.launch
 import ai.antigem.theme.GeminiTheme
+import ai.antigem.ui.designsystem.DsMaterialHost
+import ai.antigem.ui.designsystem.dsMaterialSource
 import ai.antigem.data.agent.ChatRunNotification
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withTimeoutOrNull
@@ -242,6 +244,7 @@ class MainActivity : ComponentActivity() {
             }
 
             GeminiTheme(darkTheme = useDarkTheme) {
+                DsMaterialHost {
                 ai.antigem.ui.components.AppNotificationHost {
                 CompositionLocalProvider(ai.antigem.navigation.LocalAppNavigator provides appNavigator) {
                 Surface(
@@ -318,6 +321,7 @@ class MainActivity : ComponentActivity() {
                                     modifier = Modifier
                                         .fillMaxSize()
                                         .placeRouteContent(currentViewMode == AppViewMode.CHAT)
+                                        .dsMaterialSource(currentViewMode == AppViewMode.CHAT)
                                 ) {
                                     ChatScreen(
                                         viewModel = chatViewModel,
@@ -344,6 +348,7 @@ class MainActivity : ComponentActivity() {
                                     modifier = Modifier
                                         .fillMaxSize()
                                         .placeRouteContent(currentViewMode == AppViewMode.IDE)
+                                        .dsMaterialSource(currentViewMode == AppViewMode.IDE)
                                 ) {
                                     if (hasEverOpenedIde) {
                                         IdeScreen(
@@ -369,6 +374,7 @@ class MainActivity : ComponentActivity() {
                                     modifier = Modifier
                                         .fillMaxSize()
                                         .placeRouteContent(currentViewMode == AppViewMode.TERMINAL)
+                                        .dsMaterialSource(currentViewMode == AppViewMode.TERMINAL)
                                 ) {
                                     if (isTerminalVisible || (hasEverOpenedTerminal && terminalSessions.isNotEmpty())) {
                                         ai.antigem.ui.components.LocalTerminalContent(
@@ -384,7 +390,7 @@ class MainActivity : ComponentActivity() {
                                 val pageTransition = AppMotion.Transitions.pageSwitch(LocalReducedMotion.current)
                                 AnimatedVisibility(
                                     visible = currentViewMode == AppViewMode.NOTES,
-                                    modifier = Modifier.fillMaxSize(),
+                                    modifier = Modifier.fillMaxSize().dsMaterialSource(currentViewMode == AppViewMode.NOTES),
                                     enter = pageTransition.targetContentEnter,
                                     exit = pageTransition.initialContentExit
                                 ) {
@@ -404,6 +410,7 @@ class MainActivity : ComponentActivity() {
                                     modifier = Modifier
                                         .fillMaxSize()
                                         .placeRouteContent(currentViewMode == AppViewMode.FILES)
+                                        .dsMaterialSource(currentViewMode == AppViewMode.FILES)
                                 ) {
                                     if (hasEverOpenedFiles) {
                                         ai.antigem.ui.files.FileExplorer(
@@ -448,6 +455,7 @@ class MainActivity : ComponentActivity() {
                                     modifier = Modifier
                                         .fillMaxSize()
                                         .placeRouteContent(currentViewMode == AppViewMode.RUN)
+                                        .dsMaterialSource(currentViewMode == AppViewMode.RUN)
                                 ) {
                                     if (hasEverOpenedRun) {
                                         ai.antigem.ui.run.RunScreen(
@@ -601,6 +609,7 @@ class MainActivity : ComponentActivity() {
                             }
                         }
                     }
+                }
                 }
                 }
                 }

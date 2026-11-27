@@ -744,8 +744,7 @@ private fun TopBarAgentDropdownPopover(
             decorFitsSystemWindows = true
         )
     ) {
-        ai.antigem.ui.designsystem.ApplyPopoverWindowBlur(
-            blurRadiusPx = 40,
+        ai.antigem.ui.designsystem.ApplyPlainPopoverWindow(
             gravity = android.view.Gravity.TOP or android.view.Gravity.CENTER_HORIZONTAL,
             xOffsetDp = 0.dp,
             yOffsetDp = 64.dp
@@ -757,7 +756,8 @@ private fun TopBarAgentDropdownPopover(
         ) {
             ai.antigem.ui.designsystem.DsFloatingPopover(
                 modifier = Modifier.widthIn(min = 120.dp, max = 320.dp).width(IntrinsicSize.Max),
-                contentPadding = PaddingValues(8.dp)
+                contentPadding = PaddingValues(8.dp),
+                backdrop = true
             ) {
                     agents.forEach { agent ->
                         val isSelected = agent == selectedAgent
@@ -836,7 +836,8 @@ private fun TopBarWorkspaceDropdownPopover(
         ) {
             ai.antigem.ui.designsystem.DsFloatingPopover(
                 modifier = Modifier.padding(8.dp).widthIn(min = 120.dp, max = 320.dp).width(IntrinsicSize.Max),
-                contentPadding = PaddingValues(8.dp)
+                contentPadding = PaddingValues(8.dp),
+                backdrop = true
             ) {
                     workspaces.forEach { (path, name) ->
                         val isSelected = path == selectedPath

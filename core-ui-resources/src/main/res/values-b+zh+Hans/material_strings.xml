@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="agclio_material_title">界面材质</string>
+    <string name="agclio_material_standard">标准</string>
+    <string name="agclio_material_frosted">磨砂玻璃</string>
+    <string name="agclio_material_strength">模糊半径：%1$d dp</string>
+</resources>

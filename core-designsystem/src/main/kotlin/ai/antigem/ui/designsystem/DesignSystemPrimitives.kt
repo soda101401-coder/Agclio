@@ -447,18 +447,22 @@ fun DsFloatingPopover(
     containerColor: Color? = null,
     cornerRadius: Dp = AntiGemDesign.radii.popover,
     shadowElevation: Dp? = null,
+    backdrop: Boolean = false,
     content: @Composable ColumnScope.() -> Unit
 ) {
     val isDark = isAppInDarkTheme()
+    val shape = RoundedCornerShape(cornerRadius)
+    val base = containerColor ?: dsGroupedCanvasColor()
+    val glass = backdrop && dsMaterialHasBackdrop() && base.alpha > 0f
     Surface(
-        modifier = modifier,
-        shape = RoundedCornerShape(cornerRadius),
-        color = containerColor ?: dsGroupedCanvasColor(),
+        modifier = if (glass) modifier.dsMaterialBackdrop(shape, base) else modifier,
+        shape = shape,
+        color = if (glass) Color.Transparent else base,
         border = BorderStroke(
             AntiGemDesign.borders.hairline,
             MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)
         ),
-        shadowElevation = shadowElevation ?: if (isDark) 0.dp else 2.dp,
+        shadowElevation = if (glass) 0.dp else shadowElevation ?: if (isDark) 0.dp else 2.dp,
         tonalElevation = 0.dp
     ) {
         Column(

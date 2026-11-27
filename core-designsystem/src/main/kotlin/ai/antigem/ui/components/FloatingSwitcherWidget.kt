@@ -29,6 +29,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import ai.antigem.ui.designsystem.dsMaterialBackdrop
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
@@ -430,11 +431,15 @@ fun FloatingSwitcherWidget(
         ) {
             // Solid fill with a single shadow: a see-through fill let the shadow underneath show through as a
             // second, smaller circle behind the arrow
+            val materialShape = RoundedCornerShape(24.dp)
+            val materialBase = MaterialTheme.colorScheme.surface
+            val glass = ai.antigem.ui.designsystem.dsMaterialHasBackdrop()
             Surface(
-                shape = RoundedCornerShape(24.dp),
-                color = MaterialTheme.colorScheme.surface,
+                modifier = Modifier.dsMaterialBackdrop(materialShape, materialBase),
+                shape = materialShape,
+                color = if (glass) Color.Transparent else materialBase,
                 border = BorderStroke(1.dp, MaterialTheme.colorScheme.onSurface.copy(alpha = 0.16f)),
-                shadowElevation = 8.dp
+                shadowElevation = if (glass) 0.dp else 8.dp
             ) {
                 if (!isExpanded) {
                     // Collapsed Compact Pill with Directional Arrow. Touch is handled by the widget's gesture
