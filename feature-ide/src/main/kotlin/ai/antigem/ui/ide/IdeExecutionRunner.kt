@@ -1,5 +1,7 @@
 package ai.antigem.ui.ide
 
+import ai.antigem.ui.designsystem.DsIconButton
+
 import ai.antigem.ui.designsystem.DsRoundedIcons
 
 import ai.antigem.theme.AppColors
@@ -204,23 +206,22 @@ fun IdeExecutionRunnerSheet(
                     horizontalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
                     // Re-run / Restart
-                    IconButton(
+                    DsIconButton(
+                        icon = DsRoundedIcons.Refresh,
+                        label = stringResource(R.string.codex_settings_screen_restart),
                         onClick = {
                             closeWithChildren(ptySession)
                             sessionKey = UUID.randomUUID().toString()
                         },
-                        modifier = Modifier.size(32.dp)
-                    ) {
-                        Icon(
-                            imageVector = DsRoundedIcons.Refresh,
-                            contentDescription = stringResource(R.string.codex_settings_screen_restart),
-                            tint = Color.LightGray,
-                            modifier = Modifier.size(18.dp)
-                        )
-                    }
+                        modifier = Modifier.size(32.dp),
+                        tint = ai.antigem.theme.AppColors.terminalFg,
+                        iconSize = 18.dp
+                    )
 
                     // Stop / Interrupt (Ctrl+C)
-                    IconButton(
+                    DsIconButton(
+                        icon = DsRoundedIcons.Stop,
+                        label = stringResource(R.string.chat_input_bar_stop),
                         onClick = {
                             if (!isExited) {
                                 ptySession.write("\u0003")
@@ -228,46 +229,35 @@ fun IdeExecutionRunnerSheet(
                                 ptySession.close()
                             }
                         },
-                        modifier = Modifier.size(32.dp)
-                    ) {
-                        Icon(
-                            imageVector = DsRoundedIcons.Stop,
-                            contentDescription = stringResource(R.string.chat_input_bar_stop),
-                            tint = if (!isExited) ai.antigem.theme.AppColors.danger else Color.DarkGray,
-                            modifier = Modifier.size(18.dp)
-                        )
-                    }
+                        modifier = Modifier.size(32.dp),
+                        tint = if (!isExited) ai.antigem.theme.AppColors.danger else ai.antigem.theme.AppColors.terminalFg.copy(alpha = 0.45f),
+                        iconSize = 18.dp
+                    )
 
                     // Clear Screen
-                    IconButton(
+                    DsIconButton(
+                        icon = Icons.Default.ClearAll,
+                        label = stringResource(R.string.custom_system_prompt_dialog_clear),
                         onClick = {
                             try {
                                 ptySession.terminalSession.reset()
                                 ptySession.write("\u000c")
                             } catch (_: Exception) {}
                         },
-                        modifier = Modifier.size(32.dp)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.ClearAll,
-                            contentDescription = stringResource(R.string.custom_system_prompt_dialog_clear),
-                            tint = Color.LightGray,
-                            modifier = Modifier.size(18.dp)
-                        )
-                    }
+                        modifier = Modifier.size(32.dp),
+                        tint = ai.antigem.theme.AppColors.terminalFg,
+                        iconSize = 18.dp
+                    )
 
                     // Close
-                    IconButton(
+                    DsIconButton(
+                        icon = DsRoundedIcons.Close,
+                        label = stringResource(R.string.accounts_ui_close),
                         onClick = onClose,
-                        modifier = Modifier.size(32.dp)
-                    ) {
-                        Icon(
-                            imageVector = DsRoundedIcons.Close,
-                            contentDescription = stringResource(R.string.accounts_ui_close),
-                            tint = Color.LightGray,
-                            modifier = Modifier.size(19.dp)
-                        )
-                    }
+                        modifier = Modifier.size(32.dp),
+                        tint = ai.antigem.theme.AppColors.terminalFg,
+                        iconSize = 19.dp
+                    )
                 }
             }
 
