@@ -1,6 +1,7 @@
 package ai.antigem.ui.cloud
 
 import ai.antigem.ui.designsystem.DsRoundedIcons
+import ai.antigem.ui.designsystem.DsSectionHeader
 
 import ai.antigem.ui.settings.SettingsSegments
 import ai.antigem.ui.settings.SettingsDesign
@@ -217,12 +218,9 @@ fun LazyListScope.cloudProjectsSection(
     onSelect: (String) -> Unit
 ) {
     item(key = "cloud_header") {
-        Text(
-            text = stringResource(R.string.agy_cloud_ui_cloud),
-            style = MaterialTheme.typography.labelMedium,
-            color = subtle(),
-            fontWeight = FontWeight.Medium,
-            modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
+        DsSectionHeader(
+            title = stringResource(R.string.agy_cloud_ui_cloud),
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
         )
     }
     if (error != null && projects.isEmpty()) {
