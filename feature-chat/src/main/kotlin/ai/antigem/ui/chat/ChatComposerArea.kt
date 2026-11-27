@@ -49,6 +49,8 @@ import ai.antigem.ui.components.FileLinkHandler
 import java.io.File
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.firstOrNull
+import kotlinx.coroutines.launch
+import ai.antigem.data.agent.claude.limitsOf
 import androidx.compose.ui.focus.FocusRequester
 import ai.antigem.domain.model.Conversation
 import ai.antigem.domain.model.ModelQuota
