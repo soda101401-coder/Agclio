@@ -1,12 +1,16 @@
+mod process;
+mod pty;
+
+use process::{guard_parent, SupervisedChild};
 use serde::Deserialize;
 use std::collections::BTreeMap;
 use std::env;
 use std::io::{self, Read, Write};
 use std::os::fd::FromRawFd;
-use std::os::unix::process::{CommandExt, ExitStatusExt};
-use std::process::{self, Command};
+use std::os::unix::process::CommandExt;
+use std::process::Command;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 const MAX_REQUEST: usize = 256 * 1024;
 static STOPPING: AtomicBool = AtomicBool::new(false);
@@ -16,13 +20,44 @@ static STOPPING: AtomicBool = AtomicBool::new(false);
 struct Launch {
     argv: Vec<String>,
     env: BTreeMap<String, String>,
+    terminal: Option<pty::Size>,
 }
 
 extern "C" fn stop(_: libc::c_int) {
     STOPPING.store(true, Ordering::Relaxed);
 }
 
-fn read_launch() -> io::Result<Option<Launch>> {
+fn read_startup(
+    input: &mut std::fs::File,
+    mut data: &mut [u8],
+    parent: libc::pid_t,
+    deadline: Instant,
+) -> io::Result<usize> {
+    let size = data.len();
+    while !data.is_empty() {
+        if stopped(parent) {
+            return Err(io::Error::from(io::ErrorKind::Interrupted));
+        }
+        if Instant::now() >= deadline {
+            return Err(io::Error::new(
+                io::ErrorKind::TimedOut,
+                "launch frame deadline exceeded",
+            ));
+        }
+        if !pty::readable(libc::STDIN_FILENO)? {
+            continue;
+        }
+        match input.read(data) {
+            Ok(0) => break,
+            Ok(n) => data = &mut data[n..],
+            Err(error) if error.kind() == io::ErrorKind::Interrupted => {}
+            Err(error) => return Err(error),
+        }
+    }
+    Ok(size - data.len())
+}
+
+fn read_launch(parent: libc::pid_t) -> io::Result<Option<Launch>> {
     // Keep the CLI's raw stdin untouched after the launch frame, even when
     // the first protocol message is already waiting in the same pipe.
     let fd = unsafe { libc::dup(libc::STDIN_FILENO) };
@@ -31,10 +66,17 @@ fn read_launch() -> io::Result<Option<Launch>> {
     }
     let mut input = unsafe { std::fs::File::from_raw_fd(fd) };
     let mut header = [0; 4];
-    if input.read(&mut header[..1])? == 0 {
-        return Ok(None);
+    let deadline = Instant::now() + Duration::from_secs(3);
+    match read_startup(&mut input, &mut header, parent, deadline)? {
+        0 => return Ok(None),
+        4 => {}
+        _ => {
+            return Err(io::Error::new(
+                io::ErrorKind::UnexpectedEof,
+                "partial launch frame",
+            ))
+        }
     }
-    input.read_exact(&mut header[1..])?;
     let size = u32::from_be_bytes(header) as usize;
     if !(1..=MAX_REQUEST).contains(&size) {
         return Err(io::Error::new(
@@ -43,7 +85,12 @@ fn read_launch() -> io::Result<Option<Launch>> {
         ));
     }
     let mut bytes = vec![0; size];
-    input.read_exact(&mut bytes)?;
+    if read_startup(&mut input, &mut bytes, parent, deadline)? != size {
+        return Err(io::Error::new(
+            io::ErrorKind::UnexpectedEof,
+            "partial launch frame",
+        ));
+    }
     let request = serde_json::from_slice(&bytes)
         .map_err(|_| io::Error::new(io::ErrorKind::InvalidData, "invalid launch frame"))?;
     Ok(Some(request))
@@ -62,7 +109,7 @@ fn run() -> io::Result<i32> {
         ));
     };
     let parent = parent.parse::<libc::pid_t>().unwrap_or(0);
-    if mode != "stdio-v1"
+    if !matches!(mode.as_str(), "stdio-v1" | "pty-v1")
         || nonce.len() != 32
         || !nonce
             .bytes()
@@ -86,8 +133,11 @@ fn run() -> io::Result<i32> {
         writeln!(stdout, "AGCLIO/1 {nonce} {parent}")?;
         stdout.flush()?;
     }
-    let Some(request) = read_launch()? else {
-        return Ok(0);
+    let request = match read_launch(parent) {
+        Ok(Some(request)) => request,
+        Ok(None) => return Ok(0),
+        Err(_) if stopped(parent) => return Ok(143),
+        Err(error) => return Err(error),
     };
     if stopped(parent) {
         return Ok(143);
@@ -98,71 +148,30 @@ fn run() -> io::Result<i32> {
             "missing executable",
         ));
     };
-    // Command::spawn reports exec errors synchronously through its own pipe.
-    let supervisor = process::id() as libc::pid_t;
     let mut command = Command::new(program);
-    command
-        .args(arguments)
-        .env_clear()
-        .envs(request.env)
-        .process_group(0);
-    // Covers a hard supervisor crash for the direct CLI. Group cancellation
-    // during normal operation is handled by the supervisor itself.
-    unsafe {
-        command.pre_exec(move || {
-            if libc::prctl(libc::PR_SET_PDEATHSIG, libc::SIGKILL, 0, 0, 0) < 0 {
-                return Err(io::Error::last_os_error());
+    command.args(arguments).env_clear().envs(request.env);
+    guard_parent(&mut command);
+    let cancelled = || stopped(parent);
+    match (mode.as_str(), request.terminal) {
+        ("pty-v1", Some(size)) => pty::run(command, size, cancelled),
+        ("stdio-v1", None) => {
+            command.process_group(0);
+            let mut child = SupervisedChild::spawn(&mut command)?;
+            while !cancelled() && !child.exited()? {
+                std::thread::sleep(Duration::from_millis(50));
             }
-            if libc::getppid() != supervisor {
-                return Err(io::Error::from_raw_os_error(libc::ESRCH));
-            }
-            Ok(())
-        });
-    }
-    let mut child = command.spawn()?;
-    let pid = child.id() as libc::pid_t;
-    let cancelled = loop {
-        if stopped(parent) {
-            break Ok(true);
+            let status = child.finish()?;
+            Ok(if cancelled() { 143 } else { status })
         }
-        // Observe exit without reaping the leader. Its PID remains reserved
-        // until after the group signal, even when the CLI exits first.
-        let mut info: libc::siginfo_t = unsafe { std::mem::zeroed() };
-        let result = unsafe {
-            libc::waitid(
-                libc::P_PID,
-                pid as libc::id_t,
-                &mut info,
-                libc::WEXITED | libc::WNOHANG | libc::WNOWAIT,
-            )
-        };
-        if result < 0 {
-            let error = io::Error::last_os_error();
-            if error.kind() != io::ErrorKind::Interrupted {
-                break Err(error);
-            }
-        } else if unsafe { info.si_pid() } != 0 {
-            break Ok(false);
-        }
-        std::thread::sleep(Duration::from_millis(25));
-    };
-    // SAFETY: the group was created by spawn and the leader is still ours.
-    // ECHILD would mean that the leader has already been reaped.
-    if !matches!(&cancelled, Err(error) if error.raw_os_error() == Some(libc::ECHILD)) {
-        unsafe { libc::kill(-pid, libc::SIGKILL) };
+        _ => Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "transport and terminal size do not match",
+        )),
     }
-    let status = child.wait();
-    if cancelled? {
-        return Ok(143);
-    }
-    let status = status?;
-    Ok(status
-        .code()
-        .unwrap_or_else(|| 128 + status.signal().unwrap_or(0)))
 }
 
 fn main() {
-    process::exit(match run() {
+    std::process::exit(match run() {
         Ok(code) => code,
         Err(error) => {
             eprintln!("Agclio runtime core: {error}");

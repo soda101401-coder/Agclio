@@ -11,10 +11,10 @@ import sys
 import time
 
 
-def start(binary):
+def start(binary, mode="stdio-v1"):
     nonce = secrets.token_hex(16)
     process = subprocess.Popen(
-        [binary, "stdio-v1", nonce, str(os.getpid())],
+        [binary, mode, nonce, str(os.getpid())],
         stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
         env={},
     )
@@ -22,10 +22,16 @@ def start(binary):
     return process
 
 
-def launch(process, argv, env):
-    data = json.dumps({"argv": argv, "env": env}).encode()
-    process.stdin.write(struct.pack(">I", len(data)) + data)
+def send_frame(process, payload):
+    process.stdin.write(struct.pack(">I", len(payload)) + payload)
     process.stdin.flush()
+
+
+def launch(process, argv, env, terminal=None):
+    request = {"argv": argv, "env": env}
+    if terminal is not None:
+        request["terminal"] = terminal
+    send_frame(process, json.dumps(request).encode())
 
 
 def assert_gone(pid):
@@ -34,7 +40,7 @@ def assert_gone(pid):
         try:
             if stat.read_text().rsplit(")", 1)[1].split()[0] == "Z":
                 return
-        except FileNotFoundError:
+        except (FileNotFoundError, ProcessLookupError):
             return
         time.sleep(0.02)
     raise AssertionError(f"Process {pid} is still running")
@@ -74,6 +80,7 @@ if __name__ == "__main__":
             process.send_signal(signal.SIGTERM)
         assert process.wait(timeout=3) == (17 if stop == "exit" else 143)
         assert_gone(child)
+        assert not pathlib.Path(f"/proc/{child}").exists(), "group child was not reaped"
     helper = subprocess.check_output([sys.executable, __file__, binary, "--orphan"], timeout=5)
     assert_gone(int(helper))
 

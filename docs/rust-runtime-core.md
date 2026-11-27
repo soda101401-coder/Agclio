@@ -29,3 +29,35 @@ bash native/runtime-core/build-android.sh "$RUNNER_TEMP/agclio-rust-jni"
 ```
 
 设备验收需要验证安装后的 APK 进程可以执行内核，Go 与 Rust 两个选择可运行同一个 Termux ACP CLI，切换期间已有会话可继续并能取消，以及真实 16 KB 页设备的加载和运行。Shell 中的 Bionic 测试覆盖内核进程和管道，APK 设备验收另行记录。
+
+## 第二阶段内核能力
+
+`stdio-v1` 保持现有 Android 接口兼容。启动请求必须在握手后 3 秒内收齐，部分请求、非法长度或 JSON 错误返回 125。取消和宿主死亡返回 143。监督器采用 subreaper 回收同一进程组中被收养的后代，清理有 1 秒期限。主动离开进程组的后代由相应的宿主或会话服务管理。监督器被强杀时，直接 CLI 的父死亡信号仍有效。
+
+`pty-v1` 使用相同握手和启动帧，启动请求额外包含 `"terminal":{"rows":24,"cols":80}`。内核分配控制终端，以独立 session 启动 CLI，原始终端输出从 stdout 返回，CLI 的 stderr 与 stdout 在终端内合流。后续 stdin 帧采用四字节大端长度，正文上限 16 KiB，首字节标识操作。
+
+| 操作 | 正文 |
+| --- | --- |
+| `01` | 随后的原始按键字节，包括 Ctrl-D |
+| `02` | 两个大端无符号 16 位整数，依次为行数和列数 |
+| `03` | 无额外字段，关闭终端并取消当前执行 |
+
+stdin EOF 会关闭 PTY 会话。宿主也可用 SIGTERM 中断背压中的进程。PTY 正常退出后最多排空 1 秒，超时作为错误报告。Android 的 Termux JNI、终端 UI 和 Go 默认选择保持沿用现有入口。接入 Rust PTY 时，终端侧应复用现有工作目录、会话和 tmux 路由，消费内核传出的终端字节，转发尺寸变化，并同时读取独立的监督器 stderr。
+
+会话恢复沿用会话所有者的标识。已在设备上验证新 Rust PTY 能重连同一个 tmux socket 和 session，并保留窗格 PID 和状态。tmux 的独立服务器由调用方创建和回收。Agent 会话恢复继续由各协议适配层使用原生会话 ID 发起。Android 会话恢复入口与 Rust PTY 的联调，以及 App 被重启后的设备回归，留到集中集成阶段。
+
+新增模块验证可在手机 Termux 运行，`tmux_smoke.py` 需要已安装的 tmux，使用独立临时 socket。
+
+```sh
+cargo test --locked --manifest-path native/runtime-core/Cargo.toml
+cargo build --locked --manifest-path native/runtime-core/Cargo.toml
+binary=native/runtime-core/target/debug/agclio-runtime-core
+python3 native/runtime-core/pty_smoke.py "$binary"
+python3 native/runtime-core/tmux_smoke.py "$binary"
+```
+
+## Go Bridge 与 Memory Core 接入边界
+
+Go Bridge 的通用职责包括服务健康、连接及鉴权、文件、Git、项目、模型目录与工具配置。Claude、Codex 与 OpenCode 管理器同时承担进程启动和各自协议解析。Hub 有自己的发现及服务生命周期。拆分时以 `RuntimeEnvironment` 和执行句柄为入口，共用 cwd、argv、环境、stdio/PTY、取消与退出状态。Claude stream-json、Codex JSON-RPC、OpenCode 服务事件以及 Hub 发现继续交由各适配层。Go 的现有 HTTP 和协议实现可与 Rust 执行模块逐个对接，本阶段保留 Go Bridge 源码。
+
+Memory Core 的未来接口放在 Agent 会话编排侧。上层以工作区和会话标识查询可用上下文，并把经确认的记忆事件交给独立服务。执行内核的启动帧只承载进程参数和显式环境变量。现有 Go `/api/memory/` 和 `~/.antigem/memory` 保留给原路径，Rust 内核未接入它们。
