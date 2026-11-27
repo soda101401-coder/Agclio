@@ -58,12 +58,14 @@ internal fun AgyNativeToolsPage(onDismiss: () -> Unit) {
                 showChevron = true, enabled = state != null && !busy, onClick = { confirmDiscover = true })
         }
         if (busy) DsLoadingRow(label = stringResource(R.string.shared_mcp_loading))
-        if (failed) DsHintBanner(text = stringResource(R.string.agy_native_tools_failure), tone = DsStatusTone.DANGER)
+        if (failed) DsHintBanner(text = stringResource(R.string.agy_native_tools_failure), tone = DsStatusTone.DANGER,
+            actionLabel = stringResource(R.string.agent_sheet_ui_refresh), onAction = { perform(0) })
         if (state != null) {
             val model = state.modelReference
             val native = state.nativeTools.filterNot { it in model }
             val other = draft.filterNot { it in model || it in native }.sorted()
             val names = (model + native + other).distinct()
+            DsHintBanner(text = stringResource(R.string.agy_native_tools_scope))
             DsSettingsGroup(3) { index ->
                 when (index) {
                     0 -> DsSettingsRow(title = stringResource(R.string.agy_native_tools_restore), enabled = !busy,
@@ -110,7 +112,6 @@ internal fun AgyNativeToolsPage(onDismiss: () -> Unit) {
                     })
                 }
             }
-            Hint(stringResource(R.string.agy_native_tools_scope))
         }
     }
     if (confirmDiscover) DsConfirmDialog(

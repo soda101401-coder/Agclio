@@ -1,5 +1,16 @@
 package ai.antigem.ui.codex
 
+import androidx.compose.ui.semantics.Role
+
+import androidx.compose.foundation.selection.selectableGroup
+
+import androidx.compose.foundation.selection.selectable
+
+import androidx.compose.foundation.horizontalScroll
+
+
+import ai.antigem.theme.AntiGemDesign
+
 import ai.antigem.core.resources.R
 import ai.antigem.data.agent.codex.*
 import ai.antigem.data.daemon.IdeDaemonManager
@@ -90,7 +101,7 @@ internal fun CodexCloudSettings(backend: CodexChatBackend) {
         }
         DsSettingsGroup(if (enabled) 3 else 1) { index ->
             if (!enabled || index == 0) DsSettingsRow(title = stringResource(R.string.codex_cloud_web),
-                showChevron = true, onClick = { web() })
+                icon = DsRoundedIcons.External, showChevron = true, onClick = { web() })
             else if (index == 1) DsSettingsRow(title = stringResource(R.string.codex_cloud_new),
                 icon = DsRoundedIcons.Add, enabled = !busy, onClick = {
                     submitWorkspace = workspace
@@ -99,12 +110,12 @@ internal fun CodexCloudSettings(backend: CodexChatBackend) {
             else DsSettingsRow(title = stringResource(R.string.codex_cloud_refresh), icon = DsRoundedIcons.Refresh,
                 enabled = !busy, onClick = { run { refresh() } })
         }
-        if (busy) DsLoadingRow(stringResource(R.string.shared_mcp_loading))
+        if (busy) DsLoadingRow(stringResource(R.string.shared_tools_working))
         failure?.let { DsHintBanner(text = it, tone = DsStatusTone.DANGER) }
         if (enabled) {
             DsHintBanner(text = stringResource(R.string.codex_cloud_scope))
-            receipt?.let { SelectionContainer { Text(it, style = MaterialTheme.typography.bodySmall) } }
-            if (loaded && tasks.isEmpty()) DsHintBanner(text = stringResource(R.string.codex_cloud_empty))
+            receipt?.let { CloudOutput(it) }
+            if (loaded && tasks.isEmpty()) DsEmptyState(icon = DsRoundedIcons.Cloud, title = stringResource(R.string.codex_cloud_empty))
             if (tasks.isNotEmpty()) DsSettingsGroup(tasks.size) { i ->
                 val task = tasks[i]
                 DsSettingsRow(title = task.title?.takeIf { it.isNotBlank() } ?: task.id,
@@ -144,7 +155,7 @@ internal fun CodexCloudSettings(backend: CodexChatBackend) {
             DsTextField(value = prompt, onValueChange = { prompt = it }, label = stringResource(R.string.codex_cloud_prompt),
                 singleLine = false, minLines = 4, enabled = !busy)
             DsHintBanner(text = stringResource(R.string.codex_cloud_submit_scope))
-            if (busy) DsLoadingRow(stringResource(R.string.shared_mcp_loading))
+            if (busy) DsLoadingRow(stringResource(R.string.shared_tools_working))
             failure?.let { DsHintBanner(text = it, tone = DsStatusTone.DANGER) }
         }
     }
@@ -152,10 +163,10 @@ internal fun CodexCloudSettings(backend: CodexChatBackend) {
         SettingsSubPage(title = task.title ?: task.id, onBack = { if (!busy) { selected = null; review = null } }) {
             DsSettingsGroup(3) { index ->
                 when (index) {
-                    0 -> DsSettingsRow(title = stringResource(R.string.codex_cloud_status), enabled = !busy, onClick = {
+                    0 -> DsSettingsRow(title = stringResource(R.string.codex_cloud_status), icon = DsRoundedIcons.Refresh, enabled = !busy, onClick = {
                         run { statusText = cloud.status(task).output }
                     })
-                    1 -> DsSettingsRow(title = stringResource(R.string.codex_cloud_diff), enabled = !busy, onClick = {
+                    1 -> DsSettingsRow(title = stringResource(R.string.codex_cloud_diff), icon = DsRoundedIcons.Code, enabled = !busy, onClick = {
                         run {
                             review = null
                             val result = cloud.diff(task, attempt)
@@ -168,25 +179,28 @@ internal fun CodexCloudSettings(backend: CodexChatBackend) {
                 }
             }
             val total = (task.attemptTotal ?: 1).coerceIn(1,4)
-            if (total > 1) DsSettingsGroup(total) { index ->
+            if (total > 1) DsSettingsGroup(total, modifier = Modifier.selectableGroup()) { index ->
+                val isSelected = attempt == index + 1
                 DsSettingsRow(title = stringResource(R.string.codex_cloud_attempt, index + 1),
-                    trailing = { DsRadioButton(selected = attempt == index + 1, onClick = {
+                    enabled = !busy,
+                    modifier = Modifier.selectable(isSelected, !busy, Role.RadioButton) {
                         attempt = index + 1; review = null
-                    }, enabled = !busy) })
+                    },
+                    trailing = { DsRadioButton(selected = isSelected, onClick = null, enabled = !busy) })
             }
-            if (busy) DsLoadingRow(stringResource(R.string.shared_mcp_loading))
+            if (busy) DsLoadingRow(stringResource(R.string.shared_tools_working))
             failure?.let { DsHintBanner(text = it, tone = DsStatusTone.DANGER) }
-            statusText?.let { SelectionContainer { Text(it, style = MaterialTheme.typography.bodySmall) } }
+            statusText?.let { CloudOutput(it) }
             review?.let { item ->
                 DsSectionHeader(stringResource(R.string.codex_cloud_diff))
                 val fullReview = item.result.output.length <= 200_000
-                SelectionContainer { Text(item.result.output.take(200_000), style = MaterialTheme.typography.bodySmall) }
+                CloudOutput(item.result.output.take(200_000), code = true)
                 if (!fullReview) DsHintBanner(text = stringResource(R.string.codex_cloud_diff_too_large))
                 DsTextField(value = applyWorkspace, onValueChange = { applyWorkspace = it },
                     label = stringResource(R.string.codex_cloud_workspace), enabled = !busy)
                 DsButton(text = stringResource(R.string.codex_cloud_apply), enabled = !busy &&
                     fullReview && item.result.digest != null && item.result.output.isNotBlank() && applyWorkspace.startsWith("/"),
-                    onClick = { confirmApply = true }, kind = DsButtonKind.PRIMARY)
+                    onClick = { confirmApply = true }, modifier = Modifier.fillMaxWidth(), kind = DsButtonKind.PRIMARY)
             }
         }
     }
@@ -203,4 +217,20 @@ internal fun CodexCloudSettings(backend: CodexChatBackend) {
                 statusText = context.getString(R.string.codex_cloud_applied)
             }
         }, onDismiss = { confirmApply = false })
+}
+
+/** Keep raw task output selectable and use the shared code typography for reviewed patches. */
+@Composable
+private fun CloudOutput(output: String, code: Boolean = false) {
+    DsGroupedCard {
+        SelectionContainer {
+            Text(
+                output,
+                modifier = Modifier.fillMaxWidth().padding(AntiGemDesign.spacing.md)
+                    .then(if (code) Modifier.horizontalScroll(rememberScrollState()) else Modifier),
+                style = if (code) AntiGemDesign.typography.codeBlock else AntiGemDesign.typography.rowSubtitle,
+                color = MaterialTheme.colorScheme.onSurface
+            )
+        }
+    }
 }

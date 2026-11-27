@@ -84,12 +84,13 @@ private fun SiwcAccountPage(onBack: () -> Unit) {
     SettingsSubPage(title = stringResource(R.string.siwc_title), onBack = onBack) {
         val current = state
         val active = current?.accounts?.firstOrNull { it.id == current.activeId }
+        DsHintBanner(text = stringResource(R.string.siwc_scope))
         DsSettingsGroup(1) {
             DsSettingsRow(title = stringResource(R.string.siwc_continue),
-                icon = DsRoundedIcons.Add, enabled = current != null && !busy, onClick = { signIn(null) })
+                icon = DsRoundedIcons.Account, showChevron = true, enabled = current != null && !busy, onClick = { signIn(null) })
         }
         if (busy) {
-            DsLoadingRow(label = stringResource(if (signingIn) R.string.siwc_wait_browser else R.string.shared_mcp_loading))
+            DsLoadingRow(label = stringResource(if (signingIn) R.string.siwc_wait_browser else R.string.shared_tools_working))
             if (signingIn) DsButton(text = stringResource(R.string.accounts_ui_cancel),
                 kind = DsButtonKind.TEXT, onClick = { operation?.cancel() })
         }
@@ -124,16 +125,15 @@ private fun SiwcAccountPage(onBack: () -> Unit) {
                 onClick = { run { models = accounts.models(active.id) } })
         }
         models?.let { catalog ->
-            if (catalog.isEmpty()) DsHintBanner(text = stringResource(R.string.siwc_no_models))
+            if (catalog.isEmpty()) DsEmptyState(icon = DsRoundedIcons.Model, title = stringResource(R.string.siwc_no_models))
             else DsSettingsGroup(catalog.size) { index ->
                 DsSettingsRow(title = catalog[index].displayName, subtitle = catalog[index].slug)
             }
         }
         DsSettingsGroup(1) {
-            DsSettingsRow(title = stringResource(R.string.siwc_usage), showChevron = true,
+            DsSettingsRow(title = stringResource(R.string.siwc_usage), icon = DsRoundedIcons.External, showChevron = true,
                 onClick = { try { open(SiwcAccounts.USAGE_URL) } catch (_: Exception) { failure = "browser_unavailable" } })
         }
-        DsHintBanner(text = stringResource(R.string.siwc_scope))
     }
     confirmSignOut?.let { account ->
         DsConfirmDialog(title = stringResource(R.string.accounts_ui_sign_out),

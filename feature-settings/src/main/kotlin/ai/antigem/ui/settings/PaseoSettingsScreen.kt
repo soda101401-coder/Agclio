@@ -1,5 +1,7 @@
 package ai.antigem.ui.settings
 
+import ai.antigem.ui.designsystem.DsLoadingRow
+
 import ai.antigem.data.agent.paseo.PaseoStartupPhase
 import ai.antigem.core.resources.R
 import androidx.compose.ui.res.stringResource
@@ -186,6 +188,7 @@ fun PaseoSettingsScreen(backend: PaseoChatBackend) {
                         onClick = { uriHandler.openUri("https://www.npmjs.com/package/@getpaseo/cli") })
                 }
             }
+            if (localService.installing) DsLoadingRow(stringResource(R.string.paseo_local_service_installing))
             localService.error?.let { DsHintBanner(text = it, tone = DsStatusTone.DANGER) }
         }
         DsSettingsGroup(PaseoSettingsPage.entries.size) { index ->

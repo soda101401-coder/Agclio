@@ -1,10 +1,14 @@
 package ai.antigem.ui.settings
 
+import ai.antigem.ui.designsystem.DsRadioButton
+
+import ai.antigem.ui.designsystem.DsLoadingRow
+
+
 import ai.antigem.core.resources.R
 import ai.antigem.data.local.TermuxStdioBackends
 import ai.antigem.data.preferences.AuthPreferences
 import ai.antigem.ui.designsystem.DsHintBanner
-import ai.antigem.ui.designsystem.DsRoundedIcons
 import ai.antigem.ui.designsystem.DsSectionHeader
 import ai.antigem.ui.designsystem.DsSettingsGroup
 import ai.antigem.ui.designsystem.DsSettingsRow
@@ -14,7 +18,6 @@ import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.WarningAmber
-import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -79,9 +82,10 @@ internal fun TermuxStdioBackendSettings(prefs: AuthPreferences, cardBg: Color, e
                         }
                     }
                 },
-                trailing = { if (selected) Icon(DsRoundedIcons.Check, null) }
+                trailing = { DsRadioButton(selected = selected, onClick = null, enabled = canSelect) }
             )
         }
+        if (checking) DsLoadingRow(stringResource(R.string.termux_backend_checking))
         if (failed) {
             DsHintBanner(
                 text = stringResource(R.string.termux_backend_check_failed),

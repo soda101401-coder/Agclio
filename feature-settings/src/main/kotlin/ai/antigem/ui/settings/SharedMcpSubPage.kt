@@ -92,7 +92,8 @@ internal fun SharedMcpSubPage(
             }
         }
         if (busy) DsLoadingRow(label = stringResource(R.string.shared_mcp_loading))
-        if (failed) DsHintBanner(text = stringResource(R.string.shared_mcp_failure), tone = DsStatusTone.DANGER)
+        if (failed) DsHintBanner(text = stringResource(R.string.shared_mcp_failure), tone = DsStatusTone.DANGER,
+            actionLabel = stringResource(R.string.shared_mcp_refresh), onAction = { perform { } })
         val list = snapshot?.definitions.orEmpty()
         if (list.isEmpty() && snapshot != null) DsEmptyState(icon = DsRoundedIcons.Mcp,
             title = stringResource(R.string.shared_mcp_empty))
@@ -132,7 +133,7 @@ internal fun SharedMcpSubPage(
                 }
             }
         }
-        Hint(stringResource(R.string.shared_mcp_scope))
+        DsHintBanner(text = stringResource(R.string.shared_mcp_scope))
     }
 
     if (showPresets) {

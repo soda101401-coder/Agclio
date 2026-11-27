@@ -1,5 +1,11 @@
 package ai.antigem.ui.settings
 
+import ai.antigem.ui.designsystem.DsStatusTone
+
+import ai.antigem.ui.designsystem.DsHintBanner
+
+import ai.antigem.theme.AntiGemDesign
+
 import ai.antigem.core.resources.R
 import ai.antigem.data.local.LinuxEnvironmentManager
 import ai.antigem.data.local.LinuxInstallPhase
@@ -10,7 +16,6 @@ import ai.antigem.ui.designsystem.DsSettingsGroup
 import ai.antigem.ui.designsystem.DsSettingsRow
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -20,7 +25,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.unit.dp
 
 @Composable
 internal fun IndependentLinuxSettings(cardBg: Color, onOpenTerminal: () -> Unit) {
@@ -28,11 +32,10 @@ internal fun IndependentLinuxSettings(cardBg: Color, onOpenTerminal: () -> Unit)
     val states by LinuxEnvironmentManager.states.collectAsState()
     val supported = LinuxEnvironmentManager.supported(context)
     val canInstall = LinuxEnvironmentManager.canInstall()
-    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(SettingsDesign.GroupSpacing)) {
         Text(stringResource(R.string.linux_independent_detail),
-            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        if (!supported) Text(stringResource(R.string.linux_independent_unavailable),
-            color = MaterialTheme.colorScheme.onSurfaceVariant)
+            style = AntiGemDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        if (!supported) DsHintBanner(text = stringResource(R.string.linux_independent_unavailable), tone = DsStatusTone.WARNING)
         DsSettingsGroup(LinuxTerminalRuntime.entries.size, containerColor = cardBg) { index ->
             val distro = LinuxTerminalRuntime.entries[index]
             val state = states[distro]
@@ -47,8 +50,8 @@ internal fun IndependentLinuxSettings(cardBg: Color, onOpenTerminal: () -> Unit)
                 else -> stringResource(R.string.linux_independent_install)
             }
             DsSettingsRow(title = distro.title, subtitle = subtitle,
-                icon = if (installed) DsRoundedIcons.Terminal else DsRoundedIcons.Download,
-                enabled = if (installed) supported else canInstall, showChevron = (installed && supported) || (!installed && !busy),
+                icon = when { installed -> DsRoundedIcons.Terminal; busy -> DsRoundedIcons.Stop; else -> DsRoundedIcons.Download },
+                enabled = if (installed) supported else busy || canInstall, showChevron = (installed && supported) || (!installed && !busy),
                 onClick = {
                     when {
                         installed -> {

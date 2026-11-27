@@ -5,7 +5,7 @@
     <string name="linux_independent_unavailable">此 APK 缺少所需的 ARM64 原生执行器。</string>
     <string name="linux_independent_open">已安装 · 打开终端</string>
     <string name="linux_independent_install">下载并安装</string>
-    <string name="linux_independent_downloading">下载中 %1$d%% · 点击取消</string>
+    <string name="linux_independent_downloading">当前镜像层下载中 %1$d%% · 点击取消</string>
     <string name="linux_independent_extracting">解压中 · 点击取消</string>
     <string name="linux_independent_failed">失败：%1$s · 点击重试</string>
     <string name="linux_independent_cancelled">已取消 · 点击重试</string>

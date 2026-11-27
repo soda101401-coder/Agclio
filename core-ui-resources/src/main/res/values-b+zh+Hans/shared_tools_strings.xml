@@ -38,4 +38,5 @@
     <string name="shared_tools_online_versions">%1$s 版本</string>
     <string name="shared_tools_online_note">近期兼容的官方发行版本。旧版本可能已停止安全更新。</string>
     <string name="shared_tools_online_installed">已安装</string>
+    <string name="shared_tools_no_online_versions">未返回兼容版本</string>
 </resources>

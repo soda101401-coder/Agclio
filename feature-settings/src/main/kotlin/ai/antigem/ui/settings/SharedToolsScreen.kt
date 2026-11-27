@@ -1,5 +1,17 @@
 package ai.antigem.ui.settings
 
+import ai.antigem.ui.designsystem.DsEmptyState
+
+import ai.antigem.ui.designsystem.DsExpandableContent
+
+import ai.antigem.ui.designsystem.DsLoadingRow
+
+import ai.antigem.ui.designsystem.DsStatusTone
+
+import ai.antigem.ui.designsystem.DsHintBanner
+
+import ai.antigem.theme.AntiGemDesign
+
 import ai.antigem.core.resources.R
 import ai.antigem.data.local.SharedAndroidSdk
 import ai.antigem.data.local.SharedTool
@@ -63,20 +75,19 @@ internal fun SharedToolsScreen(cardBg: Color) {
         DsActionSheet(onDismiss = { versionTool = null }) { launch ->
             DsSectionHeader(stringResource(R.string.shared_tools_online_versions, tool.title))
             Text(stringResource(R.string.shared_tools_online_note), modifier = Modifier.padding(16.dp),
-                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                style = AntiGemDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.onSurfaceVariant)
             val result = choices
             when {
-                result == null -> Text(stringResource(R.string.shared_tools_loading),
-                    modifier = Modifier.padding(16.dp))
-                result.isFailure -> Text(result.exceptionOrNull()?.message.orEmpty(),
-                    modifier = Modifier.padding(16.dp), color = MaterialTheme.colorScheme.error)
+                result == null -> DsLoadingRow(stringResource(R.string.shared_tools_loading), modifier = Modifier.padding(horizontal = SettingsDesign.PageGutter))
+                result.isFailure -> DsHintBanner(text = result.exceptionOrNull()?.message.orEmpty(), tone = DsStatusTone.DANGER)
+                result.getOrNull().isNullOrEmpty() -> DsEmptyState(icon = DsRoundedIcons.Download, title = stringResource(R.string.shared_tools_no_online_versions))
                 else -> result.getOrThrow().forEach { release ->
                     val local = installed?.releases?.any { it.version == release } == true
                     DsActionItem(text = {
                         Column {
                             Text(release)
                             if (local) Text(stringResource(R.string.shared_tools_online_installed),
-                                style = MaterialTheme.typography.bodySmall)
+                                style = AntiGemDesign.typography.rowSubtitle)
                         }
                     }, selected = installed?.active == release,
                         enabled = states[tool]?.running != true && installed?.active != release,
@@ -93,7 +104,7 @@ internal fun SharedToolsScreen(cardBg: Color) {
         DsActionSheet(onDismiss = { licenseTool = null }) { launch ->
             DsSectionHeader(stringResource(R.string.shared_tools_sdk_license))
             Text(stringResource(R.string.shared_tools_sdk_license_note), modifier = Modifier.padding(16.dp),
-                style = MaterialTheme.typography.bodyMedium)
+                style = AntiGemDesign.typography.rowSubtitle)
             DsActionItem(text = { Text(stringResource(R.string.shared_tools_sdk_terms)) },
                 onClick = { uriHandler.openUri("https://developer.android.com/studio#terms-and-conditions") })
             DsActionItem(text = { Text(stringResource(R.string.shared_tools_sdk_accept)) },
@@ -102,17 +113,17 @@ internal fun SharedToolsScreen(cardBg: Color) {
                 onClick = launch {})
         }
     }
-    Column(Modifier.fillMaxSize().bouncyVerticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Text(stringResource(R.string.shared_tools_description), style = MaterialTheme.typography.bodySmall,
+    Column(Modifier.fillMaxSize().bouncyVerticalScroll(rememberScrollState()).padding(SettingsDesign.PageGutter), verticalArrangement = Arrangement.spacedBy(SettingsDesign.GroupSpacing)) {
+        Text(stringResource(R.string.shared_tools_description), style = AntiGemDesign.typography.rowSubtitle,
             color = MaterialTheme.colorScheme.onSurfaceVariant)
         inventory?.let { data ->
             Text(stringResource(R.string.shared_tools_storage,
                 Formatter.formatFileSize(context, data.values.sumOf { it.bytes })),
-                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                style = AntiGemDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.onSurfaceVariant)
             val cacheBytes = data.values.sumOf { it.cacheBytes }
             if (cacheBytes > 0L) Text(stringResource(R.string.shared_tools_cached_downloads,
                 Formatter.formatFileSize(context, cacheBytes)),
-                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                style = AntiGemDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         val groups = listOf(
             R.string.shared_tools_languages to listOf(SharedTool.NODE, SharedTool.PYTHON, SharedTool.BUN, SharedTool.GO, SharedTool.RUST, SharedTool.JAVA, SharedTool.UV),
@@ -124,7 +135,7 @@ internal fun SharedToolsScreen(cardBg: Color) {
         groups.forEach { (label, tools) ->
             DsSectionHeader(stringResource(label))
             if (label == R.string.shared_tools_android) {
-                Text(stringResource(R.string.shared_tools_android_note), style = MaterialTheme.typography.bodySmall,
+                Text(stringResource(R.string.shared_tools_android_note), style = AntiGemDesign.typography.rowSubtitle,
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
                 val sdk = sdkStatus
                 val missing = sdk?.missing.orEmpty()
@@ -164,7 +175,8 @@ internal fun SharedToolsScreen(cardBg: Color) {
                     DsSettingsRow(title = tool.title, subtitle = tool.source,
                         trailingText = status, expanded = opened,
                         onClick = { expanded = if (opened) null else tool })
-                    if (opened) {
+                    DsExpandableContent(expanded = opened) {
+                        if (busy) DsLoadingRow(status, modifier = Modifier.padding(horizontal = SettingsDesign.PageGutter))
                         if (info != null && info.releases.isNotEmpty()) {
                             DsSectionHeader(stringResource(R.string.shared_tools_versions,
                                 Formatter.formatFileSize(context, info.bytes)))
@@ -205,15 +217,16 @@ internal fun SharedToolsScreen(cardBg: Color) {
                                 enabled = !busy, onClick = { SharedTools.select(context, tool, null) })
                         }
                         if (!state?.message.isNullOrBlank()) {
-                            Text(state?.message.orEmpty(), modifier = Modifier.padding(12.dp),
-                                color = if (state?.failed == true) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
-                                style = MaterialTheme.typography.bodySmall)
+                            if (state?.failed == true) DsHintBanner(text = state?.message.orEmpty(), tone = DsStatusTone.DANGER,
+                                modifier = Modifier.padding(AntiGemDesign.spacing.sm))
+                            else Text(state?.message.orEmpty(), modifier = Modifier.padding(AntiGemDesign.spacing.md),
+                                color = MaterialTheme.colorScheme.onSurfaceVariant, style = AntiGemDesign.typography.rowSubtitle)
                         }
                     }
                 }
             }
         }
-        Text(stringResource(R.string.shared_tools_scope), style = MaterialTheme.typography.bodySmall,
+        Text(stringResource(R.string.shared_tools_scope), style = AntiGemDesign.typography.rowSubtitle,
             color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
