@@ -5,6 +5,12 @@
 
 package ai.antigem.ui.settings
 
+import ai.antigem.ui.designsystem.DsHintBanner
+
+import ai.antigem.ui.designsystem.DsStatusTone
+
+import ai.antigem.ui.designsystem.DsStatusPill
+
 import ai.antigem.ui.components.AppToastHelper
 import ai.antigem.ui.components.ChatToastType
 import ai.antigem.ui.designsystem.DsSectionHeader
@@ -51,13 +57,11 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.animation.*
 import androidx.compose.animation.core.*
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import ai.antigem.theme.isAppInDarkTheme
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.ui.window.Dialog
@@ -75,8 +79,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.font.FontFamily
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -366,14 +368,13 @@ private fun CommandsSubScreen(
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
                         text = stringResource(R.string.settings_dialog_global_security_policies),
-                        fontSize = 16.sp,
-                        fontWeight = FontWeight.Bold,
+                        style = AntiGemDesign.typography.rowTitle,
                         color = MaterialTheme.colorScheme.onSurface
                     )
                     Spacer(modifier = Modifier.height(2.dp))
                     Text(
                         text = stringResource(R.string.settings_dialog_live_daemon_settings_applied_across_all_workspaces),
-                        fontSize = 11.5.sp,
+                        style = AntiGemDesign.typography.rowSubtitle,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
@@ -411,14 +412,13 @@ private fun CommandsSubScreen(
                         )
                         Text(
                             text = stringResource(R.string.settings_dialog_unable_to_load_permissions_from_agy_hub),
-                            fontSize = 16.sp,
-                            fontWeight = FontWeight.Bold,
+                            style = AntiGemDesign.typography.rowTitle,
                             color = MaterialTheme.colorScheme.onSurface,
                             textAlign = androidx.compose.ui.text.style.TextAlign.Center
                         )
                         Text(
                             text = stringResource(R.string.settings_dialog_could_not_retrieve_daemon_permissions_and_security, (globalSettingsError ?: "RPC connection failed").toString()),
-                            fontSize = 12.sp,
+                            style = AntiGemDesign.typography.rowSubtitle,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             textAlign = androidx.compose.ui.text.style.TextAlign.Center,
                             lineHeight = 17.sp
@@ -463,14 +463,13 @@ private fun CommandsSubScreen(
             Column(modifier = Modifier.weight(1f)) {
                 Text(
                     text = stringResource(R.string.settings_dialog_global_security_policies),
-                    fontSize = 16.sp,
-                    fontWeight = FontWeight.Bold,
+                    style = AntiGemDesign.typography.rowTitle,
                     color = MaterialTheme.colorScheme.onSurface
                 )
                 Spacer(modifier = Modifier.height(2.dp))
                 Text(
                     text = stringResource(R.string.settings_dialog_live_daemon_settings_applied_across_all_workspaces),
-                    fontSize = 11.5.sp,
+                    style = AntiGemDesign.typography.rowSubtitle,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
@@ -486,14 +485,13 @@ private fun CommandsSubScreen(
         Column {
             Text(
                 text = stringResource(R.string.settings_dialog_artifact_review_policy),
-                fontSize = 14.sp,
-                fontWeight = FontWeight.SemiBold,
+                style = AntiGemDesign.typography.rowTitle,
                 color = MaterialTheme.colorScheme.onSurface
             )
             Spacer(modifier = Modifier.height(2.dp))
             Text(
                 text = stringResource(R.string.settings_dialog_controls_whether_the_assistant_asks_you_to),
-                fontSize = 11.5.sp,
+                style = AntiGemDesign.typography.rowSubtitle,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
         }
@@ -514,14 +512,13 @@ private fun CommandsSubScreen(
         Column {
             Text(
                 text = stringResource(R.string.settings_dialog_security_presets),
-                fontSize = 14.sp,
-                fontWeight = FontWeight.SemiBold,
+                style = AntiGemDesign.typography.rowTitle,
                 color = MaterialTheme.colorScheme.onSurface
             )
             Spacer(modifier = Modifier.height(2.dp))
             Text(
                 text = stringResource(R.string.settings_dialog_controls_terminal_command_execution_and_file_access),
-                fontSize = 11.5.sp,
+                style = AntiGemDesign.typography.rowSubtitle,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
         }
@@ -618,29 +615,17 @@ private fun CommandsSubScreen(
                         Spacer(modifier = Modifier.width(12.dp))
                         Text(
                             text = title,
-                            fontSize = 13.5.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = if (isSelected) AppColors.primary else MaterialTheme.colorScheme.onSurface,
+                            style = AntiGemDesign.typography.rowTitle,
+                            color = MaterialTheme.colorScheme.onSurface,
                             modifier = Modifier.weight(1f)
                         )
-                        Surface(
-                            shape = RoundedCornerShape(6.dp),
-                            color = badgeColor.copy(alpha = 0.15f)
-                        ) {
-                            Text(
-                                text = badgeText,
-                                fontSize = 10.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                color = badgeColor,
-                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
-                            )
-                        }
+                        DsStatusPill(label = badgeText, dotColor = badgeColor)
                     }
 
                     Spacer(modifier = Modifier.height(4.dp))
                     Text(
                         text = desc,
-                        fontSize = 11.5.sp,
+                        style = AntiGemDesign.typography.rowSubtitle,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         lineHeight = 16.sp,
                         modifier = Modifier.padding(start = 32.dp)
@@ -655,8 +640,7 @@ private fun CommandsSubScreen(
                         // Granular: Terminal Execution
                         Text(
                             text = stringResource(R.string.settings_dialog_terminal_command_execution),
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.SemiBold,
+                            style = AntiGemDesign.typography.rowTitle,
                             color = MaterialTheme.colorScheme.onSurface
                         )
                         Spacer(modifier = Modifier.height(6.dp))
@@ -684,10 +668,7 @@ private fun CommandsSubScreen(
                             itemSpacing = 4.dp,
                             itemContentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
                             minItemHeight = 36.dp,
-                            textStyle = MaterialTheme.typography.labelSmall.copy(
-                                fontSize = 11.5.sp,
-                                fontWeight = FontWeight.SemiBold
-                            )
+                            textStyle = MaterialTheme.typography.labelMedium
                         )
 
                         Spacer(modifier = Modifier.height(8.dp))
@@ -695,8 +676,7 @@ private fun CommandsSubScreen(
                         // Granular: Files Outside Workspace
                         Text(
                             text = stringResource(R.string.settings_dialog_files_outside_workspace),
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.SemiBold,
+                            style = AntiGemDesign.typography.rowTitle,
                             color = MaterialTheme.colorScheme.onSurface
                         )
                         Spacer(modifier = Modifier.height(6.dp))
@@ -729,10 +709,7 @@ private fun CommandsSubScreen(
                             itemSpacing = 4.dp,
                             itemContentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
                             minItemHeight = 36.dp,
-                            textStyle = MaterialTheme.typography.labelSmall.copy(
-                                fontSize = 11.5.sp,
-                                fontWeight = FontWeight.SemiBold
-                            )
+                            textStyle = MaterialTheme.typography.labelMedium
                         )
                     }
                 }
@@ -759,15 +736,14 @@ private fun CommandsSubScreen(
                     Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
                         Text(
                             text = stringResource(R.string.settings_dialog_terminal_sandbox_isolation),
-                            fontSize = 13.5.sp,
-                            fontWeight = FontWeight.SemiBold,
+                            style = AntiGemDesign.typography.rowTitle,
                             color = MaterialTheme.colorScheme.onSurface
                         )
                         Spacer(modifier = Modifier.height(2.dp))
                         Text(
                             text = if (activeSandbox) stringResource(R.string.settings_dialog_enabled_isolates_commands_in_sandbox_without_host)
                             else stringResource(R.string.settings_dialog_disabled_recommended_for_hub_commands_execute_directly),
-                            fontSize = 11.5.sp,
+                            style = AntiGemDesign.typography.rowSubtitle,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             lineHeight = 15.sp
                         )
@@ -788,14 +764,13 @@ private fun CommandsSubScreen(
                     Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
                         Text(
                             text = stringResource(R.string.settings_dialog_review_file_edits_writes),
-                            fontSize = 13.5.sp,
-                            fontWeight = FontWeight.SemiBold,
+                            style = AntiGemDesign.typography.rowTitle,
                             color = MaterialTheme.colorScheme.onSurface
                         )
                         Spacer(modifier = Modifier.height(2.dp))
                         Text(
                             text = stringResource(R.string.settings_dialog_prompt_for_confirmation_before_assistant_applies_file),
-                            fontSize = 11.5.sp,
+                            style = AntiGemDesign.typography.rowSubtitle,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             lineHeight = 15.sp
                         )
@@ -839,14 +814,13 @@ private fun CommandsSubScreen(
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
                         text = stringResource(R.string.settings_dialog_granular_permission_grants),
-                        fontSize = 15.sp,
-                        fontWeight = FontWeight.Bold,
+                        style = AntiGemDesign.typography.rowTitle,
                         color = MaterialTheme.colorScheme.onSurface
                     )
                     Spacer(modifier = Modifier.height(2.dp))
                     Text(
                         text = stringResource(R.string.settings_dialog_explicit_allow_deny_and_ask_rules_for),
-                        fontSize = 11.5.sp,
+                        style = AntiGemDesign.typography.rowSubtitle,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
@@ -856,7 +830,7 @@ private fun CommandsSubScreen(
                     onClick = { showAddRuleDialog = true },
                     kind = DsButtonKind.PRIMARY,
                     leadingIcon = DsRoundedIcons.Add,
-                    minHeight = 36.dp
+                    minHeight = AntiGemDesign.sizes.touchTarget
                 )
             }
 
@@ -894,12 +868,7 @@ private fun CommandsSubScreen(
         }
 
         if (filteredRules.isEmpty()) {
-            Surface(
-                shape = RoundedCornerShape(12.dp),
-                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f),
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.onSurface.copy(alpha = 0.06f)),
-                modifier = Modifier.fillMaxWidth()
-            ) {
+            DsGroupedCard {
                 Column(
                     modifier = Modifier.padding(16.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
@@ -907,13 +876,12 @@ private fun CommandsSubScreen(
                 ) {
                     Text(
                         text = if (allRules.isEmpty()) stringResource(R.string.settings_dialog_no_custom_permission_rules_configured) else stringResource(R.string.settings_dialog_no_rules_match_the_selected_filter),
-                        fontSize = 12.5.sp,
-                        fontWeight = FontWeight.Medium,
+                        style = AntiGemDesign.typography.rowTitle,
                         color = MaterialTheme.colorScheme.onSurface
                     )
                     Text(
                         text = stringResource(R.string.settings_dialog_tools_and_file_accesses_will_use_your),
-                        fontSize = 11.sp,
+                        style = AntiGemDesign.typography.rowSubtitle,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         textAlign = androidx.compose.ui.text.style.TextAlign.Center,
                         lineHeight = 15.sp
@@ -944,8 +912,7 @@ private fun CommandsSubScreen(
                                     ) {
                                         Text(
                                             text = rule.actionLabelRes?.let { stringResource(it) } ?: rule.action,
-                                            fontSize = 11.sp,
-                                            fontWeight = FontWeight.SemiBold,
+                                            style = AntiGemDesign.typography.rowTitle,
                                             color = MaterialTheme.colorScheme.onSurface,
                                             modifier = Modifier.padding(horizontal = 6.dp, vertical = 3.dp)
                                         )
@@ -953,9 +920,7 @@ private fun CommandsSubScreen(
                                     Spacer(modifier = Modifier.width(8.dp))
                                     Text(
                                         text = rule.pattern,
-                                        fontSize = 12.5.sp,
-                                        fontWeight = FontWeight.Bold,
-                                        fontFamily = FontFamily.Monospace,
+                                        style = AntiGemDesign.typography.codeInline,
                                         color = MaterialTheme.colorScheme.onSurface,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis,
@@ -1012,15 +977,13 @@ private fun CommandsSubScreen(
             ) {
                 Text(
                     text = stringResource(R.string.settings_dialog_project_overrides_inheritance),
-                    fontSize = 15.sp,
-                    fontWeight = FontWeight.Bold,
+                    style = AntiGemDesign.typography.rowTitle,
                     color = MaterialTheme.colorScheme.onSurface
                 )
                 if (projectsList.isNotEmpty()) {
                     Text(
                         text = stringResource(R.string.settings_dialog_inheriting, (projectsList.count { it.isInheritingGlobal }).toString(), projectsList.size.toString()),
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.Medium,
+                        style = AntiGemDesign.typography.rowTitle,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
@@ -1028,7 +991,7 @@ private fun CommandsSubScreen(
             Spacer(modifier = Modifier.height(2.dp))
             Text(
                 text = stringResource(R.string.settings_dialog_projects_can_inherit_the_global_policy_above),
-                fontSize = 11.5.sp,
+                style = AntiGemDesign.typography.rowSubtitle,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
         }
@@ -1040,17 +1003,13 @@ private fun CommandsSubScreen(
                     .padding(20.dp),
                 contentAlignment = Alignment.Center
             ) {
-                CircularProgressIndicator(color = AppColors.primary, modifier = Modifier.size(24.dp))
+                DsLoadingRow(stringResource(R.string.bridge_ui_checking))
             }
         } else if (projectsList.isEmpty()) {
-            Surface(
-                shape = RoundedCornerShape(10.dp),
-                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
-                modifier = Modifier.fillMaxWidth()
-            ) {
+            DsGroupedCard {
                 Text(
                     text = stringResource(R.string.settings_dialog_no_workspace_projects_registered_yet_on_agy),
-                    fontSize = 12.sp,
+                    style = AntiGemDesign.typography.rowSubtitle,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(14.dp)
                 )
@@ -1077,29 +1036,20 @@ private fun CommandsSubScreen(
                                 Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
                                     Text(
                                         text = project.name.ifBlank { project.id },
-                                        fontSize = 13.5.sp,
-                                        fontWeight = FontWeight.Bold,
+                                        style = AntiGemDesign.typography.rowTitle,
                                         color = MaterialTheme.colorScheme.onSurface
                                     )
                                     Text(
                                         text = project.id,
-                                        fontSize = 10.5.sp,
+                                        style = AntiGemDesign.typography.rowSubtitle,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
                                 }
 
-                                Surface(
-                                    shape = RoundedCornerShape(6.dp),
-                                    color = if (project.isInheritingGlobal) QuotaGreen.copy(alpha = 0.15f) else ai.antigem.theme.AppColors.warning.copy(alpha = 0.15f)
-                                ) {
-                                    Text(
-                                        text = if (project.isInheritingGlobal) stringResource(R.string.settings_dialog_inherits_global) else stringResource(R.string.settings_dialog_custom_override),
-                                        fontSize = 10.5.sp,
-                                        fontWeight = FontWeight.SemiBold,
-                                        color = if (project.isInheritingGlobal) QuotaGreen else ai.antigem.theme.AppColors.warning,
-                                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp)
-                                    )
-                                }
+                                DsStatusPill(
+                                    label = if (project.isInheritingGlobal) stringResource(R.string.settings_dialog_inherits_global) else stringResource(R.string.settings_dialog_custom_override),
+                                    tone = if (project.isInheritingGlobal) DsStatusTone.SUCCESS else DsStatusTone.WARNING
+                                )
                             }
 
                             if (projectExpanded) {
@@ -1117,15 +1067,14 @@ private fun CommandsSubScreen(
                                         },
                                         modifier = Modifier.fillMaxWidth(),
                                         kind = DsButtonKind.PRIMARY,
-                                        minHeight = 36.dp
+                                        minHeight = AntiGemDesign.sizes.touchTarget
                                     )
                                     Spacer(modifier = Modifier.height(8.dp))
                                 }
 
                                 Text(
                                     text = stringResource(R.string.settings_dialog_set_project_override),
-                                    fontSize = 11.5.sp,
-                                    fontWeight = FontWeight.SemiBold,
+                                    style = AntiGemDesign.typography.rowTitle,
                                     color = MaterialTheme.colorScheme.onSurface
                                 )
                                 Spacer(modifier = Modifier.height(6.dp))
@@ -1180,14 +1129,13 @@ private fun CommandsSubScreen(
         Column {
             Text(
                 text = stringResource(R.string.settings_dialog_default_approval_scope),
-                fontSize = 14.sp,
-                fontWeight = FontWeight.SemiBold,
+                style = AntiGemDesign.typography.rowTitle,
                 color = MaterialTheme.colorScheme.onSurface
             )
             Spacer(modifier = Modifier.height(2.dp))
             Text(
                 text = stringResource(R.string.settings_dialog_when_you_click_approve_on_a_tool),
-                fontSize = 11.5.sp,
+                style = AntiGemDesign.typography.rowSubtitle,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
         }
@@ -1210,7 +1158,7 @@ private fun CommandsSubScreen(
                         .clip(RoundedCornerShape(10.dp))
                         .clickable { onSetDefaultApprovalScope(scopeKey) },
                     shape = RoundedCornerShape(10.dp),
-                    color = if (isSelected) AppColors.primary.copy(alpha = 0.12f) else cardBg,
+                    color = if (isSelected) dsSoftSelectedFill() else cardBg,
                     border = BorderStroke(
                         1.5.dp,
                         if (isSelected) AppColors.primary else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.1f)
@@ -1222,14 +1170,13 @@ private fun CommandsSubScreen(
                     ) {
                         Text(
                             text = title,
-                            fontSize = 12.sp,
-                            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
-                            color = if (isSelected) AppColors.primary else MaterialTheme.colorScheme.onSurface
+                            style = AntiGemDesign.typography.rowTitle,
+                            color = MaterialTheme.colorScheme.onSurface
                         )
                         Spacer(modifier = Modifier.height(2.dp))
                         Text(
                             text = subtitle,
-                            fontSize = 10.sp,
+                            style = AntiGemDesign.typography.rowSubtitle,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
@@ -1237,31 +1184,10 @@ private fun CommandsSubScreen(
             }
         }
 
-        Surface(
-            shape = RoundedCornerShape(10.dp),
-            color = QuotaGreen.copy(alpha = 0.08f),
-            border = BorderStroke(1.dp, QuotaGreen.copy(alpha = 0.25f)),
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            Row(
-                modifier = Modifier.padding(12.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Icon(
-                    imageVector = Icons.Default.CheckCircle,
-                    contentDescription = null,
-                    tint = QuotaGreen,
-                    modifier = Modifier.size(18.dp)
-                )
-                Spacer(modifier = Modifier.width(10.dp))
-                Text(
-                    text = stringResource(R.string.settings_dialog_live_synced_with_agy_hub_via_jetbox),
-                    fontSize = 11.5.sp,
-                    color = MaterialTheme.colorScheme.onSurface,
-                    lineHeight = 16.sp
-                )
-            }
-        }
+        DsHintBanner(
+            text = stringResource(R.string.settings_dialog_live_synced_with_agy_hub_via_jetbox),
+            icon = DsRoundedIcons.Check, tone = DsStatusTone.NEUTRAL
+        )
     }
 }
 
@@ -1337,7 +1263,7 @@ private fun AddPermissionRuleDialog(
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
             // Step 1: Select Action
-            Text(stringResource(R.string.settings_dialog_1_operation_type), fontWeight = FontWeight.SemiBold, fontSize = 12.5.sp)
+            Text(stringResource(R.string.settings_dialog_1_operation_type), style = AntiGemDesign.typography.rowTitle)
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 actionOptions.forEach { (key, label, desc) ->
                     val isSel = selectedAction == key
@@ -1369,8 +1295,8 @@ private fun AddPermissionRuleDialog(
                             )
                             Spacer(modifier = Modifier.width(10.dp))
                             Column {
-                                Text(label, fontWeight = FontWeight.Bold, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurface)
-                                Text(desc, fontSize = 10.5.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Text(label, style = AntiGemDesign.typography.rowTitle, color = MaterialTheme.colorScheme.onSurface)
+                                Text(desc, style = AntiGemDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
                         }
                     }
@@ -1378,7 +1304,7 @@ private fun AddPermissionRuleDialog(
             }
 
             // Step 2: Target Pattern
-            Text(stringResource(R.string.settings_dialog_2_target_pattern), fontWeight = FontWeight.SemiBold, fontSize = 12.5.sp)
+            Text(stringResource(R.string.settings_dialog_2_target_pattern), style = AntiGemDesign.typography.rowTitle)
             DsTextField(
                 value = patternText,
                 onValueChange = { patternText = it },
@@ -1410,7 +1336,7 @@ private fun AddPermissionRuleDialog(
             }
 
             // Step 3: Decision
-            Text(stringResource(R.string.settings_dialog_3_policy_decision), fontWeight = FontWeight.SemiBold, fontSize = 12.5.sp)
+            Text(stringResource(R.string.settings_dialog_3_policy_decision), style = AntiGemDesign.typography.rowTitle)
             PermissionDecisionChoices(
                 selected = selectedDecision,
                 onSelect = { selectedDecision = it }
@@ -1425,9 +1351,7 @@ private fun AddPermissionRuleDialog(
                 ) {
                     Text(
                         text = stringResource(R.string.settings_dialog_rule, selectedAction.toString(), (patternText.trim()).toString(), selectedDecision.toString()),
-                        fontSize = 11.sp,
-                        fontFamily = FontFamily.Monospace,
-                        fontWeight = FontWeight.SemiBold,
+                        style = AntiGemDesign.typography.codeInline,
                         modifier = Modifier.padding(8.dp)
                     )
                 }

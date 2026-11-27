@@ -22,7 +22,6 @@ import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -60,7 +59,6 @@ import androidx.compose.material.icons.outlined.Link
 import androidx.compose.material.icons.outlined.OpenInBrowser
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Search
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -546,15 +544,8 @@ private fun ProviderSignInSheet(backend: OpenCodeChatBackend, integ: OpenCodeAut
                         }
                     )
                     Spacer(Modifier.height(10.dp))
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        CircularProgressIndicator(Modifier.size(14.dp), strokeWidth = 2.dp, color = AppColors.primary)
-                        Spacer(Modifier.width(8.dp))
-                        val left = a.expiresAt?.let { ((it - now) / 1000).coerceAtLeast(0) }
-                        Text(
-                            "等待你完成登录" + (left?.let { " · 剩余 ${it / 60}:${String.format("%02d", it % 60)}" } ?: ""),
-                            style = AntiGemDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
+                    val left = a.expiresAt?.let { ((it - now) / 1000).coerceAtLeast(0) }
+                    DsLoadingRow("等待你完成登录" + (left?.let { " · 剩余 ${it / 60}:${String.format("%02d", it % 60)}" } ?: ""))
                     // the provider shows a code to paste back
                     if (a.mode == "code" || a.paste) {
                         Spacer(Modifier.height(12.dp))
@@ -576,7 +567,7 @@ private fun ProviderSignInSheet(backend: OpenCodeChatBackend, integ: OpenCodeAut
                     } else if (a.returnsToLoopback && remote) {
                         // server mode: the browser lands on this phone's 127.0.0.1; its address goes to the server
                         Spacer(Modifier.height(12.dp))
-                        Surface(shape = RoundedCornerShape(12.dp), color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f), modifier = Modifier.fillMaxWidth()) {
+                        DsGroupedCard {
                             Column(Modifier.padding(12.dp)) {
                                 Text(stringResource(R.string.open_code_providers_page_after_you_sign_in), style = AntiGemDesign.typography.rowTitle)
                                 Text(

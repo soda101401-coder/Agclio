@@ -1,5 +1,7 @@
 package ai.antigem.ui.settings
 
+import ai.antigem.ui.designsystem.DsSectionHeader
+
 import ai.antigem.ui.designsystem.DsRoundedIcons
 
 import ai.antigem.ui.designsystem.DsSettingsGroup
@@ -8,7 +10,6 @@ import ai.antigem.theme.AntiGemDesign
 
 import ai.antigem.core.resources.R
 import androidx.compose.ui.res.stringResource
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -20,12 +21,8 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.text.font.FontFamily
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.DialogProperties
 import ai.antigem.data.memory.AgentMemory
 import ai.antigem.data.memory.MemoryBridgeClient
@@ -121,9 +118,9 @@ fun AgentHistoryScreen() {
                 q.isEmpty() -> "${chats.size} 条已保存对话"
                 else -> "${shown.size} / ${chats.size} 条已保存对话"
             }
-            Text(count, fontSize = 12.sp, color = muted, modifier = Modifier.weight(1f))
-            if (loading) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
+            Text(count, style = AntiGemDesign.typography.rowSubtitle, color = muted, modifier = Modifier.weight(1f))
         }
+        if (loading) DsLoadingRow(stringResource(R.string.bridge_ui_checking))
 
         loadError?.let { err ->
             HistoryErrorText(err)
@@ -141,7 +138,7 @@ fun AgentHistoryScreen() {
             )
         }
         if (chats.isNotEmpty() && shown.isEmpty()) {
-            Text(stringResource(R.string.agent_history_screen_no_saved_chat_matches, q.toString()), fontSize = 12.5.sp, color = muted, modifier = Modifier.padding(vertical = 8.dp))
+            Text(stringResource(R.string.agent_history_screen_no_saved_chat_matches, q.toString()), style = AntiGemDesign.typography.rowSubtitle, color = muted, modifier = Modifier.padding(vertical = 8.dp))
         }
 
         groups.forEach { group ->
@@ -203,10 +200,10 @@ fun AgentHistoryScreen() {
 @Composable
 private fun HistoryGroupHeader(title: String, subtitle: String?) {
     Spacer(Modifier.height(14.dp))
-    Text(title, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+    DsSectionHeader(title)
     if (!subtitle.isNullOrBlank()) {
         Text(
-            subtitle, fontSize = 11.5.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
+            subtitle, style = AntiGemDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.onSurfaceVariant,
             maxLines = 1, overflow = TextOverflow.Ellipsis
         )
     }
@@ -215,10 +212,7 @@ private fun HistoryGroupHeader(title: String, subtitle: String?) {
 
 @Composable
 private fun HistoryErrorText(text: String) {
-    Text(
-        text, fontSize = 12.5.sp, lineHeight = 17.sp, color = MaterialTheme.colorScheme.error,
-        modifier = Modifier.padding(vertical = 8.dp)
-    )
+    DsHintBanner(text = text, tone = DsStatusTone.DANGER, modifier = Modifier.padding(vertical = AntiGemDesign.spacing.sm))
 }
 
 @Composable
@@ -295,13 +289,13 @@ private fun HistoryViewer(chat: MemoryBridgeClient.HistoryChat, onClose: () -> U
                 historyDay(info.started)?.let { "开始于 $it" },
                 historyDay(info.updated)?.let { "更新于 $it" }
             ).joinToString("  ·  ")
-            Text(meta, fontSize = 12.sp, lineHeight = 16.sp, color = muted)
+            Text(meta, style = AntiGemDesign.typography.rowSubtitle, color = muted)
             Spacer(Modifier.height(10.dp))
             when {
                 loading -> DsLoadingRow(label = "正在加载聊天…")
                 failed != null -> HistoryErrorText(failed)
                 tooLarge -> {
-                    Text(stringResource(R.string.agent_history_screen_too_large_to_edit_here), fontSize = 12.sp, lineHeight = 16.sp, color = muted)
+                    Text(stringResource(R.string.agent_history_screen_too_large_to_edit_here), style = AntiGemDesign.typography.rowSubtitle, color = muted)
                     Spacer(Modifier.height(6.dp))
                     Surface(
                         shape = RoundedCornerShape(12.dp),
@@ -309,7 +303,7 @@ private fun HistoryViewer(chat: MemoryBridgeClient.HistoryChat, onClose: () -> U
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Box(Modifier.heightIn(max = 360.dp).verticalScroll(rememberScrollState()).padding(10.dp)) {
-                            Text(original, fontFamily = FontFamily.Monospace, fontSize = 12.5.sp, lineHeight = 17.sp)
+                            Text(original, style = AntiGemDesign.typography.codeBlock)
                         }
                     }
                 }

@@ -1,5 +1,9 @@
 package ai.antigem.ui.settings
 
+import ai.antigem.ui.designsystem.DsLoadingRow
+
+import ai.antigem.ui.designsystem.DsGroupedCard
+
 import ai.antigem.ui.designsystem.DsRoundedIcons
 
 import ai.antigem.ui.designsystem.DsSettingsGroup
@@ -15,12 +19,10 @@ import ai.antigem.theme.AntiGemDesign
 
 import ai.antigem.core.resources.R
 import androidx.compose.ui.res.stringResource
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
@@ -33,12 +35,9 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.DialogProperties
 import ai.antigem.data.memory.AgentMemory
 import ai.antigem.data.memory.MemoryBridgeClient
@@ -65,28 +64,12 @@ import java.util.Locale
 /** The row on Settings that opens [AgentMemoryScreen] (legacy auto-sync paused; historical data preserved). */
 @Composable
 fun AgentMemoryEntryRow(onClick: () -> Unit, modifier: Modifier = Modifier) {
-    Surface(
-        onClick = onClick,
-        shape = RoundedCornerShape(16.dp),
-        color = dsGroupedCardColor(),
-        modifier = modifier.fillMaxWidth()
-    ) {
-        Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
-            Box(
-                Modifier.size(40.dp).clip(RoundedCornerShape(12.dp)).background(MaterialTheme.colorScheme.primary.copy(alpha = 0.12f)),
-                contentAlignment = Alignment.Center
-            ) { Icon(DsRoundedIcons.Memory, null, tint = MaterialTheme.colorScheme.primary) }
-            Spacer(Modifier.width(14.dp))
-            Column(Modifier.weight(1f)) {
-                Text(stringResource(R.string.agent_memory_screen_agent_memory_history), fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
-                Text(
-                    "旧版自动同步已停用 · 保留历史记忆与对话记录",
-                    fontSize = 12.5.sp,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-            Icon(DsRoundedIcons.Right, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
-        }
+    DsSettingsGroup(1, modifier = modifier.fillMaxWidth()) {
+        DsSettingsRow(
+            title = stringResource(R.string.agent_memory_screen_agent_memory_history),
+            subtitle = "旧版自动同步已停用 · 保留历史记忆与对话记录",
+            icon = DsRoundedIcons.Memory, showChevron = true, onClick = onClick
+        )
     }
 }
 
@@ -160,11 +143,10 @@ fun AgentMemoryScreen(onOpenHistory: (() -> Unit)? = null) {
         Spacer(Modifier.height(22.dp))
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
-                Text(stringResource(R.string.agent_memory_screen_memories), fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+                Text(stringResource(R.string.agent_memory_screen_memories), style = AntiGemDesign.typography.rowTitle)
                 Text(stringResource(R.string.agent_memory_screen_kept_while_memory_is_off_agents_do),
                     style = AntiGemDesign.typography.rowSubtitle, color = muted)
             }
-            if (loading || searching) CircularProgressIndicator(Modifier.padding(end = 12.dp).size(18.dp), strokeWidth = 2.dp)
             DsButton(
                 text = stringResource(R.string.browser_screen_add),
                 onClick = { editing = MemoryBridgeClient.Memory() },
@@ -173,7 +155,8 @@ fun AgentMemoryScreen(onOpenHistory: (() -> Unit)? = null) {
                 minHeight = 36.dp
             )
         }
-        Spacer(Modifier.height(10.dp))
+        if (loading || searching) DsLoadingRow(stringResource(R.string.bridge_ui_checking))
+        Spacer(Modifier.height(AntiGemDesign.spacing.sm))
         DsSearchField(
             value = query,
             onValueChange = { query = it },
@@ -188,7 +171,7 @@ fun AgentMemoryScreen(onOpenHistory: (() -> Unit)? = null) {
             results?.let { r ->
                 val chats = r.history
                 if (r.memories.isEmpty() && chats.isEmpty() && !searching) {
-                    Text(stringResource(R.string.agent_memory_screen_nothing_found), fontSize = 12.5.sp, color = muted, modifier = Modifier.padding(vertical = 8.dp))
+                    Text(stringResource(R.string.agent_memory_screen_nothing_found), style = AntiGemDesign.typography.rowSubtitle, color = muted, modifier = Modifier.padding(vertical = 8.dp))
                 }
                 if (r.memories.isNotEmpty()) {
                     GroupHeader("记忆", null)
@@ -267,10 +250,10 @@ fun AgentMemoryScreen(onOpenHistory: (() -> Unit)? = null) {
 @Composable
 private fun GroupHeader(title: String, subtitle: String?) {
     Spacer(Modifier.height(14.dp))
-    Text(title, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+    DsSectionHeader(title)
     if (!subtitle.isNullOrBlank()) {
         Text(
-            subtitle, fontSize = 11.5.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
+            subtitle, style = AntiGemDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.onSurfaceVariant,
             maxLines = 1, overflow = TextOverflow.Ellipsis
         )
     }
@@ -279,10 +262,7 @@ private fun GroupHeader(title: String, subtitle: String?) {
 
 @Composable
 private fun ErrorText(text: String) {
-    Text(
-        text, fontSize = 12.5.sp, lineHeight = 17.sp, color = MaterialTheme.colorScheme.error,
-        modifier = Modifier.padding(vertical = 8.dp)
-    )
+    DsHintBanner(text = text, tone = DsStatusTone.DANGER, modifier = Modifier.padding(vertical = AntiGemDesign.spacing.sm))
 }
 
 @Composable
@@ -299,22 +279,18 @@ private fun MemoryCard(m: MemoryBridgeClient.Memory, onClick: () -> Unit) {
 @Composable
 private fun HistoryCard(h: MemoryBridgeClient.HistoryHit) {
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
-    Surface(
-        shape = RoundedCornerShape(14.dp),
-        color = dsGroupedCardColor(),
-        modifier = Modifier.fillMaxWidth()
-    ) {
+    DsGroupedCard(modifier = Modifier.fillMaxWidth()) {
         Column(Modifier.padding(horizontal = 14.dp, vertical = 12.dp)) {
-            Text(h.title.ifBlank { "无标题聊天" }, fontSize = 14.5.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(h.title.ifBlank { "无标题聊天" }, style = AntiGemDesign.typography.rowTitle, maxLines = 1, overflow = TextOverflow.Ellipsis)
             val meta = listOfNotNull(
                 h.agent.takeIf { it.isNotBlank() }?.let { agentLabel(it) },
                 h.project.trimEnd('/').substringAfterLast('/').takeIf { it.isNotBlank() },
                 formatDay(h.updated)
             ).joinToString("  ·  ")
-            if (meta.isNotEmpty()) Text(meta, fontSize = 11.5.sp, color = muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            if (meta.isNotEmpty()) Text(meta, style = AntiGemDesign.typography.rowSubtitle, color = muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
             if (h.snippet.isNotBlank()) {
                 Spacer(Modifier.height(4.dp))
-                Text(h.snippet.trim(), fontSize = 12.5.sp, lineHeight = 17.sp, maxLines = 3, overflow = TextOverflow.Ellipsis)
+                Text(h.snippet.trim(), style = AntiGemDesign.typography.rowSubtitle, maxLines = 3, overflow = TextOverflow.Ellipsis)
             }
         }
     }

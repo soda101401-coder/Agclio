@@ -30,11 +30,8 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.text.font.FontFamily
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import ai.antigem.data.context.GlobalContext
 import ai.antigem.theme.AntiGemDesign
 import ai.antigem.theme.AppColors
@@ -114,8 +111,7 @@ fun GlobalContextScreen() {
                             verticalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.sm)) {
                             Text(stringResource(R.string.agclio_chat_builtin_scope), style = AntiGemDesign.typography.rowSubtitle, color = muted)
                             SelectionContainer {
-                                Text(builtIn, fontFamily = FontFamily.Monospace,
-                                    fontSize = 11.5.sp, lineHeight = 16.sp,
+                                Text(builtIn, style = AntiGemDesign.typography.codeBlock,
                                     modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(AntiGemDesign.radii.md))
                                         .background(dsSoftSelectedFill()).padding(AntiGemDesign.spacing.md))
                             }
