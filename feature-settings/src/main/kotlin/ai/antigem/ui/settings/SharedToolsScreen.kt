@@ -33,9 +33,9 @@ import androidx.compose.ui.unit.dp
 internal fun SharedToolsScreen(cardBg: Color) {
     val context = LocalContext.current
     val states by SharedTools.states.collectAsState()
-    // Refresh inventory at job boundaries, not every progress line.
-    val runningTools = states.filterValues { it.running }.keys.toSet()
-    val inventory by produceState<Map<SharedTool, ai.antigem.data.local.SharedToolInventory>?>(null, runningTools) {
+    // Completion revisions survive StateFlow conflation for very short version changes.
+    val revisions = states.mapValues { it.value.inventoryRevision }
+    val inventory by produceState<Map<SharedTool, ai.antigem.data.local.SharedToolInventory>?>(null, revisions) {
         value = SharedTools.inventory(context)
     }
     var expanded by remember { mutableStateOf<SharedTool?>(null) }

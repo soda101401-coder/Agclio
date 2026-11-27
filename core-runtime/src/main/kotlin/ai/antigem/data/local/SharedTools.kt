@@ -34,7 +34,7 @@ enum class SharedTool(val id: String, val title: String, val source: String, val
 }
 
 data class SharedToolState(val running: Boolean = false, val message: String = "", val failed: Boolean = false,
-    val downloadedBytes: Long? = null)
+    val downloadedBytes: Long? = null, val inventoryRevision: Long = 0)
 
 data class SharedToolRelease(val version: String, val bytes: Long)
 data class SharedToolInventory(val active: String?, val releases: List<SharedToolRelease>) {
@@ -136,7 +136,9 @@ object SharedTools {
     }
 
     private fun update(tool: SharedTool, state: SharedToolState) = synchronized(lock) {
-        _states.value = _states.value + (tool to state)
+        val previous = _states.value[tool]?.inventoryRevision ?: 0L
+        val revision = if (state.running) previous else previous + 1
+        _states.value = _states.value + (tool to state.copy(inventoryRevision = revision))
     }
 
     private fun startJob(tool: SharedTool, operation: suspend () -> Unit) {
