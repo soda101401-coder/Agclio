@@ -35,7 +35,8 @@ data class OpenTab(
     val originalHash: String = "",
     val diskConflict: Boolean = false,
     val diskContentOnConflict: String = "",
-    val isExternal: Boolean = false
+    val isExternal: Boolean = false,
+    val agentEventId: String? = null
 )
 
 enum class TabDiskUpdateResult {
@@ -265,9 +266,9 @@ object IdeDaemonManager {
     }
 
 
-    fun openDiffTab(filePath: String, diffContent: String, isStaged: Boolean, commitHash: String? = null) {
-        val diffPath = if (commitHash != null) "diff:commit:${commitHash.take(7)}:$filePath" else "diff:${if (isStaged) "staged:" else ""}$filePath"
-        val tabName = if (commitHash != null) "Diff: ${java.io.File(filePath).name} (${commitHash.take(7)})" else "Diff: ${java.io.File(filePath).name}${if (isStaged) " (Staged)" else ""}"
+    fun openDiffTab(filePath: String, diffContent: String, isStaged: Boolean, commitHash: String? = null, agentEventId: String? = null) {
+        val diffPath = if (agentEventId != null) "diff:agent:$agentEventId:$filePath" else if (commitHash != null) "diff:commit:${commitHash.take(7)}:$filePath" else "diff:${if (isStaged) "staged:" else ""}$filePath"
+        val tabName = if (agentEventId != null) "Diff: ${java.io.File(filePath).name} (Agent)" else if (commitHash != null) "Diff: ${java.io.File(filePath).name} (${commitHash.take(7)})" else "Diff: ${java.io.File(filePath).name}${if (isStaged) " (Staged)" else ""}"
         val existing = _openTabs.value.find { it.path == diffPath }
         if (existing != null) {
             _openTabs.value = _openTabs.value.map {
@@ -284,7 +285,8 @@ object IdeDaemonManager {
                 isDiff = true,
                 diffFile = filePath,
                 isStagedDiff = isStaged,
-                commitHash = commitHash
+                commitHash = commitHash,
+                agentEventId = agentEventId
             )
             _openTabs.value = _openTabs.value + newTab
             _activeTabPath.value = diffPath

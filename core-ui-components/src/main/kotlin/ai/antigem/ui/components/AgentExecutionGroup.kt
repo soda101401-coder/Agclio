@@ -22,15 +22,17 @@ fun AgentExecutionGroup(
     onToggle: () -> Unit,
     modifier: Modifier = Modifier,
     summary: String? = null,
-    content: @Composable ColumnScope.() -> Unit
+    leading: @Composable () -> Unit = { DsIcon(DsIconKind.Terminal) },
+    compact: Boolean = false,
+    content: (@Composable ColumnScope.() -> Unit)? = null
 ) {
     DsGroupedCard(modifier = modifier) {
         DsDisclosureHeader(
             title = title, expanded = expanded, onToggle = onToggle, summary = summary,
             modifier = Modifier.padding(horizontal = AntiGemDesign.spacing.xs),
-            leading = { DsIcon(DsIconKind.Terminal) }
+            leading = leading, compact = compact
         )
-        DsExpandableContent(expanded) {
+        if (content != null) DsExpandableContent(expanded) {
             Column(
                 Modifier.fillMaxWidth().padding(
                     start = AntiGemDesign.spacing.md, end = AntiGemDesign.spacing.md,

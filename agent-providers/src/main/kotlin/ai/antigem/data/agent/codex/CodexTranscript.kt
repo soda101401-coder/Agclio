@@ -1338,14 +1338,15 @@ class CodexTranscript(var threadId: String = "") {
                 val exit = j.long("exitCode")?.toInt()
                 ToolCall(id = id, name = "shell", toolType = type, command = command,
                     status = status(j.str("status"), ok = exit == null || exit == 0),
-                    output = item.output.toString(), exitCode = exit, durationMs = duration, interactionType = "codex")
+                    output = item.output.toString(), exitCode = exit, durationMs = duration, interactionType = "codex",
+                    inputRaw = j.str("command"), filePaths = actions.filter { it.str("type") == "read" }.mapNotNull { it.str("path")?.takeIf { path -> path.isNotBlank() } })
             }
             "fileChange" -> {
                 val changes = j.a("changes").orEmpty().mapNotNull { it.obj() }
                 ToolCall(id = id, name = "apply_patch", toolType = ToolType.EDIT_FILE,
                     command = changes.mapNotNull { it.str("path")?.substringAfterLast('/') }.distinct().joinToString(", ").ifBlank { "编辑文件" },
                     status = status(j.str("status")), output = changes.joinToString("\n") { diffOf(it) },
-                    durationMs = duration, interactionType = "codex")
+                    durationMs = duration, interactionType = "codex", filePaths = changes.mapNotNull { it.str("path")?.takeIf { path -> path.isNotBlank() } })
             }
             "mcpToolCall" -> {
                 val result = j.o("result")
@@ -1355,7 +1356,7 @@ class CodexTranscript(var threadId: String = "") {
                 ToolCall(id = id, name = "${j.str("server").orEmpty()}_${j.str("tool").orEmpty()}", toolType = ToolType.MCP,
                     command = "${j.str("server").orEmpty()} · ${j.str("tool").orEmpty()}",
                     status = status(j.str("status"), ok = err == null), output = listOfNotNull(text.ifBlank { progressOut }, err).joinToString("\n"),
-                    durationMs = duration, interactionType = "codex")
+                    durationMs = duration, interactionType = "codex", inputRaw = j["arguments"]?.toString())
             }
             "dynamicToolCall" -> {
                 val contentText = j.a("contentItems").orEmpty().mapNotNull { el ->
@@ -1369,7 +1370,7 @@ class CodexTranscript(var threadId: String = "") {
                 }.joinToString("\n")
                 ToolCall(id = id, name = j.str("tool") ?: "tool", toolType = ToolType.UNKNOWN,
                     command = j.str("tool").orEmpty(), status = status(j.str("status"), ok = j["success"]?.toString() != "false"),
-                    output = contentText, durationMs = duration, interactionType = "codex")
+                    output = contentText, durationMs = duration, interactionType = "codex", inputRaw = j["arguments"]?.toString())
             }
             "webSearch" -> ToolCall(id = id, name = "web_search", toolType = ToolType.SEARCH_WEB,
                 command = j.str("query")?.ifBlank { null } ?: j.o("action").str("query") ?: j.o("action").str("url") ?: "网页搜索",

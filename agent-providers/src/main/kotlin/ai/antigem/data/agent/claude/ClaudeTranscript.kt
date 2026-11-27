@@ -788,7 +788,11 @@ class ClaudeTranscript {
             durationMs = durationMs,
             stepIndex = stepIndex,
             interactionType = "claude",
-            questionnaire = if (name == "AskUserQuestion") questionnaireFrom(obj) else null
+            questionnaire = if (name == "AskUserQuestion") questionnaireFrom(obj) else null,
+            inputRaw = input?.toString(),
+            filePaths = if (toolTypeFor(name) in setOf(ToolType.VIEW_FILE, ToolType.EDIT_FILE)) {
+                listOfNotNull((obj["file_path"] as? JsonPrimitive)?.contentOrNull?.takeIf { it.isNotBlank() })
+            } else emptyList()
         )
     }
 

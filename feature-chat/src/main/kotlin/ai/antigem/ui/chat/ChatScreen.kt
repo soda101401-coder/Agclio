@@ -1163,7 +1163,7 @@ fun ChatScreen(
         }
     )
 
-    val fileLinkHandler = remember(scope, conversations, currentConv?.id, listState, feedItems.size, isAtBottom) {
+    val fileLinkHandler = remember(scope, conversations, currentConv?.id, currentConv?.workspaceUri, listState, feedItems.size, isAtBottom) {
         FileLinkHandler(
             onOpenFile = { rawUrl ->
                 try {
@@ -1191,6 +1191,15 @@ fun ChatScreen(
                 val decoded = try { java.net.URLDecoder.decode(rawUrl, "UTF-8") } catch (_: Exception) { rawUrl }
                 val cleanPath = resolveChatFileLink(decoded.removePrefix("file://").substringBefore("#"), currentConv?.workspaceUri)
                 activeFileDetailsPath = cleanPath
+            },
+            onOpenAgentDiff = { eventId, entry ->
+                val workspace = currentConv?.workspaceUri
+                val path = resolveChatFileLink(entry.path.removePrefix("file://"), workspace)
+                if (entry.diffPreview.isNotBlank() && path.isNotBlank()) {
+                    IdeDaemonManager.openDiffTab(path, entry.diffPreview, isStaged = false,
+                        agentEventId = "${currentConv?.id.orEmpty()}:$eventId")
+                    onNavigateToIde()
+                }
             },
             onOpenConversation = { convId ->
                 val cleanId = convId.trim()

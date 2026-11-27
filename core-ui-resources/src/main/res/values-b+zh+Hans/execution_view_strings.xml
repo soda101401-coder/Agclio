@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="agclio_execution_thinking">思考过程</string>
+    <string name="agclio_execution_open_diff">查看变更</string>
+    <string name="agclio_execution_open_file">打开文件</string>
+    <string name="agclio_execution_tool_input">工具输入</string>
+    <string name="agclio_execution_tool_output">工具输出</string>
+</resources>

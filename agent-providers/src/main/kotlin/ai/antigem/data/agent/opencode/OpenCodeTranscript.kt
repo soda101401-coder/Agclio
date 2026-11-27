@@ -1172,7 +1172,11 @@ class OpenCodeTranscript(var sessionId: String = "") {
             output = output,
             exitCode = p.exitCode,
             durationMs = p.startedAt?.let { s -> p.endedAt?.let { e -> (e - s).coerceAtLeast(0) } },
-            interactionType = "opencode"
+            interactionType = "opencode",
+            inputRaw = p.toolInput.toString(),
+            filePaths = if (toolTypeFor(p.toolName) in setOf(ToolType.VIEW_FILE, ToolType.EDIT_FILE)) {
+                listOfNotNull(listOf("filePath", "file_path", "path").firstNotNullOfOrNull { p.toolInput.str(it)?.takeIf { value -> value.isNotBlank() } })
+            } else emptyList()
         )
     }
 

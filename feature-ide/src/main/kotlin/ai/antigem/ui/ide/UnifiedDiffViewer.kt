@@ -51,7 +51,8 @@ fun UnifiedDiffViewer(
     onOpenCurrentFile: () -> Unit,
     onOpenHistoricalFile: () -> Unit,
     onClose: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    isAgentDiff: Boolean = false
 ) {
     val fileName = remember(filePath) { File(filePath).name }
 
@@ -115,6 +116,7 @@ fun UnifiedDiffViewer(
                         ) {
                             Text(
                                 text = when {
+                                    isAgentDiff -> "Agent"
                                     commitHash != null -> "COMMIT ${commitHash.take(7)}"
                                     isStaged -> "STAGED"
                                     else -> stringResource(R.string.unified_diff_viewer_working_tree)
@@ -170,7 +172,7 @@ fun UnifiedDiffViewer(
                 }
 
                 // 2. Open Revision / Commit File (Read-Only)
-                IconButton(
+                if (!isAgentDiff) IconButton(
                     onClick = onOpenHistoricalFile,
                     modifier = Modifier.size(30.dp)
                 ) {

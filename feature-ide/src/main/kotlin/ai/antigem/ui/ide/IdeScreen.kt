@@ -1275,6 +1275,7 @@ fun IdeScreen(
                             rawDiff = activeTab.content,
                             isStaged = activeTab.isStagedDiff,
                             commitHash = activeTab.commitHash,
+                            isAgentDiff = activeTab.agentEventId != null,
                             onOpenCurrentFile = {
                                 coroutineScope.launch {
                                     val projPath = activeProject?.path ?: ""
@@ -1286,7 +1287,11 @@ fun IdeScreen(
                                     } else {
                                         rawFilePath
                                     }
-                                    val content = IdeApiClient.readFile(fullFilePath) ?: ""
+                                    val content = IdeApiClient.readFile(fullFilePath)
+                                    if (content == null) {
+                                        ai.antigem.ui.components.AppToastHelper.showToast(fullFilePath, ai.antigem.ui.components.ChatToastType.ERROR)
+                                        return@launch
+                                    }
                                     IdeDaemonManager.openOrSelectTab(
                                         path = fullFilePath,
                                         name = File(fullFilePath).name,

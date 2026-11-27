@@ -68,6 +68,8 @@ import ai.antigem.theme.AppColors
 import ai.antigem.ui.designsystem.DsButton
 import ai.antigem.ui.designsystem.DsButtonKind
 import ai.antigem.ui.designsystem.DsCompactRow
+import ai.antigem.core.resources.R
+import androidx.compose.ui.res.stringResource
 import ai.antigem.ui.designsystem.DsDisclosureHeader
 import ai.antigem.ui.designsystem.DsExpandableContent
 import ai.antigem.ui.designsystem.DsGroupedCard
@@ -335,6 +337,7 @@ fun FileDiffCard(
     modifier: Modifier = Modifier
 ) {
     var expanded by remember(block.id) { mutableStateOf(false) }
+    val links = LocalFileLinkHandler.current
     val totalAdded = block.entries.sumOf { it.addedLines ?: 0 }
     val totalRemoved = block.entries.sumOf { it.removedLines ?: 0 }
     val diffStatSummary = buildList {
@@ -369,7 +372,7 @@ fun FileDiffCard(
                 ) {
                     DsHairlineDivider()
                     block.entries.forEach { entry ->
-                        FileDiffEntrySection(entry = entry)
+                        FileDiffEntrySection(entry = entry, eventId = block.id, links = links)
                     }
                 }
             }
@@ -395,7 +398,7 @@ private fun DiffStatBadge(text: String, color: Color) {
 }
 
 @Composable
-private fun FileDiffEntrySection(entry: FileDiffEntry) {
+private fun FileDiffEntrySection(entry: FileDiffEntry, eventId: String, links: FileLinkHandler) {
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -414,6 +417,16 @@ private fun FileDiffEntrySection(entry: FileDiffEntry) {
             )
             entry.addedLines?.takeIf { it > 0 }?.let { DiffStatBadge("+$it", AppColors.success) }
             entry.removedLines?.takeIf { it > 0 }?.let { DiffStatBadge("-$it", AppColors.danger) }
+        }
+        if (entry.path.isNotBlank()) {
+            Row(horizontalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.sm)) {
+                if (entry.diffPreview.isNotBlank() && links.onOpenAgentDiff != null) {
+                    DsButton(text = stringResource(R.string.agclio_execution_open_diff), onClick = { links.onOpenAgentDiff?.invoke(eventId, entry) }, kind = DsButtonKind.OUTLINE)
+                }
+                if (!entry.changeType.equals("delete", ignoreCase = true)) {
+                    DsButton(text = stringResource(R.string.agclio_execution_open_file), onClick = { links.onOpenFile(entry.path) }, kind = DsButtonKind.TEXT)
+                }
+            }
         }
         if (entry.diffPreview.isNotBlank()) {
             Surface(
@@ -661,29 +674,20 @@ fun TurnExecutionSummaryCard(
         }
     }
 
-    DsGroupedCard(modifier = modifier.fillMaxWidth()) {
-        DsDisclosureHeader(
-            title = headline,
-            expanded = expanded,
-            onToggle = onToggle,
-            leading = {
-                if (isRunning) {
-                    CircularProgressIndicator(
-                        modifier = Modifier.size(14.dp),
-                        strokeWidth = 1.8.dp,
-                        color = AppColors.info
-                    )
-                } else {
-                    Icon(
-                        imageVector = if (stepCount > 0) Icons.Outlined.CheckCircle else DsRoundedIcons.Agent,
-                        contentDescription = null,
-                        tint = AppColors.success,
-                        modifier = Modifier.size(15.dp)
-                    )
-                }
-            },
-            compact = true,
-            modifier = Modifier.padding(horizontal = AntiGemDesign.spacing.xs)
-        )
-    }
+    AgentExecutionGroup(
+        title = headline, expanded = expanded, onToggle = onToggle,
+        modifier = modifier, compact = true,
+        leading = {
+            if (isRunning && !AntiGemDesign.reducedMotion) {
+                CircularProgressIndicator(modifier = Modifier.size(14.dp), strokeWidth = 1.8.dp)
+            } else {
+                Icon(
+                    imageVector = if (!isRunning && stepCount > 0) Icons.Outlined.CheckCircle else DsRoundedIcons.Agent,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(15.dp)
+                )
+            }
+        }
+    )
 }

@@ -41,7 +41,11 @@ data class ToolCall(
     val stepIndex: Int? = null,
     val trajectoryId: String? = null,
     val interactionType: String? = null,
-    val questionnaire: ChoiceQuestionnaire? = null
+    val questionnaire: ChoiceQuestionnaire? = null,
+    /** Provider-reported tool arguments; never reconstruct missing arguments from output. */
+    val inputRaw: String? = null,
+    /** Explicit provider-reported file paths, not display labels or inferred shell paths. */
+    val filePaths: List<String> = emptyList()
 )
 
 @Serializable

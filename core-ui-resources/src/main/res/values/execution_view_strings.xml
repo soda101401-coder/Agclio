@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="agclio_execution_thinking">Thinking</string>
+    <string name="agclio_execution_open_diff">View diff</string>
+    <string name="agclio_execution_open_file">Open file</string>
+    <string name="agclio_execution_tool_input">Tool input</string>
+    <string name="agclio_execution_tool_output">Tool output</string>
+</resources>

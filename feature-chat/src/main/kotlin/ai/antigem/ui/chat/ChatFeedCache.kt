@@ -365,7 +365,9 @@ object ChatFeedCache {
                         ChatFeedItem.AssistantBlock(
                             messageId = msg.id,
                             blockIndex = blockIdx++,
-                            block = MarkdownBlock.AgentTool(sb.toolCall),
+                            block = MarkdownBlock.AgentTool(sb.toolCall.copy(
+                                inputRaw = sb.toolCall.inputRaw ?: sb.argumentsRaw?.takeIf { sb.toolCall.interactionType == "opencode" }
+                            )),
                             isFirst = blockIdx == 1,
                             isLast = false
                         )

@@ -84,6 +84,7 @@ fun AgentToolCallCard(
     }
 
     val context = LocalContext.current
+    val links = LocalFileLinkHandler.current
     val isExpanded = ToolCallExpansionCache.isExpanded(toolCall, default = false)
 
     val isSearch = toolCall.toolType == ToolType.SEARCH_WEB
@@ -520,7 +521,33 @@ fun AgentToolCallCard(
                     }
 
                     Spacer(modifier = Modifier.height(6.dp))
-
+                    val input = toolCall.inputRaw?.takeIf { it.isNotBlank() && it != toolCall.command }
+                    if (input != null) {
+                        var showInput by remember(toolCall.id) { mutableStateOf(false) }
+                        ai.antigem.ui.designsystem.DsDisclosureHeader(
+                            title = stringResource(R.string.agclio_execution_tool_input),
+                            expanded = showInput, onToggle = { showInput = !showInput }, compact = true
+                        )
+                        ai.antigem.ui.designsystem.DsExpandableContent(showInput) {
+                            androidx.compose.foundation.text.selection.SelectionContainer {
+                                Text(input, fontFamily = FontFamily.Monospace,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = AppColors.editorText,
+                                    modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()))
+                            }
+                        }
+                    }
+                    toolCall.filePaths.distinct().filter { it.isNotBlank() }.forEach { path ->
+                        ai.antigem.ui.designsystem.DsCompactRow(
+                            title = path.substringAfterLast('/').ifBlank { path },
+                            subtitle = path,
+                            onClick = { links.onOpenFile(path) },
+                            leading = { Icon(DsRoundedIcons.File, null) },
+                            trailing = { Icon(DsRoundedIcons.Right, null) }
+                        )
+                    }
+                    Text(stringResource(R.string.agclio_execution_tool_output), style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant)
                     if (toolCall.output.isEmpty()) {
                         val emptyMessage = when {
                             isRunning && isViewFile -> "正在读取文件内容…"

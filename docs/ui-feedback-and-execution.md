@@ -28,3 +28,7 @@
 执行状态使用现有 AgentRunSnapshot/AgentRunPhase：等待、思考、工具、生成、后台、审批/提问、完成、失败、中断。运行胶囊保留现有呼吸弧线、完成勾选变形和状态色，不替换为通用 spinner，不伪造阶段或进度。保留输入框流光主题及已有原生 CLI 展示；后台不可见的动画应停止绘制。普通成功反馈、执行失败以及需用户操作的状态有明确区分。
 
 FeedbackControlsPreview 与 AgentExecutionPreview 提供浅色、深色和交互样例；示例数据仅用于预览。AgentExecutionPreview 使用已有 TurnStatusPill 的演示 phase 重载，不是生产状态链路。真机验收：折叠快速反复、滚动位置、连续工具与审批分隔、流式更新、完成和失败、后台切换、停止/重试、TalkBack、大字体、减少动效、刷新与列表手势冲突。当前提交只确定公共组件与预览，不改业务调用方，不代表已完成全量迁移或实机验收。
+
+## 正式聊天接入与可选编辑器
+
+结构化事件及历史 Markdown 思考统一进入 ThinkingAccordion → AgentThinkingDisclosure，默认折叠，用户可展开并选择文本。已完成工具组保持原 LazyColumn 顺序及展开后的普通工具卡，组头复用 AgentExecutionGroup；不在预览层虚构执行进度。工具卡默认保留，按需展开显示协议实际报告的输入、输出及明确文件路径；缺失参数不从命令摘要或输出推测。Codex、Claude、OpenCode 转录补充原生参数/路径（其余 Provider 尚需核验）。Codex 已报告的 FileDiff 可从原卡片打开 IDE 的事件快照 Diff 标签，区别于 Git 工作树/提交 Diff；不提供虚假的 HEAD 历史版本，不自动修改文件。点击打开文件复用已有文件处理及编辑链路。跨环境文件访问仍受既有桥接与权限约束，构建及真机待验证。
