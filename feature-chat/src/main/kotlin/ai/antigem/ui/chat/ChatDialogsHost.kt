@@ -8,6 +8,7 @@ package ai.antigem.ui.chat
 import ai.antigem.data.agent.paseo.PaseoConnectionMode
 import ai.antigem.core.resources.R
 import androidx.compose.ui.res.stringResource
+import ai.antigem.ui.components.openAgentSignInBrowser
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
@@ -154,16 +155,9 @@ internal fun PendingAgyLoginDialogsHost(
             var callbackStatus by remember(targetUrl) { mutableStateOf<String?>(null) }
             var callbackBusy by remember(targetUrl) { mutableStateOf(false) }
             val openLoginBrowser: () -> Unit = {
-                try {
-                    val intent = Intent(Intent.ACTION_VIEW, Uri.parse(targetUrl)).apply {
-                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                    }
-                    context.startActivity(intent)
-                } catch (e: Exception) {
-                    android.util.Log.e("ChatScreen", "Failed to open browser: ${e.message}")
+                if (openAgentSignInBrowser(context, targetUrl) && !remoteSignIn) {
+                    agyBackend.clearPendingLoginUrl()
                 }
-                // a remote sign-in stays open for the paste step
-                if (!remoteSignIn) agyBackend.clearPendingLoginUrl()
             }
             if (!remoteSignIn) {
                 DsConfirmDialog(

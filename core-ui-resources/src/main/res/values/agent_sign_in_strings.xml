@@ -1,0 +1,4 @@
+<resources>
+    <string name="agent_sign_in_browser_unavailable">Could not open the sign-in page. Check that a browser is available, then try again.</string>
+    <string name="agent_sign_in_link_unavailable">The sign-in link is unavailable. Start sign-in again.</string>
+</resources>

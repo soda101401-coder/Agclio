@@ -1,12 +1,13 @@
 package ai.antigem.ui.claude
 
+import ai.antigem.ui.components.openAgentSignInBrowser
+import ai.antigem.ui.settings.AutoOpenAgentSignIn
+
 import ai.antigem.theme.AntiGemDesign
 
 import ai.antigem.theme.AppColors
 import ai.antigem.core.resources.R
 import androidx.compose.ui.res.stringResource
-import android.content.Intent
-import android.net.Uri
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -53,26 +54,22 @@ fun ClaudeLoginDialog(account: ClaudeAccountManager, onDismiss: () -> Unit) {
     val status by account.status.collectAsState()
     var useCode by remember { mutableStateOf(false) }
     var code by remember { mutableStateOf("") }
-    var openedFor by remember { mutableStateOf<String?>(null) }
+    var observedAttempt by remember { mutableStateOf(false) }
+    val l = login
+    val manualOnly = l != null && l.automatic_url.isBlank() && l.manual_url.isNotBlank()
+    val enteringCode = useCode || manualOnly
+    val automaticUrl = l?.automatic_url?.takeIf(String::isNotBlank) ?: l?.manual_url
 
     fun open(url: String) {
-        runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+        openAgentSignInBrowser(context, url)
     }
 
-    // close once signed in
     LaunchedEffect(status?.auth?.loggedIn, login) {
-        if (login == null && status?.auth?.loggedIn == true && openedFor != null) onDismiss()
+        if (login != null) observedAttempt = true
+        else if (observedAttempt && status?.auth?.loggedIn == true) onDismiss()
     }
-    // open the browser automatically when the flow starts
-    LaunchedEffect(login?.login_id) {
-        val l = login ?: return@LaunchedEffect
-        if (openedFor != l.login_id && l.automatic_url.isNotBlank()) {
-            openedFor = l.login_id
-            open(l.automatic_url)
-        }
-    }
+    AutoOpenAgentSignIn(l?.login_id, automaticUrl, enabled = !useCode)
 
-    val l = login
     val dismiss: () -> Unit = {
         if (login != null) account.cancelLogin()
         onDismiss()
@@ -81,20 +78,20 @@ fun ClaudeLoginDialog(account: ClaudeAccountManager, onDismiss: () -> Unit) {
         title = stringResource(R.string.claude_login_dialog_sign_in_to_claude_code),
         confirmLabel = when {
             l == null -> stringResource(R.string.claude_login_dialog_claude_subscription_pro_max)
-            useCode -> stringResource(R.string.claude_login_dialog_submit_code)
+            enteringCode -> stringResource(R.string.claude_login_dialog_submit_code)
             else -> stringResource(R.string.claude_login_dialog_open_the_sign_in_page_again)
         },
         dismissLabel = if (l != null) stringResource(R.string.claude_login_dialog_cancel_sign_in) else stringResource(R.string.accounts_ui_close),
         confirmEnabled = when {
             l == null -> !busy
-            useCode -> code.isNotBlank()
+            enteringCode -> code.isNotBlank()
             else -> true
         },
         onConfirm = {
             when {
                 l == null -> account.startLogin("claudeai")
-                useCode -> account.submitCode(code.trim())
-                else -> open(l.automatic_url)
+                enteringCode -> account.submitCode(code.trim())
+                else -> open(automaticUrl.orEmpty())
             }
         },
         onDismiss = dismiss
@@ -117,7 +114,7 @@ fun ClaudeLoginDialog(account: ClaudeAccountManager, onDismiss: () -> Unit) {
                 if (busy) DsLoadingRow(stringResource(R.string.claude_login_dialog_starting))
             } else {
                 DsLoadingRow(stringResource(R.string.claude_login_dialog_waiting_for_you_to_approve_in_the))
-                if (!useCode) {
+                if (!enteringCode) {
                     DsButton(
                         text = stringResource(R.string.claude_login_dialog_browser_can_t_return_to_the_app),
                         onClick = {

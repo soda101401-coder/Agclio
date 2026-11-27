@@ -1,5 +1,8 @@
 package ai.antigem.ui.codex
 
+import ai.antigem.ui.components.openAgentSignInBrowser
+import ai.antigem.ui.settings.AutoOpenAgentSignIn
+
 import ai.antigem.ui.designsystem.DsRoundedIcons
 
 import ai.antigem.ui.settings.AgentSettingAction
@@ -21,8 +24,6 @@ import ai.antigem.ui.settings.SettingsRowList
 import ai.antigem.core.resources.R
 import ai.antigem.ui.settings.SettingsContentCard
 import androidx.compose.ui.res.stringResource
-import android.content.Intent
-import android.net.Uri
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -179,7 +180,7 @@ fun CodexSettingsScreen(
     }
     LaunchedEffect(jobRunning) { if (!jobRunning && job != null) reload() }
 
-    fun open(url: String) = runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+    AutoOpenAgentSignIn(login?.loginId, login?.url, enabled = page == CodexSettingsPage.ACCOUNT)
 
     Column(
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(SettingsDesign.PageGutter),
@@ -221,7 +222,7 @@ fun CodexSettingsScreen(
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         DsButton(
                             text = stringResource(R.string.codex_settings_screen_open_sign_in_page),
-                            onClick = { open(l.url) },
+                            onClick = { openAgentSignInBrowser(context, l.url) },
                             kind = DsButtonKind.PRIMARY
                         )
                         Spacer(Modifier.width(8.dp))
