@@ -80,6 +80,22 @@ func (l *RunLog) Close() {
 	_ = l.file.Close()
 }
 
+// Clear removes all legacy bridge diagnostic log files (~/logs/agy-ide-bridge_*.log).
+func Clear(homeDir string) (int, error) {
+	dir := filepath.Join(homeDir, "logs")
+	files, err := filepath.Glob(filepath.Join(dir, "agy-ide-bridge_*.log"))
+	if err != nil {
+		return 0, err
+	}
+	removed := 0
+	for _, f := range files {
+		if err := os.Remove(f); err == nil {
+			removed++
+		}
+	}
+	return removed, nil
+}
+
 // pruneRunLogs keeps the newest keepRunLogs files.
 func pruneRunLogs(dir string) {
 	files, _ := filepath.Glob(filepath.Join(dir, "agy-ide-bridge_*.log"))

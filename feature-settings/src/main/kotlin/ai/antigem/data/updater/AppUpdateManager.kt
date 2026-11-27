@@ -206,9 +206,12 @@ class AppUpdateManager(private val context: Context) {
 
         fun parseApkReleaseRevision(tagName: String, versionName: String): Int? {
             if (versionName.isBlank()) return null
-            val prefix = "v$versionName-zh-cn."
-            if (!tagName.startsWith(prefix)) return null
-            val revStr = tagName.removePrefix(prefix)
+            if (tagName == "v$versionName") return 0
+            val revStr = when {
+                tagName.startsWith("v$versionName-agclio.") -> tagName.removePrefix("v$versionName-agclio.")
+                tagName.startsWith("v$versionName-zh-cn.") -> tagName.removePrefix("v$versionName-zh-cn.")
+                else -> return null
+            }
             if (revStr.isEmpty() || !revStr.all { it.isDigit() }) return null
             return revStr.toIntOrNull()?.takeIf { it > 0 }
         }

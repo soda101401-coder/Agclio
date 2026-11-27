@@ -141,11 +141,16 @@ class AppUpdateManagerTest {
     @Test
     fun validatesApkReleaseTagsRevisionsAndAssetNames() {
         assertTrue(AppUpdateManager.isValidApkReleaseTag("v2.0.2-zh-cn.3", "2.0.2"))
+        assertTrue(AppUpdateManager.isValidApkReleaseTag("v2.0.2-agclio.1", "2.0.2"))
+        assertTrue(AppUpdateManager.isValidApkReleaseTag("v2.0.2", "2.0.2"))
+        assertEquals(0, AppUpdateManager.parseApkReleaseRevision("v2.0.2", "2.0.2"))
+        assertEquals(5, AppUpdateManager.parseApkReleaseRevision("v2.0.2-agclio.5", "2.0.2"))
         assertEquals(12, AppUpdateManager.parseApkReleaseRevision("v2.0.2-zh-cn.12", "2.0.2"))
         assertNull(AppUpdateManager.parseApkReleaseRevision("v2.0.2-zh-cn.0", "2.0.2"))
+        assertNull(AppUpdateManager.parseApkReleaseRevision("v2.0.2-agclio.0", "2.0.2"))
         assertNull(AppUpdateManager.parseApkReleaseRevision("v2.0.2-zh-cn.3-beta", "2.0.2"))
         assertFalse(AppUpdateManager.isValidApkReleaseTag("runtime-2026.11.22-arm64", "2.0.2"))
-        assertFalse(AppUpdateManager.isValidApkReleaseTag("v2.0.2", "2.0.2"))
+        assertFalse(AppUpdateManager.isValidApkReleaseTag("v2.0.3", "2.0.2"))
 
         assertEquals(136, AppUpdateManager.extractDeclaredVersionCode("AntiGem CN（versionCode 136）"))
         assertNull(AppUpdateManager.extractDeclaredVersionCode("Release notes without code"))
