@@ -480,7 +480,7 @@ fun ArtifactDeliveryCard(
     DsGroupedCard(modifier = modifier.fillMaxWidth()) {
         DsCompactRow(
             title = block.name,
-            subtitle = block.summary.ifBlank { null },
+            subtitle = block.summary.ifBlank { block.uri.takeIf { it.isNotBlank() } },
             onClick = { if (canOpen) onOpenUri?.invoke(block.uri) },
             enabled = canOpen,
             leading = {

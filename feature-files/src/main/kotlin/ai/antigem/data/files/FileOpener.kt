@@ -26,24 +26,38 @@ object FileOpener {
     /** A content:// URI for [path], downloading it first if needed. */
     /** [onPhone]: a file of this phone's own storage (the Files screen's phone tab), never fetched from the bridge. */
     suspend fun uriFor(context: Context, path: String, size: Long = -1, local: Boolean = false, onProgress: (Float) -> Unit = {}): Result<Uri> {
-        val onPhone = local
-        val local = File(path)
-        val file = if (onPhone || FileExplorerApi.isLocallyReadable(path)) {
-            local
+        return materialize(context, path, size, local, onProgress).mapCatching {
+            FileProvider.getUriForFile(context, authority(context), it)
+        }
+    }
+
+    /** Prepare a real readable file for native viewers. A fresh bridge copy avoids stale same-size builds. */
+    suspend fun materialize(context: Context, path: String, size: Long = -1, local: Boolean = false, onProgress: (Float) -> Unit = {}): Result<File> {
+        val source = File(path)
+        val file = if (local || FileExplorerApi.isLocallyReadable(path)) {
+            source
         } else {
             trimCache(context)
-            val dir = File(cacheDir(context), Integer.toHexString(path.hashCode())).apply { mkdirs() }
-            val dest = File(dir, local.name.ifBlank { "file" })
-            if (dest.exists() && size >= 0 && dest.length() == size) CacheJanitor.touch(dest) else {
+            val dir = File(cacheDir(context), java.util.UUID.randomUUID().toString()).apply { mkdirs() }
+            val dest = File(dir, source.name.ifBlank { "file" })
+            try {
                 val res = FileExplorerApi.download(path, dest) { done, total ->
                     val t = if (total > 0) total else size
                     if (t > 0) onProgress((done.toFloat() / t).coerceIn(0f, 1f))
                 }
-                if (!res.ok) return Result.failure(Exception(res.error ?: context.getString(R.string.native_file_download_failed)))
+                if (!res.ok) {
+                    dir.deleteRecursively()
+                    return Result.failure(Exception(res.error ?: context.getString(R.string.native_file_download_failed)))
+                }
+            } catch (e: Exception) {
+                dir.deleteRecursively()
+                if (e is kotlinx.coroutines.CancellationException) throw e
+                return Result.failure(e)
             }
             dest
         }
-        return runCatching { FileProvider.getUriForFile(context, authority(context), file) }
+        return if (file.isFile && file.canRead()) Result.success(file)
+            else Result.failure(java.io.IOException(context.getString(R.string.native_file_download_failed)))
     }
 
     /**

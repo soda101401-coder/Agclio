@@ -1167,21 +1167,12 @@ fun ChatScreen(
         FileLinkHandler(
             onOpenFile = { rawUrl ->
                 try {
-                    val decoded = try { java.net.URLDecoder.decode(rawUrl, "UTF-8") } catch (_: Exception) { rawUrl }
-                    val cleanPath = resolveChatFileLink(decoded.removePrefix("file://").substringBefore("#"), currentConv?.workspaceUri)
-                    val isMd = cleanPath.endsWith(".md", ignoreCase = true) || cleanPath.endsWith(".markdown", ignoreCase = true)
-                    if (isMd) {
-                        scope.launch {
-                            val content = try {
-                                val f = File(cleanPath)
-                                if (f.exists()) f.readText() else (IdeApiClient.readFile(cleanPath) ?: "")
-                            } catch (e: Exception) {
-                                IdeApiClient.readFile(cleanPath) ?: ""
-                            }
-                            activeMarkdownDoc = cleanPath to content
-                        }
+                    if (rawUrl.startsWith("https://", true) || rawUrl.startsWith("http://", true) || rawUrl.startsWith("content://", true)) {
+                        currentUriHandler.openUri(rawUrl)
                     } else {
-                        fileLinkOpener.open(cleanPath)
+                        val decoded = if (rawUrl.startsWith("file://", true)) android.net.Uri.decode(rawUrl.removePrefix("file://").substringBefore("#")) else rawUrl.substringBefore("#")
+                        val cleanPath = resolveChatFileLink(decoded, currentConv?.workspaceUri)
+                        if (cleanPath.isNotBlank()) fileLinkOpener.open(cleanPath)
                     }
                 } catch (e: Exception) {
                     Log.e("ChatScreen", "Error opening file link $rawUrl", e)

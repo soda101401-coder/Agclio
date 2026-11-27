@@ -246,13 +246,13 @@ internal data class OpenOption(val choice: OpenChoice, val icon: ImageVector, va
 
 /** [contentIsText]: what the file's bytes say, when known; otherwise the extension decides. */
 @Composable
-private fun openOptionsFor(entry: ExplorerEntry, ideAvailable: Boolean, contentIsText: Boolean? = null, allowPreview: Boolean = true): List<OpenOption> {
+private fun openOptionsFor(entry: ExplorerEntry, ideAvailable: Boolean, contentIsText: Boolean? = null, allowPreview: Boolean = true, nativeDocumentPreview: Boolean = false): List<OpenOption> {
     val k = entry.kind
     val textual = contentIsText ?: k.isTextual
     val ide = if (!ideAvailable) null else when {
         textual -> OpenOption(OpenChoice.IDE, DsRoundedIcons.Code, stringResource(R.string.workspace_file_editor), stringResource(R.string.workspace_file_edit_in_ide), recommended = true)
         // pictures and videos have AntiGem's own viewer and player
-        k == FileKind.IMAGE || k == FileKind.VIDEO -> null
+        k == FileKind.IMAGE || k == FileKind.VIDEO || k == FileKind.APK || k == FileKind.PDF -> null
         else -> OpenOption(OpenChoice.IDE, DsRoundedIcons.Code, stringResource(R.string.workspace_file_editor), stringResource(R.string.workspace_file_non_text_warning), recommended = false, warn = true)
     }
     val external = OpenOption(
@@ -279,6 +279,7 @@ private fun openOptionsFor(entry: ExplorerEntry, ideAvailable: Boolean, contentI
     )
     val preview = when {
         !allowPreview -> null
+        nativeDocumentPreview && (k == FileKind.PDF || FileKinds.extOf(entry.name) == "apk") -> OpenOption(OpenChoice.PREVIEW, DsRoundedIcons.Eye, stringResource(R.string.workspace_file_preview), stringResource(R.string.agclio_artifact_native_preview), recommended = true)
         k == FileKind.MARKDOWN -> OpenOption(OpenChoice.PREVIEW, DsRoundedIcons.Eye, stringResource(R.string.workspace_file_preview), stringResource(R.string.workspace_file_rendered_markdown), recommended = false)
         k == FileKind.VIDEO -> OpenOption(OpenChoice.PREVIEW, Icons.Outlined.SmartDisplay, stringResource(R.string.workspace_file_play_antigem), stringResource(R.string.workspace_file_player_features), recommended = true)
         k == FileKind.IMAGE && !textual -> OpenOption(OpenChoice.PREVIEW, DsRoundedIcons.Image, stringResource(R.string.workspace_file_view_antigem), stringResource(R.string.workspace_file_viewer_features), recommended = true)
@@ -301,11 +302,13 @@ internal fun OpenWithSheet(
     onChoose: (OpenChoice, Boolean) -> Unit,
     onDismiss: () -> Unit,
     contentIsText: Boolean? = null,
-    allowPreview: Boolean = true
+    allowPreview: Boolean = true,
+    nativeDocumentPreview: Boolean = false
 ) {
-    val options = openOptionsFor(entry, ideAvailable, contentIsText, allowPreview)
+    val options = openOptionsFor(entry, ideAvailable, contentIsText, allowPreview, nativeDocumentPreview)
     val ext = FileKinds.extOf(entry.name)
     var remember by remember { mutableStateOf(false) }
+    val canRemember = ext.isNotBlank() && entry.kind != FileKind.APK
     DsBottomSheet(
         onDismiss = onDismiss,
         skipPartiallyExpanded = true
@@ -322,7 +325,7 @@ internal fun OpenWithSheet(
             Spacer(Modifier.height(14.dp))
             options.forEach { o ->
                 Surface(
-                    onClick = { onChoose(o.choice, remember && ext.isNotBlank() && o.choice != OpenChoice.SHARE) },
+                    onClick = { onChoose(o.choice, remember && canRemember && o.choice != OpenChoice.SHARE) },
                     shape = RoundedCornerShape(16.dp),
                     color = if (o.recommended) MaterialTheme.colorScheme.primary.copy(alpha = 0.10f) else MaterialTheme.colorScheme.surfaceContainerLow,
                     border = if (o.recommended) BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)) else null,
@@ -356,7 +359,7 @@ internal fun OpenWithSheet(
                     }
                 }
             }
-            if (ext.isNotBlank()) {
+            if (canRemember) {
                 Row(
                     Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).clickable { remember = !remember }.padding(vertical = 4.dp),
                     verticalAlignment = Alignment.CenterVertically

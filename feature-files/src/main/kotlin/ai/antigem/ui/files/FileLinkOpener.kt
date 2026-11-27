@@ -62,6 +62,7 @@ class FileLinkOpener internal constructor(private val context: Context, private 
     internal var extractTo by mutableStateOf<FileProbe.Result.Found?>(null)
     /** A picture shown in the built-in viewer (the same one as for images in a chat). */
     internal var image by mutableStateOf<FileProbe.Result.Found?>(null)
+    internal var document by mutableStateOf<NativeArtifactPreview?>(null)
     private var job: Job? = null
 
     internal data class SheetRequest(val file: FileProbe.Result.Found, val ide: Boolean = true)
@@ -85,7 +86,8 @@ class FileLinkOpener internal constructor(private val context: Context, private 
                 is FileProbe.Result.Found -> {
                     val remembered = ExplorerPrefs.rememberedChoice(FileKinds.extOf(r.name))
                     when {
-                        alwaysAsk -> sheet = SheetRequest(r)
+                        alwaysAsk || FileKinds.of(r.name) == FileKind.APK -> sheet = SheetRequest(r)
+                        FileKinds.of(r.name) == FileKind.MARKDOWN && r.textual -> onPreviewMarkdown(r.path)
                         r.textual -> openInIde(r, force = false)
                         remembered != null && (remembered != OpenChoice.PREVIEW || canPreview(r)) -> performNow(r, remembered)
                         else -> sheet = SheetRequest(r)
@@ -97,7 +99,7 @@ class FileLinkOpener internal constructor(private val context: Context, private 
 
     /** Archive contents and extraction run on the bridge, which cannot see a file only this phone has. */
     internal fun canPreview(f: FileProbe.Result.Found): Boolean =
-        f.textual || FileKinds.of(f.name) == FileKind.MARKDOWN || FileKinds.of(f.name) == FileKind.VIDEO || FileKinds.of(f.name) == FileKind.IMAGE ||
+        FileKinds.of(f.name) == FileKind.PDF || FileKinds.extOf(f.name) == "apk" || f.textual || FileKinds.of(f.name) == FileKind.MARKDOWN || FileKinds.of(f.name) == FileKind.VIDEO || FileKinds.of(f.name) == FileKind.IMAGE ||
             !f.local || !AuthPreferences.isRemoteEndpoint()
 
     internal fun perform(f: FileProbe.Result.Found, choice: OpenChoice) = launchJob { performNow(f, choice) }
@@ -112,9 +114,21 @@ class FileLinkOpener internal constructor(private val context: Context, private 
                 FileKind.MARKDOWN -> onPreviewMarkdown(f.path)
                 FileKind.VIDEO -> FullscreenVideo.play(context, f.path, f.name)
                 FileKind.IMAGE -> image = f
+                FileKind.PDF -> previewDocument(f)
+                FileKind.APK -> if (FileKinds.extOf(f.name) == "apk") previewDocument(f) else openExternal(f)
                 else -> archive = f
             }
         }
+    }
+
+    private suspend fun previewDocument(f: FileProbe.Result.Found) {
+        busy = context.getString(R.string.workspace_file_prepare, f.name)
+        progress = null
+        val result = try {
+            FileOpener.materialize(context, f.path, f.size, local = f.local) { progress = it }
+        } finally { busy = null }
+        result.onSuccess { document = NativeArtifactPreview(it, f.name, FileKinds.of(f.name)) }
+            .onFailure { toast(it.message ?: context.getString(R.string.workspace_file_could_not_open, f.name)) }
     }
 
     private suspend fun share(f: FileProbe.Result.Found) {
@@ -214,6 +228,7 @@ fun FileLinkOpenerHost(opener: FileLinkOpener) {
             ideAvailable = req.ide,
             contentIsText = f.textual,
             allowPreview = opener.canPreview(f),
+            nativeDocumentPreview = true,
             onChoose = { choice, rememberIt ->
                 opener.sheet = null
                 val ext = FileKinds.extOf(f.name)
@@ -225,6 +240,10 @@ fun FileLinkOpenerHost(opener: FileLinkOpener) {
             },
             onDismiss = { opener.sheet = null }
         )
+    }
+
+    opener.document?.let { preview ->
+        NativeArtifactPreviewDialog(preview, onDismiss = { opener.document = null })
     }
 
     opener.archive?.let { f ->

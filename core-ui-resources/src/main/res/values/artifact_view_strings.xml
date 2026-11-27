@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="agclio_artifact_native_preview">View file information or content</string>
+    <string name="agclio_artifact_page">Page %1$d / %2$d</string>
+    <string name="agclio_artifact_invalid_pdf">Could not render this PDF</string>
+    <string name="agclio_artifact_invalid_apk">Could not read APK metadata</string>
+    <string name="agclio_artifact_package">Package</string>
+    <string name="agclio_artifact_version">Version</string>
+    <string name="agclio_artifact_permissions">Requested permissions</string>
+    <string name="agclio_artifact_previous">Previous page</string>
+    <string name="agclio_artifact_next">Next page</string>
+</resources>

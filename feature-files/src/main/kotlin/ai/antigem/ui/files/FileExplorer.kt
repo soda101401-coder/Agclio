@@ -484,11 +484,20 @@ fun FileExplorer(
         }
     }
 
+    var nativePreview by remember { mutableStateOf<NativeArtifactPreview?>(null) }
     fun preview(e: ExplorerEntry) {
         if (e.kind == FileKind.VIDEO) {
             ai.antigem.ui.components.FullscreenVideo.play(context, e.path, e.name)
         } else if (e.kind == FileKind.IMAGE) {
             imageView = e
+        } else if (e.kind == FileKind.PDF || FileKinds.extOf(e.name) == "apk") {
+            scope.launch {
+                busy = context.getString(R.string.workspace_file_prepare, e.name)
+                busyProgress = null
+                val result = try { FileOpener.materialize(context, e.path, e.size, local = side == ExplorerSide.PHONE) { busyProgress = it } } finally { busy = null }
+                result.onSuccess { nativePreview = NativeArtifactPreview(it, e.name, e.kind) }
+                    .onFailure { snack(it.message ?: context.getString(R.string.workspace_file_could_not_open, e.name)) }
+            }
         } else if (e.kind == FileKind.MARKDOWN) {
             scope.launch {
                 busy = context.getString(R.string.workspace_file_opening, e.name)
@@ -1116,10 +1125,13 @@ fun FileExplorer(
         ai.antigem.ui.components.FullScreenImageDialog(imageUrl = e.path, title = e.name, onDismiss = { imageView = null })
     }
 
+    nativePreview?.let { NativeArtifactPreviewDialog(it, onDismiss = { nativePreview = null }) }
+
     openWithFor?.let { e ->
         OpenWithSheet(
             entry = e,
             ideAvailable = ideAvailable,
+            nativeDocumentPreview = true,
             onChoose = { choice, rememberIt ->
                 openWithFor = null
                 if (rememberIt) {

@@ -2306,6 +2306,10 @@ object MarkdownTextCache {
         fileLinkHandler: FileLinkHandler? = null,
         inlineAccent: Color? = null
     ): FormattedInlineResult {
+        // File callbacks are conversation-scoped: never cache a link closure with another workspace.
+        if (text.contains('/') || text.contains('[') || text.contains('`')) {
+            return buildRichAnnotatedString(text, isStrikethrough, isDark, density, fileLinkHandler, inlineAccent = inlineAccent)
+        }
         // Fast path for plain text without markdown tokens
         if (!text.contains('*') && !text.contains('_') && !text.contains('`') &&
             !text.contains('[') && !text.contains('<') && !text.contains('$') &&
@@ -2634,7 +2638,25 @@ private fun buildRichAnnotatedString(
             // Inline code `...` or <code>...</code> with Color Swatch preview support
             val codeContent = if (fullMatch.startsWith("`")) fullMatch.removeSurrounding("`") else fullMatch.replace(Regex("<[^>]+>"), "")
             val parsedColor = parseHexOrRgbColor(codeContent)
-            if (parsedColor != null) {
+            val fileCandidate = codeContent.trim()
+            val isFileReference = fileCandidate.length <= 1024 &&
+                !fileCandidate.contains("://") && !fileCandidate.contains('\n') &&
+                fileCandidate.substringAfterLast('/').substringAfterLast('.', "").lowercase() in setOf(
+                    "md", "markdown", "pdf", "apk", "apks", "xapk", "zip", "tar", "gz", "7z",
+                    "docx", "xlsx", "pptx", "txt", "log", "json", "xml", "yaml", "yml", "csv",
+                    "kt", "kts", "rs", "py", "js", "ts", "tsx", "html", "css", "java", "sh",
+                    "png", "jpg", "jpeg", "webp", "gif", "svg", "mp4", "mp3", "wav", "diff", "patch"
+                ) && !fileCandidate.contains(' ') && !fileCandidate.contains('(')
+            if (isFileReference) {
+                builder.pushLink(LinkAnnotation.Clickable(tag = fileCandidate, linkInteractionListener = {
+                    (fileLinkHandler ?: ActiveFileLinkHandlerHolder.current)?.onOpenFile?.invoke(fileCandidate)
+                }))
+                builder.pushStyle(SpanStyle(fontFamily = FontFamily.Monospace, color = inlineAccent ?: AppColors.primary,
+                    textDecoration = TextDecoration.Underline))
+                builder.append(fileCandidate)
+                builder.pop()
+                builder.pop()
+            } else if (parsedColor != null) {
                 val swatchId = "color_swatch_${inlineContentMap.size}"
                 builder.appendInlineContent(swatchId, alternateText = "● ")
                 inlineContentMap[swatchId] = InlineTextContent(

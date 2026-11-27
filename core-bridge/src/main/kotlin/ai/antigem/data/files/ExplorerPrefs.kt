@@ -91,9 +91,10 @@ object ExplorerPrefs {
     // ----- "Always open .ext with …" -----
 
     fun rememberedChoice(ext: String): OpenChoice? =
-        prefs?.getString("open_with_${ext.lowercase()}", null)?.let { runCatching { OpenChoice.valueOf(it) }.getOrNull() }
+        if (ext.lowercase() in setOf("apk", "apks", "xapk")) null else prefs?.getString("open_with_${ext.lowercase()}", null)?.let { runCatching { OpenChoice.valueOf(it) }.getOrNull() }
 
     fun rememberChoice(ext: String, choice: OpenChoice) {
+        if (ext.lowercase() in setOf("apk", "apks", "xapk") || choice == OpenChoice.SHARE) return
         prefs?.edit()?.putString("open_with_${ext.lowercase()}", choice.name)?.apply()
     }
 

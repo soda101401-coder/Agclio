@@ -504,7 +504,7 @@ internal fun ChatTimeline(
                                                     is ai.antigem.domain.model.StructuredBlock.ArtifactDelivery ->
                                                         ai.antigem.ui.components.ArtifactDeliveryCard(
                                                             block = sb,
-                                                            onOpenUri = { callbacks.onOpenArtifactsDrawer() }
+                                                            onOpenUri = { fileLinkHandler.onOpenFile(it) }
                                                         )
                                                     is ai.antigem.domain.model.StructuredBlock.CompactionEvent ->
                                                         ai.antigem.ui.components.CompactionEventBanner(sb)

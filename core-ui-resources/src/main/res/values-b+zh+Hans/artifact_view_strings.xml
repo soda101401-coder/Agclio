@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="agclio_artifact_native_preview">查看文件信息或内容</string>
+    <string name="agclio_artifact_page">第 %1$d / %2$d 页</string>
+    <string name="agclio_artifact_invalid_pdf">无法渲染此 PDF</string>
+    <string name="agclio_artifact_invalid_apk">无法读取 APK 信息</string>
+    <string name="agclio_artifact_package">包名</string>
+    <string name="agclio_artifact_version">版本</string>
+    <string name="agclio_artifact_permissions">请求的权限</string>
+    <string name="agclio_artifact_previous">上一页</string>
+    <string name="agclio_artifact_next">下一页</string>
+</resources>
