@@ -55,13 +55,13 @@ import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import ai.antigem.ui.designsystem.DsBottomSheet
 import ai.antigem.ui.designsystem.DsButton
+import ai.antigem.ui.designsystem.DsPresetChip
 import ai.antigem.ui.designsystem.DsButtonKind
 import ai.antigem.ui.designsystem.DsHairlineDivider
 import ai.antigem.ui.designsystem.DsIconButton
@@ -714,7 +714,7 @@ private fun AuthForm(form: List<OpenCodeAuth.Field>, answers: MutableMap<String,
         if (f.options.isNotEmpty()) {
             FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 f.options.forEach { (v, label, _) ->
-                    FilterChip(selected = value == v, onClick = { answers[f.key] = v }, label = { Text(label) })
+                    DsPresetChip(selected = value == v, onClick = { answers[f.key] = v }, label = label)
                 }
             }
             if (f.custom) {
@@ -727,8 +727,8 @@ private fun AuthForm(form: List<OpenCodeAuth.Field>, answers: MutableMap<String,
             }
         } else if (f.type == "boolean") {
             FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                FilterChip(selected = value == "true", onClick = { answers[f.key] = "true" }, label = { Text(stringResource(R.string.open_code_providers_page_yes)) })
-                FilterChip(selected = value == "false", onClick = { answers[f.key] = "false" }, label = { Text("否") })
+                DsPresetChip(selected = value == "true", onClick = { answers[f.key] = "true" }, label = stringResource(R.string.open_code_providers_page_yes))
+                DsPresetChip(selected = value == "false", onClick = { answers[f.key] = "false" }, label = stringResource(android.R.string.no))
             }
         } else {
             DsTextField(
