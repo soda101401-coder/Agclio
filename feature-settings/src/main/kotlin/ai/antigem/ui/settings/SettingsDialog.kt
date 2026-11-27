@@ -367,7 +367,9 @@ fun SettingsDialog(
                         SettingsSection.EXTENSIONS -> ExtensionsMenuScreen(
                             mcpManager = mcpManager,
                             cardBg = cardBg,
-                            onNavigate = { currentSection = it }
+                            onNavigate = { currentSection = it },
+                            claude = claude?.config, codex = codex, openCode = openCode,
+                            enabledAgents = enabledAgents
                         )
 
                         SettingsSection.DEV_TOOLS -> DevToolsMenuScreen(

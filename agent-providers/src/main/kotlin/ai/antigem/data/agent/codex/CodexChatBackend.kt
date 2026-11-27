@@ -1236,8 +1236,7 @@ class CodexChatBackend(
 
     /** The MCP servers in Codex's config (`mcp_servers`), with their state. */
     suspend fun mcpList(): Result<List<McpServer>> = runCatching {
-        val cfg = client.rpc("config/read", buildJsonObject { put("includeLayers", false) }).getOrThrow().obj().o("config").o("mcp_servers")
-            ?: JsonObject(emptyMap())
+        val cfg = configuredMcpServers().getOrThrow()
         val live = client.rpc("mcpServerStatus/list", buildJsonObject { put("detail", "toolsAndAuthOnly") }, timeoutMs = 60_000).getOrNull()
             .obj().a("data").orEmpty().mapNotNull { it.obj() }.associateBy { it.str("name").orEmpty() }
         cfg.keys.sorted().map { name ->
@@ -1253,9 +1252,12 @@ class CodexChatBackend(
     }
 
     /** Names of the MCP servers in Codex's config. */
-    suspend fun mcpServerNames(): Result<Set<String>> = runCatching {
-        client.rpc("config/read", buildJsonObject { put("includeLayers", false) }).getOrThrow().obj().o("config").o("mcp_servers")?.keys ?: emptySet()
+    suspend fun configuredMcpServers(): Result<JsonObject> = runCatching {
+        client.rpc("config/read", buildJsonObject { put("includeLayers", false) }).getOrThrow().obj()
+            .o("config").o("mcp_servers") ?: JsonObject(emptyMap())
     }
+
+    suspend fun mcpServerNames(): Result<Set<String>> = configuredMcpServers().map { it.keys }
 
     private suspend fun writeMcp(name: String, value: JsonElement): Result<Unit> = runCatching {
         client.rpc("config/batchWrite", buildJsonObject {
