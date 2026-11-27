@@ -25,13 +25,18 @@ import androidx.compose.ui.unit.sp
 
 enum class DsButtonKind { PRIMARY, SECONDARY, OUTLINE, TEXT, DANGER }
 
-/** Resolve a legacy color override against the fill actually painted by a filled action. */
-internal fun dsReadableButtonForeground(fill: Color, preferred: Color): Color {
+/** Contrast against a known, opaque painted surface. Transparent surfaces require their actual host. */
+internal fun dsReadableForeground(fill: Color, preferred: Color, minimum: Float = 4.5f): Color {
     if (fill.alpha < 1f) return preferred
-    if (ThemeTokens.contrast(fill, preferred.compositeOver(fill)) >= 4.5f) return preferred
+    if (ThemeTokens.contrast(fill, preferred.compositeOver(fill)) >= minimum) return preferred
     val themed = ThemeTokens.on(fill)
-    return if (ThemeTokens.contrast(fill, themed) >= 4.5f) themed else Color.Black
+    return if (ThemeTokens.contrast(fill, themed) >= minimum) themed else Color.Black
 }
+
+/** Disabled fills remain distinguishable without fading the label twice into an unknown background. */
+internal fun dsDisabledActionFill(fill: Color, surface: Color, strength: Float): Color =
+    if (fill.alpha == 1f && surface.alpha == 1f) fill.copy(alpha = strength).compositeOver(surface)
+    else fill.copy(alpha = fill.alpha * strength)
 
 /** Shared action presentation. Loading suppresses repeat submissions but never owns the request. */
 @Composable
@@ -59,15 +64,16 @@ fun DsButton(
         DsButtonKind.DANGER -> scheme.onError
         else -> scheme.onSurface
     }
-    val foreground = dsReadableButtonForeground(base, preferredForeground)
+    val paintedFill = if (enabled) base else dsDisabledActionFill(base, scheme.surface, AntiGemDesign.alpha.disabled)
+    val tint = if (enabled) dsReadableForeground(paintedFill, preferredForeground)
+        else dsReadableForeground(paintedFill, scheme.onSurfaceVariant.copy(alpha = AntiGemDesign.alpha.disabled), minimum = 3f)
     val interaction = remember { MutableInteractionSource() }
-    val tint = if (enabled) foreground else foreground.copy(alpha = AntiGemDesign.alpha.disabled)
     val padding = AntiGemDesign.spacing.lg + AntiGemDesign.spacing.xxs
     Surface(
         onClick = onClick, enabled = enabled && !loading, interactionSource = interaction,
         modifier = modifier.heightIn(min = minHeight).pressScaleFeedback(interaction),
         shape = CircleShape,
-        color = if (enabled) base else base.copy(alpha = base.alpha * AntiGemDesign.alpha.disabled),
+        color = paintedFill,
         contentColor = tint,
         border = if (kind == DsButtonKind.OUTLINE) BorderStroke(
             AntiGemDesign.borders.thin,

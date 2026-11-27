@@ -8,6 +8,7 @@ import ai.antigem.theme.QuotaGreen
 import ai.antigem.theme.QuotaRed
 import ai.antigem.theme.ThemeTokens
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import org.junit.Assert.assertEquals
@@ -18,14 +19,30 @@ import org.junit.Test
 class DesignSystemTest {
     @Test
     fun filledButtonForeground_repairsLegacyWhiteOnWhiteAndBlackOnBlack() {
-        assertEquals(Color(0xFF111111), dsReadableButtonForeground(Color.White, Color.White))
-        assertEquals(Color.White, dsReadableButtonForeground(Color.Black, Color.Black))
-        assertEquals(Color.White, dsReadableButtonForeground(Color.Black, Color.White))
-        assertEquals(Color.Black, dsReadableButtonForeground(Color.White, Color.Black))
+        assertEquals(Color(0xFF111111), dsReadableForeground(Color.White, Color.White))
+        assertEquals(Color.White, dsReadableForeground(Color.Black, Color.Black))
+        assertEquals(Color.White, dsReadableForeground(Color.Black, Color.White))
+        assertEquals(Color.Black, dsReadableForeground(Color.White, Color.Black))
         val middle = Color(0xFF777777)
-        assertTrue(ThemeTokens.contrast(middle, dsReadableButtonForeground(middle, Color.White)) >= 4.5f)
+        assertTrue(ThemeTokens.contrast(middle, dsReadableForeground(middle, Color.White)) >= 4.5f)
         // Transparent actions inherit the host surface; do not guess its color here.
-        assertEquals(Color.White, dsReadableButtonForeground(Color.Transparent, Color.White))
+        assertEquals(Color.White, dsReadableForeground(Color.Transparent, Color.White))
+    }
+
+    @Test
+    fun readableForeground_supportsColoredSurfacesAndDisabledFill() {
+        val fills = listOf(Color(0xFFFFD54F), Color(0xFF1B5E20), Color(0xFFB39DDB), Color(0xFF777777))
+        val candidates = listOf(Color.White, Color.Black, Color(0xFF777777), Color(0x33FFFFFF))
+        for (fill in fills) for (preferred in candidates) {
+            val resolved = dsReadableForeground(fill, preferred)
+            assertTrue(ThemeTokens.contrast(fill, resolved.compositeOver(fill)) >= 4.5f)
+        }
+        for (surface in listOf(Color.White, Color.Black)) {
+            val disabledFill = dsDisabledActionFill(Color(0xFF777777), surface, 0.38f)
+            assertEquals(1f, disabledFill.alpha, 0.001f)
+            val resolved = dsReadableForeground(disabledFill, surface.copy(alpha = 0.38f), 3f)
+            assertTrue(ThemeTokens.contrast(disabledFill, resolved.compositeOver(disabledFill)) >= 3f)
+        }
     }
 
     @Test

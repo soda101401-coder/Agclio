@@ -44,7 +44,6 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.CornerRadius
@@ -230,7 +229,6 @@ fun <T> DsSlidingSelector(
     Row(
         modifier = modifier
             .then(if (equalWidth) Modifier.fillMaxWidth() else Modifier)
-            .alpha(if (enabled) 1f else AntiGemDesign.alpha.disabled)
             .clip(shape)
             .background(containerColor)
             .then(if (border != null) Modifier.border(border, shape) else Modifier)
@@ -372,11 +370,13 @@ fun <T> DsSlidingSelector(
                         }
                     }
                 }
-                val resolvedColor = when {
-                    !itemEnabled -> unselectedContentColor.copy(alpha = AntiGemDesign.alpha.disabled)
-                    isHighlighted -> selectedContentColor
-                    else -> unselectedContentColor
-                }
+                val itemFill = if (isHighlighted) indicatorColor else containerColor
+                val preferred = if (isHighlighted) selectedContentColor else unselectedContentColor
+                val resolvedColor = dsReadableForeground(
+                    itemFill,
+                    if (itemEnabled) preferred else preferred.copy(alpha = AntiGemDesign.alpha.disabled),
+                    minimum = if (itemEnabled) 4.5f else 3f
+                )
 
                 Box(
                     modifier = (if (equalWidth) Modifier.weight(1f) else Modifier)

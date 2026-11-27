@@ -332,6 +332,7 @@ fun DsCircleIconButton(
     onLongClick: (() -> Unit)? = null,
     longClickLabel: String? = null
 ) {
+    val foreground = dsReadableForeground(containerColor, contentColor, 3f)
     val interaction = remember { MutableInteractionSource() }
     if (onLongClick != null) {
         Surface(
@@ -342,7 +343,7 @@ fun DsCircleIconButton(
                 interactionSource = interaction, indication = ripple(), role = Role.Button,
                 onClick = onClick, onLongClick = onLongClick, onLongClickLabel = longClickLabel
             ), contentAlignment = Alignment.Center) {
-                Icon(icon, contentDescription, tint = contentColor, modifier = Modifier.size(iconSize))
+                Icon(icon, contentDescription, tint = foreground, modifier = Modifier.size(iconSize))
             }
         }
         return
@@ -360,7 +361,7 @@ fun DsCircleIconButton(
             Icon(
                 imageVector = icon,
                 contentDescription = contentDescription,
-                tint = contentColor,
+                tint = foreground,
                 modifier = Modifier.size(iconSize)
             )
         }
@@ -679,11 +680,12 @@ fun DsStatusPill(
     icon: ImageVector? = null,
     modifier: Modifier = Modifier
 ) {
-    val contentColor = dsStatusContentColor(tone)
+    val toneColor = dsStatusContentColor(tone)
     val bgColor = dsSoftSelectedFill()
+    val contentColor = dsReadableForeground(bgColor, toneColor)
     val borderColor = when (tone) {
         DsStatusTone.NEUTRAL -> MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)
-        else -> contentColor.copy(alpha = 0.30f)
+        else -> toneColor.copy(alpha = 0.30f)
     }
     Surface(
         modifier = modifier,
@@ -932,11 +934,14 @@ fun DsHintBanner(
     actionLabel: String? = null,
     onAction: (() -> Unit)? = null
 ) {
+    val fill = dsSoftSelectedFill()
     val toneColor = dsStatusContentColor(tone)
+    val readableTone = dsReadableForeground(fill, toneColor, 3f)
+    val readableText = dsReadableForeground(fill, MaterialTheme.colorScheme.onSurface)
     Surface(
         modifier = modifier.fillMaxWidth(),
         shape = RoundedCornerShape(AntiGemDesign.radii.md),
-        color = dsSoftSelectedFill(),
+        color = fill,
         border = BorderStroke(
             AntiGemDesign.borders.hairline,
             if (tone == DsStatusTone.NEUTRAL) MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f)
@@ -952,7 +957,7 @@ fun DsHintBanner(
                     Icon(
                         imageVector = icon,
                         contentDescription = null,
-                        tint = toneColor,
+                        tint = readableTone,
                         modifier = Modifier.size(18.dp)
                     )
                 }
@@ -960,12 +965,12 @@ fun DsHintBanner(
                     text = text,
                     fontSize = 13.sp,
                     lineHeight = 18.sp,
-                    color = MaterialTheme.colorScheme.onSurface,
+                    color = readableText,
                     modifier = Modifier.weight(1f)
                 )
             }
             if (actionLabel != null && onAction != null) {
-                DsButton(actionLabel, onAction, modifier = Modifier.align(Alignment.End), kind = DsButtonKind.TEXT)
+                DsButton(actionLabel, onAction, modifier = Modifier.align(Alignment.End), kind = DsButtonKind.TEXT, contentColor = readableText)
             }
         }
     }

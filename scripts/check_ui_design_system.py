@@ -15,6 +15,7 @@ ROOT = pathlib.Path(__file__).resolve().parent.parent
 
 RETAINED_MODULES = [
     "app",
+    "core-designsystem",
     "core-ui-components",
     "core-terminal-view",
     "feature-chat",
@@ -46,9 +47,27 @@ LEGACY_PATTERN = re.compile(
 )
 
 
+# Review candidates, not automatic violations: branding, native renderers and semantic colors may be intentional.
+COLOR_REVIEW_PATTERN = re.compile(
+    r"\b(?:contentColor|containerColor|textColor|selectedContentColor|unselectedContentColor|tint|color)\s*=\s*"
+    r"(?:Color\.(?:White|Black|Gray|Transparent)|Color\(0x[0-9A-Fa-f]+\)|AppColors\.[A-Za-z_][A-Za-z_0-9]*)"
+)
+
+def scan_color_review() -> None:
+    print("\n=== Explicit foreground/background color review candidates ===")
+    for mod in RETAINED_MODULES:
+        for kt in sorted((ROOT / mod / "src" / "main").rglob("*.kt")):
+            for lineno, line in enumerate(kt.read_text(encoding="utf-8", errors="ignore").splitlines(), 1):
+                if line.strip().startswith(("//", "*", "import ")):
+                    continue
+                for match in COLOR_REVIEW_PATTERN.finditer(line):
+                    print(f"  {kt.relative_to(ROOT).as_posix()}:{lineno}: {match.group(0)}")
+
 def scan() -> int:
     total = 0
     for mod in RETAINED_MODULES:
+        if mod == "core-designsystem":
+            continue
         src = ROOT / mod / "src" / "main"
         if not src.exists():
             continue
@@ -76,6 +95,7 @@ def scan() -> int:
             print(f"  {len(items):3d}  {rel}  [{preview}{suffix}]")
         total += len(hits)
     print(f"\nTOTAL remaining raw Material3 primitive calls (excluding documented exceptions): {total}")
+    scan_color_review()
     return 0
 
 

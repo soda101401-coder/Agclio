@@ -111,17 +111,29 @@ fun DsConfirmDialog(
 fun dsTextFieldColors(containerColor: Color = dsGroupedCanvasColor()): TextFieldColors {
     val colors = MaterialTheme.colorScheme
     val errorFill = lerp(containerColor, colors.errorContainer, AntiGemDesign.alpha.emphasisBorder)
+    val text = dsReadableForeground(containerColor, colors.onSurface)
+    val hint = dsReadableForeground(containerColor, colors.onSurfaceVariant)
     return OutlinedTextFieldDefaults.colors(
         focusedContainerColor = containerColor,
         unfocusedContainerColor = containerColor,
         disabledContainerColor = containerColor.copy(alpha = AntiGemDesign.alpha.secondaryText),
         errorContainerColor = errorFill,
+        focusedTextColor = text,
+        unfocusedTextColor = text,
+        errorTextColor = dsReadableForeground(errorFill, colors.onSurface),
+        focusedPlaceholderColor = hint,
+        unfocusedPlaceholderColor = hint,
+        errorPlaceholderColor = dsReadableForeground(errorFill, colors.onSurfaceVariant),
+        focusedLeadingIconColor = dsReadableForeground(containerColor, colors.onSurfaceVariant, 3f),
+        unfocusedLeadingIconColor = dsReadableForeground(containerColor, colors.onSurfaceVariant, 3f),
+        focusedTrailingIconColor = dsReadableForeground(containerColor, colors.onSurfaceVariant, 3f),
+        unfocusedTrailingIconColor = dsReadableForeground(containerColor, colors.onSurfaceVariant, 3f),
         focusedBorderColor = dsHighContrastFill(),
         unfocusedBorderColor = Color.Transparent,
         disabledBorderColor = Color.Transparent,
         errorBorderColor = colors.error,
-        cursorColor = dsHighContrastFill(),
-        errorCursorColor = colors.error
+        cursorColor = dsReadableForeground(containerColor, dsHighContrastFill(), 3f),
+        errorCursorColor = dsReadableForeground(errorFill, colors.error, 3f)
     )
 }
 
@@ -267,25 +279,28 @@ fun DsPillSearchField(
     onSearch: () -> Unit
 ) {
     val colors = MaterialTheme.colorScheme
+    val fill = dsGroupedCardColor()
+    val text = dsReadableForeground(fill, colors.onSurface)
+    val muted = dsReadableForeground(fill, colors.onSurfaceVariant)
     BasicTextField(
         value = value,
         onValueChange = onValueChange,
         modifier = modifier,
         singleLine = true,
-        textStyle = MaterialTheme.typography.bodyMedium.copy(color = colors.onSurface),
-        cursorBrush = SolidColor(colors.onSurface),
+        textStyle = MaterialTheme.typography.bodyMedium.copy(color = text),
+        cursorBrush = SolidColor(text),
         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
         keyboardActions = KeyboardActions(onSearch = { onSearch() }),
         decorationBox = { input ->
             Row(
                 Modifier.fillMaxWidth().heightIn(min = 48.dp).clip(CircleShape)
-                    .background(dsGroupedCardColor()).padding(start = 12.dp, end = if (value.isBlank()) 12.dp else 2.dp),
+                    .background(fill).padding(start = 12.dp, end = if (value.isBlank()) 12.dp else 2.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Icon(DsRoundedIcons.Search, null, Modifier.size(22.dp), tint = colors.onSurfaceVariant)
+                Icon(DsRoundedIcons.Search, null, Modifier.size(22.dp), tint = muted)
                 Box(Modifier.weight(1f).padding(vertical = 8.dp)) {
-                    if (value.isEmpty()) Text(placeholder, style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant)
+                    if (value.isEmpty()) Text(placeholder, style = MaterialTheme.typography.bodyMedium, color = muted)
                     input()
                 }
                 if (value.isNotEmpty()) {
@@ -294,7 +309,7 @@ fun DsPillSearchField(
                         label = clearDescription,
                         onClick = { onValueChange("") },
                         modifier = Modifier.size(40.dp),
-                        tint = colors.onSurfaceVariant,
+                        tint = muted,
                         iconSize = 16.dp
                     )
                 }
@@ -320,6 +335,9 @@ fun DsCompactSearchField(
     cursorColor: Color = MaterialTheme.colorScheme.primary,
     textStyle: TextStyle = MaterialTheme.typography.bodySmall
 ) {
+    val readableText = dsReadableForeground(containerColor, textColor)
+    val readableMuted = dsReadableForeground(containerColor, mutedColor)
+    val readableCursor = dsReadableForeground(containerColor, cursorColor, 3f)
     Row(
         modifier = modifier
             .height(34.dp)
@@ -335,20 +353,20 @@ fun DsCompactSearchField(
     ) {
         Icon(
             DsRoundedIcons.Search, contentDescription = null,
-            tint = mutedColor, modifier = Modifier.size(16.dp)
+            tint = readableMuted, modifier = Modifier.size(16.dp)
         )
         Spacer(Modifier.width(6.dp))
         BasicTextField(
             value = value,
             onValueChange = onValueChange,
-            textStyle = textStyle.copy(color = textColor),
+            textStyle = textStyle.copy(color = readableText),
             singleLine = true,
-            cursorBrush = SolidColor(cursorColor),
+            cursorBrush = SolidColor(readableCursor),
             modifier = Modifier.weight(1f).then(inputModifier),
             decorationBox = { innerTextField ->
                 Box {
                     if (value.isEmpty()) {
-                        Text(placeholder, style = textStyle, color = mutedColor, maxLines = 1)
+                        Text(placeholder, style = textStyle, color = readableMuted, maxLines = 1)
                     }
                     innerTextField()
                 }
@@ -360,7 +378,7 @@ fun DsCompactSearchField(
                 label = clearDescription,
                 onClick = onClear,
                 modifier = Modifier.size(24.dp),
-                tint = mutedColor,
+                tint = readableMuted,
                 iconSize = 14.dp
             )
         }
