@@ -1,0 +1,24 @@
+name: Shared component checks
+
+on:
+  push:
+    branches: [feature/cli-components, main]
+    paths:
+      - 'agy_ide_bridge/pkg/components/**'
+      - '.github/workflows/shared-component-checks.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  components:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: agy_ide_bridge/go.mod
+      - name: Verify component store and archive handlers
+        working-directory: agy_ide_bridge
+        run: go test ./pkg/components

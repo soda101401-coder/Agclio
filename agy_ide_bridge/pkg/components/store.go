@@ -37,6 +37,8 @@ func entrypoint(name string) string {
 		return filepath.Join("bin", name)
 	case "rust":
 		return filepath.Join("bin", "rustc")
+	case "android-build-tools":
+		return filepath.Join("bin", "aapt2")
 	case "python":
 		return filepath.Join("bin", "python3.12")
 	case "java":

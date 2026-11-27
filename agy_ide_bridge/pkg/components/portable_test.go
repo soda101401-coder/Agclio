@@ -10,7 +10,7 @@ import (
 )
 
 func TestPortableCatalogAndLayout(t *testing.T) {
- for _,name:=range []string{"node","go","python","java","bun","rg","jq","fd","uv","cmake","ninja","gradle","git","rust"} {
+ for _,name:=range []string{"node","go","python","java","bun","rg","jq","fd","uv","cmake","ninja","gradle","git","rust","android-build-tools"} {
   if !knownTool(name){t.Fatal(name)}
   if filepath.Dir(entrypoint(name))!="bin"{t.Fatal(entrypoint(name))}
  }

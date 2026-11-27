@@ -23,3 +23,7 @@ Use desktop/dugite-native's ARM64 Ubuntu release archive with the GitHub release
 ## Rust
 
 Download the official stable rustc, cargo and host rust-std tar.gz packages from static.rust-lang.org. All three share one version and a combined checksum identity; installation publishes only after all packages are verified and merged. The release contains bin, lib and the host standard library; neither rustup nor install.sh is required. The official manifest determines the version, not arbitrary remote URLs. A guest still requires a compatible linker, native development headers and any project-specific targets; these are not bundled. Rust compilation and Cargo dependency fetching on Android require device verification.
+
+## Android development (partial)
+
+The Android group adds native AOSP ARM64 rebuilds from Commit451/android-arm-build-tools. The four release assets aapt2, aidl, zipalign and split-select are checksum-verified and published atomically under one release. This is not a full Android SDK, does not accept SDK licenses, does not inject ANDROID_HOME or silently modify Gradle configuration. Full builds still require official SDK platforms, Java parts, Android Gradle Plugin aapt2 override and the NDK's compatible compiler/sysroot. Upstream rebuilds are third-party, not Google-signed binaries. Device acceptance and license review remain required.

@@ -9,4 +9,6 @@
     <string name="shared_tools_languages">语言与运行时</string>
     <string name="shared_tools_commands">命令行工具</string>
     <string name="shared_tools_build">构建工具</string>
+    <string name="shared_tools_android">Android 开发</string>
+    <string name="shared_tools_android_note">仅安装 ARM64 原生构建工具，尚不包含 Android SDK 平台、Java 工具、NDK 和 Gradle 适配。</string>
 </resources>

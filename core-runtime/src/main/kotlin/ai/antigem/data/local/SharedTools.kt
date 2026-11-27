@@ -23,7 +23,8 @@ enum class SharedTool(val id: String, val title: String, val source: String, val
     UV("uv", "uv / uvx", "astral-sh/uv"),
     CMAKE("cmake", "CMake", "Kitware/CMake"),
     NINJA("ninja", "Ninja", "ninja-build/ninja"),
-    GRADLE("gradle", "Gradle", "Gradle")
+    GRADLE("gradle", "Gradle", "Gradle"),
+    ANDROID_BUILD_TOOLS("android-build-tools", "Android ARM64 build-tools", "Commit451 · AOSP rebuild", "aapt2")
 }
 
 data class SharedToolState(val running: Boolean = false, val message: String = "", val failed: Boolean = false)

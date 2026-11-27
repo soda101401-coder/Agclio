@@ -34,10 +34,15 @@ internal fun SharedToolsScreen(cardBg: Color) {
         val groups = listOf(
             R.string.shared_tools_languages to listOf(SharedTool.NODE, SharedTool.PYTHON, SharedTool.BUN, SharedTool.GO, SharedTool.RUST, SharedTool.JAVA, SharedTool.UV),
             R.string.shared_tools_commands to listOf(SharedTool.GIT, SharedTool.RIPGREP, SharedTool.JQ, SharedTool.FD),
-            R.string.shared_tools_build to listOf(SharedTool.GRADLE, SharedTool.CMAKE, SharedTool.NINJA)
+            R.string.shared_tools_build to listOf(SharedTool.GRADLE, SharedTool.CMAKE, SharedTool.NINJA),
+            R.string.shared_tools_android to listOf(SharedTool.ANDROID_BUILD_TOOLS)
         )
         groups.forEach { (label, tools) ->
             DsSectionHeader(stringResource(label))
+            if (label == R.string.shared_tools_android) {
+                Text(stringResource(R.string.shared_tools_android_note), style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
             DsSettingsGroup(tools.size, containerColor = cardBg) { index ->
             val tool = tools[index]
             val state = states[tool]

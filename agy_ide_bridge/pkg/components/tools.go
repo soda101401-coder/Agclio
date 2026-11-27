@@ -98,7 +98,7 @@ var githubSources = map[string]githubSource{
 }
 func knownTool(name string) bool {
  _,ok:=githubSources[name]
- return name=="node"||name=="go"||name=="rust"||ok
+ return name=="node"||name=="go"||name=="rust"||name=="android-build-tools"||ok
 }
 func githubTool(ctx context.Context,name string)(toolRelease,error){
  source,ok:=githubSources[name];if !ok{return toolRelease{},fmt.Errorf("unknown tool %s",name)}
@@ -273,6 +273,8 @@ func installTool(ctx context.Context,s Store,name string,log io.Writer)error{
  var err error
  if name=="rust"{
   releases,err=rustReleases(ctx)
+ }else if name=="android-build-tools"{
+  releases,err=androidBuildReleases(ctx)
  }else{
   var rel toolRelease
   rel,err=latestTool(ctx,name)
@@ -296,6 +298,10 @@ func installTool(ctx context.Context,s Store,name string,log io.Writer)error{
  for _,rel:=range releases{
   err=downloadAndExtract(ctx,s,rel,log,func(archive string)error{
    if name=="rust"{return extractRust(ctx,rel,archive,stage)}
+   if name=="android-build-tools"{
+    f,e:=os.Open(archive);if e!=nil{return e};defer f.Close()
+    return writeToolBinary(f,stage,rel.prefix)
+   }
    return extractTool(ctx,name,rel,archive,stage)
   })
   if err!=nil{return err}
@@ -303,6 +309,11 @@ func installTool(ctx context.Context,s Store,name string,log io.Writer)error{
  if name=="rust"{
   if err=requireExecutable(filepath.Join(stage,"bin","cargo"));err!=nil{return err}
   if info,e:=os.Stat(filepath.Join(stage,"lib","rustlib",rustHost,"lib"));e!=nil||!info.IsDir(){return fmt.Errorf("missing Rust standard library")}
+ }
+ if name=="android-build-tools"{
+  for _,command:=range androidBuildCommands{
+   if err=requireExecutable(filepath.Join(stage,"bin",command));err!=nil{return err}
+  }
  }
  if err=os.WriteFile(filepath.Join(stage,".agclio-source-sha256"),[]byte(sourceHash+"\n"),0600);err!=nil{return err}
  if err=ctx.Err();err!=nil{return err}

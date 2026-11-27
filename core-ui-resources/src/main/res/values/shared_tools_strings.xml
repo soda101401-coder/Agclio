@@ -9,4 +9,6 @@
     <string name="shared_tools_languages">Languages &amp; runtimes</string>
     <string name="shared_tools_commands">Command-line tools</string>
     <string name="shared_tools_build">Build tools</string>
+    <string name="shared_tools_android">Android development</string>
+    <string name="shared_tools_android_note">ARM64 native build tools only. Android SDK platforms, Java tools, NDK and Gradle integration are not installed by this component.</string>
 </resources>
