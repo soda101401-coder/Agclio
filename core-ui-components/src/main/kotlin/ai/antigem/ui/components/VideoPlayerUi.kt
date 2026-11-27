@@ -1,5 +1,7 @@
 package ai.antigem.ui.components
 
+import ai.antigem.ui.designsystem.DsRoundedIcons
+
 import ai.antigem.core.resources.R
 import ai.antigem.ui.designsystem.DsActionItem
 import ai.antigem.ui.designsystem.DsAnchoredPopup
@@ -226,7 +228,7 @@ fun ChatVideoPlayer(source: String, caption: String, modifier: Modifier = Modifi
             if (inFullscreen) {
                 Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.6f)), contentAlignment = Alignment.Center) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(Icons.Filled.Fullscreen, null, tint = Color.White, modifier = Modifier.size(20.dp))
+                        Icon(DsRoundedIcons.Fullscreen, null, tint = Color.White, modifier = Modifier.size(20.dp))
                         Spacer(Modifier.width(8.dp))
                         Text(stringResource(R.string.video_player_ui_playing_full_screen), color = Color.White, fontSize = 13.sp)
                     }
@@ -369,7 +371,7 @@ private fun VideoOverlay(
     ) {
         // ----- before playing: big play button and the length -----
         if (idle) {
-            PlayDisc(Icons.Filled.PlayArrow, big, Modifier.align(Alignment.Center)) { c.play() }
+            PlayDisc(DsRoundedIcons.Play, big, Modifier.align(Alignment.Center)) { c.play() }
             val d = previewDurationMs ?: 0
             if (d > 0) {
                 Text(
@@ -500,7 +502,7 @@ private fun VideoOverlay(
                             }
                             DsActionItem(
                                 text = { Text(stringResource(R.string.video_player_ui_open_in_another_app)) },
-                                leadingIcon = { Icon(Icons.AutoMirrored.Filled.OpenInNew, null) },
+                                leadingIcon = { Icon(DsRoundedIcons.External, null) },
                                 onClick = { menuOpen = false; c.openElsewhere() }
                             )
                         }
@@ -530,7 +532,7 @@ private fun VideoOverlay(
                             when {
                                 c.completed -> Icons.Filled.Replay
                                 c.isPlaying -> Icons.Filled.Pause
-                                else -> Icons.Filled.PlayArrow
+                                else -> DsRoundedIcons.Play
                             },
                             big
                         ) { c.toggle(); poke() }
@@ -561,7 +563,7 @@ private fun VideoOverlay(
                         }
                         Spacer(Modifier.weight(1f))
                         if (onRotate != null) ControlIcon(Icons.Filled.ScreenRotation, "Rotate", size = 22.dp) { onRotate(); poke() }
-                        ControlIcon(if (fullscreen) Icons.Filled.FullscreenExit else Icons.Filled.Fullscreen, if (fullscreen) "退出全屏" else "全屏", size = if (fullscreen) 28.dp else 24.dp) { onToggleFullscreen() }
+                        ControlIcon(if (fullscreen) DsRoundedIcons.FullscreenExit else DsRoundedIcons.Fullscreen, if (fullscreen) "退出全屏" else "全屏", size = if (fullscreen) 28.dp else 24.dp) { onToggleFullscreen() }
                     }
                     SeekBar(
                         c = c,
@@ -584,7 +586,7 @@ private fun BoxScope.TopBar(title: String, onBack: () -> Unit, pad: Dp, menu: @C
             .padding(horizontal = pad, vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        ControlIcon(Icons.AutoMirrored.Filled.ArrowBack, "关闭") { onBack() }
+        ControlIcon(DsRoundedIcons.Back, "关闭") { onBack() }
         Spacer(Modifier.width(8.dp))
         Text(title, color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
         menu()
