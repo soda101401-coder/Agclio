@@ -1,12 +1,3 @@
 [submodule "termux-am"]
 	path = termux-am
 	url = https://github.com/termux/TermuxAm.git
-[submodule "termux-api"]
-	path = termux-api
-	url = https://github.com/Santoshkurmi/termux-api.git
-[submodule "antigem-vscode"]
-	path = antigem-vscode
-	url = https://github.com/Santoshkurmi/antigem_vscode_extension.git
-[submodule "antigem_plugins"]
-	path = antigem_plugins
-	url = https://github.com/Santoshkurmi/antigem_plugins

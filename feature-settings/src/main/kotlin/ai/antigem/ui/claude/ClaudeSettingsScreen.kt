@@ -205,8 +205,6 @@ fun ClaudeSettingsGroup(deps: ClaudeSettingsDeps, cardBg: Color, onOpen: (Claude
 fun ClaudeSettingsScreen(
     deps: ClaudeSettingsDeps,
     page: ClaudeSettingsPage,
-    onOpenRea: () -> Unit = {},
-    onOpenReaGroups: () -> Unit = {},
     onBack: () -> Unit
 ) {
     val context = LocalContext.current
@@ -231,7 +229,7 @@ fun ClaudeSettingsScreen(
             ClaudeSettingsPage.DEFAULTS -> DefaultsPage(deps)
             ClaudeSettingsPage.PROVIDERS -> ProvidersPage(deps)
             ClaudeSettingsPage.PERMISSIONS -> PermissionsPage(deps)
-            ClaudeSettingsPage.MCP -> McpPage(deps, onOpenRea, onOpenReaGroups)
+            ClaudeSettingsPage.MCP -> McpPage(deps)
             ClaudeSettingsPage.PLUGINS -> Unit
             ClaudeSettingsPage.SKILLS -> ai.antigem.ui.settings.AgentSkillsPanel(ai.antigem.domain.model.AgentKind.CLAUDE, AppColors.primary)
             ClaudeSettingsPage.MEMORY -> MemoryPage(deps)
@@ -553,7 +551,7 @@ private fun PermissionsPage(deps: ClaudeSettingsDeps) {
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun McpPage(deps: ClaudeSettingsDeps, onOpenRea: () -> Unit, onOpenReaGroups: () -> Unit) {
+private fun McpPage(deps: ClaudeSettingsDeps) {
     val servers by deps.config.mcpServers.collectAsState()
     val loading by deps.config.mcpLoading.collectAsState()
     val ops by deps.config.mcpOps.collectAsState()
@@ -576,7 +574,6 @@ private fun McpPage(deps: ClaudeSettingsDeps, onOpenRea: () -> Unit, onOpenReaGr
     fun local(name: String, path: String) =
         ClaudeMcpAddRequest(name = name, transport = "http", url = "http://127.0.0.1:${bridge.DEFAULT_PORT}$path", headers = deviceHeaders)
     val presets = listOf(
-        ClaudeMcpPreset("插件开发", "构建并测试 Agclio 插件", DsRoundedIcons.Code, AppColors.accentAlt, local(bridge.DEVELOPER_MCP_NAME, "/extension_developer")),
         ClaudeMcpPreset("终端", "在终端里执行命令", DsRoundedIcons.Terminal, QuotaGreen, local("terminal_mcp", "/terminal")),
         ClaudeMcpPreset("Android", "点按、输入并读取这台手机", DsRoundedIcons.Device, ai.antigem.theme.AppColors.accentTeal, local(bridge.ANDROID_AUTOMATION_MCP_NAME, "/android")),
         ClaudeMcpPreset("笔记与待办", "读取并编辑你的笔记", Icons.Outlined.EditNote, ai.antigem.theme.AppColors.warning, local(bridge.NOTES_MCP_NAME, "/notes")),
@@ -584,41 +581,7 @@ private fun McpPage(deps: ClaudeSettingsDeps, onOpenRea: () -> Unit, onOpenReaGr
         ClaudeMcpPreset("Stitch", "Google Stitch UI 设计 · API 密钥", Icons.Outlined.Palette, ai.antigem.theme.AppColors.accentPink,
             ClaudeMcpAddRequest(name = "stitch", transport = "http", url = "https://stitch.googleapis.com/mcp", headers = mapOf("X-Goog-Api-Key" to "")))
     )
-    var chooseWebViewExtension by remember { mutableStateOf(false) }
-    var showReaDialog by remember { mutableStateOf(false) }
-    // REA servers: stdio servers running the rea-mcp launcher (name → env)
-    val reaServers = servers.mapNotNull { srv ->
-        val config = srv.config ?: return@mapNotNull null
-        val command = (config["command"] as? JsonPrimitive)?.content
-        if (!ai.antigem.data.rea.ReaManager.isReaCommand(command)) return@mapNotNull null
-        srv.name to (config["env"] as? JsonObject)?.mapValues { (it.value as? JsonPrimitive)?.content.orEmpty() }.orEmpty()
-    }.toMap()
-    if (showReaDialog) ai.antigem.ui.settings.ReaServerDialog(
-        agent = "Claude Code",
-        existing = reaServers,
-        takenNames = servers.map { it.name }.toSet(),
-        canReplace = false,
-        onDismiss = { showReaDialog = false },
-        onSave = { name, env ->
-            deps.config.addMcp(ClaudeMcpAddRequest(name = name, transport = "stdio", command = ai.antigem.data.rea.ReaManager.LAUNCHER, env = env), cwd)
-            showReaDialog = false
-        },
-        onOpenRea = { showReaDialog = false; onOpenRea() },
-        onOpenGroups = { showReaDialog = false; onOpenReaGroups() }
-    )
-    val extensionManager = remember { ai.antigem.ui.browser.BrowserExtensionManager.instance }
-    if (chooseWebViewExtension) ai.antigem.ui.settings.WebViewExtensionMcpPicker(onDismiss = { chooseWebViewExtension = false }) { extension ->
-        addDraft = ClaudeMcpAddRequest(
-            name = extensionManager.mcpServerName(extension.id), transport = "http",
-            url = extensionManager.mcpUrl(extension.id), headers = deviceHeaders
-        )
-        chooseWebViewExtension = false
-    }
-    val tiles = listOf(
-        ClaudeMcpPreset("自定义插件 MCP", "选一个已安装的插件", DsRoundedIcons.Extensions, AppColors.primary, null),
-    ) + presets +
-        // REA runs in the terminal's proot-distro Ubuntu; its tile picks the tool groups
-        ClaudeMcpPreset("REA", "逆向工程 · APK 与原生", Icons.Outlined.BugReport, ai.antigem.theme.AppColors.accentPink, null) +
+    val tiles = presets +
         ClaudeMcpPreset("Custom server", "任何 stdio、HTTP 或 SSE 服务", DsRoundedIcons.Add, AppColors.primary, null)
     // servers being added show up right away with their progress
     ops.filterKeys { name -> servers.none { it.name == name } }.forEach { (name, op) ->
@@ -721,16 +684,10 @@ private fun McpPage(deps: ClaudeSettingsDeps, onOpenRea: () -> Unit, onOpenReaGr
 
     AgentMcpPresets(tiles.filter { it.name != "Custom server" }.map { p ->
         val req = p.request
-        val isRea = p.name == "REA" && req == null
-        val added = if (isRea) reaServers.isNotEmpty()
-            else req != null && servers.any { it.name == req.name || (bridge.isDeveloperMcpName(req.name) && bridge.isDeveloperMcpName(it.name)) }
+        val added = req != null && servers.any { it.name == req.name }
         val busy = req != null && req.name in ops
-        AgentMcpPresetUi(p.name, p.subtitle, p.icon, added, isRea || (!added && !busy)) {
-            when {
-                req != null -> addDraft = req
-                isRea -> showReaDialog = true
-                else -> chooseWebViewExtension = true
-            }
+        AgentMcpPresetUi(p.name, p.subtitle, p.icon, added, !added && !busy) {
+            if (req != null) addDraft = req
         }
     })
 

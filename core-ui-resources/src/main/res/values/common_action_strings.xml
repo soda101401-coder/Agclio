@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="browser_screen_add">"Add"</string>
+    <string name="browser_screen_clear_all_2">"Clear all"</string>
+    <string name="browser_screen_close_tab">"Close tab"</string>
+    <string name="browser_screen_delete">"Delete"</string>
+    <string name="browser_screen_delete_all">"Delete all"</string>
+    <string name="browser_screen_dismiss">"Dismiss"</string>
+    <string name="browser_screen_done">"Done"</string>
+    <string name="browser_screen_name">"Name"</string>
+    <string name="browser_screen_new_tab">"New Tab"</string>
+    <string name="browser_screen_new_tab_2">"New tab"</string>
+    <string name="browser_screen_reload">"Reload"</string>
+    <string name="browser_screen_remove">"Remove"</string>
+    <string name="browser_screen_search">"Search"</string>
+    <string name="browser_screen_undo">"Undo"</string>
+</resources>

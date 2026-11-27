@@ -91,7 +91,6 @@ import ai.antigem.ui.components.ChatTelemetryDialog
 import ai.antigem.ui.components.LiveSummarizingCard
 import ai.antigem.ui.components.MessageBubble
 import ai.antigem.ui.components.RawPayloadDialog
-import ai.antigem.ui.components.TerminalInspectorDialog
 import ai.antigem.ui.components.LocalTerminalDialog
 import ai.antigem.ui.components.LocalTerminalContent
 import ai.antigem.ui.settings.LocalToolsInstallDialog
@@ -280,8 +279,6 @@ internal fun BoxScope.ChatUtilityDialogsHost(
     usedProjects: List<ProjectItem>,
     showStopConfirmDialog: Boolean,
     onDismissStopConfirm: () -> Unit,
-    showTerminalInspector: Boolean,
-    onDismissTerminalInspector: () -> Unit,
     showLocalTerminalDialog: Boolean,
     onDismissLocalTerminal: () -> Unit,
     showLocalServerOutputDialog: Boolean,
@@ -391,14 +388,6 @@ internal fun BoxScope.ChatUtilityDialogsHost(
 
 
 
-
-    // Termux Terminal Inspector Dialog
-    if (showTerminalInspector) {
-        TerminalInspectorDialog(
-            authPreferences = viewModel.authPreferences,
-            onDismiss = { onDismissTerminalInspector() }
-        )
-    }
 
 
 

@@ -898,7 +898,6 @@
     <string name="git_hub_screen_this_phone">"这台手机"</string>
     <string name="agclio_ui_general">常规</string>
     <string name="agclio_ui_chat">聊天</string>
-    <string name="agclio_ui_floating_navigation">悬浮导航</string>
     <string name="agclio_ui_terminal">终端</string>
     <string name="agclio_ui_top_navigation">顶部导航</string>
     <string name="agclio_ui_nav_single">单行悬浮</string>
@@ -924,7 +923,6 @@
     <string name="agclio_ui_icon_order">图标与顺序</string>
     <string name="agclio_ui_auto_collapse">自动折叠</string>
     <string name="agclio_ui_seconds">%1$d 秒</string>
-    <string name="agclio_ui_reset_floating_position">重置悬浮位置</string>
     <string name="agclio_ui_icon_style">图标样式</string>
     <string name="agclio_ui_files">文件</string>
     <string name="agclio_ui_run">运行</string>

@@ -106,7 +106,6 @@ import ai.antigem.ui.components.ChatTelemetryDialog
 import ai.antigem.ui.components.LiveSummarizingCard
 import ai.antigem.ui.components.MessageBubble
 import ai.antigem.ui.components.RawPayloadDialog
-import ai.antigem.ui.components.TerminalInspectorDialog
 import ai.antigem.ui.components.LocalTerminalDialog
 import ai.antigem.ui.components.LocalTerminalContent
 import ai.antigem.ui.settings.LocalToolsInstallDialog
@@ -685,12 +684,9 @@ internal fun ChatTimeline(
                         }
                     }
 
-                    // `/plu:` browses custom AntiGem plugins and their skills; custom commands join the normal list
                     val customCommands = ai.antigem.data.remote.CustomSlashCommands.commands.toList()
-                    val installedPlugins = ai.antigem.ui.browser.BrowserExtensionManager.instance.extensions.toList()
-                    val slashSuggestions = remember(slashQuery, effectiveSlashCommands, isSlashActive, customCommands, installedPlugins) {
+                    val slashSuggestions = remember(slashQuery, effectiveSlashCommands, isSlashActive, customCommands) {
                         if (!isSlashActive) emptyList()
-                        else if (slashQuery.startsWith("plu:", ignoreCase = true)) ai.antigem.data.remote.PromptExpansion.pluginSuggestions(slashQuery.substring(4))
                         else {
                             (ai.antigem.data.remote.PromptExpansion.baseSlashItems() + effectiveSlashCommands).filter { item ->
                                 slashQuery.isBlank() ||

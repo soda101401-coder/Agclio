@@ -392,7 +392,7 @@ func (t *treeSnapshot) extract(prefix, dest string) error {
 			defer func() { <-sem }()
 			var err error
 			for attempt := 0; attempt < 3; attempt++ {
-				if err = t.m.downloadFile(t.m.rawURL(t.r, f.Path), dest, relTo(f.Path, prefix), nil); err == nil {
+				if err = t.m.downloadFile(t.m.rawURL(t.r, f.Path), dest, relTo(f.Path, prefix)); err == nil {
 					break
 				}
 				time.Sleep(time.Duration(attempt+1) * 400 * time.Millisecond)

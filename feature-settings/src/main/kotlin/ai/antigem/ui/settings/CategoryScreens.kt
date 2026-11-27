@@ -277,11 +277,6 @@ internal fun ExtensionsMenuScreen(
         SettingsRowGroup(
             items = listOf(
                 SettingsRowItem(
-                    DsRoundedIcons.Extensions,
-                    c.accentAlt,
-                    stringResource(SettingsSection.WEBVIEW_EXTENSIONS.titleRes)
-                ) { onNavigate(SettingsSection.WEBVIEW_EXTENSIONS) },
-                SettingsRowItem(
                     DsRoundedIcons.Mcp,
                     c.info,
                     stringResource(SettingsSection.MCP.titleRes),
@@ -305,7 +300,7 @@ internal fun ExtensionsMenuScreen(
     }
 }
 
-/** Settings → 开发工具：GitHub、ADB、Android 自动化、REA、Android 开发与 Termux:API。 */
+/** Settings → 开发工具：GitHub、ADB、Android 自动化与 Termux:API。 */
 @Composable
 internal fun DevToolsMenuScreen(
     cardBg: Color,
@@ -314,8 +309,6 @@ internal fun DevToolsMenuScreen(
     val context = LocalContext.current
     val deviceTools = rememberDeviceToolRows(onNavigate)
     val githubRow = rememberGitHubRow(onNavigate)
-    val reaRow = rememberReaRow(onNavigate)
-    val androidDevRow = rememberAndroidDevRow(onNavigate)
     val apiMode = if (ai.antigem.data.local.LocalEnvironmentManager.getTermuxApiProvider(context) ==
         ai.antigem.data.local.LocalEnvironmentManager.TERMUX_API_PROVIDER_EXTERNAL
     ) stringResource(R.string.settings_termux_api_app) else stringResource(R.string.custom_slash_commands_screen_built_in)
@@ -323,7 +316,7 @@ internal fun DevToolsMenuScreen(
     SettingsRowList(
         cardBg = cardBg,
         groups = listOf(
-            listOfNotNull(githubRow, androidDevRow, reaRow),
+            listOfNotNull(githubRow),
             listOfNotNull(
                 deviceTools.automation,
                 deviceTools.adb,

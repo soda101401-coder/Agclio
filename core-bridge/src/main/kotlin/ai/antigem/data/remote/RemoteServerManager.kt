@@ -36,7 +36,7 @@ import java.security.MessageDigest
  *  - starts/stops/restarts the bridge inside a tmux session (it survives the SSH connection),
  *  - reads the bridge log,
  *  - opens reverse port forwards so the agents on the server can reach the MCP servers that live in this app
- *    (browser, Android, notes, ...): `127.0.0.1:<port>` on the server is the phone's MCP server.
+ *    (terminal, Android, notes, theme): `127.0.0.1:<port>` on the server is the phone's MCP server.
  *
  * It reports through [LocalServerManager.status] so every existing status badge and button keeps working.
  */
@@ -235,7 +235,7 @@ object RemoteServerManager {
         val active = mutableListOf<String>()
         syncLocalForwards(s, active)
 
-        // reverse: the agents/plugin host on the server reach the phone's MCP server (browser, Android, notes ...)
+        // reverse: the agents on the server reach the phone's MCP server (terminal, Android, notes, theme)
         val remotePort = DataUiBridge.localBridgeDefaultPort()
         val localPort = DataUiBridge.localBridgeBoundPort()
         try { s.delPortForwardingR("127.0.0.1", remotePort) } catch (_: Exception) {}
@@ -245,17 +245,6 @@ object RemoteServerManager {
         } catch (e: Exception) {
             Log.w(TAG, "Reverse forward $remotePort failed: ${e.message}")
             active += "端口 $remotePort 未转发（${e.message?.take(60)}）"
-        }
-
-        // local: the app talks to the browser-plugin host that runs on the server
-        val hostPort = DataUiBridge.extensionHostPort()
-        try { s.delPortForwardingL("127.0.0.1", hostPort) } catch (_: Exception) {}
-        try {
-            s.setPortForwardingL("127.0.0.1", hostPort, "127.0.0.1", hostPort)
-            active += "手机 127.0.0.1:$hostPort → 服务器 :$hostPort（插件宿主）"
-        } catch (e: Exception) {
-            Log.w(TAG, "Local forward $hostPort failed: ${e.message}")
-            active += "插件宿主端口 $hostPort 未转发（${e.message?.take(60)}）"
         }
         _tunnels.value = active
     }
@@ -675,12 +664,11 @@ object RemoteServerManager {
                 delay(250)
             }
         }
-        extensionHostReady = false // the plugin host session is killed below too
         val pat = q(bridgePattern(context))
         // The bracket in [a] keeps these patterns from matching the shell that runs them.
         exec(
             s,
-            "tmux kill-session -t $TMUX_SESSION 2>/dev/null; tmux kill-session -t $EXT_TMUX 2>/dev/null; " +
+            "tmux kill-session -t $TMUX_SESSION 2>/dev/null; " +
                 "pids=\$(pgrep -f $pat); " +
                 "if [ -n \"\$pids\" ]; then kill \$pids 2>/dev/null; sleep 1; " +
                 "pids=\$(pgrep -f $pat); [ -n \"\$pids\" ] && kill -9 \$pids 2>/dev/null; fi; true",
@@ -699,147 +687,6 @@ object RemoteServerManager {
             runCatching { exec(s, "tmux kill-session -t $name 2>/dev/null; true", 10_000) }
         }
     }
-
-    // ---------------------------------------------------------------------------------------------------------
-    // Browser-plugin host (Node.js) on the server
-    // ---------------------------------------------------------------------------------------------------------
-
-    private const val EXT_TMUX = "antigem-exthost"
-    private val extLock = Mutex()
-
-    /** True once the plugin host answers on the server. */
-    @Volatile
-    var extensionHostReady: Boolean = false
-        private set
-
-    private fun sha256Hex(bytes: ByteArray): String =
-        MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) }
-
-    /** Writes a small file on the server: over SFTP, or `cat > file` when sshd has no SFTP subsystem. */
-    private fun uploadBytes(s: Session, bytes: ByteArray, remotePath: String) {
-        try {
-            val sftp = s.openChannel("sftp") as ChannelSftp
-            sftp.connect(15_000)
-            try { sftp.put(java.io.ByteArrayInputStream(bytes), remotePath, ChannelSftp.OVERWRITE) } finally { sftp.disconnect() }
-        } catch (e: Exception) {
-            val ch = s.openChannel("exec") as ChannelExec
-            ch.setCommand("cat > ${q(remotePath)}")
-            val out = ch.outputStream
-            ch.connect(15_000)
-            try {
-                out.write(bytes); out.flush(); out.close()
-                var waited = 0
-                while (!ch.isClosed && waited < 20_000) { Thread.sleep(50); waited += 50 }
-            } finally {
-                ch.disconnect()
-            }
-        }
-    }
-
-    private fun extensionHostHealthy(s: Session, node: String, port: Int, deviceId: String): Boolean {
-        val script = "fetch('http://127.0.0.1:$port/health',{method:'POST',headers:{'x-device-id':'$deviceId','content-type':'application/json'},body:'{}'})" +
-            ".then(r=>r.text()).then(t=>console.log(t)).catch(()=>{})"
-        val (_, out) = exec(s, "${q(node)} -e ${q(script)}", 10_000)
-        return out.replace(" ", "").contains("\"ready\":true")
-    }
-
-    /**
-     * Browser plugins (the Node.js "extension host") run on the server, next to the plugin folders the bridge manages
-     * there. This installs the runtime (only Node's built-in modules), starts it in tmux and leaves the app talking to
-     * it through the local forward; the host reaches the phone's browser/MCP server through the reverse tunnel.
-     * Throws a readable message when Node.js is missing on the server.
-     */
-    suspend fun ensureExtensionHost(context: Context) = extLock.withLock { withContext(Dispatchers.IO) {
-        extensionHostReady = false
-        appContext = context.applicationContext
-        val hostPort = DataUiBridge.extensionHostPort()
-        val mcpPort = DataUiBridge.localBridgeDefaultPort()
-        val deviceId = android.provider.Settings.Secure.getString(context.contentResolver, android.provider.Settings.Secure.ANDROID_ID).orEmpty()
-        val s = session()
-
-        // Node.js: PATH of a non-interactive SSH login is short, so look in the usual places too
-        val findNode = "c=\$(command -v node 2>/dev/null); [ -x \"\$c\" ] && { echo \"\$c\"; exit 0; }; " +
-            "for c in \"\$HOME/.local/bin/node\" /usr/local/bin/node /usr/bin/node; do [ -x \"\$c\" ] && { echo \"\$c\"; exit 0; }; done; " +
-            "for c in \"\$HOME\"/.nvm/versions/node/*/bin/node; do [ -x \"\$c\" ] && last=\"\$c\"; done; [ -n \"\$last\" ] && echo \"\$last\"; true"
-        val node = exec(s, findNode, 15_000).second.lines().lastOrNull { it.startsWith("/") }?.trim()
-            ?: throw IllegalStateException(
-                "服务器上没有安装 Node.js。浏览器插件需要那里有 Node.js 18 或更新版本" +
-                    "（例如：sudo apt install nodejs，或给这个 SSH 用户用 nvm 安装）。"
-            )
-        val version = exec(s, "${q(node)} --version", 10_000).second.trim()
-        val major = version.removePrefix("v").substringBefore('.').toIntOrNull() ?: 0
-        if (major < 18) throw IllegalStateException("服务器上的 Node.js $version 对浏览器插件来说太旧了（需要 18 或更新版本）。")
-
-        val home = exec(s, "printf %s \"\$HOME\"").second.trim()
-        if (home.isBlank()) throw IllegalStateException("无法读取服务器的主目录。")
-        val base = "$home/.antigem"
-        val runtimeDir = "$base/browser-runtime"
-        val rootDir = "$base/browser-extensions"
-        exec(s, "mkdir -p ${q(runtimeDir)} ${q(rootDir)}")
-
-        // runtime files: upload what differs
-        _detail.value = "正在安装浏览器插件宿主…"
-        val remoteHashes = exec(s, "cd ${q(runtimeDir)} 2>/dev/null && sha256sum *.mjs 2>/dev/null").second.lines()
-            .mapNotNull { l -> l.trim().split(Regex("\\s+")).takeIf { it.size >= 2 }?.let { it[1].removePrefix("*") to it[0] } }.toMap()
-        var changed = false
-        for (name in context.assets.list("browser-runtime").orEmpty().filter { it.endsWith(".mjs") }) {
-            val bytes = context.assets.open("browser-runtime/$name").use { it.readBytes() }
-            if (remoteHashes[name] != sha256Hex(bytes)) {
-                uploadBytes(s, bytes, "$runtimeDir/$name")
-                changed = true
-            }
-        }
-
-        if (!changed && extensionHostHealthy(s, node, hostPort, deviceId)) {
-            _detail.value = ""
-            syncTunnels(s)
-            extensionHostReady = true
-            return@withContext
-        }
-
-        // plugin folders that exist now (the bridge puts installs in ~/extensions)
-        val roots = exec(
-            s,
-            "for d in \"\$HOME/extensions\" \"\$HOME/projects/antiGem/extensions\" \"\$HOME/.antigem/extensions\"; do [ -d \"\$d\" ] && echo \"\$d\"; done; true"
-        ).second.lines().filter { it.startsWith("/") }
-        val log = "$base/extension-host.log"
-        val core = buildString {
-            append(q(node)).append(" --experimental-vm-modules ").append(q("$runtimeDir/extension-host.mjs"))
-            append(" --serve --port ").append(hostPort)
-            append(" --root ").append(q(rootDir))
-            roots.forEach { append(" --extra-root ").append(q(it)) }
-            append(" --device-id ").append(q(deviceId))
-            append(" --bridge-url http://127.0.0.1:").append(mcpPort)
-        }
-        _detail.value = "正在启动浏览器插件宿主…"
-        val launch = """
-            tmux kill-session -t $EXT_TMUX 2>/dev/null
-            pids=${'$'}(pgrep -f '[e]xtension-host.mjs --serve --port $hostPort'); [ -n "${'$'}pids" ] && kill ${'$'}pids 2>/dev/null
-            [ "${'$'}(wc -c < ${q(log)} 2>/dev/null || echo 0)" -gt 2000000 ] && : > ${q(log)}
-            cd "${'$'}HOME"
-            if command -v tmux >/dev/null 2>&1; then
-              tmux new-session -d -s $EXT_TMUX ${q("$core 2>&1 | tee -a ${q(log)}")}
-            else
-              nohup setsid $core >> ${q(log)} 2>&1 < /dev/null &
-            fi
-            true
-        """.trimIndent()
-        val (code, out) = exec(s, launch, 20_000)
-        if (code != 0) throw IllegalStateException("无法启动浏览器插件宿主：$out")
-
-        var up = false
-        for (i in 0 until 60) {
-            if (extensionHostHealthy(s, node, hostPort, deviceId)) { up = true; break }
-            delay(500)
-        }
-        _detail.value = ""
-        if (!up) {
-            val tail = exec(s, "tail -n 12 ${q(log)} 2>/dev/null", 8_000).second
-            throw IllegalStateException("浏览器插件宿主没能在服务器上启动。" + if (tail.isNotBlank()) "\n$tail" else "")
-        }
-        syncTunnels(s)
-        extensionHostReady = true
-    } }
 
     // ---------------------------------------------------------------------------------------------------------
     // Log

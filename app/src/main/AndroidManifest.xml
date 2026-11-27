@@ -13,7 +13,6 @@
     <uses-permission android:name="android.permission.MANAGE_EXTERNAL_STORAGE" tools:ignore="ScopedStorage" />
     <uses-permission android:name="android.permission.QUERY_ALL_PACKAGES" tools:ignore="QueryAllPackagesPermission" />
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
-    <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
     <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
@@ -193,18 +192,6 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity-alias>
-
-        <activity
-            android:name=".ui.bubble.FloatingChatActivity"
-            android:exported="false"
-            android:theme="@style/Theme.AntiGem.FloatingTranslucent"
-            android:windowSoftInputMode="stateHidden|adjustResize"
-            android:excludeFromRecents="true"
-            android:noHistory="true"
-            android:autoRemoveFromRecents="true"
-            android:launchMode="singleInstance"
-            android:taskAffinity=""
-            android:configChanges="uiMode|orientation|screenSize|screenLayout|smallestScreenSize" />
 
         <!-- Termux Open Activity (termux-open / termux-open-url / xdg-open activity intent targets) -->
         <activity

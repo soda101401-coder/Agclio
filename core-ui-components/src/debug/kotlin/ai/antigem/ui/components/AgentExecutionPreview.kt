@@ -60,9 +60,9 @@ private fun AgentExecutionPreview() {
                 }
                 Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
                     if (stage != 6) TurnStatusPill(when (stage) {
-                        4 -> TurnStatusPhase.Attention(stages[stage])
-                        5 -> TurnStatusPhase.Done(stages[stage])
-                        else -> TurnStatusPhase.Working(stages[stage])
+                        4 -> ai.antigem.domain.model.AgentRunSnapshot(phase = ai.antigem.domain.model.AgentRunPhase.WAITING_APPROVAL)
+                        5 -> ai.antigem.domain.model.AgentRunSnapshot(phase = ai.antigem.domain.model.AgentRunPhase.COMPLETED)
+                        else -> ai.antigem.domain.model.AgentRunSnapshot(phase = ai.antigem.domain.model.AgentRunPhase.RUNNING_COMMAND)
                     })
                 }
                 DsGroupedCard {

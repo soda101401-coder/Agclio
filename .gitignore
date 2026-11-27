@@ -78,31 +78,4 @@ agy_ide_bridge/pkg/buildinfo/version.json
 .worktrees/
 
 # Multi-module build outputs
-core-domain/build/
-protocol-paseo/build/
-protocol-agy-proto/build/
-core-ui-resources/build/
-core-agent-api/build/
-core-bridge-api/build/
-core-prefs/build/
-core-runtime/build/
-core-device/build/
-core-ui-theme/build/
-core-designsystem/build/
-core-navigation/build/
-core-engine/build/
-core-network/build/
-feature-notes/build/
-feature-web/build/
-core-bridge/build/
-agent-paseo/build/
-agent-providers/build/
-core-ui-components/build/
-core-terminal-view/build/
-feature-files/build/
-feature-run/build/
-feature-browser/build/
-feature-voice/build/
-feature-settings/build/
-feature-chat/build/
-feature-ide/build/
+**/build/

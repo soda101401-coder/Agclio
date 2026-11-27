@@ -15,7 +15,6 @@ object SlashCommandsCache {
     val BUILTIN_COMMANDS = listOf(
         SlashCommandItem("goal", "/goal", "Run a long-running task overnight and be extra thorough until the goal is achieved", "command"),
         SlashCommandItem("schedule", "/schedule", "Schedule a one-shot timer or recurring cron job", "command"),
-        SlashCommandItem("browser", "/browser", "Interact with web applications or search and browse the web", "command"),
         SlashCommandItem("plan", "/plan", "Create an implementation plan before taking action", "command"),
         SlashCommandItem("grill-me", "/grill-me", "Interactive interview to resolve design decisions and align on approach", "command"),
         SlashCommandItem("teamwork-preview", "/teamwork-preview", "Coordinate a team of autonomous agents working together", "command"),

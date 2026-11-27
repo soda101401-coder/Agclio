@@ -713,7 +713,7 @@ fun ChrootManageScreen(
                     Text("备份、恢复与干净镜像", fontSize = 15.sp, fontWeight = FontWeight.Bold)
                     Hint("• 备份：完整保留用户、主目录、设置与 apt 软件包，自动排除 /sdcard、USB 卷与 /proc。")
                     Hint("• 恢复：作为新副本安装，不会覆盖现有实例；完成后可在「智能体运行位置」切换使用。")
-                    Hint("• 干净镜像：去除主目录、登录凭据与日志，输出 ${ai.antigem.data.local.chroot.ChrootInstaller.prebuiltAsset()} 及 .sha256，用于分享预构建源。")
+                    Hint("• 干净镜像：去除主目录、登录凭据与日志，输出 ${ai.antigem.data.local.chroot.ChrootInstaller.cleanImageAsset()} 及 .sha256，用于本地归档或离线导入。")
                 }
             }
         }

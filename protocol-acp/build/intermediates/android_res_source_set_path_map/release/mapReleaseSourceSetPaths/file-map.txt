@@ -1,9 +1,0 @@
-ai.antigem.protocol.acp.protocol-acp-pngs-0 /data/user/0/ai.antigem/files/home/agclio-ui-v1-migration/protocol-acp/build/generated/res/pngs/release
-ai.antigem.protocol.acp.protocol-acp-updated_navigation_xml-1 /data/user/0/ai.antigem/files/home/agclio-ui-v1-migration/protocol-acp/build/generated/updated_navigation_xml/release
-ai.antigem.protocol.acp.protocol-acp-mergeReleaseResources-2 /data/user/0/ai.antigem/files/home/agclio-ui-v1-migration/protocol-acp/build/intermediates/incremental/release/mergeReleaseResources/merged.dir
-ai.antigem.protocol.acp.protocol-acp-mergeReleaseResources-3 /data/user/0/ai.antigem/files/home/agclio-ui-v1-migration/protocol-acp/build/intermediates/incremental/release/mergeReleaseResources/stripped.dir
-ai.antigem.protocol.acp.protocol-acp-release-4 /data/user/0/ai.antigem/files/home/agclio-ui-v1-migration/protocol-acp/build/intermediates/merged_res/release/mergeReleaseResources
-ai.antigem.protocol.acp.protocol-acp-release-5 /data/user/0/ai.antigem/files/home/agclio-ui-v1-migration/protocol-acp/build/intermediates/packaged_res/release/packageReleaseResources
-ai.antigem.protocol.acp.protocol-acp-main-6 /data/user/0/ai.antigem/files/home/agclio-ui-v1-migration/protocol-acp/src/main/res
-ai.antigem.protocol.acp.protocol-acp-release-7 /data/user/0/ai.antigem/files/home/agclio-ui-v1-migration/protocol-acp/src/release/res
-gradleHome-0 /data/data/ai.antigem/files/home/.gradle

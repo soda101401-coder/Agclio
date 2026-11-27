@@ -67,9 +67,7 @@ import androidx.compose.ui.unit.sp
 internal fun McpSettingsScreen(
     mcpManager: ai.antigem.data.agent.agy.AgyMcpManager,
     cardBg: Color,
-    cardBorder: BorderStroke,
-    onOpenRea: () -> Unit,
-    onOpenReaGroups: () -> Unit
+    cardBorder: BorderStroke
 ) {
     val mcpServers by mcpManager.mcpServers.collectAsState()
     val isMcpLoading by mcpManager.isMcpLoading.collectAsState()
@@ -100,9 +98,7 @@ internal fun McpSettingsScreen(
         isCascadePluginsLoading = isCascadePluginsLoading,
         installingCascadePluginId = installingCascadePluginId,
         onSearchCascadePlugins = { q -> mcpManager.loadAvailableCascadePlugins(q) },
-        onInstallCascadePlugin = { p -> mcpManager.installCascadeMcpPlugin(p) },
-        onOpenRea = onOpenRea,
-        onOpenReaGroups = onOpenReaGroups
+        onInstallCascadePlugin = { p -> mcpManager.installCascadeMcpPlugin(p) }
     )
 }
 
@@ -238,13 +234,9 @@ private fun McpSubScreen(
     isCascadePluginsLoading: Boolean = false,
     installingCascadePluginId: String? = null,
     onSearchCascadePlugins: (String) -> Unit = {},
-    onInstallCascadePlugin: (ai.antigem.data.remote.dto.AvailableCascadePluginDto) -> Unit = {},
-    onOpenRea: () -> Unit = {},
-    onOpenReaGroups: () -> Unit = {}
+    onInstallCascadePlugin: (ai.antigem.data.remote.dto.AvailableCascadePluginDto) -> Unit = {}
 ) {
     var showDialog by remember { mutableStateOf(false) }
-    var chooseWebViewExtension by remember { mutableStateOf(false) }
-    var showReaDialog by remember { mutableStateOf(false) }
     var showCascadeCatalogDialog by remember { mutableStateOf(false) }
     var showGuide by remember { mutableStateOf(false) }
     var showPresets by remember { mutableStateOf(false) }
@@ -499,38 +491,22 @@ private fun McpSubScreen(
                         android.provider.Settings.Secure.getString(context.contentResolver, android.provider.Settings.Secure.ANDROID_ID) ?: ""
                     } catch (_: Exception) { "" }
                 }
-                val extensionManager = remember { ai.antigem.ui.browser.BrowserExtensionManager.instance }
-                if (chooseWebViewExtension) WebViewExtensionMcpPicker(onDismiss = { chooseWebViewExtension = false }) { extension ->
-                    serverToEdit = ai.antigem.domain.model.McpServerSpec(
-                        serverName = extensionManager.mcpServerName(extension.id),
-                        serverUrl = extensionManager.mcpUrl(extension.id),
-                        headers = if (deviceId.isNotBlank()) mapOf("X-Device-Id" to deviceId) else emptyMap()
-                    )
-                    chooseWebViewExtension = false
-                    showDialog = true
-                }
                 val bridge = ai.antigem.data.remote.AndroidLocalBridgeServer
                 val local = "http://127.0.0.1:${bridge.DEFAULT_PORT}"
                 val deviceHeaders = if (deviceId.isNotBlank()) mapOf("X-Device-Id" to deviceId) else emptyMap()
                 fun localSpec(name: String, path: String) =
                     ai.antigem.domain.model.McpServerSpec(serverName = name, serverUrl = "$local$path", headers = deviceHeaders)
                 fun existing(spec: ai.antigem.domain.model.McpServerSpec) = mcpServers.firstOrNull {
-                    it.name == spec.serverName || (bridge.isDeveloperMcpName(spec.serverName) && bridge.isDeveloperMcpName(it.name))
+                    it.name == spec.serverName
                 }
                 val presets = listOf(
-                    McpPreset("自定义插件 MCP", "选择一个已安装的插件", DsRoundedIcons.Extensions, AppColors.primary, null),
-                    McpPreset("插件开发者", "构建并测试 Agclio 插件", Icons.Outlined.DeveloperMode, AppColors.accentAlt,
-                        localSpec(bridge.DEVELOPER_MCP_NAME, "/extension_developer")),
                     McpPreset("终端", "在终端中运行命令", DsRoundedIcons.Terminal, QuotaGreen, localSpec("terminal_mcp", "/terminal")),
                     McpPreset("Android", "点击、输入并读取这台手机", DsRoundedIcons.Device, AppColors.accentTeal,
                         localSpec(bridge.ANDROID_AUTOMATION_MCP_NAME, "/android")),
                     McpPreset("笔记与待办", "读取并编辑你的笔记", Icons.Outlined.EditNote, AppColors.warning, localSpec(bridge.NOTES_MCP_NAME, "/notes")),
                     McpPreset("主题", "创建并切换应用主题", Icons.Outlined.Palette, AppColors.accentAlt, localSpec(bridge.THEME_MCP_NAME, "/theme")),
                     McpPreset("Stitch", "Google Stitch UI 设计 · API key", Icons.Outlined.Palette, AppColors.accentPink,
-                        ai.antigem.domain.model.McpServerSpec(serverName = "stitch", serverUrl = "https://stitch.googleapis.com/mcp", headers = mapOf("X-Goog-Api-Key" to ""))),
-                    McpPreset("REA", "逆向工程 · APK 与原生", Icons.Outlined.BugReport, AppColors.accentPink, null,
-                        onClick = { showReaDialog = true },
-                        added = mcpServers.any { it.spec?.serverUrl.isNullOrBlank() && ai.antigem.data.rea.ReaManager.isReaCommand(it.spec?.command) })
+                        ai.antigem.domain.model.McpServerSpec(serverName = "stitch", serverUrl = "https://stitch.googleapis.com/mcp", headers = mapOf("X-Goog-Api-Key" to "")))
                 )
                 if (showPresets) {
                     FeatureGuideDialog(title = stringResource(R.string.agclio_agent_mcp_presets), onDismiss = { showPresets = false }) {
@@ -545,8 +521,7 @@ private fun McpSubScreen(
                                 onClick = {
                                     showPresets = false
                                     if (p.onClick != null) p.onClick.invoke()
-                                    else if (p.spec == null) chooseWebViewExtension = true
-                                    else { serverToEdit = found?.spec ?: p.spec; showDialog = true }
+                                    else if (p.spec != null) { serverToEdit = found?.spec ?: p.spec; showDialog = true }
                                 })
                         }
                     }
@@ -577,26 +552,6 @@ private fun McpSubScreen(
                 serverToDelete = null
             },
             onDismiss = { serverToDelete = null }
-        )
-    }
-
-    if (showReaDialog) {
-        val reaServers = mcpServers.mapNotNull { srv ->
-            srv.spec?.takeIf { it.serverUrl.isBlank() && ai.antigem.data.rea.ReaManager.isReaCommand(it.command) }?.let { srv.name to it }
-        }.toMap()
-        ReaServerDialog(
-            agent = "Antigravity",
-            existing = reaServers.mapValues { it.value.env },
-            takenNames = mcpServers.map { it.name }.toSet(),
-            canReplace = true,
-            onDismiss = { showReaDialog = false },
-            onSave = { name, env ->
-                val base = reaServers[name] ?: ai.antigem.domain.model.McpServerSpec(serverName = name)
-                onSaveServer(base.copy(serverName = name, command = ai.antigem.data.rea.ReaManager.LAUNCHER, args = emptyList(), env = env), null)
-                showReaDialog = false
-            },
-            onOpenRea = { showReaDialog = false; onOpenRea() },
-            onOpenGroups = { showReaDialog = false; onOpenReaGroups() }
         )
     }
 
@@ -632,7 +587,7 @@ private fun McpSubScreen(
             DsGroupedCard {
                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text("传输方式", fontSize = 15.sp, fontWeight = FontWeight.Bold)
-                    Hint("• Stdio（本地命令）：在当前运行环境（内置 Termux、Ubuntu chroot 或远程服务器）中拉起子进程并通过标准输入输出通信，例如 npx、python3、rea-mcp。")
+                    Hint("• Stdio（本地命令）：在当前运行环境（内置 Termux、Ubuntu chroot 或远程服务器）中拉起子进程并通过标准输入输出通信，例如 npx、python3。")
                     Hint("• SSE / HTTP（远程或本机桥接）：通过 URL 与可选 HTTP 请求头（如 API Key、X-Device-Id）连接服务端。")
                 }
             }

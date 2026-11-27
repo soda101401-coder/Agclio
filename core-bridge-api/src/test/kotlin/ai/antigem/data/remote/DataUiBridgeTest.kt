@@ -5,15 +5,13 @@ import org.junit.Test
 
 class DataUiBridgeTest {
     @Test
-    fun extensionHostPort_usesRegisteredProvider() {
-        val prev = DataUiBridge.extensionHostPortProvider
+    fun localBridgePort_usesRegisteredProvider() {
+        val prev = DataUiBridge.localBridgeBoundPortProvider
         try {
-            DataUiBridge.extensionHostPortProvider = null
-            assertEquals(0, DataUiBridge.extensionHostPort())
-            DataUiBridge.extensionHostPortProvider = { 9876 }
-            assertEquals(9876, DataUiBridge.extensionHostPort())
+            DataUiBridge.localBridgeBoundPortProvider = { 9876 }
+            assertEquals(9876, DataUiBridge.localBridgeBoundPort())
         } finally {
-            DataUiBridge.extensionHostPortProvider = prev
+            DataUiBridge.localBridgeBoundPortProvider = prev
         }
     }
 }

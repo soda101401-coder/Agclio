@@ -106,7 +106,7 @@ fun ChrootSetupDialog(onDismiss: () -> Unit, restore: Boolean = false, onDone: (
     }
 }
 
-private enum class SourceChoice { PREBUILT, OFFICIAL_2404, OFFICIAL_2604, OFFICIAL_2204, URL, FILE }
+private enum class SourceChoice { OFFICIAL_2404, OFFICIAL_2604, OFFICIAL_2204, URL, FILE }
 private enum class LocationChoice { DEFAULT, APP, CUSTOM }
 
 @Composable
@@ -124,7 +124,6 @@ fun ChrootSetupScreen(
     val installs by ChrootManager.installs.collectAsState()
 
     var checking by remember { mutableStateOf(false) }
-    var prebuiltAvailable by remember { mutableStateOf<Boolean?>(null) }
 
     var source by remember { mutableStateOf(if (restore) SourceChoice.FILE else SourceChoice.OFFICIAL_2404) }
     var url by remember { mutableStateOf("") }
@@ -185,7 +184,6 @@ fun ChrootSetupScreen(
     LaunchedEffect(Unit) {
         if (!state.running && state.result == null && state.error == null) ChrootInstaller.reset()
         runCheck()
-        prebuiltAvailable = ChrootInstaller.prebuiltAvailable()
     }
 
     LaunchedEffect(source) {
@@ -193,7 +191,7 @@ fun ChrootSetupScreen(
             name = when (source) {
                 SourceChoice.OFFICIAL_2604 -> "ubuntu-26.04"
                 SourceChoice.OFFICIAL_2204 -> "ubuntu-22.04"
-                SourceChoice.PREBUILT, SourceChoice.OFFICIAL_2404 -> "ubuntu-24.04"
+                SourceChoice.OFFICIAL_2404 -> "ubuntu-24.04"
                 else -> "linux"
             }
         }
@@ -281,7 +279,6 @@ fun ChrootSetupScreen(
                         else -> {
                             val extra = extraPackages.split(Regex("[\\s,]+")).filter { it.isNotBlank() }
                             val src: ChrootSource? = when (source) {
-                                SourceChoice.PREBUILT -> ChrootSource.Prebuilt
                                 SourceChoice.OFFICIAL_2404 -> ChrootSource.Official(UbuntuRelease.NOBLE)
                                 SourceChoice.OFFICIAL_2604 -> ChrootSource.Official(UbuntuRelease.RESOLUTE)
                                 SourceChoice.OFFICIAL_2204 -> ChrootSource.Official(UbuntuRelease.JAMMY)
@@ -430,16 +427,8 @@ fun ChrootSetupScreen(
 
                 // ---------------- source
                 ChrootSection("来源", "Ubuntu rootfs 从哪里来", DsRoundedIcons.Cloud) {
-                    ChrootRadioRow(
-                        "Agclio Ubuntu（预构建）",
-                        "已预装 sudo、git、curl、Node.js、Python 和 Android 相关修复的 Ubuntu 24.04：起步最快。",
-                        selected = source == SourceChoice.PREBUILT,
-                        enabled = prebuiltAvailable == true,
-                        tag = when (prebuiltAvailable) { true -> "推荐"; false -> "尚未发布"; null -> "检查中…" },
-                        tagColor = if (prebuiltAvailable == true) AppColors.success else AppColors.textSecondary
-                    ) { source = SourceChoice.PREBUILT }
                     ChrootRadioRow(UbuntuRelease.NOBLE.label, "来自 cdimage.ubuntu.com 的官方 Ubuntu Base（最新点版本，已核对校验和）· 约 30 MB",
-                        source == SourceChoice.OFFICIAL_2404, tag = "LTS") { source = SourceChoice.OFFICIAL_2404 }
+                        source == SourceChoice.OFFICIAL_2404, tag = "推荐 · LTS") { source = SourceChoice.OFFICIAL_2404 }
                     ChrootRadioRow(UbuntuRelease.RESOLUTE.label, "官方 Ubuntu Base，最新的 LTS", source == SourceChoice.OFFICIAL_2604) { source = SourceChoice.OFFICIAL_2604 }
                     ChrootRadioRow(UbuntuRelease.JAMMY.label, "官方 Ubuntu Base，较旧的 LTS", source == SourceChoice.OFFICIAL_2204) { source = SourceChoice.OFFICIAL_2204 }
                     ChrootRadioRow("其他 URL", "任意 rootfs 的 .tar.gz / .tar.xz（Debian、Kali、Arch ARM 等）", source == SourceChoice.URL) { source = SourceChoice.URL }

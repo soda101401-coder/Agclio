@@ -16,7 +16,7 @@ class RuntimeManifestAndInstallModeTest {
           "schema_version": 1,
           "runtime_version": "2026.11.22",
           "release_tag": "runtime-2026.11.22-arm64",
-          "release_page": "https://github.com/Soda14615/antigem/releases/tag/runtime-2026.11.22-arm64",
+          "release_page": "https://github.com/Soda14615/Agclio/releases/tag/runtime-2026.11.22-arm64",
           "min_apk_version_code": 135,
           "max_apk_version_code": 200,
           "min_sdk": 37,
@@ -25,7 +25,7 @@ class RuntimeManifestAndInstallModeTest {
               "arch": "aarch64",
               "abi": "arm64-v8a",
               "asset_name": "bootrapz_android17_arm64_2026-11-22.zip",
-              "download_url": "https://github.com/Soda14615/antigem/releases/download/runtime-2026.11.22-arm64/bootrapz_android17_arm64_2026-11-22.zip",
+              "download_url": "https://github.com/Soda14615/Agclio/releases/download/runtime-2026.11.22-arm64/bootrapz_android17_arm64_2026-11-22.zip",
               "size_bytes": 404615578,
               "size_label": "~386 MB",
               "sha256": "8297dfe8ce36b2fc55e7696cbbbe664947e3b40cb8ed4243c32836eda3a9ca24"
@@ -60,7 +60,7 @@ class RuntimeManifestAndInstallModeTest {
     @Test
     fun rejectsUpstreamRuntimeUrls() {
         val upstreamManifest = validManifest.replace(
-            "https://github.com/Soda14615/antigem/releases/download/runtime-2026.11.22-arm64/bootrapz_android17_arm64_2026-11-22.zip",
+            "https://github.com/Soda14615/Agclio/releases/download/runtime-2026.11.22-arm64/bootrapz_android17_arm64_2026-11-22.zip",
             "https://github.com/Santoshkurmi/antigem/releases/download/rootfs-v2/bootrapz_2026-11-19.zip"
         )
         assertNull(LocalEnvironmentManager.parseRuntimeArtifact(upstreamManifest, "arm64", apkVersionCode = 136, deviceSdk = 37))
@@ -81,7 +81,7 @@ class RuntimeManifestAndInstallModeTest {
         assertEquals("bootrapz_android17_arm64_2026-11-22.zip", def.assetName)
         assertEquals(404_615_578L, def.sizeBytes)
         assertEquals("8297dfe8ce36b2fc55e7696cbbbe664947e3b40cb8ed4243c32836eda3a9ca24", def.sha256)
-        assertTrue(def.downloadUrl.startsWith("https://github.com/Soda14615/antigem/releases/download/"))
+        assertTrue(def.downloadUrl.startsWith("https://github.com/Soda14615/Agclio/releases/download/"))
         assertEquals(listOf(RootfsMirror.GITHUB), LocalEnvironmentManager.ROOTFS_MIRRORS)
     }
 
