@@ -1,6 +1,7 @@
 package ai.antigem.ui.ide
 
 import ai.antigem.ui.designsystem.DsRoundedIcons
+import ai.antigem.ui.designsystem.DsIconButton
 
 import ai.antigem.theme.AppColors
 import ai.antigem.core.resources.R
@@ -12,9 +13,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.*
-import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -85,7 +83,7 @@ fun UnifiedDiffViewer(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Icon(
-                    imageVector = Icons.Default.Difference,
+                    imageVector = DsRoundedIcons.Diff,
                     contentDescription = null,
                     tint = AppColors.primary,
                     modifier = Modifier.size(18.dp)
@@ -117,8 +115,8 @@ fun UnifiedDiffViewer(
                             Text(
                                 text = when {
                                     isAgentDiff -> "Agent"
-                                    commitHash != null -> "COMMIT ${commitHash.take(7)}"
-                                    isStaged -> "STAGED"
+                                    commitHash != null -> stringResource(R.string.unified_diff_viewer_commit, commitHash.take(7))
+                                    isStaged -> stringResource(R.string.unified_diff_viewer_staged)
                                     else -> stringResource(R.string.unified_diff_viewer_working_tree)
                                 },
                                 fontSize = 9.5.sp,
@@ -159,43 +157,34 @@ fun UnifiedDiffViewer(
                 Spacer(modifier = Modifier.width(6.dp))
 
                 // 1. Open Current Working File (Editable)
-                IconButton(
+                DsIconButton(
+                    icon = DsRoundedIcons.Edit,
+                    label = stringResource(R.string.unified_diff_viewer_open_current_file_editable),
                     onClick = onOpenCurrentFile,
-                    modifier = Modifier.size(30.dp)
-                ) {
-                    Icon(
-                        imageVector = DsRoundedIcons.Edit,
-                        contentDescription = stringResource(R.string.unified_diff_viewer_open_current_file_editable),
-                        tint = ai.antigem.theme.AppColors.success,
-                        modifier = Modifier.size(17.dp)
-                    )
-                }
+                    modifier = Modifier.size(30.dp),
+                    tint = ai.antigem.theme.AppColors.success,
+                    iconSize = 17.dp
+                )
 
                 // 2. Open Revision / Commit File (Read-Only)
-                if (!isAgentDiff) IconButton(
+                if (!isAgentDiff) DsIconButton(
+                    icon = DsRoundedIcons.History,
+                    label = stringResource(R.string.unified_diff_viewer_open_revision_file_read_only),
                     onClick = onOpenHistoricalFile,
-                    modifier = Modifier.size(30.dp)
-                ) {
-                    Icon(
-                        imageVector = DsRoundedIcons.History,
-                        contentDescription = stringResource(R.string.unified_diff_viewer_open_revision_file_read_only),
-                        tint = AppColors.primary,
-                        modifier = Modifier.size(18.dp)
-                    )
-                }
+                    modifier = Modifier.size(30.dp),
+                    tint = AppColors.primary,
+                    iconSize = 18.dp
+                )
 
                 // Close Button
-                IconButton(
+                DsIconButton(
+                    icon = DsRoundedIcons.Close,
+                    label = stringResource(R.string.unified_diff_viewer_close_diff),
                     onClick = onClose,
-                    modifier = Modifier.size(30.dp)
-                ) {
-                    Icon(
-                        imageVector = DsRoundedIcons.Close,
-                        contentDescription = stringResource(R.string.unified_diff_viewer_close_diff),
-                        tint = ai.antigem.theme.AppColors.editorMuted,
-                        modifier = Modifier.size(18.dp)
-                    )
-                }
+                    modifier = Modifier.size(30.dp),
+                    tint = ai.antigem.theme.AppColors.editorMuted,
+                    iconSize = 18.dp
+                )
             }
         }
 
@@ -210,7 +199,7 @@ fun UnifiedDiffViewer(
             ) {
                 Text(
                     text = stringResource(R.string.unified_diff_viewer_no_changes_detected_or_binary_file),
-                    color = Color.Gray,
+                    color = AppColors.editorMuted,
                     fontSize = 14.sp
                 )
             }
