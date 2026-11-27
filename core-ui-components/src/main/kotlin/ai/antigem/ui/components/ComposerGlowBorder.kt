@@ -1,5 +1,7 @@
 package ai.antigem.ui.components
 
+import ai.antigem.theme.LocalReducedMotion
+
 import android.graphics.BlurMaskFilter
 import android.graphics.Matrix
 import android.graphics.Paint
@@ -19,7 +21,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.toArgb
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import ai.antigem.data.preferences.ComposerGlowConfig
@@ -43,16 +44,7 @@ fun Modifier.composerActiveBorderGlow(
 ): Modifier {
     if (!active || !config.isEnabled) return this
     return composed {
-        val context = LocalContext.current
-        val animationsEnabled = remember(context) {
-            runCatching {
-                android.provider.Settings.Global.getFloat(
-                    context.contentResolver,
-                    android.provider.Settings.Global.ANIMATOR_DURATION_SCALE,
-                    1f
-                ) > 0f
-            }.getOrDefault(true)
-        }
+        val animationsEnabled = !LocalReducedMotion.current
         // Build a luminous travelling-beam stop array (soft dim tail -> bright crest -> soft fade)
         val argbStops = remember(config, isDark) {
             val base = config.resolvedArgbColors().map { Color(it) }
