@@ -1017,10 +1017,11 @@ fun DsIconButton(
     loadingIndicatorSize: Dp = iconSize
 ) {
     val interactionSource = remember { MutableInteractionSource() }
+    val canClick = enabled && !loading
     IconButton(
         onClick = onClick,
         modifier = modifier.semantics { contentDescription = label }.pressScaleFeedback(interactionSource),
-        enabled = enabled,
+        enabled = canClick,
         interactionSource = interactionSource
     ) {
         if (loading && !AntiGemDesign.reducedMotion) {
@@ -1030,7 +1031,7 @@ fun DsIconButton(
                 color = tint
             )
         } else {
-            Icon(icon, contentDescription = null, tint = if (enabled) tint else tint.copy(alpha = minOf(tint.alpha, AntiGemDesign.alpha.disabled)), modifier = Modifier.size(iconSize))
+            Icon(icon, contentDescription = null, tint = if (canClick || loading) tint else tint.copy(alpha = minOf(tint.alpha, AntiGemDesign.alpha.disabled)), modifier = Modifier.size(iconSize))
         }
     }
 }

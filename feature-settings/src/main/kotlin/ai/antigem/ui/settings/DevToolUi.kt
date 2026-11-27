@@ -28,8 +28,12 @@ internal fun DevToolMenu(entries: List<DevToolEntry>, cardBg: Color) {
     DsSettingsGroup(entries.size, containerColor = cardBg) { index ->
         val entry = entries[index]
         DsSettingsRow(title = entry.title, icon = entry.icon, enabled = entry.enabled,
-            trailing = { entry.status?.let { Text(it, style = AntiGemDesign.typography.rowSubtitle,
-                color = if (entry.ready) QuotaGreen else MaterialTheme.colorScheme.onSurfaceVariant) } },
+            trailing = entry.status?.let { status ->
+                @Composable {
+                    Text(status, style = AntiGemDesign.typography.rowSubtitle,
+                        color = if (entry.ready) QuotaGreen else MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            },
             showChevron = !entry.statusOnly, onClick = if (entry.statusOnly) null else entry.onClick)
     }
 }
@@ -101,14 +105,16 @@ internal fun DevToolPartRow(title: String, detail: String, description: String, 
         DsSettingsRow(title = title, subtitle = detail,
             leading = {
                 when {
-                    installed -> androidx.compose.material3.Icon(Icons.Outlined.CheckCircle, null, tint = QuotaGreen)
+                    installed -> androidx.compose.material3.Icon(DsRoundedIcons.Check, null, tint = QuotaGreen,
+                        modifier = Modifier.size(DsRoundedIcons.settingsSize))
                     onCheck != null -> DsCheckbox(checked = checked, enabled = !busy, onCheckedChange = onCheck)
                     else -> androidx.compose.material3.Icon(Icons.Outlined.RadioButtonUnchecked, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }, trailing = {
                 if (!running && actionLabel != null) DsButton(text = actionLabel, kind = DsButtonKind.TEXT,
                     enabled = !busy, onClick = onAction)
-            }, showChevron = true, onClick = { expanded = !expanded })
+            }, expanded = expanded || running,
+            onClick = if (running) null else ({ expanded = !expanded }))
         DsExpandableContent(expanded = expanded || running) {
             Column(Modifier.padding(start = SettingsDesign.PageGutter, end = SettingsDesign.PageGutter, bottom = AntiGemDesign.spacing.md),
                 verticalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.xs)) {
