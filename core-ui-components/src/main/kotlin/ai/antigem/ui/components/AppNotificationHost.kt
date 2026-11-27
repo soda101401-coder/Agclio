@@ -1,12 +1,10 @@
 package ai.antigem.ui.components
 
 import ai.antigem.theme.AntiGemDesign
+import ai.antigem.theme.AppMotion
 import ai.antigem.ui.designsystem.DsNotificationCard
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.MutableTransitionState
-import androidx.compose.animation.core.tween
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.slideInVertically
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -52,10 +50,10 @@ fun AppNotificationHost(content: @Composable () -> Unit) {
             val active = state.currentSnackbarData
             var keepPopup by remember { mutableStateOf(false) }
             val reducedMotion = AntiGemDesign.reducedMotion
-            LaunchedEffect(active) {
+            LaunchedEffect(active, reducedMotion) {
                 if (active != null) keepPopup = true
                 else {
-                    delay(if (reducedMotion) 0L else 220L)
+                    delay(AppMotion.Durations.resolve(AppMotion.Durations.NORMAL, reducedMotion).toLong())
                     keepPopup = false
                 }
             }
@@ -89,8 +87,7 @@ fun AppNotificationSnackbarHost(state: SnackbarHostState, modifier: Modifier = M
         val type = (visuals as? NoticeVisuals)?.type ?: ChatToastType.INFO
         AnimatedVisibility(
             visibleState = appear,
-            enter = if (reduced) androidx.compose.animation.EnterTransition.None
-                else fadeIn(tween(160)) + slideInVertically(tween(180)) { -it / 4 }
+            enter = AppMotion.Transitions.notificationEnter(reduced)
         ) {
             DsNotificationCard(
                 message = visuals.message,

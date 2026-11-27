@@ -15,6 +15,7 @@ import androidx.compose.animation.core.SpringSpec
 import androidx.compose.animation.core.TweenSpec
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.shrinkVertically
@@ -84,7 +85,31 @@ object AppMotion {
     fun <T> standardTween(durationMs: Int = Durations.NORMAL, reducedMotion: Boolean = false): TweenSpec<T> =
         tween(durationMillis = Durations.resolve(durationMs, reducedMotion), easing = Easings.Standard)
 
+    /** Bottom-anchored compact cards share reveal timing and displacement. */
+    const val PopoverRevealOffsetDp = 8
+    fun popoverReveal(open: Boolean, reducedMotion: Boolean = false): TweenSpec<Float> =
+        standardTween(if (open) Durations.FAST else Durations.MICRO, reducedMotion)
+
     object Transitions {
+        fun notificationEnter(reducedMotion: Boolean): EnterTransition =
+            if (reducedMotion) EnterTransition.None
+            else fadeIn(standardTween(Durations.FAST)) +
+                slideInVertically(standardTween(Durations.NORMAL)) { -it / 4 }
+
+        fun capsuleContent(reducedMotion: Boolean): ContentTransform =
+            if (reducedMotion) EnterTransition.None togetherWith ExitTransition.None
+            else (fadeIn(standardTween(Durations.FAST)) +
+                scaleIn(initialScale = 0.96f, animationSpec = Springs.snappy())) togetherWith
+                fadeOut(standardTween(Durations.MICRO))
+
+        fun selectionEnter(reducedMotion: Boolean): EnterTransition =
+            if (reducedMotion) EnterTransition.None
+            else fadeIn(standardTween(Durations.FAST))
+
+        fun selectionExit(reducedMotion: Boolean): ExitTransition =
+            if (reducedMotion) ExitTransition.None
+            else fadeOut(standardTween(Durations.MICRO))
+
         fun pageSwitch(reducedMotion: Boolean = false): ContentTransform {
             if (reducedMotion) {
                 return EnterTransition.None togetherWith ExitTransition.None
@@ -192,7 +217,7 @@ fun Modifier.pressScaleFeedback(
     val target = if (pressed && !reduced) pressedScale else 1f
     val scale by animateFloatAsState(
         targetValue = target,
-        animationSpec = AppMotion.Springs.pressFeedback(reduced),
+        animationSpec = if (reduced) snap() else AppMotion.Springs.pressFeedback(),
         label = "press_scale"
     )
     graphicsLayer {

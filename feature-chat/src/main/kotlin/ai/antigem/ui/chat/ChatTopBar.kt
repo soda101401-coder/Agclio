@@ -209,7 +209,7 @@ internal fun ChatTopBar(
         val scrolledUnder by remember(listState) { derivedStateOf { listState.canScrollBackward } }
         val topBarLineAlpha by androidx.compose.animation.core.animateFloatAsState(
             targetValue = if (scrolledUnder && messages.isNotEmpty()) 1f else 0f,
-            animationSpec = tween(180),
+            animationSpec = AppMotion.standardTween(AppMotion.Durations.FAST, AntiGemDesign.reducedMotion),
             label = "top_bar_line"
         )
         val topBarLineColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f)
@@ -412,16 +412,7 @@ internal fun ChatTopBar(
                             AnimatedContent(
                                 targetState = capsuleExpanded && orderedAgents.size > 1,
                                 transitionSpec = {
-                                    val contentTransition = if (reducedMotion) {
-                                        EnterTransition.None togetherWith ExitTransition.None
-                                    } else {
-                                        (fadeIn(AppMotion.standardTween(AppMotion.Durations.FAST)) +
-                                            scaleIn(
-                                                initialScale = 0.96f,
-                                                animationSpec = AppMotion.Springs.snappy()
-                                            )) togetherWith
-                                            fadeOut(AppMotion.standardTween(AppMotion.Durations.MICRO))
-                                    }
+                                    val contentTransition = AppMotion.Transitions.capsuleContent(reducedMotion)
                                     contentTransition using SizeTransform(clip = false) { _, _ ->
                                         if (reducedMotion) androidx.compose.animation.core.snap()
                                         else AppMotion.Springs.snappy()

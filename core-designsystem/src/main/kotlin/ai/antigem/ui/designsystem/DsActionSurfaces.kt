@@ -3,6 +3,7 @@ package ai.antigem.ui.designsystem
 import ai.antigem.theme.AntiGemDesign
 import ai.antigem.theme.AppMotion
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.MutableTransitionState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -56,6 +57,11 @@ fun DsActionItem(
 ) {
     val baseColor = if (destructive) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface
     val contentColor = if (enabled) baseColor else baseColor.copy(alpha = AntiGemDesign.alpha.disabled)
+    val rowFill by animateColorAsState(
+        targetValue = if (selected == true) dsSoftSelectedFill() else Color.Transparent,
+        animationSpec = AppMotion.standardTween(AppMotion.Durations.FAST, AntiGemDesign.reducedMotion),
+        label = "action_selection"
+    )
     val action = if (selected == null) Modifier.clickable(enabled = enabled, role = Role.Button, onClick = onClick)
         else Modifier.selectable(selected = selected, enabled = enabled, role = Role.RadioButton, onClick = onClick)
     CompositionLocalProvider(LocalContentColor provides contentColor) {
@@ -63,7 +69,7 @@ fun DsActionItem(
             Row(
                 modifier = Modifier.fillMaxWidth()
                     .clip(RoundedCornerShape(AntiGemDesign.radii.md))
-                    .background(if (selected == true) dsSoftSelectedFill() else Color.Transparent)
+                    .background(rowFill)
                     .then(action)
                     .heightIn(min = AntiGemDesign.sizes.touchTarget)
                     .padding(horizontal = AntiGemDesign.spacing.md, vertical = AntiGemDesign.spacing.xs),
@@ -78,7 +84,7 @@ fun DsActionItem(
                     Spacer(Modifier.width(AntiGemDesign.spacing.md))
                     if (trailingIcon != null) trailingIcon()
                     else Box(Modifier.size(AntiGemDesign.iconSizes.md), contentAlignment = Alignment.Center) {
-                        if (selected == true) DsSelectionCheck(enabled)
+                        DsAnimatedSelectionCheck(selected == true, enabled)
                     }
                 }
             }

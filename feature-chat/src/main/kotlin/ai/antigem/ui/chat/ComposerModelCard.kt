@@ -5,7 +5,6 @@ import ai.antigem.ui.designsystem.DsRoundedIcons
 import ai.antigem.core.resources.R
 import androidx.compose.ui.res.stringResource
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.tween
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.graphics.graphicsLayer
@@ -119,10 +118,10 @@ internal fun ComposerModelCardPopover(
         val action = exit
         if (action == null) {
             if (reducedMotion) visibility.snapTo(1f)
-            else visibility.animateTo(1f, AppMotion.standardTween(AppMotion.Durations.FAST))
+            else visibility.animateTo(1f, AppMotion.popoverReveal(open = true))
         } else {
             if (!reducedMotion) {
-                visibility.animateTo(0f, tween(durationMillis = 95, easing = AppMotion.Easings.Standard))
+                visibility.animateTo(0f, AppMotion.popoverReveal(open = false))
             }
             dismiss()
             if (action == PopoverExit.OPEN_PICKER) openFullPicker()
@@ -147,7 +146,7 @@ internal fun ComposerModelCardPopover(
                 .graphicsLayer {
                     val progress = visibility.value
                     alpha = progress
-                    translationY = if (reducedMotion) 0f else 8.dp.toPx() * (1f - progress)
+                    translationY = if (reducedMotion) 0f else AppMotion.PopoverRevealOffsetDp.dp.toPx() * (1f - progress)
                 }
                 // Keep the Compose shadow inside the same animated layer as the card.
                 .padding(vertical = 8.dp),

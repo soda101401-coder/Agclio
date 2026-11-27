@@ -8,7 +8,6 @@ import android.content.Intent
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.ui.draw.rotate
 import ai.antigem.ui.designsystem.dsHighContrastFill
@@ -132,7 +131,7 @@ fun ChatInputBar(
 
     val fadeHeight by animateDpAsState(
         targetValue = if (showTopFade) 12.dp else 0.dp,
-        animationSpec = tween(durationMillis = 200),
+        animationSpec = AppMotion.standardTween(AppMotion.Durations.NORMAL, AntiGemDesign.reducedMotion),
         label = "composer_top_fade"
     )
     val bgColor = MaterialTheme.colorScheme.background
@@ -735,12 +734,12 @@ private fun EmbeddedContextProgressLine(
 
     val animatedFraction by animateFloatAsState(
         targetValue = targetFraction,
-        animationSpec = tween(durationMillis = 180),
+        animationSpec = AppMotion.standardTween(AppMotion.Durations.FAST, AntiGemDesign.reducedMotion),
         label = "composer_context_fraction"
     )
     val animatedColor by animateColorAsState(
         targetValue = targetColor,
-        animationSpec = tween(durationMillis = 180),
+        animationSpec = AppMotion.standardTween(AppMotion.Durations.FAST, AntiGemDesign.reducedMotion),
         label = "composer_context_color"
     )
 

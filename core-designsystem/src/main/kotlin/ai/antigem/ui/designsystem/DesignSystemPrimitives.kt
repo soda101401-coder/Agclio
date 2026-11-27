@@ -320,13 +320,15 @@ fun DsCircleIconButton(
     shadowElevation: Dp = if (isAppInDarkTheme()) 0.dp else 1.dp,
     border: BorderStroke? = if (isAppInDarkTheme()) BorderStroke(0.5.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)) else null
 ) {
+    val interaction = remember { MutableInteractionSource() }
     Surface(
         onClick = onClick,
+        interactionSource = interaction,
         shape = CircleShape,
         color = containerColor,
         shadowElevation = shadowElevation,
         border = border,
-        modifier = modifier.size(size)
+        modifier = modifier.size(size).pressScaleFeedback(interaction)
     ) {
         Box(contentAlignment = Alignment.Center) {
             Icon(
@@ -488,7 +490,11 @@ fun DsChoiceRow(
     enabled: Boolean = true,
     titleFontWeight: FontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium
 ) {
-    val bg = if (selected) dsSoftSelectedFill() else Color.Transparent
+    val bg by animateColorAsState(
+        targetValue = if (selected) dsSoftSelectedFill() else Color.Transparent,
+        animationSpec = AppMotion.standardTween(AppMotion.Durations.FAST, AntiGemDesign.reducedMotion),
+        label = "choice_selection"
+    )
     val titleColor = if (enabled) MaterialTheme.colorScheme.onSurface
     else MaterialTheme.colorScheme.onSurface.copy(alpha = AntiGemDesign.alpha.disabled)
 
@@ -551,7 +557,7 @@ fun DsChoiceRow(
         }
         Spacer(Modifier.width(8.dp))
         Box(Modifier.size(AntiGemDesign.iconSizes.md), contentAlignment = Alignment.Center) {
-            if (selected) DsSelectionCheck(enabled)
+            DsAnimatedSelectionCheck(selected, enabled)
         }
     }
 }
@@ -564,16 +570,23 @@ fun DsPresetChip(
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val interaction = remember { MutableInteractionSource() }
+    val fill by animateColorAsState(
+        targetValue = if (selected) dsSoftSelectedFill() else dsGroupedCardColor(),
+        animationSpec = AppMotion.standardTween(AppMotion.Durations.FAST, AntiGemDesign.reducedMotion),
+        label = "preset_selection"
+    )
     Surface(
         onClick = onClick,
+        interactionSource = interaction,
         shape = RoundedCornerShape(AntiGemDesign.radii.pill),
-        color = if (selected) dsSoftSelectedFill() else dsGroupedCardColor(),
+        color = fill,
         border = BorderStroke(
             width = if (selected) 1.dp else 0.75.dp,
             color = if (selected) MaterialTheme.colorScheme.onSurface.copy(alpha = 0.25f)
             else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f)
         ),
-        modifier = modifier
+        modifier = modifier.pressScaleFeedback(interaction)
     ) {
         Text(
             text = label,

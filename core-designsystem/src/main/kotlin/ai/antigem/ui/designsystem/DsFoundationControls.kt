@@ -7,6 +7,8 @@ import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.Box
 import ai.antigem.theme.AntiGemDesign
+import ai.antigem.theme.AppMotion
+import androidx.compose.animation.AnimatedVisibility
 import ai.antigem.theme.isAppInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -269,7 +271,7 @@ fun DsCheckbox(
         ),
         contentAlignment = Alignment.Center
     ) {
-        if (checked) DsSelectionCheck(enabled)
+        DsAnimatedSelectionCheck(checked, enabled)
     }
 }
 
@@ -315,4 +317,16 @@ fun DsSelectionCheck(enabled: Boolean = true) {
     Icon(DsRoundedIcons.Check, contentDescription = null,
         tint = MaterialTheme.colorScheme.onSurface.copy(alpha = if (enabled) 1f else AntiGemDesign.alpha.disabled),
         modifier = Modifier.size(AntiGemDesign.iconSizes.md))
+}
+
+
+/** Selection feedback uses the shared motion policy; the caller reserves the icon footprint. */
+@Composable
+fun DsAnimatedSelectionCheck(selected: Boolean, enabled: Boolean = true) {
+    val reduced = AntiGemDesign.reducedMotion
+    AnimatedVisibility(
+        visible = selected,
+        enter = AppMotion.Transitions.selectionEnter(reduced),
+        exit = AppMotion.Transitions.selectionExit(reduced)
+    ) { DsSelectionCheck(enabled) }
 }

@@ -26,3 +26,7 @@
 外观页的标准 / 磨砂玻璃及模糊半径由 ThemeManager 持久化。公共悬浮菜单、通知、模型与工作区浮层以及附件菜单通过 DsFloatingPopover 选择材质；实时背景采样由 DsMaterialHost / dsMaterialSource 管理，DsMaterialBackdrop 使用 Haze 2.1 的显式来源并在来源不可用时清除保留输出。无来源及关闭磨砂时采用实体材质。背景色和透明度沿用主题令牌，前景文字始终清晰。大型底部面板保持实体阅读表面，统一使用 DsBottomSheet，按场景保留宽度、形状与系统 Insets。终端、编辑器及正文不直接施加模糊。
 
 构建前需验证 Kotlin/Compose 编译与 Haze 依赖，实机检查标准材质、深浅色、窗口切换、滚动、IME、退出动画及渲染负载；此规范不代表已通过真机验收。
+
+## 公共动效覆盖
+
+AppMotion 统一按钮按压、选中颜色与勾选反馈、折叠与展开、锚点菜单、紧凑底部浮层、通知入场、胶囊内容切换、页面和预测返回的动效参数。业务组件仅传入真实状态、锚点、布局裁切与回调；减少动态效果时禁用自定义过渡。普通 Switch、Slider、RadioButton、输入焦点、ModalBottomSheet、AlertDialog 和 SnackbarHost 的生命周期保留 Material/平台原生交互与动画，不为曲线一致性替换其手势及无障碍机制。拖动悬浮导航和回弹属于手势物理，按其专用契约处理。通知退出和顶栏对话框的关闭生命周期仍需真机验证。

@@ -325,8 +325,8 @@ internal fun ChatComposerArea(
                 if (isClaudeChat) {
                     androidx.compose.animation.AnimatedVisibility(
                         visible = claudeStartup != null,
-                        enter = expandVertically() + fadeIn(),
-                        exit = shrinkVertically() + fadeOut()
+                        enter = AppMotion.Transitions.expand(reducedMotion),
+                        exit = AppMotion.Transitions.collapse(reducedMotion)
                     ) {
                         ai.antigem.ui.claude.ClaudeStartupNotice(claudeStartup ?: "")
                     }
@@ -473,13 +473,7 @@ internal fun ChatComposerArea(
                                         targetState = workspaceExpanded,
                                         contentAlignment = Alignment.BottomEnd,
                                         transitionSpec = {
-                                            val transition = if (reducedMotion) {
-                                                EnterTransition.None togetherWith ExitTransition.None
-                                            } else {
-                                                (fadeIn(AppMotion.standardTween(AppMotion.Durations.FAST)) +
-                                                    scaleIn(initialScale = 0.96f, animationSpec = AppMotion.Springs.snappy())) togetherWith
-                                                    fadeOut(AppMotion.standardTween(AppMotion.Durations.MICRO))
-                                            }
+                                            val transition = AppMotion.Transitions.capsuleContent(reducedMotion)
                                             transition using SizeTransform(clip = true) { _, _ ->
                                                 if (reducedMotion) androidx.compose.animation.core.snap()
                                                 else AppMotion.Springs.snappy()
