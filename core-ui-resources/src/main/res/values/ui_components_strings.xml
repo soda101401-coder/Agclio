@@ -15,8 +15,8 @@
     <string name="agent_tool_call_card_full_view">"Full view"</string>
     <string name="agent_tool_call_card_download_image">"Download Image"</string>
     <string name="agent_tool_call_card_copy_output">"Copy Output"</string>
-    <string name="app_permissions_dialog_welcome_to_antigem">"Welcome to AntiGem"</string>
-    <string name="app_permissions_dialog_allow_a_few_things_so_antigem_can">"Allow a few things so AntiGem can run in the background and work with your files."</string>
+    <string name="app_permissions_dialog_welcome_to_antigem">"Welcome to Agclio"</string>
+    <string name="app_permissions_dialog_allow_a_few_things_so_antigem_can">"Allow a few things so Agclio can run in the background and work with your files."</string>
     <string name="app_permissions_dialog_permissions">"Permissions"</string>
     <string name="app_permissions_dialog_of_3_allowed">"%1$s of 3 allowed"</string>
     <string name="app_permissions_dialog_you_can_change_these_anytime_in_android">"You can change these anytime in Android settings."</string>
@@ -240,7 +240,7 @@
     <string name="raw_payload_dialog_toggle_wrap">"Toggle Wrap"</string>
     <string name="raw_payload_dialog_formatted_json_payload_transmitted_to_google_cloudcode">"Formatted JSON payload transmitted to Google CloudCode API:"</string>
     <string name="raw_payload_dialog_copy_json">"Copy JSON"</string>
-    <string name="shared_chat_viewer_modal_messages_antigem_shared_trajectory">"%1$s messages · AntiGem Shared Trajectory"</string>
+    <string name="shared_chat_viewer_modal_messages_antigem_shared_trajectory">"%1$s messages · Agclio Shared Trajectory"</string>
     <string name="shared_chat_viewer_modal_no_messages_found_in_this_trajectory">"No messages found in this trajectory"</string>
     <string name="shared_chat_viewer_modal_opening_shared_chat">"Opening Shared Chat"</string>
     <string name="shared_chat_viewer_modal_reading_trajectory_steps_and_conversation_messages">"Reading trajectory steps and conversation messages..."</string>
@@ -385,7 +385,7 @@
     <string name="conversation_export_open_title">"Open Exported Conversation"</string>
     <string name="conversation_share_no_messages">"No messages to share"</string>
     <string name="conversation_share_error">"Share error: %1$s"</string>
-    <string name="conversation_share_chooser_title">"Share AntiGem Chat"</string>
+    <string name="conversation_share_chooser_title">"Share Agclio Chat"</string>
     <string name="conversation_share_no_chooser">"Could not open share chooser"</string>
     <string name="chat_telemetry_current_chat">"Current Chat"</string>
     <string name="chat_telemetry_input_tokens">"Input Tokens"</string>

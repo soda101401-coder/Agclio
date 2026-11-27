@@ -498,6 +498,9 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
+        lifecycleScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+            ai.antigem.data.local.TermuxStorageSetupManager.refreshStorageMappings(applicationContext)
+        }
         instanceRef = java.lang.ref.WeakReference(this)
         if (ai.antigem.ui.components.PermissionUtils.hasNotificationPermission(this)) {
             ai.antigem.data.service.AntiGemService.start(this)

@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="native_device_admin_explanation">启用设备管理权限可防止误卸载 AntiGem，避免丢失 Linux 环境和代码项目。</string>
+    <string name="native_device_admin_explanation">启用设备管理权限可防止误卸载 Agclio，避免丢失 Linux 环境和代码项目。</string>
     <string name="notification_adb_pairing_channel">ADB 配对</string>
     <string name="notification_adb_pairing_channel_description">无需离开系统设置即可输入无线调试配对码</string>
     <string name="notification_adb_pairing_ready">已找到配对服务</string>
@@ -18,7 +18,7 @@
     <string name="notification_adb_connected">ADB 已连接</string>
     <string name="notification_adb_result_paired">ADB 已配对</string>
     <string name="notification_adb_connected_device">已连接 %1$s。可以在终端中使用 adb。</string>
-    <string name="notification_adb_connect_in_settings">已配对。请在 AntiGem 的“设置 → ADB 连接”中建立连接。</string>
+    <string name="notification_adb_connect_in_settings">已配对。请在 Agclio 的“设置 → ADB 连接”中建立连接。</string>
     <string name="notification_adb_pairing_discovery_failed">mDNS 发现失败</string>
     <string name="notification_adb_pairing_bad_code">配对码由 6 位数字组成。</string>
     <string name="notification_adb_pairing_missing_port">尚未找到配对端口。请在“无线调试”中点按“使用配对码配对设备”，或输入端口和配对码。</string>

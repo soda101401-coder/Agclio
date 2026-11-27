@@ -12,10 +12,10 @@
     <string name="crash_report_copied">Report copied</string>
     <string name="crash_report_copied_to_issue">Report copied too: paste it in the issue if anything is missing</string>
     <string name="crash_report_no_browser">No browser found. The report is copied.</string>
-    <string name="crash_report_subject">AntiGem crash report</string>
+    <string name="crash_report_subject">Agclio crash report</string>
     <string name="crash_report_share">Share crash report</string>
     <string name="crash_report_no_share_target">Nothing to share with</string>
-    <string name="crash_screen_title">Oops! AntiGem tripped over something</string>
+    <string name="crash_screen_title">Oops! Agclio tripped over something</string>
     <string name="crash_screen_body">An error happened and the app had to stop. Sorry about that! Reporting it on GitHub helps get it fixed.</string>
     <string name="crash_screen_report_on_github">Report on GitHub</string>
     <string name="crash_screen_restart">Restart app</string>
@@ -24,7 +24,7 @@
     <string name="crash_screen_hide_details">Hide details</string>
     <string name="crash_screen_show_details">Show details</string>
 
-    <string name="notification_terminal_service">AntiGem Terminal &amp; Execution Service</string>
+    <string name="notification_terminal_service">Agclio Terminal &amp; Execution Service</string>
     <string name="notification_terminal_service_description">Terminal sessions and background execution</string>
     <string name="notification_terminal_running">%1$s · %2$d running</string>
     <string name="notification_terminal_wake_lock">%1$s (wake lock held)</string>
@@ -51,9 +51,9 @@
     <string name="notification_voice_unmute">Unmute</string>
 
     <string name="notification_app_updates_channel">App Updates</string>
-    <string name="notification_app_updates_channel_description">Notifies when a new AntiGem version is available</string>
+    <string name="notification_app_updates_channel_description">Notifies when a new Agclio version is available</string>
     <string name="notification_app_update_available">Update available: v%1$s</string>
-    <string name="notification_app_update_tap">Tap to update AntiGem</string>
+    <string name="notification_app_update_tap">Tap to update Agclio</string>
     <string name="notification_plugin_updates_channel">Plugin Updates</string>
     <string name="notification_plugin_updates_channel_description">Notifies when an installed plugin has a new version in its repository</string>
     <string name="notification_plugin_update_title">Plugin update: %1$s</string>

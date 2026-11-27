@@ -1,4 +1,5 @@
-// Package runlog copies everything the bridge prints into one log file per start.
+// Package runlog copies bridge console output into a diagnostic log file when explicitly enabled
+// via --diagnostic-log or AGCLIO_DIAGNOSTIC_LOG=1 (disabled by default).
 package runlog
 
 import (
@@ -77,6 +78,22 @@ func (l *RunLog) Close() {
 	case <-time.After(time.Second):
 	}
 	_ = l.file.Close()
+}
+
+// Clear removes all legacy bridge diagnostic log files (~/logs/agy-ide-bridge_*.log).
+func Clear(homeDir string) (int, error) {
+	dir := filepath.Join(homeDir, "logs")
+	files, err := filepath.Glob(filepath.Join(dir, "agy-ide-bridge_*.log"))
+	if err != nil {
+		return 0, err
+	}
+	removed := 0
+	for _, f := range files {
+		if err := os.Remove(f); err == nil {
+			removed++
+		}
+	}
+	return removed, nil
 }
 
 // pruneRunLogs keeps the newest keepRunLogs files.

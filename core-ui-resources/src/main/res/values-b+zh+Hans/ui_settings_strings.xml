@@ -184,7 +184,7 @@
     <string name="changelog_screen_what_s_new_in_v">"v %1$s 中的新增功能"</string>
     <string name="changelog_screen_see_all_versions">"查看所有 %1$s 版本"</string>
     <string name="custom_slash_commands_screen_create_your_own_commands_for_chat_when">"创建你自己的/聊天命令。当你发送一个命令时，模型会获取其扩展的文本，而聊天窗口会继续显示简短的命令。"</string>
-    <string name="custom_slash_commands_screen_use_arguments_in_the_expansion_to_insert">"在扩展中使用 $ARGUMENTS 可以在命令后插入你键入的任何内容。命令还可以附加自定义 AntiGem 插件及其技能之一，就像 /plu: 一样。"</string>
+    <string name="custom_slash_commands_screen_use_arguments_in_the_expansion_to_insert">"在扩展中使用 $ARGUMENTS 可以在命令后插入你键入的任何内容。命令还可以附加自定义 Agclio 插件及其技能之一，就像 /plu: 一样。"</string>
     <string name="custom_slash_commands_screen_add_command">"添加命令"</string>
     <string name="custom_slash_commands_screen_restore_defaults">"恢复默认设置"</string>
     <string name="custom_slash_commands_screen_no_custom_commands_yet">"还没有自定义命令。"</string>
@@ -207,7 +207,7 @@
     <string name="full_screen_local_tools_installer_ready_to_install">"准备安装"</string>
     <string name="full_screen_local_tools_installer_installing">"安装中"</string>
     <string name="full_screen_local_tools_installer_the_shell_core_tools_and_agy_tools">"shell、核心工具和 AGY 工具已安装。"</string>
-    <string name="full_screen_local_tools_installer_antigem_runs_its_terminal_ide_and_agents">"AntiGem 的终端、IDE 和智能体在本地 Linux 系统上运行。请选择安装方式。"</string>
+    <string name="full_screen_local_tools_installer_antigem_runs_its_terminal_ide_and_agents">"Agclio 的终端、IDE 和智能体在本地 Linux 系统上运行。请选择安装方式。"</string>
     <string name="full_screen_local_tools_installer_checking_for_the_latest_verified_archive">"正在查找最新且已验证的归档文件。"</string>
     <string name="full_screen_local_tools_installer_review_the_details_and_confirm">"查看详细信息并确认。"</string>
     <string name="full_screen_local_tools_installer_this_takes_a_few_minutes_you_can">"安装需要几分钟，期间可以继续使用应用。"</string>
@@ -269,7 +269,7 @@
     <string name="global_context_screen_global_context">"全局上下文"</string>
     <string name="global_context_screen_built_in_of_yours_on">"内置 %1$s · %2$s"</string>
     <string name="global_context_screen_built_in_context">"内置上下文"</string>
-    <string name="global_context_screen_by_antigem_read_only_first_message">"作者：AntiGem · 只读 · 第一条消息"</string>
+    <string name="global_context_screen_by_antigem_read_only_first_message">"作者：Agclio · 只读 · 第一条消息"</string>
     <string name="global_context_screen_the_android_part_is_added_only_while">"仅当桥在此手机上运行时才添加 Android 部分。"</string>
     <string name="global_context_screen_hide_the_text">"隐藏文字"</string>
     <string name="global_context_screen_show_exactly_what_is_sent">"准确显示发送的内容"</string>
@@ -299,7 +299,7 @@
     <string name="local_tools_install_dialog_atomics">"原子学"</string>
     <string name="local_tools_install_dialog_supported">"支持"</string>
     <string name="local_tools_install_dialog_auto_download_github">"自动下载（GitHub）"</string>
-    <string name="local_tools_install_dialog_auto_downloads_verified_antigem_rootfs_350mb_with">"自动下载经验证的 AntiGem rootfs（%1$s），其中已预先配置好工具和环境。"</string>
+    <string name="local_tools_install_dialog_auto_downloads_verified_antigem_rootfs_350mb_with">"自动下载经验证的 Agclio rootfs（%1$s），其中已预先配置好工具和环境。"</string>
     <string name="local_tools_install_dialog_local_zip_archive">"本地 ZIP 存档"</string>
     <string name="local_tools_install_dialog_pick_an_existing_bootstrap_zip_file_from">"从设备选择已有的引导环境 ZIP 文件（离线）"</string>
     <string name="local_tools_install_dialog_change_selected_zip">"更换 ZIP 文件"</string>
@@ -321,7 +321,7 @@
     <string name="local_tools_install_dialog_disk_space">"磁盘空间：%1$s"</string>
     <string name="local_tools_install_dialog_installation_logs">"安装日志（%1$s）"</string>
     <string name="local_tools_install_dialog_logs_will_appear_here_once_installation_begins">"安装开始后，日志将出现在此处…"</string>
-    <string name="local_tools_install_dialog_download_install_antigem_350mb">"下载并安装 AntiGem（约 386 MB）"</string>
+    <string name="local_tools_install_dialog_download_install_antigem_350mb">"下载并安装 Agclio（约 386 MB）"</string>
     <string name="local_tools_install_dialog_download_base_termux_33mb">"下载 Termux 基础环境（约 33 MB）"</string>
     <string name="local_tools_install_dialog_install_local_zip">"安装本地 ZIP"</string>
     <string name="local_tools_install_dialog_choose_zip">"选择邮编"</string>
@@ -329,7 +329,7 @@
     <string name="local_tools_install_dialog_cancel_search">"取消搜索"</string>
     <string name="local_tools_install_dialog_change_source">"更改来源"</string>
     <string name="local_tools_install_dialog_run_in_background">"在后台运行"</string>
-    <string name="manage_space_activity_antigem_space_manager">"AntiGem 空间管理器"</string>
+    <string name="manage_space_activity_antigem_space_manager">"Agclio 空间管理器"</string>
     <string name="manage_space_activity_safe_storage_and_data_loss_protection">"安全存储和数据丢失保护"</string>
     <string name="manage_space_activity_total_app_footprint">"应用程序总占用空间"</string>
     <string name="manage_space_activity_calculating_storage">"正在计算存储…"</string>
@@ -342,7 +342,7 @@
     <string name="manage_space_activity_performs_a_complete_wipe_of_all_app">"彻底擦除所有应用程序数据，删除 Linux 程序包、帐户和聊天记录。"</string>
     <string name="manage_space_activity_wipe_all_app_data">"擦除所有应用程序数据"</string>
     <string name="manage_space_activity_confirm_full_reset">"确认完全重置"</string>
-    <string name="manage_space_activity_are_you_sure_you_want_to_wipe">"你确定要擦除所有 AntiGem 数据吗？这将永久删除所有 Linux 包、工作区、帐户和聊天。"</string>
+    <string name="manage_space_activity_are_you_sure_you_want_to_wipe">"你确定要擦除所有 Agclio 数据吗？这将永久删除所有 Linux 包、工作区、帐户和聊天。"</string>
     <string name="manage_space_activity_proceed_to_confirmation">"继续确认"</string>
     <string name="manage_space_activity_confirm_destruction">"确认销毁"</string>
     <string name="manage_space_activity_to_confirm_and_permanently_wipe_all_app">"要确认并永久擦除所有应用程序数据和本地 Linux 存储，请准确输入如下所示的确认短语："</string>
@@ -460,7 +460,7 @@
     <string name="servers_settings_screen_unsaved_server_settings">"未保存的服务器设置"</string>
     <string name="servers_settings_screen_you_have_unsaved_changes_in_the_server">"服务器设置有未保存的更改。可使用底部按钮保存或放弃更改。"</string>
     <string name="servers_settings_screen_keep_editing">"继续编辑"</string>
-    <string name="servers_settings_screen_reopen_antigem">"重新打开 AntiGem？"</string>
+    <string name="servers_settings_screen_reopen_antigem">"重新打开 Agclio？"</string>
     <string name="servers_settings_screen_settings_saved_reopening_the_app_connects_over">"设置已保存。重新打开应用后，将通过 SSH 连接服务器，启动服务器上已有的桥接服务，并使用新设置建立连接。"</string>
     <string name="servers_settings_screen_settings_saved_reopening_the_app_restarts_the">"设置已保存。重新打开应用程序会重新启动本地桥接服务和守护程序，以便每个连接都使用新设置。"</string>
     <string name="servers_settings_screen_reopen_now">"立即重新开放"</string>
@@ -531,7 +531,7 @@
     <string name="servers_settings_screen_opencode_binary_path">"OpenCode 二进制路径"</string>
     <string name="servers_settings_screen_codex_binary_path">"Codex 二进制路径"</string>
     <string name="servers_settings_screen_passed_to_the_bridge_on_launch_bin">"• 启动时将指定的二进制文件传给桥接服务（AGY 使用 --bin，Claude Code 使用 --claude-bin，OpenCode 使用 --opencode-bin，Codex 使用 --codex-bin），自动启动时可直接运行而无需交互。"</string>
-    <string name="servers_settings_screen_claude_code_the_default_is_antigem_s">"• Claude Code：默认使用 AntiGem 的启动器，它通过内置的 glibc 运行最新的官方 Claude 版本。Claude 的更新永远不会替换它。"</string>
+    <string name="servers_settings_screen_claude_code_the_default_is_antigem_s">"• Claude Code：默认使用 Agclio 的启动器，它通过内置的 glibc 运行最新的官方 Claude 版本。Claude 的更新永远不会替换它。"</string>
     <string name="servers_settings_screen_opencode_the_default_is_where_its_installer">"• OpenCode：默认位置是其安装程序（以及设置→ OpenCode → 安装）放置的位置。桥接器通过捆绑的 glibc 启动它，并在该路径错误时在常用文件夹中找到它。"</string>
     <string name="servers_settings_screen_codex_the_default_is_the_termux_package">"• Codex：默认为 Termux 软件包（pkg install codex，也可设置→ Codex → 安装）。当此路径错误时，桥接服务会在常用文件夹中找到它。"</string>
     <string name="servers_settings_screen_reset_all_to_defaults">"全部重置为默认值"</string>
@@ -657,7 +657,7 @@
     <string name="settings_dialog_to_confirm_and_permanently_wipe_all_app">"要确认并永久擦除所有应用程序数据和本地 rootfs，请准确输入如下所示的确认短语："</string>
     <string name="settings_dialog_delete_all_data">"删除所有数据"</string>
     <string name="settings_dialog_factory_reset_in_progress">"正在恢复出厂设置"</string>
-    <string name="settings_dialog_antigem_is_wiping_all_local_app_data">"AntiGem 正在擦除所有本地应用程序数据、rootfs 和设置。\n\n该应用程序将在 %1$s 秒后自动关闭。只需重新打开 AntiGem 即可重新开始。"</string>
+    <string name="settings_dialog_antigem_is_wiping_all_local_app_data">"Agclio 正在擦除所有本地应用程序数据、rootfs 和设置。\n\n该应用程序将在 %1$s 秒后自动关闭。只需重新打开 Agclio 即可重新开始。"</string>
     <string name="settings_dialog_server_is_running">"服务器正在运行"</string>
     <string name="settings_dialog_stop_it_before_backing_up_or_restoring">"在备份或恢复之前停止它，这样在归档时不会写入数据库。"</string>
     <string name="settings_dialog_stop_server">"停止服务器"</string>
@@ -1077,4 +1077,10 @@
     <string name="agclio_inline_accent_sky">冰蓝</string>
     <string name="agclio_inline_accent_mono">黑白</string>
     <string name="agclio_inline_accent_preview">已检查 `Agclio`、`paseo` 和 `src/theme/tokens.ts`。</string>
+    <string name="runtime_all_files_access">所有文件访问权限</string>
+    <string name="agent_working_directory">工作目录</string>
+    <string name="agent_working_directory_path">绝对路径（留空使用 Home）</string>
+    <string name="agent_working_directory_unavailable">工作目录不可用，请选择可访问的目录或 Home。</string>
+    <string name="agent_working_directory_busy">请等待当前轮次完成，或停止后再切换目录。</string>
+    <string name="agy_acp_full_access">AGY ACP 完全访问</string>
 </resources>

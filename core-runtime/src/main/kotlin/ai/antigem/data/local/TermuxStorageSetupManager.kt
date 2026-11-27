@@ -32,25 +32,34 @@ object TermuxStorageSetupManager {
     }
 
     fun requestStoragePermission(context: Context) {
-        try {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-                val intent = Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION).apply {
-                    data = Uri.parse("package:${context.packageName}")
+        val actions = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            listOf(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION, Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION)
+        } else {
+            listOf(Settings.ACTION_APPLICATION_DETAILS_SETTINGS)
+        }
+        for (action in actions) {
+            try {
+                context.startActivity(Intent(action).apply {
+                    if (action != Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION) {
+                        data = Uri.fromParts("package", context.packageName, null)
+                    }
                     addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                }
-                context.startActivity(intent)
-            } else {
-                val intent = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
-                    data = Uri.parse("package:${context.packageName}")
-                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                }
-                context.startActivity(intent)
+                })
+                return
+            } catch (failure: Exception) {
+                Log.w(TAG, "Could not open $action", failure)
             }
-        } catch (e: Exception) {
-            Log.w(TAG, "Failed to launch storage permission settings: ${e.message}")
         }
     }
 
+    /** Refresh the runtime links after returning from Android settings. */
+    fun refreshStorageMappings(context: Context) {
+        if (hasStoragePermission(context) && LocalEnvironmentManager.getHomeDir(context).isDirectory) {
+            setupStorageSymlinks(context)
+        }
+    }
+
+    @Synchronized
     fun setupStorageSymlinks(context: Context): Boolean {
         return try {
             val homeDir = LocalEnvironmentManager.getHomeDir(context)
@@ -118,21 +127,18 @@ object TermuxStorageSetupManager {
 
     private fun createSymlink(targetPath: String, linkFile: File) {
         try {
-            if (linkFile.exists() || isSymlink(linkFile)) {
-                linkFile.delete()
+            val existingTarget = try {
+                Os.readlink(linkFile.absolutePath)
+            } catch (failure: android.system.ErrnoException) {
+                if (failure.errno == android.system.OsConstants.EINVAL) return
+                if (failure.errno != android.system.OsConstants.ENOENT) throw failure
+                null
             }
+            if (existingTarget == targetPath) return
+            if (existingTarget != null) Os.remove(linkFile.absolutePath)
             Os.symlink(targetPath, linkFile.absolutePath)
-        } catch (e: Exception) {
-            Log.w(TAG, "Failed creating symlink ${linkFile.absolutePath} -> $targetPath: ${e.message}")
-        }
-    }
-
-    private fun isSymlink(file: File): Boolean {
-        return try {
-            val canon: File = if (file.parent == null) file else File(file.parentFile?.canonicalFile, file.name)
-            canon.canonicalFile != canon.absoluteFile
-        } catch (_: Exception) {
-            false
+        } catch (failure: Exception) {
+            Log.w(TAG, "Could not map ${linkFile.absolutePath} to $targetPath", failure)
         }
     }
 }

@@ -184,7 +184,7 @@
     <string name="changelog_screen_what_s_new_in_v">"What's new in v%1$s"</string>
     <string name="changelog_screen_see_all_versions">"See all %1$s versions"</string>
     <string name="custom_slash_commands_screen_create_your_own_commands_for_chat_when">"Create your own / commands for chat. When you send one, the model gets the text it expands to, while the chat keeps showing the short command."</string>
-    <string name="custom_slash_commands_screen_use_arguments_in_the_expansion_to_insert">"Use $ARGUMENTS in the expansion to insert whatever you type after the command. A command can also attach a custom AntiGem plugin and one of its skills, like /plu: does."</string>
+    <string name="custom_slash_commands_screen_use_arguments_in_the_expansion_to_insert">"Use $ARGUMENTS in the expansion to insert whatever you type after the command. A command can also attach a custom Agclio plugin and one of its skills, like /plu: does."</string>
     <string name="custom_slash_commands_screen_add_command">"Add command"</string>
     <string name="custom_slash_commands_screen_restore_defaults">"Restore defaults"</string>
     <string name="custom_slash_commands_screen_no_custom_commands_yet">"No custom commands yet."</string>
@@ -207,7 +207,7 @@
     <string name="full_screen_local_tools_installer_ready_to_install">"Ready to install"</string>
     <string name="full_screen_local_tools_installer_installing">"Installing"</string>
     <string name="full_screen_local_tools_installer_the_shell_core_tools_and_agy_tools">"The shell, core tools and AGY tools are installed."</string>
-    <string name="full_screen_local_tools_installer_antigem_runs_its_terminal_ide_and_agents">"AntiGem runs its terminal, IDE and agents on a local Linux system. Choose how to install it."</string>
+    <string name="full_screen_local_tools_installer_antigem_runs_its_terminal_ide_and_agents">"Agclio runs its terminal, IDE and agents on a local Linux system. Choose how to install it."</string>
     <string name="full_screen_local_tools_installer_checking_for_the_latest_verified_archive">"Checking for the latest verified archive."</string>
     <string name="full_screen_local_tools_installer_review_the_details_and_confirm">"Review the details and confirm."</string>
     <string name="full_screen_local_tools_installer_this_takes_a_few_minutes_you_can">"This takes a few minutes. You can keep using the app meanwhile."</string>
@@ -269,7 +269,7 @@
     <string name="global_context_screen_global_context">"Global context"</string>
     <string name="global_context_screen_built_in_of_yours_on">"Built-in %1$s  ·  %2$s of yours on"</string>
     <string name="global_context_screen_built_in_context">"Built-in context"</string>
-    <string name="global_context_screen_by_antigem_read_only_first_message">"By AntiGem · read-only · first message"</string>
+    <string name="global_context_screen_by_antigem_read_only_first_message">"By Agclio · read-only · first message"</string>
     <string name="global_context_screen_the_android_part_is_added_only_while">"The Android part is added only while the bridge runs on this phone."</string>
     <string name="global_context_screen_hide_the_text">"Hide the text"</string>
     <string name="global_context_screen_show_exactly_what_is_sent">"Show exactly what is sent"</string>
@@ -299,7 +299,7 @@
     <string name="local_tools_install_dialog_atomics">"Atomics"</string>
     <string name="local_tools_install_dialog_supported">"Supported"</string>
     <string name="local_tools_install_dialog_auto_download_github">"Auto Download (GitHub)"</string>
-    <string name="local_tools_install_dialog_auto_downloads_verified_antigem_rootfs_350mb_with">"Auto-downloads verified AntiGem rootfs (%1$s) with preconfigured tools and environment"</string>
+    <string name="local_tools_install_dialog_auto_downloads_verified_antigem_rootfs_350mb_with">"Auto-downloads verified Agclio rootfs (%1$s) with preconfigured tools and environment"</string>
     <string name="local_tools_install_dialog_local_zip_archive">"Local ZIP Archive"</string>
     <string name="local_tools_install_dialog_pick_an_existing_bootstrap_zip_file_from">"Pick an existing bootstrap .zip file from device (Offline)"</string>
     <string name="local_tools_install_dialog_change_selected_zip">"Change Selected ZIP"</string>
@@ -321,7 +321,7 @@
     <string name="local_tools_install_dialog_disk_space">"Disk space: %1$s"</string>
     <string name="local_tools_install_dialog_installation_logs">"Installation Logs (%1$s)"</string>
     <string name="local_tools_install_dialog_logs_will_appear_here_once_installation_begins">"Logs will appear here once installation begins..."</string>
-    <string name="local_tools_install_dialog_download_install_antigem_350mb">"Download &amp; Install AntiGem (~386 MB)"</string>
+    <string name="local_tools_install_dialog_download_install_antigem_350mb">"Download &amp; Install Agclio (~386 MB)"</string>
     <string name="local_tools_install_dialog_download_base_termux_33mb">"Download Base Termux (~33MB)"</string>
     <string name="local_tools_install_dialog_install_local_zip">"Install Local ZIP"</string>
     <string name="local_tools_install_dialog_choose_zip">"Choose ZIP"</string>
@@ -329,7 +329,7 @@
     <string name="local_tools_install_dialog_cancel_search">"Cancel Search"</string>
     <string name="local_tools_install_dialog_change_source">"Change Source"</string>
     <string name="local_tools_install_dialog_run_in_background">"Run in Background"</string>
-    <string name="manage_space_activity_antigem_space_manager">"AntiGem Space Manager"</string>
+    <string name="manage_space_activity_antigem_space_manager">"Agclio Space Manager"</string>
     <string name="manage_space_activity_safe_storage_and_data_loss_protection">"Safe storage and data loss protection"</string>
     <string name="manage_space_activity_total_app_footprint">"Total App Footprint"</string>
     <string name="manage_space_activity_calculating_storage">"Calculating storage..."</string>
@@ -342,7 +342,7 @@
     <string name="manage_space_activity_performs_a_complete_wipe_of_all_app">"Performs a complete wipe of all app data, removing Linux packages, accounts, and chats."</string>
     <string name="manage_space_activity_wipe_all_app_data">"Wipe All App Data"</string>
     <string name="manage_space_activity_confirm_full_reset">"Confirm Full Reset"</string>
-    <string name="manage_space_activity_are_you_sure_you_want_to_wipe">"Are you sure you want to wipe all AntiGem data? This will permanently delete all Linux packages, workspaces, accounts, and chats."</string>
+    <string name="manage_space_activity_are_you_sure_you_want_to_wipe">"Are you sure you want to wipe all Agclio data? This will permanently delete all Linux packages, workspaces, accounts, and chats."</string>
     <string name="manage_space_activity_proceed_to_confirmation">"Proceed to Confirmation"</string>
     <string name="manage_space_activity_confirm_destruction">"Confirm Destruction"</string>
     <string name="manage_space_activity_to_confirm_and_permanently_wipe_all_app">"To confirm and permanently wipe all app data and local Linux storage, type the confirmation phrase exactly as shown below:"</string>
@@ -460,7 +460,7 @@
     <string name="servers_settings_screen_unsaved_server_settings">"Unsaved Server Settings"</string>
     <string name="servers_settings_screen_you_have_unsaved_changes_in_the_server">"You have unsaved changes in the server settings. Save them with the button at the bottom or discard them."</string>
     <string name="servers_settings_screen_keep_editing">"Keep Editing"</string>
-    <string name="servers_settings_screen_reopen_antigem">"Reopen AntiGem?"</string>
+    <string name="servers_settings_screen_reopen_antigem">"Reopen Agclio?"</string>
     <string name="servers_settings_screen_settings_saved_reopening_the_app_connects_over">"Settings saved. Reopening the app connects over SSH, starts the bridge that is already on the server and opens the connections with the new settings."</string>
     <string name="servers_settings_screen_settings_saved_reopening_the_app_restarts_the">"Settings saved. Reopening the app restarts the local bridge and daemon so every connection uses the new settings."</string>
     <string name="servers_settings_screen_reopen_now">"Reopen Now"</string>
@@ -531,7 +531,7 @@
     <string name="servers_settings_screen_opencode_binary_path">"OpenCode Binary Path"</string>
     <string name="servers_settings_screen_codex_binary_path">"Codex Binary Path"</string>
     <string name="servers_settings_screen_passed_to_the_bridge_on_launch_bin">"• Passed to the bridge on launch (--bin for AGY, --claude-bin for Claude Code, --opencode-bin for OpenCode, --codex-bin for Codex) so auto-start executes the designated binary directly without interactive prompts."</string>
-    <string name="servers_settings_screen_claude_code_the_default_is_antigem_s">"• Claude Code: the default is AntiGem's launcher, which runs the newest official Claude version through the bundled glibc. Claude updates never replace it."</string>
+    <string name="servers_settings_screen_claude_code_the_default_is_antigem_s">"• Claude Code: the default is Agclio's launcher, which runs the newest official Claude version through the bundled glibc. Claude updates never replace it."</string>
     <string name="servers_settings_screen_opencode_the_default_is_where_its_installer">"• OpenCode: the default is where its installer (and Settings → OpenCode → Install) puts it. The bridge starts it through the bundled glibc, and finds it in the usual folders when this path is wrong."</string>
     <string name="servers_settings_screen_codex_the_default_is_the_termux_package">"• Codex: the default is the Termux package (pkg install codex, also Settings → Codex → Install). The bridge finds it in the usual folders when this path is wrong."</string>
     <string name="servers_settings_screen_reset_all_to_defaults">"Reset All to Defaults"</string>
@@ -657,7 +657,7 @@
     <string name="settings_dialog_to_confirm_and_permanently_wipe_all_app">"To confirm and permanently wipe all app data and local rootfs, type the confirmation phrase exactly as shown below:"</string>
     <string name="settings_dialog_delete_all_data">"Delete All Data"</string>
     <string name="settings_dialog_factory_reset_in_progress">"Factory Reset in Progress"</string>
-    <string name="settings_dialog_antigem_is_wiping_all_local_app_data">"AntiGem is wiping all local app data, rootfs, and settings.\n\nThe app will automatically close in %1$s seconds. Simply re-open AntiGem to start fresh."</string>
+    <string name="settings_dialog_antigem_is_wiping_all_local_app_data">"Agclio is wiping all local app data, rootfs, and settings.\n\nThe app will automatically close in %1$s seconds. Simply re-open Agclio to start fresh."</string>
     <string name="settings_dialog_server_is_running">"Server is running"</string>
     <string name="settings_dialog_stop_it_before_backing_up_or_restoring">"Stop it before backing up or restoring, so no database is written to while it's being archived."</string>
     <string name="settings_dialog_stop_server">"Stop server"</string>
@@ -1077,4 +1077,10 @@
     <string name="agclio_inline_accent_sky">Sky</string>
     <string name="agclio_inline_accent_mono">Mono</string>
     <string name="agclio_inline_accent_preview">Checked `Agclio`, `paseo` and `src/theme/tokens.ts`.</string>
+    <string name="runtime_all_files_access">All files access</string>
+    <string name="agent_working_directory">Working directory</string>
+    <string name="agent_working_directory_path">Absolute path (leave empty for Home)</string>
+    <string name="agent_working_directory_unavailable">Working directory is unavailable. Choose an accessible folder or Home.</string>
+    <string name="agent_working_directory_busy">Wait for this turn to finish or stop it before changing directories.</string>
+    <string name="agy_acp_full_access">AGY ACP full access</string>
 </resources>

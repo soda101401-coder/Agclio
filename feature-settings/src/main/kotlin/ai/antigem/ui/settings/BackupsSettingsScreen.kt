@@ -5,6 +5,7 @@
 
 package ai.antigem.ui.settings
 
+import ai.antigem.data.local.TermuxStorageSetupManager
 import ai.antigem.ui.components.AppToastHelper
 import ai.antigem.ui.components.ChatToastType
 import ai.antigem.ui.designsystem.DsRoundedIcons
@@ -33,12 +34,9 @@ import ai.antigem.ui.designsystem.dsHighContrastFill
 import android.Manifest
 import android.content.ComponentName
 import android.content.Context
-import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
-import android.os.Environment
-import android.provider.Settings
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.*
 import androidx.compose.animation.core.*
@@ -343,16 +341,8 @@ private fun BackupsSubScreen(
 
     val requestStoragePermission = { onGranted: () -> Unit ->
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-            if (!Environment.isExternalStorageManager()) {
-                try {
-                    val intent = Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION).apply {
-                        data = Uri.parse("package:${context.packageName}")
-                    }
-                    context.startActivity(intent)
-                } catch (_: Exception) {
-                    val intent = Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION)
-                    context.startActivity(intent)
-                }
+            if (!TermuxStorageSetupManager.hasStoragePermission(context)) {
+                TermuxStorageSetupManager.requestStoragePermission(context)
             } else {
                 onGranted()
             }

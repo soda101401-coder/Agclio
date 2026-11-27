@@ -64,7 +64,7 @@
     <string name="ide_execution_runner_running">"Running: %1$s"</string>
     <string name="ide_execution_runner_finished_exited">"Finished / Exited"</string>
     <string name="ide_screen_toggle_sidebar">"Toggle Sidebar"</string>
-    <string name="ide_screen_antigem_ide">"antiGem IDE"</string>
+    <string name="ide_screen_antigem_ide">"Agclio IDE"</string>
     <string name="ide_screen_more_editor_options">"More editor options"</string>
     <string name="ide_screen_word_wrap">"Word Wrap"</string>
     <string name="ide_screen_find_in_file">"Find in File"</string>

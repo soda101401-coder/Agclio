@@ -62,10 +62,9 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
-/** The row on Settings → Agents that opens [AgentMemoryScreen]. */
+/** The row on Settings that opens [AgentMemoryScreen] (legacy auto-sync paused; historical data preserved). */
 @Composable
 fun AgentMemoryEntryRow(onClick: () -> Unit, modifier: Modifier = Modifier) {
-    val enabled by AgentMemory.enabled.collectAsState()
     Surface(
         onClick = onClick,
         shape = RoundedCornerShape(16.dp),
@@ -81,7 +80,7 @@ fun AgentMemoryEntryRow(onClick: () -> Unit, modifier: Modifier = Modifier) {
             Column(Modifier.weight(1f)) {
                 Text(stringResource(R.string.agent_memory_screen_agent_memory_history), fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
                 Text(
-                    stringResource(R.string.agent_memory_screen_memories_and_past_chats_every_agent_can, (if (enabled) "On" else "Off").toString()),
+                    "旧版自动同步已停用 · 保留历史记忆与对话记录",
                     fontSize = 12.5.sp,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -92,17 +91,11 @@ fun AgentMemoryEntryRow(onClick: () -> Unit, modifier: Modifier = Modifier) {
 }
 
 /**
- * Settings → Agents → Agent memory & history: the switches of [AgentMemory] and the memories the bridge keeps
- * (list, search, add, edit, delete), plus a read-only look at the past chats a search finds. Chat history only
- * exists with memory on; [onOpenHistory] opens the saved chats ([AgentHistoryScreen]).
+ * Settings → Chat → Agent memory & history: read/manage preserved historical memories and saved chats
+ * while legacy auto-injection and auto-sync are paused pending the new Memory Core.
  */
 @Composable
 fun AgentMemoryScreen(onOpenHistory: (() -> Unit)? = null) {
-    val enabled by AgentMemory.enabled.collectAsState()
-    val agents by AgentMemory.agents.collectAsState()
-    val listLimit by AgentMemory.listLimit.collectAsState()
-    val saveHistory by AgentMemory.saveHistory.collectAsState()
-    val allowRemoteSync by AgentMemory.allowRemoteSync.collectAsState()
     val changes by AgentMemory.changes.collectAsState()
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
 
@@ -168,7 +161,7 @@ fun AgentMemoryScreen(onOpenHistory: (() -> Unit)? = null) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 Text(stringResource(R.string.agent_memory_screen_memories), fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
-                if (!enabled) Text(stringResource(R.string.agent_memory_screen_kept_while_memory_is_off_agents_do),
+                Text(stringResource(R.string.agent_memory_screen_kept_while_memory_is_off_agents_do),
                     style = AntiGemDesign.typography.rowSubtitle, color = muted)
             }
             if (loading || searching) CircularProgressIndicator(Modifier.padding(end = 12.dp).size(18.dp), strokeWidth = 2.dp)
@@ -193,8 +186,7 @@ fun AgentMemoryScreen(onOpenHistory: (() -> Unit)? = null) {
         if (query.isNotBlank()) {
             searchError?.let { ErrorText(it) }
             results?.let { r ->
-                // no memory, no history: past chats only show while memory is on
-                val chats = if (enabled) r.history else emptyList()
+                val chats = r.history
                 if (r.memories.isEmpty() && chats.isEmpty() && !searching) {
                     Text(stringResource(R.string.agent_memory_screen_nothing_found), fontSize = 12.5.sp, color = muted, modifier = Modifier.padding(vertical = 8.dp))
                 }

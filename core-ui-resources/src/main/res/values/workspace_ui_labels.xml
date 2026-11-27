@@ -85,7 +85,7 @@
     <string name="workspace_checkpoint_all_summary">"Every git project gets checkpoints (turn single projects off below)"</string>
     <string name="workspace_checkpoint_good_to_know">"Good to know"</string>
     <string name="workspace_checkpoint_heading">"Checkpoints"</string>
-    <string name="workspace_checkpoint_intro">"Before every message you send (Claude Code, Codex, OpenCode or Antigravity), AntiGem saves a hidden copy of the project's files. Each message then gets a restore point: go back to before it, with a preview of every file that changes. Your own git history, branches, staging and stashes are never touched."</string>
+    <string name="workspace_checkpoint_intro">"Before every message you send (Claude Code, Codex, OpenCode or Antigravity), Agclio saves a hidden copy of the project's files. Each message then gets a restore point: go back to before it, with a preview of every file that changes. Your own git history, branches, staging and stashes are never touched."</string>
     <string name="workspace_checkpoint_off">"Off"</string>
     <string name="workspace_checkpoint_off_summary">"No checkpoints are made (the default)"</string>
     <string name="workspace_checkpoint_selected">"Projects I choose"</string>
@@ -118,7 +118,7 @@
     <string name="workspace_file_on_this_phone">" on this phone"</string>
     <string name="workspace_file_pdf_reader">"Open in PDF reader"</string>
     <string name="workspace_file_pick_app">"Pick any app installed on this phone"</string>
-    <string name="workspace_file_play_antigem">"Play in AntiGem"</string>
+    <string name="workspace_file_play_antigem">"Play in Agclio"</string>
     <string name="workspace_file_player_features">"Built-in player: full screen, seek, speed"</string>
     <string name="workspace_file_preview">"Preview"</string>
     <string name="workspace_file_preview_archive">"See what is inside, then extract"</string>
@@ -139,7 +139,7 @@
     <string name="workspace_file_to_folder">"to %1$s"</string>
     <string name="workspace_file_to_phone">" to this phone"</string>
     <string name="workspace_file_video_player">"Play in video player"</string>
-    <string name="workspace_file_view_antigem">"View in AntiGem"</string>
+    <string name="workspace_file_view_antigem">"View in Agclio"</string>
     <string name="workspace_file_view_contents">"View contents"</string>
     <string name="workspace_file_viewer_features">"Built-in viewer: zoom, save, share"</string>
     <string name="workspace_git_changes">"CHANGES"</string>

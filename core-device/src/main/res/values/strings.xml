@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="native_device_admin_explanation">Enabling Device Admin protects AntiGem from accidental uninstallation so your Linux environment and coding projects are not lost.</string>
+    <string name="native_device_admin_explanation">Enabling Device Admin protects Agclio from accidental uninstallation so your Linux environment and coding projects are not lost.</string>
     <string name="notification_adb_pairing_channel">ADB pairing</string>
     <string name="notification_adb_pairing_channel_description">Enter the Wireless debugging pairing code without leaving Settings</string>
     <string name="notification_adb_pairing_ready">Pairing service found</string>
@@ -18,7 +18,7 @@
     <string name="notification_adb_connected">ADB connected</string>
     <string name="notification_adb_result_paired">ADB paired</string>
     <string name="notification_adb_connected_device">Connected to %1$s. Use adb in the terminal.</string>
-    <string name="notification_adb_connect_in_settings">Paired. Open AntiGem → Settings → ADB Connect to connect.</string>
+    <string name="notification_adb_connect_in_settings">Paired. Open Agclio → Settings → ADB Connect to connect.</string>
     <string name="notification_adb_pairing_discovery_failed">mDNS discovery failed</string>
     <string name="notification_adb_pairing_bad_code">The pairing code has 6 digits.</string>
     <string name="notification_adb_pairing_missing_port">Pairing port not found yet. Tap \"Pair device with pairing code\" in Wireless debugging, or type the port and code.</string>

@@ -479,12 +479,21 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
         if (isCodexEnabled) codexBackend.onAppForegrounded()
         store.currentConversation.value?.id?.takeIf(backendRegistry::ownsAcp)?.let(acpBackend::ensureConnected)
     }
+    fun canChangeWorkingDirectory(conversation: Conversation?): Boolean =
+        conversation?.acpProvider != null ||
+            (conversation?.agent == AgentKind.CODEX && !conversation.paseo && codexBackend.canChangeWorkingDirectory())
+
+    fun changeWorkingDirectory(conversationId: String, path: String): String? =
+        if (backendRegistry.ownsAcp(conversationId)) acpBackend.changeWorkingDirectory(conversationId, path)
+        else codexBackend.changeWorkingDirectory(conversationId, path)
+
     fun onProjectChanged(projectPath: String) {
         if (isAcpActive) {
             store.currentConversation.value?.id?.let { acpBackend.updateWorkspace(it, projectPath) }
             return
         }
         if (currentConversation.value?.paseo == true) paseoBackend.setDraftProject(projectPath)
+        else if (isCodexActive && codexBackend.canChangeWorkingDirectory()) codexBackend.updateWorkspace(projectPath)
         else agyBackend.onProjectChanged(projectPath)
     }
     /** Shared selection path for chat workspace controls; publish global project only after ACP accepts. */
@@ -544,7 +553,8 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
         saveCurrentAttachments()
         if (provider != null) {
             acpBackend.executionUnavailable()?.let { agentUiHooks.onErrorMessage(it); return }
-            val workspace = store.currentConversation.value?.workspaceUri.orEmpty()
+            val workspace = store.currentConversation.value?.workspaceUri?.takeIf { it.isNotBlank() }
+                ?: ai.antigem.data.daemon.IdeDaemonManager.activeProject.value?.path.orEmpty()
             detachOtherBackends()
             paseoBackend.detach()
             restoreAttachmentsFor(null)

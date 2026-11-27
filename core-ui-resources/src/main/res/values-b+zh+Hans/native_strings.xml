@@ -12,10 +12,10 @@
     <string name="crash_report_copied">已复制报告</string>
     <string name="crash_report_copied_to_issue">已复制报告。如果 GitHub 议题中的报告不完整，请粘贴完整内容。</string>
     <string name="crash_report_no_browser">找不到浏览器。已复制报告。</string>
-    <string name="crash_report_subject">AntiGem 崩溃报告</string>
+    <string name="crash_report_subject">Agclio 崩溃报告</string>
     <string name="crash_report_share">分享崩溃报告</string>
     <string name="crash_report_no_share_target">没有可用于分享的应用</string>
-    <string name="crash_screen_title">AntiGem 意外停止</string>
+    <string name="crash_screen_title">Agclio 意外停止</string>
     <string name="crash_screen_body">应用出错，无法继续运行。你可以在 GitHub 上报告此问题，帮助开发者修复。</string>
     <string name="crash_screen_report_on_github">在 GitHub 上报告</string>
     <string name="crash_screen_restart">重启应用</string>
@@ -24,7 +24,7 @@
     <string name="crash_screen_hide_details">隐藏详情</string>
     <string name="crash_screen_show_details">显示详情</string>
 
-    <string name="notification_terminal_service">AntiGem 终端与执行服务</string>
+    <string name="notification_terminal_service">Agclio 终端与执行服务</string>
     <string name="notification_terminal_service_description">终端会话和后台执行</string>
     <string name="notification_terminal_running">%1$s · %2$d 个任务正在运行</string>
     <string name="notification_terminal_wake_lock">%1$s（已启用唤醒锁）</string>
@@ -51,9 +51,9 @@
     <string name="notification_voice_unmute">取消静音</string>
 
     <string name="notification_app_updates_channel">应用更新</string>
-    <string name="notification_app_updates_channel_description">AntiGem 有可用的新版本时通知你</string>
+    <string name="notification_app_updates_channel_description">Agclio 有可用的新版本时通知你</string>
     <string name="notification_app_update_available">有可用更新：v%1$s</string>
-    <string name="notification_app_update_tap">点按更新 AntiGem</string>
+    <string name="notification_app_update_tap">点按更新 Agclio</string>
     <string name="notification_plugin_updates_channel">插件更新</string>
     <string name="notification_plugin_updates_channel_description">已安装的插件在仓库中有新版本时通知你</string>
     <string name="notification_plugin_update_title">插件更新：%1$s</string>

@@ -58,7 +58,6 @@ private const val HISTORY_EDIT_LIMIT = 300_000
  */
 @Composable
 fun AgentHistoryScreen() {
-    val saveHistory by AgentMemory.saveHistory.collectAsState()
     val changes by AgentMemory.changes.collectAsState()
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
     val scope = rememberCoroutineScope()
@@ -102,15 +101,10 @@ fun AgentHistoryScreen() {
     }
 
     Column(Modifier.fillMaxSize().bouncyVerticalScroll(rememberScrollState()).padding(AntiGemDesign.spacing.screenHorizontal)) {
-        Text(stringResource(R.string.agclio_chat_saved_scope), style = AntiGemDesign.typography.rowSubtitle, color = muted)
-
-        if (!saveHistory) {
-            Spacer(Modifier.height(12.dp))
-            DsHintBanner(
-                text = stringResource(R.string.agent_history_screen_chat_history_is_off_new_messages_are),
-                tone = DsStatusTone.WARNING
-            )
-        }
+        DsHintBanner(
+            text = "旧版对话历史自动同步已停用，以下仅展示已保留的历史记录，可供查看、编辑或后续迁移。",
+            tone = DsStatusTone.NEUTRAL
+        )
 
         Spacer(Modifier.height(14.dp))
         DsSearchField(

@@ -41,6 +41,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -71,6 +72,7 @@ fun ProjectPickerDialog(
     cloudSelected: Boolean = false,
     editable: Boolean = true,
     allowNoWorkspace: Boolean = true,
+    onChangeWorkingDirectory: (() -> Unit)? = null,
     onDismiss: () -> Unit
 ) {
     Dialog(
@@ -94,7 +96,8 @@ fun ProjectPickerDialog(
                     onBrowseFolder = onBrowseFolder, onCloneRepo = onCloneRepo, onCreateCloud = onCreateCloud,
                     onManageWorkspaces = onManageWorkspaces, onRefresh = onRefresh, cloudSection = cloudSection,
                     cloudSelected = cloudSelected, editable = editable,
-                    allowNoWorkspace = allowNoWorkspace, onDismiss = onDismiss
+                    allowNoWorkspace = allowNoWorkspace, onChangeWorkingDirectory = onChangeWorkingDirectory,
+                    onDismiss = onDismiss
                 )
             }
         }
@@ -117,6 +120,7 @@ fun ProjectPickerContent(
     cloudSelected: Boolean = false,
     editable: Boolean = true,
     allowNoWorkspace: Boolean = true,
+    onChangeWorkingDirectory: (() -> Unit)? = null,
     onDismiss: () -> Unit,
     inline: Boolean = false
 ) {
@@ -134,6 +138,11 @@ fun ProjectPickerContent(
                 fontWeight = FontWeight.SemiBold, color = colors.onSurface,
                 modifier = Modifier.weight(1f)
             )
+            if (onChangeWorkingDirectory != null) {
+                TextButton(onClick = onChangeWorkingDirectory) {
+                    Text(stringResource(R.string.agent_working_directory))
+                }
+            }
             if (onRefresh != null) {
                 DsIconButton(
                     icon = DsRoundedIcons.Refresh,

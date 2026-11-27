@@ -2,8 +2,8 @@
     <string name="app_name" translatable="false">Agclio</string>
     <string name="anti_term_name" translatable="false">AntiTerm CN</string>
     <string name="termux_name" translatable="false">Termux CN</string>
-    <string name="accessibility_service_name">AntiGem Android Automation</string>
-    <string name="accessibility_service_description">Lets the AI agents you connect to AntiGem\'s Android Automation MCP read the screen, take screenshots, tap, swipe, type and open apps on this phone. It only acts when an agent calls one of those tools.</string>
+    <string name="accessibility_service_name">Agclio Android Automation</string>
+    <string name="accessibility_service_description">Lets the AI agents you connect to Agclio\'s Android Automation MCP read the screen, take screenshots, tap, swipe, type and open apps on this phone. It only acts when an agent calls one of those tools.</string>
     <string name="copy_text">Copy</string>
     <string name="paste_text">Paste</string>
     <string name="text_selection_more">More</string>

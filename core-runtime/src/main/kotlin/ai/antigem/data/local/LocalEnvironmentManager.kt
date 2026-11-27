@@ -413,6 +413,34 @@ object LocalEnvironmentManager {
     fun getTmpDir(context: Context): File = File(getPrefixDir(context), "tmp")
     fun getHomeDir(context: Context): File = File(context.filesDir, "home")
     fun getProjectsDir(context: Context): File = File(getHomeDir(context), "projects")
+
+    /** Returns (fileCount, totalBytes) of legacy Go Bridge log files in ~/logs/agy-ide-bridge_*.log. */
+    fun legacyBridgeLogSummary(context: Context): Pair<Int, Long> {
+        val dir = File(getHomeDir(context), "logs")
+        val files = dir.listFiles { f -> f.isFile && f.name.startsWith("agy-ide-bridge_") && f.name.endsWith(".log") }
+            ?: return 0 to 0L
+        return files.size to files.sumOf { it.length() }
+    }
+
+    /** Deletes all legacy Go Bridge log files (~/logs/agy-ide-bridge_*.log) and returns the count removed. */
+    fun clearLegacyBridgeLogs(context: Context): Int {
+        val dir = File(getHomeDir(context), "logs")
+        val files = dir.listFiles { f -> f.isFile && f.name.startsWith("agy-ide-bridge_") && f.name.endsWith(".log") }
+            ?: return 0
+        var removed = 0
+        for (f in files) {
+            if (f.delete()) removed++
+        }
+        if (dir.listFiles().isNullOrEmpty()) {
+            dir.delete()
+        }
+        return removed
+    }
+    fun localProjectsBrowsePath(context: Context): String? {
+        if (AuthPreferences.currentRemoteMode || AuthPreferences.getInstance(context).isChrootModeSync()) return null
+        return getProjectsDir(context).takeIf { it.isDirectory }?.absolutePath
+    }
+
     /** The phone's runtime is installed: the Ubuntu chroot when it is the chosen one, else the Termux environment. */
     fun isInstalled(context: Context): Boolean {
         return RuntimeEnvironments.current(context).isInstalled
@@ -462,7 +490,7 @@ object LocalEnvironmentManager {
             } ?: ""
             val script = """
                 |#!$prefix/bin/bash
-                |# Claude Code launcher written by AntiGem on every start (edits are overwritten).
+                |# Claude Code launcher written by Agclio on every start (edits are overwritten).
                 |# The official Claude binary needs glibc: start the newest installed version through the bundled loader.
                 |# Claude's updater only changes ~/.local/share/claude/versions and ~/.local/bin/claude, never this file.
                 |VERSIONS_DIR="$home/.local/share/claude/versions"
@@ -486,11 +514,11 @@ object LocalEnvironmentManager {
                 |    done
                 |fi
                 |if [ -z "${'$'}TARGET" ]; then
-                |    echo "Claude Code 未安装。请在 AntiGem 中安装：设置 > Claude Code > 账号与 CLI。" >&2
+                |    echo "Claude Code 未安装。请在 Agclio 中安装：设置 > Claude Code > 账号与 CLI。" >&2
                 |    exit 127
                 |fi
                 |if [ ! -x "${'$'}LOADER" ]; then
-                |    echo "缺少 glibc 运行时（${'$'}LOADER）。请重新打开 AntiGem 以恢复。" >&2
+                |    echo "缺少 glibc 运行时（${'$'}LOADER）。请重新打开 Agclio 以恢复。" >&2
                 |    exit 127
                 |fi
                 |# termux-exec is a bionic library: it must not be preloaded into the glibc process
@@ -663,12 +691,12 @@ object LocalEnvironmentManager {
                 |"""
             return header + "\n" + route.trimMargin() + "\n"
         }
+        val builtInCase = if (builtin.isNotBlank()) "            |    $builtin) ;;\n" else ""
         val body = """
             |# Mode: built-in. Only the methods AntiGem's receiver handles (TermuxApiReceiver.BUILT_IN_METHODS).
             |METHOD="${'$'}1"
             |case "${'$'}METHOD" in
-            |    $builtin) ;;
-            |    *)
+$builtInCase            |    *)
             |        echo "termux-api：${'$'}METHOD 没有内置在 AntiGem 中。请安装 AntiGem 的 Termux:API 应用，并在 $settings 中选择它。" >&2
             |        exit 1
             |        ;;
@@ -1003,7 +1031,11 @@ object LocalEnvironmentManager {
 
                         httpClient.newCall(request).execute().use { response ->
                             if (!response.isSuccessful) {
-                                val errorMsg = appContext.getString(R.string.notification_rootfs_download_http_error, response.code)
+                                val errorMsg = if (response.code == 404) {
+                                    "Agclio 在线运行环境暂不可用（HTTP 404，仓库可能处于私有或未发布状态）。请使用「从 ZIP 文件安装」导入本地运行环境包。"
+                                } else {
+                                    appContext.getString(R.string.notification_rootfs_download_http_error, response.code)
+                                }
                                 updateInstallNotification(appContext, appContext.getString(R.string.notification_rootfs_failed), errorMsg, -2, ongoing = false, force = true)
                                 _installerState.value = LocalInstallerState.Error(errorMessage = errorMsg, canRetry = true)
                                 return@withContext false
@@ -2340,7 +2372,7 @@ object LocalEnvironmentManager {
         val bashrc = File(homeDir, ".bashrc")
         if (!bashrc.exists()) {
             bashrc.writeText(
-                """# AntiGem Local Linux Environment
+                """# Agclio Local Linux Environment
 export PREFIX="${prefixDir.absolutePath}"
 export HOME="${homeDir.absolutePath}"
 export PATH="${homeDir.absolutePath}/.local/bin:${binDir.absolutePath}:${binDir.absolutePath}/applets:/system/bin:/system/xbin"
@@ -2359,22 +2391,22 @@ alias ll='ls -la'
 alias la='ls -A'
 alias l='ls -CF'
 alias cls='clear'
-alias proj='cd ${projectsDir.absolutePath}'
+alias proj='cd "${'$'}HOME/projects"'
 
 # Termux styled color prompt
-PS1='\[\033[01;32m\]antigem\[\033[00m\]:\[\033[01;34m\]\w\[\033[00m\]\$ '
+PS1='\[\033[01;32m\]agclio\[\033[00m\]:\[\033[01;34m\]\w\[\033[00m\]\$ '
 """.trimIndent()
             )
             try { Os.chmod(bashrc.absolutePath, 420) } catch (_: Exception) {} // 0644
         } else {
-            // the rootfs zip (a backup) brings the .bashrc of the app's old name: its prompt said "gemini". Only that
-            // exact line changes; a prompt the user set stays
+            // Update only the prompts shipped with older runtime archives.
             try {
                 val oldPrompt = """PS1='\[\033[01;32m\]gemini\[\033[00m\]:\[\033[01;34m\]\w\[\033[00m\]\$ '"""
+                val newPrompt = oldPrompt.replace("]gemini\\[", "]agclio\\[")
+                val previousPrompt = oldPrompt.replace("]gemini\\[", "]antigem\\[")
                 val text = bashrc.readText()
-                if (text.contains(oldPrompt)) {
-                    bashrc.writeText(text.replace(oldPrompt, oldPrompt.replace("]gemini\\[", "]antigem\\[")))
-                }
+                val updated = text.replace(oldPrompt, newPrompt).replace(previousPrompt, newPrompt)
+                if (updated != text) bashrc.writeText(updated)
             } catch (e: Exception) {
                 Log.w(TAG, "Could not update the prompt in ${bashrc.absolutePath}: ${e.message}")
             }

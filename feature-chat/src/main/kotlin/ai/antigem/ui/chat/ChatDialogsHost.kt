@@ -603,6 +603,9 @@ internal fun BoxScope.ChatUtilityDialogsHost(
     if (showWorkspaceFolderBrowserDialog) {
         ai.antigem.ui.files.FileExplorerDialog(
             stateKey = "chat_workspace",
+            initialPath = currentConv?.workspaceUri?.removePrefix("file://")?.takeIf { it.startsWith("/") }
+                ?: IdeDaemonManager.activeProject.value?.path
+                ?: ai.antigem.data.local.LocalEnvironmentManager.localProjectsBrowsePath(context),
             title = stringResource(R.string.main_ui_choose_the_chat_s_project_folder),
             confirmLabel = stringResource(R.string.main_ui_use_this_folder),
             onConfirmFolder = { folder ->
@@ -723,6 +726,41 @@ internal fun ChatWorkspacePicker(
     val createCloud = onOpenCloudCreate.takeIf { cloudAvailable }
     val manageCloud = onOpenCloudProjects.takeIf { cloudAvailable }
     val refresh: () -> Unit = { scope.launch { IdeDaemonManager.loadProjects(conversations) }; Unit }
+    var showWorkingDirectory by remember(currentConv?.id) { mutableStateOf(false) }
+    val canChangeWorkingDirectory = viewModel.canChangeWorkingDirectory(currentConv)
+    if (showWorkingDirectory && canChangeWorkingDirectory && currentConv != null) {
+        var path by remember { mutableStateOf(currentConv.workingDirectory ?: currentConv.workspaceUri.removePrefix("file://")) }
+        var error by remember { mutableStateOf<String?>(null) }
+        AlertDialog(
+            onDismissRequest = { showWorkingDirectory = false },
+            title = { Text(stringResource(R.string.agent_working_directory)) },
+            text = {
+                OutlinedTextField(
+                    value = path,
+                    onValueChange = { path = it; error = null },
+                    label = { Text(stringResource(R.string.agent_working_directory_path)) },
+                    singleLine = true,
+                    isError = error != null,
+                    supportingText = { error?.let { Text(it) } },
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    error = viewModel.changeWorkingDirectory(currentConv.id, path.trim())
+                    if (error == null) showWorkingDirectory = false
+                }) { Text(stringResource(android.R.string.ok)) }
+            },
+            dismissButton = {
+                TextButton(onClick = { showWorkingDirectory = false }) { Text(stringResource(android.R.string.cancel)) }
+            },
+        )
+    }
+    val onChangeWorkingDirectory: (() -> Unit)? = if (canChangeWorkingDirectory) {
+        {
+            onDismissProjectPicker()
+            showWorkingDirectory = true
+        }
+    } else null
     if (inline) {
         ai.antigem.ui.components.ProjectPickerContent(
             projects = usedProjects, activeProject = if (chatCloudId != null) null else activeProj,
@@ -730,6 +768,7 @@ internal fun ChatWorkspacePicker(
             onCloneRepo = onOpenGitClone, onCreateCloud = createCloud, onManageWorkspaces = manageCloud,
             onRefresh = refresh, cloudSection = cloudPickerSection, cloudSelected = chatCloudId != null,
             editable = editable, allowNoWorkspace = !isAcp,
+            onChangeWorkingDirectory = onChangeWorkingDirectory,
             onDismiss = onDismissProjectPicker, inline = true
         )
     } else {
@@ -739,6 +778,7 @@ internal fun ChatWorkspacePicker(
             onCloneRepo = onOpenGitClone, onCreateCloud = createCloud, onManageWorkspaces = manageCloud,
             onRefresh = refresh, cloudSection = cloudPickerSection, cloudSelected = chatCloudId != null,
             editable = editable, allowNoWorkspace = !isAcp,
+            onChangeWorkingDirectory = onChangeWorkingDirectory,
             onDismiss = onDismissProjectPicker
         )
     }

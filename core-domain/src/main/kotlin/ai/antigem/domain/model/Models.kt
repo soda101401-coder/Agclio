@@ -178,7 +178,9 @@ data class Conversation(
     /** Short human-readable summary of current live operation, if active. */
     val runSummary: String? = null,
     val acpProvider: String? = null,
-    val acpProviderName: String? = null
+    val acpProviderName: String? = null,
+    /** Execution directory override. An empty value explicitly selects the local runtime Home. */
+    val workingDirectory: String? = null,
 ) {
     val isCloud: Boolean get() = cloudProjectId != null
 }
