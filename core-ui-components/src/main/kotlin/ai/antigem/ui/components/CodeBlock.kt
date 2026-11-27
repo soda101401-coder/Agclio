@@ -213,41 +213,46 @@ fun CodeBlock(
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .padding(vertical = 6.dp)
-            .clip(RoundedCornerShape(16.dp))
+            .padding(vertical = AntiGemDesign.spacing.sm)
+            .clip(RoundedCornerShape(AntiGemDesign.radii.md))
             .background(AppColors.codeBg)
-            .border(AntiGemDesign.borders.hairline, AppColors.codeText.copy(alpha = 0.10f), RoundedCornerShape(16.dp))
+            .border(AntiGemDesign.borders.hairline, AppColors.codeText.copy(alpha = 0.10f), RoundedCornerShape(AntiGemDesign.radii.md))
     ) {
         // Header Bar
         Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .background(AppColors.codeBg.copy(alpha = 0.95f))
-                .padding(horizontal = 12.dp, vertical = 6.dp),
+                .padding(horizontal = AntiGemDesign.spacing.md, vertical = AntiGemDesign.spacing.xs),
             verticalAlignment = Alignment.CenterVertically
         ) {
             // Language Badge + Line count
             Row(
+                modifier = Modifier.weight(1f),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                horizontalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.xs)
             ) {
                 Text(
                     text = language.ifEmpty { "code" }.uppercase(),
                     fontSize = 11.5.sp,
                     fontWeight = FontWeight.Bold,
-                    color = AppColors.primary,
-                    letterSpacing = 0.5.sp
+                    color = AppColors.codeText,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f, fill = false)
                 )
                 if (lineCount > 1) {
                     Text(
                         text = stringResource(R.string.code_block_lines, lineCount.toString()),
                         fontSize = 10.5.sp,
-                        color = AppColors.codeText.copy(alpha = 0.5f)
+                        color = AppColors.codeText.copy(alpha = 0.7f),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
             }
 
-            Spacer(modifier = Modifier.weight(1f))
+            Spacer(modifier = Modifier.width(AntiGemDesign.spacing.xs))
 
             // Interactive Switcher: [Code | Preview] when previewable
             if (isPreviewable) {
@@ -266,7 +271,7 @@ fun CodeBlock(
                         label = stringResource(R.string.code_block_reload_preview),
                         onClick = { reloadKey++ },
                         tint = AppColors.codeText.copy(alpha = 0.7f),
-                        iconSize = 15.dp,
+                        iconSize = DsRoundedIcons.messageSize,
                         modifier = Modifier.size(28.dp)
                     )
                 }
@@ -278,7 +283,7 @@ fun CodeBlock(
                 label = stringResource(R.string.code_block_fullscreen),
                 onClick = { isFullscreen = true },
                 tint = AppColors.codeText.copy(alpha = 0.7f),
-                iconSize = 14.dp,
+                iconSize = DsRoundedIcons.messageSize,
                 modifier = Modifier.size(28.dp)
             )
 
@@ -288,8 +293,8 @@ fun CodeBlock(
                     icon = if (isExpanded) DsRoundedIcons.Up else DsRoundedIcons.Down,
                     label = if (isExpanded) stringResource(R.string.code_block_collapse_code_block) else stringResource(R.string.code_block_expand_full_height),
                     onClick = { toggleExpand() },
-                    tint = if (isExpanded) AppColors.primary else AppColors.codeText.copy(alpha = 0.7f),
-                    iconSize = 17.dp,
+                    tint = if (isExpanded) AppColors.codeText else AppColors.codeText.copy(alpha = 0.7f),
+                    iconSize = DsRoundedIcons.messageSize,
                     modifier = Modifier.size(28.dp)
                 )
             }
@@ -306,7 +311,7 @@ fun CodeBlock(
                     AppToastHelper.showToast("代码已复制到剪贴板", ChatToastType.SUCCESS)
                 },
                 tint = if (isCopied) QuotaGreen else AppColors.codeText.copy(alpha = 0.7f),
-                iconSize = if (isCopied) 16.dp else 15.dp,
+                iconSize = DsRoundedIcons.messageSize,
                 modifier = Modifier.size(28.dp)
             )
 
@@ -316,8 +321,8 @@ fun CodeBlock(
                     icon = DsRoundedIcons.Play,
                     label = stringResource(R.string.chat_command_run_dialog_run_in_terminal),
                     onClick = { showRunDialog = true },
-                    tint = AppColors.primary,
-                    iconSize = 18.dp,
+                    tint = AppColors.codeText,
+                    iconSize = DsRoundedIcons.messageSize,
                     modifier = Modifier.size(28.dp)
                 )
             }

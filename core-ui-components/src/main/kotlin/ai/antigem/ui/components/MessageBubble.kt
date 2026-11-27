@@ -1,6 +1,7 @@
 package ai.antigem.ui.components
 
 import ai.antigem.theme.AppMotion
+import ai.antigem.theme.AntiGemDesign
 
 import ai.antigem.theme.LocalReducedMotion
 
@@ -189,7 +190,7 @@ fun MessageBubble(
                                 showUserActions = false
                             },
                             modifier = Modifier.size(32.dp),
-                            tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.5f),
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
                             iconSize = DsRoundedIcons.messageSize
                         )
 
@@ -204,7 +205,7 @@ fun MessageBubble(
                                 showUserActions = false
                             },
                             modifier = Modifier.size(32.dp),
-                            tint = AppColors.primary,
+                            tint = DsRoundedIcons.foreground(),
                             iconSize = DsRoundedIcons.messageSize
                         )
 
@@ -219,7 +220,7 @@ fun MessageBubble(
                                 showUserActions = false
                             },
                             modifier = Modifier.size(32.dp),
-                            tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.5f),
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
                             iconSize = DsRoundedIcons.messageSize
                         )
 
@@ -511,7 +512,7 @@ fun UserMessageBubble(
                         AppToastHelper.showToast(context.getString(R.string.message_bubble_copied_prompt), ChatToastType.SUCCESS)
                         showUserActions = false
                     },
-                    tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.5f),
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
                     iconSize = DsRoundedIcons.messageSize,
                     modifier = Modifier.size(32.dp)
                 )
@@ -525,7 +526,7 @@ fun UserMessageBubble(
                         showFullPrompt = true
                         showUserActions = false
                     },
-                    tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.5f),
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
                     iconSize = DsRoundedIcons.messageSize,
                     modifier = Modifier.size(32.dp)
                 )
@@ -539,7 +540,7 @@ fun UserMessageBubble(
                         onEdit(message)
                         showUserActions = false
                     },
-                    tint = AppColors.primary,
+                    tint = DsRoundedIcons.foreground(),
                     iconSize = DsRoundedIcons.messageSize,
                     modifier = Modifier.size(32.dp)
                 )
@@ -601,7 +602,7 @@ fun AssistantMessageFooter(
         payload?.takeIf(String::isNotBlank)?.let { raw -> { open(raw) } }
     }
     Row(
-        modifier = modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 2.dp),
+        modifier = modifier.fillMaxWidth().padding(horizontal = AntiGemDesign.spacing.lg, vertical = AntiGemDesign.spacing.xxs),
         verticalAlignment = Alignment.CenterVertically
     ) {
         DsIconButton(
@@ -613,12 +614,12 @@ fun AssistantMessageFooter(
                 clipboard.setPrimaryClip(clip)
                 AppToastHelper.showToast(context.getString(R.string.message_bubble_copied_response), ChatToastType.SUCCESS)
             },
-            tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.4f),
+            tint = MaterialTheme.colorScheme.onSurfaceVariant,
             iconSize = DsRoundedIcons.messageSize,
             modifier = Modifier.size(32.dp)
         )
 
-        Spacer(modifier = Modifier.width(4.dp))
+        Spacer(modifier = Modifier.width(AntiGemDesign.spacing.xs))
 
         // the whole reply in one selection area (the feed selects one block at a time)
         var showSelectText by remember { mutableStateOf(false) }
@@ -626,7 +627,7 @@ fun AssistantMessageFooter(
             icon = DsIconKind.SelectAll.vector,
             label = stringResource(R.string.message_bubble_select_text),
             onClick = { showSelectText = true },
-            tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.4f),
+            tint = MaterialTheme.colorScheme.onSurfaceVariant,
             iconSize = DsRoundedIcons.messageSize,
             modifier = Modifier.size(32.dp)
         )
@@ -634,7 +635,7 @@ fun AssistantMessageFooter(
             SelectTextSheet(content = message.content) { showSelectText = false }
         }
 
-        if (canRetry) Spacer(modifier = Modifier.width(4.dp))
+        if (canRetry) Spacer(modifier = Modifier.width(AntiGemDesign.spacing.xs))
 
         // a mistaken tap must not replace the reply: ask first
         var confirmRetry by remember { mutableStateOf(false) }
@@ -642,7 +643,7 @@ fun AssistantMessageFooter(
             icon = DsRoundedIcons.Refresh,
             label = stringResource(R.string.message_bubble_regenerate_response),
             onClick = { confirmRetry = true },
-            tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.4f),
+            tint = MaterialTheme.colorScheme.onSurfaceVariant,
             iconSize = DsRoundedIcons.messageSize,
             modifier = Modifier.size(32.dp)
         )
@@ -661,7 +662,7 @@ fun AssistantMessageFooter(
         }
 
         if (usage == null && viewPayload != null) {
-            Spacer(modifier = Modifier.width(4.dp))
+            Spacer(modifier = Modifier.width(AntiGemDesign.spacing.xs))
             DsIconButton(
                 icon = DsRoundedIcons.Code,
                 label = stringResource(R.string.message_bubble_view_raw_request_payload),
@@ -673,12 +674,12 @@ fun AssistantMessageFooter(
         }
 
         if (onShowArtifacts != null && artifactsCount > 0) {
-            Spacer(modifier = Modifier.width(4.dp))
+            Spacer(modifier = Modifier.width(AntiGemDesign.spacing.xs))
             DsIconButton(
                 icon = DsRoundedIcons.Runtime,
                 label = stringResource(R.string.message_bubble_view_artifacts, artifactsCount.toString()),
                 onClick = onShowArtifacts,
-                tint = AppColors.primary,
+                tint = DsRoundedIcons.foreground(),
                 iconSize = DsRoundedIcons.messageSize,
                 modifier = Modifier.size(32.dp)
             )

@@ -3,6 +3,7 @@ package ai.antigem.ui.components
 import ai.antigem.theme.AntiGemDesign
 import ai.antigem.theme.AppColors
 import ai.antigem.core.resources.R
+import ai.antigem.theme.AntiGemDesign
 import ai.antigem.ui.designsystem.DsHairlineDivider
 import ai.antigem.ui.designsystem.DsIconButton
 import ai.antigem.ui.designsystem.DsIconKind
@@ -90,8 +91,8 @@ fun SelectTextSheet(content: String, onDismiss: () -> Unit) {
                         }
                     )
                     Row(
-                        Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        Modifier.padding(horizontal = AntiGemDesign.spacing.lg, vertical = AntiGemDesign.spacing.sm),
+                        horizontalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.sm)
                     ) {
                         DsPresetChip(label = "Formatted", selected = !markdown, onClick = { markdown = false })
                         DsPresetChip(label = "Markdown", selected = markdown, onClick = { markdown = true })
@@ -102,8 +103,8 @@ fun SelectTextSheet(content: String, onDismiss: () -> Unit) {
         ) {
             SelectionContainer(Modifier.fillMaxSize()) {
                 Column(
-                    Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 12.dp),
-                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                    Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = AntiGemDesign.spacing.lg, vertical = AntiGemDesign.spacing.md),
+                    verticalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.xxs)
                 ) {
                     if (markdown) {
                         Text(content, fontFamily = FontFamily.Monospace, fontSize = 13.sp, lineHeight = 19.sp)

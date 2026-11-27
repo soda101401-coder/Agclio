@@ -1,6 +1,8 @@
 package ai.antigem.ui.components
 
 import ai.antigem.theme.AppMotion
+import ai.antigem.theme.AntiGemDesign
+import ai.antigem.ui.designsystem.DsExpandableContent
 
 import ai.antigem.theme.LocalReducedMotion
 
@@ -279,7 +281,7 @@ fun MarkdownBlockView(
                 Text(
                     text = if (block.indent == 0) "• " else "◦ ",
                     fontWeight = FontWeight.Bold,
-                    color = AppColors.primary,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                     fontSize = 15.sp,
                     lineHeight = 24.sp,
                     style = TextStyle(
@@ -306,7 +308,7 @@ fun MarkdownBlockView(
                 Text(
                     text = "${block.number} ",
                     fontWeight = FontWeight.Bold,
-                    color = AppColors.primary,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                     fontSize = 15.sp,
                     lineHeight = 24.sp,
                     style = TextStyle(
@@ -357,15 +359,15 @@ fun MarkdownBlockView(
                 modifier = modifier
                     .fillMaxWidth()
                     .padding(vertical = 5.dp),
-                shape = RoundedCornerShape(6.dp),
+                shape = RoundedCornerShape(AntiGemDesign.radii.sm),
                 color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f)
             ) {
                 Row(modifier = Modifier.height(IntrinsicSize.Min)) {
                     Box(
                         modifier = Modifier
                             .fillMaxHeight()
-                            .width(4.dp)
-                            .background(AppColors.primary)
+                            .width(AntiGemDesign.borders.strong)
+                            .background(MaterialTheme.colorScheme.outline)
                     )
                     Spacer(modifier = Modifier.width(10.dp))
                     FormattedInlineText(
@@ -407,23 +409,23 @@ fun MarkdownAlertView(
     val isDark = isAppInDarkTheme()
     val style = when (alert.type) {
         AlertType.NOTE -> AlertStyle(
-            accentColor = ai.antigem.theme.AppColors.info,
-            lightBg = ai.antigem.theme.AppColors.infoContainer,
-            darkBg = ai.antigem.theme.AppColors.info.copy(alpha = 0.13f),
+            accentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+            lightBg = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f),
+            darkBg = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f),
             defaultTitle = "备注",
             icon = DsRoundedIcons.About
         )
         AlertType.TIP -> AlertStyle(
-            accentColor = ai.antigem.theme.AppColors.success,
-            lightBg = ai.antigem.theme.AppColors.successContainer,
-            darkBg = ai.antigem.theme.AppColors.success.copy(alpha = 0.13f),
+            accentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+            lightBg = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f),
+            darkBg = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f),
             defaultTitle = "提示",
             icon = Icons.Outlined.Lightbulb
         )
         AlertType.IMPORTANT -> AlertStyle(
-            accentColor = ai.antigem.theme.AppColors.accentAlt,
-            lightBg = ai.antigem.theme.AppColors.fill,
-            darkBg = ai.antigem.theme.AppColors.accentAlt.copy(alpha = 0.13f),
+            accentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+            lightBg = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f),
+            darkBg = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f),
             defaultTitle = "重要",
             icon = Icons.Outlined.PriorityHigh
         )
@@ -449,15 +451,15 @@ fun MarkdownAlertView(
         modifier = modifier
             .fillMaxWidth()
             .padding(vertical = 5.dp),
-        shape = RoundedCornerShape(8.dp),
+        shape = RoundedCornerShape(AntiGemDesign.radii.sm),
         color = if (isDark) style.darkBg else style.lightBg,
-        border = BorderStroke(1.dp, style.accentColor.copy(alpha = if (isDark) 0.35f else 0.25f))
+        border = BorderStroke(AntiGemDesign.borders.hairline, style.accentColor.copy(alpha = if (isDark) 0.35f else 0.25f))
     ) {
         Row(modifier = Modifier.height(IntrinsicSize.Min)) {
             Box(
                 modifier = Modifier
                     .fillMaxHeight()
-                    .width(4.dp)
+                    .width(AntiGemDesign.borders.strong)
                     .background(style.accentColor)
             )
             Column(
@@ -473,13 +475,12 @@ fun MarkdownAlertView(
                         imageVector = style.icon,
                         contentDescription = displayTitle,
                         tint = style.accentColor,
-                        modifier = Modifier.size(16.dp)
+                        modifier = Modifier.size(DsRoundedIcons.messageSize)
                     )
                     Spacer(modifier = Modifier.width(6.dp))
                     Text(
                         text = displayTitle,
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 13.sp,
+                        style = AntiGemDesign.typography.rowTitle,
                         color = style.accentColor,
                         letterSpacing = 0.3.sp
                     )
@@ -1216,24 +1217,25 @@ fun MarkdownDetailsView(
         modifier = modifier
             .fillMaxWidth()
             .padding(vertical = 5.dp),
-        shape = RoundedCornerShape(8.dp),
+        shape = RoundedCornerShape(AntiGemDesign.radii.sm),
         color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.onSurface.copy(alpha = 0.1f))
+        border = BorderStroke(AntiGemDesign.borders.hairline, MaterialTheme.colorScheme.onSurface.copy(alpha = 0.1f))
     ) {
         Column(modifier = Modifier.fillMaxWidth()) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clickable { isExpanded = !isExpanded }
-                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                    .heightIn(min = AntiGemDesign.sizes.touchTarget)
+                    .padding(horizontal = AntiGemDesign.spacing.md, vertical = AntiGemDesign.spacing.sm),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Icon(
                     imageVector = DsRoundedIcons.Down,
                     contentDescription = if (isExpanded) stringResource(R.string.agent_tool_call_card_collapse) else stringResource(R.string.agent_tool_call_card_expand),
-                    tint = AppColors.primary,
+                    tint = DsRoundedIcons.foreground(),
                     modifier = Modifier
-                        .size(20.dp)
+                        .size(DsRoundedIcons.messageSize)
                         .rotate(rotationAngle)
                 )
                 Spacer(modifier = Modifier.width(8.dp))
@@ -1243,11 +1245,7 @@ fun MarkdownDetailsView(
                 )
             }
 
-            AnimatedVisibility(
-                visible = isExpanded,
-                enter = AppMotion.Transitions.expand(LocalReducedMotion.current),
-                exit = AppMotion.Transitions.collapse(LocalReducedMotion.current)
-            ) {
+            DsExpandableContent(expanded = isExpanded) {
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
