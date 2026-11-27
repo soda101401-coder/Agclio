@@ -5,49 +5,30 @@ import ai.antigem.ui.designsystem.DsRoundedIcons
 import ai.antigem.core.resources.R
 import ai.antigem.data.daemon.ProjectItem
 import ai.antigem.theme.AntiGemDesign
-import ai.antigem.theme.AppMotion
-import ai.antigem.theme.pressScaleFeedback
-import androidx.compose.animation.animateColorAsState
-import androidx.compose.foundation.background
-import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.material.icons.outlined.KeyboardArrowDown
-import androidx.compose.runtime.getValue
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 import ai.antigem.ui.designsystem.DsIconButton
+import ai.antigem.ui.designsystem.DsActionItem
+import ai.antigem.ui.designsystem.DsButton
+import ai.antigem.ui.designsystem.DsButtonKind
+import ai.antigem.ui.designsystem.DsHairlineDivider
+import ai.antigem.ui.designsystem.DsSectionHeader
 import ai.antigem.ui.designsystem.DsFloatingPopover
 import ai.antigem.ui.designsystem.DsIconKind
-import ai.antigem.ui.designsystem.dsSoftSelectedFill
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Refresh
-import androidx.compose.material.icons.outlined.Check
-import androidx.compose.material.icons.outlined.Close
-import androidx.compose.material.icons.outlined.CloudDownload
-import androidx.compose.material.icons.outlined.CloudUpload
-import androidx.compose.material.icons.outlined.Folder
-import androidx.compose.material.icons.outlined.FolderOpen
 import androidx.compose.material.icons.outlined.FolderOff
-import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -125,23 +106,29 @@ fun ProjectPickerContent(
     inline: Boolean = false
 ) {
     val colors = MaterialTheme.colorScheme
+    val openFolderLabel = stringResource(R.string.workspace_picker_open_folder)
+    val gitRepoLabel = stringResource(R.string.workspace_picker_git_repo)
+    val createCloudLabel = stringResource(R.string.workspace_picker_create_cloud)
+    val manageLabel = stringResource(R.string.workspace_picker_manage)
     val actions = buildList<Triple<ImageVector, String, () -> Unit>> {
-        if (editable) add(Triple(DsRoundedIcons.FolderOpen, "打开文件夹", onBrowseFolder))
-        onCloneRepo?.takeIf { editable }?.let { add(Triple(Icons.Outlined.CloudDownload, "Git 仓库", it)) }
-        onCreateCloud?.let { add(Triple(Icons.Outlined.CloudUpload, "新建云项目", it)) }
-        onManageWorkspaces?.let { add(Triple(DsRoundedIcons.Settings, "管理工作区", it)) }
+        if (editable) add(Triple(DsRoundedIcons.FolderOpen, openFolderLabel, onBrowseFolder))
+        onCloneRepo?.takeIf { editable }?.let { add(Triple(DsRoundedIcons.Download, gitRepoLabel, it)) }
+        onCreateCloud?.let { add(Triple(DsRoundedIcons.Cloud, createCloudLabel, it)) }
+        onManageWorkspaces?.let { add(Triple(DsRoundedIcons.Settings, manageLabel, it)) }
     }
     Column(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 6.dp)) {
         Row(Modifier.fillMaxWidth().padding(start = 8.dp), verticalAlignment = Alignment.CenterVertically) {
             Text(
-                text = "工作区", style = MaterialTheme.typography.titleMedium,
+                text = stringResource(R.string.workspace_picker_title), style = MaterialTheme.typography.titleMedium,
                 fontWeight = FontWeight.SemiBold, color = colors.onSurface,
                 modifier = Modifier.weight(1f)
             )
             if (onChangeWorkingDirectory != null) {
-                TextButton(onClick = onChangeWorkingDirectory) {
-                    Text(stringResource(R.string.agent_working_directory))
-                }
+                DsButton(
+                    text = stringResource(R.string.agent_working_directory),
+                    onClick = onChangeWorkingDirectory,
+                    kind = DsButtonKind.TEXT
+                )
             }
             if (onRefresh != null) {
                 DsIconButton(
@@ -159,7 +146,7 @@ fun ProjectPickerContent(
             )
         }
         if (!editable) {
-            Text("当前会话的工作区已绑定", style = MaterialTheme.typography.bodySmall,
+            Text(stringResource(R.string.workspace_picker_bound), style = MaterialTheme.typography.bodySmall,
                 color = colors.onSurfaceVariant, modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp))
         }
         val listedProjects = if (activeProject != null && projects.none { it.path == activeProject.path })
@@ -170,8 +157,8 @@ fun ProjectPickerContent(
         ) {
             if (allowNoWorkspace) item(key = "local_none") {
                 WorkspacePickerRow(
-                    title = "无工作区",
-                    description = "不指定项目目录", icon = Icons.Outlined.FolderOff,
+                    title = stringResource(R.string.workspace_picker_none),
+                    description = stringResource(R.string.workspace_picker_none_description), icon = Icons.Outlined.FolderOff,
                     selected = !cloudSelected && activeProject?.path.isNullOrBlank(), index = 0, count = 1,
                     enabled = editable
                 ) {
@@ -179,9 +166,10 @@ fun ProjectPickerContent(
                 }
             }
             if (listedProjects.isNotEmpty()) item(key = "local_header") {
-                Text("本地工作区", style = MaterialTheme.typography.labelMedium,
-                    fontWeight = FontWeight.Medium, color = colors.onSurfaceVariant,
-                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
+                DsSectionHeader(
+                    title = stringResource(R.string.workspace_picker_local),
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
+                )
             }
             itemsIndexed(listedProjects, key = { _, project -> project.path }) { index, project ->
                 WorkspacePickerRow(
@@ -199,35 +187,27 @@ fun ProjectPickerContent(
             }
         }
         if (actions.isNotEmpty()) {
-                ai.antigem.ui.designsystem.DsHairlineDivider(Modifier.padding(vertical = 8.dp))
-                Column(Modifier.padding(horizontal = 4.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    actions.chunked(2).forEach { pair ->
-                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            pair.forEach { (icon, label, action) ->
-                                val interaction = remember { MutableInteractionSource() }
-                                Row(
-                                    modifier = Modifier.weight(1f)
-                                        .pressScaleFeedback(interaction, pressedScale = 0.98f)
-                                        .clip(RoundedCornerShape(14.dp))
-                                        .background(colors.surfaceVariant)
-                                        .clickable(interactionSource = interaction, indication = null, role = Role.Button) {
-                                            onDismiss()
-                                            action()
-                                        }
-                                        .heightIn(min = 48.dp).padding(horizontal = 12.dp, vertical = 8.dp),
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Icon(icon, null, Modifier.size(18.dp), tint = colors.onSurfaceVariant)
-                                    Text(label, style = MaterialTheme.typography.labelLarge,
-                                        fontWeight = FontWeight.Medium, color = colors.onSurface,
-                                        maxLines = 2, overflow = TextOverflow.Ellipsis)
-                                }
-                            }
-                            if (pair.size == 1 && actions.size > 1) Spacer(Modifier.weight(1f))
+            DsHairlineDivider(Modifier.padding(vertical = 8.dp))
+            Column(
+                Modifier.padding(horizontal = AntiGemDesign.spacing.xs),
+                verticalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.xs)
+            ) {
+                actions.chunked(2).forEach { pair ->
+                    Row(horizontalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.xs)) {
+                        pair.forEach { (icon, label, action) ->
+                            DsButton(
+                                text = label,
+                                onClick = { onDismiss(); action() },
+                                kind = DsButtonKind.OUTLINE,
+                                leadingIcon = icon,
+                                modifier = Modifier.weight(1f),
+                                minHeight = 48.dp
+                            )
                         }
+                        if (pair.size == 1 && actions.size > 1) Spacer(Modifier.weight(1f))
                     }
                 }
+            }
         }
     }
 }
@@ -243,37 +223,33 @@ fun WorkspacePickerRow(
     enabled: Boolean = true,
     onClick: () -> Unit
 ) {
-    val colors = MaterialTheme.colorScheme
-    val interaction = remember { MutableInteractionSource() }
     val haptic = LocalHapticFeedback.current
-    val fill by animateColorAsState(
-        if (selected) dsSoftSelectedFill() else Color.Transparent,
-        animationSpec = AppMotion.standardTween(AppMotion.Durations.FAST, AntiGemDesign.reducedMotion),
-        label = "workspace_selection_fill"
-    )
-    Row(
-        Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 1.dp)
-            .pressScaleFeedback(interaction, pressedScale = 0.98f)
-            .clip(RoundedCornerShape(16.dp)).background(fill)
-            .selectable(selected, enabled = enabled, role = Role.RadioButton, interactionSource = interaction, indication = null, onClick = {
-                if (!selected) haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                onClick()
-            })
-            .heightIn(min = if (description.isNullOrBlank()) 48.dp else 60.dp)
-            .padding(horizontal = 12.dp, vertical = 8.dp),
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Icon(icon, null, Modifier.size(20.dp), tint = colors.onSurfaceVariant)
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-            Text(title, style = MaterialTheme.typography.bodyLarge, color = colors.onSurface,
-                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
-                maxLines = 1, overflow = TextOverflow.Ellipsis)
-            if (!description.isNullOrBlank()) {
-                Text(description, style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant,
-                    maxLines = 1, overflow = TextOverflow.Ellipsis)
+    DsActionItem(
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                Text(
+                    title,
+                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                if (!description.isNullOrBlank()) {
+                    Text(
+                        description,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = LocalContentColor.current.copy(alpha = 0.7f),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
             }
+        },
+        leadingIcon = { Icon(icon, null) },
+        selected = selected,
+        enabled = enabled,
+        onClick = {
+            if (!selected) haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+            onClick()
         }
-        if (selected) Icon(DsRoundedIcons.Check, null, Modifier.size(20.dp), tint = colors.onSurface)
-    }
+    )
 }
