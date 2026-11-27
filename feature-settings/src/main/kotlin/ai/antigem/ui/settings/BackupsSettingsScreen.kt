@@ -5,6 +5,8 @@
 
 package ai.antigem.ui.settings
 
+import ai.antigem.ui.designsystem.DsRoundedIcons
+
 import androidx.annotation.StringRes
 import ai.antigem.core.resources.R
 import androidx.compose.ui.res.stringResource
@@ -370,7 +372,7 @@ private fun BackupsSubScreen(
         DsSettingsGroup(1, containerColor = cardBg) {
             DsSettingsRow(
                 title = stringResource(R.string.agclio_ui_backup_server),
-                icon = Icons.Default.Terminal,
+                icon = DsRoundedIcons.Terminal,
                 trailing = {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
@@ -410,7 +412,7 @@ private fun BackupsSubScreen(
                 )
                 1 -> DsSettingsRow(
                     title = stringResource(R.string.agclio_ui_backup_chats_title),
-                    icon = Icons.Outlined.Chat,
+                    icon = DsRoundedIcons.Chat,
                     showChevron = true,
                     onClick = {
                         if (isAnyServerRunning) {
@@ -583,7 +585,7 @@ private fun BackupsSubScreen(
                 singleLine = true,
                 trailingIcon = {
                     DsIconButton(
-                        icon = Icons.Outlined.FolderOpen,
+                        icon = DsRoundedIcons.FolderOpen,
                         label = stringResource(R.string.settings_dialog_choose_file),
                         onClick = { filePickerLauncher.launch("*/*") }
                     )
@@ -634,7 +636,7 @@ private fun BackupNote(text: String) {
         horizontalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         Icon(
-            imageVector = Icons.Outlined.Lock,
+            imageVector = DsRoundedIcons.Lock,
             contentDescription = null,
             tint = ai.antigem.theme.AppColors.warning,
             modifier = Modifier.size(15.dp).padding(top = 1.dp)
@@ -878,7 +880,7 @@ private fun ProjectsBackupRestorePage(
             Column(modifier = Modifier.fillMaxSize()) {
                 DsTopBar(
                     title = stringResource(R.string.agclio_ui_backup_projects),
-                    navigationIcon = Icons.AutoMirrored.Filled.ArrowBack,
+                    navigationIcon = DsRoundedIcons.Back,
                     navigationDescription = stringResource(R.string.accounts_ui_close),
                     onNavigateBack = onDismiss
                 )
@@ -1031,7 +1033,7 @@ private fun ProjectsBackupRestorePage(
                                         DsSettingsRow(
                                             title = proj.name,
                                             subtitle = proj.path,
-                                            icon = Icons.Outlined.Folder,
+                                            icon = DsRoundedIcons.Folder,
                                             trailing = {
                                                 DsCheckbox(
                                                     checked = isSelected,
@@ -1070,7 +1072,7 @@ private fun ProjectsBackupRestorePage(
                             modifier = Modifier.fillMaxWidth(),
                             kind = DsButtonKind.PRIMARY,
                             enabled = selectedCount > 0,
-                            leadingIcon = Icons.Outlined.Archive
+                            leadingIcon = DsRoundedIcons.Archive
                         )
                     }
                 } else {
@@ -1095,7 +1097,7 @@ private fun ProjectsBackupRestorePage(
                             singleLine = true,
                             trailingIcon = {
                                 DsIconButton(
-                                    icon = Icons.Outlined.FolderOpen,
+                                    icon = DsRoundedIcons.FolderOpen,
                                     label = stringResource(R.string.settings_dialog_choose_file),
                                     onClick = { filePickerLauncher.launch("*/*") }
                                 )
@@ -1142,7 +1144,7 @@ private fun ProjectsBackupRestorePage(
                                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                                             modifier = Modifier.padding(vertical = 2.dp)
                                         ) {
-                                            Icon(Icons.Outlined.Folder, contentDescription = null, tint = AppColors.primary, modifier = Modifier.size(16.dp))
+                                            Icon(DsRoundedIcons.Folder, contentDescription = null, tint = AppColors.primary, modifier = Modifier.size(16.dp))
                                             Column {
                                                 Text(item.name, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                                                 if (item.originalPath.isNotBlank()) {
@@ -1424,7 +1426,7 @@ private fun ExecutionStatusDialog(
                     title = stringResource(R.string.agclio_ui_backup_logs),
                     trailing = {
                         Icon(
-                            if (logsExpanded) Icons.Default.KeyboardArrowUp else Icons.Default.KeyboardArrowDown,
+                            if (logsExpanded) DsRoundedIcons.Up else DsRoundedIcons.Down,
                             contentDescription = null,
                             tint = MaterialTheme.colorScheme.onSurfaceVariant
                         )

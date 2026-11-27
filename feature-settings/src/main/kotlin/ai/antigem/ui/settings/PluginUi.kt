@@ -1,5 +1,7 @@
 package ai.antigem.ui.settings
 
+import ai.antigem.ui.designsystem.DsRoundedIcons
+
 import ai.antigem.core.resources.R
 import androidx.compose.ui.res.stringResource
 import android.content.ContentValues
@@ -47,7 +49,7 @@ fun PluginIcon(source: String, size: Dp = 40.dp) {
     val shape = RoundedCornerShape(size / 4)
     val fallback: @Composable () -> Unit = {
         Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.primary.copy(alpha = 0.12f)), contentAlignment = Alignment.Center) {
-            Icon(Icons.Outlined.Extension, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(size / 2))
+            Icon(DsRoundedIcons.Extensions, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(size / 2))
         }
     }
     Box(Modifier.size(size).clip(shape)) {
@@ -141,7 +143,7 @@ fun MarkdownViewerDialog(title: String, markdown: String, fileName: String, onDi
                 Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text(title, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f).padding(start = 8.dp))
                     DsIconButton(
-                        icon = Icons.Outlined.Download,
+                        icon = DsRoundedIcons.Download,
                         label = stringResource(R.string.full_screen_image_dialog_download),
                         onClick = { scope.launch { saveToDownloads(context, fileName, markdown) } }
                     )

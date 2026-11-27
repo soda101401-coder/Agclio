@@ -1,5 +1,7 @@
 package ai.antigem.ui.settings
 
+import ai.antigem.ui.designsystem.DsRoundedIcons
+
 import ai.antigem.ui.designsystem.DsSettingsRow
 import ai.antigem.ui.designsystem.DsSettingsGroup
 import ai.antigem.ui.designsystem.DsHintBanner
@@ -90,12 +92,12 @@ fun CascadeMcpCatalogDialog(
                         DsSettingsRow(title = plugin.title.ifBlank { plugin.id },
                             subtitle = listOfNotNull(plugin.id.takeIf { it.isNotBlank() },
                                 if (plugin.remote?.template != null) "远程" else "Stdio").joinToString(" · "),
-                            icon = Icons.Outlined.Extension, showChevron = true,
+                            icon = DsRoundedIcons.Extensions, showChevron = true,
                             trailing = {
                                 when {
-                                    isInstalled -> Icon(Icons.Default.Check, "已安装", tint = QuotaGreen)
+                                    isInstalled -> Icon(DsRoundedIcons.Check, "已安装", tint = QuotaGreen)
                                     isInstalling -> CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
-                                    else -> DsIconButton(icon = Icons.Default.Add, label = "安装",
+                                    else -> DsIconButton(icon = DsRoundedIcons.Add, label = "安装",
                                         onClick = { selectedPlugin = plugin })
                                 }
                             },
@@ -157,7 +159,7 @@ private fun CascadePluginCard(
                 Text("远程", style = AntiGemDesign.typography.rowTitle)
                 Text(remoteTemplate.serverUrl.toString(), style = MaterialTheme.typography.bodySmall, fontFamily = FontFamily.Monospace)
             }
-            if (plugin.readme.isNotBlank()) DsSettingsRow(title = "README", icon = Icons.Outlined.Description,
+            if (plugin.readme.isNotBlank()) DsSettingsRow(title = "README", icon = DsRoundedIcons.File,
                 showChevron = true, onClick = onViewReadme)
         }
     }
@@ -200,7 +202,7 @@ fun ReadmePreviewDialog(
             isLoading -> DsLoadingRow(label = "正在加载 README…")
             error != null -> DsHintBanner(text = error.orEmpty(), tone = DsStatusTone.DANGER)
             !content.isNullOrBlank() -> SettingsContentCard { MarkdownContent(content = content.orEmpty()) }
-            else -> DsEmptyState(icon = Icons.Outlined.Description, title = "暂无 README 内容")
+            else -> DsEmptyState(icon = DsRoundedIcons.File, title = "暂无 README 内容")
         }
     }
 }

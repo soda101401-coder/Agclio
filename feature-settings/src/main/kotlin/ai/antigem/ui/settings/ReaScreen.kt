@@ -1,5 +1,7 @@
 package ai.antigem.ui.settings
 
+import ai.antigem.ui.designsystem.DsRoundedIcons
+
 import ai.antigem.ui.designsystem.DsTextField
 import ai.antigem.ui.designsystem.DsHintBanner
 import ai.antigem.ui.designsystem.DsStatusTone
@@ -111,7 +113,7 @@ fun ReaScreen(
             Surface(shape = RoundedCornerShape(12.dp), color = (if (state.isError) MaterialTheme.colorScheme.error else QuotaGreen).copy(alpha = 0.1f)) {
                 Row(Modifier.fillMaxWidth().padding(start = 14.dp, top = 4.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text(msg, fontSize = 12.5.sp, color = if (state.isError) MaterialTheme.colorScheme.error else QuotaGreen, modifier = Modifier.weight(1f))
-                    IconButton(onClick = ReaManager::clearMessage) { Icon(Icons.Default.Close, stringResource(R.string.browser_screen_dismiss), Modifier.size(18.dp)) }
+                    IconButton(onClick = ReaManager::clearMessage) { Icon(DsRoundedIcons.Close, stringResource(R.string.browser_screen_dismiss), Modifier.size(18.dp)) }
                 }
             }
         }
@@ -134,7 +136,7 @@ fun ReaScreen(
                 shape = RoundedCornerShape(12.dp)
             ) {
                 Icon(
-                    if (showInstallSteps) Icons.Outlined.ExpandLess else Icons.Outlined.ExpandMore,
+                    if (showInstallSteps) DsRoundedIcons.Up else DsRoundedIcons.Down,
                     contentDescription = null,
                     modifier = Modifier.size(18.dp)
                 )
@@ -160,10 +162,10 @@ fun ReaScreen(
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     when {
                         state.filesVersion == null -> Button(enabled = !busy, onClick = ReaManager::downloadSetupFiles) {
-                            Icon(Icons.Outlined.Download, null, Modifier.size(18.dp)); Spacer(Modifier.width(8.dp)); Text(stringResource(R.string.android_dev_screen_get_setup_files))
+                            Icon(DsRoundedIcons.Download, null, Modifier.size(18.dp)); Spacer(Modifier.width(8.dp)); Text(stringResource(R.string.android_dev_screen_get_setup_files))
                         }
                         state.filesUpdate != null -> Button(enabled = !busy, onClick = ReaManager::downloadSetupFiles) {
-                            Icon(Icons.Outlined.Download, null, Modifier.size(18.dp)); Spacer(Modifier.width(8.dp)); Text(stringResource(R.string.android_dev_screen_update_to_v, state.filesUpdate.toString()))
+                            Icon(DsRoundedIcons.Download, null, Modifier.size(18.dp)); Spacer(Modifier.width(8.dp)); Text(stringResource(R.string.android_dev_screen_update_to_v, state.filesUpdate.toString()))
                         }
                         else -> OutlinedButton(enabled = !busy, onClick = ReaManager::downloadSetupFiles) { Text(stringResource(R.string.android_dev_screen_download_again)) }
                     }
@@ -376,7 +378,7 @@ private fun InstallStep(state: ReaManager.State, cardBg: Color, cardBorder: Bord
             }
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Button(enabled = plan.isNotEmpty(), onClick = { ReaManager.installAll(plan) }) {
-                    Icon(Icons.Outlined.Download, null, Modifier.size(18.dp)); Spacer(Modifier.width(8.dp))
+                    Icon(DsRoundedIcons.Download, null, Modifier.size(18.dp)); Spacer(Modifier.width(8.dp))
                     Text(if (plan.isEmpty()) stringResource(R.string.android_dev_screen_nothing_to_install) else stringResource(R.string.android_dev_screen_install_selected, plan.size.toString()))
                 }
                 TextButton(onClick = {
@@ -511,7 +513,7 @@ private fun SkillPluginCard(
         Hint(stringResource(R.string.rea_screen_a_skills_only_plugin_from_the_antigem))
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Button(enabled = !busy, onClick = ReaManager::installSkillPlugin) {
-                Icon(Icons.Outlined.Extension, null, Modifier.size(18.dp)); Spacer(Modifier.width(8.dp))
+                Icon(DsRoundedIcons.Extensions, null, Modifier.size(18.dp)); Spacer(Modifier.width(8.dp))
                 Text(if (state.pluginInstalled) stringResource(R.string.android_dev_screen_update_skill) else stringResource(R.string.android_dev_screen_install_skill))
             }
             TextButton(onClick = onOpenPlugins) { Text(stringResource(R.string.android_dev_screen_plugins)) }
@@ -675,7 +677,7 @@ internal fun ReaServerDialog(
                     DsHintBanner(text = stringResource(R.string.rea_screen_rea_is_not_installed_yet_set_it), tone = DsStatusTone.WARNING)
                     if (onOpenRea != null) DsSettingsGroup(1) {
                         DsSettingsRow(title = stringResource(R.string.rea_groups_screen_open_rea_setup),
-                            icon = Icons.Outlined.Settings, showChevron = true, onClick = onOpenRea)
+                            icon = DsRoundedIcons.Settings, showChevron = true, onClick = onOpenRea)
                     }
                 }
                 if (ai.antigem.data.preferences.AuthPreferences.currentRemoteMode) {
@@ -817,7 +819,7 @@ private fun CopyLine(text: String, mono: Boolean = false) {
         Box(Modifier.weight(1f)) {
             if (mono) Mono(text) else Text(text, fontSize = 12.5.sp, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.8f))
         }
-        IconButton(onClick = { clipboard.setText(AnnotatedString(text)) }) { Icon(Icons.Outlined.ContentCopy, stringResource(R.string.copy_text), Modifier.size(18.dp)) }
+        IconButton(onClick = { clipboard.setText(AnnotatedString(text)) }) { Icon(DsRoundedIcons.Copy, stringResource(R.string.copy_text), Modifier.size(18.dp)) }
     }
 }
 

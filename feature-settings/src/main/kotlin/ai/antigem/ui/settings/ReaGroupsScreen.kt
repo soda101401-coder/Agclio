@@ -1,5 +1,7 @@
 package ai.antigem.ui.settings
 
+import ai.antigem.ui.designsystem.DsRoundedIcons
+
 import ai.antigem.core.resources.R
 import ai.antigem.data.rea.ReaManager
 import ai.antigem.theme.AntiGemDesign
@@ -135,7 +137,7 @@ private fun GroupList(
                         DsButton(
                             text = stringResource(R.string.rea_groups_screen_new_group),
                             enabled = state.groups.isNotEmpty() || state.filesReady,
-                            leadingIcon = Icons.Outlined.Add,
+                            leadingIcon = DsRoundedIcons.Add,
                             onClick = { onDialog(GroupDialog.Create) }
                         )
                         DsButton(
@@ -221,7 +223,7 @@ private fun GroupCard(
             }
             Box {
                 DsIconButton(
-                    icon = Icons.Default.MoreVert,
+                    icon = DsRoundedIcons.More,
                     label = stringResource(R.string.text_selection_more),
                     onClick = { menu = true }
                 )
@@ -301,7 +303,7 @@ private fun GroupEditor(
                 Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         DsIconButton(
-                            icon = Icons.AutoMirrored.Outlined.ArrowBack,
+                            icon = DsRoundedIcons.Back,
                             label = stringResource(R.string.rea_groups_screen_back_to_groups),
                             onClick = onBack
                         )
@@ -313,7 +315,7 @@ private fun GroupEditor(
                             )
                         }
                         DsIconButton(
-                            icon = Icons.Outlined.Edit,
+                            icon = DsRoundedIcons.Edit,
                             label = stringResource(R.string.agy_cloud_ui_rename),
                             onClick = onEditInfo
                         )

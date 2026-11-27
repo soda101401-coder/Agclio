@@ -1,5 +1,7 @@
 package ai.antigem.ui.settings
 
+import ai.antigem.ui.designsystem.DsRoundedIcons
+
 import ai.antigem.core.resources.R
 import ai.antigem.ui.designsystem.DsSettingsRow
 import ai.antigem.ui.designsystem.DsSettingsGroup
@@ -181,7 +183,7 @@ fun AndroidAutomationScreen(cardBg: Color, cardBorder: BorderStroke, onOpenAdbCo
                 adbError?.let { DsHintBanner(text = it, icon = Icons.Outlined.ErrorOutline, tone = DsStatusTone.DANGER) }
                 DsHintBanner(
                     text = stringResource(R.string.agclio_ui_restricted_settings),
-                    icon = Icons.Outlined.Info,
+                    icon = DsRoundedIcons.About,
                     tone = DsStatusTone.WARNING,
                     actionLabel = stringResource(R.string.android_automation_screen_open_app_info),
                     onAction = {

@@ -1,5 +1,7 @@
 package ai.antigem.ui.settings
 
+import ai.antigem.ui.designsystem.DsRoundedIcons
+
 import ai.antigem.ui.designsystem.DsSettingsGroup
 import ai.antigem.ui.designsystem.DsSettingsRow
 import ai.antigem.ui.designsystem.DsSwitch
@@ -74,7 +76,7 @@ fun AgentMemoryEntryRow(onClick: () -> Unit, modifier: Modifier = Modifier) {
             Box(
                 Modifier.size(40.dp).clip(RoundedCornerShape(12.dp)).background(MaterialTheme.colorScheme.primary.copy(alpha = 0.12f)),
                 contentAlignment = Alignment.Center
-            ) { Icon(Icons.Outlined.Memory, null, tint = MaterialTheme.colorScheme.primary) }
+            ) { Icon(DsRoundedIcons.Memory, null, tint = MaterialTheme.colorScheme.primary) }
             Spacer(Modifier.width(14.dp))
             Column(Modifier.weight(1f)) {
                 Text(stringResource(R.string.agent_memory_screen_agent_memory_history), fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
@@ -84,7 +86,7 @@ fun AgentMemoryEntryRow(onClick: () -> Unit, modifier: Modifier = Modifier) {
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
-            Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+            Icon(DsRoundedIcons.Right, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
 }
@@ -193,7 +195,7 @@ fun AgentMemoryScreen(onOpenHistory: (() -> Unit)? = null) {
                 } else {
                     DsSettingsRow(
                         title = stringResource(R.string.agent_memory_screen_saved_chats),
-                        icon = Icons.Outlined.Memory, showChevron = true, onClick = onOpenHistory
+                        icon = DsRoundedIcons.Memory, showChevron = true, onClick = onOpenHistory
                     )
                 }
             }
@@ -212,7 +214,7 @@ fun AgentMemoryScreen(onOpenHistory: (() -> Unit)? = null) {
                 text = stringResource(R.string.browser_screen_add),
                 onClick = { editing = MemoryBridgeClient.Memory() },
                 kind = DsButtonKind.TEXT,
-                leadingIcon = Icons.Outlined.Add,
+                leadingIcon = DsRoundedIcons.Add,
                 minHeight = 36.dp
             )
         }
@@ -260,7 +262,7 @@ fun AgentMemoryScreen(onOpenHistory: (() -> Unit)? = null) {
                 )
             }
             if (memories.isEmpty() && !loading && loadError == null) {
-                DsEmptyState(icon = Icons.Outlined.Memory, title = stringResource(R.string.agclio_chat_no_memories))
+                DsEmptyState(icon = DsRoundedIcons.Memory, title = stringResource(R.string.agclio_chat_no_memories))
             }
 
             val always = memories.filter { it.isAlways }.sortedByDescending { it.updated }

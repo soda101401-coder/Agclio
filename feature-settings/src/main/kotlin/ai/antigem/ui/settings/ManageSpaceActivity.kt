@@ -1,5 +1,7 @@
 package ai.antigem.ui.settings
 
+import ai.antigem.ui.designsystem.DsRoundedIcons
+
 import ai.antigem.theme.AppColors
 import ai.antigem.core.resources.R
 import androidx.compose.ui.res.stringResource
@@ -248,7 +250,7 @@ private fun ManageSpaceScreen(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 DsIconButton(
-                    icon = Icons.AutoMirrored.Filled.ArrowBack,
+                    icon = DsRoundedIcons.Back,
                     label = stringResource(R.string.agent_approval_panel_back),
                     onClick = onBack
                 )

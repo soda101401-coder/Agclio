@@ -1,5 +1,7 @@
 package ai.antigem.ui.settings
 
+import ai.antigem.ui.designsystem.DsRoundedIcons
+
 import ai.antigem.ui.designsystem.DsExpandableContent
 import ai.antigem.ui.designsystem.DsSettingsRow
 import ai.antigem.ui.designsystem.DsSettingsGroup
@@ -74,12 +76,12 @@ fun PluginRepositoriesTab(busy: Boolean, runOperation: (suspend () -> String?) -
                     Text(stringResource(R.string.plugin_repositories_tab_how_to_lay_out_a_github_repo, PluginRepositories.INDEX.toString()), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 DsIconButton(
-                    icon = Icons.Outlined.Visibility,
+                    icon = DsRoundedIcons.Eye,
                     label = stringResource(R.string.plugin_repositories_tab_view_guide),
                     onClick = { guide = runCatching { readBundledGuide(context) }.getOrElse { "找不到指南：${it.message}" } }
                 )
                 DsIconButton(
-                    icon = Icons.Outlined.Download,
+                    icon = DsRoundedIcons.Download,
                     label = stringResource(R.string.plugin_repositories_tab_download_guide),
                     onClick = { scope.launch { saveToDownloads(context, "agclio-plugin-repository.md", readBundledGuide(context)) } }
                 )
@@ -132,12 +134,12 @@ fun PluginRepositoriesTab(busy: Boolean, runOperation: (suspend () -> String?) -
                         }
                         if (repo.label in PluginRepositories.loading) CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
                         else DsIconButton(
-                            icon = Icons.Outlined.Refresh,
+                            icon = DsRoundedIcons.Refresh,
                             label = stringResource(R.string.bridge_ui_check_for_updates),
                             onClick = { scope.launch { PluginRepositories.refresh(repo) } }
                         )
                         DsIconButton(
-                            icon = Icons.Outlined.Delete,
+                            icon = DsRoundedIcons.Delete,
                             label = stringResource(R.string.plugin_repositories_tab_remove_repository),
                             onClick = { PluginRepositories.remove(repo) }
                         )
