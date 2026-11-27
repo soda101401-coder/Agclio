@@ -42,7 +42,6 @@ import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.Close
-import androidx.compose.material.icons.outlined.CloudDownload
 import androidx.compose.material.icons.outlined.Code
 import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.Delete
@@ -685,7 +684,7 @@ private fun ProviderEditor(
                                 kind = DsButtonKind.OUTLINE,
                                 enabled = canFetch && !fetching && baseUrl.isNotBlank(),
                                 loading = fetching,
-                                leadingIcon = Icons.Outlined.CloudDownload
+                                leadingIcon = DsRoundedIcons.Download
                             )
                             Spacer(Modifier.width(4.dp))
                             fetchRaw?.let { raw ->
