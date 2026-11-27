@@ -264,9 +264,9 @@ fun GitSourceControlView(
                         icon = DsRoundedIcons.Download,
                         label = stringResource(R.string.git_source_control_view_pull),
                         onClick = { showPullDialog = true },
-                        modifier = Modifier.size(28.dp),
+                        modifier = Modifier.size(32.dp),
                         tint = MaterialTheme.colorScheme.onSurface,
-                        iconSize = 16.dp
+                        iconSize = DsRoundedIcons.fileTreeSize
                     )
 
                     // Push Button with Unpushed Commit Count Badge
@@ -276,9 +276,9 @@ fun GitSourceControlView(
                             icon = DsRoundedIcons.Upload,
                             label = stringResource(R.string.git_source_control_view_push),
                             onClick = { showPushDialog = true },
-                            modifier = Modifier.size(28.dp),
+                            modifier = Modifier.size(32.dp),
                             tint = if (unpushedCount > 0) AppColors.primary else MaterialTheme.colorScheme.onSurface,
-                            iconSize = 16.dp
+                            iconSize = DsRoundedIcons.fileTreeSize
                         )
                         if (unpushedCount > 0) {
                             Surface(
@@ -305,9 +305,9 @@ fun GitSourceControlView(
                             icon = DsRoundedIcons.Archive,
                             label = stringResource(R.string.git_source_control_view_stash),
                             onClick = { showStashMenu = true },
-                            modifier = Modifier.size(28.dp),
+                            modifier = Modifier.size(32.dp),
                             tint = MaterialTheme.colorScheme.onSurface,
-                            iconSize = 16.dp
+                            iconSize = DsRoundedIcons.fileTreeSize
                         )
 
                         DsAnchoredPopup(
@@ -361,9 +361,9 @@ fun GitSourceControlView(
                             showConfigDialog = true
                         }
                     },
-                    modifier = Modifier.size(28.dp),
+                    modifier = Modifier.size(32.dp),
                     tint = MaterialTheme.colorScheme.onSurface,
-                    iconSize = 16.dp
+                    iconSize = DsRoundedIcons.fileTreeSize
                 )
 
                 // Refresh Button
@@ -371,9 +371,9 @@ fun GitSourceControlView(
                     icon = DsRoundedIcons.Refresh,
                     label = stringResource(R.string.agent_sheet_ui_refresh),
                     onClick = { refreshGitData() },
-                    modifier = Modifier.size(28.dp),
+                    modifier = Modifier.size(32.dp),
                     tint = MaterialTheme.colorScheme.onSurface,
-                    iconSize = 16.dp
+                    iconSize = DsRoundedIcons.fileTreeSize
                 )
             }
         }
@@ -510,9 +510,9 @@ fun GitSourceControlView(
                                     icon = DsRoundedIcons.Remove,
                                     label = stringResource(R.string.git_source_control_view_unstage_all),
                                     onClick = { showUnstageAllDialog = true },
-                                    modifier = Modifier.size(24.dp),
+                                    modifier = Modifier.size(32.dp),
                                     tint = MaterialTheme.colorScheme.onSurface,
-                                    iconSize = 14.dp
+                                    iconSize = DsRoundedIcons.fileTreeSize
                                 )
                             }
                         )
@@ -552,9 +552,9 @@ fun GitSourceControlView(
                                         icon = DsRoundedIcons.Undo,
                                         label = stringResource(R.string.git_source_control_view_discard_all),
                                         onClick = { showDiscardAllDialog = true },
-                                        modifier = Modifier.size(24.dp),
+                                        modifier = Modifier.size(32.dp),
                                         tint = ai.antigem.theme.AppColors.danger,
-                                        iconSize = 13.dp
+                                        iconSize = DsRoundedIcons.fileTreeSize
                                     )
                                     DsIconButton(
                                         icon = DsRoundedIcons.Add,
@@ -566,9 +566,9 @@ fun GitSourceControlView(
                                                 refreshGitData()
                                             }
                                         },
-                                        modifier = Modifier.size(24.dp),
+                                        modifier = Modifier.size(32.dp),
                                         tint = ai.antigem.theme.AppColors.success,
-                                        iconSize = 14.dp
+                                        iconSize = DsRoundedIcons.fileTreeSize
                                     )
                                 }
                             }
@@ -612,9 +612,9 @@ fun GitSourceControlView(
                                         icon = DsRoundedIcons.Undo,
                                         label = stringResource(R.string.git_source_control_view_discard_all_untracked),
                                         onClick = { showDiscardAllUntrackedDialog = true },
-                                        modifier = Modifier.size(24.dp),
+                                        modifier = Modifier.size(32.dp),
                                         tint = ai.antigem.theme.AppColors.danger,
-                                        iconSize = 13.dp
+                                        iconSize = DsRoundedIcons.fileTreeSize
                                     )
                                     DsIconButton(
                                         icon = DsRoundedIcons.Add,
@@ -626,9 +626,9 @@ fun GitSourceControlView(
                                                 refreshGitData()
                                             }
                                         },
-                                        modifier = Modifier.size(24.dp),
+                                        modifier = Modifier.size(32.dp),
                                         tint = ai.antigem.theme.AppColors.success,
-                                        iconSize = 14.dp
+                                        iconSize = DsRoundedIcons.fileTreeSize
                                     )
                                 }
                             }
@@ -1298,9 +1298,9 @@ private fun GitFileRow(
                 icon = DsRoundedIcons.Undo,
                 label = stringResource(R.string.git_source_control_view_discard),
                 onClick = onDiscard,
-                modifier = Modifier.size(24.dp),
+                modifier = Modifier.size(32.dp),
                 tint = ai.antigem.theme.AppColors.danger,
-                iconSize = 13.dp
+                iconSize = DsRoundedIcons.fileTreeSize
             )
         }
 
@@ -1308,9 +1308,9 @@ private fun GitFileRow(
             icon = actionIcon,
             label = actionDesc,
             onClick = onAction,
-            modifier = Modifier.size(24.dp),
+            modifier = Modifier.size(32.dp),
             tint = MaterialTheme.colorScheme.onSurfaceVariant,
-            iconSize = 14.dp
+            iconSize = DsRoundedIcons.fileTreeSize
         )
     }
 }
