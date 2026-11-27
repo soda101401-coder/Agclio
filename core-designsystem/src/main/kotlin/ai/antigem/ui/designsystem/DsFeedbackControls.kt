@@ -45,7 +45,8 @@ fun DsNotificationCard(
     actionLabel: String? = null,
     onAction: (() -> Unit)? = null,
     onDismiss: (() -> Unit)? = null,
-    showDismiss: Boolean = false
+    showDismiss: Boolean = false,
+    backdrop: Boolean = false
 ) {
     val tone = when (type) {
         ChatToastType.SUCCESS -> DsStatusTone.SUCCESS
@@ -59,7 +60,8 @@ fun DsNotificationCard(
     }
     DsFloatingPopover(
         modifier = modifier.widthIn(max = 420.dp).width(IntrinsicSize.Max),
-        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp)
+        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
+        backdrop = backdrop
     ) {
         Row(
             modifier = if (actionLabel == null && onDismiss != null)

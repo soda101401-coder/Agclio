@@ -71,7 +71,7 @@ fun AppNotificationHost(content: @Composable () -> Unit) {
                         dismissOnClickOutside = false
                     )
                 ) {
-                    AppNotificationSnackbarHost(state)
+                    AppNotificationSnackbarHost(state, backdrop = true)
                 }
             }
         }
@@ -81,7 +81,7 @@ fun AppNotificationHost(content: @Composable () -> Unit) {
 
 /** Shared renderer for a separate modal window's actionable notices. */
 @Composable
-fun AppNotificationSnackbarHost(state: SnackbarHostState, modifier: Modifier = Modifier) {
+fun AppNotificationSnackbarHost(state: SnackbarHostState, modifier: Modifier = Modifier, backdrop: Boolean = false) {
     SnackbarHost(hostState = state, modifier = modifier) { data ->
         val reduced = AntiGemDesign.reducedMotion
         val appear = remember(data) { MutableTransitionState(false).apply { targetState = true } }
@@ -99,6 +99,7 @@ fun AppNotificationSnackbarHost(state: SnackbarHostState, modifier: Modifier = M
                 onAction = { data.performAction() },
                 onDismiss = { data.dismiss() },
                 showDismiss = visuals.withDismissAction,
+                backdrop = backdrop,
                 modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)
             )
         }

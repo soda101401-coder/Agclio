@@ -11,17 +11,20 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.unit.dp
 import dev.chrisbanes.haze.HazeState
-import dev.chrisbanes.haze.HazeStyle
-import dev.chrisbanes.haze.HazeTint
-import dev.chrisbanes.haze.hazeEffect
+import dev.chrisbanes.haze.HazeInput
+import dev.chrisbanes.haze.HazeSourceRetention
+import dev.chrisbanes.haze.blur.HazeBlurStyle
+import dev.chrisbanes.haze.blur.HazeColorEffect
+import dev.chrisbanes.haze.blur.hazeBlur
 import dev.chrisbanes.haze.hazeSource
+import dev.chrisbanes.haze.rememberHazeState
 
 private val LocalMaterialBackdrop = compositionLocalOf<HazeState?> { null }
 
 /** One capture coordinator per app host. Standard mode installs no capture or effect modifiers. */
 @Composable
 fun DsMaterialHost(content: @Composable () -> Unit) {
-    val state = remember { HazeState() }
+    val state = rememberHazeState()
     CompositionLocalProvider(LocalMaterialBackdrop provides state, content = content)
 }
 
@@ -43,13 +46,19 @@ fun Modifier.dsMaterialBackdrop(shape: Shape, base: Color): Modifier {
     if (!ThemeManager.frostedGlassEnabled || state == null) return this
     val radius = ThemeManager.glassBlurRadius.dp
     val style = remember(base, radius) {
-        HazeStyle(
-            backgroundColor = base.copy(alpha = 1f),
-            tint = HazeTint(base.copy(alpha = 0.76f)),
-            blurRadius = radius,
-            noiseFactor = 0f,
-            fallbackTint = HazeTint(base.copy(alpha = 1f))
-        )
+        HazeBlurStyle {
+            backgroundColor(base.copy(alpha = 1f))
+            colorEffects(listOf(HazeColorEffect.tint(base.copy(alpha = 0.76f))))
+            blurRadius(radius)
+            noiseFactor(0f)
+            fallbackColorEffect(HazeColorEffect.tint(base.copy(alpha = 1f)))
+        }
     }
-    return clip(shape).hazeEffect(state = state, style = style)
+    return clip(shape).hazeBlur(
+        input = HazeInput.Sources(
+            state = state,
+            retention = HazeSourceRetention.ClearWhenUnavailable
+        ),
+        style = style
+    )
 }

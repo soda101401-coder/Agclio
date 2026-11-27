@@ -156,7 +156,8 @@ internal fun ComposerModelCardPopover(
             DsFloatingPopover(
                 modifier = Modifier.width(composerWidth),
                 contentPadding = PaddingValues(0.dp),
-                cornerRadius = AntiGemDesign.radii.composer
+                cornerRadius = AntiGemDesign.radii.composer,
+                backdrop = true
             ) {
                 Column(
                     Modifier.fillMaxWidth().heightIn(max = 520.dp).verticalScroll(rememberScrollState()).padding(horizontal = 8.dp, vertical = 12.dp)
