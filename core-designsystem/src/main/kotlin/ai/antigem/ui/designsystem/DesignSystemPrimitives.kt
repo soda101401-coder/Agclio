@@ -443,12 +443,12 @@ fun DsFloatingPopover(
     Surface(
         modifier = modifier,
         shape = RoundedCornerShape(cornerRadius),
-        color = containerColor ?: MaterialTheme.colorScheme.surface,
+        color = containerColor ?: dsGroupedCanvasColor(),
         border = BorderStroke(
-            1.dp,
-            MaterialTheme.colorScheme.outlineVariant
+            AntiGemDesign.borders.hairline,
+            MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)
         ),
-        shadowElevation = shadowElevation ?: if (isDark) 0.dp else 4.dp,
+        shadowElevation = shadowElevation ?: if (isDark) 0.dp else 2.dp,
         tonalElevation = 0.dp
     ) {
         Column(
