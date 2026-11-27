@@ -10,7 +10,7 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
-import android.os.Environment
+import ai.antigem.data.local.TermuxStorageSetupManager
 import android.provider.Settings
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -40,6 +40,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -70,16 +71,8 @@ object PermissionUtils {
         }
     }
 
-    fun hasStoragePermission(context: Context): Boolean {
-        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-            Environment.isExternalStorageManager()
-        } else {
-            ContextCompat.checkSelfPermission(
-                context,
-                Manifest.permission.READ_EXTERNAL_STORAGE
-            ) == PackageManager.PERMISSION_GRANTED
-        }
-    }
+    fun hasStoragePermission(context: Context): Boolean =
+        TermuxStorageSetupManager.hasStoragePermission(context)
 
     fun hasAudioPermission(context: Context): Boolean {
         return ContextCompat.checkSelfPermission(
@@ -87,6 +80,17 @@ object PermissionUtils {
             Manifest.permission.RECORD_AUDIO
         ) == PackageManager.PERMISSION_GRANTED
     }
+}
+
+@Composable
+fun rememberStoragePermission(): State<Boolean> {
+    val context = LocalContext.current
+    val granted = remember(context) { mutableStateOf(TermuxStorageSetupManager.hasStoragePermission(context)) }
+    LifecycleResumeEffect(context) {
+        granted.value = TermuxStorageSetupManager.hasStoragePermission(context)
+        onPauseOrDispose {}
+    }
+    return granted
 }
 
 @Composable
@@ -158,20 +162,7 @@ fun AppPermissionsDialog(
 
     fun requestStorage() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-            try {
-                val intent = Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION).apply {
-                    data = Uri.parse("package:${context.packageName}")
-                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                }
-                context.startActivity(intent)
-            } catch (_: Exception) {
-                try {
-                    val intent = Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION).apply {
-                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                    }
-                    context.startActivity(intent)
-                } catch (_: Exception) {}
-            }
+            TermuxStorageSetupManager.requestStoragePermission(context)
         } else {
             storageLegacyLauncher.launch(
                 arrayOf(

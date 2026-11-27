@@ -15,8 +15,8 @@
     <string name="agent_tool_call_card_full_view">"全屏查看"</string>
     <string name="agent_tool_call_card_download_image">"下载图片"</string>
     <string name="agent_tool_call_card_copy_output">"复制输出"</string>
-    <string name="app_permissions_dialog_welcome_to_antigem">"欢迎来到 AntiGem"</string>
-    <string name="app_permissions_dialog_allow_a_few_things_so_antigem_can">"允许一些事情，以便 AntiGem 可以在后台运行并处理你的文件。"</string>
+    <string name="app_permissions_dialog_welcome_to_antigem">"欢迎来到 Agclio"</string>
+    <string name="app_permissions_dialog_allow_a_few_things_so_antigem_can">"允许一些事情，以便 Agclio 可以在后台运行并处理你的文件。"</string>
     <string name="app_permissions_dialog_permissions">"权限"</string>
     <string name="app_permissions_dialog_of_3_allowed">"%1$s 允许 3 个"</string>
     <string name="app_permissions_dialog_you_can_change_these_anytime_in_android">"你可以随时在 Android 设置中更改这些设置。"</string>
@@ -240,7 +240,7 @@
     <string name="raw_payload_dialog_toggle_wrap">"切换包裹"</string>
     <string name="raw_payload_dialog_formatted_json_payload_transmitted_to_google_cloudcode">"传输到 Google CloudCode API 的格式化 JSON 有效负载："</string>
     <string name="raw_payload_dialog_copy_json">"复制 JSON"</string>
-    <string name="shared_chat_viewer_modal_messages_antigem_shared_trajectory">"%1$s 消息 · AntiGem 共享轨迹"</string>
+    <string name="shared_chat_viewer_modal_messages_antigem_shared_trajectory">"%1$s 消息 · Agclio 共享轨迹"</string>
     <string name="shared_chat_viewer_modal_no_messages_found_in_this_trajectory">"在此轨迹中找不到消息"</string>
     <string name="shared_chat_viewer_modal_opening_shared_chat">"打开共享聊天"</string>
     <string name="shared_chat_viewer_modal_reading_trajectory_steps_and_conversation_messages">"读取轨迹步骤和对话消息…"</string>
@@ -385,7 +385,7 @@
     <string name="conversation_export_open_title">"打开导出的对话"</string>
     <string name="conversation_share_no_messages">"没有可分享的消息"</string>
     <string name="conversation_share_error">"分享出错：%1$s"</string>
-    <string name="conversation_share_chooser_title">"分享 AntiGem 对话"</string>
+    <string name="conversation_share_chooser_title">"分享 Agclio 对话"</string>
     <string name="conversation_share_no_chooser">"无法打开分享菜单"</string>
     <string name="chat_telemetry_current_chat">"当前聊天"</string>
     <string name="chat_telemetry_input_tokens">"输入 Token"</string>

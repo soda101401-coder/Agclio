@@ -3,6 +3,9 @@ package ai.antigem.ui.agents
 import ai.antigem.ui.designsystem.DsRoundedIcons
 
 import android.app.Application
+import ai.antigem.core.resources.R
+import ai.antigem.ui.settings.SettingsSwitch
+import androidx.compose.ui.res.stringResource
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -150,6 +153,21 @@ internal fun AcpSettings(enabled: Set<AgentKind>) {
                     text = "添加 ACP",
                     onClick = { editing = AcpProvider(AcpPreferences.newId(), "", emptyList()) },
                 )
+            }
+
+            if (AgentKind.AGY in enabled) {
+                var fullAccess by remember { mutableStateOf(preferences.agyFullAccess) }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(stringResource(R.string.agy_acp_full_access), modifier = Modifier.weight(1f))
+                    SettingsSwitch(fullAccess, onCheckedChange = {
+                        preferences.agyFullAccess = it
+                        fullAccess = it
+                        backend.disconnectProvider("agy")
+                    })
+                }
             }
 
             if (enabledList.isNotEmpty()) {

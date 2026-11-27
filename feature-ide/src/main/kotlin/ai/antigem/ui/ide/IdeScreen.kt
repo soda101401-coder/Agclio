@@ -1532,7 +1532,7 @@ fun IdeScreen(
                     if (!p.isNullOrBlank()) {
                         val parent = java.io.File(p).parent
                         if (!parent.isNullOrBlank() && parent != "/") parent else p
-                    } else "~"
+                    } else ai.antigem.data.local.LocalEnvironmentManager.localProjectsBrowsePath(context) ?: "~"
                 }
                 ai.antigem.ui.files.FileExplorerDialog(
                     stateKey = "ide_projects",

@@ -1,5 +1,7 @@
 package ai.antigem.ui.settings
 
+import ai.antigem.data.local.TermuxStorageSetupManager
+import ai.antigem.ui.components.rememberStoragePermission
 import ai.antigem.ui.components.ChatToastType
 
 import ai.antigem.ui.components.AppToastHelper
@@ -591,6 +593,20 @@ internal fun ServersSubScreen(
         }
         if (!remote && !phoneChroot) {
             TermuxStdioBackendSettings(authPrefs, cardBg, enabled = !applying)
+        }
+        if (!remote && android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.R) {
+            val allFilesGranted by rememberStoragePermission()
+            SettingsGroupCard(color = cardBg) {
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(stringResource(R.string.runtime_all_files_access), modifier = Modifier.weight(1f))
+                    SettingsSwitch(allFilesGranted, onCheckedChange = {
+                        TermuxStorageSetupManager.requestStoragePermission(context)
+                    })
+                }
+            }
         }
         DsSectionHeader("当前环境")
         val pages = buildList {

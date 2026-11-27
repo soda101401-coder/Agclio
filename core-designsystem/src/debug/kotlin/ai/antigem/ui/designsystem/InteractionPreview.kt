@@ -24,7 +24,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.tooling.preview.Preview
 
-@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
 @Preview(name = "Interactions · Light", widthDp = 400, showBackground = true)
 @Preview(name = "Interactions · Dark", widthDp = 400, uiMode = Configuration.UI_MODE_NIGHT_YES, showBackground = true)
 @Composable

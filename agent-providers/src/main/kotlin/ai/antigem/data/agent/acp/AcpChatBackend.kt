@@ -1,11 +1,14 @@
 package ai.antigem.data.agent.acp
 
+import ai.antigem.core.resources.R
 import android.app.Application
 import android.net.Uri
 import android.util.Base64
 import ai.antigem.data.local.RuntimeEnvironment
 import ai.antigem.data.local.RuntimeEnvironments
 import ai.antigem.data.local.RuntimeStdioProcess
+import ai.antigem.data.agent.codex.CodexPreferences
+import ai.antigem.data.agent.opencode.OpenCodePreferences
 import ai.antigem.data.agent.AgentChatControlBackend
 import ai.antigem.data.preferences.AuthPreferences
 import ai.antigem.data.remote.AgyAccounts
@@ -61,6 +64,10 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
         val updates: List<JsonObject> = emptyList(),
         val turnResults: List<JsonObject> = emptyList(),
         val runtimeId: String? = null,
+        val nativeSessionDirectory: String? = null,
+        val previousMessageCount: Int = 0,
+        val continuationPending: Boolean = false,
+        val selectedMode: String? = null,
     )
 
     data class Approval(val request: JsonObject, val reply: CompletableDeferred<JsonObject>, val id: String = UUID.randomUUID().toString())
@@ -215,15 +222,22 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
 
     private data class LaunchConfig(val command: List<String>, val environment: Map<String, String>)
 
-    private fun launchConfig(runtime: RuntimeEnvironment, provider: AcpProvider): LaunchConfig {
+    private fun launchConfig(
+        runtime: RuntimeEnvironment,
+        provider: AcpProvider,
+        applyPermissionMode: Boolean = false,
+    ): LaunchConfig {
         val home = runtime.homePath
         fun find(name: String): String? = runCatching {
             runtime.resolveExecutable(name, home)
         }.getOrNull()
 
-        val command = if (provider.id == "opencode") {
-            find("$home/.opencode/bin/opencode")?.let { listOf(it, "acp") } ?: provider.command
-        } else provider.command
+        val command = when {
+            provider.id == "opencode" -> find("$home/.opencode/bin/opencode")?.let { listOf(it, "acp") } ?: provider.command
+            applyPermissionMode && provider.id == "agy" && AcpPreferences.get(app).agyFullAccess ->
+                provider.command + "--dangerously-skip-permissions"
+            else -> provider.command
+        }
         val environment = buildMap {
             if (provider.id == "codex") {
                 find("codex")?.let { put("CODEX_PATH", it) }
@@ -232,6 +246,9 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
                 put("OPENCODE_DISABLE_AUTOUPDATE", "1")
                 val config = "$home/.antigem_bridge/opencode/opencode.json"
                 if (runtime.isRegularFile(config)) put("OPENCODE_CONFIG", config)
+                if (applyPermissionMode && OpenCodePreferences(app).permissionMode.value == OpenCodePreferences.MODE_AUTO) {
+                    put("OPENCODE_PERMISSION", """{"*":"allow"}""")
+                }
             }
             putAll(provider.environment)
         }
@@ -239,7 +256,7 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
     }
 
     private fun launch(runtime: RuntimeEnvironment, provider: AcpProvider, directory: String): RuntimeStdioProcess {
-        val config = launchConfig(runtime, provider)
+        val config = launchConfig(runtime, provider, applyPermissionMode = true)
         return runtime.startStdioProcess(config.command, directory, config.environment)
     }
 
@@ -294,11 +311,15 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
     fun create(agent: AgentKind, provider: AcpProvider, workspace: String): Conversation {
         val runtime = RuntimeEnvironments.current(app)
         executionUnavailable(runtime)?.let { error(it) }
-        val directory = provider.directory.ifBlank {
-            workspace.removePrefix("file://").takeIf { it.startsWith("/") }
-                ?: runtime.homePath
-        }
-        val conversation = Conversation(agent = agent, acpProvider = provider.id, acpProviderName = provider.name, workspaceUri = directory, sessionId = "")
+        val project = workspace.removePrefix("file://").takeIf { it.startsWith("/") }.orEmpty()
+        val conversation = Conversation(
+            agent = agent,
+            acpProvider = provider.id,
+            acpProviderName = provider.name,
+            workspaceUri = project,
+            sessionId = "",
+            workingDirectory = provider.directory.ifBlank { project },
+        )
         mutableSessions.value += conversation.id to SessionState(Transcript(conversation, provider, runtimeId = runtime.id))
         return conversation
     }
@@ -374,7 +395,21 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
     fun send(id: String, text: String, attachments: List<ChatAttachment>) = run(id, generating = true) { executor, client ->
         val current = state(id).transcript
         val prepared = withContext(Dispatchers.IO) { attachments.map { prepareAttachment(id, it, client.capabilities) } }
+        require(text.isNotBlank() || prepared.isNotEmpty()) { "请输入消息或选择受支持的附件" }
         val blocks = buildJsonArray {
+            if (current.continuationPending) {
+                val history = current.messages.take(current.previousMessageCount).takeLast(12)
+                val context = buildJsonArray {
+                    for (message in history) add(buildJsonObject {
+                        put("role", message.role.name.lowercase())
+                        put("content", message.content.takeLast(1_500))
+                    })
+                }
+                if (context.isNotEmpty()) add(buildJsonObject {
+                    put("type", "text")
+                    put("text", "$CONTINUATION_PREFIX$context\n")
+                })
+            }
             if (text.isNotBlank()) add(buildJsonObject { put("type", "text"); put("text", text) })
             val promptCapabilities = client.capabilities.obj("promptCapabilities")
             for (attachment in prepared) {
@@ -433,6 +468,7 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
                     })
                 },
                 turnResults = emptyList(),
+                continuationPending = false,
             ))
         }
         change(id) { it.copy(
@@ -519,7 +555,7 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
             val setup = transcript.setup ?: return@change state
             val options = setup.obj(key) ?: return@change state
             val next = JsonObject(setup + (key to JsonObject(options + (selection to JsonPrimitive(value)))))
-            state.copy(transcript = transcript.copy(setup = next))
+            state.copy(transcript = transcript.copy(setup = next, selectedMode = if (model) transcript.selectedMode else value))
         }
     }
 
@@ -527,7 +563,12 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
         val result = client.setConfigOption(state(id).transcript.conversation.sessionId, configId, value)
         change(id, persist = true) {
             val setup = it.transcript.setup.orEmpty() + result
-            it.copy(transcript = it.transcript.copy(setup = JsonObject(setup)))
+            val category = (it.transcript.setup?.get("configOptions") as? JsonArray)
+                ?.filterIsInstance<JsonObject>()?.firstOrNull { option -> option.str("id") == configId }?.str("category")
+            it.copy(transcript = it.transcript.copy(
+                setup = JsonObject(setup),
+                selectedMode = if (category == "mode" || configId == "mode") value.content else it.transcript.selectedMode,
+            ))
         }
     }
 
@@ -583,8 +624,60 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
         val current = stateOrNull(id) ?: return false
         if (current.transcript.conversation.workspaceUri.removePrefix("file://") == path) return true
         if (!canUpdateWorkspace(id)) return false
-        editConversation(id) { it.copy(workspaceUri = path) }
+        editConversation(id) { conversation ->
+            conversation.copy(
+                workspaceUri = path,
+                workingDirectory = selectedDirectory(conversation),
+            )
+        }
         return stateOrNull(id)?.transcript?.conversation?.workspaceUri == path
+    }
+
+    private fun selectedDirectory(conversation: Conversation): String =
+        conversation.workingDirectory ?: conversation.workspaceUri.removePrefix("file://")
+
+    private fun resolveDirectory(selection: String, runtime: RuntimeEnvironment = RuntimeEnvironments.current(app)): String {
+        val path = selection.ifEmpty { runtime.homePath }
+        if (runtime.id == RuntimeEnvironments.appRuntime(app).id) {
+            val directory = File(path)
+            require(directory.isAbsolute && directory.isDirectory && directory.canExecute()) {
+                "${app.getString(R.string.agent_working_directory_unavailable)} ${directory.path}"
+            }
+            return directory.absolutePath
+        }
+        require(path.startsWith("/")) {
+            "${app.getString(R.string.agent_working_directory_unavailable)} $path"
+        }
+        return path
+    }
+
+    fun changeWorkingDirectory(id: String, selection: String): String? {
+        val session = stateOrNull(id) ?: return null
+        val executor = executors[id]
+        if (session.busy || executor?.turn?.isActive == true || executor?.steering?.isActive == true) {
+            return app.getString(R.string.agent_working_directory_busy)
+        }
+        val runtime = RuntimeEnvironments.current(app)
+        try {
+            resolveDirectory(selection, runtime)
+        } catch (failure: IllegalArgumentException) {
+            return failure.message
+        }
+        if (selectedDirectory(session.transcript.conversation) != selection) {
+            disconnect(id)
+            change(id, persist = true) {
+                val record = it.transcript
+                it.copy(transcript = record.copy(
+                    conversation = record.conversation.copy(workingDirectory = selection),
+                    nativeSessionDirectory = record.nativeSessionDirectory ?: record.conversation
+                        .takeIf { conversation -> conversation.sessionId.isNotBlank() }?.let { conversation ->
+                            selectedDirectory(conversation).ifEmpty { runtime.homePath }
+                        },
+                ))
+            }
+        }
+        open(id)
+        return null
     }
 
     fun disconnectProvider(providerId: String) {
@@ -634,6 +727,7 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
             executor.lastCheckpoint = android.os.SystemClock.elapsedRealtime()
             try {
                 if (state(id).transcript.provider.usesManagedAgyAccount) checkAccount(id, refreshAgy = true)
+                resolveDirectory(selectedDirectory(state(id).transcript.conversation))
                 val existing = executor.client?.takeIf { it.isOpen }
                 val client = existing ?: connect(id, executor)
                 if (existing != null && !state(id).transcript.provider.usesManagedAgyAccount) refreshAgentAccount(id, executor, client)
@@ -682,10 +776,11 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
         val conversation = record.conversation
         if (!record.provider.usesManagedAgyAccount) change(id) { it.copy(transcript = it.transcript.copy(authentication = null)) }
         val revision = ++executor.connectionRevision
+        val runtime = RuntimeEnvironments.current(app)
+        val directory = resolveDirectory(selectedDirectory(conversation), runtime)
         val connection = withContext(NonCancellable + Dispatchers.IO) {
-            val runtime = RuntimeEnvironments.current(app)
             executionUnavailable(runtime, record)?.let { error(it) }
-            val launch = launch(runtime, record.provider, conversation.workspaceUri)
+            val launch = launch(runtime, record.provider, directory)
             AcpConnection(
                 launch.process,
                 onNotification = { envelope -> withContext(Dispatchers.Main.immediate) {
@@ -721,18 +816,38 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
             }
             checkAccount(id)
             executionUnavailable(id)?.let { error(it) }
-            executor.restoring = conversation.sessionId.isNotBlank()
+            val directoryChanged = record.nativeSessionDirectory?.let { it != directory } == true
+            // AGY accepts session/load with a different cwd but still runs commands in the original workspace.
+            // OpenCode requires the original directory when loading or resuming.
+            val newNativeSession = directoryChanged && (
+                record.provider.usesManagedAgyAccount || record.provider.id == "opencode" || !client.canRestoreSession
+            )
+            executor.restoring = conversation.sessionId.isNotBlank() && !newNativeSession
             executor.replay.clear()
-            val setup = if (executor.restoring) client.restoreSession(conversation.sessionId, conversation.workspaceUri, record.provider.mcpServers)
-                else client.newSession(conversation.workspaceUri, record.provider.mcpServers)
-            val sessionId = setup.str("sessionId") ?: conversation.sessionId
-            require(sessionId.isNotBlank()) { "ACP Agent 未返回会话标识" }
+            var setup = if (executor.restoring) client.restoreSession(conversation.sessionId, directory, record.provider.mcpServers)
+                else client.newSession(directory, record.provider.mcpServers)
+            val sessionId = setup.str("sessionId") ?: conversation.sessionId.takeIf { executor.restoring }
+            require(!sessionId.isNullOrBlank()) { "ACP Agent 未返回会话标识" }
+            setup = restoreMode(client, record, sessionId, setup)
             change(id, persist = true) {
-                it.copy(transcript = it.transcript.copy(
-                    conversation = conversation.copy(sessionId = sessionId),
-                    messages = reconcileAcpHistory(it.transcript.messages, executor.replay.map { message -> message.copy(isStreaming = false) }),
+                val transcript = it.transcript
+                val previousCount = if (newNativeSession) transcript.messages.size else transcript.previousMessageCount
+                val replay = executor.replay.mapNotNull { message ->
+                    val content = message.content
+                    if (message.role == MessageRole.USER && content.startsWith(CONTINUATION_PREFIX)) {
+                        content.substringAfter('\n', "").trimStart().takeIf(String::isNotEmpty)
+                            ?.let { message.copy(content = it, isStreaming = false) }
+                    } else message.copy(isStreaming = false)
+                }
+                it.copy(transcript = transcript.copy(
+                    conversation = transcript.conversation.copy(sessionId = sessionId),
+                    messages = transcript.messages.take(previousCount) +
+                        reconcileAcpHistory(transcript.messages.drop(previousCount), replay),
                     initialization = client.initialization,
                     setup = setup,
+                    nativeSessionDirectory = directory,
+                    previousMessageCount = previousCount,
+                    continuationPending = newNativeSession || transcript.continuationPending,
                 ))
             }
             executor.client = client
@@ -744,6 +859,30 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
             executor.restoring = false
             executor.replay.clear()
         }
+    }
+
+    private suspend fun restoreMode(client: AcpClient, record: Transcript, sessionId: String, setup: JsonObject): JsonObject {
+        val preferred = record.selectedMode ?: if (
+            record.provider.id == "codex" &&
+            CodexPreferences(app).permissionMode.value == CodexPreferences.MODE_FULL
+        ) "agent-full-access" else return setup
+        val config = (setup["configOptions"] as? JsonArray)?.filterIsInstance<JsonObject>()
+            ?.firstOrNull { it.str("category") == "mode" || it.str("id") == "mode" }
+        if (config != null) {
+            val supported = (config["options"] as? JsonArray)?.filterIsInstance<JsonObject>()
+                ?.any { it.str("value") == preferred } == true
+            if (supported && config.str("currentValue") != preferred) {
+                val configId = config.str("id") ?: return setup
+                return JsonObject(setup + client.setConfigOption(sessionId, configId, JsonPrimitive(preferred)))
+            }
+            return setup
+        }
+        val modes = setup.obj("modes") ?: return setup
+        val supported = (modes["availableModes"] as? JsonArray)?.filterIsInstance<JsonObject>()
+            ?.any { it.str("id") == preferred } == true
+        if (!supported || modes.str("currentModeId") == preferred) return setup
+        client.setMode(sessionId, preferred)
+        return JsonObject(setup + ("modes" to JsonObject(modes + ("currentModeId" to JsonPrimitive(preferred)))))
     }
 
     private suspend fun requestApproval(id: String, executor: Executor, request: JsonObject): JsonObject {
@@ -954,6 +1093,9 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
     }
 
     companion object {
+        private const val CONTINUATION_PREFIX =
+            "Context from the previous native session. Use as conversation history and continue in the current working directory: "
+
         @Volatile private var instance: AcpChatBackend? = null
         fun get(app: Application): AcpChatBackend = instance ?: synchronized(this) {
             instance ?: AcpChatBackend(app).also { instance = it }

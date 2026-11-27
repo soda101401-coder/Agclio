@@ -1,5 +1,9 @@
 package ai.antigem.data.agent.codex
 
+import ai.antigem.core.resources.R
+import ai.antigem.data.local.LocalEnvironmentManager
+import ai.antigem.data.local.chroot.ChrootManager
+import ai.antigem.data.preferences.AuthPreferences
 import android.app.Application
 import android.util.Log
 import ai.antigem.data.agent.AgentChatBackend
@@ -207,6 +211,7 @@ class CodexChatBackend(
     /** Threads that exist in Codex (a new chat exists only in the app until its first message). */
     private val created = HashSet<String>()
     private val running = HashSet<String>()
+    private val directoryPreferences = application.getSharedPreferences("codex_working_directories", android.content.Context.MODE_PRIVATE)
     private val localConversations = LinkedHashMap<String, Conversation>()
     private val pendingAll = LinkedHashMap<String, CodexPending>()
     private var lastServerList: List<Conversation> = emptyList()
@@ -561,7 +566,9 @@ class CodexChatBackend(
             createdAt = (t.long("createdAt") ?: 0L) * 1000,
             updatedAt = (t.long("updatedAt") ?: t.long("createdAt") ?: 0L) * 1000,
             isRunning = t.o("status").str("type") == "active",
-            workspaceUri = if (cwd.isBlank()) "" else "file://$cwd",
+            workspaceUri = directoryPreferences.getString("workspace:$id", null)
+                ?: if (cwd.isBlank()) "" else "file://$cwd",
+            workingDirectory = directoryPreferences.getString("cwd:$id", null),
             parentConversationId = parent,
             subagentRole = if (parent == null) null else (t.str("agentNickname") ?: spawn.str("agent_nickname") ?: t.str("agentRole") ?: spawn.str("agent_role")),
             subagentTypeName = if (parent == null) null else (t.str("agentRole") ?: spawn.str("agent_role")),
@@ -605,6 +612,57 @@ class CodexChatBackend(
         val conv = store.currentConversation.value ?: return
         if (conv.agent != AgentKind.CODEX || conv.id in createdSnapshot() || path.isBlank()) return
         store.currentConversation.value = conv.copy(workspaceUri = if (path.startsWith("file://")) path else "file://$path")
+    }
+
+    fun canChangeWorkingDirectory(): Boolean =
+        !AuthPreferences.currentRemoteMode && !ChrootManager.isActiveNow()
+
+    fun updateWorkspace(path: String) {
+        val conversation = store.currentConversation.value?.takeIf { it.agent == AgentKind.CODEX } ?: return
+        val updated = conversation.copy(
+            workspaceUri = path,
+            workingDirectory = conversation.workingDirectory ?: workspacePath(conversation).orEmpty(),
+        )
+        store.currentConversation.value = updated
+        saveWorkingDirectory(updated)
+    }
+
+    fun changeWorkingDirectory(id: String, directory: String): String? {
+        val conversation = store.currentConversation.value?.takeIf { it.id == id && it.agent == AgentKind.CODEX }
+            ?: return null
+        if (!canChangeWorkingDirectory()) return application.getString(R.string.agent_working_directory_unavailable)
+        if (_isStreaming.value || _queuedMessages.value.isNotEmpty()) {
+            return application.getString(R.string.agent_working_directory_busy)
+        }
+        val updated = conversation.copy(workingDirectory = directory)
+        validateExecutionDirectory(updated)?.let { return it }
+        store.currentConversation.value = updated
+        saveWorkingDirectory(updated)
+        return null
+    }
+
+    private fun saveWorkingDirectory(conversation: Conversation) {
+        val directory = conversation.workingDirectory ?: return
+        if (conversation.id !in createdSnapshot()) return
+        directoryPreferences.edit()
+            .putString("cwd:${conversation.id}", directory)
+            .putString("workspace:${conversation.id}", conversation.workspaceUri)
+            .apply()
+    }
+
+    private fun executionDirectory(conversation: Conversation): String? {
+        val project = workspacePath(conversation)
+        if (!canChangeWorkingDirectory()) return project
+        return (conversation.workingDirectory ?: project).orEmpty()
+            .ifEmpty { LocalEnvironmentManager.getHomeDir(application).absolutePath }
+    }
+
+    private fun validateExecutionDirectory(conversation: Conversation): String? {
+        if (!canChangeWorkingDirectory()) return null
+        val path = executionDirectory(conversation) ?: return null
+        val directory = java.io.File(path)
+        return if (directory.isAbsolute && directory.isDirectory && directory.canExecute()) null
+            else "${application.getString(R.string.agent_working_directory_unavailable)} $path"
     }
 
     override fun selectConversation(id: String) {
@@ -698,6 +756,10 @@ class CodexChatBackend(
         if (content.isBlank() && atts.isEmpty()) return
         val conv = store.currentConversation.value ?: return
         if (conv.agent != AgentKind.CODEX) return
+        validateExecutionDirectory(conv)?.let {
+            _toasts.tryEmit(it)
+            return
+        }
         // commands are read without the app's hidden notes (its global context goes in front of messages)
         if (atts.isEmpty() && runCommand(conv, ai.antigem.data.remote.PromptExpansion.collapse(content).trim())) return
         if (_state.value.isBlocking) {
@@ -753,7 +815,7 @@ class CodexChatBackend(
                 publishConversations()
                 val mode = prefs.permissionMode.value
                 val r = client.rpc("thread/start", buildJsonObject {
-                    workspacePath(updated)?.let { put("cwd", it) }
+                    executionDirectory(updated)?.let { put("cwd", it) }
                     _selectedModelId.value.takeIf { it.isNotBlank() }?.let { put("model", it) }
                     put("approvalPolicy", CodexPreferences.approvalPolicy(mode))
                     put("sandbox", CodexPreferences.sandboxMode(mode))
@@ -777,6 +839,7 @@ class CodexChatBackend(
             val mode = prefs.permissionMode.value
             val r = client.rpc("turn/start", buildJsonObject {
                 put("threadId", threadId)
+                if (canChangeWorkingDirectory()) executionDirectory(updated)?.let { put("cwd", it) }
                 put("input", input)
                 put("clientUserMessageId", clientId)
                 _selectedModelId.value.takeIf { it.isNotBlank() }?.let { put("model", it) }
@@ -819,6 +882,7 @@ class CodexChatBackend(
         val cur = store.currentConversation.value
         if (cur?.id == tempId) store.currentConversation.value = cur.copy(id = threadId, sessionId = threadId)
         localConversations[threadId] = (local ?: cur ?: Conversation(id = threadId, agent = AgentKind.CODEX)).copy(id = threadId, sessionId = threadId)
+        localConversations[threadId]?.let(::saveWorkingDirectory)
         // the app's context went with the first message, which the temporary id was marked for
         val gc = ai.antigem.data.context.GlobalContext
         if (gc.firstMessageBody() != null) {
@@ -887,6 +951,7 @@ class CodexChatBackend(
             }
             backendScope.launch(worker) {
                 localConversations.remove(id)
+                directoryPreferences.edit().remove("cwd:$id").remove("workspace:$id").apply()
                 lastServerList = lastServerList.filter { it.id != id }
                 synchronized(created) { created.remove(id) }
                 publishConversations()
@@ -1089,9 +1154,13 @@ class CodexChatBackend(
 
     /** Creates the thread of the fresh chat [conv] now (on [worker]); its id, or null after a toast. */
     private suspend fun createThread(conv: Conversation): String? {
+        validateExecutionDirectory(conv)?.let {
+            _toasts.tryEmit(it)
+            return null
+        }
         val mode = prefs.permissionMode.value
         val r = client.rpc("thread/start", buildJsonObject {
-            workspacePath(conv)?.let { put("cwd", it) }
+            executionDirectory(conv)?.let { put("cwd", it) }
             _selectedModelId.value.takeIf { it.isNotBlank() }?.let { put("model", it) }
             put("approvalPolicy", CodexPreferences.approvalPolicy(mode))
             put("sandbox", CodexPreferences.sandboxMode(mode))

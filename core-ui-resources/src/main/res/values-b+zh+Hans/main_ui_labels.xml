@@ -51,7 +51,7 @@
     <string name="main_ui_could_not_copy_to_the_agent_s">"无法将 %1$s 复制到智能体所在的设备：%2$s"</string>
     <string name="main_ui_could_not_start_audio_recording">"无法开始录音"</string>
     <string name="main_ui_couldn_t_open_the_browser">"无法打开浏览器：%1$s"</string>
-    <string name="main_ui_custom_antigem_plugins">"自定义 AntiGem 插件"</string>
+    <string name="main_ui_custom_antigem_plugins">"自定义 Agclio 插件"</string>
     <string name="main_ui_custom_commands">"自定义命令"</string>
     <string name="main_ui_d">"%1$s 天前"</string>
     <string name="main_ui_dictation">"语音输入：%1$s"</string>

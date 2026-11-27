@@ -48,6 +48,10 @@ class AcpPreferences private constructor(context: Context) {
         mutableProviders.value = providers
     }
 
+    var agyFullAccess: Boolean
+        get() = prefs.getBoolean("agy_full_access", false)
+        set(value) { prefs.edit().putBoolean("agy_full_access", value).apply() }
+
     fun selection(agent: AgentKind): String = prefs.getString(agent.name, null).orEmpty()
 
     fun select(agent: AgentKind, provider: String) {

@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="settings_section_main_title">"设置与偏好"</string>
-    <string name="settings_section_main_subtitle">"自定义 AntiGem 的使用体验"</string>
+    <string name="settings_section_main_subtitle">"自定义 Agclio 的使用体验"</string>
     <string name="settings_section_themes_title">"主题"</string>
     <string name="settings_section_themes_subtitle">"深色、浅色与跟随系统切换"</string>
     <string name="settings_section_appearance_title">"外观"</string>
@@ -80,7 +80,7 @@
     <string name="settings_section_termux_api_title">"Termux:API"</string>
     <string name="settings_section_termux_api_subtitle">"选择 termux-api 命令的处理方式"</string>
     <string name="settings_section_changelog_title">"更新内容"</string>
-    <string name="settings_section_changelog_subtitle">"AntiGem 各版本及其变更"</string>
+    <string name="settings_section_changelog_subtitle">"Agclio 各版本及其变更"</string>
     <string name="settings_section_about_title">"关于"</string>
     <string name="settings_section_about_subtitle">"应用版本、检查更新与项目仓库"</string>
     <string name="settings_online">"在线"</string>
@@ -164,7 +164,7 @@
     <string name="settings_device_admin_failed">"无法打开设备管理设置：%1$s"</string>
     <string name="settings_system_settings_failed">"无法打开设置：%1$s"</string>
     <string name="settings_space_manager_failed">"无法打开存储管理：%1$s"</string>
-    <string name="settings_up_to_date">"AntiGem 已是最新版本！"</string>
+    <string name="settings_up_to_date">"Agclio 已是最新版本！"</string>
     <string name="settings_update_check_failed">"检查更新失败：%1$s"</string>
     <string name="settings_bridge_saved">"已将 agy_ide_bridge 保存到“下载”！"</string>
     <string name="settings_bridge_export_failed">"导出桥接程序失败"</string>

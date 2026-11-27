@@ -279,7 +279,7 @@ class OpenCodeTranscriptTest {
         for (attempt in 2..5) t.apply("session.retry.scheduled", obj("""{"sessionID":"ses_r","attempt":$attempt,"error":{"type":"provider.rate-limit","message":"overloaded"}}"""))
         assertEquals(4, t.retries)
         assertTrue(t.retries > OpenCodeTranscript.MAX_RETRIES)
-        assertTrue(t.retryNotice!!.contains("retry 4 of 3"))
+        assertTrue(t.retryNotice!!.contains("第 4/3 次重试"))
         assertTrue(t.isWaitingOnModel)
         t.addError("Gave up after 3 retries", "The provider kept failing: overloaded")
         t.apply("session.execution.interrupted", obj("""{"sessionID":"ses_r","reason":"user"}"""))

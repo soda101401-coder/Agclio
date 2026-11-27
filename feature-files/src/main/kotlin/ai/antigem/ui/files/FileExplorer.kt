@@ -1,5 +1,7 @@
 package ai.antigem.ui.files
 
+import ai.antigem.ui.components.rememberStoragePermission
+
 import ai.antigem.ui.designsystem.DsRoundedIcons
 
 import androidx.core.view.WindowCompat
@@ -863,20 +865,17 @@ fun FileExplorer(
     ) { padding ->
         CompositionLocalProvider(LocalExplorerSide provides side) {
         Box(Modifier.fillMaxSize().padding(padding)) {
-            // the phone tab without storage access: what to do, and a reload once it is allowed
-            var storageOk by remember(side) { mutableStateOf(side != ExplorerSide.PHONE || ai.antigem.data.local.TermuxStorageSetupManager.hasStoragePermission(context)) }
-            if (!storageOk) {
-                LaunchedEffect(Unit) {
-                    while (!storageOk) {
-                        kotlinx.coroutines.delay(1500)
-                        if (ai.antigem.data.local.TermuxStorageSetupManager.hasStoragePermission(context)) { storageOk = true; reload(silent = false) }
-                    }
-                }
+            val storageGranted by rememberStoragePermission()
+            val storageOk = side != ExplorerSide.PHONE || storageGranted
+            var previousStorageAccess by remember(side) { mutableStateOf(storageOk) }
+            LaunchedEffect(storageOk) {
+                if (storageOk && !previousStorageAccess) reload(silent = false)
+                previousStorageAccess = storageOk
             }
             when {
-                !storageOk && (!loaded || entries.isEmpty()) -> EmptyState(
+                !storageOk -> EmptyState(
                     DsRoundedIcons.Device, "允许访问这台手机的文件",
-                    "AntiGem 需要「所有文件访问权限」才能显示和复制这台手机的存储内容。"
+                    "Agclio 需要「所有文件访问权限」才能显示和复制这台手机的存储内容。"
                 ) {
                     DsButton(
                         text = stringResource(R.string.app_permissions_dialog_allow),

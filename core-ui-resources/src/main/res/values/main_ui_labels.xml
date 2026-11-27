@@ -51,7 +51,7 @@
     <string name="main_ui_could_not_copy_to_the_agent_s">"Could not copy %1$s to the agent's machine: %2$s"</string>
     <string name="main_ui_could_not_start_audio_recording">"Could not start audio recording"</string>
     <string name="main_ui_couldn_t_open_the_browser">"Couldn't open the browser: %1$s"</string>
-    <string name="main_ui_custom_antigem_plugins">"Custom AntiGem plugins"</string>
+    <string name="main_ui_custom_antigem_plugins">"Custom Agclio plugins"</string>
     <string name="main_ui_custom_commands">"Custom commands"</string>
     <string name="main_ui_d">"%1$sd"</string>
     <string name="main_ui_dictation">"Dictation: %1$s"</string>

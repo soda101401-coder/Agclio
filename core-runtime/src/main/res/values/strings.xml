@@ -39,7 +39,7 @@
     <string name="notification_rootfs_preparing_dirs">Preparing directory structure...</string>
     <string name="notification_rootfs_failed">Installation Failed</string>
     <string name="notification_rootfs_network_error">Network error</string>
-    <string name="notification_rootfs_release_name">AntiGem Rootfs (%1$s)</string>
+    <string name="notification_rootfs_release_name">Agclio Rootfs (%1$s)</string>
     <string name="notification_rootfs_download_title">Downloading %1$s</string>
     <string name="notification_rootfs_download_title_pct">Downloading %1$s (%2$d%%)</string>
     <string name="notification_rootfs_download_pct">Downloading Linux Rootfs (%1$d%%)</string>

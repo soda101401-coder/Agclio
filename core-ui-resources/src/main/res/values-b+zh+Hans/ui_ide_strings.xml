@@ -64,7 +64,7 @@
     <string name="ide_execution_runner_running">"运行：%1$s"</string>
     <string name="ide_execution_runner_finished_exited">"完成/退出"</string>
     <string name="ide_screen_toggle_sidebar">"切换侧边栏"</string>
-    <string name="ide_screen_antigem_ide">"antiGem IDE"</string>
+    <string name="ide_screen_antigem_ide">"Agclio IDE"</string>
     <string name="ide_screen_more_editor_options">"更多编辑器选项"</string>
     <string name="ide_screen_word_wrap">"自动换行"</string>
     <string name="ide_screen_find_in_file">"在文件中查找"</string>

@@ -49,7 +49,7 @@ class TrajectoryErrorIngestionTest {
         val mdBlocks = parseMarkdownBlocks(asstMsg.content)
         val agentErr = mdBlocks.filterIsInstance<MarkdownBlock.AgentError>().firstOrNull()
         assertNotNull(agentErr)
-        assertEquals("Model Configuration Error", agentErr!!.title)
+        assertEquals("模型配置错误", agentErr!!.title)
         assertEquals("Agent execution terminated due to error.", agentErr.userMessage)
         assertEquals("failed to construct executor: unknown model key MODEL_XYZ: model not found", agentErr.shortError)
         assertEquals("stack trace ... model not found", agentErr.fullError)

@@ -4,6 +4,7 @@ import ai.antigem.ui.designsystem.DsRoundedIcons
 
 import ai.antigem.theme.AppColors
 import ai.antigem.core.resources.R
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -31,6 +32,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import ai.antigem.data.daemon.IdeApiClient
 import ai.antigem.data.daemon.ProjectItem
+import ai.antigem.data.local.LocalEnvironmentManager
 import ai.antigem.theme.AntiGemDesign
 import ai.antigem.ui.designsystem.DsActionPair
 import ai.antigem.ui.designsystem.DsButton
@@ -55,7 +57,10 @@ fun WorkspaceFolderBrowserDialog(
     onDismiss: () -> Unit
 ) {
     val scope = rememberCoroutineScope()
-    var currentPath by remember { mutableStateOf(initialPath?.takeIf { it.isNotBlank() } ?: "~") }
+    val context = LocalContext.current
+    val startPath = initialPath?.takeIf { it.isNotBlank() }
+        ?: LocalEnvironmentManager.localProjectsBrowsePath(context)
+    var currentPath by remember { mutableStateOf(startPath ?: "~") }
     var parentPath by remember { mutableStateOf("") }
     var directories by remember { mutableStateOf<List<ProjectItem>>(emptyList()) }
     var isLoading by remember { mutableStateOf(true) }
@@ -81,7 +86,7 @@ fun WorkspaceFolderBrowserDialog(
     }
 
     LaunchedEffect(Unit) {
-        loadDir(initialPath?.takeIf { it.isNotBlank() })
+        loadDir(startPath)
     }
 
     Dialog(onDismissRequest = onDismiss) {
