@@ -4,6 +4,11 @@ import ai.antigem.theme.AntiGemDesign
 import ai.antigem.theme.AppColors
 import ai.antigem.core.resources.R
 import ai.antigem.ui.designsystem.DsButton
+import ai.antigem.ui.designsystem.dsGroupedCanvasColor
+import ai.antigem.ui.designsystem.DsRoundedIcons
+import ai.antigem.ui.designsystem.DsSegmentOption
+import ai.antigem.ui.designsystem.DsSlidingSelector
+import ai.antigem.ui.designsystem.DsActionPair
 import ai.antigem.ui.designsystem.DsButtonKind
 import ai.antigem.ui.designsystem.DsIconButton
 import ai.antigem.ui.designsystem.DsIconKind
@@ -157,12 +162,12 @@ Available slash commands: /goal, /schedule, /browser, /plan, /grill-me, /teamwor
             modifier = Modifier
                 .fillMaxWidth(0.95f)
                 .fillMaxHeight(0.82f)
-                .padding(8.dp)
+                .padding(AntiGemDesign.spacing.sm)
         ) {
             Column(
                 modifier = Modifier
                     .fillMaxSize()
-                    .padding(16.dp)
+                    .padding(AntiGemDesign.spacing.lg)
             ) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -171,16 +176,15 @@ Available slash commands: /goal, /schedule, /browser, /plan, /grill-me, /teamwor
                 ) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Icon(
-                            imageVector = Icons.Outlined.Psychology,
+                            imageVector = DsRoundedIcons.Agent,
                             contentDescription = null,
                             tint = AppColors.primary,
-                            modifier = Modifier.size(24.dp)
+                            modifier = Modifier.size(DsRoundedIcons.popoverSize)
                         )
-                        Spacer(modifier = Modifier.width(8.dp))
+                        Spacer(modifier = Modifier.width(AntiGemDesign.spacing.sm))
                         Text(
                             text = stringResource(R.string.chat_telemetry_dialog_chat_system_prompt),
-                            fontSize = 17.sp,
-                            fontWeight = FontWeight.Bold,
+                            style = MaterialTheme.typography.titleLarge,
                             color = MaterialTheme.colorScheme.onSurface
                         )
                     }
@@ -200,46 +204,27 @@ Available slash commands: /goal, /schedule, /browser, /plan, /grill-me, /teamwor
                     }
                 }
 
-                Spacer(modifier = Modifier.height(8.dp))
+                Spacer(modifier = Modifier.height(AntiGemDesign.spacing.sm))
 
-                TabRow(
-                    selectedTabIndex = selectedTab,
-                    containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f),
-                    contentColor = AppColors.primary,
-                    modifier = Modifier.clip(RoundedCornerShape(8.dp))
-                ) {
-                    Tab(
-                        selected = selectedTab == 0,
-                        onClick = { selectedTab = 0 },
-                        text = {
-                            Text(
-                                text = stringResource(R.string.custom_system_prompt_dialog_active_prompt),
-                                fontSize = 12.5.sp,
-                                fontWeight = if (selectedTab == 0) FontWeight.Bold else FontWeight.Normal
-                            )
-                        }
-                    )
-                    Tab(
-                        selected = selectedTab == 1,
-                        onClick = { selectedTab = 1 },
-                        text = {
-                            Text(
-                                text = stringResource(R.string.custom_system_prompt_dialog_custom_override),
-                                fontSize = 12.5.sp,
-                                fontWeight = if (selectedTab == 1) FontWeight.Bold else FontWeight.Normal
-                            )
-                        }
-                    )
-                }
+                DsSlidingSelector(
+                    options = listOf(
+                        DsSegmentOption(0, stringResource(R.string.custom_system_prompt_dialog_active_prompt)),
+                        DsSegmentOption(1, stringResource(R.string.custom_system_prompt_dialog_custom_override))
+                    ),
+                    selected = selectedTab,
+                    onSelect = { selectedTab = it },
+                    modifier = Modifier.fillMaxWidth(),
+                    equalWidth = true
+                )
 
-                Spacer(modifier = Modifier.height(10.dp))
+                Spacer(modifier = Modifier.height(AntiGemDesign.spacing.sm))
 
                 if (selectedTab == 0) {
                     // Full compiled Antigravity System Prompt
                     Surface(
-                        shape = RoundedCornerShape(10.dp),
-                        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f),
-                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f)),
+                        shape = RoundedCornerShape(AntiGemDesign.radii.md),
+                        color = dsGroupedCanvasColor(),
+                        border = BorderStroke(AntiGemDesign.borders.hairline, MaterialTheme.colorScheme.outlineVariant),
                         modifier = Modifier
                             .fillMaxWidth()
                             .weight(1f)
@@ -248,14 +233,12 @@ Available slash commands: /goal, /schedule, /browser, /plan, /grill-me, /teamwor
                             Column(
                                 modifier = Modifier
                                     .fillMaxSize()
-                                    .padding(12.dp)
+                                    .padding(AntiGemDesign.spacing.md)
                                     .verticalScroll(rememberScrollState())
                             ) {
                                 Text(
                                     text = defaultSystemPrompt,
-                                    fontSize = 11.5.sp,
-                                    lineHeight = 16.sp,
-                                    fontFamily = FontFamily.Monospace,
+                                    style = AntiGemDesign.typography.codeBlock,
                                     color = MaterialTheme.colorScheme.onSurface
                                 )
                             }
@@ -276,42 +259,34 @@ Available slash commands: /goal, /schedule, /browser, /plan, /grill-me, /teamwor
                     )
                 }
 
-                Spacer(modifier = Modifier.height(12.dp))
+                Spacer(modifier = Modifier.height(AntiGemDesign.spacing.md))
 
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    if (selectedTab == 1 && promptText.isNotBlank()) {
+                if (selectedTab == 1) {
+                    if (promptText.isNotBlank()) {
                         DsButton(
                             text = stringResource(R.string.claude_providers_page_reset),
                             onClick = { promptText = "" },
                             kind = DsButtonKind.TEXT,
-                            leadingIcon = Icons.Outlined.RestartAlt,
-                            contentColor = MaterialTheme.colorScheme.error
+                            leadingIcon = DsRoundedIcons.Refresh,
+                            contentColor = MaterialTheme.colorScheme.error,
+                            modifier = Modifier.fillMaxWidth()
                         )
-                    } else {
-                        Spacer(modifier = Modifier.width(8.dp))
                     }
-
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        DsButton(
-                            text = stringResource(R.string.accounts_ui_close),
-                            onClick = onDismiss,
-                            kind = DsButtonKind.TEXT
-                        )
-                        if (selectedTab == 1) {
-                            DsButton(
-                                text = stringResource(R.string.custom_system_prompt_dialog_save_prompt),
-                                onClick = {
-                                    onSavePrompt(promptText.ifBlank { null })
-                                    onDismiss()
-                                },
-                                kind = DsButtonKind.PRIMARY
-                            )
+                    DsActionPair(
+                        secondaryLabel = stringResource(R.string.accounts_ui_close),
+                        primaryLabel = stringResource(R.string.custom_system_prompt_dialog_save_prompt),
+                        onSecondary = onDismiss,
+                        onPrimary = {
+                            onSavePrompt(promptText.ifBlank { null })
+                            onDismiss()
                         }
-                    }
+                    )
+                } else {
+                    DsButton(
+                        text = stringResource(R.string.accounts_ui_close),
+                        onClick = onDismiss,
+                        modifier = Modifier.fillMaxWidth()
+                    )
                 }
             }
         }
