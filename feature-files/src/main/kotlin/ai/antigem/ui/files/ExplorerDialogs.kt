@@ -55,6 +55,8 @@ import ai.antigem.ui.designsystem.DsLoadingRow
 import ai.antigem.ui.designsystem.DsPresetChip
 import ai.antigem.ui.designsystem.DsProgress
 import ai.antigem.ui.designsystem.DsStatusTone
+import ai.antigem.ui.designsystem.DsSettingsGroup
+import ai.antigem.ui.designsystem.DsSettingsRow
 import ai.antigem.ui.designsystem.DsSwitch
 import ai.antigem.ui.designsystem.DsTextField
 import ai.antigem.ui.designsystem.dsGroupedCardColor
@@ -130,11 +132,8 @@ private fun PlaceRow(icon: ImageVector, name: String, path: String, active: Bool
             .padding(horizontal = 12.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Box(
-            Modifier.size(40.dp).clip(RoundedCornerShape(12.dp)).background(MaterialTheme.colorScheme.primary.copy(alpha = 0.12f)),
-            contentAlignment = Alignment.Center
-        ) { Icon(icon, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(21.dp)) }
-        Spacer(Modifier.width(14.dp))
+        Icon(icon, null, tint = DsRoundedIcons.foreground(), modifier = Modifier.size(DsRoundedIcons.settingsSize))
+        Spacer(Modifier.width(AntiGemDesign.spacing.md))
         Column(Modifier.weight(1f)) {
             Text(name, fontSize = 15.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
             if (total > 0) {
@@ -222,7 +221,7 @@ internal fun EntryActionsSheet(
             if (entry.isDir) {
                 if (caps.openFolderInIde) SheetRow(DsRoundedIcons.Code, stringResource(R.string.explorer_dialogs_open_folder_in_ide), "把它作为当前项目", tint = MaterialTheme.colorScheme.primary, onClick = onOpenFolderInIde)
             } else {
-                SheetRow(Icons.Outlined.Apps, stringResource(R.string.file_link_handler_open_with), "选择编辑器或其他应用", onClick = onOpenWith)
+                SheetRow(DsRoundedIcons.External, stringResource(R.string.file_link_handler_open_with), "选择编辑器或其他应用", onClick = onOpenWith)
                 if (caps.ide) SheetRow(DsRoundedIcons.Code, stringResource(R.string.explorer_dialogs_open_in_code_editor), if (entry.kind.isTextual || entry.kind == FileKind.IMAGE) null else "不是文本文件：可能无法正确显示", onClick = onOpenInIde)
             }
             if (!entry.isDir && FileKinds.isBrowsableArchive(entry.name)) SheetRow(Icons.Outlined.Inventory2, stringResource(R.string.explorer_dialogs_view_contents), onClick = onViewArchive)
@@ -313,7 +312,8 @@ internal fun OpenWithSheet(
         onDismiss = onDismiss,
         skipPartiallyExpanded = true
     ) {
-        Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = 24.dp)) {
+        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState())
+            .padding(horizontal = AntiGemDesign.spacing.lg).padding(bottom = AntiGemDesign.spacing.xl)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 EntryIcon(entry, 44.dp, thumbnails = true)
                 Spacer(Modifier.width(12.dp))
@@ -323,49 +323,29 @@ internal fun OpenWithSheet(
                 }
             }
             Spacer(Modifier.height(14.dp))
-            options.forEach { o ->
-                Surface(
-                    onClick = { onChoose(o.choice, remember && canRemember && o.choice != OpenChoice.SHARE) },
-                    shape = RoundedCornerShape(16.dp),
-                    color = if (o.recommended) MaterialTheme.colorScheme.primary.copy(alpha = 0.10f) else MaterialTheme.colorScheme.surfaceContainerLow,
-                    border = if (o.recommended) BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)) else null,
-                    modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp)
-                ) {
-                    Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
-                        val tint = if (o.warn) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary
-                        Box(Modifier.size(40.dp).clip(RoundedCornerShape(12.dp)).background(tint.copy(alpha = 0.12f)), contentAlignment = Alignment.Center) {
-                            Icon(o.icon, null, tint = tint, modifier = Modifier.size(21.dp))
-                        }
-                        Spacer(Modifier.width(14.dp))
-                        Column(Modifier.weight(1f)) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Text(o.title, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
-                                if (o.recommended) {
-                                    Spacer(Modifier.width(8.dp))
-                                    Text(
-                                        stringResource(R.string.explorer_dialogs_recommended),
-                                        fontSize = 10.5.sp,
-                                        fontWeight = FontWeight.SemiBold,
-                                        color = MaterialTheme.colorScheme.primary,
-                                        modifier = Modifier
-                                            .clip(RoundedCornerShape(6.dp))
-                                            .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.14f))
-                                            .padding(horizontal = 6.dp, vertical = 2.dp)
-                                    )
-                                }
-                            }
-                            Text(o.subtitle, fontSize = 12.5.sp, color = if (o.warn) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant)
-                        }
-                    }
-                }
+            DsSettingsGroup(options.size) { index ->
+                val o = options[index]
+                DsSettingsRow(
+                    title = o.title,
+                    subtitle = o.subtitle,
+                    leading = {
+                        Icon(o.icon, null,
+                            tint = if (o.warn) MaterialTheme.colorScheme.error else DsRoundedIcons.foreground(),
+                            modifier = Modifier.size(DsRoundedIcons.settingsSize))
+                    },
+                    trailingText = if (o.recommended) stringResource(R.string.explorer_dialogs_recommended) else null,
+                    onClick = { onChoose(o.choice, remember && canRemember && o.choice != OpenChoice.SHARE) }
+                )
             }
             if (canRemember) {
                 Row(
-                    Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).clickable { remember = !remember }.padding(vertical = 4.dp),
+                    Modifier.fillMaxWidth().clip(RoundedCornerShape(AntiGemDesign.radii.sm))
+                        .padding(vertical = AntiGemDesign.spacing.xs),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     DsCheckbox(checked = remember, onCheckedChange = { remember = it })
-                    Text(stringResource(R.string.explorer_dialogs_always_open_files_this_way, ext.toString()), fontSize = 13.5.sp)
+                    Text(stringResource(R.string.explorer_dialogs_always_open_files_this_way, ext.toString()),
+                        style = AntiGemDesign.typography.rowTitle, modifier = Modifier.weight(1f).clickable { remember = !remember })
                 }
             }
         }

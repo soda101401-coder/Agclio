@@ -75,11 +75,11 @@ fun CascadeMcpCatalogDialog(
         onSearch("")
     }
 
-    SettingsSubPage(title = "MCP 商店", onBack = onDismiss, scrollContent = false) {
-        SettingsSearch(query = searchQuery, onQueryChange = { searchQuery = it; onSearch(it) }, hint = "搜索 MCP")
+    SettingsSubPage(title = stringResource(R.string.agclio_mcp_catalog_title), onBack = onDismiss, scrollContent = false) {
+        SettingsSearch(query = searchQuery, onQueryChange = { searchQuery = it; onSearch(it) }, hint = stringResource(R.string.agclio_mcp_catalog_search))
         when {
-            isLoading && availablePlugins.isEmpty() -> DsLoadingRow(label = "正在加载 MCP 商店…")
-            availablePlugins.isEmpty() -> DsEmptyState(icon = DsRoundedIcons.Mcp, title = "没有找到 MCP")
+            isLoading && availablePlugins.isEmpty() -> DsLoadingRow(label = stringResource(R.string.cascade_mcp_catalog_dialog_loading_available_mcp_catalog))
+            availablePlugins.isEmpty() -> DsEmptyState(icon = DsRoundedIcons.Mcp, title = stringResource(R.string.agclio_mcp_catalog_empty))
             else -> LazyColumn(
                 modifier = Modifier.weight(1f).fillMaxWidth(),
                 verticalArrangement = Arrangement.spacedBy(SettingsDesign.ItemSpacing)
@@ -92,14 +92,11 @@ fun CascadeMcpCatalogDialog(
                         DsSettingsRow(title = plugin.title.ifBlank { plugin.id },
                             subtitle = listOfNotNull(plugin.id.takeIf { it.isNotBlank() },
                                 if (plugin.remote?.template != null) "远程" else "Stdio").joinToString(" · "),
-                            icon = DsRoundedIcons.Extensions, showChevron = true,
-                            trailing = {
-                                when {
-                                    isInstalled -> Icon(DsRoundedIcons.Check, "已安装", tint = QuotaGreen)
-                                    isInstalling -> CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
-                                    else -> DsIconButton(icon = DsRoundedIcons.Add, label = "安装",
-                                        onClick = { selectedPlugin = plugin })
-                                }
+                            icon = DsRoundedIcons.Mcp, showChevron = true,
+                            trailingText = when {
+                                isInstalled -> stringResource(R.string.agclio_ui_runtime_installed)
+                                isInstalling -> stringResource(R.string.full_screen_local_tools_installer_installing)
+                                else -> null
                             },
                             onClick = { selectedPlugin = plugin })
                     }
@@ -135,18 +132,18 @@ private fun CascadePluginCard(
     onViewReadme: () -> Unit
 ) {
     SettingsGroupCard {
-        Column(Modifier.padding(SettingsDesign.PageGutter), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Text(plugin.title, style = AntiGemDesign.typography.rowTitle)
-            Text(plugin.id, style = AntiGemDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            if (plugin.trustLevel.isNotBlank()) Text("目录信任标记：${plugin.trustLevel}", style = MaterialTheme.typography.bodySmall)
+        Column(Modifier.padding(SettingsDesign.PageGutter), verticalArrangement = Arrangement.spacedBy(SettingsDesign.GroupSpacing)) {
+            if (plugin.id.isNotBlank() && plugin.id != plugin.title)
+                Text(plugin.id, style = AntiGemDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            if (plugin.trustLevel.isNotBlank()) Text(stringResource(R.string.agclio_mcp_catalog_trust, plugin.trustLevel), style = MaterialTheme.typography.bodySmall)
             if (plugin.description.isNotBlank()) Text(plugin.description, style = MaterialTheme.typography.bodyMedium)
-            if (isInstalled) Text("已安装", style = AntiGemDesign.typography.rowSubtitle, color = QuotaGreen)
-            else DsButton(text = "安装", onClick = onInstall, kind = DsButtonKind.PRIMARY,
+            if (isInstalled) DsStatusPill(label = stringResource(R.string.agclio_ui_runtime_installed), tone = DsStatusTone.SUCCESS)
+            else DsButton(text = stringResource(R.string.agclio_mcp_catalog_install), onClick = onInstall, kind = DsButtonKind.PRIMARY,
                 enabled = !isInstalling, loading = isInstalling, modifier = Modifier.fillMaxWidth())
         }
     }
     SettingsGroupCard {
-        Column(Modifier.padding(SettingsDesign.PageGutter), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Column(Modifier.padding(SettingsDesign.PageGutter), verticalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.sm)) {
             val localPlugin = plugin.local
             val remoteTemplate = plugin.remote?.template
             if (localPlugin != null && localPlugin.commands.isNotEmpty()) {
@@ -199,10 +196,10 @@ fun ReadmePreviewDialog(
 
     SettingsSubPage(title = title, onBack = onDismiss) {
         when {
-            isLoading -> DsLoadingRow(label = "正在加载 README…")
+            isLoading -> DsLoadingRow(label = stringResource(R.string.agclio_mcp_catalog_readme_loading))
             error != null -> DsHintBanner(text = error.orEmpty(), tone = DsStatusTone.DANGER)
             !content.isNullOrBlank() -> SettingsContentCard { MarkdownContent(content = content.orEmpty()) }
-            else -> DsEmptyState(icon = DsRoundedIcons.File, title = "暂无 README 内容")
+            else -> DsEmptyState(icon = DsRoundedIcons.File, title = stringResource(R.string.agclio_mcp_catalog_readme_empty))
         }
     }
 }

@@ -172,14 +172,18 @@ fun AppPermissionsDialog(
         }
     }
 
-    val textPrimary = if (isDark) TextPrimaryDark else TextPrimaryLight
-    val textSecondary = if (isDark) TextSecondaryDark else TextSecondaryLight
+    val textPrimary = MaterialTheme.colorScheme.onSurface
+    val textSecondary = MaterialTheme.colorScheme.onSurfaceVariant
     val allowedCount = listOf(hasNotification, hasStorage, hasAudio).count { it }
-    val progress by animateFloatAsState(allowedCount / 3f, label = "permProgress")
+    val progress by animateFloatAsState(
+        allowedCount / 3f,
+        animationSpec = AppMotion.standardTween(AppMotion.Durations.FAST, AntiGemDesign.reducedMotion),
+        label = "permProgress"
+    )
 
     Surface(
         modifier = Modifier.fillMaxSize(),
-        color = AppColors.background
+        color = MaterialTheme.colorScheme.background
     ) {
         Column(
             modifier = Modifier
@@ -196,25 +200,12 @@ fun AppPermissionsDialog(
             ) {
                 Spacer(modifier = Modifier.height(48.dp))
 
-                // app mark
-                Box(
-                    modifier = Modifier
-                        .size(72.dp)
-                        .clip(RoundedCornerShape(22.dp))
-                        .background(
-                            Brush.linearGradient(
-                                listOf(AppColors.primary, AppColors.primary.copy(alpha = 0.65f))
-                            )
-                        ),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(
-                        imageVector = DsRoundedIcons.Security,
-                        contentDescription = null,
-                        tint = Color.White,
-                        modifier = Modifier.size(34.dp)
-                    )
-                }
+                Icon(
+                    imageVector = DsRoundedIcons.Security,
+                    contentDescription = null,
+                    tint = DsRoundedIcons.foreground(),
+                    modifier = Modifier.size(48.dp)
+                )
 
                 Spacer(modifier = Modifier.height(24.dp))
 
@@ -267,7 +258,6 @@ fun AppPermissionsDialog(
                 DsGroupedCard(modifier = Modifier.fillMaxWidth()) {
                     PermissionRow(
                         icon = DsRoundedIcons.Notifications,
-                        accent = AppColors.primary,
                         title = stringResource(R.string.app_permissions_notifications_title),
                         subtitle = stringResource(R.string.app_permissions_notifications_subtitle),
                         required = true,
@@ -280,20 +270,18 @@ fun AppPermissionsDialog(
                             }
                         }
                     )
-                    DsInsetDivider(startIndent = 68.dp)
+                    DsInsetDivider()
                     PermissionRow(
                         icon = DsRoundedIcons.Folder,
-                        accent = AppColors.info,
                         title = stringResource(R.string.app_permissions_files_title),
                         subtitle = stringResource(R.string.app_permissions_files_subtitle),
                         required = false,
                         isGranted = hasStorage,
                         onAllow = { requestStorage() }
                     )
-                    DsInsetDivider(startIndent = 68.dp)
+                    DsInsetDivider()
                     PermissionRow(
                         icon = DsRoundedIcons.Mic,
-                        accent = AppColors.accentAlt,
                         title = stringResource(R.string.app_permissions_microphone_title),
                         subtitle = stringResource(R.string.app_permissions_microphone_subtitle),
                         required = false,
@@ -319,7 +307,7 @@ fun AppPermissionsDialog(
                     .padding(top = 8.dp, bottom = 20.dp),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
-                AnimatedVisibility(visible = !hasNotification) {
+                ai.antigem.ui.designsystem.DsExpandableContent(expanded = !hasNotification) {
                     Text(
                         text = stringResource(R.string.app_permissions_dialog_allow_notifications_to_continue),
                         fontSize = 12.5.sp,
@@ -343,7 +331,6 @@ fun AppPermissionsDialog(
 @Composable
 private fun PermissionRow(
     icon: ImageVector,
-    accent: Color,
     title: String,
     subtitle: String,
     required: Boolean,
@@ -356,24 +343,16 @@ private fun PermissionRow(
             .padding(horizontal = 16.dp, vertical = 14.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        val tint by animateColorAsState(if (isGranted) AppColors.success else accent, label = "permTint")
-        Box(
-            modifier = Modifier
-                .size(38.dp)
-                .clip(CircleShape)
-                .background(tint.copy(alpha = 0.14f)),
-            contentAlignment = Alignment.Center
-        ) {
-            Icon(imageVector = icon, contentDescription = null, tint = tint, modifier = Modifier.size(20.dp))
-        }
-        Spacer(modifier = Modifier.width(14.dp))
+        Icon(imageVector = icon, contentDescription = null,
+            tint = DsRoundedIcons.foreground(), modifier = Modifier.size(DsRoundedIcons.settingsSize))
+        Spacer(modifier = Modifier.width(AntiGemDesign.spacing.md))
         Column(modifier = Modifier.weight(1f)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
                     text = title,
                     fontSize = 15.sp,
                     fontWeight = FontWeight.SemiBold,
-                    color = AppColors.onBackground
+                    color = MaterialTheme.colorScheme.onSurface
                 )
                 if (required && !isGranted) {
                     Spacer(modifier = Modifier.width(6.dp))
@@ -381,7 +360,7 @@ private fun PermissionRow(
                         text = stringResource(R.string.app_permissions_dialog_required),
                         fontSize = 11.sp,
                         fontWeight = FontWeight.Medium,
-                        color = AppColors.primary
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
             }
@@ -390,34 +369,24 @@ private fun PermissionRow(
                 text = subtitle,
                 fontSize = 12.5.sp,
                 lineHeight = 17.sp,
-                color = AppColors.textSecondary
+                color = MaterialTheme.colorScheme.onSurfaceVariant
             )
         }
         Spacer(modifier = Modifier.width(12.dp))
-        AnimatedContent(targetState = isGranted, label = "permState") { granted ->
-            if (granted) {
-                Box(
-                    modifier = Modifier
-                        .size(32.dp)
-                        .clip(CircleShape)
-                        .background(AppColors.success.copy(alpha = 0.14f)),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(
-                        imageVector = DsRoundedIcons.Check,
-                        contentDescription = stringResource(R.string.app_permissions_dialog_allowed),
-                        tint = AppColors.success,
-                        modifier = Modifier.size(18.dp)
-                    )
-                }
-            } else {
+        if (isGranted) {
+            Icon(
+                imageVector = DsRoundedIcons.Check,
+                contentDescription = stringResource(R.string.app_permissions_dialog_allowed),
+                tint = AppColors.success,
+                modifier = Modifier.size(DsRoundedIcons.settingsSize)
+            )
+        } else {
                 DsButton(
                     text = stringResource(R.string.app_permissions_dialog_allow),
                     onClick = onAllow,
                     kind = DsButtonKind.SECONDARY,
-                    minHeight = 36.dp
+                    minHeight = AntiGemDesign.sizes.touchTarget
                 )
-            }
         }
     }
 }

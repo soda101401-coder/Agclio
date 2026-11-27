@@ -1096,4 +1096,11 @@
     <string name="workspace_picker_local">本地工作区</string>
     <string name="workspace_picker_folder_read_error">无法读取目录。请确认 IDE 桥接服务正在运行。</string>
     <string name="workspace_picker_folder_name">文件夹名</string>
+    <string name="agclio_mcp_catalog_title">MCP 商店</string>
+    <string name="agclio_mcp_catalog_search">搜索 MCP</string>
+    <string name="agclio_mcp_catalog_empty">没有找到 MCP</string>
+    <string name="agclio_mcp_catalog_install">安装</string>
+    <string name="agclio_mcp_catalog_trust">目录信任标记：%1$s</string>
+    <string name="agclio_mcp_catalog_readme_loading">正在加载 README…</string>
+    <string name="agclio_mcp_catalog_readme_empty">暂无 README 内容</string>
 </resources>

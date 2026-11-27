@@ -1096,4 +1096,11 @@
     <string name="workspace_picker_local">Local workspaces</string>
     <string name="workspace_picker_folder_read_error">Cannot read the directory. Check that the IDE bridge is running.</string>
     <string name="workspace_picker_folder_name">Folder name</string>
+    <string name="agclio_mcp_catalog_title">MCP catalog</string>
+    <string name="agclio_mcp_catalog_search">Search MCP</string>
+    <string name="agclio_mcp_catalog_empty">No MCP servers found</string>
+    <string name="agclio_mcp_catalog_install">Install</string>
+    <string name="agclio_mcp_catalog_trust">Catalog trust label: %1$s</string>
+    <string name="agclio_mcp_catalog_readme_loading">Loading README…</string>
+    <string name="agclio_mcp_catalog_readme_empty">No README content</string>
 </resources>
