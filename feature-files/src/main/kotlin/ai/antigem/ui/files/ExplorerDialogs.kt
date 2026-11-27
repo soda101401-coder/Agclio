@@ -470,14 +470,11 @@ internal fun NameDialog(
         onDismiss = onDismiss,
         confirmEnabled = name.isNotEmpty() && localError == null && !busy && (name != initial || !selectStem)
     ) {
-        OutlinedTextField(
+        DsTextField(
             value = value,
             onValueChange = { value = it; serverError = null },
-            singleLine = true,
             isError = error != null,
-            supportingText = (error ?: helper)?.let { { Text(it) } },
-            shape = RoundedCornerShape(AntiGemDesign.radii.md),
-            colors = dsTextFieldColors(),
+            supportingText = error ?: helper,
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
             keyboardActions = KeyboardActions(onDone = { submit() }),
             modifier = Modifier.fillMaxWidth().focusRequester(focus)
