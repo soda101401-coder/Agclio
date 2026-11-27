@@ -1,5 +1,9 @@
 package ai.antigem.ui.components
 
+import ai.antigem.theme.AppMotion
+
+import ai.antigem.theme.LocalReducedMotion
+
 import ai.antigem.ui.designsystem.DsRoundedIcons
 
 import androidx.compose.ui.unit.em
@@ -22,10 +26,6 @@ import android.net.Uri
 import android.widget.ImageView
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.expandVertically
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -1206,7 +1206,11 @@ fun MarkdownDetailsView(
     modifier: Modifier = Modifier
 ) {
     var isExpanded by remember { mutableStateOf(details.defaultOpen) }
-    val rotationAngle by animateFloatAsState(targetValue = if (isExpanded) 180f else 0f, label = "details_arrow")
+    val rotationAngle by animateFloatAsState(
+        targetValue = if (isExpanded) 180f else 0f,
+        animationSpec = AppMotion.standardTween(AppMotion.Durations.FAST, LocalReducedMotion.current),
+        label = "details_arrow"
+    )
 
     Surface(
         modifier = modifier
@@ -1241,8 +1245,8 @@ fun MarkdownDetailsView(
 
             AnimatedVisibility(
                 visible = isExpanded,
-                enter = expandVertically() + fadeIn(),
-                exit = shrinkVertically() + fadeOut()
+                enter = AppMotion.Transitions.expand(LocalReducedMotion.current),
+                exit = AppMotion.Transitions.collapse(LocalReducedMotion.current)
             ) {
                 Column(
                     modifier = Modifier
@@ -1417,8 +1421,8 @@ fun AgentErrorCard(
 
                 AnimatedVisibility(
                     visible = isExpanded,
-                    enter = expandVertically() + fadeIn(),
-                    exit = shrinkVertically() + fadeOut()
+                    enter = AppMotion.Transitions.expand(LocalReducedMotion.current),
+                    exit = AppMotion.Transitions.collapse(LocalReducedMotion.current)
                 ) {
                     Column(
                         modifier = Modifier
