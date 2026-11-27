@@ -1238,16 +1238,16 @@ private fun ChatHistoryItemRow(
             DsIconButton(
                 icon = DsRoundedIcons.More,
                 label = stringResource(R.string.chat_history_drawer_options),
-                onClick = { menuExpanded = true },
-                modifier = Modifier.size(26.dp),
+                onClick = { if (pendingMenuAction == null) menuExpanded = true },
+                modifier = Modifier.size(32.dp),
                 tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.5f),
-                iconSize = 17.dp
+                iconSize = DsRoundedIcons.popoverSize
             )
 
             DsAnchoredPopup(
                 expanded = menuExpanded,
                 onDismissRequest = { menuExpanded = false },
-                maxMenuWidth = 320.dp,
+                maxMenuWidth = 260.dp,
                 fitContent = true,
                 onClosed = {
                     val action = pendingMenuAction
@@ -1270,7 +1270,7 @@ private fun ChatHistoryItemRow(
                             Icon(
                                 imageVector = DsRoundedIcons.Pin,
                                 contentDescription = null,
-                                modifier = Modifier.size(20.dp)
+                                modifier = Modifier.size(DsRoundedIcons.popoverSize)
                             )
                         },
                         onClick = dismissThen {
@@ -1285,7 +1285,7 @@ private fun ChatHistoryItemRow(
                         Icon(
                             imageVector = DsRoundedIcons.Copy,
                             contentDescription = null,
-                                modifier = Modifier.size(20.dp)
+                                modifier = Modifier.size(DsRoundedIcons.popoverSize)
                             )
                     },
                     onClick = dismissThen {
@@ -1299,7 +1299,7 @@ private fun ChatHistoryItemRow(
                         Icon(
                             imageVector = DsRoundedIcons.Branch,
                             contentDescription = null,
-                                modifier = Modifier.size(20.dp)
+                                modifier = Modifier.size(DsRoundedIcons.popoverSize)
                             )
                     },
                     onClick = dismissThen {
@@ -1313,7 +1313,7 @@ private fun ChatHistoryItemRow(
                             Icon(
                                 imageVector = DsRoundedIcons.Edit,
                                 contentDescription = null,
-                                modifier = Modifier.size(20.dp)
+                                modifier = Modifier.size(DsRoundedIcons.popoverSize)
                             )
                         },
                         onClick = dismissThen {
@@ -1328,7 +1328,7 @@ private fun ChatHistoryItemRow(
                             Icon(
                                 imageVector = DsRoundedIcons.Refresh,
                                 contentDescription = null,
-                                modifier = Modifier.size(20.dp)
+                                modifier = Modifier.size(DsRoundedIcons.popoverSize)
                             )
                         },
                         onClick = dismissThen {
@@ -1345,7 +1345,7 @@ private fun ChatHistoryItemRow(
                         Icon(
                             imageVector = DsRoundedIcons.File,
                             contentDescription = null,
-                                modifier = Modifier.size(20.dp)
+                                modifier = Modifier.size(DsRoundedIcons.popoverSize)
                             )
                     },
                     onClick = dismissThen {
@@ -1368,7 +1368,7 @@ private fun ChatHistoryItemRow(
                         Icon(
                             imageVector = DsRoundedIcons.Code,
                             contentDescription = null,
-                                modifier = Modifier.size(20.dp)
+                                modifier = Modifier.size(DsRoundedIcons.popoverSize)
                             )
                     },
                     onClick = dismissThen {
@@ -1391,7 +1391,7 @@ private fun ChatHistoryItemRow(
                         Icon(
                             imageVector = DsRoundedIcons.Share,
                             contentDescription = null,
-                                modifier = Modifier.size(20.dp)
+                                modifier = Modifier.size(DsRoundedIcons.popoverSize)
                             )
                     },
                     onClick = dismissThen {
@@ -1415,7 +1415,7 @@ private fun ChatHistoryItemRow(
                             Icon(
                                 imageVector = if (conv.archived) DsRoundedIcons.Unarchive else DsRoundedIcons.Archive,
                                 contentDescription = null,
-                                modifier = Modifier.size(20.dp)
+                                modifier = Modifier.size(DsRoundedIcons.popoverSize)
                             )
                         },
                         onClick = dismissThen {
@@ -1435,7 +1435,7 @@ private fun ChatHistoryItemRow(
                         Icon(
                             imageVector = DsRoundedIcons.Delete,
                             contentDescription = null,
-                                modifier = Modifier.size(20.dp)
+                                modifier = Modifier.size(DsRoundedIcons.popoverSize)
                             )
                     },
                     onClick = dismissThen {
