@@ -19,7 +19,7 @@ import androidx.core.app.RemoteInput
 import androidx.core.content.ContextCompat
 import ai.antigem.core.device.R
 import ai.antigem.data.local.LocalCommandResult
-import ai.antigem.data.local.LocalEnvironmentManager
+import ai.antigem.data.local.RuntimeEnvironments
 import ai.antigem.data.local.chroot.ChrootInstall
 import ai.antigem.data.local.chroot.ChrootSetup
 import ai.antigem.data.preferences.AuthPreferences
@@ -194,8 +194,8 @@ object AdbConnectManager {
     private suspend fun shell(command: String, timeoutSeconds: Long = 30, onLine: ((String) -> Unit)? = null): LocalCommandResult {
         if (remote) return serverShell(command, timeoutSeconds, onLine)
         chroot?.let { return chrootShell(it, command, timeoutSeconds, onLine) }
-        return LocalEnvironmentManager.executeCommand(
-            "( $command ) < /dev/null", appContext, timeoutSeconds = timeoutSeconds,
+        return RuntimeEnvironments.appRuntime(appContext).executeCommand(
+            "( $command ) < /dev/null", timeoutSeconds = timeoutSeconds,
             customEnv = mapOf("DEBIAN_FRONTEND" to "noninteractive"), onOutputLine = onLine
         )
     }

@@ -74,6 +74,7 @@ import ai.antigem.domain.model.AiModel
 import ai.antigem.domain.model.ModelQuota
 import ai.antigem.data.preferences.AuthPreferences
 import ai.antigem.data.local.LocalEnvironmentManager
+import ai.antigem.data.local.RuntimeEnvironments
 import ai.antigem.theme.*
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -666,7 +667,7 @@ private fun ProjectsBackupRestorePage(
     var selectedTab by remember { mutableIntStateOf(0) } // 0 = Backup, 1 = Restore
     // Projects list from IdeDaemonManager
     val allProjects by IdeDaemonManager.projects.collectAsState()
-    val homeDir = remember { LocalEnvironmentManager.getHomeDir(context).absolutePath.trimEnd('/') }
+    val homeDir = remember { RuntimeEnvironments.appRuntime(context).homePath.trimEnd('/') }
 
     fun normalizeProjectPath(p: String, home: String): String {
         var clean = p.trim().removePrefix("file://").trim()
@@ -1262,8 +1263,7 @@ private fun ScriptExecutionDialog(
             isRunning = true
             logs.clear()
             logs.add("⚡ Initializing ${info.scriptName}...")
-            val result = LocalEnvironmentManager.executeScriptLive(
-                context = context,
+            val result = RuntimeEnvironments.appRuntime(context).executeScriptLive(
                 scriptName = info.scriptName,
                 args = info.args
             ) { line ->
@@ -1333,8 +1333,7 @@ internal fun CommandExecutionDialog(
             isRunning = true
             logs.clear()
             logs.add("⚡ Running: $command...")
-            val result = ai.antigem.data.local.LocalEnvironmentManager.executeCommandLive(
-                context = context,
+            val result = RuntimeEnvironments.appRuntime(context).executeCommandLive(
                 command = command
             ) { line ->
                 val trimmed = line.trim()

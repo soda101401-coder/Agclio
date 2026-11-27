@@ -5,7 +5,7 @@ import android.util.Log
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
-import ai.antigem.data.local.LocalEnvironmentManager
+import ai.antigem.data.local.RuntimeEnvironments
 import ai.antigem.data.preferences.AuthPreferences
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.CoroutineScope
@@ -152,7 +152,7 @@ class BrowserExtensionManager private constructor() {
         val names = context.assets.list("browser-runtime").orEmpty()
         val legacyDirectories = listOf(
             File(context.filesDir, "browser-extensions/runtime"),
-            File(LocalEnvironmentManager.getHomeDir(context), "extensions/runtime")
+            File(RuntimeEnvironments.appRuntime(context).homePath, "extensions/runtime")
         )
         for (directory in legacyDirectories) {
             if (File(directory, "manifest.json").exists()) continue
@@ -193,30 +193,30 @@ class BrowserExtensionManager private constructor() {
                 throw IllegalStateException(e.message ?: "The browser-plugin host could not start on the server", e)
             }
         } else if (hostProcess?.isAlive != true) {
-            val node = File(LocalEnvironmentManager.getBinDir(context), "node")
-            if (!node.canExecute()) throw IllegalStateException("需要 Node.js 才能在本地终端运行浏览器扩展")
-            val command = mutableListOf(node.absolutePath, "--experimental-vm-modules", runtimeFile(context).absolutePath,
+            val runtime = RuntimeEnvironments.appRuntime(context)
+            val node = runCatching { runtime.resolveExecutable("node", runtime.homePath) }
+                .getOrElse { throw IllegalStateException("需要 Node.js 才能在本地终端运行浏览器扩展", it) }
+            val command = mutableListOf(node, "--experimental-vm-modules", runtimeFile(context).absolutePath,
                 "--serve", "--port", hostPort().toString(), "--root", File(context.filesDir, "browser-extensions").absolutePath,
                 "--device-id", deviceId(), "--bridge-url", "http://127.0.0.1:${ai.antigem.data.remote.AndroidLocalBridgeServer.instance.boundPort}")
             getExtensionsDirectories(context).filter { it != File(context.filesDir, "browser-extensions") }.forEach {
                 if (it.isDirectory) command.addAll(listOf("--extra-root", it.absolutePath))
             }
-            val builder = ProcessBuilder(command).directory(LocalEnvironmentManager.getHomeDir(context)).redirectErrorStream(true)
-            builder.environment().putAll(mapOf("HOME" to LocalEnvironmentManager.getHomeDir(context).absolutePath,
-                "PREFIX" to LocalEnvironmentManager.getPrefixDir(context).absolutePath,
-                "PATH" to "${LocalEnvironmentManager.getBinDir(context).absolutePath}:/system/bin",
-                "TMPDIR" to LocalEnvironmentManager.getTmpDir(context).absolutePath,
-                "AGY_PARENT_PID" to android.os.Process.myPid().toString()))
             // Everything the host prints, plus its exit code, goes to ~/extension-host.log so a failing phone can be diagnosed.
-            val logFile = File(LocalEnvironmentManager.getHomeDir(context), "extension-host.log")
+            val logFile = File(runtime.homePath, "extension-host.log")
             synchronized(hostTail) { hostTail.clear() }
             runCatching { logFile.writeText("[${java.util.Date()}] starting: ${command.joinToString(" ")}\n") }
-            val process = try {
-                builder.start()
+            val launch = try {
+                runtime.startStdioProcess(
+                    command, runtime.homePath,
+                    overrides = mapOf("AGY_PARENT_PID" to android.os.Process.myPid().toString()),
+                    redirectErrorStream = true,
+                )
             } catch (e: Exception) {
                 runCatching { logFile.appendText("failed to launch node: ${e}\n") }
                 throw IllegalStateException("扩展宿主启动失败: ${e.message} (日志: ${logFile.absolutePath})", e)
             }
+            val process = launch.process
             hostProcess = process
             scope.launch {
                 runCatching {
@@ -227,6 +227,7 @@ class BrowserExtensionManager private constructor() {
                     } }
                 }
                 val code = runCatching { process.waitFor() }.getOrNull()
+                launch.terminateTree()
                 Log.w(TAG, "Extension host exited with code $code")
                 runCatching { logFile.appendText("[${java.util.Date()}] host exited with code $code\n") }
             }
@@ -236,7 +237,7 @@ class BrowserExtensionManager private constructor() {
             if (!AuthPreferences.currentRemoteMode && hostProcess?.isAlive != true) {
                 delay(150) // let the reader coroutine capture the final output and exit code
                 val tail = synchronized(hostTail) { hostTail.takeLast(8).joinToString("\n") }
-                val logPath = File(LocalEnvironmentManager.getHomeDir(context), "extension-host.log").absolutePath
+                val logPath = File(RuntimeEnvironments.appRuntime(context).homePath, "extension-host.log").absolutePath
                 throw IllegalStateException("扩展宿主已退出" + (hostProcess?.let { p -> runCatching { "（代码 ${p.exitValue()}）" }.getOrDefault("") } ?: "") +
                     (if (tail.isNotBlank()) "：\n$tail" else "；没有输出") + "\n完整日志：$logPath")
             }
@@ -296,9 +297,9 @@ class BrowserExtensionManager private constructor() {
     fun getExtensionsDirectories(context: Context): List<File> {
         val list = mutableListOf<File>()
         try {
-            val homeDir = LocalEnvironmentManager.getHomeDir(context)
+            val homeDir = File(RuntimeEnvironments.appRuntime(context).homePath)
             list.add(File(homeDir, "extensions"))
-            list.add(File(LocalEnvironmentManager.getProjectsDir(context), "antiGem/extensions"))
+            list.add(File(RuntimeEnvironments.appRuntime(context).projectsPath, "antiGem/extensions"))
         } catch (_: Exception) {}
 
         list.add(File(context.filesDir, "extensions"))
@@ -339,7 +340,7 @@ class BrowserExtensionManager private constructor() {
                         source = PluginSource.read(sub), skills = skills,
                         location = when (baseDir.absolutePath) {
                             File(ctx.filesDir, "browser-extensions").absolutePath -> BrowserExtension.Location.BUNDLED
-                            File(LocalEnvironmentManager.getHomeDir(ctx), "extensions").absolutePath, File(ctx.filesDir, "extensions").absolutePath -> BrowserExtension.Location.INSTALLED
+                            File(RuntimeEnvironments.appRuntime(ctx).homePath, "extensions").absolutePath, File(ctx.filesDir, "extensions").absolutePath -> BrowserExtension.Location.INSTALLED
                             else -> BrowserExtension.Location.USER_FOLDER
                         }
                     )

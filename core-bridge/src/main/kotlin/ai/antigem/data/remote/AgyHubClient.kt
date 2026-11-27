@@ -461,9 +461,11 @@ class AgyHubClient {
 
     suspend fun installCascadePlugin(
         plugin: ai.antigem.data.remote.dto.AvailableCascadePluginDto,
-        hubUrl: String = AuthPreferences.currentHubUrl
+        hubUrl: String = AuthPreferences.currentHubUrl,
+        processEnvironmentDefaults: Map<String, String> = emptyMap(),
+        runtimeHomePath: String? = null
     ): Result<Unit> =
-        pluginService.installCascadePlugin(plugin, hubUrl)
+        pluginService.installCascadePlugin(plugin, hubUrl, processEnvironmentDefaults, runtimeHomePath)
 
     suspend fun getBuildWithGooglePlugins(
         hubUrl: String = AuthPreferences.currentHubUrl

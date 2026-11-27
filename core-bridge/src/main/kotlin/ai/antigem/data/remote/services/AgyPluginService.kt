@@ -92,36 +92,14 @@ class AgyPluginService(
     @Volatile
     private var cachedGlobalConfigUri: String? = null
 
-    /**
-     * Resolves potential mcp_config.json URIs dynamically across Android/Termux and Desktop/Linux.
-     */
-    private fun getCandidateConfigUris(): List<String> {
-        val list = mutableListOf<String>()
-
-        // 1. If discovered from AGY Language Server
-        cachedGlobalConfigUri?.let { list.add(it) }
-
-        // 2. Termux / Android environment HOME
-        val envHome = System.getenv("HOME") ?: System.getenv("TERMUX_HOME")
-        if (!envHome.isNullOrBlank()) {
-            val h = envHome.trimEnd('/')
-            list.add("file://$h/.gemini/config/mcp_config.json")
-            list.add("file://$h/.gemini/antigravity/mcp_config.json")
+    private fun getCandidateConfigUris(runtimeHomePath: String?): List<String> = buildList {
+        cachedGlobalConfigUri?.let(::add)
+        val home = runtimeHomePath?.trimEnd('/')?.takeIf { it.isNotBlank() }
+        if (home != null) {
+            add("file://$home/.gemini/config/mcp_config.json")
+            add("file://$home/.gemini/antigravity/mcp_config.json")
         }
-
-        // 3. Android / Termux standard sandboxes
-        list.add("file:///data/data/${ai.antigem.data.preferences.AppBuildConfig.applicationId}/files/home/.gemini/config/mcp_config.json")
-        list.add("file:///data/user/0/${ai.antigem.data.preferences.AppBuildConfig.applicationId}/files/home/.gemini/config/mcp_config.json")
-
-        // 4. Java user.home
-        val userHome = System.getProperty("user.home")
-        if (!userHome.isNullOrBlank()) {
-            val uh = userHome.trimEnd('/')
-            list.add("file://$uh/.gemini/config/mcp_config.json")
-        }
-
-        return list.distinct()
-    }
+    }.distinct()
 
     /**
      * Installs an MCP / Cascade plugin by reading mcp_config.json, merging the server spec,
@@ -129,10 +107,12 @@ class AgyPluginService(
      */
     suspend fun installCascadePlugin(
         plugin: AvailableCascadePluginDto,
-        hubUrl: String = AuthPreferences.currentHubUrl
+        hubUrl: String = AuthPreferences.currentHubUrl,
+        processEnvironmentDefaults: Map<String, String> = emptyMap(),
+        runtimeHomePath: String? = null
     ): Result<Unit> = withContext(Dispatchers.IO) {
         try {
-            val candidateUris = getCandidateConfigUris()
+            val candidateUris = getCandidateConfigUris(runtimeHomePath)
             var currentJsonStr = ""
             var targetWriteUri: String? = null
 
@@ -187,18 +167,7 @@ class AgyPluginService(
                     serverSpecObj.put("args", argsArr)
 
                     val envMap = cmdEntry.env.toMutableMap()
-                    // Android / Termux environment loader injection
-                    val isAndroidTermux = java.io.File("/data/data/${ai.antigem.data.preferences.AppBuildConfig.applicationId}/files/usr/lib/libtermux-exec.so").exists() ||
-                                          System.getenv("PREFIX") != null ||
-                                          (System.getProperty("java.vendor")?.contains("Android", ignoreCase = true) == true)
-                    if (isAndroidTermux && !AuthPreferences.currentRemoteMode && !ai.antigem.data.local.chroot.ChrootManager.isActiveNow()) {
-                        if (!envMap.containsKey("LD_PRELOAD") && java.io.File("/data/data/${ai.antigem.data.preferences.AppBuildConfig.applicationId}/files/usr/lib/libtermux-exec.so").exists()) {
-                            envMap["LD_PRELOAD"] = "/data/data/${ai.antigem.data.preferences.AppBuildConfig.applicationId}/files/usr/lib/libtermux-exec.so"
-                        }
-                        if (!envMap.containsKey("PATH")) {
-                            envMap["PATH"] = "/data/data/${ai.antigem.data.preferences.AppBuildConfig.applicationId}/files/home/.local/bin:/data/data/${ai.antigem.data.preferences.AppBuildConfig.applicationId}/files/usr/bin:/system/bin"
-                        }
-                    }
+                    processEnvironmentDefaults.forEach { (key, value) -> envMap.putIfAbsent(key, value) }
 
                     if (envMap.isNotEmpty()) {
                         val envObj = JSONObject()

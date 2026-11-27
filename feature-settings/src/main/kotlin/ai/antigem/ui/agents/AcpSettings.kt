@@ -42,7 +42,7 @@ import androidx.compose.ui.unit.sp
 import ai.antigem.data.agent.acp.AcpChatBackend
 import ai.antigem.data.agent.acp.AcpPreferences
 import ai.antigem.data.agent.acp.AcpProvider
-import ai.antigem.data.local.LocalEnvironmentManager
+import ai.antigem.data.local.RuntimeEnvironments
 import ai.antigem.domain.model.AgentKind
 import ai.antigem.theme.AntiGemDesign
 import ai.antigem.theme.AppColors
@@ -154,13 +154,14 @@ internal fun AcpSettings(enabled: Set<AgentKind>) {
                 Spacer(Modifier.height(12.dp))
                 DsHairlineDivider()
 
-                val homeDir = remember(context) { LocalEnvironmentManager.getHomeDir(context) }
+                val runtime by remember(context) { RuntimeEnvironments.observeCurrent(context) }
+                    .collectAsState(initial = RuntimeEnvironments.current(context))
                 enabledList.forEachIndexed { index, agent ->
                     val builtIn = AcpPreferences.builtIn(agent)
-                    val builtInInstalled = remember(builtIn) {
+                    val builtInInstalled = remember(builtIn, runtime) {
                         val bin = builtIn?.command?.firstOrNull() ?: return@remember false
-                        runCatching {
-                            LocalEnvironmentManager.resolveStdioExecutable(context, bin, homeDir, emptyMap())
+                        runtime.isInstalled && runtime.supportsStdio && runCatching {
+                            runtime.resolveExecutable(bin, runtime.homePath)
                         }.isSuccess
                     }
                     var selected by remember(preferences, agent) { mutableStateOf(preferences.selection(agent)) }

@@ -143,7 +143,7 @@ class AntiGemApplication : Application(), coil.ImageLoaderFactory {
         // Reconnects adb when Wireless debugging turns back on (it gets a new port every time)
         runStartupStep("AdbConnectManager") { AdbConnectManager.init(this) }
         // the rooted Ubuntu chroot runtime: its installs and which one is in use (no root call here)
-        runStartupStep("ChrootManager") { ai.antigem.data.local.chroot.ChrootManager.init(this) }
+        runStartupStep("RuntimeEnvironments") { ai.antigem.data.local.RuntimeEnvironments.initialize(this) }
         runStartupStep("SshSessionFactory") { ai.antigem.data.ssh.SshSessionFactory.init(this) }
         // the cloud project new Antigravity chats start in (Remote Agents), before the first chat is created
         runStartupStep("AgyCloud") { ai.antigem.data.agent.agy.AgyCloud.init(this) }

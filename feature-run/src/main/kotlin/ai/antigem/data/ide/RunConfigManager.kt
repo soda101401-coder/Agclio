@@ -147,7 +147,7 @@ object RunConfigManager {
         writeText("$projectPath/$PROJECT_FILE", encodeConfigurations(configs))
 
     private fun globalFile(context: android.content.Context) =
-        File(ai.antigem.data.local.LocalEnvironmentManager.getHomeDir(context), GLOBAL_FILE)
+        File(ai.antigem.data.local.RuntimeEnvironments.appRuntime(context).homePath, GLOBAL_FILE)
 
     suspend fun loadGlobal(context: android.content.Context): List<RunConfiguration> = withContext(Dispatchers.IO) {
         val file = globalFile(context)

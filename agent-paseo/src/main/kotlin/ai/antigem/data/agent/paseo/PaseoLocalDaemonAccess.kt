@@ -1,11 +1,10 @@
 package ai.antigem.data.agent.paseo
 
 import android.content.Context
-import android.os.Process
 import android.os.SystemClock
-import android.system.Os
 import android.util.Log
-import ai.antigem.data.local.LocalEnvironmentManager
+import ai.antigem.data.local.AppRuntimeProcesses
+import ai.antigem.data.local.RuntimeEnvironments
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -28,9 +27,10 @@ internal class PaseoLocalDaemonAccess(private val context: Context) {
         val endpoint: String get() = "ws://$target/ws"
     }
 
-    private val androidHome = LocalEnvironmentManager.getHomeDir(context.applicationContext)
-    private val defaultHome = File(androidHome, ".paseo")
-    private val teamHome = File(androidHome, ".local/share/antigem-paseo-team/state")
+    private val runtime get() = RuntimeEnvironments.appRuntime(context)
+    private val androidHome get() = File(runtime.homePath)
+    private val defaultHome get() = File(androidHome, ".paseo")
+    private val teamHome get() = File(androidHome, ".local/share/antigem-paseo-team/state")
 
     suspend fun connect(
         config: PaseoConnectionConfig = PaseoConnectionPreferences(context).load(),
@@ -71,18 +71,13 @@ internal class PaseoLocalDaemonAccess(private val context: Context) {
         }
 
         if (expectedHome == null) {
-            val processes = File("/proc").listFiles().orEmpty()
-            for (proc in processes) {
-                val pid = proc.name.toIntOrNull() ?: continue
-                if (runCatching { Os.stat(proc.absolutePath).st_uid != Process.myUid() }.getOrDefault(true)) continue
-                val title = readProcessTitle(proc) ?: continue
-                if (title != "Paseo Supervisor") continue
-
-                val rawHome = readProcessEnvironment(proc, "PASEO_HOME") ?: continue
+            for (process in AppRuntimeProcesses.list()) {
+                if (process.title() != "Paseo Supervisor") continue
+                val rawHome = process.environment("PASEO_HOME") ?: continue
                 val paseoHome = runCatching { File(rawHome).canonicalFile }.getOrNull() ?: continue
                 if (!isInsideAndroidHome(paseoHome)) continue
 
-                tryAddCandidate(paseoHome, pid)
+                tryAddCandidate(paseoHome, process.pid)
             }
         }
 
@@ -169,9 +164,9 @@ internal class PaseoLocalDaemonAccess(private val context: Context) {
 
     private fun readCredentialFile(home: File): String {
         val credentialFile = File(home, "local-credential")
-        val stat = runCatching { Os.stat(credentialFile.absolutePath) }
+        val privatePermissions = runCatching { AppRuntimeProcesses.hasPrivatePermissions(credentialFile) }
             .getOrElse { error("Paseo 本机凭据不存在；Daemon 可能尚未完成启动") }
-        if (stat.st_uid != Process.myUid() || stat.st_mode and 0x3f != 0)
+        if (!privatePermissions)
             error("Paseo 本机凭据权限不安全，拒绝连接")
         val token = runCatching { credentialFile.readText().trim() }
             .getOrElse { error("无法读取 Paseo 本机凭据") }
@@ -181,33 +176,30 @@ internal class PaseoLocalDaemonAccess(private val context: Context) {
     }
 
     private fun readLiveLock(paseoHome: File, expectedPid: Int): JSONObject? = runCatching {
-        val homeStat = Os.stat(paseoHome.absolutePath)
-        if (homeStat.st_uid != Process.myUid() || homeStat.st_mode and 0x3f != 0) return null
+        if (!AppRuntimeProcesses.hasPrivatePermissions(paseoHome)) return null
         val lockFile = File(paseoHome, "paseo.pid")
-        val lockStat = Os.stat(lockFile.absolutePath)
-        if (lockStat.st_uid != Process.myUid() || lockStat.st_mode and 0x3f != 0) return null
+        if (!AppRuntimeProcesses.hasPrivatePermissions(lockFile)) return null
 
         val lock = JSONObject(lockFile.readText())
         val pid = lock.optInt("pid", -1)
-        if (pid != expectedPid || pid <= 1 || lock.optInt("uid", -1) != Process.myUid()) return null
+        if (pid != expectedPid || pid <= 1 || lock.optInt("uid", -1) != AppRuntimeProcesses.ownerUid) return null
         if (lock.optString("hostname").isBlank() || lock.optString("listen").isBlank()) return null
         val startedAt = lock.optString("startedAt").takeIf(String::isNotBlank) ?: return null
-        val proc = File("/proc/$pid")
-        if (!proc.isDirectory || Os.stat(proc.absolutePath).st_uid != Process.myUid()) return null
-        val title = readProcessTitle(proc) ?: return null
+        val process = AppRuntimeProcesses.find(pid) ?: return null
+        val title = process.title() ?: return null
         if (title != "Paseo Supervisor" && !title.contains("paseo", ignoreCase = true) && !title.contains("node", ignoreCase = true)) {
             return null
         }
-        val processHome = readProcessEnvironment(proc, "PASEO_HOME")
+        val processHome = process.environment("PASEO_HOME")
         if (processHome != null && !samePath(File(processHome), paseoHome)) return null
 
         val lockBoot = lock.optString("bootId")
-        val currentBoot = runCatching { File("/proc/sys/kernel/random/boot_id").readText().trim() }.getOrNull()
+        val currentBoot = AppRuntimeProcesses.bootId()
         val currentBootMatches = if (lockBoot.isNotBlank() && currentBoot != null) {
             lockBoot == currentBoot
         } else {
             val startedAtMs = runCatching { Instant.parse(startedAt).toEpochMilli() }.getOrNull() ?: return null
-            startedAtMs >= System.currentTimeMillis() - SystemClock.elapsedRealtime() - 5_000L
+            startedAtMs >= AppRuntimeProcesses.bootTimeMillis() - 5_000L
         }
         if (!currentBootMatches) return null
         lock
@@ -259,13 +251,13 @@ internal class PaseoLocalDaemonAccess(private val context: Context) {
     }
 
     private fun findPaseoCli(): File? {
-        val installed = sequenceOf(
-            File(androidHome, ".local/bin/paseo"),
-            File(LocalEnvironmentManager.getBinDir(context), "paseo"),
-            File(LocalEnvironmentManager.getPrefixDir(context), "bin/paseo")
-        ).firstOrNull { it.isFile }
-        if (installed != null) return installed
-        val checkoutCli = File(androidHome, "projects/paseo/packages/cli")
+        val userCli = File(androidHome, ".local/bin/paseo")
+        if (userCli.isFile) return userCli
+        val installed = runCatching {
+            runtime.resolveExecutable("paseo", runtime.homePath, emptyMap())
+        }.getOrNull()
+        if (installed != null) return File(installed)
+        val checkoutCli = File(runtime.projectsPath, "paseo/packages/cli")
         return File(checkoutCli, "bin/paseo").takeIf {
             it.isFile && File(checkoutCli, "dist/index.js").isFile
         }
@@ -274,7 +266,7 @@ internal class PaseoLocalDaemonAccess(private val context: Context) {
     private suspend fun startOfficialInstallation(paseoHome: File): RunningDaemon {
         if (wasExplicitlyStopped(paseoHome))
             error("Paseo Daemon 已由用户停止；请在终端手动重新启动 paseo daemon start")
-        if (!LocalEnvironmentManager.isTermuxInstalled(context)) error("AntiGem 终端环境尚未安装")
+        if (!runtime.isInstalled) error("本机 Paseo 所需的应用运行环境尚未安装")
         if (File(paseoHome, "config.json").isFile) {
             configuredTarget(readConfig(paseoHome))
         }
@@ -282,7 +274,7 @@ internal class PaseoLocalDaemonAccess(private val context: Context) {
         val cli = findPaseoCli()
             ?: error("未找到 Paseo CLI，请按 Paseo 的 Android 安装说明安装兼容的运行时。")
         val command = "PASEO_HOME=$homeArgument node ${shellQuote(cli.absolutePath)} daemon start --home $homeArgument --timeout 90"
-        val result = LocalEnvironmentManager.executeCommandLive(context, command) { }
+        val result = runtime.executeCommandLive(command)
         if (result.exitCode != 0) {
             val detail = result.output.lineSequence().lastOrNull { it.isNotBlank() }
             error(detail ?: "Paseo Daemon 启动失败")
@@ -304,15 +296,6 @@ internal class PaseoLocalDaemonAccess(private val context: Context) {
             ?: error("Paseo 监听端口配置无效")
         return "127.0.0.1:$port"
     }
-
-    private fun readProcessTitle(proc: File): String? = runCatching {
-        File(proc, "cmdline").readBytes().toString(Charsets.UTF_8).trim('\u0000', ' ')
-    }.getOrNull()
-
-    private fun readProcessEnvironment(proc: File, name: String): String? = runCatching {
-        File(proc, "environ").readBytes().toString(Charsets.UTF_8).split('\u0000')
-            .firstOrNull { it.startsWith("$name=") }?.substringAfter('=')?.takeIf(String::isNotBlank)
-    }.getOrNull()
 
     private fun canonicalAppPath(file: File): String {
         val raw = runCatching { file.canonicalPath }.getOrDefault(file.absolutePath)

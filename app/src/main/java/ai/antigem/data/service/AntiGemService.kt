@@ -319,11 +319,10 @@ open class AntiGemService : Service(), LifecycleOwner, ViewModelStoreOwner, Save
         } catch (e: Exception) {
             Log.w(TAG, "Error closing terminal sessions: ${e.message}")
         }
-        // the Ubuntu chroot runs outside the app's processes: Settings → Ubuntu chroot says what happens to it now
         try {
-            ai.antigem.data.local.chroot.ChrootManager.onAppExit(this)
+            ai.antigem.data.local.RuntimeEnvironments.onAppExit(this)
         } catch (e: Exception) {
-            Log.w(TAG, "Error applying the chroot exit setting: ${e.message}")
+            Log.w(TAG, "Error applying the runtime exit setting: ${e.message}")
         }
         stopForeground(STOP_FOREGROUND_REMOVE)
         stopSelf()

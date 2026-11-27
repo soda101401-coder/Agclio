@@ -60,7 +60,6 @@ import ai.antigem.domain.model.MessageRole
 import ai.antigem.theme.*
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import ai.antigem.data.local.LocalEnvironmentManager
 import ai.antigem.ui.settings.SettingsDialog
 import ai.antigem.ui.components.FileLinkHandler
 import ai.antigem.ui.components.LocalFileLinkHandler
@@ -1733,7 +1732,7 @@ fun ChatScreen(
     // First-launch setup, one full-screen step at a time: the agents, then the terminal icon (that one waits for the
     // agent choice so the two never show at once). The steps are numbered while both are still to do.
     val agentStepPending = !hasChosenAgents &&
-        (isLocalToolsInstalled || ai.antigem.data.local.LocalEnvironmentManager.isInstalled(context) || AuthPreferences.currentRemoteMode)
+        (isLocalToolsInstalled || AuthPreferences.currentRemoteMode)
     val launcherStepPending = !hasSeenTerminalLauncherOnboarding && !isInFloatingWindow
     var setupSteps by remember { mutableStateOf(0) }
     LaunchedEffect(agentStepPending, launcherStepPending) {

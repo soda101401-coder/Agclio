@@ -104,7 +104,6 @@ import ai.antigem.ui.components.TerminalInspectorDialog
 import ai.antigem.ui.components.LocalTerminalDialog
 import ai.antigem.ui.components.LocalTerminalContent
 import ai.antigem.ui.settings.LocalToolsInstallDialog
-import ai.antigem.data.local.LocalEnvironmentManager
 import ai.antigem.ui.drawer.ChatHistoryDrawer
 import ai.antigem.ui.models.ModelSelectorBottomSheet
 import ai.antigem.ui.models.ThinkingSelectorBottomSheet
@@ -274,7 +273,6 @@ internal fun ChatTopBar(
                     }
                 }
                 val showStatusDot = isLocalToolsInstalled || AuthPreferences.currentRemoteMode ||
-                    ai.antigem.data.local.LocalEnvironmentManager.isInstalled(context) ||
                     systemConnectionState.status != ai.antigem.data.remote.SystemStatus.OFFLINE
                 var statusMenuOpen by remember { mutableStateOf(false) }
 

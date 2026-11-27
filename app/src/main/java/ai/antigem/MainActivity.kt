@@ -1,6 +1,7 @@
 package ai.antigem
 
 import ai.antigem.core.resources.R
+import ai.antigem.data.local.RuntimeEnvironments
 import android.content.Intent
 import android.os.Bundle
 import androidx.activity.ComponentActivity
@@ -221,17 +222,13 @@ class MainActivity : ComponentActivity() {
                 mutableStateOf(!ai.antigem.ui.components.PermissionUtils.hasNotificationPermission(context))
             }
 
-            var isInstalledState by remember {
-                mutableStateOf(
-                    ai.antigem.data.local.LocalEnvironmentManager.isInstalled(
-                        context
-                    )
-                )
-            }
+            val isInstalledState by remember(context) { RuntimeEnvironments.observeInstalled(context) }
+                .collectAsState(initial = RuntimeEnvironments.current(context).isInstalled)
             var hasSkippedInstaller by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
 
-            // Remote mode runs everything on the server: nothing to install on the phone
-            val showFullScreenInstaller = !isInstalledState && !hasSkippedInstaller &&
+            var installerPresented by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
+            // Let an installer already on screen finish its success flow after readiness becomes true.
+            val showFullScreenInstaller = (!isInstalledState || installerPresented) && !hasSkippedInstaller &&
                 !ai.antigem.data.preferences.AuthPreferences.currentRemoteMode
 
             val appNavigator = remember {
@@ -261,14 +258,19 @@ class MainActivity : ComponentActivity() {
                             }
                         )
                     } else if (showFullScreenInstaller) {
+                        androidx.compose.runtime.SideEffect { installerPresented = true }
                         BackHandler {
+                            installerPresented = false
                             hasSkippedInstaller = true
                         }
                         ai.antigem.ui.settings.FullScreenLocalToolsInstaller(
                             authPreferences = appAuthPrefs,
-                            onSkip = { hasSkippedInstaller = true },
+                            onSkip = {
+                                installerPresented = false
+                                hasSkippedInstaller = true
+                            },
                             onComplete = {
-                                isInstalledState = true
+                                installerPresented = false
                                 hasSkippedInstaller = true
                                 // before the first agent choice the server waits (the choice dialog starts it)
                                 if (ai.antigem.data.local.LocalServerManager.hasServerScript(context) &&
@@ -465,18 +467,17 @@ class MainActivity : ComponentActivity() {
                                 // Its Terminal needs a shell: SSH, server mode, or the local Linux tools (turned on here when
                                 // installed but off); without any, it offers to install the Linux tools instead.
                                 val switcherUseSsh by appAuthPrefs.useSshTerminal.collectAsState(initial = false)
-                                val switcherToolsInstalled by appAuthPrefs.isLocalToolsInstalled.collectAsState(initial = false)
                                 val switcherToolsEnabled by appAuthPrefs.isLocalToolsEnabled.collectAsState(initial = false)
                                 var showSwitcherToolsInstall by remember { mutableStateOf(false) }
                                 val openTerminalFromSwitcher: () -> Unit = {
                                     val ready = switcherUseSsh ||
                                         ai.antigem.data.preferences.AuthPreferences.currentRemoteMode ||
-                                        (switcherToolsInstalled && switcherToolsEnabled)
+                                        (isInstalledState && switcherToolsEnabled)
                                     when {
                                         ready -> {
                                             navigateToRoute(AppRoute.Terminal)
                                         }
-                                        switcherToolsInstalled -> {
+                                        isInstalledState -> {
                                             chatViewModel.setLocalToolsEnabled(true)
                                             navigateToRoute(AppRoute.Terminal)
                                         }

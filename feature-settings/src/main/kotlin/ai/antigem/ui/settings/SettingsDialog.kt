@@ -7,6 +7,7 @@ import ai.antigem.data.agent.agy.AgyMcpManager
 import ai.antigem.data.agent.agy.AgyPluginsManager
 import ai.antigem.data.agent.agy.AgySecuritySettingsManager
 import ai.antigem.data.daemon.ProjectItem
+import ai.antigem.data.local.RuntimeEnvironments
 import ai.antigem.data.preferences.AuthPreferences
 import ai.antigem.theme.AntiGemDesign
 import ai.antigem.theme.isAppInDarkTheme
@@ -197,6 +198,7 @@ fun SettingsDialog(
     onDismiss: () -> Unit,
     isActive: Boolean = true
 ) {
+    val context = androidx.compose.ui.platform.LocalContext.current
     ai.antigem.ui.components.SuppressFloatingSwitcher(active = true)
     val entrySection = when {
         initialSection != null -> initialSection
@@ -377,7 +379,8 @@ fun SettingsDialog(
                         )
 
                         SettingsSection.DATA_SECURITY -> DataAndSecurityMenuScreen(
-                            isLocalToolsInstalled = authPreferences.isLocalToolsInstalled.collectAsState(initial = false).value,
+                            isLocalToolsInstalled = remember(context) { RuntimeEnvironments.observeInstalled(context) }
+                                .collectAsState(initial = RuntimeEnvironments.current(context).isInstalled).value,
                             cardBg = cardBg,
                             onNavigate = { currentSection = it }
                         )

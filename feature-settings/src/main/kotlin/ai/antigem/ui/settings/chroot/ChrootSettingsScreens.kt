@@ -9,6 +9,7 @@ import androidx.compose.material3.MaterialTheme
 
 import ai.antigem.data.local.LocalEnvironmentManager
 import ai.antigem.data.local.LocalServerManager
+import ai.antigem.data.local.RuntimeEnvironments
 import ai.antigem.data.local.LocalTerminalManager
 import ai.antigem.data.local.chroot.ChrootConfig
 import ai.antigem.data.local.chroot.ChrootDnsMode
@@ -420,7 +421,10 @@ fun ChrootManageScreen(
                         minHeight = 38.dp,
                         onClick = {
                             action("停止") {
-                                ChrootManager.stop(context, install).also { if (isActiveRuntime) LocalServerManager.onChrootStopped() }
+                                val runtimeId = RuntimeEnvironments.current(context).id.takeIf { isActiveRuntime }
+                                ChrootManager.stop(context, install).also { result ->
+                                    if (result.ok && runtimeId != null) LocalServerManager.onRuntimeStopped(runtimeId)
+                                }
                             }
                         }
                     )

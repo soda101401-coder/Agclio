@@ -2,6 +2,9 @@ package ai.antigem.data.context
 
 import android.content.Context
 import android.content.SharedPreferences
+import ai.antigem.data.local.RuntimeEnvironments
+import ai.antigem.data.local.RuntimePromptFacts
+import ai.antigem.data.local.promptFacts
 import ai.antigem.data.preferences.AuthPreferences
 import ai.antigem.data.remote.PromptExpansion
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -15,7 +18,7 @@ import java.util.UUID
  * What every chat is told about the app, for every agent alike, hidden in front of the user's message (the chat never
  * shows it). Two parts, both in Settings → Agents → Global context:
  *
- * - The built-in context, written by the app: where the agent runs (Termux on Android, local mode only) and how to
+ * - The built-in context, written by the app: where the agent runs and how to
  *   show images, videos and files in this chat. Read-only, on by default, can be turned off.
  * - The user's own entries. Each goes either into the first message of a chat or into every message, and is sent to
  *   every message when requested, otherwise only when a chat's first message is sent.
@@ -37,7 +40,7 @@ object GlobalContext {
     private const val MAX_REMEMBERED_CHATS = 600
 
     private var sp: SharedPreferences? = null
-    private var filesDir: String = "/data/data/${ai.antigem.data.preferences.AppBuildConfig.applicationId}/files"
+    private var appContext: Context? = null
 
     private val _builtInEnabled = MutableStateFlow(true)
     val builtInEnabled: StateFlow<Boolean> = _builtInEnabled.asStateFlow()
@@ -51,7 +54,7 @@ object GlobalContext {
     fun init(context: Context) {
         if (sp != null) return
         val p = context.applicationContext.getSharedPreferences("global_context", Context.MODE_PRIVATE)
-        filesDir = context.applicationContext.filesDir.absolutePath
+        appContext = context.applicationContext
         ai.antigem.data.render.RenderBundle.init(context)
         _builtInEnabled.value = p.getBoolean("builtin_enabled", true)
         _entries.value = runCatching {
@@ -104,52 +107,19 @@ object GlobalContext {
 
     // ------------------------------------------------------------------ the built-in text
 
-    /** Where the agents run right now: what the built-in context tells them. */
-    enum class RunPlace { ANTIGEM, CHROOT, SERVER }
-
-    val runPlace: RunPlace
-        get() = when {
-            AuthPreferences.isRemoteEndpoint() -> RunPlace.SERVER
-            ai.antigem.data.local.chroot.ChrootManager.isActiveNow() -> RunPlace.CHROOT
-            else -> RunPlace.ANTIGEM
+    private val runtimeFacts: RuntimePromptFacts?
+        get() = if (AuthPreferences.isRemoteEndpoint()) {
+            RuntimePromptFacts.remote()
+        } else {
+            appContext?.let { RuntimeEnvironments.current(it).promptFacts }
         }
 
-    /** The bridge runs on this phone: AntiGem's built-in environment or the Ubuntu chroot. */
-    val runsOnPhone: Boolean
-        get() = runPlace == RunPlace.ANTIGEM || runPlace == RunPlace.CHROOT
-
-    /** The agents can read files in the app's own folder: only in AntiGem's built-in environment (not the chroot or a server). */
-    val canReadAppFiles: Boolean
-        get() = runPlace == RunPlace.ANTIGEM
-
-    /** Every place: root only when the user asks. */
-    private const val ROOT_RULE = "- Root: never use `sudo`, `su` or any other root access on your own. Only when the user asks you to; if a task needs it, ask the user first.\n"
+    val runtimeDisplayName: String get() = runtimeFacts?.displayName.orEmpty()
+    val canReadAppFiles: Boolean get() = runtimeFacts?.canReadAppFiles == true
 
     /** The built-in context for the current setup (Settings shows exactly this). [h]: the heading level of its sections. */
     fun builtInText(h: String = "##"): String = buildString {
-        append("$h Where you run\n")
-        when (runPlace) {
-            RunPlace.ANTIGEM -> {
-                append("- Android, in the AntiGem app's built-in Linux environment (Termux packages), as the app's own user. There is no sudo; /tmp, /usr and /etc are not usable.\n")
-                append("- Temporary files: use \$TMPDIR ($filesDir/usr/tmp), never /tmp. Install packages with `pkg install <name>`.\n")
-                append("- Home is \$HOME ($filesDir/home); phone storage is /sdcard.\n")
-                append("- Root: the phone may be rooted (`su` may exist). Never use `su` or any root access on your own; only when the user asks you to.\n\n")
-            }
-            RunPlace.CHROOT -> {
-                val inst = ai.antigem.data.local.chroot.ChrootManager.activeInstallNow()
-                val user = inst?.user ?: "ubuntu"
-                append("- An Android phone, inside a rooted Ubuntu chroot (${inst?.os?.takeIf { it.isNotBlank() } ?: "Ubuntu"}): a normal glibc Ubuntu where apt, /tmp, /usr and /etc work. It shares Android's kernel and has no systemd (`systemctl` does not work): start services yourself.\n")
-                append("- You run as user `$user` (home /home/$user). `sudo` (often without a password) gives root of the WHOLE PHONE, not only of Ubuntu.\n")
-                append("- Root: never use `sudo`, `su` or root on your own; only when the user asks you to. A task needs a package? Ask the user before running `sudo apt install <name>`.\n")
-                append("- Phone storage is /sdcard and USB drives are under /storage, when the user shared them into the chroot. Folders shared into the chroot are the phone's real folders: what you delete there is deleted on the phone.\n")
-                append("- Android's own tools (`termux-*`, `am`, `pm`) are not available here.\n\n")
-            }
-            RunPlace.SERVER -> {
-                append("- On the user's own server (not the phone): the user reads and answers in the AntiGem app on their phone. Paths are paths on the server.\n")
-                append(ROOT_RULE)
-                append("\n")
-            }
-        }
+        runtimeFacts?.executionNotes?.let { append("$h Where you run\n").append(it).append("\n\n") }
         append("$h Showing things in this chat (paths absolute, no spaces, each on its own line)\n")
         append("- Image: `![caption](/abs/path/pic.png)` · Video: `![caption](/abs/path/clip.mp4)` (plays in the chat)\n")
         append("- File: `[name](/abs/path/file.ext)` (the user taps to open)\n")

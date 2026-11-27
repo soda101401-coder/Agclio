@@ -3,6 +3,7 @@ package ai.antigem.ui.chat
 import ai.antigem.core.resources.R
 import ai.antigem.data.agent.AgentBackendRegistry
 import ai.antigem.data.agent.AgentChatControls
+import ai.antigem.data.local.RuntimeEnvironments
 import android.app.Application
 import android.content.Context
 import android.net.ConnectivityManager
@@ -68,7 +69,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
         onHubOnline = { loadMcpServers() },
         uiHooks = agentUiHooks
     )
-    val mcpManager = ai.antigem.data.agent.agy.AgyMcpManager(viewModelScope, agyBackend.agyHubClient)
+    val mcpManager = ai.antigem.data.agent.agy.AgyMcpManager(application, viewModelScope, agyBackend.agyHubClient)
     val pluginsManager = ai.antigem.data.agent.agy.AgyPluginsManager(viewModelScope, agyBackend.agyHubClient, store, mcpManager)
     val securityManager = ai.antigem.data.agent.agy.AgySecuritySettingsManager(viewModelScope, agyBackend.agyHubClient, authPrefs, store)
     private val agyHubClient get() = agyBackend.agyHubClient
@@ -1483,7 +1484,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
 
     val useSshTerminal = authPrefs.useSshTerminal
     val isLocalToolsEnabled = authPrefs.isLocalToolsEnabled
-    val isLocalToolsInstalled = authPrefs.isLocalToolsInstalled
+    val isLocalToolsInstalled = RuntimeEnvironments.observeInstalled(getApplication())
 
     val groupChatsByWorkspace: StateFlow<Boolean> = authPrefs.groupChatsByWorkspace
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), false)

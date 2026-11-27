@@ -8,6 +8,7 @@ import android.net.NetworkCapabilities
 import android.net.Uri
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import ai.antigem.data.local.RuntimeEnvironments
 import ai.antigem.data.preferences.AuthPreferences
 import ai.antigem.data.remote.AgyHubClient
 import ai.antigem.domain.model.AiModel
@@ -36,6 +37,7 @@ import kotlinx.coroutines.CoroutineScope
 
 /** Antigravity MCP servers and the Cascade MCP plugin marketplace. Moved out of ChatViewModel unchanged. */
 class AgyMcpManager(
+    private val context: Context,
     private val backendScope: CoroutineScope,
     private val agyHubClient: AgyHubClient
 ) {
@@ -288,17 +290,7 @@ class AgyMcpManager(
                                 put("cwd", spec.cwd)
                             }
                             val envMap = spec.env.toMutableMap()
-                            // Ensure Termux stdio binaries (npx, python3, etc.) have proper loader and PATH on Android.
-                            // A server runs the MCP on its own Linux: those Termux paths would break it there.
-                            // the Ubuntu chroot is a plain Linux too: no Termux loader or paths there
-                            if (!AuthPreferences.currentRemoteMode && !ai.antigem.data.local.chroot.ChrootManager.isActiveNow()) {
-                                if (!envMap.containsKey("LD_PRELOAD")) {
-                                    envMap["LD_PRELOAD"] = "/data/data/${ai.antigem.data.preferences.AppBuildConfig.applicationId}/files/usr/lib/libtermux-exec.so"
-                                }
-                                if (!envMap.containsKey("PATH")) {
-                                    envMap["PATH"] = "/data/data/${ai.antigem.data.preferences.AppBuildConfig.applicationId}/files/home/.local/bin:/data/data/${ai.antigem.data.preferences.AppBuildConfig.applicationId}/files/usr/bin:/system/bin"
-                                }
-                            }
+                            processEnvironmentDefaults().forEach { (key, value) -> envMap.putIfAbsent(key, value) }
                             if (envMap.isNotEmpty()) {
                                 val envObj = org.json.JSONObject()
                                 envMap.forEach { (k, v) -> envObj.put(k, v) }
@@ -378,13 +370,22 @@ class AgyMcpManager(
         }
     }
 
+    private fun processEnvironmentDefaults(): Map<String, String> =
+        if (AuthPreferences.isRemoteEndpoint()) emptyMap()
+        else RuntimeEnvironments.current(context).processEnvironmentDefaults()
+
     fun installCascadeMcpPlugin(plugin: ai.antigem.data.remote.dto.AvailableCascadePluginDto) {
         backendScope.launch {
             _installingCascadePluginId.value = plugin.id
             _mcpErrorMessage.value = null
             _mcpStatusMessage.value = null
             try {
-                val res = agyHubClient.installCascadePlugin(plugin)
+                val runtime = RuntimeEnvironments.current(context).takeUnless { AuthPreferences.isRemoteEndpoint() }
+                val res = agyHubClient.installCascadePlugin(
+                    plugin,
+                    processEnvironmentDefaults = runtime?.processEnvironmentDefaults().orEmpty(),
+                    runtimeHomePath = runtime?.homePath
+                )
                 if (res.isSuccess) {
                     _mcpStatusMessage.value = "已安装并激活“${plugin.title}”MCP 服务器"
                     delay(500)

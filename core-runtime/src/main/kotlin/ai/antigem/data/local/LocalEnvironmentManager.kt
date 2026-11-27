@@ -415,18 +415,15 @@ object LocalEnvironmentManager {
     fun getProjectsDir(context: Context): File = File(getHomeDir(context), "projects")
     /** The phone's runtime is installed: the Ubuntu chroot when it is the chosen one, else the Termux environment. */
     fun isInstalled(context: Context): Boolean {
-        if (AuthPreferences.getInstance(context).isChrootModeSync()) {
-            return ai.antigem.data.local.chroot.ChrootManager.activeInstall(context) != null
-        }
-        return isTermuxInstalled(context)
+        return RuntimeEnvironments.current(context).isInstalled
     }
 
     /** The Termux environment (bootstrap / rootfs in the app's files) is installed, whichever runtime is chosen. */
     fun isTermuxInstalled(context: Context): Boolean {
         val binDir = getBinDir(context)
-        val homeDir = getHomeDir(context)
-        return (binDir.exists() && binDir.isDirectory && (File(binDir, "sh").exists() || File(binDir, "dash").exists() || File(binDir, "bash").exists() || File(binDir, "busybox").exists())) &&
-                homeDir.exists()
+        return getHomeDir(context).isDirectory && listOf("sh", "dash", "bash", "busybox").any { name ->
+            File(binDir, name).let { it.isFile && it.canExecute() }
+        }
     }
 
     fun getInstallPath(context: Context): String = getPrefixDir(context).absolutePath
@@ -943,7 +940,6 @@ object LocalEnvironmentManager {
         val stagingDir = File(appContext.filesDir, "usr.staging")
         val backupDir = File(appContext.filesDir, "usr.rollback")
         var swappedFromBackup = false
-        var resolvedRuntimeVersion = BOOTSTRAP_VERSION
 
         clearLogs()
         log("Starting installation: arch=$arch, source=${source.javaClass.simpleName}, mode=$effectiveMode, stagedSwap=$useStagedSwap")
@@ -984,7 +980,6 @@ object LocalEnvironmentManager {
             when (source) {
                 is BootstrapSource.Auto -> {
                     val artifact = checkNotNull(autoRuntime)
-                    resolvedRuntimeVersion = artifact.runtimeVersion
                     val targetUrl = artifact.downloadUrl
                     val targetAsset = "${artifact.assetName} · ${artifact.releaseTag}"
                     val targetSizeBytes = artifact.sizeBytes
@@ -1824,7 +1819,6 @@ object LocalEnvironmentManager {
             }
             authPreferences.setEnvironmentType(ai.antigem.data.local.chroot.ChrootManager.ENV_TERMUX)
             authPreferences.applyLocalRuntimeUrls(chroot = false)
-            authPreferences.setLocalToolsInstalled(true, resolvedRuntimeVersion)
             authPreferences.setLocalToolsEnabled(true)
             authPreferences.setTerminalToolEnabled(true)
 
@@ -1838,7 +1832,7 @@ object LocalEnvironmentManager {
             if (wasChroot && ai.antigem.data.agent.AgentPreferences.hasChosenSync(appContext)) {
                 LocalServerManager.startServer(appContext, forceRestart = true)
             } else {
-                LocalTerminalManager.autoLaunchServerIfReady(appContext)
+                LocalServerManager.autoStartOnAppLaunch(appContext)
             }
             return@withContext true
 
@@ -1864,10 +1858,13 @@ object LocalEnvironmentManager {
     private suspend fun cleanupFailedInstall(context: Context, authPreferences: AuthPreferences) {
         try {
             log("🧹 Cleaning up incomplete/failed installation via uninstaller (resetEnvironment)...")
-            resetEnvironment(context)
-            authPreferences.setLocalToolsInstalled(false)
-            authPreferences.setLocalToolsEnabled(false)
-            authPreferences.setTerminalToolEnabled(false)
+            if (!authPreferences.isChrootModeSync()) {
+                resetEnvironment(context)
+                if (!isTermuxInstalled(context)) {
+                    authPreferences.setLocalToolsEnabled(false)
+                    authPreferences.setTerminalToolEnabled(false)
+                }
+            }
         } catch (e: Exception) {
             Log.w(TAG, "Cleanup error: ${e.message}")
         }
@@ -2507,184 +2504,16 @@ All files created here persist inside the application.
         TermuxRelocation.ensurePackageHooks(context)
     }
 
-    class StdioProcess internal constructor(val process: Process, private val groupFile: File) {
-        private val terminated = java.util.concurrent.atomic.AtomicBoolean()
-        fun terminateTree() {
-            if (!terminated.compareAndSet(false, true)) return
-            val group = runCatching { groupFile.readText().trim().toIntOrNull() }.getOrNull()
-            try {
-                if (group != null && group > 1) Os.kill(-group, android.system.OsConstants.SIGKILL)
-            } catch (failure: android.system.ErrnoException) {
-                if (failure.errno != android.system.OsConstants.ESRCH) Log.w("StdioProcess", "Could not stop process group", failure)
-            } finally {
-                if (process.isAlive) process.destroyForcibly()
-                groupFile.delete()
-            }
-        }
-    }
-
-    private fun stdioPath(context: Context): String {
-        val home = getHomeDir(context).absolutePath
-        val bin = getBinDir(context).absolutePath
-        return "$home/.local/bin:$bin:$bin/applets:/system/bin:/system/xbin"
-    }
-
-    fun resolveStdioExecutable(context: Context, name: String, workingDir: File, overrides: Map<String, String>): File {
-        require(name.isNotBlank())
-        require(workingDir.isDirectory) { "Workspace does not exist: $workingDir" }
-        val path = overrides["PATH"] ?: stdioPath(context)
-        val executable = if ('/' in name) {
-            File(name).let { if (it.isAbsolute) it else File(workingDir, name) }
-        } else {
-            path.split(':').asSequence()
-                .map { File(if (File(it).isAbsolute) File(it) else File(workingDir, it), name) }
-                .firstOrNull { it.isFile && it.canExecute() }
-                ?: throw java.io.IOException("Executable not found: $name")
-        }
-        require(executable.isFile && executable.canExecute()) { "Executable not accessible: $executable" }
-        return executable.absoluteFile
-    }
-
-    /** Launch a protocol process with the local runtime environment and separate stdio streams. */
-    fun startStdioProcess(context: Context, argv: List<String>, workingDir: File, overrides: Map<String, String>): StdioProcess {
-        val executable = resolveStdioExecutable(context, argv.first(), workingDir, overrides)
-        val prefix = getPrefixDir(context).absolutePath
-        val home = getHomeDir(context).absolutePath
-        val bin = getBinDir(context).absolutePath
-        val resolvedArgs = listOf(executable.absolutePath) + argv.drop(1)
-        val glibc = executable.isAbsolute && executable.isFile && executable.inputStream().use { input ->
-            input.readNBytes(4096).toString(Charsets.ISO_8859_1).contains(GLIBC_LOADER)
-        }
-        val glibcLib = File(prefix, "glibc/lib")
-        val processArgs = if (glibc) {
-            val loader = File(glibcLib, GLIBC_LOADER)
-            check(loader.canExecute()) { "Local glibc loader unavailable: $loader" }
-            listOf(loader.absolutePath, "--library-path", glibcLib.absolutePath) + resolvedArgs
-        } else resolvedArgs
-        val groupFile = File.createTempFile("acp-group-", null, context.cacheDir)
-        val script = """printf '%s\n' "${'$'}$" > "${'$'}1" || exit 1; shift; exec "${'$'}@" """
-        val builder = ProcessBuilder(listOf("/system/bin/setsid", "$bin/bash", "-c", script, "antigem-stdio", groupFile.absolutePath) + processArgs)
-            .directory(workingDir)
-        builder.environment().apply {
-            if (glibc) {
-                remove("LD_PRELOAD")
-                GLIBC_SIGSYS_SHIM?.let { put("LD_AUDIT", File(glibcLib, it).absolutePath) }
-            }
-            put("PREFIX", prefix)
-            put("HOME", home)
-            put("PATH", stdioPath(context))
-            put("TMPDIR", getTmpDir(context).absolutePath)
-            putAll(overrides)
-        }
-        return try {
-            StdioProcess(builder.start(), groupFile)
-        } catch (failure: Exception) {
-            groupFile.delete()
-            throw failure
-        }
-    }
-
-    suspend fun executeCommand(
+    private suspend fun executeCommand(
         command: String,
         context: Context? = null,
         workingDir: String? = null,
         customEnv: Map<String, String>? = null,
         timeoutSeconds: Long = 60,
         onOutputLine: ((String) -> Unit)? = null
-    ): LocalCommandResult = withContext(Dispatchers.IO) {
-        val startTime = System.currentTimeMillis()
-        val env = mutableMapOf<String, String>()
-
-        var resolvedWorkingDir = workingDir
-        if (context != null) {
-            val prefix = getPrefixDir(context)
-            val bin = getBinDir(context)
-            val lib = getLibDir(context)
-            val home = getHomeDir(context)
-            val tmp = getTmpDir(context)
-
-            env["PREFIX"] = prefix.absolutePath
-            env["HOME"] = home.absolutePath
-            env["PATH"] = "${home.absolutePath}/.local/bin:${bin.absolutePath}:${bin.absolutePath}/applets:/system/bin:/system/xbin"
-            env["TMPDIR"] = tmp.absolutePath
-            env["TERM"] = "xterm-256color"
-            env["COLORTERM"] = "truecolor"
-            env["TERMUX_VERSION"] = "0.118.0"
-            env["TERMUX_MAIN_PACKAGE_NAME"] = context.packageName
-            env["TERMUX_APK_RELEASE"] = "GITHUB"
-            env["TERMUX_APP_PID"] = android.os.Process.myPid().toString()
-            env["ANDROID_DATA"] = "/data"
-            env["ANDROID_ROOT"] = "/system"
-            env["LANG"] = "en_US.UTF-8"
-            env["LC_ALL"] = "en_US.UTF-8"
-
-            if (resolvedWorkingDir == null || !File(resolvedWorkingDir).exists()) {
-                resolvedWorkingDir = home.absolutePath
-            }
-        }
-
-        if (customEnv != null) {
-            env.putAll(customEnv)
-        }
-
-        val shellBinary = if (context != null) {
-            val localBash = File(getBinDir(context), "bash")
-            val localDash = File(getBinDir(context), "dash")
-            val localSh = File(getBinDir(context), "sh")
-            when {
-                localBash.exists() && localBash.canExecute() -> localBash.absolutePath
-                localDash.exists() && localDash.canExecute() -> localDash.absolutePath
-                localSh.exists() && localSh.canExecute() -> localSh.absolutePath
-                localDash.exists() -> localDash.absolutePath
-                localBash.exists() -> localBash.absolutePath
-                localSh.exists() -> localSh.absolutePath
-                else -> "/system/bin/sh"
-            }
-        } else {
-            "/system/bin/sh"
-        }
-
-        val processBuilder = ProcessBuilder(shellBinary, "-c", command)
-        if (resolvedWorkingDir != null && File(resolvedWorkingDir).exists()) {
-            processBuilder.directory(File(resolvedWorkingDir))
-        }
-
-        val procEnv = processBuilder.environment()
-        procEnv.putAll(env)
-        processBuilder.redirectErrorStream(true)
-
-        return@withContext try {
-            val process = processBuilder.start()
-            val outputBuilder = StringBuilder()
-
-            val reader = BufferedReader(InputStreamReader(process.inputStream, Charsets.UTF_8))
-            var line: String?
-            while (reader.readLine().also { line = it } != null) {
-                outputBuilder.append(line).append("\n")
-                onOutputLine?.invoke(line!!)
-            }
-
-            val exited = process.waitFor(timeoutSeconds, TimeUnit.SECONDS)
-            val durationMs = System.currentTimeMillis() - startTime
-
-            if (!exited) {
-                process.destroyForcibly()
-                outputBuilder.append("\n[Process timed out after ${timeoutSeconds}s]")
-                LocalCommandResult(exitCode = 124, output = outputBuilder.toString().trim(), durationMs = durationMs)
-            } else {
-                val exitCode = process.exitValue()
-                LocalCommandResult(exitCode = exitCode, output = outputBuilder.toString().trim(), durationMs = durationMs)
-            }
-        } catch (e: Exception) {
-            val durationMs = System.currentTimeMillis() - startTime
-            Log.e(TAG, "Command execution error: ${e.message}")
-            LocalCommandResult(
-                exitCode = 1,
-                output = "Execution failed: ${e.localizedMessage ?: e.message}",
-                durationMs = durationMs
-            )
-        }
-    }
+    ): LocalCommandResult = TermuxProcessEnvironment.executeCommand(
+        command, context, workingDir, customEnv, timeoutSeconds, onOutputLine
+    )
 
     fun clearAppDataAndReset(context: Context) {
         Log.d(TAG, "[Reset] Triggering Android OS application data wipe...")
@@ -2749,147 +2578,6 @@ All files created here persist inside the application.
         _installerState.value = LocalInstallerState.Idle
         clearLogs()
         Log.d(TAG, "Local environment installer state cleared.")
-    }
-
-    suspend fun executeScriptLive(
-        context: Context,
-        scriptName: String,
-        args: List<String> = emptyList(),
-        onLogLine: (String) -> Unit
-    ): LocalCommandResult = withContext(Dispatchers.IO) {
-        val startTime = System.currentTimeMillis()
-        val binDir = getBinDir(context)
-        val prefixDir = getPrefixDir(context)
-        val homeDir = getHomeDir(context)
-        val tmpDir = getTmpDir(context)
-
-        // Find script binary
-        var scriptFile = File(binDir, scriptName)
-        if (!scriptFile.exists() || !scriptFile.canExecute()) {
-            val usrBinFile = File(prefixDir, "bin/$scriptName")
-            if (usrBinFile.exists() && usrBinFile.canExecute()) {
-                scriptFile = usrBinFile
-            }
-        }
-
-        if (!scriptFile.exists()) {
-            val msg = "❌ Error: Script '$scriptName' not found at ${scriptFile.absolutePath}!"
-            withContext(Dispatchers.Main) { onLogLine(msg) }
-            return@withContext LocalCommandResult(1, msg, System.currentTimeMillis() - startTime)
-        }
-        scriptFile.setExecutable(true, false)
-
-        val bashPath = when {
-            File(binDir, "bash").exists() -> File(binDir, "bash").absolutePath
-            File(prefixDir, "bin/bash").exists() -> File(prefixDir, "bin/bash").absolutePath
-            File(binDir, "sh").exists() -> File(binDir, "sh").absolutePath
-            else -> "sh"
-        }
-
-        val cmdList = mutableListOf(bashPath, scriptFile.absolutePath)
-        cmdList.addAll(args)
-
-        val pb = ProcessBuilder(cmdList)
-        pb.directory(homeDir)
-        val env = pb.environment()
-        env["PREFIX"] = prefixDir.absolutePath
-        env["HOME"] = homeDir.absolutePath
-        env["TMPDIR"] = tmpDir.absolutePath
-        env["PATH"] = "${homeDir.absolutePath}/.local/bin:${binDir.absolutePath}:${prefixDir.absolutePath}/bin:/system/bin:/system/xbin"
-        env["TERM"] = "xterm-256color"
-        env["COLORTERM"] = "truecolor"
-        env["LANG"] = "en_US.UTF-8"
-
-        pb.redirectErrorStream(true)
-        val process = pb.start()
-        try {
-            val outputBuilder = StringBuilder()
-            val reader = BufferedReader(InputStreamReader(process.inputStream))
-            var line: String?
-            while (reader.readLine().also { line = it } != null) {
-                val currentLine = line ?: continue
-                outputBuilder.appendLine(currentLine)
-                withContext(Dispatchers.Main) {
-                    onLogLine(currentLine)
-                }
-            }
-
-            val exitCode = process.waitFor()
-            LocalCommandResult(
-                exitCode = exitCode,
-                output = outputBuilder.toString(),
-                durationMs = System.currentTimeMillis() - startTime
-            )
-        } finally {
-            if (process.isAlive) {
-                try {
-                    process.destroyForcibly()
-                } catch (_: Exception) {}
-            }
-        }
-    }
-
-    suspend fun executeCommandLive(
-        context: Context,
-        command: String,
-        onLogLine: (String) -> Unit
-    ): LocalCommandResult = withContext(Dispatchers.IO) {
-        val startTime = System.currentTimeMillis()
-        val binDir = getBinDir(context)
-        val prefixDir = getPrefixDir(context)
-        val homeDir = getHomeDir(context)
-        val tmpDir = getTmpDir(context)
-
-        val bashPath = when {
-            File(binDir, "bash").exists() -> File(binDir, "bash").absolutePath
-            File(prefixDir, "bin/bash").exists() -> File(prefixDir, "bin/bash").absolutePath
-            File(binDir, "sh").exists() -> File(binDir, "sh").absolutePath
-            else -> "sh"
-        }
-
-        val pb = ProcessBuilder(listOf(bashPath, "-c", command))
-        pb.directory(homeDir)
-        val env = pb.environment()
-        env["PREFIX"] = prefixDir.absolutePath
-        env["HOME"] = homeDir.absolutePath
-        env["TMPDIR"] = tmpDir.absolutePath
-        env["PATH"] = "${homeDir.absolutePath}/.local/bin:${binDir.absolutePath}:${prefixDir.absolutePath}/bin:/system/bin:/system/xbin"
-        env["DEBIAN_FRONTEND"] = "noninteractive"
-        env["TERM"] = "xterm-256color"
-        env["COLORTERM"] = "truecolor"
-        env["LANG"] = "en_US.UTF-8"
-
-        pb.redirectErrorStream(true)
-        val process = pb.start()
-        try {
-            val outputBuilder = StringBuilder()
-            val reader = BufferedReader(InputStreamReader(process.inputStream))
-            var line: String?
-            while (reader.readLine().also { line = it } != null) {
-                val currentLine = line ?: continue
-                outputBuilder.appendLine(currentLine)
-                withContext(Dispatchers.Main) {
-                    onLogLine(currentLine)
-                }
-            }
-
-            val exitCode = process.waitFor()
-            LocalCommandResult(
-                exitCode = exitCode,
-                output = outputBuilder.toString(),
-                durationMs = System.currentTimeMillis() - startTime
-            )
-        } catch (e: Exception) {
-            val msg = "❌ Error executing command: ${e.message}"
-            withContext(Dispatchers.Main) { onLogLine(msg) }
-            LocalCommandResult(1, msg, System.currentTimeMillis() - startTime)
-        } finally {
-            if (process.isAlive) {
-                try {
-                    process.destroyForcibly()
-                } catch (_: Exception) {}
-            }
-        }
     }
 
     fun launchInstall(

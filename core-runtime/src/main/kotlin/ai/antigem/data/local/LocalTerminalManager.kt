@@ -14,15 +14,10 @@ import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.firstOrNull
 import java.io.File
 import java.io.InputStream
 import java.io.OutputStream
 import java.util.Properties
-
-/** PATH for SSH sessions; also finds the tools of AntiGem or Termux when the host is an Android phone. */
-const val UNIVERSAL_SSH_PATH =
-    "export PATH=\"\$HOME/.local/bin:\$HOME/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin:/data/data/ai.antigcn/files/usr/bin:/data/data/ai.antigem/files/usr/bin:/data/data/com.termux/files/usr/bin:\$PATH\"; "
 
 data class TmuxWindowInfo(
     val index: Int,
@@ -71,15 +66,18 @@ class LocalPtySession(
     initialHeightPx: Int = 480,
     /** False for one-off runs (the Run panel): they show their own status, so no "Press Enter to close tab" line. */
     val showExitNotice: Boolean = true,
-    /** Arguments for /system/bin/sh as they are (the Ubuntu chroot's bridge-log view); null: the normal shell. */
-    val rawShellArgs: Array<String>? = null
+    runtime: RuntimeEnvironment? = null,
+    bridgeLog: Boolean = false
 ) : TerminalSessionClient {
     private val TAG = "AntiGemTerminal"
 
     var assignedPaneId: String? = initialPaneId
     var assignedWindowId: String? = initialWindowId
 
-    var workingDirectory: String = initialWorkingDir ?: LocalEnvironmentManager.getHomeDir(context).absolutePath
+    val runtime: RuntimeEnvironment? =
+        if (isSsh) null else runtime ?: RuntimeEnvironments.current(context)
+
+    var workingDirectory: String = initialWorkingDir ?: this.runtime?.homePath.orEmpty()
         private set
 
     val terminalSession: TerminalSession
@@ -145,136 +143,20 @@ class LocalPtySession(
             val safeCols = if (ptyCols > 0) ptyCols else if (LocalTerminalManager.lastKnownCols > 0) LocalTerminalManager.lastKnownCols else 80
             val safeRows = if (ptyRows > 0) ptyRows else if (LocalTerminalManager.lastKnownRows > 0) LocalTerminalManager.lastKnownRows else 24
 
-            val isChroot = rawShellArgs != null || ai.antigem.data.local.chroot.ChrootManager.isActive(context)
-
-            if (isChroot) {
-                // the Ubuntu chroot: su runs chrootctl, which enters the chroot as its user (see ChrootManager)
-                val shellBinary = "/system/bin/sh"
-                val termuxHome = LocalEnvironmentManager.getHomeDir(context).absolutePath
-                // a folder inside the chroot (from the bridge: /home/<user>/…); the Termux home is the default, not a chroot path
-                val chrootCwd = workingDirectory.takeIf { it.startsWith("/") && !it.startsWith(termuxHome) && !it.startsWith(context.filesDir.absolutePath) }
-                val cwd = context.filesDir.absolutePath
-                val shellArgs = rawShellArgs ?: ai.antigem.data.local.chroot.ChrootManager.terminalArgs(
-                    context, chrootCwd, initialCommand, execShellAfterCommand
-                )
-                val envList = arrayOf(
-                    // the app's PATH: where this phone's su is (/system/bin, /system/xbin, the root manager's folder)
-                    "PATH=${System.getenv("PATH") ?: "/system/bin:/system/xbin"}",
-                    "ANDROID_ROOT=/system",
-                    "ANDROID_DATA=/data",
-                    "TERM=xterm-256color",
-                    "COLORTERM=truecolor",
-                    "LANG=C.UTF-8",
-                    "COLUMNS=$safeCols",
-                    "LINES=$safeRows"
-                )
-                terminalSession = TerminalSession(
-                    shellBinary,
-                    cwd,
-                    shellArgs,
-                    envList,
-                    LocalTerminalManager.currentBufferSize,
-                    this
-                )
-                try {
-                    terminalSession.updateSize(safeCols, safeRows, 0, 0)
-                } catch (_: Exception) {}
-            } else {
-                val prefix = LocalEnvironmentManager.getPrefixDir(context)
-                val bin = LocalEnvironmentManager.getBinDir(context)
-                val lib = LocalEnvironmentManager.getLibDir(context)
-                val home = LocalEnvironmentManager.getHomeDir(context)
-                val tmp = LocalEnvironmentManager.getTmpDir(context)
-
-                LocalEnvironmentManager.ensureGlibcEnvironment(context)
-                LocalEnvironmentManager.ensureClaudeWrapper(context)
-                LocalEnvironmentManager.ensureTermuxApiDispatcher(context)
-                TermuxRelocation.ensurePackageHooks(context)
-
-                val loginShellBinaries = arrayOf("login", "bash", "zsh", "fish", "sh")
-
-                val shellBinary = when {
-                    forceShell != null && File(bin, forceShell).exists() && File(bin, forceShell).canExecute() -> File(bin, forceShell).absolutePath
-                    forceShell != null && File(bin, forceShell).exists() -> File(bin, forceShell).absolutePath
-                    forceShell != null && File(forceShell).exists() -> File(forceShell).absolutePath
-                    else -> {
-                        var found: String? = null
-                        for (name in loginShellBinaries) {
-                            val file = File(bin, name)
-                            if (file.exists() && file.canExecute()) {
-                                found = file.absolutePath
-                                break
-                            }
-                        }
-                        if (found == null) {
-                            for (name in loginShellBinaries) {
-                                val file = File(bin, name)
-                                if (file.exists()) {
-                                    found = file.absolutePath
-                                    break
-                                }
-                            }
-                        }
-                        found ?: "/system/bin/sh"
-                    }
-                }
-
-                val envMap = LinkedHashMap<String, String>()
-                try {
-                    System.getenv().forEach { (k, v) ->
-                        if (v != null) envMap[k] = v
-                    }
-                } catch (_: Exception) {}
-
-                envMap["PREFIX"] = prefix.absolutePath
-                envMap["HOME"] = home.absolutePath
-                envMap["PATH"] = "${home.absolutePath}/.local/bin:${bin.absolutePath}:${bin.absolutePath}/applets:/system/bin:/system/xbin"
-                envMap["TMPDIR"] = tmp.absolutePath
-                envMap["TERM"] = "xterm-256color"
-                envMap["COLORTERM"] = "truecolor"
-                envMap["TERMUX_VERSION"] = "0.118.0"
-                envMap["TERMUX_MAIN_PACKAGE_NAME"] = context.packageName
-                envMap["TERMUX_APK_RELEASE"] = "GITHUB"
-                envMap["TERMUX_APP_PID"] = "${android.os.Process.myPid()}"
-                envMap["TERMUX__USER_ID"] = "0"
-                envMap["SHELL"] = shellBinary
-                envMap["ANDROID_DATA"] = "/data"
-                envMap["ANDROID_ROOT"] = "/system"
-                envMap["LANG"] = "en_US.UTF-8"
-                envMap["LC_ALL"] = "en_US.UTF-8"
-                envMap["COLUMNS"] = "$safeCols"
-                envMap["LINES"] = "$safeRows"
-                envMap["PS1"] = "$ "
-
-                val envList = envMap.map { "${it.key}=${it.value}" }.toTypedArray()
-
-                val isLoginShell = shellBinary != "/system/bin/sh"
-                val processName = (if (isLoginShell) "-" else "") + File(shellBinary).name
-                val requestedDirectory = File(workingDirectory)
-                val cwd = requestedDirectory.takeIf { it.isAbsolute && it.isDirectory && it.canExecute() }?.absolutePath
-                    ?: home.absolutePath
-                val shellArgs = if (!initialCommand.isNullOrBlank()) {
-                    if (execShellAfterCommand) {
-                        arrayOf(processName, "-c", "$initialCommand; exec $shellBinary")
-                    } else {
-                        arrayOf(processName, "-c", initialCommand)
-                    }
-                } else {
-                    arrayOf(processName)
-                }
-
-                terminalSession = TerminalSession(
-                    shellBinary,
-                    cwd,
-                    shellArgs,
-                    envList,
-                    LocalTerminalManager.currentBufferSize,
-                    this
-                )
-                try {
-                    terminalSession.updateSize(safeCols, safeRows, 0, 0)
-                } catch (_: Exception) {
-                }
+            val launch = checkNotNull(this.runtime).ptyLaunch(
+                initialWorkingDir, initialCommand, execShellAfterCommand, forceShell, safeCols, safeRows, bridgeLog
+            )
+            terminalSession = TerminalSession(
+                launch.executable,
+                launch.cwd,
+                launch.args,
+                launch.environment,
+                LocalTerminalManager.currentBufferSize,
+                this
+            )
+            try {
+                terminalSession.updateSize(safeCols, safeRows, 0, 0)
+            } catch (_: Exception) {
             }
         }
     }
@@ -809,7 +691,7 @@ class LocalPtySession(
             jschSession = session
             Log.d(TAG, "[$id] SSH transport connected successfully")
 
-            val tmuxCmd = UNIVERSAL_SSH_PATH +
+            val tmuxCmd = SshPtyEnvironment.SHELL_PATH +
                     "stty -echo 2>/dev/null; " +
                     "if command -v tmux >/dev/null 2>&1; then " +
                     "tmux start-server 2>/dev/null; " +
@@ -1180,24 +1062,34 @@ object LocalTerminalManager {
         return null
     }
 
-    fun autoLaunchServerIfReady(context: Context) {
-        if (!LocalEnvironmentManager.isInstalled(context)) {
-            Log.d(TAG, "[AutoLaunch] Bootstrap is not installed yet, skipping auto-launch")
-            return
-        }
-
-        // the server starts with the agent flags: right after the first install the user has not chosen the agents
-        // yet (it would start Antigravity only); the agent choice starts it then
-        if (!ai.antigem.data.agent.AgentPreferences.hasChosenSync(context)) {
-            Log.d(TAG, "[AutoLaunch] Agents not chosen yet, deferring the server start until the choice is made")
-            return
-        }
-
-        if (LocalServerManager.hasServerScript(context)) {
-            Log.d(TAG, "[AutoLaunch] Server script found in home directory, launching local server...")
-            LocalServerManager.startServer(context, forceRestart = false)
-        } else {
-            Log.d(TAG, "[AutoLaunch] No server executable in home directory, skipping auto-launch")
+    suspend fun openDedicatedSession(
+        context: Context,
+        id: String,
+        title: String,
+        tmuxSessionName: String,
+        workingDirectory: String?,
+        command: String
+    ): LocalPtySession {
+        val app = context.applicationContext
+        val ssh = SshPtyEnvironment.selected(app)
+        return withContext(Dispatchers.Main.immediate) {
+            LocalPtySession(
+                id = id,
+                initialTitle = title,
+                context = app,
+                isSsh = ssh != null,
+                sshHost = ssh?.host.orEmpty(),
+                sshPort = ssh?.port ?: 22,
+                sshUser = ssh?.user.orEmpty(),
+                sshPass = ssh?.password.orEmpty(),
+                tmuxSessionName = tmuxSessionName,
+                initialWorkingDir = workingDirectory,
+                initialCommand = command,
+                initialCols = lastKnownCols,
+                initialRows = lastKnownRows,
+                initialWidthPx = lastKnownWidthPx,
+                initialHeightPx = lastKnownHeightPx
+            )
         }
     }
 
@@ -1207,16 +1099,8 @@ object LocalTerminalManager {
             return _sessions.value
         }
 
-        val authPrefs = AuthPreferences.getInstance(context)
-        val defaultUseSsh = false
-        val useSsh = AuthPreferences.remoteShell || (authPrefs.useSshTerminal.firstOrNull() ?: defaultUseSsh)
-        val host = authPrefs.termuxSshHost.firstOrNull() ?: "127.0.0.1"
-        val port = authPrefs.termuxSshPort.firstOrNull() ?: 8022
-        val user = authPrefs.termuxSshUser.firstOrNull() ?: "root"
-        val pass = authPrefs.termuxSshPass.firstOrNull() ?: "root"
-        Log.d(TAG, "[Manager] Preferences: useSsh=$useSsh, host=$host, port=$port, user=$user")
-
-        if (!useSsh) {
+        val ssh = SshPtyEnvironment.selected(context)
+        if (ssh == null) {
             return withContext(Dispatchers.Main) {
                 val primary = LocalPtySession(
                     id = "session-1",
@@ -1236,6 +1120,7 @@ object LocalTerminalManager {
             }
         }
 
+        val (host, port, user, pass) = ssh
         _isSyncingTmux.value = true
         Log.d(TAG, "[Manager] Probing remote tmux windows...")
         val discoveredWindows = withContext(Dispatchers.IO) {
@@ -1333,7 +1218,7 @@ object LocalTerminalManager {
             val session = ai.antigem.data.ssh.SshSessionFactory.open(host, port, user, pass, connectTimeoutMs = 4000)
 
             try {
-                val probeCmd = UNIVERSAL_SSH_PATH +
+                val probeCmd = SshPtyEnvironment.SHELL_PATH +
                         "tmux set-option -g base-index 1 2>/dev/null; " +
                         "tmux set-option -g renumber-windows off 2>/dev/null; " +
                         "tmux set-option -g allow-rename on 2>/dev/null; " +
@@ -1400,7 +1285,7 @@ object LocalTerminalManager {
             session.connect(4000)
             try {
                 val dirArg = if (!workingDir.isNullOrBlank()) "-c \"$workingDir\" " else ""
-                val cmd = UNIVERSAL_SSH_PATH +
+                val cmd = SshPtyEnvironment.SHELL_PATH +
                         "tmux set-option -g base-index 1 2>/dev/null; " +
                         "tmux set-option -g renumber-windows off 2>/dev/null; " +
                         "tmux set-option -g allow-rename on 2>/dev/null; " +
@@ -1453,16 +1338,9 @@ object LocalTerminalManager {
         initialCommand: String? = null,
         sessionTitle: String? = null
     ) {
-        val authPrefs = AuthPreferences.getInstance(context)
         managerScope.launch {
-            val defaultUseSsh = false
-            val useSsh = AuthPreferences.remoteShell || (authPrefs.useSshTerminal.firstOrNull() ?: defaultUseSsh)
-            val host = authPrefs.termuxSshHost.firstOrNull() ?: "127.0.0.1"
-            val port = authPrefs.termuxSshPort.firstOrNull() ?: 8022
-            val user = authPrefs.termuxSshUser.firstOrNull() ?: "root"
-            val pass = authPrefs.termuxSshPass.firstOrNull() ?: "root"
-
-            if (!useSsh) {
+            val ssh = SshPtyEnvironment.selected(context)
+            if (ssh == null) {
                 val existingIndices = _sessions.value.mapNotNull {
                     it.id.removePrefix("session-").substringBefore("-").toIntOrNull()
                 }
@@ -1487,6 +1365,7 @@ object LocalTerminalManager {
                 return@launch
             }
 
+            val (host, port, user, pass) = ssh
             _isSyncingTmux.value = true
             Log.d(TAG, "[Manager] Creating new tmux window on server...")
             val createdWin = withContext(Dispatchers.IO) {
@@ -1622,7 +1501,7 @@ object LocalTerminalManager {
                         val channel = session.openChannel("exec") as ChannelExec
                         val targetCmd = if (!paneId.isNullOrBlank()) "tmux kill-pane -t $paneId 2>/dev/null; " else ""
                         val winCmd = if (winIdx != null) "tmux kill-window -t $TMUX_SESSION_NAME:$winIdx 2>/dev/null; " else ""
-                        val cmd = UNIVERSAL_SSH_PATH + targetCmd + winCmd
+                        val cmd = SshPtyEnvironment.SHELL_PATH + targetCmd + winCmd
                         Log.d(TAG, "[Manager] Executing remote kill: $cmd")
                         channel.setCommand(cmd)
                         val input = channel.inputStream
@@ -1665,7 +1544,7 @@ object LocalTerminalManager {
                         val channel = session.openChannel("exec") as ChannelExec
                         val clientKills =
                             windowIndices.joinToString("; ") { "tmux kill-session -t ${TMUX_SESSION_NAME}_$it 2>/dev/null" }
-                        val cmd = UNIVERSAL_SSH_PATH + clientKills
+                        val cmd = SshPtyEnvironment.SHELL_PATH + clientKills
                         Log.d(TAG, "[Manager] Disconnecting client attachments: $cmd")
                         channel.setCommand(cmd)
                         val input = channel.inputStream

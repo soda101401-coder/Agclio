@@ -2,13 +2,10 @@ package ai.antigem.ui.components
 
 import ai.antigem.data.local.LocalPtySession
 import ai.antigem.data.local.LocalTerminalManager
-import ai.antigem.data.preferences.AuthPreferences
 import ai.antigem.domain.model.AgentKind
 import android.content.Context
 import android.util.Log
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.flow.firstOrNull
-import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.CancellationException
 import java.util.UUID
 
 /**
@@ -158,7 +155,7 @@ object NativeCliTuiLauncher {
      * Opens a dedicated [LocalPtySession] configured with [LocalTerminalManager]'s
      * current terminal dimensions and local/SSH transport preferences.
      */
-    fun openSession(
+    suspend fun openSession(
         context: Context,
         agent: AgentKind,
         sessionId: String?,
@@ -179,65 +176,19 @@ object NativeCliTuiLauncher {
         val ptyId = "native-cli-${agent.name.lowercase()}-${UUID.randomUUID().toString().take(8)}"
 
         return try {
-            val appContext = context.applicationContext
-            val authPrefs = AuthPreferences.getInstance(appContext)
-            val useSsh = AuthPreferences.remoteShell || runBlocking(Dispatchers.IO) {
-                authPrefs.useSshTerminal.firstOrNull() ?: false
-            }
-
-            if (useSsh) {
-                val (host, port, user, pass) = runBlocking(Dispatchers.IO) {
-                    val h = authPrefs.termuxSshHost.firstOrNull() ?: "127.0.0.1"
-                    val p = authPrefs.termuxSshPort.firstOrNull() ?: 8022
-                    val u = authPrefs.termuxSshUser.firstOrNull() ?: "root"
-                    val pw = authPrefs.termuxSshPass.firstOrNull() ?: "root"
-                    SshConfig(h, p, u, pw)
-                }
-                LocalPtySession(
-                    id = ptyId,
-                    initialTitle = capability.displayName,
-                    context = appContext,
-                    isSsh = true,
-                    sshHost = host,
-                    sshPort = port,
-                    sshUser = user,
-                    sshPass = pass,
-                    tmuxSessionName = "antigem_cli_${agent.name.lowercase()}_${System.currentTimeMillis() % 100000}",
-                    initialWorkingDir = resolvedDir,
-                    initialCommand = launchCommand,
-                    execShellAfterCommand = true,
-                    initialCols = LocalTerminalManager.lastKnownCols,
-                    initialRows = LocalTerminalManager.lastKnownRows,
-                    initialWidthPx = LocalTerminalManager.lastKnownWidthPx,
-                    initialHeightPx = LocalTerminalManager.lastKnownHeightPx,
-                    showExitNotice = true
-                )
-            } else {
-                LocalPtySession(
-                    id = ptyId,
-                    initialTitle = capability.displayName,
-                    context = appContext,
-                    isSsh = false,
-                    initialWorkingDir = resolvedDir,
-                    initialCommand = launchCommand,
-                    execShellAfterCommand = true,
-                    initialCols = LocalTerminalManager.lastKnownCols,
-                    initialRows = LocalTerminalManager.lastKnownRows,
-                    initialWidthPx = LocalTerminalManager.lastKnownWidthPx,
-                    initialHeightPx = LocalTerminalManager.lastKnownHeightPx,
-                    showExitNotice = true
-                )
-            }
+            LocalTerminalManager.openDedicatedSession(
+                context = context,
+                id = ptyId,
+                title = capability.displayName,
+                tmuxSessionName = "antigem_cli_${agent.name.lowercase()}_${System.currentTimeMillis() % 100000}",
+                workingDirectory = resolvedDir,
+                command = launchCommand
+            )
+        } catch (cancellation: CancellationException) {
+            throw cancellation
         } catch (e: Exception) {
             Log.e(TAG, "Failed to open native CLI PTY session for $agent", e)
             null
         }
     }
-
-    private data class SshConfig(
-        val host: String,
-        val port: Int,
-        val user: String,
-        val pass: String
-    )
 }

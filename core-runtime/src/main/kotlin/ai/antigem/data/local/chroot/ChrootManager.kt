@@ -138,7 +138,6 @@ object ChrootManager {
         auth.setEnvironmentType(ENV_CHROOT)
         auth.applyLocalRuntimeUrls(chroot = true)
         auth.setChrootUsername(install.user)
-        auth.setLocalToolsInstalled(true, "chroot:${install.name}")
         auth.setLocalToolsEnabled(true)
         auth.setTerminalToolEnabled(true)
     }
@@ -566,8 +565,6 @@ object ChrootManager {
             forget(context, install.path)
             if (AuthPreferences.getInstance(context).isChrootModeSync() && activeInstall(context) == null) {
                 useTermux(context)
-                // the chroot marked the phone's environment as installed: without AntiGem's own one it is not
-                if (!ai.antigem.data.local.LocalEnvironmentManager.isTermuxInstalled(context)) AuthPreferences.getInstance(context).setLocalToolsInstalled(false)
             }
             _status.value = null
             _usage.value = null
@@ -685,8 +682,15 @@ object ChrootManager {
      * Arguments of a terminal session (/system/bin/sh) that runs [command] in the chroot as its user, or a login
      * shell when there is none. [cwd] is a folder inside the chroot.
      */
-    fun terminalArgs(context: Context, cwd: String?, command: String?, execShellAfterCommand: Boolean, term: String = "xterm-256color"): Array<String> {
-        val install = activeInstall(context) ?: error("未安装 Ubuntu chroot。")
+    internal fun terminalArgs(
+        context: Context,
+        cwd: String?,
+        command: String?,
+        execShellAfterCommand: Boolean,
+        term: String = "xterm-256color",
+        install: ChrootInstall?
+    ): Array<String> {
+        requireNotNull(install) { "未安装 Ubuntu chroot。" }
         val args = mutableListOf("exec", "--root", install.path, "--user", install.user, "--term", term)
         if (!cwd.isNullOrBlank()) args += listOf("--cwd", b64(cwd))
         if (!command.isNullOrBlank()) {
@@ -697,8 +701,8 @@ object ChrootManager {
     }
 
     /** A terminal that follows the bridge's log (the Server Runner session while the bridge runs detached). */
-    fun bridgeLogArgs(context: Context): Array<String> {
-        val install = activeInstall(context) ?: error("未安装 Ubuntu chroot。")
+    internal fun bridgeLogArgs(context: Context, install: ChrootInstall?): Array<String> {
+        requireNotNull(install) { "未安装 Ubuntu chroot。" }
         return arrayOf("sh", "-c", "exec su -c '${ctlLine(context, listOf("bridge-log", "--root", install.path))}'")
     }
 

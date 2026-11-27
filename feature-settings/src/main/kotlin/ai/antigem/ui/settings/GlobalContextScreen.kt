@@ -97,6 +97,7 @@ fun GlobalContextScreen() {
             when (index) {
                 0 -> DsSettingsRow(
                     title = stringResource(R.string.global_context_screen_built_in_context),
+                    subtitle = GlobalContext.runtimeDisplayName.takeIf { it.isNotBlank() },
                     trailing = { DsSwitch(builtInOn, { GlobalContext.setBuiltInEnabled(it) }) }
                 )
                 1 -> Column {

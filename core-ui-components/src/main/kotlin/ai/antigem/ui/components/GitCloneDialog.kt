@@ -47,7 +47,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import ai.antigem.data.daemon.ProjectItem
-import ai.antigem.data.local.LocalEnvironmentManager
+import ai.antigem.data.local.RuntimeEnvironments
 import ai.antigem.theme.QuotaGreen
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -117,15 +117,14 @@ fun GitCloneDialog(
             var clonedPath: String? = null
             val args = listOf(trimmedUrl) + listOfNotNull(projectName.trim().takeIf { it.isNotEmpty() })
             val startedAt = System.currentTimeMillis()
-            // Remote mode: the repository is cloned by the bridge on the server, not by a script on the phone
+            val runtime = RuntimeEnvironments.current(context)
             val runClone: suspend ((String) -> Unit) -> Pair<Int, Long> = { sink ->
-                // the Ubuntu chroot too: its git is inside the chroot, which the bridge runs in
-                if (ai.antigem.data.preferences.AuthPreferences.currentRemoteMode || ai.antigem.data.local.chroot.ChrootManager.isActiveNow()) {
+                if (ai.antigem.data.preferences.AuthPreferences.isRemoteEndpoint() || !runtime.capabilities.canOpenHostFiles) {
                     val code = ai.antigem.data.remote.AgyBridgeService.instance
                         .cloneRepository(trimmedUrl, projectName.trim(), onLine = sink)
                     code to (System.currentTimeMillis() - startedAt)
                 } else {
-                    val r = LocalEnvironmentManager.executeScriptLive(context = context, scriptName = "git_clone", args = args) { sink(it) }
+                    val r = runtime.executeScriptLive(scriptName = "git_clone", args = args) { sink(it) }
                     r.exitCode to r.durationMs
                 }
             }

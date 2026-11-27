@@ -3,10 +3,9 @@ package ai.antigem.data.run
 import android.content.Context
 import ai.antigem.data.ide.RunConfigManager
 import ai.antigem.data.ide.RunConfiguration
-import ai.antigem.data.local.LocalEnvironmentManager
+import ai.antigem.data.local.RuntimeEnvironments
 import ai.antigem.data.preferences.AuthPreferences
 import org.json.JSONObject
-import java.io.File
 
 /** A ready-made command the Run panel suggests for a folder ("Suggested"); saved to the project only when added. */
 data class RunTemplate(
@@ -37,7 +36,8 @@ object RunTemplates {
     suspend fun detect(context: Context, folder: String): List<RunTemplateGroup> {
         if (folder.isBlank()) return emptyList()
         val remote = AuthPreferences.remoteShell
-        val adevReady = remote || File(LocalEnvironmentManager.getBinDir(context), "adev").exists()
+        val runtime = RuntimeEnvironments.appRuntime(context)
+        val adevReady = remote || runCatching { runtime.resolveExecutable("adev", runtime.homePath) }.isSuccess
         val adev = if (remote) "" else "adev "
         suspend fun read(rel: String) = RunConfigManager.readText("$folder/$rel")
 

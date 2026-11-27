@@ -118,7 +118,7 @@ object PhoneSource : ExplorerSource {
             val root = f.absolutePath.substringBefore("/Android/")
             if (root != home && root.startsWith("/storage/")) add("SD 卡（${root.substringAfterLast('/')}）", File(root), "removable")
         }
-        appContext?.let { add("AntiGem 主目录", ai.antigem.data.local.LocalEnvironmentManager.getHomeDir(it), "home") }
+        appContext?.let { add("AntiGem 主目录", File(ai.antigem.data.local.RuntimeEnvironments.appRuntime(it).homePath), "home") }
         home to out
     }
 

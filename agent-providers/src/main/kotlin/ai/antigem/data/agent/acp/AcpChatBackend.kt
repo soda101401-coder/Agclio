@@ -3,7 +3,9 @@ package ai.antigem.data.agent.acp
 import android.app.Application
 import android.net.Uri
 import android.util.Base64
-import ai.antigem.data.local.LocalEnvironmentManager
+import ai.antigem.data.local.RuntimeEnvironment
+import ai.antigem.data.local.RuntimeEnvironments
+import ai.antigem.data.local.RuntimeStdioProcess
 import ai.antigem.data.agent.AgentChatControlBackend
 import ai.antigem.data.preferences.AuthPreferences
 import ai.antigem.data.remote.AgyAccounts
@@ -35,6 +37,8 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withTimeoutOrNull
@@ -56,6 +60,7 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
         val accountIdentity: String? = null,
         val updates: List<JsonObject> = emptyList(),
         val turnResults: List<JsonObject> = emptyList(),
+        val runtimeId: String? = null,
     )
 
     data class Approval(val request: JsonObject, val reply: CompletableDeferred<JsonObject>, val id: String = UUID.randomUUID().toString())
@@ -113,20 +118,22 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
     val quota = mutableQuota.asStateFlow()
 
     fun refreshAgyQuota() {
-        executionUnavailable()?.let { message -> mutableQuota.value = QuotaState(error = message); return }
+        val runtime = RuntimeEnvironments.current(app)
+        executionUnavailable(runtime)?.let { message -> mutableQuota.value = QuotaState(error = message); return }
         if (mutableQuota.value.loading) return
         mutableQuota.value = QuotaState(loading = true)
         quotaJob = scope.launch {
             try {
                 val account = localAgyAccount()
-                val result = LocalEnvironmentManager.executeCommand("agy -p /usage --output-format json", app, timeoutSeconds = 20)
+                val result = runtime.executeCommand("agy -p /usage --output-format json", timeoutSeconds = 20)
                 val response = result.output.lineSequence().mapNotNull { line ->
                     runCatching { Json.parseToJsonElement(line) as? JsonObject }.getOrNull()
                 }.firstOrNull { it.obj("command")?.str("name") == "usage" }
                 val data = response?.obj("command")?.obj("data")
                 require(result.exitCode == 0 && data != null) { "未收到 AGY 结构化额度数据" }
-                if (account == localAgyAccount()) mutableQuota.value = QuotaState(data = data)
-                else mutableQuota.value = QuotaState()
+                if (account == localAgyAccount() && runtime.id == RuntimeEnvironments.current(app).id) {
+                    mutableQuota.value = QuotaState(data = data)
+                } else mutableQuota.value = QuotaState()
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (failure: Exception) {
@@ -149,6 +156,24 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
     }
 
     init {
+        scope.launch {
+            val appRuntimeId = RuntimeEnvironments.appRuntime(app).id
+            val currentRuntime = RuntimeEnvironments.current(app)
+            var previousId = currentRuntime.id.takeIf { executionUnavailable(currentRuntime) == null }
+            combine(RuntimeEnvironments.observeCurrent(app), AuthPreferences.getInstance(app).observeRemoteMode()) { runtime, remote ->
+                runtime.id.takeIf { !remote && runtime.supportsStdio && runtime.isInstalled }
+            }.distinctUntilChanged().collect { runtimeId ->
+                if (previousId != runtimeId) {
+                    quotaJob?.cancel()
+                    mutableQuota.value = QuotaState()
+                    previousId = runtimeId
+                }
+                for (id in executors.keys.toList()) {
+                    val record = stateOrNull(id)?.transcript ?: continue
+                    if ((record.runtimeId ?: appRuntimeId) != runtimeId) disconnect(id)
+                }
+            }
+        }
         scope.launch {
             var previous = localAgyAccount()
             AgyAccounts.state.collect {
@@ -174,51 +199,66 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
     private fun localAgyAccount(): String? = if (AuthPreferences.currentRemoteMode) null else
         AgyAccounts.state.value?.current?.takeIf { it.signedIn }?.email?.takeIf { it.isNotBlank() }
 
-    fun executionUnavailable(): String? = when {
-        AuthPreferences.currentRemoteMode -> "ACP 目前仅支持本机 Termux，远程模式下不可执行。"
-        ai.antigem.data.local.chroot.ChrootManager.isActiveNow() -> "ACP 目前仅支持本机 Termux，当前 Linux 环境不可执行。"
+    fun executionUnavailable(): String? = executionUnavailable(RuntimeEnvironments.current(app))
+
+    private fun executionUnavailable(runtime: RuntimeEnvironment, record: Transcript? = null): String? = when {
+        AuthPreferences.currentRemoteMode -> "当前远程连接无法提供 ACP 所需的独立标准输入输出及进程清理。"
+        !runtime.isInstalled -> "当前运行环境尚未安装。"
+        !runtime.supportsStdio -> "当前运行环境不支持 ACP 所需的独立标准输入输出及进程清理。"
+        record != null && (record.runtimeId ?: RuntimeEnvironments.appRuntime(app).id) != runtime.id ->
+            "此 ACP 会话属于其他运行环境，请切换回原环境后重试。"
         else -> null
     }
 
+    private fun executionUnavailable(id: String): String? =
+        executionUnavailable(RuntimeEnvironments.current(app), stateOrNull(id)?.transcript)
+
     private data class LaunchConfig(val command: List<String>, val environment: Map<String, String>)
 
-    private fun launchConfig(provider: AcpProvider): LaunchConfig {
-        val home = LocalEnvironmentManager.getHomeDir(app)
-        val openCode = File(home, ".opencode/bin/opencode").takeIf { it.isFile && it.canExecute() }
-        val openCodeConfig = File(home, ".antigem_bridge/opencode/opencode.json").takeIf { it.isFile }
-        val codex = listOf(File(home, ".local/bin/codex"), File(home.parentFile, "usr/bin/codex")).firstOrNull { it.isFile && it.canExecute() }
-        val command = if (provider.id == "opencode" && openCode != null) listOf(openCode.absolutePath, "acp") else provider.command
+    private fun launchConfig(runtime: RuntimeEnvironment, provider: AcpProvider): LaunchConfig {
+        val home = runtime.homePath
+        fun find(name: String): String? = runCatching {
+            runtime.resolveExecutable(name, home)
+        }.getOrNull()
+
+        val command = if (provider.id == "opencode") {
+            find("$home/.opencode/bin/opencode")?.let { listOf(it, "acp") } ?: provider.command
+        } else provider.command
         val environment = buildMap {
-            if (provider.id == "codex" && codex != null) put("CODEX_PATH", codex.absolutePath)
+            if (provider.id == "codex") {
+                find("codex")?.let { put("CODEX_PATH", it) }
+            }
             if (provider.id == "opencode") {
                 put("OPENCODE_DISABLE_AUTOUPDATE", "1")
-                openCodeConfig?.let { put("OPENCODE_CONFIG", it.absolutePath) }
+                val config = "$home/.antigem_bridge/opencode/opencode.json"
+                if (runtime.isRegularFile(config)) put("OPENCODE_CONFIG", config)
             }
             putAll(provider.environment)
         }
         return LaunchConfig(command, environment)
     }
 
-    private fun launch(provider: AcpProvider, directory: File): LocalEnvironmentManager.StdioProcess {
-        val config = launchConfig(provider)
-        return LocalEnvironmentManager.startStdioProcess(app, config.command, directory, config.environment)
+    private fun launch(runtime: RuntimeEnvironment, provider: AcpProvider, directory: String): RuntimeStdioProcess {
+        val config = launchConfig(runtime, provider)
+        return runtime.startStdioProcess(config.command, directory, config.environment)
     }
 
     data class Discovery(val providers: List<AcpProvider>, val registryAvailable: Boolean)
 
     suspend fun discover(): Discovery = withContext(Dispatchers.IO) {
-        executionUnavailable()?.let { error(it) }
+        val runtime = RuntimeEnvironments.current(app)
+        executionUnavailable(runtime)?.let { error(it) }
         val registry = runCatching { AcpRegistry.fetch() }.getOrNull()
-        val home = LocalEnvironmentManager.getHomeDir(app)
+        val home = runtime.homePath
         val known = AgentKind.entries.mapNotNull { AcpPreferences.builtIn(it) }
         val found = (known + registry.orEmpty()).mapNotNull { provider ->
             currentCoroutineContext().ensureActive()
-            val config = launchConfig(provider)
+            val config = launchConfig(runtime, provider)
             val executable = runCatching {
-                LocalEnvironmentManager.resolveStdioExecutable(app, config.command.first(), home, config.environment)
+                runtime.resolveExecutable(config.command.first(), home, config.environment)
             }.getOrNull() ?: return@mapNotNull null
             provider.copy(
-                command = listOf(executable.absolutePath) + config.command.drop(1),
+                command = listOf(executable) + config.command.drop(1),
                 environment = config.environment,
                 usesAgyAccount = provider.usesManagedAgyAccount,
             )
@@ -229,9 +269,10 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
     data class Probe(val protocol: String, val version: String?, val authState: String?, val offersLogin: Boolean)
 
     suspend fun probe(provider: AcpProvider): Probe = withContext(Dispatchers.IO) {
-        executionUnavailable()?.let { error(it) }
-        val directory = File(provider.directory.ifBlank { LocalEnvironmentManager.getHomeDir(app).absolutePath })
-        val launch = launch(provider, directory)
+        val runtime = RuntimeEnvironments.current(app)
+        executionUnavailable(runtime)?.let { error(it) }
+        val directory = provider.directory.ifBlank { runtime.homePath }
+        val launch = launch(runtime, provider, directory)
         AcpConnection(
             launch.process,
             onNotification = {},
@@ -251,20 +292,21 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
     }
 
     fun create(agent: AgentKind, provider: AcpProvider, workspace: String): Conversation {
-        check(executionUnavailable() == null) { executionUnavailable().orEmpty() }
+        val runtime = RuntimeEnvironments.current(app)
+        executionUnavailable(runtime)?.let { error(it) }
         val directory = provider.directory.ifBlank {
             workspace.removePrefix("file://").takeIf { it.startsWith("/") }
-                ?: LocalEnvironmentManager.getHomeDir(app).absolutePath
+                ?: runtime.homePath
         }
         val conversation = Conversation(agent = agent, acpProvider = provider.id, acpProviderName = provider.name, workspaceUri = directory, sessionId = "")
-        mutableSessions.value += conversation.id to SessionState(Transcript(conversation, provider))
+        mutableSessions.value += conversation.id to SessionState(Transcript(conversation, provider, runtimeId = runtime.id))
         return conversation
     }
 
     override fun controls(conversationId: String) = stateOrNull(conversationId)?.mapControls(
         stateOrNull(conversationId)?.connected == true,
     )?.controls?.let { controls ->
-        if (executionUnavailable() == null) controls else controls.copy(canSend = false)
+        if (executionUnavailable(conversationId) == null) controls else controls.copy(canSend = false)
     }
 
     override fun quotas(conversationId: String): kotlinx.coroutines.flow.Flow<ai.antigem.data.agent.AgentQuotaStatus?> =
@@ -306,7 +348,7 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
 
     override fun sendPrompt(conversationId: String, content: String, attachments: List<ChatAttachment>): Boolean {
         val session = stateOrNull(conversationId) ?: return false
-        if (executionUnavailable() != null || (content.isBlank() && attachments.isEmpty())) return false
+        if (executionUnavailable(conversationId) != null || (content.isBlank() && attachments.isEmpty())) return false
         val executor = executors[conversationId]
         if (session.busy) {
             if (!session.canSteer || attachments.isNotEmpty()) return false
@@ -325,7 +367,7 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
         if (session.connected || session.connecting || session.busy) return
         val err = session.error.orEmpty()
         if (err.contains("Executable not found", ignoreCase = true) || err.contains("Executable not accessible", ignoreCase = true)) return
-        if (executionUnavailable() != null) return
+        if (executionUnavailable(id) != null) return
         open(id)
     }
 
@@ -358,7 +400,7 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
         }
         require(blocks.isNotEmpty()) { "请输入消息或选择受支持的附件" }
         checkAccount(id)
-        check(executionUnavailable() == null) { executionUnavailable().orEmpty() }
+        executionUnavailable(id)?.let { error(it) }
         change(id, persist = true) {
             val conversation = it.transcript.conversation
             it.copy(transcript = it.transcript.copy(
@@ -406,7 +448,7 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
     }
 
     fun steer(id: String, text: String) {
-        executionUnavailable()?.let { message -> change(id) { it.copy(error = message) }; return }
+        executionUnavailable(id)?.let { message -> change(id) { it.copy(error = message) }; return }
         val executor = executors[id] ?: return
         val client = executor.client ?: return
         val session = stateOrNull(id) ?: return
@@ -422,7 +464,7 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
                     refreshAgentAccount(id, executor, client)
                     checkAccount(id)
                 }
-                check(executionUnavailable() == null) { executionUnavailable().orEmpty() }
+                executionUnavailable(id)?.let { error(it) }
                 val result = client.steer(conversation.sessionId, content)
                 when (result.str("outcome")) {
                     "injected" -> Unit
@@ -575,7 +617,7 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
         generating: Boolean = false,
         block: suspend (Executor, AcpClient) -> Unit,
     ) {
-        executionUnavailable()?.let { message ->
+        executionUnavailable(id)?.let { message ->
             change(id) { it.copy(error = message) }
             return
         }
@@ -596,7 +638,7 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
                 val client = existing ?: connect(id, executor)
                 if (existing != null && !state(id).transcript.provider.usesManagedAgyAccount) refreshAgentAccount(id, executor, client)
                 checkAccount(id)
-                check(executionUnavailable() == null) { executionUnavailable().orEmpty() }
+                executionUnavailable(id)?.let { error(it) }
                 block(executor, client)
             } catch (cancelled: CancellationException) {
                 if (generating && executors[id] === executor) {
@@ -641,8 +683,9 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
         if (!record.provider.usesManagedAgyAccount) change(id) { it.copy(transcript = it.transcript.copy(authentication = null)) }
         val revision = ++executor.connectionRevision
         val connection = withContext(NonCancellable + Dispatchers.IO) {
-            check(executionUnavailable() == null) { executionUnavailable().orEmpty() }
-            val launch = launch(record.provider, File(conversation.workspaceUri))
+            val runtime = RuntimeEnvironments.current(app)
+            executionUnavailable(runtime, record)?.let { error(it) }
+            val launch = launch(runtime, record.provider, conversation.workspaceUri)
             AcpConnection(
                 launch.process,
                 onNotification = { envelope -> withContext(Dispatchers.Main.immediate) {
@@ -677,7 +720,7 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
                 } }
             }
             checkAccount(id)
-            check(executionUnavailable() == null) { executionUnavailable().orEmpty() }
+            executionUnavailable(id)?.let { error(it) }
             executor.restoring = conversation.sessionId.isNotBlank()
             executor.replay.clear()
             val setup = if (executor.restoring) client.restoreSession(conversation.sessionId, conversation.workspaceUri, record.provider.mcpServers)

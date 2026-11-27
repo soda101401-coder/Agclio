@@ -17,10 +17,10 @@ class BridgeBinarySyncTest {
         try {
             val target = File(dir, "agy_ide_bridge")
             val payload = "bridge-v2.0.2-authoritative".toByteArray()
-            val expectedSha = LocalServerManager.computeSha256(payload.inputStream())
+            val expectedSha = TermuxBridgeAssets.computeSha256(payload.inputStream())
 
             assertTrue(
-                LocalServerManager.syncFileIfDifferent(target, expectedSha, executable = true) {
+                TermuxBridgeAssets.syncFileIfDifferent(target, expectedSha, executable = true) {
                     payload.inputStream()
                 }
             )
@@ -31,7 +31,7 @@ class BridgeBinarySyncTest {
 
             var streamOpened = false
             assertFalse(
-                LocalServerManager.syncFileIfDifferent(target, expectedSha, executable = true) {
+                TermuxBridgeAssets.syncFileIfDifferent(target, expectedSha, executable = true) {
                     streamOpened = true
                     payload.inputStream()
                 }
@@ -50,10 +50,10 @@ class BridgeBinarySyncTest {
         try {
             val target = File(dir, "agy_ide_bridge").apply { writeText("old-zip-bridge") }
             val newPayload = "new-apk-bridge-with-antigem-relocate-debs/1".toByteArray()
-            val newSha = LocalServerManager.computeSha256(newPayload.inputStream())
+            val newSha = TermuxBridgeAssets.computeSha256(newPayload.inputStream())
 
             assertTrue(
-                LocalServerManager.syncFileIfDifferent(target, newSha, executable = true) {
+                TermuxBridgeAssets.syncFileIfDifferent(target, newSha, executable = true) {
                     newPayload.inputStream()
                 }
             )
@@ -64,7 +64,7 @@ class BridgeBinarySyncTest {
             // Case 1: SHA-256 mismatch aborts without touching existing binary or leaving temp files
             var hashMismatchFailed = false
             try {
-                LocalServerManager.atomicReplaceFromStream(
+                TermuxBridgeAssets.atomicReplaceFromStream(
                     targetFile = target,
                     expectedSha256 = "f".repeat(64),
                     executable = true
@@ -79,7 +79,7 @@ class BridgeBinarySyncTest {
             // Case 2: Mid-stream IO error aborts without touching existing binary or leaving temp files
             var streamFailed = false
             try {
-                LocalServerManager.atomicReplaceFromStream(
+                TermuxBridgeAssets.atomicReplaceFromStream(
                     targetFile = target,
                     expectedSha256 = newSha,
                     executable = true

@@ -77,7 +77,6 @@ import androidx.core.content.ContextCompat
 import ai.antigem.domain.model.AiModel
 import ai.antigem.domain.model.ModelQuota
 import ai.antigem.data.preferences.AuthPreferences
-import ai.antigem.data.local.LocalEnvironmentManager
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import ai.antigem.theme.*

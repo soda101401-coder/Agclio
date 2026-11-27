@@ -61,7 +61,6 @@ import androidx.core.content.ContextCompat
 import ai.antigem.domain.model.AiModel
 import ai.antigem.domain.model.ModelQuota
 import ai.antigem.data.preferences.AuthPreferences
-import ai.antigem.data.local.LocalEnvironmentManager
 import ai.antigem.theme.*
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -118,7 +117,6 @@ internal fun MainSettingsMenuScreen(
     val isServerOnline by agyBackend.isServerOnline.collectAsState()
     val isBridgeOnline by agyBackend.isBridgeOnline.collectAsState()
     val useSshTerminal by authPrefs.useSshTerminal.collectAsState(initial = false)
-    val isLocalToolsInstalled by authPrefs.isLocalToolsInstalled.collectAsState(initial = false)
 
     MainSettingsMenu(
         themeMode = themeMode,
@@ -126,7 +124,6 @@ internal fun MainSettingsMenuScreen(
         isBridgeOnline = isBridgeOnline == true,
         useSshTerminal = useSshTerminal,
         mcpManager = mcpManager,
-        isLocalToolsInstalled = isLocalToolsInstalled,
         cardBg = cardBg,
         scrollState = scrollState,
         claude = claude,
@@ -214,7 +211,6 @@ private fun MainSettingsMenu(
     isBridgeOnline: Boolean,
     useSshTerminal: Boolean,
     mcpManager: ai.antigem.data.agent.agy.AgyMcpManager,
-    isLocalToolsInstalled: Boolean = false,
     cardBg: Color,
     scrollState: androidx.compose.foundation.ScrollState,
     claude: ai.antigem.ui.claude.ClaudeSettingsDeps? = null,

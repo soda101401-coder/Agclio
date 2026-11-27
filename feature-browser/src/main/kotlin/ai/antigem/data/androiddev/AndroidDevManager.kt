@@ -6,6 +6,7 @@ import android.system.Os
 import android.system.OsConstants
 import android.util.Log
 import ai.antigem.data.local.LocalEnvironmentManager
+import ai.antigem.data.local.RuntimeEnvironments
 import ai.antigem.data.local.TermuxRelocation
 import ai.antigem.data.local.chroot.ChrootInstall
 import ai.antigem.data.local.chroot.ChrootManager
@@ -177,7 +178,7 @@ object AndroidDevManager {
     // ---------------- paths ----------------
 
     private val prefix get() = LocalEnvironmentManager.getPrefixDir(appContext)
-    private val home get() = LocalEnvironmentManager.getHomeDir(appContext)
+    private val home get() = File(RuntimeEnvironments.appRuntime(appContext).homePath)
     private val shareDir get() = File(prefix, "share/antigem-android")
     private val pidFile get() = File(shareDir, ".task.pid")
     private fun rootfs() = File(prefix, "var/lib/proot-distro/containers/$CONTAINER/rootfs")
@@ -311,7 +312,7 @@ object AndroidDevManager {
         _state.update {
             it.copy(
                 ready = true,
-                bootstrapInstalled = LocalEnvironmentManager.isInstalled(ctx),
+                bootstrapInstalled = RuntimeEnvironments.appRuntime(ctx).isInstalled,
                 chroot = false,
                 projectsDir = projectsPath,
                 filesVersion = filesVersion,
@@ -596,8 +597,8 @@ object AndroidDevManager {
         appendLog("$ bash android-setup.sh $step")
         // $$ is this shell, and exec keeps its PID for the script: Stop kills that process tree
         val command = "echo \$\$ > '${pidFile.absolutePath}'; exec bash '${script.absolutePath}' $step < /dev/null"
-        val result = LocalEnvironmentManager.executeCommand(
-            command, appContext, timeoutSeconds = timeoutSeconds,
+        val result = RuntimeEnvironments.appRuntime(appContext).executeCommand(
+            command, timeoutSeconds = timeoutSeconds,
             customEnv = mapOf("DEBIAN_FRONTEND" to "noninteractive"),
             onOutputLine = { line -> if (line.isNotBlank()) appendLog(line.trimEnd()) }
         )

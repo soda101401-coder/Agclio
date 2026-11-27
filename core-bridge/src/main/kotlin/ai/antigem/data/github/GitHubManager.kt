@@ -3,7 +3,7 @@ package ai.antigem.data.github
 import android.content.Context
 import android.util.Log
 import ai.antigem.data.local.LocalCommandResult
-import ai.antigem.data.local.LocalEnvironmentManager
+import ai.antigem.data.local.RuntimeEnvironments
 import ai.antigem.data.preferences.AuthPreferences
 import ai.antigem.data.remote.RemoteServerManager
 import com.jcraft.jsch.ChannelExec
@@ -156,17 +156,18 @@ object GitHubManager {
     ): LocalCommandResult {
         if (remote) return serverShell(command, timeoutSeconds, stdin, onLine)
         // Local commands take no stdin: [stdin] goes through a private temp file instead of the command line
+        val runtime = RuntimeEnvironments.appRuntime(appContext)
         var stdinFile: File? = null
         val redirect = if (stdin != null) {
-            stdinFile = File(LocalEnvironmentManager.getTmpDir(appContext), "antigem-gh-${System.nanoTime()}.in").apply {
+            stdinFile = File(runtime.temporaryPath, "antigem-gh-${System.nanoTime()}.in").apply {
                 writeText(stdin)
                 setReadable(false, false); setReadable(true, true)
             }
             "'${stdinFile.absolutePath}'"
         } else "/dev/null"
         return try {
-            LocalEnvironmentManager.executeCommand(
-                "( $command ) < $redirect", appContext, timeoutSeconds = timeoutSeconds,
+            runtime.executeCommand(
+                "( $command ) < $redirect", timeoutSeconds = timeoutSeconds,
                 customEnv = ghEnv, onOutputLine = onLine
             )
         } finally {

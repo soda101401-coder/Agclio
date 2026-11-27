@@ -1,11 +1,15 @@
 package ai.antigem.data.preferences
 
 import android.content.Context
+import android.content.SharedPreferences
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.callbackFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
 
@@ -57,9 +61,6 @@ class AuthPreferences(context: Context) {
         val WORKING_ANIMATION_ENABLED = androidx.datastore.preferences.core.booleanPreferencesKey("working_animation_enabled")
         val CHAT_DIVIDERS_ENABLED = androidx.datastore.preferences.core.booleanPreferencesKey("chat_dividers_enabled")
         val IS_LOCAL_TOOLS_ENABLED = androidx.datastore.preferences.core.booleanPreferencesKey("is_local_tools_enabled")
-        val IS_LOCAL_TOOLS_INSTALLED = androidx.datastore.preferences.core.booleanPreferencesKey("is_local_tools_installed")
-        val LOCAL_TOOLS_INSTALL_DATE = androidx.datastore.preferences.core.longPreferencesKey("local_tools_install_date")
-        val LOCAL_TOOLS_VERSION = stringPreferencesKey("local_tools_version")
         val AGY_BRIDGE_HTTP_URL = stringPreferencesKey("agy_bridge_http_url")
         val AGY_HUB_URL = stringPreferencesKey("agy_hub_url")
         val USE_SSH_TERMINAL = androidx.datastore.preferences.core.booleanPreferencesKey("use_ssh_terminal")
@@ -373,9 +374,6 @@ class AuthPreferences(context: Context) {
         it[USE_SSH_TERMINAL] ?: false
     }
     val isLocalToolsEnabled: Flow<Boolean> = context.dataStore.data.map { it[IS_LOCAL_TOOLS_ENABLED] ?: false }
-    val isLocalToolsInstalled: Flow<Boolean> = context.dataStore.data.map { it[IS_LOCAL_TOOLS_INSTALLED] ?: false }
-    val localToolsInstallDate: Flow<Long?> = context.dataStore.data.map { it[LOCAL_TOOLS_INSTALL_DATE] }
-    val localToolsVersion: Flow<String?> = context.dataStore.data.map { it[LOCAL_TOOLS_VERSION] }
     val agyBridgeHttpUrl: Flow<String> = context.dataStore.data.map { 
         val url = it[AGY_BRIDGE_HTTP_URL]?.let(::migrateBridgeUrl) ?: DEFAULT_BRIDGE_HTTP_URL
         currentBridgeHttpUrl = url
@@ -607,16 +605,6 @@ class AuthPreferences(context: Context) {
         }
     }
 
-    suspend fun setLocalToolsInstalled(installed: Boolean, version: String = "1.0.0") {
-        context.dataStore.edit { prefs ->
-            prefs[IS_LOCAL_TOOLS_INSTALLED] = installed
-            if (installed) {
-                prefs[LOCAL_TOOLS_INSTALL_DATE] = System.currentTimeMillis()
-                prefs[LOCAL_TOOLS_VERSION] = version
-            }
-        }
-    }
-
     suspend fun saveTokens(accessToken: String, refreshToken: String?, email: String? = null, expiresInSeconds: Long? = 3600) {
         context.dataStore.edit { prefs ->
             prefs[ACCESS_TOKEN] = accessToken
@@ -667,6 +655,19 @@ class AuthPreferences(context: Context) {
     fun isRemoteModeSync(): Boolean = currentRemoteMode
 
     fun isChrootModeSync(): Boolean = syncPrefs.getString("environment_type", "TERMUX") == "UBUNTU_CHROOT"
+
+    fun observeRemoteMode(): Flow<Boolean> = observeSyncPreference("remote_mode", ::isRemoteModeSync)
+
+    fun observeChrootMode(): Flow<Boolean> = observeSyncPreference("environment_type", ::isChrootModeSync)
+
+    private fun <T> observeSyncPreference(name: String, read: () -> T): Flow<T> = callbackFlow {
+        val listener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
+            if (key == null || key == name) trySend(read())
+        }
+        syncPrefs.registerOnSharedPreferenceChangeListener(listener)
+        trySend(read())
+        awaitClose { syncPrefs.unregisterOnSharedPreferenceChangeListener(listener) }
+    }.distinctUntilChanged()
 
     /**
      * Commits synchronous snapshot preferences on [Dispatchers.IO] so suspend dual-write paths never

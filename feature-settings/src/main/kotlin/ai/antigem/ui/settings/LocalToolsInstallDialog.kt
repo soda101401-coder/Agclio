@@ -69,7 +69,6 @@ fun LocalToolsInstallDialog(
     onDismiss: () -> Unit
 ) {
     val context = LocalContext.current
-    val scope = rememberCoroutineScope()
     val installerState by LocalEnvironmentManager.installerState.collectAsState()
 
     val isInstalling = installerState is LocalInstallerState.Downloading ||
@@ -699,9 +698,7 @@ fun LocalToolsInstallDialog(
                                     leadingIcon = Icons.Outlined.Delete,
                                     modifier = Modifier.weight(1f),
                                     onClick = {
-                                        LocalEnvironmentManager.launchReset(context) {
-                                            scope.launch { authPreferences.setLocalToolsInstalled(false) }
-                                        }
+                                        LocalEnvironmentManager.launchReset(context)
                                         onDismiss()
                                     }
                                 )

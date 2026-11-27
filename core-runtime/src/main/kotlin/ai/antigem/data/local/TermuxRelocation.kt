@@ -238,7 +238,7 @@ object TermuxRelocation {
         try {
             // the bridge holds the fast .deb relocator (relocate-debs) these hooks run: unpacked here too, so it always
             // comes from the same app version as them
-            LocalServerManager.ensureBridgeBinary(context)
+            TermuxBridgeAssets.ensureBridgeBinary(context)
         } catch (e: Exception) {
             Log.w(TAG, "bridge unpack failed (the shell relocator is used): ${e.message}")
         }

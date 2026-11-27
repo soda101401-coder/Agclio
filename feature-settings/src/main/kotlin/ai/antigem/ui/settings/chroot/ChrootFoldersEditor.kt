@@ -1,6 +1,6 @@
 package ai.antigem.ui.settings.chroot
 
-import ai.antigem.data.local.LocalEnvironmentManager
+import ai.antigem.data.local.RuntimeEnvironments
 import ai.antigem.data.local.chroot.ChrootBind
 import ai.antigem.data.local.chroot.ChrootManager
 import ai.antigem.theme.AntiGemDesign
@@ -115,7 +115,7 @@ internal fun ChrootFoldersEditor(user: String, binds: List<ChrootBind>, onChange
         return
     }
 
-    val home = LocalEnvironmentManager.getHomeDir(context).absolutePath
+    val home = RuntimeEnvironments.appRuntime(context).homePath
     Surface(
         shape = RoundedCornerShape(AntiGemDesign.radii.md),
         color = AppColors.surface,

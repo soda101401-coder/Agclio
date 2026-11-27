@@ -1960,7 +1960,7 @@ class BrowserSessionManager private constructor() {
     private fun resolveUploadFiles(paths: List<String>): List<File> {
         require(paths.size in 1..20) { "Pass 1–20 file paths" }
         val context = appContext ?: error("Browser is not initialized")
-        val home = ai.antigem.data.local.LocalEnvironmentManager.getHomeDir(context).canonicalFile
+        val home = File(ai.antigem.data.local.RuntimeEnvironments.appRuntime(context).homePath).canonicalFile
         val roots = listOf(home, File("/sdcard").canonicalFile, File("/storage/emulated/0").canonicalFile)
         return paths.map { path ->
             val raw = when {

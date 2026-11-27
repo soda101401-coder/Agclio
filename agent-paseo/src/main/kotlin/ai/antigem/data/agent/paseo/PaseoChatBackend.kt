@@ -3,6 +3,7 @@ package ai.antigem.data.agent.paseo
 import android.app.Application
 import android.net.Uri
 import ai.antigem.data.agent.ChatSessionStore
+import ai.antigem.data.local.RuntimeEnvironments
 import ai.antigem.data.remote.SlashCommandItem
 import ai.antigem.domain.model.AgentKind
 import ai.antigem.domain.model.AgentRunPhase
@@ -1620,7 +1621,7 @@ class PaseoChatBackend(
             "请先连接自动发现的本机 Paseo，或选择当前 Daemon 已登记的工作区。"
         }
         val directory = if (cwd.isBlank()) {
-            ai.antigem.data.local.LocalEnvironmentManager.getProjectsDir(app).also { it.mkdirs() }
+            File(RuntimeEnvironments.appRuntime(app).projectsPath).also { it.mkdirs() }
         } else File(cwd)
         require(directory.isAbsolute && directory.isDirectory) { "AntiGem 项目目录不存在，请选择 Paseo 工作区。" }
         val path = directory.canonicalPath
