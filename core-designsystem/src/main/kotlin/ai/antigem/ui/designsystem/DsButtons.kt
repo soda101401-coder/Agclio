@@ -1,6 +1,8 @@
 package ai.antigem.ui.designsystem
 
 import ai.antigem.theme.AntiGemDesign
+import ai.antigem.theme.ThemeTokens
+import androidx.compose.ui.graphics.compositeOver
 import ai.antigem.theme.pressScaleFeedback
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -23,6 +25,14 @@ import androidx.compose.ui.unit.sp
 
 enum class DsButtonKind { PRIMARY, SECONDARY, OUTLINE, TEXT, DANGER }
 
+/** Resolve a legacy color override against the fill actually painted by a filled action. */
+internal fun dsReadableButtonForeground(fill: Color, preferred: Color): Color {
+    if (fill.alpha < 1f) return preferred
+    if (ThemeTokens.contrast(fill, preferred.compositeOver(fill)) >= 4.5f) return preferred
+    val themed = ThemeTokens.on(fill)
+    return if (ThemeTokens.contrast(fill, themed) >= 4.5f) themed else Color.Black
+}
+
 /** Shared action presentation. Loading suppresses repeat submissions but never owns the request. */
 @Composable
 fun DsButton(
@@ -44,11 +54,12 @@ fun DsButton(
         DsButtonKind.DANGER -> scheme.error
         DsButtonKind.OUTLINE, DsButtonKind.TEXT -> Color.Transparent
     }
-    val foreground = contentColor ?: when (kind) {
+    val preferredForeground = contentColor ?: when (kind) {
         DsButtonKind.PRIMARY -> dsOnHighContrastFill()
         DsButtonKind.DANGER -> scheme.onError
         else -> scheme.onSurface
     }
+    val foreground = dsReadableButtonForeground(base, preferredForeground)
     val interaction = remember { MutableInteractionSource() }
     val tint = if (enabled) foreground else foreground.copy(alpha = AntiGemDesign.alpha.disabled)
     val padding = AntiGemDesign.spacing.lg + AntiGemDesign.spacing.xxs

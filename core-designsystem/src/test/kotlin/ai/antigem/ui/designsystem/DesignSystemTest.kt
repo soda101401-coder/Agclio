@@ -6,6 +6,8 @@ import ai.antigem.ui.models.quotaLeftColor
 import ai.antigem.theme.QuotaAmber
 import ai.antigem.theme.QuotaGreen
 import ai.antigem.theme.QuotaRed
+import ai.antigem.theme.ThemeTokens
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import org.junit.Assert.assertEquals
@@ -14,6 +16,18 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class DesignSystemTest {
+    @Test
+    fun filledButtonForeground_repairsLegacyWhiteOnWhiteAndBlackOnBlack() {
+        assertEquals(Color(0xFF111111), dsReadableButtonForeground(Color.White, Color.White))
+        assertEquals(Color.White, dsReadableButtonForeground(Color.Black, Color.Black))
+        assertEquals(Color.White, dsReadableButtonForeground(Color.Black, Color.White))
+        assertEquals(Color.Black, dsReadableButtonForeground(Color.White, Color.Black))
+        val middle = Color(0xFF777777)
+        assertTrue(ThemeTokens.contrast(middle, dsReadableButtonForeground(middle, Color.White)) >= 4.5f)
+        // Transparent actions inherit the host surface; do not guess its color here.
+        assertEquals(Color.White, dsReadableButtonForeground(Color.Transparent, Color.White))
+    }
+
     @Test
     fun segmentIndicator_interpolatesMeasuredWidthsInPhysicalOrder() {
         val first = Rect(left = 0f, top = 0f, right = 40f, bottom = 48f)

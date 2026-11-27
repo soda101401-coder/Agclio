@@ -24,9 +24,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -34,12 +31,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 
@@ -52,7 +46,7 @@ import androidx.compose.ui.window.DialogProperties
 fun OnboardingStepScreen(
     step: Int,
     total: Int,
-    accent: Color,
+    @Suppress("UNUSED_PARAMETER") accent: Color,
     icon: @Composable () -> Unit,
     title: String,
     subtitle: String,
@@ -76,7 +70,6 @@ fun OnboardingStepScreen(
             Column(
                 Modifier
                     .fillMaxSize()
-                    .background(Brush.verticalGradient(listOf(accent.copy(alpha = 0.10f), Color.Transparent, Color.Transparent)))
                     .statusBarsPadding()
                     .navigationBarsPadding(),
                 horizontalAlignment = Alignment.CenterHorizontally
@@ -88,14 +81,14 @@ fun OnboardingStepScreen(
                             for (i in 1..total) {
                                 Box(
                                     Modifier.weight(1f).height(4.dp).clip(RoundedCornerShape(2.dp))
-                                        .background(if (i <= step) accent else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.12f))
+                                        .background(if (i <= step) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceContainerHighest)
                                 )
                             }
                         }
                         Spacer(Modifier.height(8.dp))
                         Text(
-                            stringResource(R.string.onboarding_step_step_of, step.toString(), total.toString()), fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp,
-                            color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.5f)
+                            stringResource(R.string.onboarding_step_step_of, step.toString(), total.toString()), style = AntiGemDesign.typography.sectionTitle,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
                 } else {
@@ -110,15 +103,15 @@ fun OnboardingStepScreen(
                     Spacer(Modifier.height(18.dp))
                     Box(
                         Modifier.size(72.dp).clip(CircleShape)
-                            .background(Brush.radialGradient(listOf(accent.copy(alpha = 0.28f), accent.copy(alpha = 0.06f)))),
+                            .background(MaterialTheme.colorScheme.surfaceContainer),
                         contentAlignment = Alignment.Center
                     ) { icon() }
                     Spacer(Modifier.height(16.dp))
-                    Text(title, fontSize = 24.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center, color = MaterialTheme.colorScheme.onSurface)
+                    Text(title, style = AntiGemDesign.typography.pageTitle, textAlign = TextAlign.Center, color = MaterialTheme.colorScheme.onSurface)
                     Spacer(Modifier.height(8.dp))
                     Text(
-                        subtitle, fontSize = 14.sp, lineHeight = 20.sp, textAlign = TextAlign.Center,
-                        color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.65f)
+                        subtitle, style = AntiGemDesign.typography.rowSubtitle, textAlign = TextAlign.Center,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                     Spacer(Modifier.height(22.dp))
                     content()
@@ -135,14 +128,12 @@ fun OnboardingStepScreen(
                         text = primaryLabel,
                         onClick = onPrimary,
                         enabled = primaryEnabled,
-                        containerColor = accent,
-                        contentColor = Color.White,
                         minHeight = AntiGemDesign.sizes.primaryPillHeight,
                         modifier = Modifier.fillMaxWidth()
                     )
                     footnote?.let {
                         Spacer(Modifier.height(8.dp))
-                        Text(it, fontSize = 11.5.sp, textAlign = TextAlign.Center, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.5f))
+                        Text(it, style = AntiGemDesign.typography.rowSubtitle, textAlign = TextAlign.Center, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
             }

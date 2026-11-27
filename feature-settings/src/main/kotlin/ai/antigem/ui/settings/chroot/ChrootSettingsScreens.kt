@@ -419,7 +419,6 @@ fun ChrootManageScreen(
                         text = "停止",
                         enabled = busy == null,
                         containerColor = AppColors.warning,
-                        contentColor = Color.White,
                         minHeight = 38.dp,
                         onClick = {
                             action("停止") {
