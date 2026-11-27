@@ -1,5 +1,7 @@
 package ai.antigem.ui.components
 
+import ai.antigem.ui.designsystem.DsIconButton
+
 import ai.antigem.ui.designsystem.DsRoundedIcons
 
 import ai.antigem.core.resources.R
@@ -171,7 +173,9 @@ fun LocalServerOutputDialog(
                         horizontalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
                         // Copy Button: copies the whole log shown below
-                        IconButton(
+                        DsIconButton(
+                            icon = DsRoundedIcons.Copy,
+                            label = stringResource(R.string.local_server_output_dialog_copy_log),
                             onClick = {
                                 val session = serverSession
                                 val text = if (session != null) {
@@ -187,59 +191,45 @@ fun LocalServerOutputDialog(
                                     AppToastHelper.showToast("日志已复制", ChatToastType.SUCCESS)
                                 }
                             },
-                            modifier = Modifier.size(34.dp)
-                        ) {
-                            Icon(
-                                imageVector = DsRoundedIcons.Copy,
-                                contentDescription = stringResource(R.string.local_server_output_dialog_copy_log),
-                                tint = textPrimary,
-                                modifier = Modifier.size(18.dp)
-                            )
-                        }
+                            modifier = Modifier.size(34.dp),
+                            tint = textPrimary,
+                            iconSize = 18.dp
+                        )
 
                         // Start Button (only while the server is not running)
                         if (status !is LocalServerStatus.Running && status !is LocalServerStatus.Starting) {
-                            IconButton(
+                            DsIconButton(
+                                icon = DsRoundedIcons.Play,
+                                label = stringResource(R.string.local_server_output_dialog_start_server),
                                 onClick = { LocalServerManager.restartServer(context) },
                                 enabled = status !is LocalServerStatus.Stopping,
-                                modifier = Modifier.size(34.dp)
-                            ) {
-                                Icon(
-                                    imageVector = DsRoundedIcons.Play,
-                                    contentDescription = stringResource(R.string.local_server_output_dialog_start_server),
-                                    tint = if (status is LocalServerStatus.Stopping) Color.Gray else AppColors.primary,
-                                    modifier = Modifier.size(18.dp)
-                                )
-                            }
+                                modifier = Modifier.size(34.dp),
+                                tint = if (status is LocalServerStatus.Stopping) Color.Gray else AppColors.primary,
+                                iconSize = 18.dp
+                            )
                         }
 
                         // Stop Button (Ctrl+C / terminate child processes)
                         if (status is LocalServerStatus.Running || status is LocalServerStatus.Starting) {
-                            IconButton(
+                            DsIconButton(
+                                icon = DsRoundedIcons.Stop,
+                                label = stringResource(R.string.local_server_output_dialog_stop_server),
                                 onClick = { LocalServerManager.stopServer() },
-                                modifier = Modifier.size(34.dp)
-                            ) {
-                                Icon(
-                                    imageVector = DsRoundedIcons.Stop,
-                                    contentDescription = stringResource(R.string.local_server_output_dialog_stop_server),
-                                    tint = ai.antigem.theme.AppColors.danger,
-                                    modifier = Modifier.size(20.dp)
-                                )
-                            }
+                                modifier = Modifier.size(34.dp),
+                                tint = ai.antigem.theme.AppColors.danger,
+                                iconSize = 20.dp
+                            )
                         }
 
                         // Close Dialog Button
-                        IconButton(
+                        DsIconButton(
+                            icon = DsRoundedIcons.Close,
+                            label = stringResource(R.string.accounts_ui_close),
                             onClick = onDismiss,
-                            modifier = Modifier.size(34.dp)
-                        ) {
-                            Icon(
-                                imageVector = DsRoundedIcons.Close,
-                                contentDescription = stringResource(R.string.accounts_ui_close),
-                                tint = textPrimary,
-                                modifier = Modifier.size(20.dp)
-                            )
-                        }
+                            modifier = Modifier.size(34.dp),
+                            tint = textPrimary,
+                            iconSize = 20.dp
+                        )
                     }
                 }
 
