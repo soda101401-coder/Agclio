@@ -31,11 +31,6 @@ import ai.antigem.ui.designsystem.DsStatusPill
 import ai.antigem.ui.designsystem.DsStatusTone
 import ai.antigem.ui.designsystem.DsSwitch
 import ai.antigem.ui.designsystem.DsTextField
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.slideInVertically
-import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -60,7 +55,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import kotlinx.coroutines.delay
 
 /**
  * Settings → Antigravity → MCP Servers: self-contained slice backed directly by
@@ -257,11 +251,10 @@ private fun McpSubScreen(
     var expandedTools by remember { mutableStateOf(setOf<String>()) }
     var expandedErrors by remember { mutableStateOf(setOf<String>()) }
 
-    LaunchedEffect(statusMessage) {
-        if (!statusMessage.isNullOrBlank()) {
-            delay(3500)
-            onClearStatus()
-        }
+    // Successful operations are already reflected in server rows and loading state.
+    // Do not show a second, floating success card or clear a concurrent error.
+    LaunchedEffect(statusMessage, errorMessage) {
+        if (!statusMessage.isNullOrBlank() && errorMessage.isNullOrBlank()) onClearStatus()
     }
 
     LaunchedEffect(Unit) {
@@ -275,8 +268,7 @@ private fun McpSubScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .bouncyVerticalScroll(rememberScrollState())
-                .padding(horizontal = 16.dp, vertical = 16.dp)
-                .padding(bottom = 68.dp),
+                .padding(horizontal = 16.dp, vertical = 16.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
             if (!errorMessage.isNullOrBlank() && mcpServers.isNotEmpty()) {
@@ -570,22 +562,7 @@ private fun McpSubScreen(
             )
         }
 
-        AnimatedVisibility(
-            visible = !statusMessage.isNullOrBlank(),
-            enter = slideInVertically(initialOffsetY = { it / 2 }) + fadeIn(),
-            exit = slideOutVertically(targetOffsetY = { it / 2 }) + fadeOut(),
-            modifier = Modifier
-                .align(Alignment.BottomCenter)
-                .padding(horizontal = 16.dp, vertical = 12.dp)
-        ) {
-            DsHintBanner(
-                text = statusMessage.orEmpty(),
-                icon = Icons.Outlined.CheckCircle,
-                tone = DsStatusTone.SUCCESS,
-                actionLabel = stringResource(R.string.browser_screen_dismiss),
-                onAction = onClearStatus
-            )
-        }
+
     }
 
     if (serverToDelete != null) {
