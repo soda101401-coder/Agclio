@@ -34,7 +34,8 @@ internal data class NativeArtifactPreview(val file: File, val name: String, val 
 @Composable
 internal fun NativeArtifactPreviewDialog(preview: NativeArtifactPreview, onDismiss: () -> Unit) {
     val context = LocalContext.current
-    Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+    Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
+        ai.antigem.theme.ApplyDialogSystemBars(MaterialTheme.colorScheme.background)
         Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
             Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().padding(12.dp)) {
                 DsTopBar(title = preview.name, navigationIcon = DsIconKind.Close.vector,

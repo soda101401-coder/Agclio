@@ -17,7 +17,6 @@ import androidx.compose.material3.Surface
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.focusProperties
-import androidx.compose.ui.graphics.toArgb
 import androidx.lifecycle.lifecycleScope
 import kotlinx.coroutines.launch
 import ai.antigem.theme.GeminiTheme
@@ -195,30 +194,6 @@ class MainActivity : ComponentActivity() {
             }
 
             val context = androidx.compose.ui.platform.LocalContext.current
-            val view = androidx.compose.ui.platform.LocalView.current
-            DisposableEffect(currentViewMode, useDarkTheme) {
-                val window = (context as? android.app.Activity)?.window
-                if (window != null && !view.isInEditMode) {
-                    val insetsController = androidx.core.view.WindowCompat.getInsetsController(window, view)
-                    if (currentViewMode == AppViewMode.TERMINAL) {
-                        window.statusBarColor = android.graphics.Color.TRANSPARENT
-                        window.navigationBarColor = android.graphics.Color.TRANSPARENT
-                        insetsController.isAppearanceLightStatusBars = false
-                        insetsController.isAppearanceLightNavigationBars = false
-                    } else {
-                        val bgArgb =
-                            ai.antigem.theme.AppColors.background.toArgb()
-                        // Transparent like Theme.kt: screens draw their own background behind it, and the
-                        // sidebar + scrim can extend over it.
-                        window.statusBarColor = android.graphics.Color.TRANSPARENT
-                        window.navigationBarColor = bgArgb
-                        insetsController.isAppearanceLightStatusBars = !useDarkTheme
-                        insetsController.isAppearanceLightNavigationBars = !useDarkTheme
-                    }
-                }
-                onDispose {}
-            }
-
             var showPermissionsDialog by remember {
                 mutableStateOf(!ai.antigem.ui.components.PermissionUtils.hasNotificationPermission(context))
             }
@@ -243,7 +218,11 @@ class MainActivity : ComponentActivity() {
                 }
             }
 
-            GeminiTheme(darkTheme = useDarkTheme) {
+            GeminiTheme(
+                darkTheme = useDarkTheme,
+                terminalSystemBars = currentViewMode == AppViewMode.TERMINAL && !settingsOpen && !showFullScreenInstaller,
+                groupedSystemBars = settingsOpen
+            ) {
                 DsMaterialHost {
                 ai.antigem.ui.components.AppNotificationHost {
                 CompositionLocalProvider(ai.antigem.navigation.LocalAppNavigator provides appNavigator) {

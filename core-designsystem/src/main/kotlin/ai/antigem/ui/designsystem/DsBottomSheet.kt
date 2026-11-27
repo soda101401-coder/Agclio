@@ -42,6 +42,10 @@ fun DsBottomSheet(
         contentColor = contentColor,
         contentWindowInsets = contentWindowInsets,
         tonalElevation = AntiGemDesign.elevation.flat,
-        content = content
+        content = {
+            // Material owns the sheet insets and drag/IME behaviour; adapt only the system handle contrast.
+            ai.antigem.theme.ApplyDialogSystemBarContrast(containerColor)
+            content()
+        }
     )
 }

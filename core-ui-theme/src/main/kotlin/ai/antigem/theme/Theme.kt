@@ -12,6 +12,8 @@ import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.window.DialogWindowProvider
 import androidx.compose.ui.platform.LocalView
 import androidx.core.view.WindowCompat
 import android.app.UiModeManager
@@ -87,6 +89,8 @@ fun isSystemInDarkThemeRobust(): Boolean {
 @Composable
 fun GeminiTheme(
     darkTheme: Boolean = isSystemInDarkThemeRobust(),
+    terminalSystemBars: Boolean = false,
+    groupedSystemBars: Boolean = false,
     content: @Composable () -> Unit
 ) {
     // the light or dark theme the user picked (Settings → Themes, or theme_mcp); see ThemeManager
@@ -102,16 +106,14 @@ fun GeminiTheme(
         if (activity != null && activity.javaClass.name != "ai.antigem.ui.bubble.FloatingChatActivity") {
             SideEffect {
                 val window = activity.window
-                // Transparent, not the theme colour: the app paints its own background behind the status bar
-                // (edge-to-edge), so the drawer and its scrim can extend over it. On targetSdk 28 an opaque colour
-                // is drawn on top of the app and hid the top of the drawer.
-                window.statusBarColor = android.graphics.Color.TRANSPARENT
-                window.navigationBarColor = colorScheme.background.toArgb()
-                // what shows behind the app during transitions: the theme, not the white splash layer
-                window.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(colorScheme.background.toArgb()))
-                val insetsController = WindowCompat.getInsetsController(window, view)
-                insetsController.isAppearanceLightStatusBars = !darkTheme
-                insetsController.isAppearanceLightNavigationBars = !darkTheme
+                val barSurface = when {
+                    terminalSystemBars -> themeColors.terminalBg
+                    groupedSystemBars -> colorScheme.surfaceContainerLow
+                    else -> colorScheme.background
+                }
+                // A single owner for system bars. Android draws the gesture handle, the screen draws behind it.
+                applyEdgeToEdgeBars(window, view, barSurface)
+                window.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(barSurface.toArgb()))
             }
         }
     }
@@ -136,5 +138,45 @@ fun GeminiTheme(
             shapes = radii.materialShapes,
             content = content
         )
+    }
+}
+
+
+/** Android owns the gesture handle; use the actual visible surface to choose its contrast. */
+private fun applyEdgeToEdgeBars(window: android.view.Window, view: android.view.View, surface: Color) {
+    window.statusBarColor = android.graphics.Color.TRANSPARENT
+    window.navigationBarColor = android.graphics.Color.TRANSPARENT
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+        // Retain system contrast protection for three-button navigation; gesture mode stays transparent.
+        window.isNavigationBarContrastEnforced = true
+        window.isStatusBarContrastEnforced = false
+    }
+    val controller = WindowCompat.getInsetsController(window, view)
+    val lightSurface = surface.luminance() > 0.179f
+    controller.isAppearanceLightStatusBars = lightSurface
+    controller.isAppearanceLightNavigationBars = lightSurface
+}
+
+/** Full-screen dialogs own a separate window and must not override the underlying activity bars. */
+@Composable
+fun ApplyDialogSystemBars(surface: Color) {
+    val view = LocalView.current
+    if (view.isInEditMode) return
+    SideEffect {
+        val window = (view.parent as? DialogWindowProvider)?.window ?: return@SideEffect
+        WindowCompat.setDecorFitsSystemWindows(window, false)
+        applyEdgeToEdgeBars(window, view, surface)
+    }
+}
+
+/** Modal sheets retain Material's window and inset policy. */
+@Composable
+fun ApplyDialogSystemBarContrast(surface: Color) {
+    val view = LocalView.current
+    if (view.isInEditMode) return
+    SideEffect {
+        val window = (view.parent as? DialogWindowProvider)?.window ?: return@SideEffect
+        val controller = WindowCompat.getInsetsController(window, view)
+        controller.isAppearanceLightNavigationBars = surface.luminance() > 0.179f
     }
 }

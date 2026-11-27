@@ -232,8 +232,9 @@ fun MarkdownDocViewerModal(
 
     Dialog(
         onDismissRequest = onDismiss,
-        properties = DialogProperties(usePlatformDefaultWidth = false)
+        properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)
     ) {
+        ai.antigem.theme.ApplyDialogSystemBars(MaterialTheme.colorScheme.background)
         Surface(
             modifier = Modifier
                 .fillMaxSize()
