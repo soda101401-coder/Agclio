@@ -117,7 +117,7 @@ fun CodexSettingsGroup(backend: CodexChatBackend, cardBg: Color, onOpen: (CodexS
                 row(CodexSettingsPage.USAGE, Icons.Outlined.DataUsage, limits?.primary?.let { "已用 ${it.usedPercent.toInt()}%" })
             ),
             listOf(
-                row(CodexSettingsPage.PERMISSIONS, DsRoundedIcons.Appearance, codexModeLabel(mode)),
+                row(CodexSettingsPage.PERMISSIONS, DsRoundedIcons.Security, codexModeLabel(mode)),
                 row(CodexSettingsPage.MCP, DsRoundedIcons.Mcp, mcp?.takeIf { it > 0 }?.let { "$it 个服务" }),
                 row(CodexSettingsPage.PLUGINS, DsRoundedIcons.Extensions),
                 row(CodexSettingsPage.SKILLS, DsRoundedIcons.Skills)

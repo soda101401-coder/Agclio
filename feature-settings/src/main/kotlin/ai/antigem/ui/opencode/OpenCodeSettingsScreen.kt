@@ -156,8 +156,8 @@ fun OpenCodeSettingsGroup(backend: OpenCodeChatBackend, cardBg: Color, onOpen: (
                 if (state == OpenCodeState.READY) status?.version ?: state.label else state.label,
                 agentStatusColor(state))),
             listOf(
-                row(OpenCodeSettingsPage.DEFAULTS, DsRoundedIcons.Appearance, openCodeModeLabel(mode)),
-                row(OpenCodeSettingsPage.PROVIDERS, DsRoundedIcons.Cloud,
+                row(OpenCodeSettingsPage.DEFAULTS, DsRoundedIcons.Settings, openCodeModeLabel(mode)),
+                row(OpenCodeSettingsPage.PROVIDERS, DsRoundedIcons.Model,
                     (connected.size + (endpoints ?: 0)).takeIf { it > 0 }?.let { "已连接 $it 个" } ?: if (models.isNotEmpty()) "免费模型" else null),
                 row(OpenCodeSettingsPage.MCP, DsRoundedIcons.Mcp, mcp?.takeIf { it > 0 }?.let { "$it 个服务" }),
                 row(OpenCodeSettingsPage.SKILLS, DsRoundedIcons.Skills)

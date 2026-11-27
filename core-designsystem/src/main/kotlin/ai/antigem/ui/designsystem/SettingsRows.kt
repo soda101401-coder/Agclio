@@ -75,7 +75,9 @@ private fun SettingsRow(item: SettingsRowItem) {
     DsSettingsRow(
         title = item.title,
         leading = {
-            Icon(item.icon, contentDescription = null, tint = item.tint, modifier = Modifier.size(22.dp))
+            Icon(item.icon, contentDescription = null,
+                tint = if (DsRoundedIcons.contains(item.icon)) DsRoundedIcons.foreground() else item.tint,
+                modifier = Modifier.size(if (DsRoundedIcons.contains(item.icon)) DsRoundedIcons.settingsSize else 22.dp))
         },
         trailing = if (!item.value.isNullOrBlank()) {
             {

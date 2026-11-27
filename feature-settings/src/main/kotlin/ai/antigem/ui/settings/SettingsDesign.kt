@@ -292,7 +292,7 @@ internal fun SettingsDetailRow(
     @Suppress("UNUSED_PARAMETER") valueColor: Color = MaterialTheme.colorScheme.onSurfaceVariant,
     onClick: (() -> Unit)? = null,
     @Suppress("UNUSED_PARAMETER") foreground: Color = MaterialTheme.colorScheme.onSurface,
-    iconTint: Color = MaterialTheme.colorScheme.onSurfaceVariant,
+    iconTint: Color = if (icon != null && DsRoundedIcons.contains(icon)) DsRoundedIcons.foreground() else MaterialTheme.colorScheme.onSurfaceVariant,
     showChevron: Boolean = true,
     trailing: (@Composable () -> Unit)? = null
 ) {
@@ -300,7 +300,7 @@ internal fun SettingsDetailRow(
         title = title,
         subtitle = description,
         leading = if (icon != null) {
-            { Icon(icon, contentDescription = null, modifier = Modifier.size(22.dp), tint = iconTint) }
+            { Icon(icon, contentDescription = null, modifier = Modifier.size(if (DsRoundedIcons.contains(icon)) DsRoundedIcons.settingsSize else 22.dp), tint = iconTint) }
         } else null,
         trailingText = value,
         trailing = trailing,

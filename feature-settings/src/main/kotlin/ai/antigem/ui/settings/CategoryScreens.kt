@@ -177,10 +177,10 @@ internal fun ChatSettingsScreen(
         DsSettingsGroup(4, containerColor = cardBg) { index ->
             when (index) {
                 0 -> DsSettingsRow(stringResource(SettingsSection.GLOBAL_CONTEXT.titleRes),
-                    icon = DsRoundedIcons.Memory, showChevron = true,
+                    icon = DsRoundedIcons.Context, showChevron = true,
                     onClick = { onNavigate(SettingsSection.GLOBAL_CONTEXT) })
                 1 -> DsSettingsRow(stringResource(SettingsSection.AGENT_MEMORY.titleRes),
-                    icon = Icons.Outlined.Storage, showChevron = true,
+                    icon = DsRoundedIcons.Memory, showChevron = true,
                     onClick = { onNavigate(SettingsSection.AGENT_MEMORY) })
                 2 -> DsSettingsRow(stringResource(SettingsSection.SLASH_COMMANDS.titleRes),
                     icon = Icons.Outlined.Bolt, showChevron = true,

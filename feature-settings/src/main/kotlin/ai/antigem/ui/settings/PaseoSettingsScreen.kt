@@ -136,7 +136,7 @@ fun PaseoSettingsScreen(backend: PaseoChatBackend) {
                 title = item.label,
                 icon = when (item) {
                     PaseoSettingsPage.CONNECTION -> DsRoundedIcons.Link
-                    PaseoSettingsPage.MODELS -> DsRoundedIcons.Settings
+                    PaseoSettingsPage.MODELS -> DsRoundedIcons.Model
                     PaseoSettingsPage.DIAGNOSTICS -> DsRoundedIcons.About
                 },
                 showChevron = true,

@@ -195,7 +195,7 @@ fun AgentMemoryScreen(onOpenHistory: (() -> Unit)? = null) {
                 } else {
                     DsSettingsRow(
                         title = stringResource(R.string.agent_memory_screen_saved_chats),
-                        icon = DsRoundedIcons.Memory, showChevron = true, onClick = onOpenHistory
+                        icon = DsRoundedIcons.History, showChevron = true, onClick = onOpenHistory
                     )
                 }
             }

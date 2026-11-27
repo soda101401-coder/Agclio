@@ -186,13 +186,13 @@ fun ClaudeSettingsGroup(deps: ClaudeSettingsDeps, cardBg: Color, onOpen: (Claude
         groups = listOf(
             listOf(row(ClaudeSettingsPage.ACCOUNT, DsRoundedIcons.Account, accountBadge, accountColor)),
             listOf(
-                row(ClaudeSettingsPage.DEFAULTS, DsRoundedIcons.Appearance),
-                row(ClaudeSettingsPage.PROVIDERS, DsRoundedIcons.Cloud, providers.size.takeIf { it > 0 }?.let { "已添加 $it 个" }),
+                row(ClaudeSettingsPage.DEFAULTS, DsRoundedIcons.Settings),
+                row(ClaudeSettingsPage.PROVIDERS, DsRoundedIcons.Model, providers.size.takeIf { it > 0 }?.let { "已添加 $it 个" }),
                 row(ClaudeSettingsPage.PERMISSIONS, DsRoundedIcons.Security, allowCount.takeIf { it > 0 }?.let { "已允许 $it 条" }),
                 row(ClaudeSettingsPage.MCP, DsRoundedIcons.Mcp, mcp.size.takeIf { it > 0 }?.let { "$it 个服务" }),
                 row(ClaudeSettingsPage.PLUGINS, DsRoundedIcons.Extensions),
-                row(ClaudeSettingsPage.SKILLS, DsRoundedIcons.Memory),
-                row(ClaudeSettingsPage.MEMORY, DsRoundedIcons.File)
+                row(ClaudeSettingsPage.SKILLS, DsRoundedIcons.Skills),
+                row(ClaudeSettingsPage.MEMORY, DsRoundedIcons.Memory)
             ),
             listOf(row(ClaudeSettingsPage.ADVANCED, DsRoundedIcons.Code))
         )
@@ -575,7 +575,7 @@ private fun McpPage(deps: ClaudeSettingsDeps, onOpenRea: () -> Unit, onOpenReaGr
     fun local(name: String, path: String) =
         ClaudeMcpAddRequest(name = name, transport = "http", url = "http://127.0.0.1:${bridge.DEFAULT_PORT}$path", headers = deviceHeaders)
     val presets = listOf(
-        ClaudeMcpPreset("插件开发", "构建并测试 Agclio 插件", Icons.Outlined.DeveloperMode, AppColors.accentAlt, local(bridge.DEVELOPER_MCP_NAME, "/extension_developer")),
+        ClaudeMcpPreset("插件开发", "构建并测试 Agclio 插件", DsRoundedIcons.Code, AppColors.accentAlt, local(bridge.DEVELOPER_MCP_NAME, "/extension_developer")),
         ClaudeMcpPreset("终端", "在终端里执行命令", DsRoundedIcons.Terminal, QuotaGreen, local("terminal_mcp", "/terminal")),
         ClaudeMcpPreset("Android", "点按、输入并读取这台手机", DsRoundedIcons.Device, ai.antigem.theme.AppColors.accentTeal, local(bridge.ANDROID_AUTOMATION_MCP_NAME, "/android")),
         ClaudeMcpPreset("笔记与待办", "读取并编辑你的笔记", Icons.Outlined.EditNote, ai.antigem.theme.AppColors.warning, local(bridge.NOTES_MCP_NAME, "/notes")),
@@ -664,7 +664,7 @@ private fun McpPage(deps: ClaudeSettingsDeps, onOpenRea: () -> Unit, onOpenReaGr
             (cfg?.get("args") as? kotlinx.serialization.json.JsonArray)?.joinToString(" ") { (it as? JsonPrimitive)?.content.orEmpty() }).joinToString(" ").trim()
         DsGroupedCard {
             DsSettingsRow(
-                title = srv.name, leading = { Icon(DsRoundedIcons.Hub, contentDescription = null, tint = statusColor) },
+                title = srv.name, leading = { Icon(DsRoundedIcons.Mcp, contentDescription = null, tint = statusColor) },
                 subtitle = listOfNotNull(transport, statusLabel, (srv.scope ?: srv.source)?.let { scopeLabel(it) }).joinToString(" · "),
                 trailing = { when {
                     op != null -> CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp, color = AppColors.primary)

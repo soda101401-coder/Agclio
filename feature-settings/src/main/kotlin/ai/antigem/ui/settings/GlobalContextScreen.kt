@@ -68,7 +68,7 @@ fun GlobalContextEntryRow(onClick: () -> Unit, modifier: Modifier = Modifier) {
                 (if (builtInOn) "on" else "off").toString(),
                 own.toString()
             ),
-            icon = Icons.Outlined.Psychology,
+            icon = DsRoundedIcons.Context,
             showChevron = true,
             onClick = onClick
         )
