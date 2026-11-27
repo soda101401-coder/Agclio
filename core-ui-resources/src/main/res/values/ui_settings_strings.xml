@@ -750,9 +750,9 @@
     <string name="settings_dialog_ask_every_time">"✋ Ask Every Time"</string>
     <string name="settings_dialog_auto_run_eager">"⚡ Auto-Run (Eager)"</string>
     <string name="settings_dialog_files_outside_workspace">"Files Outside Workspace:"</string>
-    <string name="settings_dialog_ask">"✋ Ask"</string>
-    <string name="settings_dialog_allow">"✅ Allow"</string>
-    <string name="settings_dialog_deny">"🚫 Deny"</string>
+    <string name="settings_dialog_ask">"Ask"</string>
+    <string name="settings_dialog_allow">"Allow"</string>
+    <string name="settings_dialog_deny">"Deny"</string>
     <string name="settings_dialog_terminal_sandbox_isolation">"Terminal Sandbox Isolation"</string>
     <string name="settings_dialog_enabled_isolates_commands_in_sandbox_without_host">"Enabled: Isolates commands in sandbox without host network access."</string>
     <string name="settings_dialog_disabled_recommended_for_hub_commands_execute_directly">"Disabled (Recommended for Hub): Commands execute directly in your Termux / Linux environment."</string>
@@ -1083,4 +1083,6 @@
     <string name="agent_working_directory_unavailable">Working directory is unavailable. Choose an accessible folder or Home.</string>
     <string name="agent_working_directory_busy">Wait for this turn to finish or stop it before changing directories.</string>
     <string name="agy_acp_full_access">AGY ACP full access</string>
+    <string name="permission_rule_filter_all">All</string>
+    <string name="permission_rule_filter_count">%1$s (%2$d)</string>
 </resources>
