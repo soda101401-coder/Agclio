@@ -686,13 +686,13 @@
     <string name="settings_dialog_excludes_node_modules_build_caches">"排除 node_modules 和构建缓存"</string>
     <string name="settings_dialog_full_raw_archive">"完整的原始档案"</string>
     <string name="settings_dialog_all_files_symlinks_permissions_as_is">"所有文件、符号链接和权限均按原样"</string>
-    <string name="settings_dialog_select_projects">"选择项目（%1$s / %2$s）："</string>
+    <string name="settings_dialog_select_projects">"已选项目（%1$s / %2$s）"</string>
     <string name="settings_dialog_deselect_all">"取消全选"</string>
     <string name="settings_dialog_no_open_projects_or_workspaces_detected_in">"IDE 中未检测到打开的项目或工作区。"</string>
     <string name="settings_dialog_included_with">"包含在 %1$s 中"</string>
     <string name="settings_dialog_inside">"里面 %1$s"</string>
-    <string name="settings_dialog_backup_selected_projects">"备份 %1$s 选定的项目"</string>
-    <string name="settings_dialog_backup_selected_projects_workspace_roots">"备份 %1$s 选定的项目（%2$s 工作区根）"</string>
+    <string name="settings_dialog_backup_selected_projects">"备份 %1$s 个项目"</string>
+    <string name="settings_dialog_backup_selected_projects_workspace_roots">"备份 %2$s 个目录（覆盖 %1$s 项）"</string>
     <string name="settings_dialog_select_a_projects_backup_archive_zip_to">"选择项目备份存档 (.zip) 以将项目恢复到其工作区位置。"</string>
     <string name="settings_dialog_projects_archive_file_path">"项目存档文件路径"</string>
     <string name="settings_dialog_inspecting_archive_contents_manifest">"检查存档内容和清单…"</string>
