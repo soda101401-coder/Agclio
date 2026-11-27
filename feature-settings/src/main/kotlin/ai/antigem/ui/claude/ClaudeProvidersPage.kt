@@ -1,5 +1,8 @@
 package ai.antigem.ui.claude
 
+import ai.antigem.ui.settings.SettingsDesign
+import ai.antigem.ui.designsystem.DsSlidingSelectorStyle
+
 import ai.antigem.theme.AppColors
 import ai.antigem.core.resources.R
 import androidx.compose.ui.res.stringResource
@@ -159,11 +162,11 @@ fun ProvidersPage(deps: ClaudeSettingsDeps) {
     LaunchedEffect(Unit) { backend.refreshProviders() }
     val muted = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.55f)
 
-    Text(stringResource(R.string.claude_providers_page_other_anthropic_compatible_apis), fontWeight = FontWeight.Bold, fontSize = 14.sp)
+    Text(stringResource(R.string.claude_providers_page_other_anthropic_compatible_apis), style = AntiGemDesign.typography.rowTitle)
     Text(
         "OpenRouter、Kimi、DeepSeek、Z.ai…… 它们的模型会出现在聊天的模型选择器里，排在 Claude 自家模型之后。" +
             "用它们的聊天会用自己的密钥、请求头和额度限制；你的 Claude 登录和其他聊天都不受影响。",
-        fontSize = 11.5.sp, color = muted
+        style = AntiGemDesign.typography.rowSubtitle, color = muted
     )
     // Claude Code speaks only Anthropic's API: other providers work better in OpenCode
     val oc = AppColors.primary
@@ -175,7 +178,7 @@ fun ProvidersPage(deps: ClaudeSettingsDeps) {
                     "思考过程可能在中途出错。OpenCode 则按各家自己的格式通信：200+ 内置提供商、任何 " +
                     "兼容 OpenAI 的 API（Ollama、LM Studio、NVIDIA NIM、Groq……）以及免费模型。可在“设置 → 智能体”中开启。" +
                     "Anthropic 及兼容 Anthropic 的 API 仍可继续在此页面配置。",
-                fontSize = 11.5.sp, color = muted
+                style = AntiGemDesign.typography.rowSubtitle, color = muted
             )
         }
     }
@@ -186,7 +189,7 @@ fun ProvidersPage(deps: ClaudeSettingsDeps) {
                 Text(stringResource(R.string.claude_providers_page_settings_json_sends_every_chat_to, endpoint.toString()), fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
                 Text(
                     stringResource(R.string.claude_providers_page_then_even_chats_on_claude_s_models),
-                    fontSize = 11.5.sp, color = muted
+                    style = AntiGemDesign.typography.rowSubtitle, color = muted
                 )
                 DsButton(
                     text = if (importing) stringResource(R.string.claude_providers_page_moving) else stringResource(R.string.claude_providers_page_move_into_a_provider),
@@ -256,8 +259,8 @@ fun ProvidersPage(deps: ClaudeSettingsDeps) {
     if (providers.isEmpty()) {
         ClaudeCard {
             Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
-                Text(stringResource(R.string.claude_providers_page_no_custom_providers_yet), fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
-                Text(stringResource(R.string.claude_providers_page_pick_a_preset_or_add_your_own), fontSize = 11.5.sp, color = muted)
+                Text(stringResource(R.string.claude_providers_page_no_custom_providers_yet), style = AntiGemDesign.typography.rowTitle)
+                Text(stringResource(R.string.claude_providers_page_pick_a_preset_or_add_your_own), style = AntiGemDesign.typography.rowSubtitle, color = muted)
             }
         }
     }
@@ -346,7 +349,7 @@ private fun ProviderCard(
     ClaudeCard {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
-                Text(p.name, fontWeight = FontWeight.Bold, fontSize = 14.5.sp)
+                Text(p.name, style = AntiGemDesign.typography.rowTitle)
                 Text(p.base_url, fontSize = 11.sp, fontFamily = FontFamily.Monospace, color = muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
             DsIconButton(icon = Icons.Outlined.Edit, label = stringResource(R.string.chat_screen_edit), onClick = onEdit)
@@ -364,7 +367,7 @@ private fun ProviderCard(
         Spacer(Modifier.size(8.dp))
         Text(stringResource(R.string.claude_providers_page_models, p.models.size.toString()), fontWeight = FontWeight.SemiBold, fontSize = 12.5.sp)
         if (p.models.isEmpty()) {
-            Text(stringResource(R.string.claude_providers_page_none_yet_open_edit_to_add_model), fontSize = 11.5.sp, color = muted)
+            Text(stringResource(R.string.claude_providers_page_none_yet_open_edit_to_add_model), style = AntiGemDesign.typography.rowSubtitle, color = muted)
         }
         (if (expanded) p.models else p.models.take(5)).forEach { m ->
             Column(Modifier.padding(vertical = 3.dp)) {
@@ -928,7 +931,7 @@ private fun ProviderEditor(
 @Composable
 private fun EditorSection(title: String, subtitle: String, content: @Composable () -> Unit) {
     ClaudeCard {
-        Text(title, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+        Text(title, style = AntiGemDesign.typography.rowTitle)
         Text(subtitle, fontSize = 11.5.sp, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.55f))
         Column(Modifier.padding(top = 10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) { content() }
     }
@@ -1235,7 +1238,7 @@ private fun ModelsMappingDialog(
             Text(
                 if (raw == null || lists.isEmpty()) stringResource(R.string.claude_providers_page_fetch_once_to_get_suggestions_from_the)
                 else stringResource(R.string.claude_providers_page_suggestions_come_from_the_last_answer_leave),
-                fontSize = 11.5.sp, color = muted
+                style = AntiGemDesign.typography.rowSubtitle, color = muted
             )
             Text(stringResource(R.string.claude_providers_page_where_the_models_are), fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
             SuggestField(

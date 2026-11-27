@@ -1,5 +1,9 @@
 package ai.antigem.ui.opencode
 
+import ai.antigem.theme.AntiGemDesign
+import ai.antigem.ui.settings.SettingsDesign
+import ai.antigem.ui.designsystem.DsSlidingSelectorStyle
+
 import ai.antigem.theme.AppColors
 import ai.antigem.core.resources.R
 import androidx.compose.ui.res.stringResource
@@ -151,7 +155,7 @@ fun OpenCodeProvidersPage(backend: OpenCodeChatBackend) {
     ClaudeCard {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
-                Text(stringResource(R.string.open_code_providers_page_your_providers), fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                Text(stringResource(R.string.open_code_providers_page_your_providers), style = AntiGemDesign.typography.rowTitle)
                 Text(
                     "用订阅（ChatGPT、GitHub Copilot、SuperGrok、Claude……）或 API 密钥登录。" +
                         "它们的模型随后会出现在模型选择器里；现在可用 ${models.size} 个。",
@@ -182,7 +186,7 @@ fun OpenCodeProvidersPage(backend: OpenCodeChatBackend) {
                     )
                     Spacer(Modifier.width(8.dp))
                 }
-                Text(integ.name, fontWeight = FontWeight.SemiBold, fontSize = 13.5.sp, modifier = Modifier.weight(1f))
+                Text(integ.name, style = AntiGemDesign.typography.rowTitle, modifier = Modifier.weight(1f))
                 DsButton(text = stringResource(R.string.open_code_providers_page_add_account), kind = DsButtonKind.TEXT, onClick = { signingIn = integ })
             }
             val creds = credentials.filter { it.integrationId == integ.id }
@@ -240,7 +244,7 @@ fun OpenCodeProvidersPage(backend: OpenCodeChatBackend) {
     ModelsCard(backend)
 
     ClaudeCard {
-        Text(stringResource(R.string.agy_cloud_ui_connect), fontWeight = FontWeight.Bold, fontSize = 14.sp)
+        Text(stringResource(R.string.agy_cloud_ui_connect), style = AntiGemDesign.typography.rowTitle)
         Spacer(Modifier.height(8.dp))
         val tiles = QUICK.filter { byId.containsKey(it.first) }
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -300,7 +304,7 @@ private fun ModelsCard(backend: OpenCodeChatBackend) {
     val dim = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.55f)
 
     ClaudeCard {
-        Text(stringResource(R.string.open_code_providers_page_models), fontWeight = FontWeight.Bold, fontSize = 14.sp)
+        Text(stringResource(R.string.open_code_providers_page_models), style = AntiGemDesign.typography.rowTitle)
         Text(
             stringResource(R.string.open_code_providers_page_turn_providers_or_single_models_off_to),
             fontSize = 11.5.sp, lineHeight = 15.sp, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f)
@@ -320,7 +324,7 @@ private fun ModelsCard(backend: OpenCodeChatBackend) {
                 )
                 Spacer(Modifier.width(6.dp))
                 Column(Modifier.weight(1f)) {
-                    Text(models.first().baseName, fontWeight = FontWeight.SemiBold, fontSize = 13.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(models.first().baseName, style = AntiGemDesign.typography.rowTitle, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     Text(
                         if (providerOn) stringResource(R.string.open_code_providers_page_of_models_on, onCount.toString(), models.size.toString()) else stringResource(R.string.open_code_providers_page_off_models, models.size.toString()),
                         fontSize = 10.5.sp, color = dim
@@ -506,7 +510,7 @@ private fun ProviderSignInSheet(backend: OpenCodeChatBackend, integ: OpenCodeAut
                 attempt != null -> {
                     val a = attempt!!
                     val code = a.userCode
-                    Text(OpenCodeAuth.methodTitle(m), fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
+                    Text(OpenCodeAuth.methodTitle(m), style = AntiGemDesign.typography.rowTitle)
                     Spacer(Modifier.height(10.dp))
                     if (code != null) {
                         Text(stringResource(R.string.open_code_providers_page_enter_this_code_on_the_sign_in), fontSize = 12.5.sp, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f))
@@ -627,7 +631,7 @@ private fun ProviderSignInSheet(backend: OpenCodeChatBackend, integ: OpenCodeAut
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Icon(methodIcon(m), null, tint = AppColors.primary, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(8.dp))
-                        Text(OpenCodeAuth.methodTitle(m), fontWeight = FontWeight.SemiBold, fontSize = 14.sp, modifier = Modifier.weight(1f))
+                        Text(OpenCodeAuth.methodTitle(m), style = AntiGemDesign.typography.rowTitle, modifier = Modifier.weight(1f))
                         if (methods.size > 1) DsButton(text = stringResource(R.string.open_code_providers_page_other_ways), kind = DsButtonKind.TEXT, onClick = { method = null; failed = null })
                     }
                     Text(methodHint(m, remote), fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f))

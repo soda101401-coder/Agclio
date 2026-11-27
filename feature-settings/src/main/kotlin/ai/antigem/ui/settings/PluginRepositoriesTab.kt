@@ -1,5 +1,9 @@
 package ai.antigem.ui.settings
 
+import ai.antigem.ui.designsystem.DsExpandableContent
+import ai.antigem.ui.designsystem.DsSettingsRow
+import ai.antigem.ui.designsystem.DsSettingsGroup
+
 import ai.antigem.core.resources.R
 import androidx.compose.ui.res.stringResource
 import androidx.compose.foundation.layout.*
@@ -77,7 +81,7 @@ fun PluginRepositoriesTab(busy: Boolean, runOperation: (suspend () -> String?) -
                 DsIconButton(
                     icon = Icons.Outlined.Download,
                     label = stringResource(R.string.plugin_repositories_tab_download_guide),
-                    onClick = { scope.launch { saveToDownloads(context, "antigem-plugin-repository.md", readBundledGuide(context)) } }
+                    onClick = { scope.launch { saveToDownloads(context, "agclio-plugin-repository.md", readBundledGuide(context)) } }
                 )
             }
         }
@@ -90,7 +94,7 @@ fun PluginRepositoriesTab(busy: Boolean, runOperation: (suspend () -> String?) -
                 DsIconButton(
                     icon = Icons.Outlined.FolderZip,
                     label = stringResource(R.string.plugin_repositories_tab_download_plugin_sdk_zip),
-                    onClick = { scope.launch { saveToDownloads(context, "antigem-plugin-sdk.zip", bundledSdkZip(context), "application/zip") } }
+                    onClick = { scope.launch { saveToDownloads(context, "agclio-plugin-sdk.zip", bundledSdkZip(context), "application/zip") } }
                 )
             }
         }
@@ -116,6 +120,7 @@ fun PluginRepositoriesTab(busy: Boolean, runOperation: (suspend () -> String?) -
         )
 
         if (PluginRepositories.repos.isEmpty()) Text(stringResource(R.string.plugin_repositories_tab_no_repositories_added), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        var expandedRepos by remember { mutableStateOf(setOf<String>()) }
         PluginRepositories.repos.forEach { repo ->
             val listing = PluginRepositories.listings[repo.label]
             DsGroupedCard(Modifier.fillMaxWidth()) {
@@ -139,13 +144,19 @@ fun PluginRepositoriesTab(busy: Boolean, runOperation: (suspend () -> String?) -
                     }
                     PluginRepositories.errors[repo.label]?.let { DsHintBanner(text = it, tone = DsStatusTone.DANGER) }
                     if (listing != null && listing.plugins.isEmpty()) Text(stringResource(R.string.plugin_repositories_tab_this_repository_lists_no_plugins), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    listing?.plugins?.forEach { plugin -> RepoPluginRow(repo, plugin, busy) { installOrUpdate(repo, plugin) } }
+                    if (listing != null && listing.plugins.isNotEmpty()) {
+                        DsSettingsRow(title = "插件", trailingText = listing.plugins.size.toString(), showChevron = true,
+                            onClick = { expandedRepos = if (repo.label in expandedRepos) expandedRepos - repo.label else expandedRepos + repo.label })
+                        DsExpandableContent(expanded = repo.label in expandedRepos) {
+                            Column { listing.plugins.forEach { plugin -> RepoPluginRow(repo, plugin, busy) { installOrUpdate(repo, plugin) } } }
+                        }
+                    }
                 }
             }
         }
     }
 
-    guide?.let { MarkdownViewerDialog("插件仓库指南", it, "antigem-plugin-repository.md") { guide = null } }
+    guide?.let { MarkdownViewerDialog("插件仓库指南", it, "agclio-plugin-repository.md") { guide = null } }
     pending?.let { (repo, plugin) ->
         val taken = folderTaken(folder)
         DsConfirmDialog(

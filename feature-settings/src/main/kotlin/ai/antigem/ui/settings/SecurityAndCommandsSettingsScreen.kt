@@ -668,99 +668,13 @@ private fun CommandsSubScreen(
             )
         }
 
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
-            val isAutoReview = activeArtifactReview.contains("TURBO", ignoreCase = true)
-            val isAlwaysReview = activeArtifactReview.contains("ALWAYS", ignoreCase = true) || !isAutoReview
-
-            // Auto Option
-            Card(
-                modifier = Modifier
-                    .weight(1f)
-                    .clip(RoundedCornerShape(12.dp))
-                    .clickable { onSetGlobalArtifactReviewMode("ARTIFACT_REVIEW_MODE_TURBO") },
-                shape = RoundedCornerShape(12.dp),
-                colors = CardDefaults.cardColors(
-                    containerColor = if (isAutoReview) AppColors.primary.copy(alpha = 0.08f) else cardBg
-                ),
-                border = BorderStroke(
-                    if (isAutoReview) 1.5.dp else 1.dp,
-                    if (isAutoReview) AppColors.primary else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f)
-                )
-            ) {
-                Column(modifier = Modifier.padding(12.dp)) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            text = stringResource(R.string.settings_dialog_auto_turbo),
-                            fontSize = 13.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = if (isAutoReview) AppColors.primary else MaterialTheme.colorScheme.onSurface
-                        )
-                        DsRadioButton(
-                            selected = isAutoReview,
-                            onClick = { onSetGlobalArtifactReviewMode("ARTIFACT_REVIEW_MODE_TURBO") },
-                            modifier = Modifier.size(18.dp)
-                        )
-                    }
-                    Spacer(modifier = Modifier.height(4.dp))
-                    Text(
-                        text = stringResource(R.string.settings_dialog_edits_and_creates_documents_immediately_without_asking),
-                        fontSize = 11.sp,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        lineHeight = 15.sp
-                    )
-                }
-            }
-
-            // Always Ask Option
-            Card(
-                modifier = Modifier
-                    .weight(1f)
-                    .clip(RoundedCornerShape(12.dp))
-                    .clickable { onSetGlobalArtifactReviewMode("ARTIFACT_REVIEW_MODE_ALWAYS") },
-                shape = RoundedCornerShape(12.dp),
-                colors = CardDefaults.cardColors(
-                    containerColor = if (isAlwaysReview) AppColors.primary.copy(alpha = 0.08f) else cardBg
-                ),
-                border = BorderStroke(
-                    if (isAlwaysReview) 1.5.dp else 1.dp,
-                    if (isAlwaysReview) AppColors.primary else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f)
-                )
-            ) {
-                Column(modifier = Modifier.padding(12.dp)) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            text = stringResource(R.string.settings_dialog_always_ask),
-                            fontSize = 13.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = if (isAlwaysReview) AppColors.primary else MaterialTheme.colorScheme.onSurface
-                        )
-                        DsRadioButton(
-                            selected = isAlwaysReview,
-                            onClick = { onSetGlobalArtifactReviewMode("ARTIFACT_REVIEW_MODE_ALWAYS") },
-                            modifier = Modifier.size(18.dp)
-                        )
-                    }
-                    Spacer(modifier = Modifier.height(4.dp))
-                    Text(
-                        text = stringResource(R.string.settings_dialog_suspends_and_requests_your_approval_before_saving),
-                        fontSize = 11.sp,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        lineHeight = 15.sp
-                    )
-                }
-            }
-        }
+        AgentModeSetting(
+            options = listOf("ARTIFACT_REVIEW_MODE_TURBO", "ARTIFACT_REVIEW_MODE_ALWAYS"),
+            selected = if (activeArtifactReview.contains("TURBO", ignoreCase = true)) "ARTIFACT_REVIEW_MODE_TURBO" else "ARTIFACT_REVIEW_MODE_ALWAYS",
+            label = { mode -> stringResource(if (mode.endsWith("TURBO")) R.string.settings_dialog_auto_turbo else R.string.settings_dialog_always_ask) },
+            description = { mode -> stringResource(if (mode.endsWith("TURBO")) R.string.settings_dialog_edits_and_creates_documents_immediately_without_asking else R.string.settings_dialog_suspends_and_requests_your_approval_before_saving) },
+            onSelect = onSetGlobalArtifactReviewMode
+        )
 
         Spacer(modifier = Modifier.height(4.dp))
 
@@ -939,6 +853,7 @@ private fun CommandsSubScreen(
                             ),
                             selected = selectedTerminalPolicy,
                             onSelect = onSetGlobalCustomTerminalPolicy,
+                            style = ai.antigem.ui.designsystem.DsSlidingSelectorStyle.HighContrast,
                             equalWidth = true,
                             contentPadding = PaddingValues(3.dp),
                             itemSpacing = 4.dp,
@@ -983,6 +898,7 @@ private fun CommandsSubScreen(
                             ),
                             selected = selectedFilePolicy,
                             onSelect = onSetGlobalCustomFileAccessPolicy,
+                            style = ai.antigem.ui.designsystem.DsSlidingSelectorStyle.HighContrast,
                             equalWidth = true,
                             contentPadding = PaddingValues(3.dp),
                             itemSpacing = 4.dp,

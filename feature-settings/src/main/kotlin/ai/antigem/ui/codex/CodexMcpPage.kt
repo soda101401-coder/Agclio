@@ -1,5 +1,13 @@
 package ai.antigem.ui.codex
 
+import ai.antigem.ui.settings.AgentMcpHeader
+import ai.antigem.ui.settings.AgentMcpPresets
+import ai.antigem.ui.settings.AgentMcpPresetUi
+import ai.antigem.ui.settings.SettingsDesign
+import ai.antigem.ui.designsystem.DsEmptyState
+import ai.antigem.ui.designsystem.DsExpandableContent
+import ai.antigem.ui.designsystem.DsSettingsRow
+
 import ai.antigem.theme.AppColors
 import ai.antigem.core.resources.R
 import androidx.compose.ui.res.stringResource
@@ -183,58 +191,14 @@ fun CodexMcpPage(backend: CodexChatBackend, onOpenRea: () -> Unit = {}, onOpenRe
     }
 
     Column(
-        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp)
+        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(SettingsDesign.PageGutter),
+        verticalArrangement = Arrangement.spacedBy(SettingsDesign.GroupSpacing)
     ) {
+        AgentMcpHeader(servers.size, loading, { scope.launch { reload() } }, { draft = McpDraft() })
         ClaudeCard {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) {
-                    Text(stringResource(R.string.codex_mcp_page_tools_codex_can_call), fontWeight = FontWeight.Bold, fontSize = 14.sp)
-                    Text(
-                        stringResource(R.string.codex_mcp_page_servers_added_here_go_into_codex_s),
-                        fontSize = 11.5.sp, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f)
-                    )
-                }
-                if (loading) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp, color = AppColors.primary)
-                else DsIconButton(icon = Icons.Outlined.Refresh, label = stringResource(R.string.agent_sheet_ui_refresh), onClick = { scope.launch { reload() } })
-            }
-            Spacer(Modifier.height(10.dp))
-            Text(stringResource(R.string.claude_settings_screen_quick_presets), fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f))
-            Spacer(Modifier.height(6.dp))
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                presets.chunked(2).forEach { row ->
-                    Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        row.forEach { p ->
-                            val d = p.draft
-                            val name = d?.name.orEmpty()
-                            val isRea = p.name == "REA" && d == null
-                            val added = if (isRea) reaServers.isNotEmpty()
-                                else name.isNotBlank() && servers.any { it.name == name || (bridge.isDeveloperMcpName(name) && bridge.isDeveloperMcpName(it.name)) }
-                            ai.antigem.ui.settings.McpPresetTile(
-                                name = p.name, subtitle = p.subtitle, icon = p.icon, accent = p.accent,
-                                added = added, addedLabel = "已添加",
-                                // REA can be added more than once (different tool groups)
-                                enabled = isRea || !added,
-                                modifier = Modifier.weight(1f).fillMaxHeight()
-                            ) {
-                                when {
-                                    isRea -> showReaDialog = true
-                                    d == null -> choosePlugin = true
-                                    else -> draft = d
-                                }
-                            }
-                        }
-                        if (row.size == 1) Spacer(Modifier.weight(1f))
-                    }
-                }
-            }
-        }
-
-        ClaudeCard {
-            Text(stringResource(R.string.codex_mcp_page_servers, servers.size.toString()), fontWeight = FontWeight.Bold, fontSize = 14.sp)
             error?.let { Text(it, fontSize = 11.5.sp, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(top = 4.dp)) }
             if (servers.isEmpty() && error == null) {
-                Text(stringResource(R.string.codex_mcp_page_none_yet_add_one_from_the_presets), fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f), modifier = Modifier.padding(top = 4.dp))
+                DsEmptyState(icon = Icons.Outlined.Hub, title = "暂无 MCP 服务器")
             }
             servers.forEachIndexed { i, srv ->
                 if (i > 0) DsHairlineDivider(Modifier.padding(vertical = 6.dp))
@@ -253,9 +217,7 @@ fun CodexMcpPage(backend: CodexChatBackend, onOpenRea: () -> Unit = {}, onOpenRe
                     Spacer(Modifier.width(8.dp))
                     Column(Modifier.weight(1f)) {
                         Text(srv.name, fontWeight = FontWeight.SemiBold, fontSize = 13.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        val where = c.str("url") ?: listOfNotNull(c.str("command"))
-                            .plus(c.a("args").orEmpty().map { (it as? JsonPrimitive)?.content.orEmpty() }).joinToString(" ").ifBlank { null }
-                        where?.let { Text(it, fontSize = 10.5.sp, fontFamily = FontFamily.Monospace, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.45f), maxLines = 1, overflow = TextOverflow.Ellipsis) }
+
                         Text(label.orEmpty(), fontSize = 11.sp, color = color)
                         srv.error?.let { Text(it, fontSize = 10.5.sp, color = MaterialTheme.colorScheme.error, maxLines = 2, overflow = TextOverflow.Ellipsis) }
                     }
@@ -292,6 +254,20 @@ fun CodexMcpPage(backend: CodexChatBackend, onOpenRea: () -> Unit = {}, onOpenRe
                 }
             }
         }
+        AgentMcpPresets(presets.filter { it.name != "自定义服务" }.map { p ->
+            val draftValue = p.draft
+            val name = draftValue?.name.orEmpty()
+            val isRea = p.name == "REA" && draftValue == null
+            val added = if (isRea) reaServers.isNotEmpty()
+                else name.isNotBlank() && servers.any { it.name == name || (bridge.isDeveloperMcpName(name) && bridge.isDeveloperMcpName(it.name)) }
+            AgentMcpPresetUi(p.name, p.subtitle, p.icon, added, isRea || !added) {
+                when {
+                    isRea -> showReaDialog = true
+                    draftValue == null -> choosePlugin = true
+                    else -> draft = draftValue
+                }
+            }
+        })
     }
 
     draft?.let { d ->

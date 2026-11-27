@@ -1,5 +1,9 @@
 package ai.antigem.ui.settings
 
+import ai.antigem.ui.designsystem.DsExpandableContent
+import ai.antigem.ui.designsystem.DsSlidingSelectorStyle
+import ai.antigem.theme.AntiGemDesign
+
 import ai.antigem.ui.designsystem.DsSettingsRow
 import ai.antigem.ui.designsystem.DsSettingsGroup
 
@@ -407,6 +411,7 @@ private fun InstalledPluginCard(
     shape: androidx.compose.ui.graphics.Shape
 ) {
     var showDeleteConfirmDialog by remember { mutableStateOf(false) }
+    var expanded by remember(plugin.name) { mutableStateOf(false) }
 
     if (showDeleteConfirmDialog) {
         DsConfirmDialog(
@@ -426,7 +431,7 @@ private fun InstalledPluginCard(
     Card(
         modifier = Modifier.fillMaxWidth(),
         shape = shape,
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+        colors = CardDefaults.cardColors(containerColor = dsGroupedCardColor())
     ) {
         Column(
             modifier = Modifier
@@ -464,8 +469,7 @@ private fun InstalledPluginCard(
                     ) {
                         Text(
                             text = plugin.displayName.ifBlank { plugin.name },
-                            fontSize = 14.5.sp,
-                            fontWeight = FontWeight.Bold,
+                            style = AntiGemDesign.typography.rowTitle,
                             color = MaterialTheme.colorScheme.onSurface,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
@@ -533,6 +537,9 @@ private fun InstalledPluginCard(
                 }
             }
 
+            DsSettingsRow(title = "插件详情", showChevron = true, onClick = { expanded = !expanded })
+            DsExpandableContent(expanded = expanded) {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(
                 text = plugin.description,
                 fontSize = 12.5.sp,
@@ -560,6 +567,8 @@ private fun InstalledPluginCard(
                         }
                     }
                 }
+            }
+            }
             }
         }
     }

@@ -1,5 +1,14 @@
 package ai.antigem.ui.codex
 
+import ai.antigem.ui.settings.AgentSettingAction
+import ai.antigem.ui.settings.AgentCliPath
+import ai.antigem.ui.settings.AgentModeSetting
+import ai.antigem.ui.settings.SettingsDesign
+import ai.antigem.ui.designsystem.DsConfirmDialog
+import androidx.compose.material.icons.outlined.Download
+import androidx.compose.material.icons.outlined.Logout
+import ai.antigem.theme.AntiGemDesign
+
 import ai.antigem.ui.agents.agentStatusColor
 import ai.antigem.theme.AppColors
 import ai.antigem.ui.settings.SettingsRowItem
@@ -138,7 +147,7 @@ fun CodexSettingsScreen(
     }
     if (page == CodexSettingsPage.SKILLS) {
         Column(
-            Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
+            Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(SettingsDesign.PageGutter),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             ai.antigem.ui.settings.AgentSkillsPanel(ai.antigem.domain.model.AgentKind.CODEX, AppColors.primary)
@@ -173,8 +182,8 @@ fun CodexSettingsScreen(
     fun open(url: String) = runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
 
     Column(
-        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp)
+        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(SettingsDesign.PageGutter),
+        verticalArrangement = Arrangement.spacedBy(SettingsDesign.GroupSpacing)
     ) {
         // ---- account
         if (page == CodexSettingsPage.ACCOUNT) SettingsContentCard {
@@ -254,11 +263,7 @@ fun CodexSettingsScreen(
                 }
                 account != null -> {
                     Spacer(Modifier.height(8.dp))
-                    DsButton(
-                        text = stringResource(R.string.accounts_ui_sign_out),
-                        onClick = { backend.logout() },
-                        kind = DsButtonKind.OUTLINE
-                    )
+                    AgentSettingAction(stringResource(R.string.accounts_ui_sign_out), Icons.Outlined.Logout, destructive = true) { backend.logout() }
                 }
             }
         }
@@ -294,36 +299,25 @@ fun CodexSettingsScreen(
         }
 
         // ---- approvals for new chats
-        if (page == CodexSettingsPage.PERMISSIONS) SettingsContentCard {
-            Text(stringResource(R.string.codex_settings_screen_approvals), fontWeight = FontWeight.Bold, fontSize = 14.sp)
-            Text(stringResource(R.string.codex_settings_screen_what_codex_asks_before_acting_each_chat),
-                fontSize = 11.5.sp, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f))
-            Spacer(Modifier.height(8.dp))
-            CodexPreferences.MODES.forEach { m ->
-                ai.antigem.ui.claude.PickerOption(
-                    title = codexModeLabel(m),
-                    description = codexModeDescription(m),
-                    color = codexModeColor(m),
-                    selected = m == mode,
-                    icon = codexModeIcon(m),
-                    onClick = { backend.setPermissionMode(m) }
-                )
-                Spacer(Modifier.height(6.dp))
-            }
+        if (page == CodexSettingsPage.PERMISSIONS) {
+            AgentModeSetting(CodexPreferences.MODES, mode, { codexModeLabel(it) },
+                { codexModeDescription(it) }, { backend.setPermissionMode(it) })
         }
 
         // ---- server
         if (page == CodexSettingsPage.SERVER) SettingsContentCard {
-            Text(stringResource(R.string.codex_settings_screen_server_install), fontWeight = FontWeight.Bold, fontSize = 14.sp)
-            Text(
-                listOfNotNull(status?.version?.let { "Codex $it" }, if (status?.running == true) "运行中" else if (status?.installed == true) "需要时启动" else null)
-                    .joinToString(" · ").ifBlank { state.label },
-                fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f)
-            )
-            status?.binary?.let {
-                Spacer(Modifier.height(4.dp))
-                Text(it, fontSize = 11.sp, fontFamily = FontFamily.Monospace, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.55f))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                ai.antigem.ui.agents.AgentMark(ai.antigem.domain.model.AgentKind.CODEX, size = 40.dp)
+                Spacer(Modifier.width(12.dp))
+                Column(Modifier.weight(1f)) {
+                    Text("Codex", style = AntiGemDesign.typography.rowTitle)
+                    Text(listOfNotNull(status?.version, if (status?.running == true) "运行中" else state.label).joinToString(" · "),
+                        style = AntiGemDesign.typography.rowSubtitle, color = agentStatusColor(state))
+                }
+                if (loading) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
+                else DsIconButton(icon = Icons.Outlined.Refresh, label = stringResource(R.string.agent_sheet_ui_refresh), onClick = { scope.launch { reload() } })
             }
+            AgentCliPath(status?.binary)
             if (state == CodexState.NOT_INSTALLED) {
                 Spacer(Modifier.height(8.dp))
                 Text(
@@ -333,41 +327,32 @@ fun CodexSettingsScreen(
                 )
             }
             Spacer(Modifier.height(10.dp))
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                if (state == CodexState.NOT_INSTALLED) {
-                    DsButton(
-                        text = if (jobRunning) stringResource(R.string.claude_settings_screen_installing) else stringResource(R.string.codex_settings_screen_install_codex),
-                        onClick = { backend.startCliJob("install") },
-                        kind = DsButtonKind.PRIMARY,
-                        enabled = !jobRunning,
-                        loading = jobRunning
-                    )
-                } else {
-                    DsButton(
-                        text = if (jobRunning) stringResource(R.string.bridge_ui_checking) else stringResource(R.string.bridge_ui_check_for_updates),
-                        onClick = { backend.startCliJob("update") },
-                        kind = DsButtonKind.OUTLINE,
-                        enabled = !jobRunning,
-                        loading = jobRunning
-                    )
-                    DsButton(
-                        text = if (restarting) stringResource(R.string.agents_setup_ui_restarting) else stringResource(R.string.codex_settings_screen_restart),
-                        onClick = {
-                            restarting = true
-                            backend.restartServer { err ->
-                                restarting = false
-                                ai.antigem.ui.components.AppToastHelper.showToast(
-                                    err?.let { "无法重启：$it" } ?: "Codex 已重启",
-                                    if (err == null) ai.antigem.ui.components.ChatToastType.SUCCESS else ai.antigem.ui.components.ChatToastType.ERROR
-                                )
-                            }
-                        },
-                        kind = DsButtonKind.OUTLINE,
-                        enabled = !restarting && !jobRunning,
-                        loading = restarting
-                    )
-                }
+            var confirmRestart by remember { mutableStateOf(false) }
+            if (state == CodexState.NOT_INSTALLED) {
+                AgentSettingAction(stringResource(R.string.codex_settings_screen_install_codex), Icons.Outlined.Download,
+                    enabled = !jobRunning, busy = jobRunning) { backend.startCliJob("install") }
+            } else {
+                AgentSettingAction(stringResource(R.string.bridge_ui_check_for_updates), Icons.Outlined.Download,
+                    enabled = !jobRunning && !restarting, busy = jobRunning) { backend.startCliJob("update") }
+                AgentSettingAction(stringResource(R.string.codex_settings_screen_restart), Icons.Outlined.Refresh,
+                    enabled = !restarting && !jobRunning, busy = restarting) { confirmRestart = true }
             }
+            if (confirmRestart) DsConfirmDialog(
+                title = stringResource(R.string.codex_settings_screen_restart),
+                message = stringResource(R.string.codex_settings_screen_restarting_ends_replies_that_are_running_codex),
+                confirmLabel = stringResource(R.string.codex_settings_screen_restart),
+                dismissLabel = stringResource(R.string.accounts_ui_cancel),
+                onDismiss = { confirmRestart = false },
+                onConfirm = {
+                    confirmRestart = false
+                    restarting = true
+                    backend.restartServer { err ->
+                        restarting = false
+                        ai.antigem.ui.components.AppToastHelper.showToast(
+                            err?.let { "无法重启：$it" } ?: "Codex 已重启",
+                            if (err == null) ai.antigem.ui.components.ChatToastType.SUCCESS else ai.antigem.ui.components.ChatToastType.ERROR)
+                    }
+                })
             job?.let { j ->
                 Spacer(Modifier.height(8.dp))
                 Text(
@@ -386,10 +371,6 @@ fun CodexSettingsScreen(
                         .background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.05f)).padding(8.dp)
                 )
             }
-            Text(
-                stringResource(R.string.codex_settings_screen_restarting_ends_replies_that_are_running_codex),
-                fontSize = 11.sp, lineHeight = 15.sp, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.5f), modifier = Modifier.padding(top = 8.dp)
-            )
             status?.error?.takeIf { state != CodexState.READY }?.let {
                 Spacer(Modifier.height(6.dp))
                 Text(it, fontSize = 11.5.sp, color = MaterialTheme.colorScheme.error, maxLines = 5, overflow = TextOverflow.Ellipsis)

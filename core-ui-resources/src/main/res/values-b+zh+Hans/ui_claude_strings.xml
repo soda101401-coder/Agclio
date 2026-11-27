@@ -192,7 +192,7 @@
     <string name="claude_settings_screen_these_apply_to_new_claude_chats_saved">"这些适用于新的 Claude 聊天（保存在 ~/.claude/settings.json 中，与终端 CLI 共享）。"</string>
     <string name="claude_settings_screen_default_model">"默认模型"</string>
     <string name="claude_settings_screen_default_effort">"默认努力"</string>
-    <string name="claude_settings_screen_reason_before_answering">"回答前先讲道理"</string>
+    <string name="claude_settings_screen_reason_before_answering">"回答前启用推理"</string>
     <string name="claude_settings_screen_default_permission_mode">"默认权限模式"</string>
     <string name="claude_settings_screen_output_style">"输出方式"</string>
     <string name="claude_settings_screen_how_claude_writes_its_replies">"Claude 如何编写回复"</string>
@@ -205,7 +205,7 @@
     <string name="claude_settings_screen_not_available_here_auto_mode_already_asks">"此处不可用：%1$s。自动模式已经很少询问了。"</string>
     <string name="claude_settings_screen_rules_use_the_cli_syntax_bash_npm">规则使用 CLI 语法：Bash(npm test)、Bash(git log *)、Read(./src/**)、Edit(docs/**)、WebFetch(domain:github.com)、mcp__server__tool。拒绝优先于询问，询问优先于允许。</string>
     <string name="claude_settings_screen_add_a_rule">"添加规则"</string>
-    <string name="claude_settings_screen_bash_npm_run_test">"Bash（npm 运行测试 *）"</string>
+    <string name="claude_settings_screen_bash_npm_run_test">"Bash(npm run test *)"</string>
     <string name="claude_settings_screen_no_rules">"没有规则"</string>
     <string name="claude_settings_screen_tools_claude_can_call">"Claude 可以调用的工具"</string>
     <string name="claude_settings_screen_includes_servers_of_the_open_project">"包括开放项目（%1$s）的服务器。"</string>

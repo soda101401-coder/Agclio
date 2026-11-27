@@ -1,5 +1,9 @@
 package ai.antigem.ui.codex
 
+import ai.antigem.theme.AntiGemDesign
+import ai.antigem.ui.settings.SettingsDesign
+import ai.antigem.ui.designsystem.DsSlidingSelectorStyle
+
 import ai.antigem.theme.AppColors
 import ai.antigem.core.resources.R
 import androidx.compose.ui.res.stringResource
@@ -192,6 +196,7 @@ fun CodexPluginsPage(backend: CodexChatBackend) {
             },
             selected = tab,
             onSelect = { tab = it },
+            style = DsSlidingSelectorStyle.HighContrast,
             modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
             equalWidth = true,
             contentPadding = PaddingValues(4.dp),
@@ -205,7 +210,7 @@ fun CodexPluginsPage(backend: CodexChatBackend) {
         )
         val d = data
         if (d == null) {
-            Column(Modifier.padding(16.dp)) {
+            Column(Modifier.padding(SettingsDesign.PageGutter)) {
                 if (error != null) {
                     Text(error!!, fontSize = 12.5.sp, color = MaterialTheme.colorScheme.error)
                     Spacer(Modifier.height(8.dp))
@@ -286,7 +291,7 @@ fun CodexPluginsPage(backend: CodexChatBackend) {
                     }
                     item(key = "add") {
                         ClaudeCard {
-                            Text(stringResource(R.string.claude_settings_screen_add_a_marketplace), fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                            Text(stringResource(R.string.claude_settings_screen_add_a_marketplace), style = AntiGemDesign.typography.rowTitle)
                             Hint(stringResource(R.string.codex_plugins_page_github_owner_repo_owner_repo_branch_or))
                             lastFailed?.let { failed ->
                                 ai.antigem.ui.settings.SetupWithAiLink(AppColors.primary) { aiSetup = failed }
@@ -347,7 +352,7 @@ fun CodexPluginsPage(backend: CodexChatBackend) {
                                         verticalAlignment = Alignment.CenterVertically
                                     ) {
                                         Column(Modifier.weight(1f)) {
-                                            Text(m.title, fontWeight = FontWeight.SemiBold, fontSize = 13.5.sp)
+                                            Text(m.title, style = AntiGemDesign.typography.rowTitle)
                                             Hint("${m.plugins.size} 个插件" + (if (builtIn) " · Codex 内置" else "") + (if (m.title != m.name) " · ${m.name}" else ""))
                                         }
                                         Icon(if (open) Icons.Outlined.ExpandLess else Icons.Outlined.ExpandMore, if (open) stringResource(R.string.claude_settings_screen_hide_plugins) else stringResource(R.string.claude_settings_screen_show_plugins))
@@ -445,7 +450,7 @@ private fun PluginCard(p: CxPlugin, op: String?, action: @Composable () -> Unit)
     ClaudeCard {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
-                Text(p.title, fontWeight = FontWeight.SemiBold, fontSize = 13.5.sp)
+                Text(p.title, style = AntiGemDesign.typography.rowTitle)
                 Hint(listOfNotNull(p.version?.let { "v$it" }, p.category, p.marketplace, if (p.installed && !p.enabled) "已停用" else null).joinToString(" · "))
             }
             if (op != null) Progress(op)

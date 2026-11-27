@@ -1,5 +1,19 @@
 package ai.antigem.ui.claude
 
+import ai.antigem.ui.settings.AgentMcpHeader
+import ai.antigem.ui.settings.AgentMcpPresets
+import ai.antigem.ui.settings.AgentMcpPresetUi
+import ai.antigem.ui.designsystem.DsExpandableContent
+import ai.antigem.ui.designsystem.DsSettingsRow
+
+import ai.antigem.ui.settings.AgentSettingAction
+import ai.antigem.ui.settings.AgentCliPath
+import ai.antigem.ui.settings.AgentModeSetting
+import ai.antigem.ui.settings.SettingsDesign
+import androidx.compose.material.icons.outlined.Download
+import androidx.compose.material.icons.outlined.Logout
+import ai.antigem.theme.AntiGemDesign
+
 import ai.antigem.ui.agents.agentStatusColor
 import ai.antigem.ui.settings.SettingsRowItem
 import ai.antigem.ui.settings.SettingsRowList
@@ -203,7 +217,7 @@ fun ClaudeSettingsScreen(
         return
     }
     Column(
-        Modifier.fillMaxSize().bouncyVerticalScroll(rememberScrollState()).padding(16.dp),
+        Modifier.fillMaxSize().bouncyVerticalScroll(rememberScrollState()).padding(SettingsDesign.PageGutter),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         when (page) {
@@ -264,29 +278,17 @@ private fun AccountPage(deps: ClaudeSettingsDeps) {
             ClaudeStatus.NOT_INSTALLED -> Text(stringResource(R.string.claude_settings_screen_claude_code_not_found_on_this_device), fontSize = 12.5.sp, color = agentStatusColor(state))
             else -> {
                 Text(status?.version ?: stringResource(R.string.claude_settings_screen_installed), fontSize = 13.sp)
-                status?.bin_path?.let { Hint(it) }
+                AgentCliPath(status?.bin_path)
             }
         }
         Spacer(Modifier.height(8.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            val running = job?.running == true
-            if (state == ClaudeStatus.NOT_INSTALLED) {
-                DsButton(
-                    text = stringResource(R.string.claude_settings_screen_install_claude_code),
-                    onClick = { deps.config.startCliJob("install") },
-                    kind = DsButtonKind.PRIMARY,
-                    enabled = !running,
-                    loading = running
-                )
-            } else if (status?.installed == true) {
-                DsButton(
-                    text = stringResource(R.string.bridge_ui_check_for_updates),
-                    onClick = { deps.config.startCliJob("update") },
-                    kind = DsButtonKind.OUTLINE,
-                    enabled = !running,
-                    loading = running
-                )
-            }
+        val running = job?.running == true
+        if (state == ClaudeStatus.NOT_INSTALLED) {
+            AgentSettingAction(stringResource(R.string.claude_settings_screen_install_claude_code), Icons.Outlined.Download,
+                enabled = !running, busy = running) { deps.config.startCliJob("install") }
+        } else if (status?.installed == true) {
+            AgentSettingAction(stringResource(R.string.bridge_ui_check_for_updates), Icons.Outlined.Download,
+                enabled = !running, busy = running) { deps.config.startCliJob("update") }
         }
         job?.let { j ->
             Spacer(Modifier.height(8.dp))
@@ -320,14 +322,9 @@ private fun AccountPage(deps: ClaudeSettingsDeps) {
                     Hint(listOfNotNull(auth.subscriptionType?.let { "套餐：${it.replaceFirstChar { c -> c.uppercase() }}" },
                         auth.authMethod?.let { "通过 $it" }).joinToString(" · "))
                 }
-                DsButton(
-                    text = stringResource(R.string.accounts_ui_sign_out),
-                    onClick = { deps.account.logout() },
-                    kind = DsButtonKind.OUTLINE,
-                    enabled = !busy,
-                    contentColor = QuotaRed
-                )
             }
+            AgentSettingAction(stringResource(R.string.accounts_ui_sign_out), Icons.Outlined.Logout,
+                enabled = !busy, destructive = true) { deps.account.logout() }
         } else {
             Hint(stringResource(R.string.claude_settings_screen_sign_in_with_your_claude_subscription_or))
             Spacer(Modifier.height(8.dp))
@@ -407,14 +404,11 @@ private fun DefaultsPage(deps: ClaudeSettingsDeps) {
     SettingsContentCard {
         SectionTitle(stringResource(R.string.claude_settings_screen_default_model))
         Spacer(Modifier.height(6.dp))
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            val defaultLabel = stringResource(R.string.claude_ui_kit_effort_default)
-            val options = models.map { it.value to it.displayName.ifBlank { it.value } }.ifEmpty { listOf("default" to defaultLabel) }
-            options.forEach { (value, label) ->
-                ControlChip(label, highlighted = value == model, color = if (value == model) AppColors.primary else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.75f),
-                    onClick = { deps.config.setValue("model", if (value == "default") null else JsonPrimitive(value)) })
-            }
-        }
+        val defaultLabel = stringResource(R.string.claude_ui_kit_effort_default)
+        ai.antigem.ui.settings.SettingsSegments(
+            options = (listOf("default" to defaultLabel) + models.map { it.value to it.displayName.ifBlank { it.value } }).distinctBy { it.first },
+            selected = model,
+            onSelect = { value -> deps.config.setValue("model", if (value == "default") null else JsonPrimitive(value)) })
         val levels = models.find { it.value == model }?.supportedEffortLevels ?: models.firstOrNull()?.supportedEffortLevels.orEmpty()
         if (levels.isNotEmpty()) {
             Spacer(Modifier.height(12.dp))
@@ -436,36 +430,17 @@ private fun DefaultsPage(deps: ClaudeSettingsDeps) {
         }
     }
 
-    SettingsContentCard {
-        SectionTitle(stringResource(R.string.claude_settings_screen_default_permission_mode))
-        Spacer(Modifier.height(6.dp))
-        ClaudeChatBackend.PERMISSION_MODES.forEach { (value, _) ->
-            Row(
-                Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).clickable { deps.config.setDefaultMode(value) }
-                    .padding(vertical = 6.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                DsRadioButton(selected = value == mode, onClick = { deps.config.setDefaultMode(value) })
-                Column {
-                    Text(permissionModeLabel(value), fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold)
-                    Hint(permissionModeDescription(value))
-                }
-            }
-        }
-    }
+    SectionTitle(stringResource(R.string.claude_settings_screen_default_permission_mode))
+    AgentModeSetting(ClaudeChatBackend.PERMISSION_MODES.map { it.first }, mode,
+        { permissionModeLabel(it) }, { permissionModeDescription(it) }, { deps.config.setDefaultMode(it) })
 
     if (styles.isNotEmpty()) {
         SettingsContentCard {
             SectionTitle(stringResource(R.string.claude_settings_screen_output_style))
             Hint(stringResource(R.string.claude_settings_screen_how_claude_writes_its_replies))
             Spacer(Modifier.height(6.dp))
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                styles.forEach { st ->
-                    ControlChip(st, highlighted = st.equals(style, true),
-                        color = if (st.equals(style, true)) AppColors.primary else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.75f),
-                        onClick = { deps.config.setValue("outputStyle", if (st == "default") null else JsonPrimitive(st)) })
-                }
-            }
+            ai.antigem.ui.settings.SettingsSegments(styles.map { it to it }, style,
+                { st -> deps.config.setValue("outputStyle", if (st == "default") null else JsonPrimitive(st)) })
         }
     }
 
@@ -519,9 +494,15 @@ private fun PermissionsPage(deps: ClaudeSettingsDeps) {
         }
     }
 
-    Hint(stringResource(R.string.claude_settings_screen_rules_use_the_cli_syntax_bash_npm))
+    var addRuleExpanded by remember { mutableStateOf(false) }
+    var expandedRuleGroups by remember { mutableStateOf(setOf<String>()) }
+    ai.antigem.ui.designsystem.DsSettingsGroup(1) {
+        DsSettingsRow(title = stringResource(R.string.claude_settings_screen_add_a_rule), icon = Icons.Outlined.Add,
+            showChevron = true, onClick = { addRuleExpanded = !addRuleExpanded })
+    }
+    DsExpandableContent(expanded = addRuleExpanded) {
     SettingsContentCard {
-        SectionTitle(stringResource(R.string.claude_settings_screen_add_a_rule))
+        Hint(stringResource(R.string.claude_settings_screen_rules_use_the_cli_syntax_bash_npm))
         Spacer(Modifier.height(6.dp))
         DsTextField(
             value = newRule,
@@ -530,11 +511,8 @@ private fun PermissionsPage(deps: ClaudeSettingsDeps) {
             modifier = Modifier.fillMaxWidth()
         )
         Spacer(Modifier.height(6.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-            listOf("allow" to QuotaGreen, "ask" to QuotaAmber, "deny" to QuotaRed).forEach { (b, c) ->
-                ControlChip(b.replaceFirstChar { it.uppercase() }, highlighted = behavior == b, color = if (behavior == b) c else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f), onClick = { behavior = b })
-            }
-            Spacer(Modifier.weight(1f))
+        ai.antigem.ui.settings.SettingsSegments(listOf("allow" to "允许", "ask" to "询问", "deny" to "拒绝"), behavior, { behavior = it })
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
             DsButton(
                 text = stringResource(R.string.browser_screen_add),
                 onClick = {
@@ -546,10 +524,17 @@ private fun PermissionsPage(deps: ClaudeSettingsDeps) {
             )
         }
     }
-    listOf("allow" to "免询问直接允许", "ask" to "每次询问", "deny" to "从不允许").forEach { (b, title) ->
+    }
+    val ruleGroups = listOf("allow" to "允许规则", "ask" to "询问规则", "deny" to "拒绝规则")
+    ai.antigem.ui.designsystem.DsSettingsGroup(ruleGroups.size) { i ->
+        val (b, title) = ruleGroups[i]
         val rules = deps.config.rules(b)
-        SettingsContentCard {
-            SectionTitle("$title (${rules.size})")
+        Column {
+            DsSettingsRow(title = title, icon = Icons.Outlined.Security,
+                trailingText = "${rules.size} 条", showChevron = true,
+                onClick = { expandedRuleGroups = if (b in expandedRuleGroups) expandedRuleGroups - b else expandedRuleGroups + b })
+            DsExpandableContent(expanded = b in expandedRuleGroups) {
+            Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
             if (rules.isEmpty()) Hint(stringResource(R.string.claude_settings_screen_no_rules))
             rules.forEach { rule ->
                 Row(Modifier.fillMaxWidth().padding(vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -563,6 +548,8 @@ private fun PermissionsPage(deps: ClaudeSettingsDeps) {
                 }
             }
         }
+    }
+    }
     }
 }
 
@@ -582,15 +569,7 @@ private fun McpPage(deps: ClaudeSettingsDeps, onOpenRea: () -> Unit, onOpenReaGr
     var expandedErrors by remember { mutableStateOf(setOf<String>()) }
     LaunchedEffect(Unit) { deps.config.loadMcp(cwd) }
 
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        Column(Modifier.weight(1f)) {
-            Text(stringResource(R.string.claude_settings_screen_tools_claude_can_call), fontWeight = FontWeight.Bold, fontSize = 14.sp)
-            Hint(if (cwd != null) stringResource(R.string.claude_settings_screen_includes_servers_of_the_open_project, cwd.toString()) else stringResource(R.string.claude_settings_screen_open_a_project_to_also_see_its))
-        }
-        if (loading) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp, color = AppColors.primary)
-        else DsIconButton(icon = Icons.Outlined.Refresh, label = stringResource(R.string.agent_sheet_ui_refresh), onClick = { deps.config.loadMcp(cwd) })
-    }
-
+    AgentMcpHeader(servers.size, loading, { deps.config.loadMcp(cwd) }, { addDraft = ClaudeMcpAddRequest(name = "") })
     // quick presets, like the Antigravity MCP screen
     val context = LocalContext.current
     val deviceId = remember(context) {
@@ -639,52 +618,12 @@ private fun McpPage(deps: ClaudeSettingsDeps, onOpenRea: () -> Unit, onOpenReaGr
         )
         chooseWebViewExtension = false
     }
-    Text(stringResource(R.string.claude_settings_screen_quick_presets), fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f))
     val tiles = listOf(
         ClaudeMcpPreset("自定义插件 MCP", "选一个已安装的插件", Icons.Outlined.Extension, AppColors.primary, null),
     ) + presets +
         // REA runs in the terminal's proot-distro Ubuntu; its tile picks the tool groups
         ClaudeMcpPreset("REA", "逆向工程 · APK 与原生", Icons.Outlined.BugReport, ai.antigem.theme.AppColors.accentPink, null) +
         ClaudeMcpPreset("Custom server", "任何 stdio、HTTP 或 SSE 服务", Icons.Outlined.Add, AppColors.primary, null)
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        tiles.chunked(2).forEach { row ->
-            Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                row.forEach { p ->
-                    val req = p.request
-                    val isRea = p.name == "REA" && req == null
-                    // The plugin developer may already be added under its old name
-                    val added = if (isRea) reaServers.isNotEmpty()
-                        else req != null && servers.any { it.name == req.name || (bridge.isDeveloperMcpName(req.name) && bridge.isDeveloperMcpName(it.name)) }
-                    val busy = req != null && req.name in ops
-                    ai.antigem.ui.settings.McpPresetTile(
-                        name = if (p.name == "Custom server") "自定义服务" else p.name,
-                        subtitle = if (busy) "正在添加…" else p.subtitle,
-                        icon = p.icon,
-                        accent = p.accent,
-                        added = added,
-                        addedLabel = "已添加",
-                        // REA can be added more than once (different tool groups)
-                        enabled = isRea || (!added && !busy),
-                        modifier = Modifier.weight(1f).fillMaxHeight()
-                    ) {
-                        when {
-                            req != null -> addDraft = req
-                            isRea -> showReaDialog = true
-                            p.name == "Custom server" -> addDraft = ClaudeMcpAddRequest(name = "")
-                            else -> chooseWebViewExtension = true
-                        }
-                    }
-                }
-                if (row.size == 1) Spacer(Modifier.weight(1f))
-            }
-        }
-    }
-
-    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        Text(stringResource(R.string.claude_settings_screen_configured_servers, servers.size.toString()), fontSize = 13.5.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
-        if (servers.isNotEmpty()) Hint(stringResource(R.string.claude_settings_screen_tools, (servers.sumOf { it.tools.size }).toString()))
-    }
-
     // servers being added show up right away with their progress
     ops.filterKeys { name -> servers.none { it.name == name } }.forEach { (name, op) ->
         SettingsContentCard {
@@ -714,7 +653,7 @@ private fun McpPage(deps: ClaudeSettingsDeps, onOpenRea: () -> Unit, onOpenReaGr
             DsEmptyState(
                 icon = Icons.Outlined.Hub,
                 title = stringResource(R.string.claude_settings_screen_no_mcp_servers_yet),
-                subtitle = stringResource(R.string.claude_settings_screen_add_one_from_the_presets_above_or)
+                subtitle = null
             )
         }
     }
@@ -800,6 +739,21 @@ private fun McpPage(deps: ClaudeSettingsDeps, onOpenRea: () -> Unit, onOpenReaGr
             }
         }
     }
+
+    AgentMcpPresets(tiles.filter { it.name != "Custom server" }.map { p ->
+        val req = p.request
+        val isRea = p.name == "REA" && req == null
+        val added = if (isRea) reaServers.isNotEmpty()
+            else req != null && servers.any { it.name == req.name || (bridge.isDeveloperMcpName(req.name) && bridge.isDeveloperMcpName(it.name)) }
+        val busy = req != null && req.name in ops
+        AgentMcpPresetUi(p.name, p.subtitle, p.icon, added, isRea || (!added && !busy)) {
+            when {
+                req != null -> addDraft = req
+                isRea -> showReaDialog = true
+                else -> chooseWebViewExtension = true
+            }
+        }
+    })
 
     addDraft?.let { draft ->
         AddMcpDialog(
@@ -1023,7 +977,7 @@ private fun PluginsPage(deps: ClaudeSettingsDeps) {
         )
         val d = data
         if (d == null) {
-            Box(Modifier.padding(16.dp)) {
+            Box(Modifier.padding(SettingsDesign.PageGutter)) {
                 DsLoadingRow(stringResource(R.string.claude_settings_screen_loading_plugins_the_catalog_can_take_a))
             }
             return@Column
@@ -1293,10 +1247,9 @@ private fun MemoryPage(deps: ClaudeSettingsDeps) {
         SectionTitle(stringResource(R.string.claude_settings_screen_instructions_claude_md))
         Hint(stringResource(R.string.claude_settings_screen_rules_claude_follows_in_every_chat_new))
         Spacer(Modifier.height(8.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            ControlChip(stringResource(R.string.claude_settings_screen_all_projects), highlighted = scope == "user", color = if (scope == "user") AppColors.primary else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f), onClick = { scope = "user" })
-            ControlChip(projectName, highlighted = scope == "project", color = if (scope == "project") AppColors.primary else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f), onClick = { scope = "project" })
-        }
+        ai.antigem.ui.settings.SettingsSegments(
+            listOf("user" to stringResource(R.string.claude_settings_screen_all_projects), "project" to projectName),
+            scope, { scope = it })
         Spacer(Modifier.height(8.dp))
         val m = memory
         if (m == null) {
@@ -1340,7 +1293,7 @@ private fun MemoryPage(deps: ClaudeSettingsDeps) {
             a.error != null -> Text(a.error.orEmpty(), fontSize = 12.sp, color = QuotaRed)
             a.files.isEmpty() -> Hint(stringResource(R.string.claude_settings_screen_no_notes_yet_ask_claude_to_remember))
             else -> {
-                Hint(a.dir)
+                AgentCliPath(a.dir, title = "记忆目录")
                 a.files.forEach { f ->
                     val open = openNote == f.name
                     DsHairlineDivider(Modifier.padding(vertical = 6.dp))
@@ -1398,7 +1351,7 @@ private fun AdvancedPage(deps: ClaudeSettingsDeps) {
     LaunchedEffect(settings) { settings?.let { text = prettyJson.encodeToString(JsonObject.serializer(), it) } }
 
     Hint(stringResource(R.string.claude_settings_screen_every_claude_code_setting_lives_here_permissions))
-    if (path.isNotBlank()) Hint(path)
+    AgentCliPath(path, title = "配置文件路径")
     error?.let { Text(it, color = QuotaRed, fontSize = 12.sp) }
     DsTextField(
         value = text,

@@ -1,5 +1,12 @@
 package ai.antigem.ui.settings
 
+import ai.antigem.ui.designsystem.DsSettingsGroup
+import ai.antigem.ui.designsystem.DsSettingsRow
+import ai.antigem.ui.designsystem.DsExpandableContent
+import ai.antigem.ui.designsystem.DsEmptyState
+import androidx.compose.material.icons.outlined.Add
+import androidx.compose.material.icons.outlined.Psychology
+
 import ai.antigem.core.resources.R
 import androidx.compose.ui.res.stringResource
 import androidx.compose.foundation.layout.Arrangement
@@ -150,10 +157,15 @@ fun AgentSkillsPanel(agent: AgentKind, accent: Color, onChanged: () -> Unit = {}
         }
     }
 
-    // ---- add from GitHub
+    var addExpanded by remember(agent) { mutableStateOf(false) }
+    var expandedSkills by remember(agent) { mutableStateOf(setOf<String>()) }
+    DsSettingsGroup(1) {
+        DsSettingsRow(title = "从 GitHub 添加技能", icon = Icons.Outlined.Add,
+            showChevron = true, onClick = { addExpanded = !addExpanded })
+    }
+    DsExpandableContent(expanded = addExpanded) {
     ClaudeCard {
-        PanelTitle("从 GitHub 添加技能")
-        PanelHint("一个 GitHub 仓库（owner/repo），或仓库中某个文件夹的链接。每个包含 SKILL.md 的文件夹就是一个技能，你可以选择要添加哪些。")
+        PanelHint("输入仓库地址，选择包含 SKILL.md 的技能。")
         Spacer(Modifier.height(8.dp))
         Row(verticalAlignment = Alignment.CenterVertically) {
             DsTextField(
@@ -269,13 +281,14 @@ fun AgentSkillsPanel(agent: AgentKind, accent: Color, onChanged: () -> Unit = {}
         }
     }
 
+    }
+
     // ---- the skills folder
     ClaudeCard {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 PanelTitle("你的技能" + (skills?.let { "（${it.size}）" } ?: ""))
-                if (dir.isNotBlank()) Text(dir, fontSize = 10.5.sp, fontFamily = FontFamily.Monospace,
-                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.45f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                // The storage path is secondary to the installed count.
             }
             if (loading) CircularProgressIndicator(Modifier.padding(12.dp).size(16.dp), strokeWidth = 2.dp, color = accent)
             else DsIconButton(
@@ -284,11 +297,12 @@ fun AgentSkillsPanel(agent: AgentKind, accent: Color, onChanged: () -> Unit = {}
                 onClick = { scope.launch { reload() } }
             )
         }
+        AgentCliPath(dir, title = "技能目录")
         loadError?.let { Text(it, fontSize = 12.sp, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(top = 4.dp)) }
         val list = skills
         when {
             list == null && loadError == null -> DsLoadingRow(label = "加载中…")
-            list != null && list.isEmpty() -> PanelHint("这里还没有技能。可在上方从 GitHub 添加。", Modifier.padding(top = 6.dp))
+            list != null && list.isEmpty() -> DsEmptyState(icon = Icons.Outlined.Psychology, title = "暂无已安装技能")
         }
         val query = skillQuery.trim()
         val visibleSkills = list.orEmpty().filter { it.name.contains(query, ignoreCase = true) }
@@ -306,6 +320,12 @@ fun AgentSkillsPanel(agent: AgentKind, accent: Color, onChanged: () -> Unit = {}
         visibleSkills.forEach { s ->
             DsHairlineDivider(Modifier.padding(vertical = 8.dp))
             val op = busy[s.id]
+            DsSettingsRow(title = s.name, icon = Icons.Outlined.Psychology,
+                subtitle = s.source?.repo ?: if (s.kind == "plugin") "插件" else "本地",
+                showChevron = true, onClick = {
+                    expandedSkills = if (s.id in expandedSkills) expandedSkills - s.id else expandedSkills + s.id
+                })
+            DsExpandableContent(expanded = s.id in expandedSkills) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -354,8 +374,8 @@ fun AgentSkillsPanel(agent: AgentKind, accent: Color, onChanged: () -> Unit = {}
                 }
             }
         }
-        Spacer(Modifier.height(8.dp))
-        PanelHint("智能体会在对话开始时读取技能：添加、更新或移除后请开始新对话。")
+        }
+        if (!list.isNullOrEmpty()) PanelHint("添加、更新或移除后，新对话生效。")
     }
 
     aiSetup?.let { (src, why) -> SetupWithAiDialog(src, agent, why) { aiSetup = null } }

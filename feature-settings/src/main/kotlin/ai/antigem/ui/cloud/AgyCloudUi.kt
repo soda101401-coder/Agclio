@@ -1,5 +1,10 @@
 package ai.antigem.ui.cloud
 
+import ai.antigem.ui.settings.SettingsSegments
+import ai.antigem.ui.settings.SettingsDesign
+import ai.antigem.ui.settings.AgentSettingAction
+import ai.antigem.ui.designsystem.DsEmptyState
+
 import ai.antigem.ui.designsystem.DsSettingsGroup
 import ai.antigem.ui.designsystem.DsSettingsRow
 import ai.antigem.ui.designsystem.dsGroupedCanvasColor
@@ -271,7 +276,7 @@ fun CloudProjectsDialog(
 
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         Surface(Modifier.fillMaxSize(), color = dsGroupedCanvasColor()) {
-            Column(Modifier.systemBarsPadding().padding(horizontal = 16.dp, vertical = 10.dp)) {
+            Column(Modifier.systemBarsPadding().padding(horizontal = SettingsDesign.PageGutter, vertical = 10.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Icon(Icons.Outlined.Cloud, null, tint = AppColors.info, modifier = Modifier.size(22.dp))
                     Spacer(Modifier.width(8.dp))
@@ -281,10 +286,8 @@ fun CloudProjectsDialog(
                     }
                     DsIconButton(icon = Icons.Outlined.Close, label = stringResource(R.string.accounts_ui_close), onClick = onDismiss)
                 }
-                TabRow(selectedTabIndex = tab, containerColor = Color.Transparent) {
-                    Tab(selected = tab == 0, onClick = { tab = 0 }, text = { Text(stringResource(R.string.agy_cloud_ui_projects)) })
-                    Tab(selected = tab == 1, onClick = { tab = 1 }, text = { Text(stringResource(R.string.agy_cloud_ui_connections)) })
-                }
+                SettingsSegments(listOf(0 to stringResource(R.string.agy_cloud_ui_projects),
+                    1 to stringResource(R.string.agy_cloud_ui_connections)), tab, { tab = it })
                 actionError?.let {
                     Text(it, fontSize = 12.5.sp, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(top = 8.dp).clickable { actionError = null })
                 }
@@ -304,11 +307,7 @@ fun CloudProjectsDialog(
                     if (error != null) Text(error!!, fontSize = 12.sp, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(vertical = 6.dp))
                     LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(10.dp), contentPadding = androidx.compose.foundation.layout.PaddingValues(vertical = 8.dp)) {
                         if (projects.isEmpty() && !loading && error == null) item {
-                            Text(
-                                "还没有云项目。云项目用来承载 GitHub 仓库；其聊天在已克隆这些仓库的 Google 虚拟机中运行，" +
-                                    "手机关机后仍可继续。",
-                                fontSize = 13.sp, color = subtle(), lineHeight = 18.sp
-                            )
+                            DsEmptyState(icon = Icons.Outlined.Cloud, title = "暂无云项目")
                         }
                         items(projects, key = { it.id }) { p ->
                             ProjectCard(
@@ -428,10 +427,8 @@ private fun ProjectCard(
                 }
             }
             Spacer(Modifier.height(10.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                if (onNewChat != null) DsButton(text = stringResource(R.string.agy_cloud_ui_new_chat_here), onClick = onNewChat, kind = DsButtonKind.PRIMARY)
-                DsButton(text = stringResource(R.string.agy_cloud_ui_repos), onClick = onRepos, kind = DsButtonKind.OUTLINE)
-            }
+            if (onNewChat != null) AgentSettingAction(stringResource(R.string.agy_cloud_ui_new_chat_here), Icons.Outlined.Add, onClick = onNewChat)
+            AgentSettingAction(stringResource(R.string.agy_cloud_ui_repos), Icons.Outlined.Cloud, onClick = onRepos)
         }
     }
 }

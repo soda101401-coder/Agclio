@@ -20,7 +20,7 @@
     <string name="settings_section_stem_rendering_subtitle">"Chemistry, graphs, geometry, simulations, circuits and offline Mermaid in chats"</string>
     <string name="settings_section_servers_title">"Where agents run"</string>
     <string name="settings_section_servers_subtitle">"This phone (AntiGem or Ubuntu chroot) or your server, and how the app reaches it"</string>
-    <string name="settings_section_webview_extensions_title">"Custom AntiGem Plugins"</string>
+    <string name="settings_section_webview_extensions_title">"Custom Agclio Plugins"</string>
     <string name="settings_section_webview_extensions_subtitle">"Install and manage plugins: MCP tools and skills"</string>
     <string name="settings_section_slash_commands_title">"Slash Commands"</string>
     <string name="settings_section_slash_commands_subtitle">"Your own / commands and what they expand to"</string>

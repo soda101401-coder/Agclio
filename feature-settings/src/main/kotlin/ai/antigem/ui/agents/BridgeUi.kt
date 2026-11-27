@@ -1,5 +1,12 @@
 package ai.antigem.ui.agents
 
+import ai.antigem.ui.settings.AgentSettingAction
+import ai.antigem.ui.settings.AgentCliPath
+import ai.antigem.ui.settings.AgentModeSetting
+import ai.antigem.ui.settings.SettingsDesign
+import androidx.compose.material.icons.outlined.Download
+import androidx.compose.material.icons.outlined.Logout
+
 import ai.antigem.ui.designsystem.DsGroupedCard
 import ai.antigem.ui.designsystem.DsSettingsRow
 import ai.antigem.ui.designsystem.DsExpandableContent
@@ -150,13 +157,8 @@ fun AgyCliCard(modifier: Modifier = Modifier) {
                 val context = LocalContext.current
                 val updatedTo by BridgeInfo.agyUpdatedTo.collectAsState()
                 Spacer(Modifier.height(8.dp))
-                DsButton(
-                    text = if (running && job?.kind == "update") stringResource(R.string.bridge_ui_checking) else stringResource(R.string.bridge_ui_check_for_updates),
-                    onClick = { BridgeInfo.updateAgy(context) },
-                    kind = DsButtonKind.OUTLINE,
-                    enabled = !running,
-                    loading = running
-                )
+                AgentSettingAction(stringResource(R.string.bridge_ui_check_for_updates), Icons.Outlined.Download,
+                    enabled = !running, busy = running) { BridgeInfo.updateAgy(context) }
                 // a newer agy was installed: the server was restarted so the hub runs it
                 updatedTo?.let {
                     Spacer(Modifier.height(6.dp))
@@ -212,20 +214,17 @@ fun AgyAccountCard(
             when {
                 entry == null -> Text(stringResource(R.string.bridge_ui_checking), fontSize = 12.5.sp, color = subtle)
                 cli?.installed == false -> Text(stringResource(R.string.upgrade_201_install_agy_then_sign_in), fontSize = 12.5.sp, color = subtle)
-                entry.isReady -> Row(verticalAlignment = Alignment.CenterVertically) {
+                entry.isReady -> Column {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
                         Text(auth.displayName.ifBlank { auth.email.ifBlank { stringResource(R.string.claude_settings_screen_signed_in) } }, fontWeight = FontWeight.SemiBold, fontSize = 13.5.sp)
                         listOf(auth.email.takeIf { it != auth.displayName }.orEmpty(), auth.userTier.ifBlank { auth.planName })
                             .filter { it.isNotBlank() }.joinToString(" · ").takeIf { it.isNotBlank() }
                             ?.let { Text(it, fontSize = 12.sp, color = subtle) }
                     }
-                    Spacer(Modifier.width(8.dp))
-                    DsButton(
-                        text = stringResource(R.string.accounts_ui_sign_out),
-                        onClick = onSignOut,
-                        kind = DsButtonKind.TEXT,
-                        contentColor = MaterialTheme.colorScheme.error
-                    )
+                    }
+                    AgentSettingAction(stringResource(R.string.accounts_ui_sign_out), Icons.Outlined.Logout,
+                        destructive = true, onClick = onSignOut)
                 }
                 entry.isSignedOut -> {
                     Text(stringResource(R.string.main_ui_sign_in_with_google_to_chat_with), fontSize = 12.5.sp, color = subtle)

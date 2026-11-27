@@ -1,5 +1,14 @@
 package ai.antigem.ui.opencode
 
+import ai.antigem.ui.settings.AgentSettingAction
+import ai.antigem.ui.settings.AgentCliPath
+import ai.antigem.ui.settings.AgentModeSetting
+import ai.antigem.ui.settings.SettingsDesign
+import ai.antigem.ui.designsystem.DsConfirmDialog
+import androidx.compose.material.icons.outlined.Download
+import androidx.compose.material.icons.outlined.Logout
+import ai.antigem.theme.AntiGemDesign
+
 import ai.antigem.ui.agents.agentStatusColor
 import ai.antigem.theme.AppColors
 import ai.antigem.ui.settings.SettingsRowItem
@@ -165,7 +174,7 @@ fun OpenCodeSettingsScreen(
 ) {
     if (page == OpenCodeSettingsPage.SKILLS) {
         Column(
-            Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
+            Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(SettingsDesign.PageGutter),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             ai.antigem.ui.settings.AgentSkillsPanel(ai.antigem.domain.model.AgentKind.OPENCODE, AppColors.primary)
@@ -221,8 +230,8 @@ fun OpenCodeSettingsScreen(
     LaunchedEffect(jobRunning) { if (!jobRunning && job != null) reload() }
 
     Column(
-        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp)
+        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(SettingsDesign.PageGutter),
+        verticalArrangement = Arrangement.spacedBy(SettingsDesign.GroupSpacing)
     ) {
         // ---- server
         if (page == OpenCodeSettingsPage.SERVER) SettingsContentCard {
@@ -240,10 +249,7 @@ fun OpenCodeSettingsScreen(
                 if (loading) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
                 else DsIconButton(icon = Icons.Outlined.Refresh, label = stringResource(R.string.agent_sheet_ui_refresh), onClick = { scope.launch { reload() } })
             }
-            status?.binary?.let {
-                Spacer(Modifier.height(6.dp))
-                Text(it, fontSize = 11.sp, fontFamily = FontFamily.Monospace, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.55f))
-            }
+            AgentCliPath(status?.binary)
             if (state == OpenCodeState.NOT_INSTALLED) {
                 Spacer(Modifier.height(8.dp))
                 Text(
@@ -255,21 +261,11 @@ fun OpenCodeSettingsScreen(
             if (state == OpenCodeState.NOT_INSTALLED || state == OpenCodeState.READY) {
                 Spacer(Modifier.height(10.dp))
                 if (state == OpenCodeState.NOT_INSTALLED) {
-                    DsButton(
-                        text = if (jobRunning) stringResource(R.string.claude_settings_screen_installing) else stringResource(R.string.open_code_settings_screen_install_opencode),
-                        onClick = { backend.startCliJob("install") },
-                        kind = DsButtonKind.PRIMARY,
-                        enabled = !jobRunning,
-                        loading = jobRunning
-                    )
+                    AgentSettingAction(stringResource(R.string.open_code_settings_screen_install_opencode), Icons.Outlined.Download,
+                        enabled = !jobRunning, busy = jobRunning) { backend.startCliJob("install") }
                 } else {
-                    DsButton(
-                        text = if (jobRunning) stringResource(R.string.bridge_ui_checking) else stringResource(R.string.bridge_ui_check_for_updates),
-                        onClick = { backend.startCliJob("update") },
-                        kind = DsButtonKind.OUTLINE,
-                        enabled = !jobRunning,
-                        loading = jobRunning
-                    )
+                    AgentSettingAction(stringResource(R.string.bridge_ui_check_for_updates), Icons.Outlined.Download,
+                        enabled = !jobRunning && !restarting, busy = jobRunning) { backend.startCliJob("update") }
                 }
                 job?.let { j ->
                     Spacer(Modifier.height(8.dp))
@@ -302,50 +298,32 @@ fun OpenCodeSettingsScreen(
                 Text(it, fontSize = 11.5.sp, color = MaterialTheme.colorScheme.error, maxLines = 4, overflow = TextOverflow.Ellipsis)
             }
             if (state == OpenCodeState.READY) {
-                Spacer(Modifier.height(10.dp))
-                DsButton(
-                    text = if (status?.running == true) stringResource(R.string.open_code_settings_screen_restart_opencode) else stringResource(R.string.open_code_settings_screen_start_opencode),
-                    kind = DsButtonKind.OUTLINE,
-                    enabled = !restarting,
-                    loading = restarting,
-                    leadingIcon = Icons.Outlined.Refresh,
-                    onClick = {
-                        restarting = true
-                        backend.restartServer { err ->
-                            restarting = false
-                            if (err == null) toast("OpenCode 已重启") else toast("无法重启：$err", ok = false)
-                            scope.launch { reload() }
-                        }
+                var confirmRestart by remember { mutableStateOf(false) }
+                val action = stringResource(if (status?.running == true) R.string.open_code_settings_screen_restart_opencode else R.string.open_code_settings_screen_start_opencode)
+                val restart = {
+                    restarting = true
+                    backend.restartServer { err ->
+                        restarting = false
+                        if (err == null) toast("OpenCode 已重启") else toast("无法重启：$err", ok = false)
+                        scope.launch { reload() }
                     }
-                )
-                Text(
-                    stringResource(R.string.open_code_settings_screen_running_replies_stop_when_opencode_restarts),
-                    fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.5f), modifier = Modifier.padding(top = 4.dp)
-                )
+                    Unit
+                }
+                AgentSettingAction(action, Icons.Outlined.Refresh, enabled = !restarting && !jobRunning, busy = restarting) {
+                    if (status?.running == true) confirmRestart = true else restart()
+                }
+                if (confirmRestart) DsConfirmDialog(title = action,
+                    message = stringResource(R.string.open_code_settings_screen_running_replies_stop_when_opencode_restarts),
+                    confirmLabel = action, dismissLabel = stringResource(R.string.accounts_ui_cancel),
+                    onConfirm = { confirmRestart = false; restart() }, onDismiss = { confirmRestart = false })
             }
         }
 
         // ---- defaults
         if (page == OpenCodeSettingsPage.DEFAULTS) {
         SectionTitle(stringResource(R.string.codex_settings_screen_approvals))
-        SettingsContentCard {
-            listOf(OpenCodePreferences.MODE_ASK, OpenCodePreferences.MODE_AUTO, OpenCodePreferences.MODE_DEFAULT).forEach { m ->
-                Row(
-                    Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).clickable { backend.setPermissionMode(m) }.padding(vertical = 4.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    DsRadioButton(selected = mode == m, onClick = { backend.setPermissionMode(m) })
-                    Column {
-                        Text(openCodeModeLabel(m), fontWeight = FontWeight.SemiBold, fontSize = 13.5.sp)
-                        Text(openCodeModeDescription(m), fontSize = 11.5.sp, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f))
-                    }
-                }
-            }
-            Text(
-                stringResource(R.string.open_code_settings_screen_applies_to_new_chats_and_to_the),
-                fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.5f), modifier = Modifier.padding(top = 4.dp)
-            )
-        }
+        AgentModeSetting(listOf(OpenCodePreferences.MODE_ASK, OpenCodePreferences.MODE_AUTO, OpenCodePreferences.MODE_DEFAULT),
+            mode, { openCodeModeLabel(it) }, { openCodeModeDescription(it) }, { backend.setPermissionMode(it) })
         SectionTitle(stringResource(R.string.open_code_settings_screen_agent_for_new_chats))
         SettingsContentCard {
             val agentList = agents.ifEmpty {

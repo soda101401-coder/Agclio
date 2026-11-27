@@ -1,5 +1,31 @@
 package ai.antigem.ui.settings
 
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.rememberTextMeasurer
+
+import androidx.compose.material.icons.outlined.Add
+import androidx.compose.material.icons.outlined.Extension
+import androidx.compose.material.icons.outlined.Hub
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.ui.Alignment
+import ai.antigem.ui.designsystem.DsEmptyState
+
+import androidx.compose.foundation.layout.Row
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
+import androidx.compose.material.icons.outlined.Refresh
+import androidx.compose.material.icons.outlined.Download
+import androidx.compose.material.icons.outlined.Terminal
+import ai.antigem.ui.designsystem.DsIconButton
+import ai.antigem.ui.designsystem.DsConfirmDialog
+import ai.antigem.ui.designsystem.DsExpandableContent
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Text
+import androidx.compose.ui.text.font.FontFamily
+
 import ai.antigem.core.resources.R
 import ai.antigem.theme.AntiGemDesign
 import ai.antigem.ui.designsystem.DsButton
@@ -184,28 +210,30 @@ internal fun <T> SettingsSegments(
     val selectedIndex = remember(options, selected) {
         options.indexOfFirst { it.first == selected }
     }
-    val useEqualWidth = options.size <= 6
-    val selectorModifier = if (useEqualWidth) {
-        Modifier.fillMaxWidth()
-    } else {
-        Modifier.horizontalScroll(rememberScrollState())
-    }
-    DsSlidingSelector(
-        options = segmentOptions,
-        selected = selectedIndex,
-        onSelect = { idx -> options.getOrNull(idx)?.let { onSelect(it.first) } },
-        modifier = selectorModifier,
-        style = DsSlidingSelectorStyle.HighContrast,
-        equalWidth = useEqualWidth,
-        contentPadding = PaddingValues(4.dp),
-        itemSpacing = 2.dp,
-        itemContentPadding = PaddingValues(horizontal = if (useEqualWidth) 8.dp else 12.dp, vertical = 8.dp),
-        minItemHeight = 38.dp,
-        textStyle = MaterialTheme.typography.labelMedium.copy(
-            fontSize = if (options.size >= 5) 12.sp else 13.sp,
-            fontWeight = FontWeight.SemiBold
+    val textStyle = MaterialTheme.typography.labelMedium.copy(
+        fontSize = if (options.size >= 5) 12.sp else 13.sp, fontWeight = FontWeight.SemiBold)
+    val measurer = rememberTextMeasurer()
+    val density = LocalDensity.current
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        val longest = segmentOptions.maxOfOrNull { option ->
+            measurer.measure(AnnotatedString(option.label), style = textStyle, maxLines = 1, softWrap = false).size.width
+        } ?: 0
+        val minCell = with(density) { longest.toDp() } + 16.dp
+        val equalWidth = minCell * options.size + 8.dp + 2.dp * (options.size - 1).coerceAtLeast(0) <= maxWidth
+        DsSlidingSelector(
+            options = segmentOptions,
+            selected = selectedIndex,
+            onSelect = { idx -> options.getOrNull(idx)?.let { onSelect(it.first) } },
+            modifier = if (equalWidth) Modifier.fillMaxWidth() else Modifier.horizontalScroll(rememberScrollState()),
+            style = DsSlidingSelectorStyle.HighContrast,
+            equalWidth = equalWidth,
+            contentPadding = PaddingValues(4.dp),
+            itemSpacing = 2.dp,
+            itemContentPadding = PaddingValues(horizontal = if (equalWidth) 8.dp else 12.dp, vertical = 8.dp),
+            minItemHeight = 38.dp,
+            textStyle = textStyle
         )
-    )
+    }
 }
 
 @Composable
@@ -313,4 +341,71 @@ internal fun SettingsGroupCard(
     content: @Composable ColumnScope.() -> Unit
 ) {
     DsGroupedCard(containerColor = color, content = content)
+}
+
+/** Common agent controls. Backends retain ownership of install, update and restart. */
+@Composable
+internal fun AgentSettingAction(title: String, icon: ImageVector, enabled: Boolean = true,
+    busy: Boolean = false, destructive: Boolean = false, onClick: () -> Unit) {
+    DsSettingsRow(title = title, icon = icon,
+        trailing = if (busy) { { CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp) } } else null,
+        showChevron = !busy, destructive = destructive, enabled = enabled && !busy, onClick = onClick)
+}
+
+@Composable
+internal fun AgentCliPath(path: String?, title: String = stringResource(R.string.agclio_agent_cli_details)) {
+    if (path.isNullOrBlank()) return
+    var expanded by remember(path) { mutableStateOf(false) }
+    DsSettingsRow(title = title,
+        leading = { Icon(Icons.Outlined.Terminal, null, tint = MaterialTheme.colorScheme.onSurfaceVariant) },
+        showChevron = true, onClick = { expanded = !expanded })
+    DsExpandableContent(expanded = expanded) {
+        androidx.compose.foundation.text.selection.SelectionContainer {
+            Text(path, style = MaterialTheme.typography.bodySmall, fontFamily = FontFamily.Monospace,
+                color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(12.dp))
+        }
+    }
+}
+
+@Composable
+internal fun <T> AgentModeSetting(options: List<T>, selected: T, label: @Composable (T) -> String,
+    description: @Composable (T) -> String, onSelect: (T) -> Unit) {
+    SettingsContentCard {
+        SettingsSegments(options.map { it to label(it) }, selected, onSelect)
+        Text(description(selected), style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 10.dp))
+    }
+}
+
+internal data class AgentMcpPresetUi(val name: String, val description: String, val icon: ImageVector,
+    val added: Boolean, val enabled: Boolean, val onClick: () -> Unit)
+
+@Composable
+internal fun AgentMcpPresets(items: List<AgentMcpPresetUi>) {
+    var expanded by remember { mutableStateOf(false) }
+    DsSettingsGroup(1) {
+        DsSettingsRow(title = stringResource(R.string.agclio_agent_mcp_presets),
+            icon = Icons.Outlined.Extension, showChevron = true, onClick = { expanded = !expanded })
+    }
+    DsExpandableContent(expanded = expanded) {
+        DsSettingsGroup(items.size) { i ->
+            val item = items[i]
+            DsSettingsRow(title = item.name, subtitle = item.description, icon = item.icon,
+                trailing = {
+                    Icon(if (item.added) Icons.Outlined.Check else Icons.Outlined.Add, null,
+                        tint = if (item.added) ai.antigem.theme.QuotaGreen else MaterialTheme.colorScheme.onSurfaceVariant)
+                }, enabled = item.enabled, onClick = item.onClick)
+        }
+    }
+}
+
+@Composable
+internal fun AgentMcpHeader(count: Int, loading: Boolean, onRefresh: () -> Unit, onAdd: () -> Unit) {
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Text(stringResource(R.string.codex_mcp_page_servers, count.toString()),
+            style = AntiGemDesign.typography.rowTitle, modifier = Modifier.weight(1f))
+        if (loading) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
+        else DsIconButton(icon = Icons.Outlined.Refresh, label = stringResource(R.string.agent_sheet_ui_refresh), onClick = onRefresh)
+        DsIconButton(icon = Icons.Outlined.Add, label = stringResource(R.string.browser_screen_add), onClick = onAdd)
+    }
 }

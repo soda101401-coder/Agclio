@@ -1,5 +1,12 @@
 package ai.antigem.ui.settings
 
+import androidx.compose.material.icons.outlined.Refresh
+
+import ai.antigem.ui.designsystem.DsSettingsRow
+import ai.antigem.ui.designsystem.DsSettingsGroup
+import ai.antigem.ui.designsystem.DsExpandableContent
+import ai.antigem.ui.designsystem.DsSlidingSelectorStyle
+
 import ai.antigem.core.resources.R
 import androidx.compose.ui.res.stringResource
 import ai.antigem.ui.components.bouncyVerticalScroll
@@ -95,7 +102,7 @@ fun WebViewExtensionsScreen(onChanged: () -> Unit) {
     LaunchedEffect(Unit) { runCatching { manager.refreshExtensions() }.onFailure { error = it.message } }
     // Repository listings also drive the "update available" line on installed plugins
     LaunchedEffect(Unit) { PluginRepositories.refreshAll() }
-    Column(Modifier.fillMaxSize().bouncyVerticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+    Column(Modifier.fillMaxSize().bouncyVerticalScroll(rememberScrollState()).padding(SettingsDesign.PageGutter), verticalArrangement = Arrangement.spacedBy(SettingsDesign.GroupSpacing)) {
         ai.antigem.ui.designsystem.DsSlidingSelector(
             options = listOf(
                 ai.antigem.ui.designsystem.DsSegmentOption(0, stringResource(R.string.claude_settings_screen_installed)),
@@ -103,6 +110,7 @@ fun WebViewExtensionsScreen(onChanged: () -> Unit) {
             ),
             selected = tab,
             onSelect = { tab = it },
+            style = DsSlidingSelectorStyle.HighContrast,
             equalWidth = true,
             contentPadding = PaddingValues(4.dp),
             itemSpacing = 4.dp,
@@ -122,34 +130,34 @@ fun WebViewExtensionsScreen(onChanged: () -> Unit) {
             PluginRepositoriesTab(busy, ::runOperation, ::folderTaken, ::freeFolder)
             return@Column
         }
-        Text(stringResource(R.string.web_view_extensions_screen_install_custom_antigem_plugins_from_zip_files), style = MaterialTheme.typography.bodyMedium)
-        Text(stringResource(R.string.web_view_extensions_screen_to_create_a_plugin_with_your_model), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-            DsButton(
-                text = stringResource(R.string.web_view_extensions_screen_install_zip),
-                onClick = { update = null; picker.launch(arrayOf("*/*")) },
-                kind = DsButtonKind.PRIMARY,
-                enabled = !busy,
-                loading = busy
-            )
-            DsButton(
-                text = stringResource(R.string.agent_sheet_ui_refresh),
-                onClick = { runOperation { manager.refreshExtensions(); null } },
-                kind = DsButtonKind.OUTLINE,
-                enabled = !busy
-            )
+        DsSettingsGroup(2) { index ->
+            if (index == 0) AgentSettingAction(stringResource(R.string.web_view_extensions_screen_install_zip),
+                Icons.Outlined.Download, enabled = !busy, busy = busy) { update = null; picker.launch(arrayOf("*/*")) }
+            else AgentSettingAction(stringResource(R.string.agent_sheet_ui_refresh), Icons.Outlined.Refresh,
+                enabled = !busy) { runOperation { manager.refreshExtensions(); null } }
         }
         PluginRepositories.installProgress?.let { PluginInstallProgress(it) }
-        manager.lastError?.let { DsHintBanner(text = it, tone = DsStatusTone.DANGER) }
+        manager.lastError?.takeIf { it != error }?.let { DsHintBanner(text = it, tone = DsStatusTone.DANGER) }
         if (manager.extensions.isEmpty()) {
             DsEmptyState(
                 icon = Icons.Outlined.Extension,
                 title = stringResource(R.string.web_view_extensions_screen_no_plugins_installed_choose_a_zip_containing)
             )
         }
+        var expandedPlugins by remember { mutableStateOf(setOf<String>()) }
         manager.extensions.forEach { extension ->
             DsGroupedCard(Modifier.fillMaxWidth()) {
                 Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    DsSettingsRow(title = extension.folderName,
+                        subtitle = "${PluginVersions.label(extension.version)} · ${extension.toolCount} 个 MCP 工具 · ${extension.skillCount} 个技能",
+                        leading = { PluginIcon(extension.iconPath, size = 28.dp) },
+                        trailing = { SettingsSwitch(checked = extension.isEnabled, enabled = !busy,
+                            onCheckedChange = { enabled -> runOperation { manager.setEnabled(extension.id, enabled); null } }) },
+                        showChevron = true, onClick = {
+                            expandedPlugins = if (extension.id in expandedPlugins) expandedPlugins - extension.id else expandedPlugins + extension.id
+                        })
+                    DsExpandableContent(expanded = extension.id in expandedPlugins) {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         PluginIcon(extension.iconPath)
                         Spacer(Modifier.width(12.dp))
@@ -181,7 +189,7 @@ fun WebViewExtensionsScreen(onChanged: () -> Unit) {
                             enabled = !busy,
                             onClick = { removing = extension; deleteData = false }
                         )
-                        SettingsSwitch(checked = extension.isEnabled, enabled = !busy, onCheckedChange = { enabled -> runOperation { manager.setEnabled(extension.id, enabled); null } })
+
                     }
                     if (extension.description.isNotBlank()) Text(extension.description, style = MaterialTheme.typography.bodySmall)
                     val source = extension.source
@@ -216,11 +224,11 @@ fun WebViewExtensionsScreen(onChanged: () -> Unit) {
                             minHeight = 36.dp
                         )
                     }
+                    }
+                    }
                 }
             }
         }
-        Text(stringResource(R.string.web_view_extensions_screen_add_an_enabled_plugin_to_your_model), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-    }
     conflict?.takeIf { zip != null }?.let { existing ->
         DsConfirmDialog(
             title = stringResource(R.string.web_view_extensions_screen_plugin_already_installed),

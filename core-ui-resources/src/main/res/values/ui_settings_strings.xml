@@ -858,13 +858,13 @@
     <string name="theme_gallery_custom">"Custom"</string>
     <string name="theme_gallery_in_use">"In use"</string>
     <string name="theme_quick_panel_tap_a_theme_to_try_it_the">"Tap a theme to try it: the app changes behind this panel."</string>
-    <string name="web_view_extensions_screen_install_custom_antigem_plugins_from_zip_files">"Install custom AntiGem plugins from ZIP files or from a repository. A plugin can have MCP tools, skills (skills/*.md), or both. Changes apply to the running browser immediately."</string>
-    <string name="web_view_extensions_screen_to_create_a_plugin_with_your_model">"To create a plugin with your model, add Custom AntiGem Plugin Developer in MCP settings. It supplies the SDK, draft editing, installation, updates, tests and worker logs."</string>
+    <string name="web_view_extensions_screen_install_custom_antigem_plugins_from_zip_files">"Install custom Agclio plugins from ZIP files or from a repository. A plugin can have MCP tools, skills (skills/*.md), or both."</string>
+    <string name="web_view_extensions_screen_to_create_a_plugin_with_your_model">"To create a plugin with your model, add Custom Agclio Plugin Developer in MCP settings. It supplies the SDK, draft editing, installation, updates, tests and worker logs."</string>
     <string name="web_view_extensions_screen_install_zip">"Install ZIP"</string>
     <string name="web_view_extensions_screen_no_plugins_installed_choose_a_zip_containing">"No plugins installed. Choose a ZIP containing manifest.json plus a background worker, a skills/ folder, or both."</string>
     <string name="web_view_extensions_screen_download_as_zip">"Download as ZIP"</string>
     <string name="web_view_extensions_screen_update_zip">"Update ZIP"</string>
-    <string name="web_view_extensions_screen_add_an_enabled_plugin_to_your_model">"Add an enabled plugin to your model in MCP settings → Custom AntiGem Plugin MCP; its skills come with it as get_skills / get_skill tools. In chat, type /plu: to point the model at a plugin or one of its skills. Updating or reloading restarts that plugin's worker; its MCP connection and stored data are kept."</string>
+    <string name="web_view_extensions_screen_add_an_enabled_plugin_to_your_model">"Add an enabled plugin to your model in MCP settings → Custom Agclio Plugin MCP; its skills come with it as get_skills / get_skill tools. In chat, type /plu: to point the model at a plugin or one of its skills. Updating or reloading restarts that plugin's worker; its MCP connection and stored data are kept."</string>
     <string name="web_view_extensions_screen_plugin_already_installed">"Plugin already installed"</string>
     <string name="web_view_extensions_screen_is_already_installed_update_it_with_this">"%1$s (%2$s) is already installed. Update it with this ZIP, or install the ZIP as a separate new plugin?"</string>
     <string name="web_view_extensions_screen_install_as_new">"Install as new"</string>
@@ -880,8 +880,8 @@
     <string name="web_view_extensions_screen_the_plugin_s_id_and_stored_data">"The plugin's ID and stored data are preserved. The previous package is restored if loading fails."</string>
     <string name="web_view_extensions_screen_installed_as_a_separate_plugin_next_to">"Installed as a separate plugin next to the existing one, with its own ID taken from this folder name. Add it to MCP settings separately."</string>
     <string name="web_view_extensions_screen_the_zip_may_contain_manifest_json_directly">"The ZIP may contain manifest.json directly or inside one enclosing folder."</string>
-    <string name="web_view_extensions_screen_custom_antigem_plugin_mcp">"Custom AntiGem Plugin MCP"</string>
-    <string name="web_view_extensions_screen_enable_or_install_a_plugin_in_settings">"Enable or install a plugin in Settings → Custom AntiGem Plugins first."</string>
+    <string name="web_view_extensions_screen_custom_antigem_plugin_mcp">"Custom Agclio Plugin MCP"</string>
+    <string name="web_view_extensions_screen_enable_or_install_a_plugin_in_settings">"Enable or install a plugin in Settings → Custom Agclio Plugins first."</string>
     <string name="github_screen_git_not_installed_remote">"git isn't installed on the server."</string>
     <string name="github_screen_git_not_installed_local">"git isn't installed. Run \"pkg install git\" in the terminal."</string>
     <string name="github_screen_repositories">"Repositories"</string>
