@@ -1,6 +1,8 @@
 package ai.antigem.ui.chat
 
 import ai.antigem.ui.designsystem.DsIconButton
+import ai.antigem.core.resources.R
+import androidx.compose.ui.res.stringResource
 
 import ai.antigem.ui.designsystem.DsButtonKind
 
@@ -182,32 +184,59 @@ internal fun PaseoComposerActions(
 ) {
     if (onToggleCompletedSteps == null && onDelegate == null && activeTurnBehavior == null && usage == null) return
     var expanded by remember { mutableStateOf(false) }
+    var pendingAction by remember { mutableStateOf<(() -> Unit)?>(null) }
+    fun dismissThen(action: () -> Unit) {
+        if (expanded && pendingAction == null) {
+            pendingAction = action
+            expanded = false
+        }
+    }
     Box {
-        DsIconButton(icon = DsRoundedIcons.MoreHorizontal, label = "更多聊天操作", onClick = { expanded = true }, modifier = Modifier.size(36.dp))
-        DsAnchoredPopup(expanded, onDismissRequest = { expanded = false }) {
+        DsIconButton(
+            icon = DsRoundedIcons.MoreHorizontal,
+            label = stringResource(R.string.paseo_composer_more_actions),
+            onClick = { if (pendingAction == null) expanded = true },
+            modifier = Modifier.size(36.dp),
+            iconSize = DsRoundedIcons.popoverSize
+        )
+        DsAnchoredPopup(
+            expanded = expanded,
+            onDismissRequest = { expanded = false },
+            fitContent = true,
+            preferAbove = true,
+            onClosed = {
+                val action = pendingAction
+                pendingAction = null
+                action?.invoke()
+            }
+        ) {
             onToggleCompletedSteps?.let { toggle ->
                 DsActionItem(
-                    text = { Text(if (foldCompletedSteps) "显示所有工具步骤" else "折叠已完成的工具步骤") },
-                    onClick = { expanded = false; toggle() }
+                    text = { Text(stringResource(if (foldCompletedSteps) R.string.paseo_composer_show_steps else R.string.paseo_composer_fold_steps)) },
+                    onClick = { dismissThen(toggle) }
                 )
             }
             onDelegate?.let { action ->
-                DsActionItem(text = { Text("委派任务") }, onClick = { expanded = false; action() })
+                DsActionItem(text = { Text(stringResource(R.string.paseo_composer_delegate)) }, onClick = { dismissThen(action) })
             }
             if (usage != null) {
-                val label = usage.contextFraction?.let { "上下文 ${(it * 100).toInt()}%" } ?: "Token 用量"
-                DsActionItem(text = { Text(label) }, onClick = { expanded = false; onUsage() })
+                val label = usage.contextFraction?.let {
+                    stringResource(R.string.paseo_composer_context_percent, (it * 100).toInt())
+                } ?: stringResource(R.string.reply_usage_tokens)
+                DsActionItem(text = { Text(label) }, onClick = { dismissThen(onUsage) })
             }
             if (activeTurnBehavior != null) {
-                listOf("steer" to "补充当前任务", "interrupt" to "中断后发送").forEach { (id, label) ->
+                listOf(
+                    "steer" to R.string.paseo_composer_steer,
+                    "interrupt" to R.string.paseo_composer_interrupt
+                ).forEach { (id, label) ->
                     DsActionItem(
-                        text = { Text(label) },
+                        text = { Text(stringResource(label)) },
                         selected = activeTurnBehavior == id,
-                        onClick = { expanded = false; onTurnBehavior(id) }
+                        onClick = { dismissThen { onTurnBehavior(id) } }
                     )
                 }
             }
         }
     }
 }
-
