@@ -68,6 +68,7 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
         val previousMessageCount: Int = 0,
         val continuationPending: Boolean = false,
         val selectedMode: String? = null,
+        val agyDisabledTools: List<String>? = null,
     )
 
     data class Approval(val request: JsonObject, val reply: CompletableDeferred<JsonObject>, val id: String = UUID.randomUUID().toString())
@@ -320,7 +321,9 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
             sessionId = "",
             workingDirectory = provider.directory.ifBlank { project },
         )
-        mutableSessions.value += conversation.id to SessionState(Transcript(conversation, provider, runtimeId = runtime.id))
+        val toolFilter = if (provider.id == "agy") AcpPreferences.get(app).agyDisabledTools(runtime.id).sorted() else null
+        mutableSessions.value += conversation.id to SessionState(Transcript(conversation, provider, runtimeId = runtime.id,
+            agyDisabledTools = toolFilter))
         return conversation
     }
 
@@ -824,8 +827,11 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
             )
             executor.restoring = conversation.sessionId.isNotBlank() && !newNativeSession
             executor.replay.clear()
-            var setup = if (executor.restoring) client.restoreSession(conversation.sessionId, directory, record.provider.mcpServers)
-                else client.newSession(directory, record.provider.mcpServers)
+            val metadata = if (record.provider.id == "agy") record.agyDisabledTools?.let {
+                ai.antigem.data.agent.agy.AgyNativeToolsManager.sessionMetadata(it)
+            } else null
+            var setup = if (executor.restoring) client.restoreSession(conversation.sessionId, directory, record.provider.mcpServers, metadata)
+                else client.newSession(directory, record.provider.mcpServers, metadata)
             val sessionId = setup.str("sessionId") ?: conversation.sessionId.takeIf { executor.restoring }
             require(!sessionId.isNullOrBlank()) { "ACP Agent 未返回会话标识" }
             setup = restoreMode(client, record, sessionId, setup)

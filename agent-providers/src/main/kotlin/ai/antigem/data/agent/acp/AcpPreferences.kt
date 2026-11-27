@@ -52,6 +52,14 @@ class AcpPreferences private constructor(context: Context) {
         get() = prefs.getBoolean("agy_full_access", false)
         set(value) { prefs.edit().putBoolean("agy_full_access", value).apply() }
 
+    fun agyDisabledTools(runtimeId: String): Set<String> =
+        prefs.getStringSet("agy_disabled_tools:" + runtimeId, emptySet()).orEmpty().toSet()
+
+    fun setAgyDisabledTools(runtimeId: String, tools: Set<String>) {
+        require(tools.size <= 512 && tools.all { ai.antigem.data.agent.agy.AgyNativeToolsManager.validName(it) })
+        prefs.edit().putStringSet("agy_disabled_tools:" + runtimeId, tools.toSet()).apply()
+    }
+
     fun selection(agent: AgentKind): String = prefs.getString(agent.name, null).orEmpty()
 
     fun select(agent: AgentKind, provider: String) {

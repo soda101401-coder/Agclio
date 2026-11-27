@@ -1,12 +1,9 @@
 package ai.antigem.ui.settings
 
 import ai.antigem.core.resources.R
-import ai.antigem.data.agent.agy.AgyNativeTool
 import ai.antigem.data.agent.agy.AgyNativeToolsManager
-import ai.antigem.data.agent.agy.AgyNativeToolStatus
-import ai.antigem.data.agent.agy.AgyToolProfile
+import ai.antigem.data.agent.agy.AgyToolCatalog
 import ai.antigem.ui.designsystem.*
-import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
@@ -18,100 +15,119 @@ internal fun AgyNativeToolsPage(onDismiss: () -> Unit) {
     val context = LocalContext.current
     val manager = remember(context) { AgyNativeToolsManager(context) }
     val scope = rememberCoroutineScope()
-    var current by remember { mutableStateOf<AgyNativeToolStatus?>(null) }
-    var draft by remember { mutableStateOf(AgyToolProfile()) }
+    var current by remember { mutableStateOf<AgyToolCatalog?>(null) }
+    var draft by remember { mutableStateOf(emptySet<String>()) }
     var busy by remember { mutableStateOf(false) }
     var failed by remember { mutableStateOf(false) }
-    var showAgents by remember { mutableStateOf(false) }
+    var confirmDiscover by remember { mutableStateOf(false) }
+    var showNative by remember { mutableStateOf(false) }
+    var extraName by remember { mutableStateOf("") }
+    var showExtra by remember { mutableStateOf(false) }
 
-    fun perform(save: Boolean) {
+    fun perform(operation: Int) {
         if (busy) return
         busy = true
         failed = false
         scope.launch {
             try {
-                val next = if (save) manager.save(checkNotNull(current), draft) else manager.inspect()
+                val next = when (operation) {
+                    1 -> manager.discover(checkNotNull(current))
+                    2 -> manager.save(checkNotNull(current), draft)
+                    else -> manager.inspect()
+                }
                 current = next
-                draft = next.profile ?: AgyToolProfile()
+                if (operation != 1) draft = next.disabled
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (_: Exception) {
                 failed = true
-                // No stale controls after failed read/write or a runtime change.
-                current = null
-            } finally {
-                busy = false
-            }
+                if (operation != 1) current = null
+            } finally { busy = false }
         }
     }
-    LaunchedEffect(manager) { perform(false) }
+    LaunchedEffect(manager) { perform(0) }
 
     SettingsSubPage(title = stringResource(R.string.agy_native_tools_title), onBack = onDismiss,
-        onSave = { perform(true) }, canSave = !busy && current != null && current?.profile != draft) {
+        onSave = { perform(2) }, canSave = !busy && current != null && current?.disabled != draft) {
         val state = current
-        DsSettingsGroup(1) {
-            DsSettingsRow(title = stringResource(R.string.agy_native_tools_profile),
-                subtitle = stringResource(when {
-                    state == null -> R.string.agy_native_tools_unknown
-                    state.profile == null -> R.string.agy_native_tools_not_saved
-                    state.discovered -> R.string.agy_native_tools_discovered
-                    else -> R.string.agy_native_tools_not_discovered
-                }),
-                icon = DsRoundedIcons.Settings, trailing = {
-                    DsIconButton(icon = DsRoundedIcons.Refresh, label = stringResource(R.string.shared_mcp_refresh),
-                        onClick = { perform(false) })
-                })
+        DsSettingsGroup(2) { index ->
+            if (index == 0) DsSettingsRow(title = stringResource(R.string.agy_native_tools_version),
+                trailingText = state?.version, icon = DsRoundedIcons.Refresh, enabled = !busy, onClick = { perform(0) })
+            else DsSettingsRow(title = stringResource(R.string.agy_native_tools_discover),
+                trailingText = state?.nativeTools?.size?.takeIf { it > 0 }?.toString(),
+                showChevron = true, enabled = state != null && !busy, onClick = { confirmDiscover = true })
         }
         if (busy) DsLoadingRow(label = stringResource(R.string.shared_mcp_loading))
         if (failed) DsHintBanner(text = stringResource(R.string.agy_native_tools_failure), tone = DsStatusTone.DANGER)
         if (state != null) {
-            DsSectionHeader(stringResource(R.string.agy_native_tools_allowlist))
-            DsSettingsGroup(AgyNativeTool.entries.size + 1) { index ->
-                val tool = AgyNativeTool.entries.getOrNull(index)
-                if (tool == null) {
-                    DsSettingsRow(title = "send_message", subtitle = stringResource(R.string.agy_native_tools_retained),
-                        trailing = { DsSwitch(checked = true, enabled = false, onCheckedChange = {}) })
-                } else {
-                    val title = stringResource(when (tool) {
-                        AgyNativeTool.READ -> R.string.agy_native_tools_read
-                        AgyNativeTool.SEARCH -> R.string.agy_native_tools_search
-                        AgyNativeTool.FIND -> R.string.agy_native_tools_find
-                        AgyNativeTool.EDIT -> R.string.agy_native_tools_edit
-                        AgyNativeTool.SHELL -> R.string.agy_native_tools_shell
-                    })
-                    DsSettingsRow(title = title, subtitle = tool.nativeName, trailing = {
-                        DsSwitch(checked = tool in draft.tools, enabled = !busy, onCheckedChange = { next ->
-                            draft = draft.copy(tools = if (next) draft.tools + tool else draft.tools - tool)
+            val model = state.modelReference
+            val native = state.nativeTools.filterNot { it in model }
+            val other = draft.filterNot { it in model || it in native }.sorted()
+            val names = (model + native + other).distinct()
+            DsSettingsGroup(3) { index ->
+                when (index) {
+                    0 -> DsSettingsRow(title = stringResource(R.string.agy_native_tools_restore), enabled = !busy,
+                        onClick = { draft = emptySet() })
+                    1 -> DsSettingsRow(title = stringResource(R.string.agy_native_tools_filter_listed), enabled = !busy && names.isNotEmpty(),
+                        onClick = { draft = draft + names })
+                    else -> DsSettingsRow(title = stringResource(R.string.agy_native_tools_add), icon = DsRoundedIcons.Add,
+                        enabled = !busy, onClick = { extraName = ""; showExtra = true })
+                }
+            }
+            if (model.isNotEmpty()) {
+                DsSectionHeader(stringResource(R.string.agy_native_tools_model_reference))
+                DsSettingsGroup(model.size) { index ->
+                    val name = model[index]
+                    DsSettingsRow(title = name, trailing = {
+                        DsSwitch(checked = name !in draft, enabled = !busy, onCheckedChange = { next ->
+                            draft = if (next) draft - name else draft + name
                         })
                     })
                 }
             }
-            DsSectionHeader(stringResource(R.string.settings_section_extensions_title))
-            DsSettingsGroup(2) { index ->
-                if (index == 0) DsSettingsRow(title = stringResource(R.string.agy_native_tools_mcp), trailing = {
-                    DsSwitch(checked = draft.inheritMcp, enabled = !busy, onCheckedChange = { draft = draft.copy(inheritMcp = it) })
-                })
-                else DsSettingsRow(title = stringResource(R.string.agy_native_tools_customizations), trailing = {
-                    DsSwitch(checked = draft.inheritCustomizations, enabled = !busy,
-                        onCheckedChange = { draft = draft.copy(inheritCustomizations = it) })
-                })
+            if (native.isNotEmpty()) {
+                DsGroupedCard {
+                    DsSettingsRow(title = stringResource(R.string.agy_native_tools_catalog),
+                        trailingText = native.size.toString(), expanded = showNative,
+                        onClick = { showNative = !showNative })
+                    DsExpandableContent(expanded = showNative) {
+                        native.forEach { name ->
+                            DsSettingsRow(title = name, trailing = {
+                                DsSwitch(checked = name !in draft, enabled = !busy, onCheckedChange = { next ->
+                                    draft = if (next) draft - name else draft + name
+                                })
+                            })
+                        }
+                    }
+                }
             }
-            if (state.discovered) DsSettingsGroup(1) {
-                DsSettingsRow(title = stringResource(R.string.agy_native_tools_copy_command),
-                    subtitle = "agy --agent " + AgyToolProfile.NAME, icon = DsRoundedIcons.Terminal,
-                    onClick = {
-                        val clipboard = context.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
-                        clipboard.setPrimaryClip(android.content.ClipData.newPlainText("AGY", "agy --agent " + AgyToolProfile.NAME))
+            if (other.isNotEmpty()) {
+                DsSectionHeader(stringResource(R.string.agy_native_tools_other))
+                DsSettingsGroup(other.size) { index ->
+                    val name = other[index]
+                    DsSettingsRow(title = name, trailing = {
+                        DsSwitch(checked = false, enabled = !busy, onCheckedChange = { if (it) draft = draft - name })
                     })
-            }
-            DsSettingsGroup(1) {
-                DsSettingsRow(title = stringResource(R.string.agy_native_tools_agents), icon = DsRoundedIcons.About,
-                    expanded = showAgents, onClick = { showAgents = !showAgents })
-            }
-            DsExpandableContent(expanded = showAgents) {
-                Text(state.nativeAgents)
+                }
             }
             Hint(stringResource(R.string.agy_native_tools_scope))
         }
     }
+    if (confirmDiscover) DsConfirmDialog(
+        title = stringResource(R.string.agy_native_tools_discover),
+        message = stringResource(R.string.agy_native_tools_discover_cost),
+        confirmLabel = stringResource(R.string.agy_native_tools_discover),
+        dismissLabel = stringResource(R.string.accounts_ui_cancel),
+        onConfirm = { confirmDiscover = false; perform(1) },
+        onDismiss = { confirmDiscover = false }
+    )
+    if (showExtra) DsConfirmDialog(
+        title = stringResource(R.string.agy_native_tools_add),
+        confirmLabel = stringResource(R.string.agy_native_tools_add),
+        dismissLabel = stringResource(R.string.accounts_ui_cancel),
+        confirmEnabled = AgyNativeToolsManager.validName(extraName.trim()) && draft.size < 512,
+        onConfirm = { draft = draft + extraName.trim(); showExtra = false },
+        onDismiss = { showExtra = false },
+        content = { DsTextField(value = extraName, onValueChange = { extraName = it }, label = stringResource(R.string.agy_native_tools_name)) }
+    )
 }

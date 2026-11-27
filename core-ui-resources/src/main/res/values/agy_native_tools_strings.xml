@@ -1,22 +1,16 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="agy_native_tools_title">Native tools</string>
-    <string name="agy_native_tools_profile">Native agent profile</string>
-    <string name="agy_native_tools_unknown">Not checked</string>
-    <string name="agy_native_tools_not_saved">Not saved</string>
-    <string name="agy_native_tools_discovered">Discovered by AGY</string>
-    <string name="agy_native_tools_not_discovered">Saved · not discovered by AGY</string>
-    <string name="agy_native_tools_failure">Unable to read or verify the installed AGY CLI and profile. Refresh after checking the runtime and CLI version.</string>
-    <string name="agy_native_tools_allowlist">Documented tool allowlist</string>
-    <string name="agy_native_tools_retained">Always retained by AGY</string>
-    <string name="agy_native_tools_read">Read files</string>
-    <string name="agy_native_tools_search">Search contents</string>
-    <string name="agy_native_tools_find">Find files</string>
-    <string name="agy_native_tools_edit">Edit file contents</string>
-    <string name="agy_native_tools_shell">Run commands</string>
-    <string name="agy_native_tools_mcp">Inherit MCP</string>
-    <string name="agy_native_tools_customizations">Inherit skills, rules and hooks</string>
-    <string name="agy_native_tools_copy_command">Copy launch command</string>
-    <string name="agy_native_tools_agents">Native agent discovery</string>
-    <string name="agy_native_tools_scope">This creates a separate native AGY profile in the selected local runtime. Select it with /agents or the copied CLI command. The default Agent and existing conversations are unchanged. Tool execution still follows native permissions. This is a documented subset, not an exhaustive tool list.</string>
+    <string name="agy_native_tools_version">CLI version</string>
+    <string name="agy_native_tools_discover">Query tool catalog</string>
+    <string name="agy_native_tools_discover_cost">Runs one AGY headless prompt using your account. Results are cached for this runtime and CLI version. The returned catalog may include deprecated tools.</string>
+    <string name="agy_native_tools_failure">Unable to read the CLI or save the filter. Check the selected runtime and refresh.</string>
+    <string name="agy_native_tools_restore">Restore native defaults</string>
+    <string name="agy_native_tools_filter_listed">Disable listed tools</string>
+    <string name="agy_native_tools_add">Add disabled tool</string>
+    <string name="agy_native_tools_name">Native tool name</string>
+    <string name="agy_native_tools_model_reference">Model declarations · 1.5.18 reference</string>
+    <string name="agy_native_tools_catalog">CLI registry · may include deprecated tools</string>
+    <string name="agy_native_tools_other">Additional filters</string>
+    <string name="agy_native_tools_scope">Applies to new local built-in AGY ACP conversations; existing conversations keep their saved filter. Switches express requested filtering, not confirmed effective tool availability. MCP, skills and native permissions are managed separately.</string>
 </resources>

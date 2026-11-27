@@ -1,22 +1,16 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="agy_native_tools_title">原生工具</string>
-    <string name="agy_native_tools_profile">原生 Agent 配置</string>
-    <string name="agy_native_tools_unknown">未检测</string>
-    <string name="agy_native_tools_not_saved">尚未保存</string>
-    <string name="agy_native_tools_discovered">AGY 已发现</string>
-    <string name="agy_native_tools_not_discovered">已保存 · AGY 尚未发现</string>
-    <string name="agy_native_tools_failure">无法读取或验证 AGY CLI 与配置，请检查运行环境和 CLI 版本后刷新。</string>
-    <string name="agy_native_tools_allowlist">原生工具白名单</string>
-    <string name="agy_native_tools_retained">AGY 保留工具</string>
-    <string name="agy_native_tools_read">读取文件</string>
-    <string name="agy_native_tools_search">搜索内容</string>
-    <string name="agy_native_tools_find">查找文件</string>
-    <string name="agy_native_tools_edit">编辑文件</string>
-    <string name="agy_native_tools_shell">执行命令</string>
-    <string name="agy_native_tools_mcp">继承 MCP</string>
-    <string name="agy_native_tools_customizations">继承技能、规则与 Hooks</string>
-    <string name="agy_native_tools_copy_command">复制启动命令</string>
-    <string name="agy_native_tools_agents">原生 Agent 列表</string>
-    <string name="agy_native_tools_scope">在当前本机运行环境创建独立 AGY 配置，通过 /agents 或启动命令选择。原生默认 Agent 和已有会话不受影响。工具执行仍遵循原生权限。这里只列出已核实文档中的工具，不代表全部工具。</string>
+    <string name="agy_native_tools_version">CLI 版本</string>
+    <string name="agy_native_tools_discover">查询工具目录</string>
+    <string name="agy_native_tools_discover_cost">使用当前账户发起一次 AGY 请求，结果按运行环境和 CLI 版本缓存。目录可能包含已废弃工具。</string>
+    <string name="agy_native_tools_failure">无法读取 CLI 或保存过滤配置，请检查当前运行环境后刷新。</string>
+    <string name="agy_native_tools_restore">恢复原生默认</string>
+    <string name="agy_native_tools_filter_listed">关闭已列出的工具</string>
+    <string name="agy_native_tools_add">添加禁用工具</string>
+    <string name="agy_native_tools_name">原生工具名称</string>
+    <string name="agy_native_tools_model_reference">模型声明 · 1.5.18 实测参考</string>
+    <string name="agy_native_tools_catalog">CLI 注册目录 · 可能包含废弃工具</string>
+    <string name="agy_native_tools_other">其他过滤项</string>
+    <string name="agy_native_tools_scope">仅作用于本机内置 AGY ACP 新会话，已有会话保留原配置。开关表示请求的过滤规则，实际工具可用性由 CLI 决定。MCP、Skill 与原生权限独立管理。</string>
 </resources>
