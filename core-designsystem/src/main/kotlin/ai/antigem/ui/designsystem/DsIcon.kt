@@ -19,6 +19,11 @@ import androidx.compose.foundation.layout.size
 /** Agclio Icon System V2: approved hollow silhouettes, stored once as native vectors. */
 object DsRoundedIcons {
     val settingsSize = 23.dp
+    val toolbarSize = 22.dp
+    val popoverSize = 20.dp
+    val messageSize = 20.dp
+    val fileTreeSize = 18.dp
+    val fileListSize = 28.dp
 
     @Composable
     fun foreground(): Color = if (isAppInDarkTheme()) Color(0xFFF7F7F7) else Color(0xFF111111)
