@@ -24,7 +24,7 @@ internal object RustTerminalRuntime {
     }
 
     fun persistentAvailable(runtime: RuntimeEnvironment): Boolean =
-        runtime is RuntimeEnvironment.Termux && TermuxStdioBackends.rustSelected(runtime.context) &&
+        runtime is RuntimeEnvironment.Termux && runtime.isInstalled && TermuxStdioBackends.rustSelected(runtime.context) &&
             TermuxStdioBackends.rustPackaged(runtime.context) && tmux(runtime) != null
 
     suspend fun discover(runtime: RuntimeEnvironment): List<String> {
@@ -83,7 +83,7 @@ internal object RustTerminalRuntime {
     private fun wrap(context: Context, base: LocalPtyLaunch, executionId: String, argv: List<String>,
         environment: Array<String>, owned: Boolean): LocalPtyLaunch {
         require(idPattern.matches(executionId))
-        val binary = TermuxStdioBackends.rustExecutable(context)
+        val binary = RustProcessRuntime.executable(context)?.takeIf(File::canExecute)
             ?: throw IOException("Rust terminal kernel is unavailable")
         val root = records(context)
         if (!root.mkdirs() && !root.isDirectory) throw IOException("Could not create runtime directory")
@@ -122,7 +122,7 @@ internal object RustTerminalRuntime {
     /** Fresh process status, including a lost lease after an app or supervisor restart. */
     fun inspect(context: Context, id: String): PersistedRuntimeExecution? {
         require(idPattern.matches(id))
-        val binary = TermuxStdioBackends.rustExecutable(context) ?: return null
+        val binary = RustProcessRuntime.executable(context)?.takeIf(File::canExecute) ?: return null
         val directory = File(records(context), id)
         if (!File(directory, "status.json").isFile) return null
         val process = ProcessBuilder(binary.absolutePath, "session-status-v1", directory.absolutePath)

@@ -55,9 +55,11 @@ object LinuxEnvironmentManager {
     private fun location(context: Context, distro: LinuxTerminalRuntime) = File(base(context), distro.container)
     internal fun rootfs(context: Context, distro: LinuxTerminalRuntime) = File(location(context, distro), "rootfs")
 
+    // Installation is independent of the currently packaged compatibility executor.
+    fun canInstall(): Boolean = Build.SUPPORTED_ABIS.contains("arm64-v8a")
+
     fun supported(context: Context): Boolean =
-        Build.SUPPORTED_ABIS.contains("arm64-v8a") &&
-            LinuxTerminalRuntime.isExecutorPackaged(context, LinuxExecutor.CREST)
+        canInstall() && LinuxTerminalRuntime.isExecutorPackaged(context, LinuxExecutor.CREST)
 
     fun installed(context: Context, distro: LinuxTerminalRuntime): Boolean = runCatching {
         val dir = location(context, distro).toPath()
@@ -76,8 +78,8 @@ object LinuxEnvironmentManager {
         val app = context.applicationContext
         synchronized(lock) {
             if (jobs.containsKey(distro) || installed(app, distro)) return
-            if (!supported(app)) {
-                update(distro, LinuxInstallStatus(LinuxInstallPhase.FAILED, error = "Crest and Rust native executables are required"))
+            if (!canInstall()) {
+                update(distro, LinuxInstallStatus(LinuxInstallPhase.FAILED, error = "Linux ARM64 is required"))
                 return
             }
             update(distro, LinuxInstallStatus(LinuxInstallPhase.DOWNLOADING))
@@ -318,7 +320,16 @@ object LinuxEnvironmentManager {
     }
 
     /** Direct host launch, not a Termux session. The Rust owned PTY wraps this launch spec. */
-    internal fun terminalLaunch(context: Context, distro: LinuxTerminalRuntime): LocalPtyLaunch {
+    internal fun terminalLaunch(context: Context, distro: LinuxTerminalRuntime): LocalPtyLaunch =
+        launchPlan(context, distro, listOf("/bin/sh", "-l"))
+
+    /** Same guest command construction and supervisor for PTY and noninteractive execution. */
+    fun startStdio(context: Context, distro: LinuxTerminalRuntime, argv: List<String>,
+        redirectErrorStream: Boolean = false): RuntimeExecutionHandle =
+        AndroidHostRuntime.startStdio(context, launchPlan(context, distro, argv), redirectErrorStream)
+
+    private fun launchPlan(context: Context, distro: LinuxTerminalRuntime, argv: List<String>): LocalPtyLaunch {
+        require(argv.isNotEmpty() && argv.first().startsWith("/")) { "Absolute guest executable required" }
         require(installed(context, distro) && supported(context)) { "Linux environment or native executor unavailable" }
         val crest = distro.crestExecutable(context).absolutePath
         val script = """
@@ -331,9 +342,8 @@ object LinuxEnvironmentManager {
         val args = arrayOf("sh", "-c", script, "sh", crest, "--work-dir", "/root",
             "--env", "HOME=/root", "--env", "PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
             "--env", "TERM=xterm-256color", "--env", "TMPDIR=/tmp",
-            rootfs(context, distro).absolutePath, "/bin/sh", "-l")
+            rootfs(context, distro).absolutePath) + argv.toTypedArray()
         return LocalPtyLaunch("/system/bin/sh", context.filesDir.absolutePath, args,
-            arrayOf("PATH=/system/bin", "HOME=${context.filesDir.absolutePath}",
-                "TMPDIR=${context.cacheDir.absolutePath}", "TERM=xterm-256color"))
+            AndroidHostRuntime.environment(context).map { "${it.key}=${it.value}" }.toTypedArray())
     }
 }

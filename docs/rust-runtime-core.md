@@ -127,3 +127,7 @@ Rust 上一阶段短命令中位数为 66.01 ms，本轮 31.71 ms。允许时用
 3. 真机回归 Go/Rust 切换与活动会话共存、服务启动、Termux 重新安装、脚本取消、带 glibc 的 CLI 及常用 Agent 启动。核对 Go Bridge 停止时本机 CLI 和终端可独立运行。
 4. 在长时间前后台切换、多终端与 Agent 混合负载下测量 RSS/PSS、描述符和耗电。确认 Android 权限域内脱组回收可用，并验证监督器被强杀时的失联提示。
 5. 核对既有构建注入点和测试边界。Rust 模块测试覆盖协议、并发、PTY、失联和 tmux 恢复。本地 Kotlin 源码可独立编译，APK 安装、签名和整包设备验收属于集中整合。
+
+## 第六阶段宿主执行解耦
+
+通用 RustProcessRuntime 不再解析 Termux 路径、glibc 或初始化 Termux。调用方提供绝对宿主可执行路径、工作目录及明确环境；TermuxStdioBackend 仅作为原有策略适配。AndroidHostRuntime 提供系统 Shell 和 stdio 入口；独立 Linux 兼容执行器经相同 owned PTY/stdio 监管。两种宿主路径不依赖已安装 Termux，保留旧 Termux/Go 选择及 Agent 默认行为。兼容执行器研究不改变内核协议。未通过 APK 真机验证前不更换 Agent 默认执行器。

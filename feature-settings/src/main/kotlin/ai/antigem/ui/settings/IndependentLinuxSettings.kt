@@ -27,6 +27,7 @@ internal fun IndependentLinuxSettings(cardBg: Color, onOpenTerminal: () -> Unit)
     val context = LocalContext.current
     val states by LinuxEnvironmentManager.states.collectAsState()
     val supported = LinuxEnvironmentManager.supported(context)
+    val canInstall = LinuxEnvironmentManager.canInstall()
     Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Text(stringResource(R.string.linux_independent_detail),
             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -38,7 +39,7 @@ internal fun IndependentLinuxSettings(cardBg: Color, onOpenTerminal: () -> Unit)
             val installed = LinuxEnvironmentManager.installed(context, distro)
             val busy = state?.phase == LinuxInstallPhase.DOWNLOADING || state?.phase == LinuxInstallPhase.EXTRACTING
             val subtitle = when {
-                installed -> stringResource(R.string.linux_independent_open)
+                installed -> stringResource(if (supported) R.string.linux_independent_open else R.string.linux_independent_unavailable)
                 state?.phase == LinuxInstallPhase.DOWNLOADING -> stringResource(R.string.linux_independent_downloading, state.percent)
                 state?.phase == LinuxInstallPhase.EXTRACTING -> stringResource(R.string.linux_independent_extracting)
                 state?.phase == LinuxInstallPhase.FAILED -> stringResource(R.string.linux_independent_failed, state.error.orEmpty())
@@ -47,7 +48,7 @@ internal fun IndependentLinuxSettings(cardBg: Color, onOpenTerminal: () -> Unit)
             }
             DsSettingsRow(title = distro.title, subtitle = subtitle,
                 icon = if (installed) DsRoundedIcons.Terminal else DsRoundedIcons.Download,
-                enabled = supported, showChevron = installed || !busy,
+                enabled = if (installed) supported else canInstall, showChevron = (installed && supported) || (!installed && !busy),
                 onClick = {
                     when {
                         installed -> {

@@ -1,0 +1,55 @@
+package ai.antigem.data.local
+
+import android.content.Context
+import java.io.File
+
+/** Explicit native terminal selection; does not change the global Agent runtime. */
+sealed interface HostTerminalTarget {
+    data object Android : HostTerminalTarget
+    data class Linux(val distro: LinuxTerminalRuntime) : HostTerminalTarget
+}
+
+/** Android app-UID execution, without Termux initialization or inherited CLI credentials. */
+object AndroidHostRuntime {
+    private const val SHELL = "/system/bin/sh"
+
+    fun available(): Boolean = File(SHELL).canExecute()
+
+    fun rustAvailable(context: Context): Boolean = RustProcessRuntime.packaged(context)
+
+    internal fun environment(context: Context): Map<String, String> = buildMap {
+        // Only platform paths, never provider tokens or Termux LD_PRELOAD/PREFIX.
+        for (key in listOf("ANDROID_ROOT", "ANDROID_DATA", "ANDROID_RUNTIME_ROOT",
+            "ANDROID_ART_ROOT", "ANDROID_TZDATA_ROOT", "ANDROID_I18N_ROOT")) {
+            System.getenv(key)?.takeIf { it.startsWith("/") }?.let { put(key, it) }
+        }
+        put("PATH", "/system/bin:/system/xbin")
+        put("HOME", context.filesDir.absolutePath)
+        put("TMPDIR", context.cacheDir.absolutePath)
+        put("SHELL", SHELL)
+        put("TERM", "xterm-256color")
+        put("COLORTERM", "truecolor")
+        put("LANG", "C.UTF-8")
+    }
+
+    internal fun terminalLaunch(context: Context, requestedDirectory: String?): LocalPtyLaunch {
+        check(available()) { "Android system shell unavailable" }
+        val cwd = requestedDirectory?.let(::File)?.takeIf { it.isAbsolute && it.isDirectory && it.canExecute() }
+            ?: context.filesDir
+        return LocalPtyLaunch(SHELL, cwd.absolutePath, arrayOf("sh", "-i"),
+            environment(context).map { "${it.key}=${it.value}" }.toTypedArray())
+    }
+
+    /** Absolute host executable; raw stdio through the shared owned Rust supervisor. */
+    fun startStdio(context: Context, argv: List<String>, workingDir: String = context.filesDir.absolutePath,
+        redirectErrorStream: Boolean = false): RuntimeExecutionHandle = RuntimeExecutions.start {
+        RustProcessRuntime.start(context, argv, File(workingDir), environment(context), redirectErrorStream, true)
+    }
+
+    internal fun startStdio(context: Context, plan: LocalPtyLaunch,
+        redirectErrorStream: Boolean): RuntimeExecutionHandle = RuntimeExecutions.start {
+        RustProcessRuntime.start(context, listOf(plan.executable) + plan.args.drop(1), File(plan.cwd),
+            plan.environment.associate { it.substringBefore('=') to it.substringAfter('=') },
+            redirectErrorStream, true)
+    }
+}

@@ -88,7 +88,7 @@ enum class LinuxTerminalRuntime(val title: String, val container: String, val im
     companion object {
         fun isExecutorPackaged(context: Context, executor: LinuxExecutor): Boolean =
             executor == LinuxExecutor.PROOT ||
-                (UBUNTU.crestExecutable(context).canExecute() && TermuxStdioBackends.rustPackaged(context))
+                (UBUNTU.crestExecutable(context).canExecute() && RustProcessRuntime.packaged(context))
     }
 
     private fun crestPreflight(executable: String): String = """

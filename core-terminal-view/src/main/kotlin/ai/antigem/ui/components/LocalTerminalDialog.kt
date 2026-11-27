@@ -56,6 +56,7 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import ai.antigem.data.local.LocalPtySession
 import ai.antigem.data.local.LocalTerminalManager
+import ai.antigem.data.local.AndroidHostRuntime
 import ai.antigem.data.local.LinuxExecutor
 import ai.antigem.data.local.LinuxEnvironmentManager
 import ai.antigem.data.local.LinuxTerminalRuntime
@@ -860,6 +861,15 @@ fun LocalTerminalContent(
                         }
                         DsHairlineDivider()
 
+                        if (AndroidHostRuntime.available()) {
+                            DsActionItem(
+                                text = { Text("Android · Shell") },
+                                onClick = {
+                                    isTabsMenuExpanded = false
+                                    LocalTerminalManager.openAndroidTerminal(context)
+                                }
+                            )
+                        }
                         if (LinuxEnvironmentManager.supported(context)) {
                             val independent = LinuxTerminalRuntime.entries.filter { LinuxEnvironmentManager.installed(context, it) }
                             independent.forEach { distro ->

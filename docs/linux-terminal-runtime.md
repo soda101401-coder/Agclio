@@ -34,3 +34,7 @@ Android 17 上按 Default / file-backed / PRoot 交替测量，各运行 10 次�
 ## 独立 Linux 安装试验
 
 设置 → 运行环境 → Linux 运行环境直接拉取已固定 SHA-256 的官方单层 OCI 镜像，不依赖 Termux 安装或 PRoot-Distro。校验 manifest、config、ARM64 架构、单层压缩数据长度与摘要；私有 staging 解包完成后原子发布。仅接受现有五个官方镜像。安装可取消，失败不覆盖已安装目录。独立目录为 files/linux-runtimes/<container>/rootfs，旧容器保持原路径。终端从 Android /system/bin/sh 直接调用打包的 Crest 默认模式，经 Rust owned PTY 管理；不改变 Agent 默认执行器。禁止路径穿越、whiteout 和特殊文件；归档符号链接最后创建，硬链接转换为文件副本，不能保证共享 inode。多层 OCI、现有容器迁移、独立 PRoot、备份/删除/更新及包管理器和网络的 APK 真机验收仍待后续。PRoot/Crest 均不是强隔离边界。当前独立入口只用于终端，未宣称 Agent 或完整发行版兼容性。
+
+### 宿主执行与兼容性分工
+
+独立 ARM64 镜像安装不再依赖任何兼容执行器是否存在。AndroidHostRuntime 提供系统 Shell、明确的宿主环境变量与原生 stdio；RustProcessRuntime 负责通用监管、握手及管道，Termux 仅负责自身的路径及环境适配。独立 Linux 的 PTY 和 stdio 共享同一个启动计划，Crest 默认模式只是现阶段实验适配，后续替换兼容组件无需更改镜像安装器和进程管理。Android 原生 Shell 使用 APP UID；没有 Termux 时优先进入系统 Shell，已安装 Termux 时原默认路径不变。旧版无 Rust 的 APK 仍可使用 JNI 直接启动系统 Shell；打包 Rust 时使用 owned PTY。独立 Linux 仍须 Rust/Crest 都可用才允许启动。新增终端不是全局 Agent 切换。待真机核对纯净安装、系统 Shell、独立 Linux 及旧 Termux 路径。
