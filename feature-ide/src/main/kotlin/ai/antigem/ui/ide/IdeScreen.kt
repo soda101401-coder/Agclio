@@ -69,6 +69,7 @@ import ai.antigem.ui.designsystem.DsConfirmDialog
 import ai.antigem.ui.designsystem.DsEmptyState
 import ai.antigem.ui.designsystem.DsHairlineDivider
 import ai.antigem.ui.designsystem.DsHintBanner
+import ai.antigem.ui.designsystem.DsIconButton
 import ai.antigem.ui.designsystem.DsPresetChip
 import ai.antigem.ui.designsystem.DsStatusTone
 import ai.antigem.ui.designsystem.DsTextField
@@ -435,16 +436,14 @@ fun IdeScreen(
                         // Three-Dot More Options Menu (Word Wrap, Find in file, SVG toggle)
                         if (isTextFile) {
                             Box {
-                                IconButton(
+                                DsIconButton(
+                                    icon = DsRoundedIcons.More,
+                                    label = stringResource(R.string.ide_screen_more_editor_options),
                                     onClick = { showMoreOptionsMenu = true },
-                                    modifier = Modifier.size(36.dp)
-                                ) {
-                                    Icon(
-                                        imageVector = DsRoundedIcons.More,
-                                        contentDescription = stringResource(R.string.ide_screen_more_editor_options),
-                                        modifier = Modifier.size(20.dp)
-                                    )
-                                }
+                                    modifier = Modifier.size(36.dp),
+                                    tint = MaterialTheme.colorScheme.onSurface,
+                                    iconSize = 20.dp
+                                )
 
                                 DsAnchoredPopup(
                                     expanded = showMoreOptionsMenu,
@@ -515,31 +514,25 @@ fun IdeScreen(
 
                         // Undo & Redo Buttons
                         if (isTextFile) {
-                            IconButton(
+                            DsIconButton(
+                                icon = DsRoundedIcons.Undo,
+                                label = stringResource(R.string.browser_screen_undo),
                                 onClick = { currentEditorView?.undo() },
-                                enabled = canUndo && isTextEditable,
-                                modifier = Modifier.size(36.dp)
-                            ) {
-                                Icon(
-                                    imageVector = DsRoundedIcons.Undo,
-                                    contentDescription = stringResource(R.string.browser_screen_undo),
-                                    tint = if (canUndo && isTextEditable) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.3f),
-                                    modifier = Modifier.size(20.dp)
-                                )
-                            }
+                                modifier = Modifier.size(36.dp),
+                                tint = if (canUndo && isTextEditable) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.3f),
+                                iconSize = 20.dp,
+                                enabled = canUndo && isTextEditable
+                            )
 
-                            IconButton(
+                            DsIconButton(
+                                icon = DsRoundedIcons.Redo,
+                                label = stringResource(R.string.ide_screen_redo),
                                 onClick = { currentEditorView?.redo() },
-                                enabled = canRedo && isTextEditable,
-                                modifier = Modifier.size(36.dp)
-                            ) {
-                                Icon(
-                                    imageVector = DsRoundedIcons.Redo,
-                                    contentDescription = stringResource(R.string.ide_screen_redo),
-                                    tint = if (canRedo && isTextEditable) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.3f),
-                                    modifier = Modifier.size(20.dp)
-                                )
-                            }
+                                modifier = Modifier.size(36.dp),
+                                tint = if (canRedo && isTextEditable) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.3f),
+                                iconSize = 20.dp,
+                                enabled = canRedo && isTextEditable
+                            )
                         }
 
                         // Save Button
@@ -868,17 +861,14 @@ fun IdeScreen(
                         }
 
                         // AI Chat Drawer Toggle Button
-                        IconButton(
+                        DsIconButton(
+                            icon = DsRoundedIcons.Agent,
+                            label = stringResource(R.string.ide_screen_ai_chat),
                             onClick = onNavigateToChat,
-                            modifier = Modifier.size(36.dp)
-                        ) {
-                            Icon(
-                                imageVector = DsRoundedIcons.Agent,
-                                contentDescription = stringResource(R.string.ide_screen_ai_chat),
-                                tint = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.size(20.dp)
-                            )
-                        }
+                            modifier = Modifier.size(36.dp),
+                            tint = MaterialTheme.colorScheme.primary,
+                            iconSize = 20.dp
+                        )
                     },
                     colors = TopAppBarDefaults.topAppBarColors(
                         containerColor = MaterialTheme.colorScheme.background
@@ -1030,7 +1020,7 @@ fun IdeScreen(
                                     Icon(
                                         imageVector = DsRoundedIcons.Search,
                                         contentDescription = null,
-                                        tint = Color.Gray,
+                                        tint = AppColors.editorMuted,
                                         modifier = Modifier.size(16.dp)
                                     )
                                     Spacer(modifier = Modifier.width(6.dp))
@@ -1041,12 +1031,12 @@ fun IdeScreen(
                                             currentEditorView?.search(newQuery, isCaseSensitive)
                                         },
                                         textStyle = TextStyle(
-                                            color = Color.White,
+                                            color = AppColors.editorText,
                                             fontSize = 13.sp,
                                             fontFamily = FontFamily.Monospace
                                         ),
                                         singleLine = true,
-                                        cursorBrush = SolidColor(ai.antigem.theme.AppColors.info),
+                                        cursorBrush = SolidColor(AppColors.primary),
                                         modifier = Modifier
                                             .weight(1f)
                                             .focusRequester(findFocusRequester),
@@ -1075,7 +1065,7 @@ fun IdeScreen(
                                             Icon(
                                                 imageVector = DsRoundedIcons.Close,
                                                 contentDescription = stringResource(R.string.custom_system_prompt_dialog_clear),
-                                                tint = Color.LightGray,
+                                                tint = AppColors.editorMuted,
                                                 modifier = Modifier.size(14.dp)
                                             )
                                         }
@@ -1092,7 +1082,7 @@ fun IdeScreen(
                                 }
                                 Text(
                                     text = matchText,
-                                    color = if (searchMatchCount > 0) Color.LightGray else ai.antigem.theme.AppColors.danger,
+                                    color = if (searchMatchCount > 0) AppColors.editorMuted else ai.antigem.theme.AppColors.danger,
                                     fontSize = 11.5.sp,
                                     fontFamily = FontFamily.Monospace,
                                     modifier = Modifier.padding(horizontal = 4.dp)
@@ -1100,32 +1090,26 @@ fun IdeScreen(
                             }
 
                             // Previous Match
-                            IconButton(
+                            DsIconButton(
+                                icon = DsRoundedIcons.Up,
+                                label = stringResource(R.string.ide_screen_previous_match),
                                 onClick = { currentEditorView?.findPrevious() },
-                                enabled = searchMatchCount > 0,
-                                modifier = Modifier.size(32.dp)
-                            ) {
-                                Icon(
-                                    imageVector = DsRoundedIcons.Up,
-                                    contentDescription = stringResource(R.string.ide_screen_previous_match),
-                                    tint = if (searchMatchCount > 0) Color.White else Color.DarkGray,
-                                    modifier = Modifier.size(18.dp)
-                                )
-                            }
+                                modifier = Modifier.size(32.dp),
+                                tint = if (searchMatchCount > 0) AppColors.editorText else AppColors.editorMuted.copy(alpha = 0.5f),
+                                iconSize = 18.dp,
+                                enabled = searchMatchCount > 0
+                            )
 
                             // Next Match
-                            IconButton(
+                            DsIconButton(
+                                icon = DsRoundedIcons.Down,
+                                label = stringResource(R.string.ide_screen_next_match),
                                 onClick = { currentEditorView?.findNext() },
-                                enabled = searchMatchCount > 0,
-                                modifier = Modifier.size(32.dp)
-                            ) {
-                                Icon(
-                                    imageVector = DsRoundedIcons.Down,
-                                    contentDescription = stringResource(R.string.ide_screen_next_match),
-                                    tint = if (searchMatchCount > 0) Color.White else Color.DarkGray,
-                                    modifier = Modifier.size(18.dp)
-                                )
-                            }
+                                modifier = Modifier.size(32.dp),
+                                tint = if (searchMatchCount > 0) AppColors.editorText else AppColors.editorMuted.copy(alpha = 0.5f),
+                                iconSize = 18.dp,
+                                enabled = searchMatchCount > 0
+                            )
 
                             // Case Sensitive Toggle
                             IconButton(
@@ -1138,7 +1122,7 @@ fun IdeScreen(
                             ) {
                                 Text(
                                     text = "Aa",
-                                    color = if (isCaseSensitive) ai.antigem.theme.AppColors.info else Color.Gray,
+                                    color = if (isCaseSensitive) AppColors.primary else AppColors.editorMuted,
                                     fontWeight = FontWeight.Bold,
                                     fontSize = 13.sp
                                 )
@@ -1159,7 +1143,7 @@ fun IdeScreen(
                                 Icon(
                                     imageVector = DsRoundedIcons.Close,
                                     contentDescription = stringResource(R.string.ide_screen_close_find),
-                                    tint = Color.Gray,
+                                    tint = AppColors.editorMuted,
                                     modifier = Modifier.size(16.dp)
                                 )
                             }
