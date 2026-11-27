@@ -36,7 +36,7 @@
     <string name="settings_section_termux_only_subtitle">"仅在 Termux 环境下可用"</string>
     <string name="settings_section_backups_title">"备份与恢复"</string>
     <string name="settings_section_backups_subtitle">"备份 rootfs 环境及 AGY 聊天记录"</string>
-    <string name="settings_section_data_protection_title">"防止数据丢失"</string>
+    <string name="settings_section_data_protection_title">"数据保护"</string>
     <string name="settings_section_data_protection_subtitle">"防止卸载及在应用信息中清除数据"</string>
     <string name="settings_section_project_checkpoints_title">"项目检查点"</string>
     <string name="settings_section_project_checkpoints_subtitle">"回到任意聊天消息之前的状态，恢复文件前可预览"</string>
