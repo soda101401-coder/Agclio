@@ -8,6 +8,8 @@ import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.selected
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -628,25 +630,24 @@ fun DsPresetChip(
         shape = RoundedCornerShape(AntiGemDesign.radii.pill),
         color = fill,
         border = BorderStroke(
-            width = if (selected) 1.dp else 0.75.dp,
+            width = if (selected) AntiGemDesign.borders.thin else AntiGemDesign.borders.hairline,
             color = if (selected) MaterialTheme.colorScheme.onSurface.copy(alpha = 0.25f)
             else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f)
         ),
-        modifier = modifier.pressScaleFeedback(interaction)
+        modifier = modifier.semantics { this.selected = selected }.pressScaleFeedback(interaction)
     ) {
         Row(
-            modifier = Modifier.padding(horizontal = 16.dp, vertical = 9.dp),
+            modifier = Modifier.padding(horizontal = AntiGemDesign.spacing.lg, vertical = AntiGemDesign.spacing.sm),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.xs)
         ) {
             if (leadingIcon != null) {
                 Icon(leadingIcon, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.size(14.dp))
+                    modifier = Modifier.size(AntiGemDesign.iconSizes.sm))
             }
             Text(
                 text = label,
-                fontSize = 13.5.sp,
-                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                style = AntiGemDesign.typography.sectionTitle.copy(fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium),
                 color = MaterialTheme.colorScheme.onSurface
             )
         }
@@ -1018,7 +1019,7 @@ fun DsIconButton(
     val interactionSource = remember { MutableInteractionSource() }
     IconButton(
         onClick = onClick,
-        modifier = modifier.pressScaleFeedback(interactionSource),
+        modifier = modifier.semantics { contentDescription = label }.pressScaleFeedback(interactionSource),
         enabled = enabled,
         interactionSource = interactionSource
     ) {
@@ -1029,7 +1030,7 @@ fun DsIconButton(
                 color = tint
             )
         } else {
-            Icon(icon, contentDescription = label, tint = tint, modifier = Modifier.size(iconSize))
+            Icon(icon, contentDescription = null, tint = if (enabled) tint else tint.copy(alpha = tint.alpha * AntiGemDesign.alpha.disabled), modifier = Modifier.size(iconSize))
         }
     }
 }
