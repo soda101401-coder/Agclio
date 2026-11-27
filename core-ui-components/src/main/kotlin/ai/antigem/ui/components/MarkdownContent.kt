@@ -2257,12 +2257,15 @@ fun parseHexOrRgbColor(str: String): Color? {
  */
 private val BR_REGEX = Regex("<br\\s*/?>", RegexOption.IGNORE_CASE)
 
+private val ABSOLUTE_ARTIFACT_PATH = Regex("""(?<![\w:/])/(?:[\w.%~+@-]+/)*[\w.%~+@-]+\.(?:md|markdown|pdf|apk|apks|xapk|zip|tar|gz|7z|docx|xlsx|pptx|txt|log|json|xml|yaml|yml|csv|kt|kts|rs|py|js|ts|tsx|html|css|java|sh|png|jpg|jpeg|webp|gif|svg|mp4|mp3|wav|diff|patch)(?![\w./-])""", RegexOption.IGNORE_CASE)
+
 private val INLINE_MARKDOWN_PATTERN: Pattern = Pattern.compile(
     // a link to a file relative to the chat's project folder ([Foo.kt](src/Foo.kt#L42), as VS Code chats write them):
     // no scheme, and a "/" or "." in it so plain words in parentheses stay text
     "(\\[(.*?)\\]\\(((?:https?|file|conversation)://[^\\s)]+|/[^\\s)]+|(?![A-Za-z][A-Za-z0-9+.\\-]*:)(?=[^\\s)]*[./])[A-Za-z0-9_.~\\-][^\\s)]*)\\))|" +       // 1: Markdown Link [text](url)
     "(<a\\s+href=[\"']((?:https?|file|conversation)://[^\"']+|/[^\"']+)[\"']\\s*>(.*?)</a>)|" + // 4: HTML Link
     "(file:///[a-zA-Z0-9_./\\-#]+)|" +                                                // 7: Bare file link
+    "(?i:${ABSOLUTE_ARTIFACT_PATH.pattern})|" +
     "(conversation://[a-zA-Z0-9_./\\-#]+)|" +                                         // 8: Bare conversation link
     "(`([^`\\n]+)`)|" +                                                               // 9: Inline code `code`
     "(<code>(.*?)</code>)|" +                                                         // 11: HTML code <code>code</code>
@@ -2307,7 +2310,7 @@ object MarkdownTextCache {
         inlineAccent: Color? = null
     ): FormattedInlineResult {
         // File callbacks are conversation-scoped: never cache a link closure with another workspace.
-        if (text.contains('/') || text.contains('[') || text.contains('`')) {
+        if (text.contains("file://", true) || text.contains("conversation://", true) || text.contains("](") || text.contains("href=") || text.contains('`') || ABSOLUTE_ARTIFACT_PATH.containsMatchIn(text)) {
             return buildRichAnnotatedString(text, isStrikethrough, isDark, density, fileLinkHandler, inlineAccent = inlineAccent)
         }
         // Fast path for plain text without markdown tokens
@@ -2608,7 +2611,7 @@ private fun buildRichAnnotatedString(
             builder.append(" 💬 $displayLabel ")
             builder.pop()
             builder.pop()
-        } else if (fullMatch.startsWith("file:///", ignoreCase = true)) {
+        } else if (fullMatch.startsWith("file:///", ignoreCase = true) || ABSOLUTE_ARTIFACT_PATH.matches(fullMatch)) {
             // Bare file link
             val cleanPath = fullMatch.removePrefix("file://").substringBefore("#")
             val fileName = java.io.File(cleanPath).name.ifBlank { cleanPath }

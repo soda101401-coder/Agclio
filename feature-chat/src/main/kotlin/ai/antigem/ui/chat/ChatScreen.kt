@@ -1146,13 +1146,13 @@ fun ChatScreen(
         onOpenedInIde = onNavigateToIde,
         onPreviewMarkdown = { mdPath ->
             scope.launch {
-                val content = try {
+                val content = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
                     val f = File(mdPath)
-                    if (f.exists()) f.readText() else (IdeApiClient.readFile(mdPath) ?: "")
-                } catch (e: Exception) {
-                    IdeApiClient.readFile(mdPath) ?: ""
+                    if (f.isFile && f.canRead()) runCatching { f.readText() }.getOrNull()
+                    else IdeApiClient.readFile(mdPath)
                 }
-                activeMarkdownDoc = mdPath to content
+                if (content != null) activeMarkdownDoc = mdPath to content
+                else AppToastHelper.showToast(context.getString(R.string.workspace_file_cannot_read, File(mdPath).name), ChatToastType.ERROR)
             }
         },
         onShowFolder = onNavigateToFiles?.let { showFiles ->
@@ -1177,6 +1177,10 @@ fun ChatScreen(
                 } catch (e: Exception) {
                     Log.e("ChatScreen", "Error opening file link $rawUrl", e)
                 }
+            },
+            onOpenWith = { rawUrl ->
+                val path = resolveChatFileLink(rawUrl.removePrefix("file://").substringBefore("#"), currentConv?.workspaceUri)
+                if (path.isNotBlank()) fileLinkOpener.openWith(path)
             },
             onShowDetails = { rawUrl ->
                 val decoded = try { java.net.URLDecoder.decode(rawUrl, "UTF-8") } catch (_: Exception) { rawUrl }

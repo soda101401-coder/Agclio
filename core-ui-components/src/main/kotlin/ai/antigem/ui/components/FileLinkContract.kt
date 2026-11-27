@@ -7,7 +7,8 @@ data class FileLinkHandler(
     val onOpenFile: (path: String) -> Unit = {},
     val onShowDetails: (path: String) -> Unit = {},
     val onOpenConversation: (conversationId: String) -> Unit = {},
-    val onOpenAgentDiff: ((eventId: String, entry: FileDiffEntry) -> Unit)? = null
+    val onOpenAgentDiff: ((eventId: String, entry: FileDiffEntry) -> Unit)? = null,
+    val onOpenWith: ((path: String) -> Unit)? = null
 )
 
 object ActiveFileLinkHandlerHolder {

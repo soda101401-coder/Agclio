@@ -220,6 +220,7 @@ internal fun ChatTimeline(
     callbacks: ChatTimelineCallbacks
 ) {
     val context = LocalContext.current
+    val fileLinkHandler = LocalFileLinkHandler.current
     val scope = rememberCoroutineScope()
     val focusManager = LocalFocusManager.current
     val keyboardController = LocalSoftwareKeyboardController.current

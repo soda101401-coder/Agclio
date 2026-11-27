@@ -477,6 +477,7 @@ fun ArtifactDeliveryCard(
     modifier: Modifier = Modifier
 ) {
     val canOpen = block.uri.isNotBlank() && onOpenUri != null
+    val links = LocalFileLinkHandler.current
     DsGroupedCard(modifier = modifier.fillMaxWidth()) {
         DsCompactRow(
             title = block.name,
@@ -493,9 +494,16 @@ fun ArtifactDeliveryCard(
             },
             trailing = if (canOpen) {
                 {
-                    Icon(
+                    val openWith = links.onOpenWith
+                    if (openWith != null && (!block.uri.contains("://") || block.uri.startsWith("file://"))) {
+                        ai.antigem.ui.designsystem.DsIconButton(
+                            icon = DsRoundedIcons.More,
+                            label = stringResource(R.string.file_link_handler_open_with),
+                            onClick = { openWith(block.uri) }
+                        )
+                    } else Icon(
                         imageVector = DsRoundedIcons.External,
-                        contentDescription = "打开产物",
+                        contentDescription = stringResource(R.string.agclio_execution_open_file),
                         tint = AppColors.primary,
                         modifier = Modifier.size(18.dp)
                     )
