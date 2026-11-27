@@ -62,26 +62,39 @@ def check(binary, root, shell, index):
             process.communicate(timeout=5)
 
 
-def detached_child(binary):
+def detached_child(binary, stop="cancel"):
     process = start(binary)
     child = None
     try:
         snippet = """
 import os, signal
+worker = os.getppid()
 if os.fork() == 0:
     os.setsid()
-    print(os.getpid(), os.getsid(0), flush=True)
+    print(os.getpid(), os.getsid(0), worker, flush=True)
     signal.pause()
 else:
     signal.pause()
 """
         launch(process, [sys.executable, "-c", snippet], {"PATH": os.environ["PATH"]}, owned_tree=True)
         assert select.select([process.stdout], [], [], 4)[0]
-        child, session = map(int, process.stdout.readline().split())
+        child, session, worker = map(int, process.stdout.readline().split())
         assert child == session
-        process.terminate()
-        assert process.wait(timeout=4) == 143
-        assert not Path(f"/proc/{child}").exists(), "detached descendant still exists"
+        if stop == "cancel":
+            process.terminate()
+            expected = 143
+        elif stop == "outer":
+            process.kill()
+            expected = -9
+        else:
+            assert worker != process.pid
+            os.kill(worker, 9)
+            expected = 137
+        assert process.wait(timeout=4) == expected
+        deadline = time.monotonic() + 3
+        while Path(f"/proc/{child}").exists() and time.monotonic() < deadline:
+            time.sleep(0.025)
+        assert not Path(f"/proc/{child}").exists(), f"{stop}: detached descendant still exists"
     finally:
         if process.poll() is None:
             process.terminate()
@@ -102,5 +115,6 @@ if __name__ == "__main__":
             jobs = [pool.submit(check, binary, Path(directory), shell, i) for i in range(12)]
             for job in jobs:
                 job.result()
-    detached_child(binary)
+    for stop in ("cancel", "outer", "worker"):
+        detached_child(binary, stop)
     print("12 concurrent stdio/PTY leases, crash recovery and detached descendant cleanup passed")

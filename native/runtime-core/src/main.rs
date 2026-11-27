@@ -154,8 +154,7 @@ fn run() -> io::Result<i32> {
         .first()
         .map(|directory| Registration::claim(Path::new(directory), mode))
         .transpose()?;
-    let result = execute(mode, nonce, parent, registration.as_mut());
-    session::complete(registration.as_mut(), result)
+    execute(mode, nonce, parent, registration.as_mut())
 }
 
 fn execute(
@@ -163,7 +162,7 @@ fn execute(
     nonce: &str,
     parent: libc::pid_t,
     mut registration: Option<&mut Registration>,
-) -> io::Result<(Phase, i32)> {
+) -> io::Result<i32> {
     {
         let mut stdout = io::stdout().lock();
         writeln!(stdout, "AGCLIO/1 {nonce} {parent}")?;
@@ -171,10 +170,30 @@ fn execute(
     }
     let request = match read_launch(parent) {
         Ok(Some(request)) => request,
-        Ok(None) => return Ok((Phase::Exited, 0)),
-        Err(_) if stopped(parent) => return Ok((Phase::Cancelled, 143)),
-        Err(error) => return Err(error),
+        Ok(None) => return session::complete(registration, Ok((Phase::Exited, 0))),
+        Err(_) if stopped(parent) => {
+            return session::complete(registration, Ok((Phase::Cancelled, 143)));
+        }
+        Err(error) => return session::complete(registration, Err(error)),
     };
+    let owned = request.owned_tree;
+    let run = |parent| {
+        let result = run_request(mode, parent, request, registration.as_deref_mut());
+        session::complete(registration, result)
+    };
+    if owned {
+        process::supervise_owned(parent, run)
+    } else {
+        run(parent)
+    }
+}
+
+fn run_request(
+    mode: &str,
+    parent: libc::pid_t,
+    request: Launch,
+    mut registration: Option<&mut Registration>,
+) -> io::Result<(Phase, i32)> {
     if stopped(parent) {
         return Ok((Phase::Cancelled, 143));
     }

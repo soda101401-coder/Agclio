@@ -320,29 +320,54 @@ object LinuxEnvironmentManager {
     }
 
     /** Direct host launch, not a Termux session. The Rust owned PTY wraps this launch spec. */
-    internal fun terminalLaunch(context: Context, distro: LinuxTerminalRuntime): LocalPtyLaunch =
-        launchPlan(context, distro, listOf("/bin/sh", "-l"))
+    internal fun terminalLaunch(context: Context, distro: LinuxTerminalRuntime, workspace: File? = null): LocalPtyLaunch =
+        launchPlan(context, distro, listOf("/bin/sh", "-l"), workspace)
 
     /** Same guest command construction and supervisor for PTY and noninteractive execution. */
     fun startStdio(context: Context, distro: LinuxTerminalRuntime, argv: List<String>,
-        redirectErrorStream: Boolean = false): RuntimeExecutionHandle =
-        AndroidHostRuntime.startStdio(context, launchPlan(context, distro, argv), redirectErrorStream)
+        redirectErrorStream: Boolean = false, workspace: File? = null): RuntimeExecutionHandle =
+        AndroidHostRuntime.startStdio(context, launchPlan(context, distro, argv, workspace), redirectErrorStream)
 
-    private fun launchPlan(context: Context, distro: LinuxTerminalRuntime, argv: List<String>): LocalPtyLaunch {
+    // Probe only a fixed no-op in this rootfs. The requested argv is passed to
+    // exactly one exec, and its exit code is never a reason to retry it.
+    internal val crestSelectionScript = """
+        crest=${'$'}1
+        rootfs=${'$'}2
+        workspace=${'$'}3
+        shift 3
+        probe=${'$'}(timeout 5 "${'$'}crest" --probe 2>&1) || { printf '%s\n' "${'$'}probe" >&2; exit 125; }
+        printf '%s\n' "${'$'}probe" | grep -q 'filter RET_ERRNO    WORKS' ||
+            { printf '%s\n' 'Crest-Chroot seccomp probe failed' "${'$'}probe" >&2; exit 125; }
+        cwd=/root
+        if [ -n "${'$'}workspace" ]; then cwd=/workspace; fi
+        set -- --work-dir "${'$'}cwd" --env HOME=/root \
+            --env PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin \
+            --env TERM=xterm-256color --env TMPDIR=/tmp "${'$'}rootfs" "${'$'}@"
+        if [ -n "${'$'}workspace" ]; then set -- --bind "${'$'}workspace:/workspace" "${'$'}@"; fi
+        if timeout 5 "${'$'}crest" --file-backed "${'$'}rootfs" /bin/sh -c ':' >/dev/null 2>&1; then
+            set -- --file-backed "${'$'}@"
+        elif ! timeout 5 "${'$'}crest" "${'$'}rootfs" /bin/sh -c ':' >/dev/null 2>&1; then
+            printf '%s\n' 'Neither Crest-Chroot mapping mode can start this Linux environment.' >&2
+            exit 125
+        fi
+        exec "${'$'}crest" "${'$'}@"
+    """.trimIndent()
+
+    private fun launchPlan(
+        context: Context, distro: LinuxTerminalRuntime, argv: List<String>, workspace: File?
+    ): LocalPtyLaunch {
         require(argv.isNotEmpty() && argv.first().startsWith("/")) { "Absolute guest executable required" }
         require(installed(context, distro) && supported(context)) { "Linux environment or native executor unavailable" }
         val crest = distro.crestExecutable(context).absolutePath
-        val script = """
-            probe=${'$'}("${'$'}1" --probe 2>&1) || { printf '%s\n' "${'$'}probe" >&2; exit 125; }
-            printf '%s\n' "${'$'}probe" | grep -q 'primary in-process tier: LIKELY VIABLE' &&
-            printf '%s\n' "${'$'}probe" | grep -q 'filter RET_ERRNO    WORKS' ||
-            { printf '%s\n' 'Crest-Chroot is incompatible with this device' "${'$'}probe" >&2; exit 125; }
-            exec "${'$'}@"
-        """.trimIndent()
-        val args = arrayOf("sh", "-c", script, "sh", crest, "--work-dir", "/root",
-            "--env", "HOME=/root", "--env", "PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
-            "--env", "TERM=xterm-256color", "--env", "TMPDIR=/tmp",
-            rootfs(context, distro).absolutePath) + argv.toTypedArray()
+        val mappedWorkspace = workspace?.let {
+            require(it.isAbsolute) { "Absolute workspace path required" }
+            it.canonicalFile.also { path ->
+                require(path.parentFile != null && path.isDirectory && path.canExecute() &&
+                    ':' !in path.path && '\n' !in path.path) { "Workspace cannot be mapped" }
+            }.path
+        }.orEmpty()
+        val args = arrayOf("sh", "-c", crestSelectionScript, "sh", crest,
+            rootfs(context, distro).absolutePath, mappedWorkspace) + argv.toTypedArray()
         return LocalPtyLaunch("/system/bin/sh", context.filesDir.absolutePath, args,
             AndroidHostRuntime.environment(context).map { "${it.key}=${it.value}" }.toTypedArray())
     }

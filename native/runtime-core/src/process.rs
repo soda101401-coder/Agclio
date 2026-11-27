@@ -119,41 +119,7 @@ impl SupervisedChild {
 
 impl SupervisedChild {
     fn reap_descendants(&self, deadline: Instant) -> io::Result<()> {
-        let target = if self.owned_tree { -1 } else { -self.pid };
-        loop {
-            if self.owned_tree {
-                // Only the single-threaded supervisor reaps these direct children.
-                // A live child or zombie pins its PID until our own waitpid.
-                for child in adopted_children()? {
-                    let mut info: libc::siginfo_t = unsafe { std::mem::zeroed() };
-                    let result = unsafe {
-                        libc::waitid(
-                            libc::P_PID,
-                            child as libc::id_t,
-                            &mut info,
-                            libc::WEXITED | libc::WNOHANG | libc::WNOWAIT,
-                        )
-                    };
-                    if result == 0 && unsafe { libc::kill(child, libc::SIGKILL) } < 0 {
-                        let error = io::Error::last_os_error();
-                        if error.raw_os_error() != Some(libc::ESRCH) {
-                            return Err(error);
-                        }
-                    }
-                }
-            }
-            let result = unsafe { libc::waitpid(target, std::ptr::null_mut(), libc::WNOHANG) };
-            if result == 0 {
-                wait_for_cleanup(deadline)?;
-            } else if result < 0 {
-                let error = io::Error::last_os_error();
-                match error.raw_os_error() {
-                    Some(libc::ECHILD) => return Ok(()),
-                    Some(libc::EINTR) => wait_for_cleanup(deadline)?,
-                    _ => return Err(error),
-                }
-            }
-        }
+        reap_descendants(if self.owned_tree { -1 } else { -self.pid }, deadline)
     }
 
     pub fn close(&mut self) -> io::Result<()> {
@@ -164,6 +130,96 @@ impl SupervisedChild {
     }
 }
 
+// Owned sessions have two subreapers. If the API-facing process dies, the
+// worker observes reparenting and cleans up. If the worker dies, the outer
+// process adopts and cleans up the same tree.
+pub fn supervise_owned(
+    app_parent: libc::pid_t,
+    run: impl FnOnce(libc::pid_t) -> io::Result<i32>,
+) -> io::Result<i32> {
+    if unsafe { libc::prctl(libc::PR_SET_CHILD_SUBREAPER, 1, 0, 0, 0) } < 0 {
+        return Err(io::Error::last_os_error());
+    }
+    let outer = process::id() as libc::pid_t;
+    // Each runtime invocation is single-threaded before starting its guest.
+    let worker = unsafe { libc::fork() };
+    if worker < 0 {
+        return Err(io::Error::last_os_error());
+    }
+    if worker == 0 {
+        let status = match run(outer) {
+            Ok(status) => status,
+            Err(error) => {
+                eprintln!("Agclio runtime core: {error}");
+                125
+            }
+        };
+        unsafe { libc::_exit(status) };
+    }
+    let mut forwarded = false;
+    let mut status = 0;
+    loop {
+        if !forwarded && crate::stopped(app_parent) {
+            // A live child or zombie pins this identity until our waitpid.
+            unsafe { libc::kill(worker, libc::SIGTERM) };
+            forwarded = true;
+        }
+        let result = unsafe { libc::waitpid(worker, &mut status, libc::WNOHANG) };
+        if result == worker {
+            break;
+        }
+        if result < 0 {
+            let error = io::Error::last_os_error();
+            if error.kind() != io::ErrorKind::Interrupted {
+                return Err(error);
+            }
+        }
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    reap_descendants(-1, Instant::now() + Duration::from_secs(1))?;
+    Ok(if libc::WIFEXITED(status) {
+        libc::WEXITSTATUS(status)
+    } else {
+        128 + libc::WTERMSIG(status)
+    })
+}
+
+fn reap_descendants(target: libc::pid_t, deadline: Instant) -> io::Result<()> {
+    loop {
+        if target == -1 {
+            // Only the single-threaded supervisor reaps these direct children.
+            // A live child or zombie pins its PID until our own waitpid.
+            for child in adopted_children()? {
+                let mut info: libc::siginfo_t = unsafe { std::mem::zeroed() };
+                let result = unsafe {
+                    libc::waitid(
+                        libc::P_PID,
+                        child as libc::id_t,
+                        &mut info,
+                        libc::WEXITED | libc::WNOHANG | libc::WNOWAIT,
+                    )
+                };
+                if result == 0 && unsafe { libc::kill(child, libc::SIGKILL) } < 0 {
+                    let error = io::Error::last_os_error();
+                    if error.raw_os_error() != Some(libc::ESRCH) {
+                        return Err(error);
+                    }
+                }
+            }
+        }
+        let result = unsafe { libc::waitpid(target, std::ptr::null_mut(), libc::WNOHANG) };
+        if result == 0 {
+            wait_for_cleanup(deadline)?;
+        } else if result < 0 {
+            let error = io::Error::last_os_error();
+            match error.raw_os_error() {
+                Some(libc::ECHILD) => return Ok(()),
+                Some(libc::EINTR) => wait_for_cleanup(deadline)?,
+                _ => return Err(error),
+            }
+        }
+    }
+}
 fn adopted_children() -> io::Result<Vec<libc::pid_t>> {
     let parent = process::id();
     match std::fs::read_to_string(format!("/proc/self/task/{parent}/children")) {

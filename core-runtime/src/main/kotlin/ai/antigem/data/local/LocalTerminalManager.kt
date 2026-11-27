@@ -84,7 +84,7 @@ class LocalPtySession(
 
     var workingDirectory: String = when (hostTarget) {
         HostTerminalTarget.Android -> AndroidHostRuntime.terminalLaunch(context, initialWorkingDir).cwd
-        is HostTerminalTarget.Linux -> "/root"
+        is HostTerminalTarget.Linux -> if (hostTarget.workspace == null) "/root" else "/workspace"
         null -> initialWorkingDir ?: this.runtime?.homePath.orEmpty()
     }
         private set
@@ -159,7 +159,7 @@ class LocalPtySession(
 
             val baseLaunch = when (val target = hostTarget) {
                 HostTerminalTarget.Android -> AndroidHostRuntime.terminalLaunch(context, workingDirectory)
-                is HostTerminalTarget.Linux -> LinuxEnvironmentManager.terminalLaunch(context, target.distro)
+                is HostTerminalTarget.Linux -> LinuxEnvironmentManager.terminalLaunch(context, target.distro, target.workspace)
                 null -> checkNotNull(this.runtime).ptyLaunch(
                     initialWorkingDir, initialCommand, execShellAfterCommand, forceShell, safeCols, safeRows, bridgeLog
                 )

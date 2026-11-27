@@ -67,21 +67,29 @@ pub fn run(args: &[String]) -> io::Result<i32> {
     };
     crate::install_signals()?;
     let mut record = Registration::claim(Path::new(directory), "terminal-v1")?;
-    let result = (|| {
-        let size = pty::Size::from_tty()?;
-        let _raw = RawTerminal::enter()?;
-        use std::os::unix::process::CommandExt;
-        let mut command = Command::new(program);
-        command.arg0(argv0).args(args);
-        guard_parent(&mut command);
-        pty::run(
-            command,
-            size,
-            owned,
-            true,
-            || crate::stopped(parent),
-            || record.transition(Phase::Running, None),
-        )
-    })();
-    crate::session::complete(Some(&mut record), result)
+    let run = |parent| {
+        let result = (|| {
+            let size = pty::Size::from_tty()?;
+            let _raw = RawTerminal::enter()?;
+            use std::os::unix::process::CommandExt;
+            let mut command = Command::new(program);
+            command.arg0(argv0).args(args);
+            guard_parent(&mut command);
+            pty::run(
+                command,
+                size,
+                owned,
+                true,
+                || crate::stopped(parent),
+                || record.transition(Phase::Running, None),
+            )
+        })();
+        crate::session::complete(Some(&mut record), result)
+    };
+    if owned {
+        crate::process::supervise_owned(parent, run)
+    } else {
+        let mut run = run;
+        run(parent)
+    }
 }
