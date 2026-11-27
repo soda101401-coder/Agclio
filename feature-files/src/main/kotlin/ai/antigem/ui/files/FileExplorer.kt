@@ -71,6 +71,7 @@ import ai.antigem.ui.designsystem.DsButtonKind
 import ai.antigem.ui.designsystem.DsCheckbox
 import ai.antigem.ui.designsystem.DsConfirmDialog
 import ai.antigem.ui.designsystem.DsHairlineDivider
+import ai.antigem.ui.designsystem.DsIconButton
 import ai.antigem.ui.designsystem.DsLoadingRow
 import ai.antigem.ui.designsystem.DsPresetChip
 import ai.antigem.ui.designsystem.DsPrimaryPillButton
@@ -708,26 +709,49 @@ fun FileExplorer(
                             }
                         )
                         else -> Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                            IconButton(onClick = { if (!goBack()) onClose() }) {
-                                Icon(if (inDialog && history.isEmpty()) DsRoundedIcons.Close else DsRoundedIcons.Back, contentDescription = stringResource(R.string.agent_approval_panel_back))
-                            }
+                            DsIconButton(
+                                icon = if (inDialog && history.isEmpty()) DsRoundedIcons.Close else DsRoundedIcons.Back,
+                                label = stringResource(R.string.agent_approval_panel_back),
+                                onClick = { if (!goBack()) onClose() },
+                                tint = LocalContentColor.current,
+                                iconSize = 24.dp
+                            )
                             Column(Modifier.weight(1f).padding(start = 2.dp)) {
                                 if (title != null) Text(title, fontSize = 12.sp, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                 Text(folderName, fontSize = if (title != null) 18.sp else 20.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             }
-                            IconButton(onClick = { searching = true }) { Icon(DsRoundedIcons.Search, contentDescription = stringResource(R.string.browser_screen_search)) }
+                            DsIconButton(
+                                icon = DsRoundedIcons.Search,
+                                label = stringResource(R.string.browser_screen_search),
+                                onClick = { searching = true },
+                                tint = LocalContentColor.current,
+                                iconSize = 24.dp
+                            )
                             // phone-only mode: tabs on demand (server / PC mode always shows them)
                             if (multiTab && !phoneTab) {
-                                IconButton(onClick = { setTabsOn(!tabMode) }) {
-                                    Icon(Icons.Outlined.Tab, contentDescription = if (tabMode) stringResource(R.string.file_explorer_turn_off_tabs) else stringResource(R.string.file_explorer_open_folders_in_tabs),
-                                        tint = if (tabMode) MaterialTheme.colorScheme.primary else LocalContentColor.current)
-                                }
+                                DsIconButton(
+                                    icon = Icons.Outlined.Tab,
+                                    label = if (tabMode) stringResource(R.string.file_explorer_turn_off_tabs) else stringResource(R.string.file_explorer_open_folders_in_tabs),
+                                    onClick = { setTabsOn(!tabMode) },
+                                    tint = if (tabMode) MaterialTheme.colorScheme.primary else LocalContentColor.current,
+                                    iconSize = 24.dp
+                                )
                             }
-                            IconButton(onClick = { ExplorerPrefs.update { it.copy(grid = !it.grid) } }) {
-                                Icon(if (settings.grid) DsRoundedIcons.List else DsRoundedIcons.Grid, contentDescription = if (settings.grid) stringResource(R.string.file_explorer_list_view) else stringResource(R.string.file_explorer_grid_view))
-                            }
+                            DsIconButton(
+                                icon = if (settings.grid) DsRoundedIcons.List else DsRoundedIcons.Grid,
+                                label = if (settings.grid) stringResource(R.string.file_explorer_list_view) else stringResource(R.string.file_explorer_grid_view),
+                                onClick = { ExplorerPrefs.update { it.copy(grid = !it.grid) } },
+                                tint = LocalContentColor.current,
+                                iconSize = 24.dp
+                            )
                             Box {
-                                IconButton(onClick = { viewOptionsOpen = false; menuOpen = true }) { Icon(DsRoundedIcons.More, contentDescription = stringResource(R.string.text_selection_more)) }
+                                DsIconButton(
+                                    icon = DsRoundedIcons.More,
+                                    label = stringResource(R.string.text_selection_more),
+                                    onClick = { viewOptionsOpen = false; menuOpen = true },
+                                    tint = LocalContentColor.current,
+                                    iconSize = 24.dp
+                                )
                                 DsAnchoredPopup(expanded = menuOpen, onDismissRequest = { menuOpen = false; viewOptionsOpen = false },
                                     fitContent = true) {
                                     if (viewOptionsOpen) {
@@ -1370,9 +1394,21 @@ private fun PickSelectionBar(
     onPick: () -> Unit
 ) {
     Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-        IconButton(onClick = onClear) { Icon(DsRoundedIcons.Close, contentDescription = stringResource(R.string.file_explorer_clear_selection)) }
+        DsIconButton(
+            icon = DsRoundedIcons.Close,
+            label = stringResource(R.string.file_explorer_clear_selection),
+            onClick = onClear,
+            tint = LocalContentColor.current,
+            iconSize = 24.dp
+        )
         Text(stringResource(R.string.file_explorer_selected, count.toString()), fontSize = 19.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
-        IconButton(onClick = onSelectAll) { Icon(if (allSelected) Icons.Outlined.Deselect else DsRoundedIcons.SelectAll, contentDescription = stringResource(R.string.file_explorer_select_all_files)) }
+        DsIconButton(
+            icon = if (allSelected) Icons.Outlined.Deselect else DsRoundedIcons.SelectAll,
+            label = stringResource(R.string.file_explorer_select_all_files),
+            onClick = onSelectAll,
+            tint = LocalContentColor.current,
+            iconSize = 24.dp
+        )
         DsButton(
             text = "$label ($count)",
             onClick = onPick,
@@ -1396,14 +1432,50 @@ private fun SelectionBar(
     menu: @Composable ColumnScope.() -> Unit
 ) {
     Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-        IconButton(onClick = onClear) { Icon(DsRoundedIcons.Close, contentDescription = stringResource(R.string.file_explorer_clear_selection)) }
+        DsIconButton(
+            icon = DsRoundedIcons.Close,
+            label = stringResource(R.string.file_explorer_clear_selection),
+            onClick = onClear,
+            tint = LocalContentColor.current,
+            iconSize = 24.dp
+        )
         Text(stringResource(R.string.file_explorer_selected, count.toString()), fontSize = 19.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
-        IconButton(onClick = onSelectAll) { Icon(if (allSelected) Icons.Outlined.Deselect else DsRoundedIcons.SelectAll, contentDescription = stringResource(R.string.claude_providers_page_select_all)) }
-        IconButton(onClick = onCopy) { Icon(DsRoundedIcons.Copy, contentDescription = stringResource(R.string.copy_text)) }
-        IconButton(onClick = onCut) { Icon(DsRoundedIcons.Cut, contentDescription = stringResource(R.string.file_explorer_cut)) }
-        IconButton(onClick = onDelete) { Icon(DsRoundedIcons.Delete, contentDescription = stringResource(R.string.browser_screen_delete), tint = MaterialTheme.colorScheme.error) }
+        DsIconButton(
+            icon = if (allSelected) Icons.Outlined.Deselect else DsRoundedIcons.SelectAll,
+            label = stringResource(R.string.claude_providers_page_select_all),
+            onClick = onSelectAll,
+            tint = LocalContentColor.current,
+            iconSize = 24.dp
+        )
+        DsIconButton(
+            icon = DsRoundedIcons.Copy,
+            label = stringResource(R.string.copy_text),
+            onClick = onCopy,
+            tint = LocalContentColor.current,
+            iconSize = 24.dp
+        )
+        DsIconButton(
+            icon = DsRoundedIcons.Cut,
+            label = stringResource(R.string.file_explorer_cut),
+            onClick = onCut,
+            tint = LocalContentColor.current,
+            iconSize = 24.dp
+        )
+        DsIconButton(
+            icon = DsRoundedIcons.Delete,
+            label = stringResource(R.string.browser_screen_delete),
+            onClick = onDelete,
+            tint = MaterialTheme.colorScheme.error,
+            iconSize = 24.dp
+        )
         Box {
-            IconButton(onClick = { onMenu(true) }) { Icon(DsRoundedIcons.More, contentDescription = stringResource(R.string.text_selection_more)) }
+            DsIconButton(
+                icon = DsRoundedIcons.More,
+                label = stringResource(R.string.text_selection_more),
+                onClick = { onMenu(true) },
+                tint = LocalContentColor.current,
+                iconSize = 24.dp
+            )
             DsAnchoredPopup(expanded = menuOpen, onDismissRequest = { onMenu(false) }, fitContent = true, content = menu)
         }
     }
@@ -1423,7 +1495,13 @@ private fun SearchBar(
     LaunchedEffect(Unit) { focus.requestFocus() }
     Column {
         Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-            IconButton(onClick = onBack) { Icon(DsRoundedIcons.Back, contentDescription = stringResource(R.string.file_explorer_close_search)) }
+            DsIconButton(
+                icon = DsRoundedIcons.Back,
+                label = stringResource(R.string.file_explorer_close_search),
+                onClick = onBack,
+                tint = LocalContentColor.current,
+                iconSize = 24.dp
+            )
             DsSearchField(
                 value = query,
                 onValueChange = onQuery,
@@ -1633,19 +1711,27 @@ private fun FolderTabs(
                             maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 140.dp)
                         )
                         if (tabs.size > 1) {
-                            IconButton(onClick = { onClose(i) }, modifier = Modifier.size(28.dp)) {
-                                Icon(DsRoundedIcons.Close, contentDescription = stringResource(R.string.browser_screen_close_tab), modifier = Modifier.size(14.dp),
-                                    tint = MaterialTheme.colorScheme.onSurfaceVariant)
-                            }
+                            DsIconButton(
+                                icon = DsRoundedIcons.Close,
+                                label = stringResource(R.string.browser_screen_close_tab),
+                                onClick = { onClose(i) },
+                                modifier = Modifier.size(28.dp),
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                iconSize = 14.dp
+                            )
                         }
                     }
                 }
             }
         }
         Box {
-            IconButton(onClick = { if (showSides) addMenu = true else onAdd(ExplorerSide.BRIDGE) }) {
-                Icon(DsRoundedIcons.Add, contentDescription = stringResource(R.string.browser_screen_new_tab_2))
-            }
+            DsIconButton(
+                icon = DsRoundedIcons.Add,
+                label = stringResource(R.string.browser_screen_new_tab_2),
+                onClick = { if (showSides) addMenu = true else onAdd(ExplorerSide.BRIDGE) },
+                tint = LocalContentColor.current,
+                iconSize = 24.dp
+            )
             DsAnchoredPopup(expanded = addMenu, onDismissRequest = { addMenu = false }, fitContent = true) {
                 DsActionItem(text = { Text(stringResource(R.string.file_explorer_new_tab_on, bridgeName.toString())) }, leadingIcon = { Icon(Icons.Outlined.Computer, null) },
                     onClick = { addMenu = false; onAdd(ExplorerSide.BRIDGE) })
