@@ -1,5 +1,7 @@
 package ai.antigem.ui.ide
 
+import ai.antigem.ui.designsystem.DsIconButton
+
 import ai.antigem.ui.designsystem.DsRoundedIcons
 
 import ai.antigem.theme.AppColors
@@ -186,17 +188,14 @@ fun ProjectSidebar(
                                 selected = if (proj.isCustom) null else isSelected,
                                 trailingIcon = if (proj.isCustom) {
                                     {
-                                        IconButton(
+                                        DsIconButton(
+                                            icon = DsRoundedIcons.Close,
+                                            label = stringResource(R.string.project_sidebar_remove_project),
                                             onClick = { onRemoveProject(proj) },
-                                            modifier = Modifier.size(24.dp)
-                                        ) {
-                                            Icon(
-                                                imageVector = DsRoundedIcons.Close,
-                                                contentDescription = stringResource(R.string.project_sidebar_remove_project),
-                                                tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f),
-                                                modifier = Modifier.size(14.dp)
-                                            )
-                                        }
+                                            modifier = Modifier.size(24.dp),
+                                            tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f),
+                                            iconSize = 14.dp
+                                        )
                                     }
                                 } else null,
                                 onClick = {
@@ -332,7 +331,9 @@ fun ProjectSidebar(
                 )
 
                 Row {
-                    IconButton(
+                    DsIconButton(
+                        icon = Icons.Default.NoteAdd,
+                        label = stringResource(R.string.project_sidebar_new_file),
                         onClick = {
                             val rootPath = activeProject?.path ?: ""
                             if (rootPath.isNotBlank()) {
@@ -340,16 +341,13 @@ fun ProjectSidebar(
                                 showCreateFileDialog = rootPath
                             }
                         },
-                        modifier = Modifier.size(26.dp)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.NoteAdd,
-                            contentDescription = stringResource(R.string.project_sidebar_new_file),
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.size(15.dp)
-                        )
-                    }
-                    IconButton(
+                        modifier = Modifier.size(26.dp),
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        iconSize = 15.dp
+                    )
+                    DsIconButton(
+                        icon = DsRoundedIcons.FolderAdd,
+                        label = stringResource(R.string.workspace_folder_browser_dialog_new_folder),
                         onClick = {
                             val rootPath = activeProject?.path ?: ""
                             if (rootPath.isNotBlank()) {
@@ -357,51 +355,37 @@ fun ProjectSidebar(
                                 showCreateFileDialog = rootPath
                             }
                         },
-                        modifier = Modifier.size(26.dp)
-                    ) {
-                        Icon(
-                            imageVector = DsRoundedIcons.FolderAdd,
-                            contentDescription = stringResource(R.string.workspace_folder_browser_dialog_new_folder),
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.size(15.dp)
-                        )
-                    }
-                    IconButton(
+                        modifier = Modifier.size(26.dp),
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        iconSize = 15.dp
+                    )
+                    DsIconButton(
+                        icon = DsRoundedIcons.Terminal,
+                        label = stringResource(R.string.floating_terminal_inspector_terminal),
                         onClick = {
                             val rootPath = activeProject?.path ?: ""
                             onOpenTerminal(rootPath)
                         },
-                        modifier = Modifier.size(26.dp)
-                    ) {
-                        Icon(
-                            imageVector = DsRoundedIcons.Terminal,
-                            contentDescription = stringResource(R.string.floating_terminal_inspector_terminal),
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.size(15.dp)
-                        )
-                    }
-                    IconButton(
+                        modifier = Modifier.size(26.dp),
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        iconSize = 15.dp
+                    )
+                    DsIconButton(
+                        icon = DsRoundedIcons.FolderOpen,
+                        label = stringResource(R.string.project_sidebar_file_manager),
                         onClick = onOpenFileManager,
-                        modifier = Modifier.size(26.dp)
-                    ) {
-                        Icon(
-                            imageVector = DsRoundedIcons.FolderOpen,
-                            contentDescription = stringResource(R.string.project_sidebar_file_manager),
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.size(15.dp)
-                        )
-                    }
-                    IconButton(
+                        modifier = Modifier.size(26.dp),
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        iconSize = 15.dp
+                    )
+                    DsIconButton(
+                        icon = DsRoundedIcons.Refresh,
+                        label = stringResource(R.string.agent_sheet_ui_refresh),
                         onClick = onRefreshTree,
-                        modifier = Modifier.size(26.dp)
-                    ) {
-                        Icon(
-                            imageVector = DsRoundedIcons.Refresh,
-                            contentDescription = stringResource(R.string.agent_sheet_ui_refresh),
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.size(15.dp)
-                        )
-                    }
+                        modifier = Modifier.size(26.dp),
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        iconSize = 15.dp
+                    )
                 }
             }
 
@@ -639,17 +623,14 @@ fun FileTreeNodeItem(
 
             // Context Menu Button
             Box {
-                IconButton(
+                DsIconButton(
+                    icon = DsRoundedIcons.More,
+                    label = stringResource(R.string.chat_history_drawer_options),
                     onClick = { menuExpanded = true },
-                    modifier = Modifier.size(24.dp)
-                ) {
-                    Icon(
-                        imageVector = DsRoundedIcons.More,
-                        contentDescription = stringResource(R.string.chat_history_drawer_options),
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.size(14.dp)
-                    )
-                }
+                    modifier = Modifier.size(24.dp),
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    iconSize = 14.dp
+                )
 
                 DsAnchoredPopup(
                     expanded = menuExpanded,
