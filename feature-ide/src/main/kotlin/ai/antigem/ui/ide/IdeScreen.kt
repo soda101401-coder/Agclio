@@ -26,10 +26,10 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import android.content.Context
 import android.view.inputmethod.InputMethodManager
-import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.LocalView
@@ -43,7 +43,6 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -71,6 +70,7 @@ import ai.antigem.ui.designsystem.DsEmptyState
 import ai.antigem.ui.designsystem.DsHairlineDivider
 import ai.antigem.ui.designsystem.DsHintBanner
 import ai.antigem.ui.designsystem.DsIconButton
+import ai.antigem.ui.designsystem.DsCompactSearchField
 import ai.antigem.ui.designsystem.DsPresetChip
 import ai.antigem.ui.designsystem.DsStatusTone
 import ai.antigem.ui.designsystem.DsTextField
@@ -590,54 +590,49 @@ fun IdeScreen(
                                 verticalAlignment = Alignment.CenterVertically,
                                 modifier = Modifier
                                     .clip(RoundedCornerShape(AntiGemDesign.radii.md))
-                                    .background(if (isCustomMode) AppColors.info.copy(alpha = 0.16f) else ai.antigem.theme.AppColors.success.copy(alpha = 0.14f))
+                                    .background(dsSoftSelectedFill())
                             ) {
-                                IconButton(
-                                    onClick = {
-                                        if (isCustomMode && customProfile != null) {
-                                            executeRun(customProfile)
-                                        } else {
-                                            val activePath = activeTabPath
-                                            val projectPath = activeProject?.path ?: ""
-                                            if (!activePath.isNullOrBlank()) {
-                                                if (RunConfigManager.hasDefaultRunnerForFile(activePath)) {
-                                                    val runner = RunConfigManager.getDefaultRunnerForFile(activePath, projectPath)
-                                                    if (runner != null) {
-                                                        executeRun(runner)
+                                Box(contentAlignment = Alignment.Center) {
+                                    DsIconButton(
+                                        icon = DsRoundedIcons.Play,
+                                        label = if (isCustomMode) stringResource(R.string.ide_screen_run_profile, selectedProfileName.toString()) else stringResource(R.string.ide_screen_run_active_file),
+                                        onClick = {
+                                            if (isCustomMode && customProfile != null) {
+                                                executeRun(customProfile)
+                                            } else {
+                                                val activePath = activeTabPath
+                                                val projectPath = activeProject?.path ?: ""
+                                                if (!activePath.isNullOrBlank()) {
+                                                    if (RunConfigManager.hasDefaultRunnerForFile(activePath)) {
+                                                        val runner = RunConfigManager.getDefaultRunnerForFile(activePath, projectPath)
+                                                        if (runner != null) {
+                                                            executeRun(runner)
+                                                        } else {
+                                                            showAddProfileDialog = true
+                                                        }
                                                     } else {
+                                                        val ext = File(activePath).extension
+                                                        AppToastHelper.showToast(context.getString(R.string.ide_screen_no_default_runner, ext))
                                                         showAddProfileDialog = true
                                                     }
                                                 } else {
-                                                    val ext = File(activePath).extension
-                                                    AppToastHelper.showToast(context.getString(R.string.ide_screen_no_default_runner, ext))
-                                                    showAddProfileDialog = true
+                                                    AppToastHelper.showToast(context.getString(R.string.ide_screen_open_file_or_run_profile))
                                                 }
-                                            } else {
-                                                AppToastHelper.showToast(context.getString(R.string.ide_screen_open_file_or_run_profile))
                                             }
-                                        }
-                                    },
-                                    modifier = Modifier.size(34.dp)
-                                ) {
-                                    Box(
-                                        contentAlignment = Alignment.Center,
-                                        modifier = Modifier.size(24.dp)
-                                    ) {
-                                        Icon(
-                                            imageVector = DsRoundedIcons.Play,
-                                            contentDescription = if (isCustomMode) stringResource(R.string.ide_screen_run_profile, selectedProfileName.toString()) else stringResource(R.string.ide_screen_run_active_file),
-                                            tint = if (isCustomMode) AppColors.info else ai.antigem.theme.AppColors.success,
-                                            modifier = Modifier.size(20.dp)
+                                        },
+                                        modifier = Modifier.size(34.dp),
+                                        tint = MaterialTheme.colorScheme.onSurface,
+                                        iconSize = 20.dp
+                                    )
+                                    if (isCustomMode) {
+                                        Box(
+                                            modifier = Modifier
+                                                .align(Alignment.TopEnd)
+                                                .padding(top = 5.dp, end = 4.dp)
+                                                .size(6.dp)
+                                                .clip(CircleShape)
+                                                .background(AppColors.primary)
                                         )
-                                        if (isCustomMode) {
-                                            Box(
-                                                modifier = Modifier
-                                                    .align(Alignment.TopEnd)
-                                                    .size(6.dp)
-                                                    .clip(CircleShape)
-                                                    .background(AppColors.info)
-                                            )
-                                        }
                                     }
                                 }
 
@@ -651,7 +646,7 @@ fun IdeScreen(
                                     modifier = Modifier
                                         .size(22.dp)
                                         .padding(end = 4.dp),
-                                    tint = if (isCustomMode) AppColors.info else ai.antigem.theme.AppColors.success,
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
                                     iconSize = 18.dp
                                 )
                             }
@@ -684,7 +679,7 @@ fun IdeScreen(
                                         Icon(
                                             imageVector = DsRoundedIcons.Play,
                                             contentDescription = null,
-                                            tint = if (isAutoMode) ai.antigem.theme.AppColors.success else MaterialTheme.colorScheme.onSurfaceVariant,
+                                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
                                             modifier = Modifier.size(18.dp)
                                         )
                                     },
@@ -745,7 +740,7 @@ fun IdeScreen(
                                                 Icon(
                                                     imageVector = DsRoundedIcons.Appearance,
                                                     contentDescription = null,
-                                                    tint = if (isSelected) AppColors.info else MaterialTheme.colorScheme.onSurfaceVariant,
+                                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
                                                     modifier = Modifier.size(18.dp)
                                                 )
                                             },
@@ -811,7 +806,7 @@ fun IdeScreen(
                                 DsActionItem(
                                     text = { Text(stringResource(R.string.ide_screen_open_run_screen), fontSize = 13.sp) },
                                     leadingIcon = {
-                                        Icon(Icons.Default.PlayCircle, contentDescription = null, modifier = Modifier.size(18.dp))
+                                        Icon(DsRoundedIcons.Play, contentDescription = null, modifier = Modifier.size(18.dp))
                                     },
                                     onClick = {
                                         showRunMenu = false
@@ -917,7 +912,7 @@ fun IdeScreen(
                                 ) {
                                     if (tab.isDiff) {
                                         Icon(
-                                            imageVector = Icons.Default.Difference,
+                                            imageVector = DsRoundedIcons.Diff,
                                             contentDescription = null,
                                             tint = AppColors.primary,
                                             modifier = Modifier.size(13.dp)
@@ -925,7 +920,7 @@ fun IdeScreen(
                                         Spacer(modifier = Modifier.width(5.dp))
                                     } else if (tab.isReadOnly) {
                                         Icon(
-                                            imageVector = Icons.Default.Lock,
+                                            imageVector = DsRoundedIcons.Lock,
                                             contentDescription = stringResource(R.string.ide_screen_read_only),
                                             tint = ai.antigem.theme.AppColors.warning.copy(alpha = 0.85f),
                                             modifier = Modifier.size(12.dp)
@@ -939,19 +934,19 @@ fun IdeScreen(
                                         fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal
                                     )
                                     Spacer(modifier = Modifier.width(8.dp))
-                                    Icon(
-                                        imageVector = DsRoundedIcons.Close,
-                                        contentDescription = stringResource(R.string.floating_terminal_inspector_close_tab),
-                                        tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
-                                        modifier = Modifier
-                                            .size(14.dp)
-                                            .clickable {
-                                                if (tab.isModified) {
-                                                    tabToClose = tab
-                                                } else {
-                                                    IdeDaemonManager.closeTab(tab.path)
-                                                }
+                                    DsIconButton(
+                                        icon = DsRoundedIcons.Close,
+                                        label = stringResource(R.string.floating_terminal_inspector_close_tab),
+                                        onClick = {
+                                            if (tab.isModified) {
+                                                tabToClose = tab
+                                            } else {
+                                                IdeDaemonManager.closeTab(tab.path)
                                             }
+                                        },
+                                        modifier = Modifier.size(24.dp),
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
+                                        iconSize = 14.dp
                                     )
                                 }
                             }
@@ -990,85 +985,39 @@ fun IdeScreen(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(4.dp)
                         ) {
-                            // Search Input Box
-                            Box(
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .height(34.dp)
-                                    .background(ai.antigem.theme.AppColors.editorLine, shape = RoundedCornerShape(AntiGemDesign.radii.sm))
-                                    .clickable(
-                                        interactionSource = remember { MutableInteractionSource() },
-                                        indication = null
-                                    ) {
-                                        findFocusRequester.requestFocus()
-                                        keyboardController?.show()
-                                    }
-                                    .padding(horizontal = 8.dp),
-                                contentAlignment = Alignment.CenterStart
-                            ) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    modifier = Modifier.fillMaxSize()
-                                ) {
-                                    Icon(
-                                        imageVector = DsRoundedIcons.Search,
-                                        contentDescription = null,
-                                        tint = AppColors.editorMuted,
-                                        modifier = Modifier.size(16.dp)
-                                    )
-                                    Spacer(modifier = Modifier.width(6.dp))
-                                    BasicTextField(
-                                        value = findQuery,
-                                        onValueChange = { newQuery ->
-                                            findQuery = newQuery
-                                            currentEditorView?.search(newQuery, isCaseSensitive)
-                                        },
-                                        textStyle = TextStyle(
-                                            color = AppColors.editorText,
-                                            fontSize = 13.sp,
-                                            fontFamily = FontFamily.Monospace
-                                        ),
-                                        singleLine = true,
-                                        cursorBrush = SolidColor(AppColors.primary),
-                                        modifier = Modifier
-                                            .weight(1f)
-                                            .focusRequester(findFocusRequester),
-                                        decorationBox = { innerTextField ->
-                                            if (findQuery.isEmpty()) {
-                                                Text(
-                                                    text = stringResource(R.string.ide_screen_find_in_file_2),
-                                                    color = ai.antigem.theme.AppColors.editorMuted,
-                                                    fontSize = 13.sp,
-                                                    fontFamily = FontFamily.Monospace
-                                                )
-                                            }
-                                            innerTextField()
-                                        }
-                                    )
-                                    if (findQuery.isNotEmpty()) {
-                                        DsIconButton(
-                                            icon = DsRoundedIcons.Close,
-                                            label = stringResource(R.string.custom_system_prompt_dialog_clear),
-                                            onClick = {
-                                                findQuery = ""
-                                                currentEditorView?.stopSearch()
-                                                searchMatchCount = 0
-                                                currentMatchIndex = -1
-                                            },
-                                            modifier = Modifier.size(24.dp),
-                                            tint = AppColors.editorMuted,
-                                            iconSize = 14.dp
-                                        )
-                                    }
-                                }
-                            }
+                            DsCompactSearchField(
+                                value = findQuery,
+                                onValueChange = { newQuery ->
+                                    findQuery = newQuery
+                                    currentEditorView?.search(newQuery, isCaseSensitive)
+                                },
+                                placeholder = stringResource(R.string.ide_screen_find_in_file_2),
+                                clearDescription = stringResource(R.string.custom_system_prompt_dialog_clear),
+                                modifier = Modifier.weight(1f),
+                                inputModifier = Modifier.focusRequester(findFocusRequester),
+                                onRequestFocus = {
+                                    findFocusRequester.requestFocus()
+                                    keyboardController?.show()
+                                },
+                                onClear = {
+                                    findQuery = ""
+                                    currentEditorView?.stopSearch()
+                                    searchMatchCount = 0
+                                    currentMatchIndex = -1
+                                },
+                                containerColor = AppColors.editorLine,
+                                textColor = AppColors.editorText,
+                                mutedColor = AppColors.editorMuted,
+                                cursorColor = AppColors.primary,
+                                textStyle = TextStyle(fontSize = 13.sp, fontFamily = FontFamily.Monospace)
+                            )
 
                             // Match Count Indicator
                             if (findQuery.isNotEmpty()) {
                                 val matchText = if (searchMatchCount > 0) {
                                     "${if (currentMatchIndex >= 0) currentMatchIndex + 1 else 0}/$searchMatchCount"
                                 } else {
-                                    "0 matches"
+                                    stringResource(R.string.ide_screen_no_matches)
                                 }
                                 Text(
                                     text = matchText,
@@ -1101,22 +1050,18 @@ fun IdeScreen(
                                 enabled = searchMatchCount > 0
                             )
 
-                            // Case Sensitive Toggle
-                            IconButton(
+                            DsIconButton(
+                                icon = DsRoundedIcons.CaseSensitive,
+                                label = stringResource(R.string.ide_screen_match_case),
                                 onClick = {
                                     val newCase = !isCaseSensitive
                                     isCaseSensitive = newCase
                                     currentEditorView?.search(findQuery, newCase)
                                 },
-                                modifier = Modifier.size(32.dp)
-                            ) {
-                                Text(
-                                    text = "Aa",
-                                    color = if (isCaseSensitive) AppColors.primary else AppColors.editorMuted,
-                                    fontWeight = FontWeight.Bold,
-                                    fontSize = 13.sp
-                                )
-                            }
+                                modifier = Modifier.size(32.dp).semantics { selected = isCaseSensitive },
+                                tint = if (isCaseSensitive) AppColors.primary else AppColors.editorMuted,
+                                iconSize = 20.dp
+                            )
 
                             // Close Find Bar
                             DsIconButton(
@@ -1142,7 +1087,7 @@ fun IdeScreen(
                 if (autoUpdateNotification != null) {
                     DsHintBanner(
                         text = autoUpdateNotification!!,
-                        icon = Icons.Default.Sync,
+                        icon = DsRoundedIcons.Refresh,
                         tone = DsStatusTone.NEUTRAL,
                         modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
                     )
@@ -1152,7 +1097,7 @@ fun IdeScreen(
                 if (activeTab != null && activeTab.isReadOnly && !activeTab.isDiff) {
                     DsHintBanner(
                         text = stringResource(R.string.ide_screen_historical_revision_read_only),
-                        icon = Icons.Default.Lock,
+                        icon = DsRoundedIcons.Lock,
                         tone = DsStatusTone.WARNING,
                         modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
                     )
