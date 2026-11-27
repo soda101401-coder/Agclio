@@ -1,5 +1,6 @@
 package ai.antigem.data.local
 
+import android.content.Context
 import android.util.Log
 import java.io.IOException
 import java.util.UUID
@@ -12,6 +13,8 @@ data class RuntimeExecutionStatus(
     val phase: RuntimeExecutionPhase,
     val exitCode: Int? = null
 )
+
+data class PersistedRuntimeExecution(val id: String, val phase: String, val revision: Int, val exitCode: Int?)
 
 class RuntimeExecutionHandle internal constructor(
     val id: UUID,
@@ -65,6 +68,12 @@ object RuntimeExecutions {
         if (status?.phase == RuntimeExecutionPhase.EXITED) live.remove(id)
         status
     }
+
+    fun recentTerminalExecutionIds(context: Context): List<String> = RustTerminalRuntime.recentIds(context)
+
+    /** Blocking query of a native terminal attempt, including after app restart. */
+    fun inspectPersistedTerminal(context: Context, id: String): PersistedRuntimeExecution? =
+        RustTerminalRuntime.inspect(context, id)
 
     fun cancel(id: UUID): Boolean {
         val handle = synchronized(lock) { live[id]?.takeIf { it.process.isAlive } } ?: return false

@@ -67,7 +67,10 @@ class LocalPtySession(
     /** False for one-off runs (the Run panel): they show their own status, so no "Press Enter to close tab" line. */
     val showExitNotice: Boolean = true,
     runtime: RuntimeEnvironment? = null,
-    bridgeLog: Boolean = false
+    bridgeLog: Boolean = false,
+    runtimeTerminal: Boolean = false,
+    internal val persistentTerminalId: String? = null,
+    restoringTerminal: Boolean = false
 ) : TerminalSessionClient {
     private val TAG = "AntiGemTerminal"
 
@@ -79,6 +82,10 @@ class LocalPtySession(
 
     var workingDirectory: String = initialWorkingDir ?: this.runtime?.homePath.orEmpty()
         private set
+
+    val executionId: String? = if (runtimeTerminal && this.runtime is RuntimeEnvironment.Termux &&
+        !bridgeLog && TermuxStdioBackends.rustSelected(context) && TermuxStdioBackends.rustPackaged(context)
+    ) RustTerminalRuntime.newId() else null
 
     val terminalSession: TerminalSession
 
@@ -143,9 +150,13 @@ class LocalPtySession(
             val safeCols = if (ptyCols > 0) ptyCols else if (LocalTerminalManager.lastKnownCols > 0) LocalTerminalManager.lastKnownCols else 80
             val safeRows = if (ptyRows > 0) ptyRows else if (LocalTerminalManager.lastKnownRows > 0) LocalTerminalManager.lastKnownRows else 24
 
-            val launch = checkNotNull(this.runtime).ptyLaunch(
+            val baseLaunch = checkNotNull(this.runtime).ptyLaunch(
                 initialWorkingDir, initialCommand, execShellAfterCommand, forceShell, safeCols, safeRows, bridgeLog
             )
+            val launch = executionId?.let {
+                RustTerminalRuntime.launch(this.runtime as RuntimeEnvironment.Termux, baseLaunch, it,
+                    persistentTerminalId, restoringTerminal)
+            } ?: baseLaunch
             terminalSession = TerminalSession(
                 launch.executable,
                 launch.cwd,
@@ -975,6 +986,10 @@ class LocalPtySession(
             sshChannel?.disconnect()
             jschSession?.disconnect()
             val pid = terminalSession.pid
+            if (executionId != null) {
+                if (pid > 0 && terminalSession.isRunning) android.os.Process.sendSignal(pid, 15)
+                return
+            }
             if (pid > 0) {
                 try {
                     android.os.Process.sendSignal(pid, 9)
@@ -1101,22 +1116,41 @@ object LocalTerminalManager {
 
         val ssh = SshPtyEnvironment.selected(context)
         if (ssh == null) {
-            return withContext(Dispatchers.Main) {
-                val primary = LocalPtySession(
-                    id = "session-1",
-                    initialTitle = "1",
-                    context = context.applicationContext,
-                    isSsh = false,
-                    initialCommand = null,
-                    initialCols = lastKnownCols,
-                    initialRows = lastKnownRows,
-                    initialWidthPx = lastKnownWidthPx,
-                    initialHeightPx = lastKnownHeightPx
-                )
-                _sessions.value = listOf(primary)
-                _activeSessionId.value = primary.id
-                Log.d(TAG, "[Manager] Created local non-SSH primary interactive session")
-                listOf(primary)
+            val app = context.applicationContext
+            val runtime = RuntimeEnvironments.current(app)
+            val recovered = withContext(Dispatchers.IO) {
+                if (runtime is RuntimeEnvironment.Termux && TermuxStdioBackends.rustPackaged(app)) {
+                    RustTerminalRuntime.pruneRecords(app)
+                }
+                runCatching { RustTerminalRuntime.discover(runtime) }
+                    .onFailure { Log.w(TAG, "Could not discover local persistent terminals", it) }
+                    .getOrNull()
+            }
+            return withContext(Dispatchers.Main.immediate) {
+                if (_sessions.value.isNotEmpty()) return@withContext _sessions.value
+                val ids: List<String?> = recovered.orEmpty().ifEmpty {
+                    listOf(if (recovered != null && RustTerminalRuntime.persistentAvailable(runtime)) {
+                        RustTerminalRuntime.newId()
+                    } else null)
+                }
+                val sessions = ids.mapIndexed { index, id ->
+                    LocalPtySession(
+                        id = id?.let { "session-$it" } ?: "session-1",
+                        initialTitle = (index + 1).toString(),
+                        context = app,
+                        runtime = runtime,
+                        runtimeTerminal = true,
+                        persistentTerminalId = id,
+                        restoringTerminal = id != null && recovered.orEmpty().contains(id),
+                        initialCols = lastKnownCols,
+                        initialRows = lastKnownRows,
+                        initialWidthPx = lastKnownWidthPx,
+                        initialHeightPx = lastKnownHeightPx
+                    )
+                }
+                _sessions.value = sessions
+                _activeSessionId.value = sessions.first().id
+                sessions
             }
         }
 
@@ -1347,8 +1381,15 @@ object LocalTerminalManager {
                 val nextWinIndex = (existingIndices.maxOrNull() ?: _sessions.value.size) + 1
                 val resolvedTitle = sessionTitle ?: if (forceShell == "bash") "Bash $nextWinIndex" else "$nextWinIndex"
                 Log.d(TAG, "[Manager] Creating local session $nextWinIndex (forceShell=$forceShell, title=$resolvedTitle)")
+                val runtime = RuntimeEnvironments.current(context)
+                val persistentId = if (forceShell == null && initialCommand == null &&
+                    RustTerminalRuntime.persistentAvailable(runtime)
+                ) RustTerminalRuntime.newId() else null
                 val newSession = LocalPtySession(
-                    id = "session-$nextWinIndex-${System.currentTimeMillis() % 10000}",
+                    id = persistentId?.let { "session-$it" } ?: "session-$nextWinIndex-${System.currentTimeMillis() % 10000}",
+                    runtime = runtime,
+                    runtimeTerminal = true,
+                    persistentTerminalId = persistentId,
                     initialTitle = resolvedTitle,
                     context = context.applicationContext,
                     isSsh = false,
@@ -1473,6 +1514,18 @@ object LocalTerminalManager {
             val ctx = newActive?.context
             if (winIdx != null && ctx != null) {
                 saveLastActiveTmuxIndex(ctx, winIdx)
+            }
+        }
+
+        val persistentId = toClose?.persistentTerminalId
+        val runtime = toClose?.runtime as? RuntimeEnvironment.Termux
+        if (persistentId != null && runtime != null) {
+            managerScope.launch(Dispatchers.IO) {
+                withTimeoutOrNull(1_500) {
+                    while (toClose.terminalSession.isRunning) delay(25)
+                }
+                runCatching { RustTerminalRuntime.remove(runtime, persistentId) }
+                    .onFailure { Log.w(TAG, "Could not remove persistent terminal $persistentId", it) }
             }
         }
 

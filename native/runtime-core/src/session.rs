@@ -121,6 +121,19 @@ impl Registration {
     }
 }
 
+pub fn complete(
+    registration: Option<&mut Registration>,
+    result: io::Result<(Phase, i32)>,
+) -> io::Result<i32> {
+    if let Some(registration) = registration {
+        match &result {
+            Ok((phase, code)) => registration.transition(*phase, Some(*code))?,
+            Err(_) => registration.transition(Phase::Failed, Some(125))?,
+        }
+    }
+    result.map(|(_, code)| code)
+}
+
 pub fn query(directory: &Path) -> io::Result<Snapshot> {
     let id = directory_id(directory)?;
     let lease = OpenOptions::new()

@@ -1,6 +1,7 @@
 mod process;
 mod pty;
 mod session;
+mod terminal;
 
 use process::{guard_parent, SupervisedChild};
 use serde::Deserialize;
@@ -105,8 +106,21 @@ fn stopped(parent: libc::pid_t) -> bool {
     STOPPING.load(Ordering::Relaxed) || unsafe { libc::getppid() } != parent
 }
 
+fn install_signals() -> io::Result<()> {
+    for signal in [libc::SIGTERM, libc::SIGHUP] {
+        if unsafe { libc::signal(signal, stop as *const () as libc::sighandler_t) } == libc::SIG_ERR
+        {
+            return Err(io::Error::last_os_error());
+        }
+    }
+    Ok(())
+}
+
 fn run() -> io::Result<i32> {
     let args: Vec<_> = env::args().skip(1).collect();
+    if args.first().is_some_and(|mode| mode == "terminal-v1") {
+        return terminal::run(&args[1..]);
+    }
     if let [query, directory] = args.as_slice() {
         if query == "session-status-v1" {
             println!(
@@ -135,23 +149,13 @@ fn run() -> io::Result<i32> {
         ));
     }
 
-    if unsafe { libc::signal(libc::SIGTERM, stop as *const () as libc::sighandler_t) }
-        == libc::SIG_ERR
-    {
-        return Err(io::Error::last_os_error());
-    }
+    install_signals()?;
     let mut registration = rest
         .first()
         .map(|directory| Registration::claim(Path::new(directory), mode))
         .transpose()?;
     let result = execute(mode, nonce, parent, registration.as_mut());
-    if let Some(registration) = &mut registration {
-        match &result {
-            Ok((phase, code)) => registration.transition(*phase, Some(*code))?,
-            Err(_) => registration.transition(Phase::Failed, Some(125))?,
-        }
-    }
-    result.map(|(_, code)| code)
+    session::complete(registration.as_mut(), result)
 }
 
 fn execute(
@@ -191,7 +195,9 @@ fn execute(
         Ok(())
     };
     match (mode, request.terminal) {
-        ("pty-v1", Some(size)) => pty::run(command, size, request.owned_tree, cancelled, running),
+        ("pty-v1", Some(size)) => {
+            pty::run(command, size, request.owned_tree, false, cancelled, running)
+        }
         ("stdio-v1", None) => {
             command.process_group(0);
             let mut child = SupervisedChild::spawn(&mut command, request.owned_tree)?;

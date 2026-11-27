@@ -28,9 +28,15 @@ object TermuxStdioBackends {
     private val legacy = TermuxStdioBackend(TermuxProcessEnvironment::startLegacyStdioProcess)
 
     internal fun selected(context: Context): TermuxStdioBackend =
-        if (AuthPreferences.getInstance(context).useRustStdioSync()) RustStdioBackend else legacy
+        if (rustSelected(context)) RustStdioBackend else legacy
 
-    fun rustPackaged(context: Context): Boolean = RustStdioBackend.executable(context)?.canExecute() == true
+    internal fun rustSelected(context: Context): Boolean =
+        AuthPreferences.getInstance(context).useRustStdioSync()
+
+    internal fun rustExecutable(context: Context): File? =
+        RustStdioBackend.executable(context)?.takeIf(File::canExecute)
+
+    fun rustPackaged(context: Context): Boolean = rustExecutable(context) != null
 
     /** Blocking health check. Use from an IO dispatcher. */
     fun checkRust(context: Context) = RustStdioBackend.checkHealth(context)

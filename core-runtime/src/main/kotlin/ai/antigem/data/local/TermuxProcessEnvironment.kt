@@ -195,7 +195,11 @@ internal object TermuxProcessEnvironment {
 
         return@withContext try {
             require(timeoutSeconds > 0) { "Process timeout must be positive" }
-            val process = processBuilder.start()
+            val execution = if (context != null && TermuxStdioBackends.rustSelected(context)) {
+                startStdioProcess(context, listOf(shellBinary, "-c", command),
+                    processBuilder.directory() ?: getHomeDir(context), env, redirectErrorStream = true)
+            } else null
+            val process = execution?.process ?: processBuilder.start()
             try {
                 process.outputStream.close()
                 val input = process.inputStream
@@ -230,7 +234,9 @@ internal object TermuxProcessEnvironment {
                     durationMs = System.currentTimeMillis() - startTime
                 )
             } finally {
-                if (process.isAlive) process.destroyForcibly()
+                if (process.isAlive) {
+                    if (execution != null) execution.terminateTree() else process.destroyForcibly()
+                }
                 process.inputStream.close()
             }
         } catch (failure: CancellationException) {

@@ -11,7 +11,7 @@ use std::time::{Duration, Instant};
 const INPUT_LIMIT: usize = 16 * 1024;
 const POLL_MS: libc::c_int = 50;
 
-#[derive(Deserialize)]
+#[derive(Clone, Copy, Deserialize, PartialEq)]
 #[serde(deny_unknown_fields)]
 pub struct Size {
     rows: u16,
@@ -19,6 +19,25 @@ pub struct Size {
 }
 
 impl Size {
+    pub fn from_tty() -> io::Result<Self> {
+        let mut size: libc::winsize = unsafe { std::mem::zeroed() };
+        if unsafe { libc::ioctl(0, libc::TIOCGWINSZ, &mut size) } < 0 {
+            return Err(io::Error::last_os_error());
+        }
+        Ok(Self {
+            rows: size.ws_row.max(1),
+            cols: size.ws_col.max(1),
+        })
+    }
+
+    fn apply(&self, fd: RawFd) -> io::Result<()> {
+        let size = self.winsize()?;
+        if unsafe { libc::ioctl(fd, libc::TIOCSWINSZ, &size) } < 0 {
+            return Err(io::Error::last_os_error());
+        }
+        Ok(())
+    }
+
     fn winsize(&self) -> io::Result<libc::winsize> {
         if self.rows == 0 || self.cols == 0 {
             return Err(invalid("PTY size must be nonzero"));
@@ -163,6 +182,7 @@ pub fn run(
     mut command: Command,
     size: Size,
     owned_tree: bool,
+    outer_tty: bool,
     cancelled: impl Fn() -> bool,
     started: impl FnOnce() -> io::Result<()>,
 ) -> io::Result<(Phase, i32)> {
@@ -184,7 +204,14 @@ pub fn run(
     nonblocking(libc::STDOUT_FILENO)?;
     let mut child = SupervisedChild::spawn(&mut command, owned_tree)?;
     drop(command);
-    let result = started().and_then(|()| relay(&mut child, &mut master, cancelled));
+    let result = started().and_then(|()| {
+        relay(
+            &mut child,
+            &mut master,
+            outer_tty.then_some(size),
+            cancelled,
+        )
+    });
     // Hang up the controlling terminal before terminating the owned group.
     drop(master);
     let cleanup = child.close();
@@ -194,6 +221,7 @@ pub fn run(
 fn relay(
     child: &mut SupervisedChild,
     master: &mut File,
+    mut tty_size: Option<Size>,
     cancelled: impl Fn() -> bool,
 ) -> io::Result<(Phase, i32)> {
     let fd = master.as_raw_fd();
@@ -222,6 +250,19 @@ fn relay(
                     io::ErrorKind::TimedOut,
                     "PTY output drain timed out",
                 ));
+            }
+        }
+        if let Some(previous) = tty_size {
+            let size = match Size::from_tty() {
+                Ok(size) => size,
+                Err(error) if error.raw_os_error() == Some(libc::EIO) => {
+                    return Ok((Phase::Cancelled, 143))
+                }
+                Err(error) => return Err(error),
+            };
+            if size != previous {
+                size.apply(fd)?;
+                tty_size = Some(size);
             }
         }
         let mut fields = [
@@ -255,14 +296,25 @@ fn relay(
             return Ok((Phase::Cancelled, 143));
         }
         if pending_input.is_empty() && fields[0].revents != 0 {
-            match frames.next(&mut input) {
-                Ok(Some(Input::Bytes(data))) => pending_input = data,
-                Ok(Some(Input::Resize(size))) => {
-                    let size = size.winsize()?;
-                    if unsafe { libc::ioctl(fd, libc::TIOCSWINSZ, &size) } < 0 {
-                        return Err(io::Error::last_os_error());
+            let frame = if tty_size.is_some() {
+                let mut data = vec![0u8; 4096];
+                match input.read(&mut data) {
+                    Ok(0) => Ok(Some(Input::Cancel)),
+                    Ok(n) => {
+                        data.truncate(n);
+                        Ok(Some(Input::Bytes(data)))
                     }
+                    Err(error) if error.raw_os_error() == Some(libc::EIO) => {
+                        Ok(Some(Input::Cancel))
+                    }
+                    Err(error) => Err(error),
                 }
+            } else {
+                frames.next(&mut input)
+            };
+            match frame {
+                Ok(Some(Input::Bytes(data))) => pending_input = data,
+                Ok(Some(Input::Resize(size))) => size.apply(fd)?,
                 Ok(Some(Input::Cancel)) => return Ok((Phase::Cancelled, 143)),
                 Ok(None) => {}
                 Err(error) if retryable(&error) => {}

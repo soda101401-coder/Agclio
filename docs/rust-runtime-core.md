@@ -75,3 +75,19 @@ Rust 的 stdio 与 PTY 可在原有启动参数后传入一个绝对登记目录
 Go Bridge 可优先抽出可执行文件解析、工作目录、显式环境、启动和取消、退出状态这些通用职责。先在现有 CLI 适配入口接入，逐个核对 Bionic、glibc 和远程实现，再收敛 Bridge 内的子进程包装。保留 Agent 的原生协议、认证、缓存、工具配置和会话恢复。此阶段的共享入口覆盖现有 Android Termux stdio，Rust PTY 和可跨连接查询的登记协议由内核提供，Android 终端和跨进程登记消费留到集成。Memory Core 接入点仍在 Agent 编排层。
 
 并发、崩溃和脱组回归可直接运行 `python3 native/runtime-core/session_smoke.py "$binary"`。测试同时运行多组 stdio 与 PTY 任务，覆盖重复登记拒绝、取消、强杀后可查询失联和独占树回收。
+
+## 第四阶段 Android 终端与本地命令接入
+
+选择 Rust 后，`LocalTerminalManager` 创建的本机 Termux 标签页仍使用现有 `TerminalSession` 和终端 UI。它启动 `terminal-v1`，通过现有 JNI PTY 转交按键和尺寸，实际 CLI 由共享的 Rust PTY 监督机制运行。SSH、Ubuntu、Go Bridge 服务日志，以及其他用于运行或 IDE 的专用入口保留各自的终端路径。退出 Rust 标签页时给监督器发 SIGTERM，以便回收子进程并写入终态。
+
+| 使用方式 | 持有者与回收 |
+| --- | --- |
+| 普通交互标签页，Termux 已安装 tmux | 使用本机私有 socket 下对应的 tmux 会话。关闭应用只停止连接，明确关闭标签页才删除对应会话 |
+| 指定命令、指定 shell 的本机标签页，或 tmux 不可用的交互标签页 | 由 Rust 监督器独占。取消和宿主退出时清理组内进程及可确认的已收养后代 |
+| Agent 或调用方自有的持久服务 | 由对应 Agent、服务或 tmux 持有。执行层只负责它自己启动的连接及进程组 |
+
+应用重新打开终端时查询私有 tmux socket，只恢复仍存在的会话。已丢失的任务和会话不自动重放。恢复依赖 tmux 服务仍在运行，Android 强行停止应用、重启设备或系统杀死服务后可能无法恢复。Rust 连接的执行 ID 独立于 tmux 会话 ID。Android 可用 `RuntimeExecutions.recentTerminalExecutionIds` 发现最近的记录，并用 `inspectPersistedTerminal` 独立查询状态。打开终端时会清理七天前已结束或失联的旧记录，活动租约保留。
+
+`RuntimeEnvironment.Termux.executeCommand` 已在 Rust 被选中时走共享执行句柄，复用现有工作目录、shell 选择、超时和输出行回调。能力检测按当前执行后端判断 stdio 可用性。Go Bridge 侧继续负责 HTTP 服务和 Agent 专属协议、认证、缓存、模型、工具与会话。下一批可替换项是本机持续命令与脚本执行，需要按调用方区分工具安装、交互终端和持久服务的退出语义 后迁移。现有 Go Bridge 路由未裁撤。
+
+终端适配可用 `python3 native/runtime-core/terminal_smoke.py "$binary" --tmux` 验证，覆盖外层真实 TTY 的尺寸和输入转发，以及重建连接后恢复相同的 tmux 窗格。APK 内 JNI 进程启动、Android 权限域与重启后的完整 UI 仍需集中整合时验证。

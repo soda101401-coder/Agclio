@@ -113,8 +113,11 @@ sealed class RuntimeEnvironment {
                     requiresRootForLaunch = false,
                     canOpenHostFiles = true,
                     supportsPty = installed,
-                    supportsStdio = installed && File(bin, "bash").canExecute() &&
-                        File("/system/bin/setsid").canExecute()
+                    supportsStdio = installed && if (TermuxStdioBackends.rustSelected(context)) {
+                        TermuxStdioBackends.rustPackaged(context)
+                    } else {
+                        File(bin, "bash").canExecute() && File("/system/bin/setsid").canExecute()
+                    }
                 )
             }
 
