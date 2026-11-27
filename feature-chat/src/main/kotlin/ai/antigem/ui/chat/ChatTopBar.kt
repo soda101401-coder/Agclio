@@ -125,7 +125,6 @@ import ai.antigem.ui.components.parseMarkdownBlocks
 import ai.antigem.ui.components.UserMessageBubble
 import ai.antigem.ui.components.AssistantMessageFooter
 import ai.antigem.ui.components.ThinkingAccordion
-import ai.antigem.ui.components.ConnectionStatusBadge
 import ai.antigem.ui.components.FileLinkHandler
 import ai.antigem.ui.components.LocalFileLinkHandler
 import ai.antigem.ui.components.FileDetailsDialog
