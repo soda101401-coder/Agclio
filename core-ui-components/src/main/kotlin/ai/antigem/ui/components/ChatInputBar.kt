@@ -504,7 +504,7 @@ fun ChatInputBar(
                                 val left = quota?.pillRemaining
                                 if (left != null) {
                                     Spacer(modifier = Modifier.width(5.dp))
-                                    val ringColor = ai.antigem.ui.models.quotaIndicatorColor(left)
+                                    val ringColor = ai.antigem.ui.models.quotaLeftColor(left)
                                     val trackColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.14f)
                                     androidx.compose.foundation.Canvas(
                                         modifier = Modifier.size(14.dp)
