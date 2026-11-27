@@ -130,7 +130,7 @@ fun CodexMcpPage(backend: CodexChatBackend) {
     val presets = listOf(
         CodexMcpPreset("终端", "在终端里执行命令", DsRoundedIcons.Terminal, QuotaGreen, local("terminal_mcp", "/terminal")),
         CodexMcpPreset("Android", "点按、输入并读取这台手机", DsRoundedIcons.Device, ai.antigem.theme.AppColors.accentTeal, local(bridge.ANDROID_AUTOMATION_MCP_NAME, "/android")),
-        CodexMcpPreset("主题", "创建并切换应用主题", Icons.Outlined.Palette, ai.antigem.theme.AppColors.accentAlt, local(bridge.THEME_MCP_NAME, "/theme")),
+        CodexMcpPreset("主题", "创建并切换应用主题", DsRoundedIcons.Theme, ai.antigem.theme.AppColors.accentAlt, local(bridge.THEME_MCP_NAME, "/theme")),
         CodexMcpPreset("Stitch", "Google Stitch UI 设计 · API 密钥", Icons.Outlined.Palette, ai.antigem.theme.AppColors.accentPink,
             McpDraft(name = "stitch", url = "https://stitch.googleapis.com/mcp", headers = "X-Goog-Api-Key: ")),
         CodexMcpPreset("自定义服务", "任何远程（HTTP）或本地（命令）服务", DsRoundedIcons.Add, AppColors.primary, McpDraft())
