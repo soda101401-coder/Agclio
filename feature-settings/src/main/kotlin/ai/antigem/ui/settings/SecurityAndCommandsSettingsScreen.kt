@@ -870,12 +870,17 @@ private fun CommandsSubScreen(
                 horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
                 val filters = listOf(
-                    "ALL" to "All (${allRules.size})",
-                    "command" to "⌨️ Command (${allRules.count { it.action.equals("command", ignoreCase = true) }})",
-                    "mcp" to "🔌 MCP (${allRules.count { it.action.equals("mcp", ignoreCase = true) }})",
-                    "read_file" to "📖 Read (${allRules.count { it.action.equals("read_file", ignoreCase = true) }})",
-                    "write_file" to "✏️ Write (${allRules.count { it.action.equals("write_file", ignoreCase = true) }})"
-                )
+                    "ALL" to stringResource(R.string.permission_rule_filter_all),
+                    "command" to stringResource(R.string.review_ui_action_command),
+                    "mcp" to stringResource(R.string.review_ui_action_mcp),
+                    "read_file" to stringResource(R.string.review_ui_action_read_file),
+                    "write_file" to stringResource(R.string.review_ui_action_write_file)
+                ).map { (key, label) ->
+                    val count = if (key == "ALL") allRules.size else allRules.count {
+                        it.action.equals(key, ignoreCase = true)
+                    }
+                    key to stringResource(R.string.permission_rule_filter_count, label, count)
+                }
 
                 filters.forEach { (key, label) ->
                     val isSel = selectedFilter == key
@@ -938,7 +943,7 @@ private fun CommandsSubScreen(
                                         color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f)
                                     ) {
                                         Text(
-                                            text = "${rule.actionIcon} ${rule.actionLabelRes?.let { stringResource(it) } ?: rule.action}",
+                                            text = rule.actionLabelRes?.let { stringResource(it) } ?: rule.action,
                                             fontSize = 11.sp,
                                             fontWeight = FontWeight.SemiBold,
                                             color = MaterialTheme.colorScheme.onSurface,
@@ -1275,15 +1280,6 @@ private data class PermissionGrantRule(
             else -> null
         }
 
-    val actionIcon: String
-        get() = when (action.lowercase()) {
-            "command" -> "⌨️"
-            "mcp" -> "🔌"
-            "read_file" -> "📖"
-            "write_file" -> "✏️"
-            else -> "⚙️"
-        }
-
     companion object {
         fun parse(raw: String, decision: String): PermissionGrantRule {
             val parenStart = raw.indexOf('(')
@@ -1319,10 +1315,10 @@ private fun AddPermissionRuleDialog(
     }
 
     val actionOptions = listOf(
-        Triple("command", "⌨️ ${stringResource(R.string.review_ui_action_command)}", stringResource(R.string.review_ui_action_command_description)),
-        Triple("mcp", "🔌 ${stringResource(R.string.review_ui_action_mcp)}", stringResource(R.string.review_ui_action_mcp_description)),
-        Triple("read_file", "📖 ${stringResource(R.string.review_ui_action_read_file)}", stringResource(R.string.review_ui_action_read_file_description)),
-        Triple("write_file", "✏️ ${stringResource(R.string.review_ui_action_write_file)}", stringResource(R.string.review_ui_action_write_file_description))
+        Triple("command", stringResource(R.string.review_ui_action_command), stringResource(R.string.review_ui_action_command_description)),
+        Triple("mcp", stringResource(R.string.review_ui_action_mcp), stringResource(R.string.review_ui_action_mcp_description)),
+        Triple("read_file", stringResource(R.string.review_ui_action_read_file), stringResource(R.string.review_ui_action_read_file_description)),
+        Triple("write_file", stringResource(R.string.review_ui_action_write_file), stringResource(R.string.review_ui_action_write_file_description))
     )
 
     DsConfirmDialog(
