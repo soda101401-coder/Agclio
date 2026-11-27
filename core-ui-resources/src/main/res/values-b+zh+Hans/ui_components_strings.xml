@@ -434,4 +434,6 @@
     <string name="markdown_content_agent_execution_error">"Agent 执行错误"</string>
     <string name="markdown_content_execution_notice">"执行提示"</string>
     <string name="git_clone_dialog_same_as_repository">与仓库同名</string>
+    <string name="shared_chat_viewer_modal_title">分享的对话</string>
+    <string name="shared_chat_viewer_modal_read_only">只读</string>
 </resources>
