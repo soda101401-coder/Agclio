@@ -1033,4 +1033,7 @@
     <string name="agclio_agent_skill_workspace">工作区</string>
     <string name="agclio_agent_skill_global">全局</string>
     <string name="agclio_composer_on">开启</string>
+    <string name="agclio_terminal_connection_mode">连接方式</string>
+    <string name="agclio_terminal_local">本地</string>
+    <string name="agclio_terminal_remote_inherited">使用运行环境中的 SSH 配置。</string>
 </resources>

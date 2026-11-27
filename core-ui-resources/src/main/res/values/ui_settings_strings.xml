@@ -1033,4 +1033,7 @@
     <string name="agclio_agent_skill_workspace">Workspace</string>
     <string name="agclio_agent_skill_global">Global</string>
     <string name="agclio_composer_on">On</string>
+    <string name="agclio_terminal_connection_mode">Connection mode</string>
+    <string name="agclio_terminal_local">Local</string>
+    <string name="agclio_terminal_remote_inherited">Uses the SSH configuration of the runtime environment.</string>
 </resources>

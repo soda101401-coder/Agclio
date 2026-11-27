@@ -24,7 +24,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Save
 import androidx.compose.material.icons.outlined.Terminal
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -130,173 +129,164 @@ internal fun TerminalSettingsScreen(
             .padding(SettingsDesign.PageGutter),
         verticalArrangement = Arrangement.spacedBy(SettingsDesign.GroupSpacing)
     ) {
-        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            SettingsSectionTitle(stringResource(R.string.settings_section_servers_title))
-            GroupedSettingsSurface(2, MaterialTheme.colorScheme.surface) { index ->
-                when (index) {
-                    0 -> SettingsDetailRow(
-                        title = stringResource(R.string.settings_section_servers_title),
-                        value = stringResource(
-                            if (remoteMode || useSshTerminal) R.string.settings_dialog_ssh_mode
-                            else R.string.settings_dialog_local_mode
-                        ),
-                        icon = Icons.Outlined.Terminal,
-                        onClick = onOpenRuntime
-                    )
-                    else -> SettingsDetailRow(
-                        title = stringResource(
-                            if (remoteMode) R.string.settings_dialog_terminal_on_the_remote_server
-                            else R.string.settings_dialog_use_terminal_via_ssh
-                        ),
-                        description = stringResource(
-                            if (remoteMode) R.string.settings_dialog_runs_on_your_remote_server_over_ssh
-                            else R.string.settings_dialog_direct_ssh_to_termux_sshd_without_local
-                        ),
-                        trailing = if (remoteMode) null else {
-                            {
-                                SettingsSwitch(useSshTerminal, { enabled ->
-                                    settingsWriteScope.launch {
-                                        authPrefs.setUseSshTerminal(enabled)
-                                        if (enabled) authPrefs.setTerminalToolEnabled(true)
-                                    }
-                                })
-                            }
+        val runtimeLabel = when {
+            remoteMode && AuthPreferences.currentRemoteTunnel -> stringResource(R.string.agclio_ui_runtime_tunnel)
+            remoteMode -> stringResource(R.string.agclio_ui_runtime_server)
+            authPrefs.isChrootModeSync() -> "Ubuntu chroot"
+            else -> stringResource(R.string.app_name)
+        }
+        GroupedSettingsSurface(2, MaterialTheme.colorScheme.surface) { index ->
+            if (index == 0) {
+                SettingsDetailRow(
+                    title = stringResource(R.string.settings_section_servers_title),
+                    value = runtimeLabel,
+                    icon = Icons.Outlined.Terminal,
+                    onClick = onOpenRuntime
+                )
+            } else if (remoteMode) {
+                SettingsDetailRow(
+                    title = stringResource(R.string.agclio_terminal_connection_mode),
+                    value = "SSH",
+                    description = stringResource(R.string.agclio_terminal_remote_inherited),
+                    showChevron = false
+                )
+            } else {
+                Column(
+                    Modifier.padding(SettingsDesign.PageGutter),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Text(stringResource(R.string.agclio_terminal_connection_mode),
+                        style = MaterialTheme.typography.bodyLarge)
+                    SettingsSegments(listOf(
+                        false to stringResource(R.string.agclio_terminal_local),
+                        true to "SSH"
+                    ), useSshTerminal) { enabled ->
+                        if (enabled != useSshTerminal) settingsWriteScope.launch {
+                            authPrefs.setUseSshTerminal(enabled)
+                            if (enabled) authPrefs.setTerminalToolEnabled(true)
                         }
-                    )
+                    }
                 }
             }
         }
 
-        if (remoteMode || useSshTerminal) {
+        if (useSshTerminal && !remoteMode) {
             SettingsContentCard {
-                if (remoteMode) {
-                    Spacer(modifier = Modifier.height(10.dp))
-                    Text(
-                        text = "远程服务器模式已开启：终端和 shell 使用“设置 › 服务器”中的 SSH 登录。" +
-                            (if (sshHost.isNotBlank()) " ($sshUser@$sshHost:$sshPort)" else "") + "这里没有需要设置的项目。",
-                        fontSize = 11.5.sp,
-                        color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f)
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    DsTextField(
+                        value = hostState,
+                        onValueChange = {
+                            hostState = it
+                            isSshFormDirty = true
+                            sshTestStatus = null
+                            sshSaveFeedback = null
+                        },
+                        label = stringResource(R.string.settings_dialog_ssh_host),
+                        modifier = Modifier.weight(2f),
+                        singleLine = true
+                    )
+                    DsTextField(
+                        value = portState,
+                        onValueChange = {
+                            portState = it
+                            isSshFormDirty = true
+                            sshTestStatus = null
+                            sshSaveFeedback = null
+                        },
+                        label = stringResource(R.string.cloud_preview_port),
+                        modifier = Modifier.weight(1f),
+                        singleLine = true
                     )
                 }
 
-                if (useSshTerminal && !remoteMode) {
-                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        DsTextField(
-                            value = hostState,
-                            onValueChange = {
-                                hostState = it
-                                isSshFormDirty = true
-                                sshTestStatus = null
-                                sshSaveFeedback = null
-                            },
-                            label = stringResource(R.string.settings_dialog_ssh_host),
-                            modifier = Modifier.weight(2f),
-                            singleLine = true
-                        )
-                        DsTextField(
-                            value = portState,
-                            onValueChange = {
-                                portState = it
-                                isSshFormDirty = true
-                                sshTestStatus = null
-                                sshSaveFeedback = null
-                            },
-                            label = stringResource(R.string.cloud_preview_port),
-                            modifier = Modifier.weight(1f),
-                            singleLine = true
-                        )
-                    }
+                Spacer(modifier = Modifier.height(8.dp))
 
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    DsTextField(
+                        value = userState,
+                        onValueChange = {
+                            userState = it
+                            isSshFormDirty = true
+                            sshTestStatus = null
+                            sshSaveFeedback = null
+                        },
+                        label = stringResource(R.string.servers_settings_screen_user),
+                        modifier = Modifier.weight(1f),
+                        singleLine = true
+                    )
+                    DsPasswordField(
+                        value = passState,
+                        onValueChange = {
+                            passState = it
+                            isSshFormDirty = true
+                            sshTestStatus = null
+                            sshSaveFeedback = null
+                        },
+                        label = stringResource(R.string.settings_dialog_password),
+                        showDescription = stringResource(R.string.settings_dialog_password),
+                        hideDescription = stringResource(R.string.settings_dialog_password),
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+
+                if (sshTestStatus != null) {
+                    Spacer(modifier = Modifier.height(6.dp))
+                    DsHintBanner(
+                        text = sshTestStatus ?: "",
+                        tone = if (sshTestStatus?.startsWith("✓") == true) DsStatusTone.SUCCESS
+                        else if (sshTestStatus?.startsWith("✗") == true) DsStatusTone.DANGER
+                        else DsStatusTone.NEUTRAL
+                    )
+                }
+
+                Spacer(modifier = Modifier.height(10.dp))
+
+                DsButton(
+                    text = stringResource(R.string.settings_dialog_test_ssh_connection),
+                    onClick = {
+                        isTestingSsh = true
+                        sshTestStatus = "正在测试到 $hostState 的 SSH 连接…"
+                        coroutineScope.launch {
+                            val res = ai.antigem.data.ssh.SshSessionManager.testConnection(
+                                host = hostState.trim(),
+                                port = portState.toIntOrNull() ?: sshPort,
+                                user = userState.trim(),
+                                pass = passState
+                            )
+                            isTestingSsh = false
+                            sshTestStatus = if (res.isSuccess) "✓ SSH 连接成功！"
+                            else "✗ 失败：${res.exceptionOrNull()?.localizedMessage ?: "连接被拒绝"}"
+                        }
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                    kind = DsButtonKind.OUTLINE,
+                    enabled = !isTestingSsh,
+                    loading = isTestingSsh
+                )
+
+                if (sshSaveFeedback != null) {
                     Spacer(modifier = Modifier.height(8.dp))
-
-                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        DsTextField(
-                            value = userState,
-                            onValueChange = {
-                                userState = it
-                                isSshFormDirty = true
-                                sshTestStatus = null
-                                sshSaveFeedback = null
-                            },
-                            label = stringResource(R.string.servers_settings_screen_user),
-                            modifier = Modifier.weight(1f),
-                            singleLine = true
-                        )
-                        DsPasswordField(
-                            value = passState,
-                            onValueChange = {
-                                passState = it
-                                isSshFormDirty = true
-                                sshTestStatus = null
-                                sshSaveFeedback = null
-                            },
-                            label = stringResource(R.string.settings_dialog_password),
-                            showDescription = stringResource(R.string.settings_dialog_password),
-                            hideDescription = stringResource(R.string.settings_dialog_password),
-                            modifier = Modifier.weight(1f)
-                        )
-                    }
-
-                    if (sshTestStatus != null) {
-                        Spacer(modifier = Modifier.height(6.dp))
-                        DsHintBanner(
-                            text = sshTestStatus ?: "",
-                            tone = if (sshTestStatus?.startsWith("✓") == true) DsStatusTone.SUCCESS
-                            else if (sshTestStatus?.startsWith("✗") == true) DsStatusTone.DANGER
-                            else DsStatusTone.NEUTRAL
-                        )
-                    }
-
-                    Spacer(modifier = Modifier.height(10.dp))
-
-                    DsButton(
-                        text = stringResource(R.string.settings_dialog_test_ssh_connection),
-                        onClick = {
-                            isTestingSsh = true
-                            sshTestStatus = "正在测试到 $hostState 的 SSH 连接…"
-                            coroutineScope.launch {
-                                val res = ai.antigem.data.ssh.SshSessionManager.testConnection(
-                                    host = hostState.trim(),
-                                    port = portState.toIntOrNull() ?: sshPort,
-                                    user = userState.trim(),
-                                    pass = passState
-                                )
-                                isTestingSsh = false
-                                sshTestStatus = if (res.isSuccess) "✓ SSH 连接成功！"
-                                else "✗ 失败：${res.exceptionOrNull()?.localizedMessage ?: "连接被拒绝"}"
-                            }
-                        },
-                        modifier = Modifier.fillMaxWidth(),
-                        kind = DsButtonKind.OUTLINE,
-                        enabled = !isTestingSsh,
-                        loading = isTestingSsh
-                    )
-
-                    if (sshSaveFeedback != null) {
-                        Spacer(modifier = Modifier.height(8.dp))
-                        DsHintBanner(text = sshSaveFeedback ?: "", tone = DsStatusTone.SUCCESS)
-                    }
-
-                    Spacer(modifier = Modifier.height(10.dp))
-
-                    DsButton(
-                        text = stringResource(R.string.settings_dialog_save_ssh_settings),
-                        onClick = {
-                            val p = portState.toIntOrNull() ?: sshPort
-                            val h = hostState.trim()
-                            val u = userState.trim()
-                            val pass = passState
-                            isSshFormDirty = false
-                            settingsWriteScope.launch {
-                                authPrefs.saveSshSettings(h, p, u, pass)
-                            }
-                            sshSaveFeedback = "✓ SSH settings saved successfully!"
-                        },
-                        modifier = Modifier.fillMaxWidth(),
-                        kind = DsButtonKind.PRIMARY,
-                        leadingIcon = Icons.Default.Save
-                    )
+                    DsHintBanner(text = sshSaveFeedback ?: "", tone = DsStatusTone.SUCCESS)
                 }
+
+                Spacer(modifier = Modifier.height(10.dp))
+
+                DsButton(
+                    text = stringResource(R.string.settings_dialog_save_ssh_settings),
+                    onClick = {
+                        val p = portState.toIntOrNull() ?: sshPort
+                        val h = hostState.trim()
+                        val u = userState.trim()
+                        val pass = passState
+                        isSshFormDirty = false
+                        settingsWriteScope.launch {
+                            authPrefs.saveSshSettings(h, p, u, pass)
+                        }
+                        sshSaveFeedback = "✓ SSH settings saved successfully!"
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                    kind = DsButtonKind.PRIMARY
+                )
             }
         }
 
