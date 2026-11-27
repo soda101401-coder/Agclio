@@ -433,8 +433,13 @@ class CodexChatBackend(
             client.rpc("account/login/start", params)
                 .onSuccess { res ->
                     val o = res.obj()
-                    val id = o.str("loginId") ?: return@onSuccess
-                    val url = o.str("verificationUrl") ?: o.str("authUrl") ?: return@onSuccess
+                    val id = o.str("loginId")?.takeIf(String::isNotBlank)
+                    val url = listOfNotNull(o.str("verificationUrl"), o.str("authUrl"))
+                        .firstOrNull(String::isNotBlank)
+                    if (id == null || url == null) {
+                        _toasts.tryEmit("无法启动登录：Codex 未返回完整的浏览器授权信息。")
+                        return@onSuccess
+                    }
                     _login.value = CodexLogin(id, url, o.str("userCode"))
                 }
                 .onFailure { _toasts.tryEmit("无法启动登录：${it.message}") }
