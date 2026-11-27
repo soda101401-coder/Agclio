@@ -956,7 +956,13 @@ private fun RunsView(
 @Composable
 private fun StatusDot(status: RunStatus, modifier: Modifier = Modifier) {
     when (status) {
-        RunStatus.RUNNING -> CircularProgressIndicator(modifier, strokeWidth = 2.dp, color = AppColors.primary)
+        RunStatus.RUNNING -> if (AntiGemDesign.reducedMotion) {
+            Icon(DsRoundedIcons.Play, stringResource(R.string.run_screen_runs),
+                tint = DsRoundedIcons.foreground(), modifier = modifier)
+        } else {
+            CircularProgressIndicator(modifier, strokeWidth = AntiGemDesign.borders.strong,
+                color = DsRoundedIcons.foreground())
+        }
         RunStatus.SUCCEEDED -> Icon(Icons.Filled.CheckCircle, stringResource(R.string.browser_screen_done), tint = AppColors.success, modifier = modifier)
         RunStatus.FAILED -> Icon(Icons.Filled.Error, stringResource(R.string.agent_tool_call_card_failed), tint = AppColors.danger, modifier = modifier)
         RunStatus.STOPPED -> Icon(Icons.Filled.StopCircle, stringResource(R.string.run_screen_stopped), tint = AppColors.editorMuted, modifier = modifier)
@@ -979,8 +985,9 @@ private fun statusLine(run: RunEntry): String {
     }
 }
 
+@Composable
 private fun statusColor(status: RunStatus): Color = when (status) {
-    RunStatus.RUNNING -> AppColors.primary
+    RunStatus.RUNNING -> DsRoundedIcons.foreground()
     RunStatus.SUCCEEDED -> AppColors.success
     RunStatus.FAILED -> AppColors.danger
     RunStatus.STOPPED -> AppColors.editorMuted
@@ -998,15 +1005,15 @@ private fun RunBubble(runs: List<RunEntry>, seen: Set<String>) {
     val target = runs.lastOrNull { it.status == RunStatus.RUNNING } ?: latestUnseen ?: runs.lastOrNull()
     val failed = running == 0 && runs.any { it.status == RunStatus.FAILED && RunPanel.key(it) !in seen }
     val ring = when {
-        running > 0 -> AppColors.primary
+        running > 0 -> DsRoundedIcons.foreground()
         failed -> AppColors.danger
         else -> AppColors.success
     }
 
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val sizePx = with(density) { 56.dp.toPx() }
-        val maxX = constraints.maxWidth - sizePx
-        val maxY = constraints.maxHeight - sizePx
+        val maxX = (constraints.maxWidth - sizePx).coerceAtLeast(0f)
+        val maxY = (constraints.maxHeight - sizePx).coerceAtLeast(0f)
         val startX = with(density) { 12.dp.toPx() }
         val startY = constraints.maxHeight * 0.62f
         Box(
@@ -1020,16 +1027,18 @@ private fun RunBubble(runs: List<RunEntry>, seen: Set<String>) {
             Surface(
                 onClick = { RunPanel.show(target?.id) },
                 shape = CircleShape,
-                color = AppColors.editorPanel,
-                border = BorderStroke(2.dp, ring.copy(alpha = 0.85f)),
+                color = dsGroupedCardColor(),
+                border = BorderStroke(AntiGemDesign.borders.strong, ring.copy(alpha = 0.85f)),
                 shadowElevation = 10.dp,
                 modifier = Modifier.fillMaxSize()
             ) {
                 Box(contentAlignment = Alignment.Center) {
                     when {
                         running > 0 -> {
-                            CircularProgressIndicator(Modifier.size(44.dp), strokeWidth = 2.5.dp, color = AppColors.primary)
-                            Icon(DsRoundedIcons.Play, stringResource(R.string.run_screen_runs), tint = AppColors.primary, modifier = Modifier.size(22.dp))
+                            if (!AntiGemDesign.reducedMotion) {
+                                CircularProgressIndicator(Modifier.size(44.dp), strokeWidth = AntiGemDesign.borders.strong, color = ring)
+                            }
+                            Icon(DsRoundedIcons.Play, stringResource(R.string.run_screen_runs), tint = ring, modifier = Modifier.size(22.dp))
                         }
                         failed -> Icon(DsRoundedIcons.Close, stringResource(R.string.run_screen_a_run_failed), tint = AppColors.danger, modifier = Modifier.size(26.dp))
                         else -> Icon(Icons.Filled.Check, stringResource(R.string.run_screen_runs_finished), tint = AppColors.success, modifier = Modifier.size(26.dp))
@@ -1038,9 +1047,9 @@ private fun RunBubble(runs: List<RunEntry>, seen: Set<String>) {
             }
             if (running > 1) {
                 Box(
-                    Modifier.align(Alignment.TopEnd).size(20.dp).clip(CircleShape).background(AppColors.primary),
+                    Modifier.align(Alignment.TopEnd).size(20.dp).clip(CircleShape).background(MaterialTheme.colorScheme.onSurface),
                     contentAlignment = Alignment.Center
-                ) { Text("$running", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = Color.White) }
+                ) { Text("$running", style = AntiGemDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.surface) }
             }
         }
     }

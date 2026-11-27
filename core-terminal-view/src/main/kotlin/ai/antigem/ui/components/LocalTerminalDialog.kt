@@ -812,7 +812,9 @@ fun LocalTerminalContent(
                     DsAnchoredPopup(
                         expanded = isTabsMenuExpanded,
                         onDismissRequest = { isTabsMenuExpanded = false },
-                        focusable = false
+                        focusable = false,
+                        fitContent = true,
+                        maxMenuWidth = 260.dp
                     ) {
                         sessions.forEach { sess ->
                             val isSelected = sess.id == activeSession.id
@@ -836,7 +838,7 @@ fun LocalTerminalContent(
                                         },
                                         modifier = Modifier.size(32.dp),
                                         tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        iconSize = 16.dp
+                                        iconSize = DsRoundedIcons.popoverSize
                                     )
                                 },
                                 selected = isSelected,
@@ -885,20 +887,19 @@ fun LocalTerminalContent(
                                     imageVector = DsRoundedIcons.Add,
                                     contentDescription = stringResource(R.string.browser_screen_new_tab),
                                     tint = if (!isSyncingTmux) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f),
-                                    modifier = Modifier.size(16.dp)
+                                    modifier = Modifier.size(DsRoundedIcons.popoverSize)
                                 )
-                                Spacer(modifier = Modifier.width(8.dp))
+                                Spacer(modifier = Modifier.width(AntiGemDesign.spacing.sm))
                                 Column {
                                     Text(
                                         text = stringResource(R.string.floating_terminal_inspector_new_session),
                                         color = if (!isSyncingTmux) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f),
-                                        fontSize = 13.sp,
-                                        fontWeight = FontWeight.SemiBold
+                                        style = AntiGemDesign.typography.rowTitle
                                     )
                                     Text(
                                         text = stringResource(R.string.local_terminal_dialog_long_press_to_force_bash_shell),
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        fontSize = 10.sp
+                                        style = AntiGemDesign.typography.rowSubtitle
                                     )
                                 }
                             }
@@ -906,7 +907,10 @@ fun LocalTerminalContent(
                     }
                 }
 
-                if (isSyncingTmux) {
+                if (isSyncingTmux && AntiGemDesign.reducedMotion) {
+                    Icon(DsRoundedIcons.Refresh, contentDescription = stringResource(R.string.agent_sheet_ui_refresh),
+                        tint = AppColors.terminalFg, modifier = Modifier.size(DsRoundedIcons.messageSize))
+                } else if (isSyncingTmux) {
                     CircularProgressIndicator(
                         modifier = Modifier
                             .padding(horizontal = 4.dp)

@@ -3,6 +3,7 @@ package ai.antigem.ui.components
 import ai.antigem.ui.designsystem.DsIconButton
 
 import ai.antigem.ui.designsystem.DsRoundedIcons
+import ai.antigem.ui.designsystem.dsGroupedCardColor
 
 import ai.antigem.core.resources.R
 import androidx.compose.ui.res.stringResource
@@ -10,16 +11,10 @@ import android.view.KeyEvent
 import android.view.MotionEvent
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material.icons.filled.ContentCopy
-import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -51,7 +46,6 @@ fun LocalServerOutputDialog(
     val context = LocalContext.current
     val status by LocalServerManager.status.collectAsState()
     val serverSession by LocalServerManager.serverSession.collectAsState()
-    val isDark = isAppInDarkTheme() || isSystemInDarkTheme()
 
     val authPreferences = remember { AuthPreferences.getInstance(context) }
     val density = androidx.compose.ui.platform.LocalDensity.current
@@ -86,10 +80,10 @@ fun LocalServerOutputDialog(
         }
     }
 
-    val dialogBg = ai.antigem.theme.AppColors.editorBg
-    val dialogBorder = BorderStroke(1.dp, ai.antigem.theme.AppColors.editorBorder)
+    val dialogBg = dsGroupedCardColor()
+    val dialogBorder = BorderStroke(AntiGemDesign.borders.hairline, MaterialTheme.colorScheme.outlineVariant)
     val consoleBg = ai.antigem.theme.AppColors.terminalBg
-    val textPrimary = ai.antigem.theme.AppColors.editorText
+    val textPrimary = MaterialTheme.colorScheme.onSurface
 
     Dialog(
         onDismissRequest = onDismiss,
@@ -103,8 +97,8 @@ fun LocalServerOutputDialog(
             modifier = Modifier
                 .fillMaxWidth(0.96f)
                 .fillMaxHeight(0.85f)
-                .clip(RoundedCornerShape(18.dp)),
-            shape = RoundedCornerShape(18.dp),
+                .clip(RoundedCornerShape(AntiGemDesign.radii.sheet)),
+            shape = RoundedCornerShape(AntiGemDesign.radii.sheet),
             color = dialogBg,
             border = dialogBorder,
             tonalElevation = 0.dp,
@@ -113,7 +107,7 @@ fun LocalServerOutputDialog(
             Column(
                 modifier = Modifier
                     .fillMaxSize()
-                    .padding(14.dp)
+                    .padding(AntiGemDesign.spacing.md)
             ) {
                 // Header Bar
                 Row(
@@ -122,17 +116,18 @@ fun LocalServerOutputDialog(
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
                     Row(
+                        modifier = Modifier.weight(1f),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        horizontalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.sm)
                     ) {
                         // Static Status Dot (no animation/blinking)
                         val dotColor = when (status) {
                             is LocalServerStatus.Running -> ai.antigem.theme.AppColors.success
                             is LocalServerStatus.Starting -> ai.antigem.theme.AppColors.warning
                             is LocalServerStatus.Stopping -> ai.antigem.theme.AppColors.warning
-                            is LocalServerStatus.Stopped -> ai.antigem.theme.AppColors.editorMuted
+                            is LocalServerStatus.Stopped -> MaterialTheme.colorScheme.onSurfaceVariant
                             is LocalServerStatus.Error -> ai.antigem.theme.AppColors.danger
-                            is LocalServerStatus.Idle -> ai.antigem.theme.AppColors.editorMuted
+                            is LocalServerStatus.Idle -> MaterialTheme.colorScheme.onSurfaceVariant
                         }
 
                         Box(
@@ -145,8 +140,7 @@ fun LocalServerOutputDialog(
                         Column {
                             Text(
                                 text = if (AuthPreferences.currentRemoteMode) stringResource(R.string.local_server_output_dialog_server_logs_ssh) else stringResource(R.string.local_server_output_dialog_local_server_logs),
-                                fontSize = 15.sp,
-                                fontWeight = FontWeight.Bold,
+                                style = AntiGemDesign.typography.rowTitle,
                                 color = textPrimary
                             )
 
@@ -161,9 +155,8 @@ fun LocalServerOutputDialog(
 
                             Text(
                                 text = statusText,
-                                fontSize = 11.sp,
-                                color = dotColor,
-                                fontWeight = FontWeight.Medium
+                                style = AntiGemDesign.typography.rowSubtitle,
+                                color = dotColor
                             )
                         }
                     }
@@ -191,9 +184,9 @@ fun LocalServerOutputDialog(
                                     AppToastHelper.showToast("日志已复制", ChatToastType.SUCCESS)
                                 }
                             },
-                            modifier = Modifier.size(34.dp),
+                            modifier = Modifier.size(AntiGemDesign.sizes.touchTarget),
                             tint = textPrimary,
-                            iconSize = 18.dp
+                            iconSize = DsRoundedIcons.toolbarSize
                         )
 
                         // Start Button (only while the server is not running)
@@ -203,9 +196,9 @@ fun LocalServerOutputDialog(
                                 label = stringResource(R.string.local_server_output_dialog_start_server),
                                 onClick = { LocalServerManager.restartServer(context) },
                                 enabled = status !is LocalServerStatus.Stopping,
-                                modifier = Modifier.size(34.dp),
-                                tint = if (status is LocalServerStatus.Stopping) Color.Gray else AppColors.primary,
-                                iconSize = 18.dp
+                                modifier = Modifier.size(AntiGemDesign.sizes.touchTarget),
+                                tint = DsRoundedIcons.foreground(),
+                                iconSize = DsRoundedIcons.toolbarSize
                             )
                         }
 
@@ -215,9 +208,9 @@ fun LocalServerOutputDialog(
                                 icon = DsRoundedIcons.Stop,
                                 label = stringResource(R.string.local_server_output_dialog_stop_server),
                                 onClick = { LocalServerManager.stopServer() },
-                                modifier = Modifier.size(34.dp),
+                                modifier = Modifier.size(AntiGemDesign.sizes.touchTarget),
                                 tint = ai.antigem.theme.AppColors.danger,
-                                iconSize = 20.dp
+                                iconSize = DsRoundedIcons.toolbarSize
                             )
                         }
 
@@ -226,9 +219,9 @@ fun LocalServerOutputDialog(
                             icon = DsRoundedIcons.Close,
                             label = stringResource(R.string.accounts_ui_close),
                             onClick = onDismiss,
-                            modifier = Modifier.size(34.dp),
+                            modifier = Modifier.size(AntiGemDesign.sizes.touchTarget),
                             tint = textPrimary,
-                            iconSize = 20.dp
+                            iconSize = DsRoundedIcons.toolbarSize
                         )
                     }
                 }
@@ -240,7 +233,7 @@ fun LocalServerOutputDialog(
                     modifier = Modifier
                         .fillMaxWidth()
                         .weight(1f)
-                        .clip(RoundedCornerShape(12.dp)),
+                        .clip(RoundedCornerShape(AntiGemDesign.radii.md)),
                     color = consoleBg,
                     border = BorderStroke(1.dp, ai.antigem.theme.AppColors.editorBorder)
                 ) {

@@ -98,7 +98,7 @@ fun AdbConnectScreen(cardBg: Color, cardBorder: BorderStroke) {
         Modifier.fillMaxSize().bouncyVerticalScroll(rememberScrollState()).padding(SettingsDesign.PageGutter),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        StatusCard(state, cardBg, cardBorder)
+        StatusCard(state, cardBg)
 
         state.message?.let { msg ->
             DsHintBanner(
@@ -111,11 +111,11 @@ fun AdbConnectScreen(cardBg: Color, cardBorder: BorderStroke) {
         }
 
         DevToolMenu(listOf(
-            DevToolEntry("ADB 工具", Icons.Outlined.Terminal,
+            DevToolEntry("ADB 工具", DsRoundedIcons.Terminal,
                 if (installed) "已安装" else if (state.adbBroken != null) "需修复" else "未安装", installed) { page = "ADB 工具" },
-            DevToolEntry("开发者选项", Icons.Outlined.Settings, if (devOptionsOn) "已开启" else "未开启", devOptionsOn) { page = "无线调试" },
-            DevToolEntry("无线调试", Icons.Outlined.Wifi, if (wirelessOn) "已开启" else "未开启", wirelessOn) { page = "无线调试" },
-            DevToolEntry("设备配对", Icons.Outlined.Link, if (state.pairedOnce) "已配对" else "未配对", state.pairedOnce) { page = "设备配对" }
+            DevToolEntry("开发者选项", DsRoundedIcons.Settings, if (devOptionsOn) "已开启" else "未开启", devOptionsOn) { page = "无线调试" },
+            DevToolEntry("无线调试", DsRoundedIcons.Network, if (wirelessOn) "已开启" else "未开启", wirelessOn) { page = "无线调试" },
+            DevToolEntry("设备配对", DsRoundedIcons.Link, if (state.pairedOnce) "已配对" else "未配对", state.pairedOnce) { page = "设备配对" }
         ), cardBg)
 
         // Step 4: connect
@@ -175,10 +175,10 @@ fun AdbConnectScreen(cardBg: Color, cardBorder: BorderStroke) {
         }
         SettingsSectionTitle("设备（${state.devices.size}）")
         if (state.devices.isEmpty()) {
-            SettingsContentCard { ai.antigem.ui.designsystem.DsEmptyState(icon = Icons.Outlined.PhonelinkSetup, title = "暂无连接设备") }
+            SettingsContentCard { ai.antigem.ui.designsystem.DsEmptyState(icon = DsRoundedIcons.Device, title = "暂无连接设备") }
         } else ai.antigem.ui.designsystem.DsSettingsGroup(state.devices.size, containerColor = cardBg) { index ->
             val device = state.devices[index]
-            DsSettingsRow(title = device.serial, icon = Icons.Outlined.PhonelinkSetup, trailing = {
+            DsSettingsRow(title = device.serial, icon = DsRoundedIcons.Device, trailing = {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     DsStatusPill(device.state, if (device.state == "device") DsStatusTone.SUCCESS else DsStatusTone.WARNING)
                     DsIconButton(icon = Icons.Outlined.LinkOff, label = stringResource(R.string.agy_cloud_ui_disconnect),
@@ -329,31 +329,28 @@ fun AdbConnectScreen(cardBg: Color, cardBorder: BorderStroke) {
 }
 
 @Composable
-private fun StatusCard(state: AdbConnectManager.State, cardBg: Color, cardBorder: BorderStroke) {
+private fun StatusCard(state: AdbConnectManager.State, cardBg: Color) {
     val connected = state.connectedDevice
     val busy = state.busy
-    val (_, tint, title, subtitle) = when {
-        state.adbBroken != null -> Quad(Icons.Outlined.ErrorOutline, MaterialTheme.colorScheme.error, "ADB 无法启动", "点下方「修复 ADB」")
-        state.adbInstalled == false -> Quad(DsRoundedIcons.Download, Amber, "未安装 ADB", "在下方安装即可开始")
-        connected != null -> Quad(Icons.Outlined.PhonelinkSetup, QuotaGreen, "已连接", connected.serial)
-        busy != null -> Quad(Icons.Outlined.Sync, MaterialTheme.colorScheme.primary, "连接中…", busy)
-        else -> Quad(Icons.Outlined.PhonelinkErase, MaterialTheme.colorScheme.onSurface.copy(alpha = 0.5f), "未连接",
+    val (tint, title, subtitle) = when {
+        state.adbBroken != null -> Triple(MaterialTheme.colorScheme.error, "ADB 无法启动", "点下方「修复 ADB」")
+        state.adbInstalled == false -> Triple(Amber, "未安装 ADB", "在下方安装即可开始")
+        connected != null -> Triple(QuotaGreen, "已连接", connected.serial)
+        busy != null -> Triple(MaterialTheme.colorScheme.onSurfaceVariant, "连接中…", busy)
+        else -> Triple(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.5f), "未连接",
             if (state.pairedOnce) "打开无线调试即可连接" else "配对一次，之后即可连接")
     }
     ai.antigem.ui.designsystem.DsSettingsGroup(1, containerColor = cardBg) {
-        DsSettingsRow(title = "ADB", subtitle = subtitle, icon = Icons.Outlined.PhonelinkSetup,
+        DsSettingsRow(title = "ADB", subtitle = subtitle, icon = DsRoundedIcons.Device,
             trailing = {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(title, style = AntiGemDesign.typography.rowSubtitle, color = tint)
-                    if (state.refreshing) CircularProgressIndicator(Modifier.padding(8.dp).size(18.dp), strokeWidth = 2.dp)
-                    else DsIconButton(icon = DsRoundedIcons.Refresh, label = stringResource(R.string.agent_sheet_ui_refresh),
-                        onClick = { AdbConnectManager.refreshAndConnect() })
+                    DsIconButton(icon = DsRoundedIcons.Refresh, label = stringResource(R.string.agent_sheet_ui_refresh),
+                        onClick = { AdbConnectManager.refreshAndConnect() }, enabled = !state.refreshing, loading = state.refreshing)
                 }
             })
     }
 }
-
-private data class Quad(val icon: ImageVector, val tint: Color, val title: String, val subtitle: String)
 
 @Composable
 internal fun StepCard(
