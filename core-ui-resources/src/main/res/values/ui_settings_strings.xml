@@ -686,13 +686,13 @@
     <string name="settings_dialog_excludes_node_modules_build_caches">"Excludes node_modules &amp; build caches"</string>
     <string name="settings_dialog_full_raw_archive">"Full Raw Archive"</string>
     <string name="settings_dialog_all_files_symlinks_permissions_as_is">"All files, symlinks &amp; permissions as-is"</string>
-    <string name="settings_dialog_select_projects">"Select Projects (%1$s/%2$s):"</string>
+    <string name="settings_dialog_select_projects">"Selected projects (%1$s/%2$s)"</string>
     <string name="settings_dialog_deselect_all">"Deselect All"</string>
     <string name="settings_dialog_no_open_projects_or_workspaces_detected_in">"No open projects or workspaces detected in the IDE."</string>
     <string name="settings_dialog_included_with">"Included with %1$s"</string>
     <string name="settings_dialog_inside">"Inside %1$s"</string>
-    <string name="settings_dialog_backup_selected_projects">"Backup %1$s Selected Projects"</string>
-    <string name="settings_dialog_backup_selected_projects_workspace_roots">"Backup %1$s Selected Projects (%2$s workspace roots)"</string>
+    <string name="settings_dialog_backup_selected_projects">"Back up %1$s projects"</string>
+    <string name="settings_dialog_backup_selected_projects_workspace_roots">"Back up %2$s folders (covering %1$s items)"</string>
     <string name="settings_dialog_select_a_projects_backup_archive_zip_to">"Select a projects backup archive (.zip) to restore projects to their workspace locations."</string>
     <string name="settings_dialog_projects_archive_file_path">"Projects Archive File Path"</string>
     <string name="settings_dialog_inspecting_archive_contents_manifest">"Inspecting archive contents &amp; manifest..."</string>
