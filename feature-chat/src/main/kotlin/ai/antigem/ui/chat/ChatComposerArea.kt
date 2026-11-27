@@ -106,7 +106,8 @@ internal data class ChatComposerUiState(
     val isAttachmentMenuOpen: Boolean = false,
     val isModelPopoverOpen: Boolean = false,
     val showModelQuota: Boolean = true,
-    val showContextUsage: Boolean = true
+    val showContextUsage: Boolean = true,
+    val contextAtComposerTop: Boolean = false
 )
 
 @Stable
@@ -508,6 +509,7 @@ internal fun ChatComposerArea(
                     showTopFade = !isAtBottom && messages.isNotEmpty(),
                     isAttachmentMenuOpen = state.isAttachmentMenuOpen,
                     contextState = if (state.showContextUsage) state.activeContextState else null,
+                    contextAtTop = state.contextAtComposerTop,
                     onOpenContextDetails = { callbacks.onOpenChatTelemetry() },
                     isOnline = if (hasBackendControls) activeControls?.canSend == true else if (isPaseoChat) paseoConnected else if (isCodexChat) codexState != ai.antigem.data.agent.codex.CodexState.OFFLINE && codexState != ai.antigem.data.agent.codex.CodexState.NOT_INSTALLED && codexState != ai.antigem.data.agent.codex.CodexState.DISABLED && codexState != ai.antigem.data.agent.codex.CodexState.OUTDATED
                         else if (isOpenCodeChat) !openCodeState.isBlocking else if (isClaudeChat) !claudeState.isBlocking else systemConnectionState.canSend,

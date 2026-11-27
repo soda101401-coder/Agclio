@@ -106,7 +106,8 @@ fun ChatInputBar(
     modifier: Modifier = Modifier,
     showStopWhileSending: Boolean = false,
     onComposerWidthChanged: ((Int) -> Unit)? = null,
-    composerActions: (@Composable () -> Unit)? = null
+    composerActions: (@Composable () -> Unit)? = null,
+    contextAtTop: Boolean = false
 ) {
     val context = LocalContext.current
     val focusManager = LocalFocusManager.current
@@ -196,17 +197,20 @@ fun ChatInputBar(
                     MaterialTheme.colorScheme.outlineVariant
                 )
             ) {
-                    val showContextProgress = contextState != null
+                    val showContextProgress = contextState != null && !contextAtTop
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(
                                 start = 12.dp,
                                 end = 12.dp,
-                                top = 8.dp,
+                                top = if (contextState != null && contextAtTop) 0.dp else 8.dp,
                                 bottom = if (showContextProgress) 0.dp else 8.dp
                             )
                     ) {
+                        if (contextState != null && contextAtTop) {
+                            EmbeddedContextProgressLine(contextState, isDark, { onOpenContextDetails?.invoke() }, atTop = true, insetFromGlow = showActiveGlow)
+                        }
                         if (isTranscribingAudio) {
                             Surface(
                                 shape = RoundedCornerShape(10.dp),
@@ -674,8 +678,8 @@ fun ChatInputBar(
                         }
                     }
 
-                    // 4. Embedded subtle context-capacity progress line (72% width, 2.5dp height, 7dp from bottom edge)
-                    if (contextState != null) {
+                    // Bottom position retains the original 2dp progress line.
+                    if (contextState != null && !contextAtTop) {
                         EmbeddedContextProgressLine(
                             contextState = contextState,
                             isDark = isDark,
@@ -693,7 +697,9 @@ fun ChatInputBar(
 private fun EmbeddedContextProgressLine(
     contextState: ai.antigem.domain.model.ContextWindowState,
     isDark: Boolean,
-    onClick: () -> Unit
+    onClick: () -> Unit,
+    atTop: Boolean = false,
+    insetFromGlow: Boolean = false
 ) {
     val current = contextState.currentTokens.value
     val threshold = contextState.autoCompactionThresholdTokens.value
@@ -747,12 +753,12 @@ private fun EmbeddedContextProgressLine(
                 indication = null,
                 onClick = onClick
             )
-            .padding(bottom = 7.dp),
-        contentAlignment = Alignment.BottomCenter
+            .padding(top = if (atTop) (if (insetFromGlow) 4.dp else 0.dp) else 0.dp, bottom = if (atTop) 0.dp else 7.dp),
+        contentAlignment = if (atTop) Alignment.TopCenter else Alignment.BottomCenter
     ) {
         Box(
             modifier = Modifier
-                .fillMaxWidth(0.72f)
+                .fillMaxWidth(if (atTop) 0.82f else 0.72f)
                 .height(2.dp)
                 .clip(CircleShape)
                 .background(trackColor)

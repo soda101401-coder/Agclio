@@ -2,4 +2,12 @@
 <resources>
     <string name="agclio_context_capsule">Context on top capsule</string>
     <string name="agclio_context_long_press">View context and usage</string>
+    <string name="agclio_context_position">Context indicator position</string>
+    <string name="agclio_context_position_capsule">Top capsule</string>
+    <string name="agclio_context_position_upper">Composer top</string>
+    <string name="agclio_context_position_bottom">Bottom line</string>
+    <string name="agclio_capsule_long_press">Capsule long press</string>
+    <string name="agclio_capsule_action_context">Context</string>
+    <string name="agclio_capsule_action_model">Models</string>
+    <string name="agclio_capsule_double_tap_hint">Double tap the capsule to view context.</string>
 </resources>

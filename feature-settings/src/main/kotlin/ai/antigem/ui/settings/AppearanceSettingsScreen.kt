@@ -253,7 +253,8 @@ private fun AppearanceSubScreen(
     val navCtx = LocalContext.current
     LaunchedEffect(navCtx) { ai.antigem.data.preferences.ChatNavStylePrefs.ensureInit(navCtx) }
     val navStyle by ai.antigem.data.preferences.ChatNavStylePrefs.style.collectAsState()
-    val contextOnCapsule by ai.antigem.data.preferences.ChatNavStylePrefs.contextOnCapsule.collectAsState()
+    val contextPosition by ai.antigem.data.preferences.ChatNavStylePrefs.contextPosition.collectAsState()
+    val capsuleLongPress by ai.antigem.data.preferences.ChatNavStylePrefs.longPressAction.collectAsState()
     val displayPolicy by ai.antigem.data.preferences.ChatDisplayPrefs.policy.collectAsState()
     LaunchedEffect(navCtx) { ai.antigem.data.preferences.ComposerGlowPrefs.init(navCtx) }
     val glow by ai.antigem.data.preferences.ComposerGlowPrefs.config.collectAsState()
@@ -316,10 +317,28 @@ private fun AppearanceSubScreen(
                             )
                         )
                     SettingsSegments(navStyleOptions.map { it.value to it.label }, navStyle, { style -> ai.antigem.data.preferences.ChatNavStylePrefs.setStyle(navCtx, style) })
-                    if (navStyle == ai.antigem.data.preferences.ChatNavStyle.COLLAPSIBLE_CAPSULE_BOTTOM_WORKSPACE) {
-                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                            Text(stringResource(R.string.agclio_context_capsule), style = AntiGemDesign.typography.rowTitle, modifier = Modifier.weight(1f))
-                            DsSwitch(contextOnCapsule, { enabled -> ai.antigem.data.preferences.ChatNavStylePrefs.setContextOnCapsule(navCtx, enabled) })
+                    val capsuleAvailable = navStyle == ai.antigem.data.preferences.ChatNavStyle.COLLAPSIBLE_CAPSULE_BOTTOM_WORKSPACE
+                    val positions = buildList {
+                        if (capsuleAvailable) add(ai.antigem.data.preferences.ContextIndicatorPosition.TOP_CAPSULE to stringResource(R.string.agclio_context_position_capsule))
+                        add(ai.antigem.data.preferences.ContextIndicatorPosition.COMPOSER_TOP to stringResource(R.string.agclio_context_position_upper))
+                        add(ai.antigem.data.preferences.ContextIndicatorPosition.COMPOSER_BOTTOM to stringResource(R.string.agclio_context_position_bottom))
+                    }
+                    val effectivePosition = if (!capsuleAvailable && contextPosition == ai.antigem.data.preferences.ContextIndicatorPosition.TOP_CAPSULE)
+                        ai.antigem.data.preferences.ContextIndicatorPosition.COMPOSER_BOTTOM else contextPosition
+                    Text(stringResource(R.string.agclio_context_position), style = AntiGemDesign.typography.rowTitle)
+                    SettingsSegments(positions, effectivePosition, { ai.antigem.data.preferences.ChatNavStylePrefs.setContextPosition(navCtx, it) })
+                    if (capsuleAvailable) {
+                        Text(stringResource(R.string.agclio_capsule_long_press), style = AntiGemDesign.typography.rowTitle)
+                        SettingsSegments(
+                            listOf(
+                                ai.antigem.data.preferences.CapsuleLongPressAction.CONTEXT to stringResource(R.string.agclio_capsule_action_context),
+                                ai.antigem.data.preferences.CapsuleLongPressAction.MODEL to stringResource(R.string.agclio_capsule_action_model)
+                            ),
+                            capsuleLongPress,
+                            { ai.antigem.data.preferences.ChatNavStylePrefs.setLongPressAction(navCtx, it) }
+                        )
+                        if (capsuleLongPress == ai.antigem.data.preferences.CapsuleLongPressAction.MODEL && effectivePosition == ai.antigem.data.preferences.ContextIndicatorPosition.TOP_CAPSULE) {
+                            Text(stringResource(R.string.agclio_capsule_double_tap_hint), style = AntiGemDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                     }
                 }

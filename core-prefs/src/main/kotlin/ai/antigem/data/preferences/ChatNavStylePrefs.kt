@@ -15,18 +15,26 @@ enum class ChatNavStyle {
 /**
  * Persistent preference for choosing between the two Grok-inspired chat navigation layouts.
  */
+enum class ContextIndicatorPosition { TOP_CAPSULE, COMPOSER_TOP, COMPOSER_BOTTOM }
+
+enum class CapsuleLongPressAction { CONTEXT, MODEL }
+
 object ChatNavStylePrefs {
     private const val PREFS_NAME = "chat_nav_style_prefs"
     private const val KEY_STYLE = "nav_style"
-    private const val KEY_CONTEXT_ON_CAPSULE = "context_on_capsule"
+    private const val KEY_CONTEXT_ON_CAPSULE = "context_on_capsule" // legacy migration only
+    private const val KEY_CONTEXT_POSITION = "context_indicator_position"
+    private const val KEY_LONG_PRESS = "capsule_long_press"
 
     @Volatile
     private var prefs: android.content.SharedPreferences? = null
 
     private val _style = MutableStateFlow(ChatNavStyle.FLOATING_DROPDOWN)
     val style: StateFlow<ChatNavStyle> = _style.asStateFlow()
-    private val _contextOnCapsule = MutableStateFlow(true)
-    val contextOnCapsule: StateFlow<Boolean> = _contextOnCapsule.asStateFlow()
+    private val _contextPosition = MutableStateFlow(ContextIndicatorPosition.TOP_CAPSULE)
+    val contextPosition: StateFlow<ContextIndicatorPosition> = _contextPosition.asStateFlow()
+    private val _longPressAction = MutableStateFlow(CapsuleLongPressAction.CONTEXT)
+    val longPressAction: StateFlow<CapsuleLongPressAction> = _longPressAction.asStateFlow()
 
     @Synchronized
     fun ensureInit(context: Context) {
@@ -36,13 +44,21 @@ object ChatNavStylePrefs {
         val saved = sp.getString(KEY_STYLE, ChatNavStyle.FLOATING_DROPDOWN.name)
         _style.value = ChatNavStyle.entries.firstOrNull { it.name == saved }
             ?: ChatNavStyle.FLOATING_DROPDOWN
-        _contextOnCapsule.value = sp.getBoolean(KEY_CONTEXT_ON_CAPSULE, true)
+        val legacyPosition = if (sp.getBoolean(KEY_CONTEXT_ON_CAPSULE, true)) ContextIndicatorPosition.TOP_CAPSULE else ContextIndicatorPosition.COMPOSER_BOTTOM
+        _contextPosition.value = ContextIndicatorPosition.entries.firstOrNull { it.name == sp.getString(KEY_CONTEXT_POSITION, null) } ?: legacyPosition
+        _longPressAction.value = CapsuleLongPressAction.entries.firstOrNull { it.name == sp.getString(KEY_LONG_PRESS, null) } ?: CapsuleLongPressAction.CONTEXT
     }
 
-    fun setContextOnCapsule(context: Context, enabled: Boolean) {
+    fun setContextPosition(context: Context, position: ContextIndicatorPosition) {
         ensureInit(context)
-        _contextOnCapsule.value = enabled
-        prefs?.edit()?.putBoolean(KEY_CONTEXT_ON_CAPSULE, enabled)?.apply()
+        _contextPosition.value = position
+        prefs?.edit()?.putString(KEY_CONTEXT_POSITION, position.name)?.remove(KEY_CONTEXT_ON_CAPSULE)?.apply()
+    }
+
+    fun setLongPressAction(context: Context, action: CapsuleLongPressAction) {
+        ensureInit(context)
+        _longPressAction.value = action
+        prefs?.edit()?.putString(KEY_LONG_PRESS, action.name)?.apply()
     }
 
     fun setStyle(context: Context, style: ChatNavStyle) {

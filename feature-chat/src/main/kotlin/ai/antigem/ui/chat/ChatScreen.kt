@@ -252,8 +252,9 @@ fun ChatScreen(
     val showModelQuota by viewModel.authPreferences.showModelQuota.collectAsState(initial = true)
     val showContextUsage by viewModel.authPreferences.showContextUsage.collectAsState(initial = true)
     val contextNavStyle by ai.antigem.data.preferences.ChatNavStylePrefs.style.collectAsState()
-    val contextOnCapsule by ai.antigem.data.preferences.ChatNavStylePrefs.contextOnCapsule.collectAsState()
-    val showTopContext = showContextUsage && contextOnCapsule && contextNavStyle == ai.antigem.data.preferences.ChatNavStyle.COLLAPSIBLE_CAPSULE_BOTTOM_WORKSPACE
+    val contextPosition by ai.antigem.data.preferences.ChatNavStylePrefs.contextPosition.collectAsState()
+    val capsuleLongPress by ai.antigem.data.preferences.ChatNavStylePrefs.longPressAction.collectAsState()
+    val showTopContext = showContextUsage && contextPosition == ai.antigem.data.preferences.ContextIndicatorPosition.TOP_CAPSULE && contextNavStyle == ai.antigem.data.preferences.ChatNavStyle.COLLAPSIBLE_CAPSULE_BOTTOM_WORKSPACE
     val showArchivedChats by viewModel.showArchivedChats.collectAsState()
     val chatHeaderItems by viewModel.chatHeaderItems.collectAsState()
     val hasSeenTerminalLauncherOnboarding by viewModel.authPreferences.hasSeenTerminalLauncherOnboarding.collectAsState(initial = true)
@@ -1297,6 +1298,8 @@ fun ChatScreen(
             onOpenPaseoWorkspaceDialog = { showPaseoWorkspaceDialog = true },
             onOpenChatTelemetry = { showChatTelemetryDialog = true },
             showTopContext = showTopContext,
+            longPressOpensModel = capsuleLongPress == ai.antigem.data.preferences.CapsuleLongPressAction.MODEL && !isReadOnlyChat,
+            onOpenModelPicker = { showModelSelector = true },
             contextState = activeContextState,
             sessionUsage = activeSessionUsage,
             onOpenLocalServerOutput = { showLocalServerOutputDialog = true },
@@ -1429,7 +1432,8 @@ fun ChatScreen(
         isAttachmentMenuOpen = showAttachmentSelector,
         isModelPopoverOpen = showModelPopover,
         showModelQuota = showModelQuota,
-        showContextUsage = showContextUsage && !showTopContext
+        showContextUsage = showContextUsage && !showTopContext,
+        contextAtComposerTop = contextPosition == ai.antigem.data.preferences.ContextIndicatorPosition.COMPOSER_TOP
     )
     val composerCallbacks = ChatComposerCallbacks(
         openClaudeSetup = openClaudeSetup,

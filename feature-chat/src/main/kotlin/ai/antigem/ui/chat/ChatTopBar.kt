@@ -199,6 +199,8 @@ internal fun ChatTopBar(
     onOpenPaseoWorkspaceDialog: () -> Unit,
     onOpenChatTelemetry: () -> Unit,
     showTopContext: Boolean = false,
+    longPressOpensModel: Boolean = false,
+    onOpenModelPicker: () -> Unit = {},
     contextState: ContextWindowState = ContextWindowState.EMPTY,
     sessionUsage: SessionUsageSummary = SessionUsageSummary.EMPTY,
     onOpenLocalServerOutput: () -> Unit,
@@ -319,7 +321,7 @@ internal fun ChatTopBar(
                 var showAgentDropdown by remember { mutableStateOf(false) }
                 var showWorkspaceDropdown by remember { mutableStateOf(false) }
                 var capsuleExpanded by remember { mutableStateOf(false) }
-                var contextPanelOpen by remember(currentConv?.id, activeAgent, showTopContext) { mutableStateOf(false) }
+                var contextPanelOpen by remember(currentConv?.id, activeAgent, showTopContext, longPressOpensModel) { mutableStateOf(false) }
 
                 val recentWorkspaces = remember(conversations, currentConv?.workspaceUri) {
                     val paths = linkedSetOf<String>()
@@ -481,8 +483,16 @@ internal fun ChatTopBar(
                                                 interactionSource = interaction,
                                                 indication = ripple(),
                                                 role = Role.Button,
-                                                onLongClickLabel = if (showTopContext) stringResource(R.string.agclio_context_long_press) else null,
-                                                onLongClick = if (showTopContext) {{ contextPanelOpen = true }} else null,
+                                                onLongClickLabel = stringResource(if (longPressOpensModel) R.string.agclio_capsule_action_model else R.string.agclio_context_long_press),
+                                                onLongClick = {
+                                                    if (longPressOpensModel) {
+                                                        contextPanelOpen = false
+                                                        onOpenModelPicker()
+                                                    } else {
+                                                        contextPanelOpen = true
+                                                    }
+                                                },
+                                                onDoubleClick = if (showTopContext && longPressOpensModel) ({ contextPanelOpen = true }) else null,
                                                 onClick = {
                                                     if (orderedAgents.size > 1) {
                                                         capsuleExpanded = true
@@ -521,7 +531,7 @@ internal fun ChatTopBar(
                                 }
                             }
                         }
-                        if (showTopContext) {
+                        if (!longPressOpensModel || showTopContext) {
                             DsAnchoredPopup(
                                 expanded = contextPanelOpen,
                                 onDismissRequest = { contextPanelOpen = false },
