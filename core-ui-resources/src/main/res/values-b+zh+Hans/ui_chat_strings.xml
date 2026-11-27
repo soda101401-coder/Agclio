@@ -104,4 +104,11 @@
     <string name="reply_usage_requests">模型请求</string>
     <string name="reply_usage_updated_at">更新时间</string>
     <string name="reply_usage_model_copied">模型名称已复制</string>
+    <string name="paseo_composer_more_actions">更多聊天操作</string>
+    <string name="paseo_composer_show_steps">显示所有工具步骤</string>
+    <string name="paseo_composer_fold_steps">折叠已完成的工具步骤</string>
+    <string name="paseo_composer_delegate">委派任务</string>
+    <string name="paseo_composer_context_percent">上下文 %1$d%%</string>
+    <string name="paseo_composer_steer">补充当前任务</string>
+    <string name="paseo_composer_interrupt">中断后发送</string>
 </resources>
