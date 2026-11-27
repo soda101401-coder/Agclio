@@ -1,5 +1,9 @@
 package ai.antigem.ui.files
 
+import androidx.core.view.WindowCompat
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.window.DialogWindowProvider
+import androidx.compose.ui.platform.LocalView
 import ai.antigem.ui.designsystem.DsAnchoredPopup
 import ai.antigem.ui.designsystem.DsActionItem
 
@@ -591,7 +595,10 @@ fun FileExplorer(
         }
     }
 
-    val shown = remember(entries, settings) { arrange(entries, settings) }
+    val pickingFolder = onConfirmFolder != null && onPickFile == null && onPickFiles == null && onSave == null
+    val shown = remember(entries, settings, pickingFolder) {
+        arrange(entries, if (pickingFolder) settings.copy(foldersFirst = true) else settings)
+    }
     val visible: List<ExplorerEntry> = when {
         searching && deep -> deepResults.orEmpty()
         searching && query.isNotBlank() -> shown.filter { it.name.contains(query.trim(), ignoreCase = true) }
@@ -601,7 +608,6 @@ fun FileExplorer(
     val crumbs = remember(path, home) { crumbsFor(path, home) }
     val folderName = crumbs.lastOrNull()?.label ?: path
     val existingNames = remember(entries) { entries.map { it.name }.toSet() }
-    val pickingFolder = onConfirmFolder != null && onPickFile == null && onSave == null
 
     BackHandler(enabled = isVisible && (selecting || searching || history.isNotEmpty() || inDialog)) {
         when {
@@ -711,19 +717,27 @@ fun FileExplorer(
                                 Icon(if (settings.grid) Icons.AutoMirrored.Outlined.ViewList else Icons.Outlined.GridView, contentDescription = if (settings.grid) stringResource(R.string.file_explorer_list_view) else stringResource(R.string.file_explorer_grid_view))
                             }
                             Box {
-                                IconButton(onClick = { menuOpen = true }) { Icon(Icons.Outlined.MoreVert, contentDescription = stringResource(R.string.text_selection_more)) }
-                                DsAnchoredPopup(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+                                IconButton(onClick = { viewOptionsOpen = false; menuOpen = true }) { Icon(Icons.Outlined.MoreVert, contentDescription = stringResource(R.string.text_selection_more)) }
+                                DsAnchoredPopup(expanded = menuOpen, onDismissRequest = { menuOpen = false; viewOptionsOpen = false },
+                                    fitContent = true) {
+                                    if (viewOptionsOpen) {
+                                        var remembered by remember { mutableIntStateOf(ExplorerPrefs.rememberedExtensions().size) }
+                                        ViewOptionsContent(settings, pickingFolder,
+                                            onChange = { ExplorerPrefs.update(it) },
+                                            rememberedCount = remembered,
+                                            onForgetChoices = { ExplorerPrefs.forgetChoices(); remembered = 0; snack(context.getString(R.string.workspace_file_open_with_cleared)) })
+                                    } else {
                                     DsActionItem(text = { Text(stringResource(R.string.file_explorer_new_folder)) }, leadingIcon = { Icon(Icons.Outlined.CreateNewFolder, null) }, onClick = { menuOpen = false; newIsDir = true })
                                     DsActionItem(text = { Text(stringResource(R.string.file_explorer_new_file)) }, leadingIcon = { Icon(Icons.Outlined.NoteAdd, null) }, onClick = { menuOpen = false; newIsDir = false })
                                     DsHairlineDivider()
-                                    DsActionItem(text = { Text(stringResource(R.string.claude_providers_page_select_all)) }, leadingIcon = { Icon(Icons.Outlined.SelectAll, null) }, onClick = { menuOpen = false; visible.forEach { selected[it.path] = it } })
+                                    if (!pickingFolder) DsActionItem(text = { Text(stringResource(R.string.claude_providers_page_select_all)) }, leadingIcon = { Icon(Icons.Outlined.SelectAll, null) }, onClick = { menuOpen = false; visible.forEach { selected[it.path] = it } })
                                     DsActionItem(
                                         text = { Text(stringResource(R.string.file_explorer_show_hidden_files)) },
                                         leadingIcon = { Icon(if (settings.showHidden) Icons.Outlined.Visibility else Icons.Outlined.VisibilityOff, null) },
                                         trailingIcon = { DsCheckbox(checked = settings.showHidden, onCheckedChange = null) },
                                         onClick = { ExplorerPrefs.update { it.copy(showHidden = !it.showHidden) } }
                                     )
-                                    DsActionItem(text = { Text(stringResource(R.string.file_explorer_sort_view)) }, leadingIcon = { Icon(Icons.Outlined.Sort, null) }, onClick = { menuOpen = false; viewOptionsOpen = true })
+                                    DsActionItem(text = { Text(stringResource(R.string.file_explorer_sort_view)) }, leadingIcon = { Icon(Icons.Outlined.Sort, null) }, onClick = { viewOptionsOpen = true })
                                     DsActionItem(text = { Text(stringResource(R.string.agent_sheet_ui_refresh)) }, leadingIcon = { Icon(Icons.Outlined.Refresh, null) }, onClick = { menuOpen = false; reload(silent = false) })
                                     DsHairlineDivider()
                                     if (onOpenFolderInIde != null && side == ExplorerSide.BRIDGE) {
@@ -734,6 +748,7 @@ fun FileExplorer(
                                         menuOpen = false
                                         detailsFor = ExplorerEntry(name = path.trimEnd('/').substringAfterLast('/').ifBlank { "/" }, path = path, isDir = true, childCount = entries.size)
                                     })
+                                    }
                                 }
                             }
                         }
@@ -839,6 +854,7 @@ fun FileExplorer(
             AnimatedVisibility(!selecting && !searching && loaded, enter = fadeIn(), exit = fadeOut()) {
                 FloatingActionButton(
                     onClick = { createOpen = true },
+                    modifier = Modifier.size(44.dp),
                     shape = CircleShape,
                     containerColor = dsHighContrastFill(),
                     contentColor = dsOnHighContrastFill()
@@ -1014,17 +1030,6 @@ fun FileExplorer(
         PlacesSheet(
             roots = roots, projects = projects, recent = ExplorerPrefs.recentFolders(), currentPath = path,
             onPick = { placesOpen = false; go(it) }, onDismiss = { placesOpen = false }
-        )
-    }
-
-    if (viewOptionsOpen) {
-        var remembered by remember { mutableIntStateOf(ExplorerPrefs.rememberedExtensions().size) }
-        ViewOptionsSheet(
-            settings = settings,
-            onChange = { ExplorerPrefs.update(it) },
-            rememberedCount = remembered,
-            onForgetChoices = { ExplorerPrefs.forgetChoices(); remembered = 0; snack(context.getString(R.string.workspace_file_open_with_cleared)) },
-            onDismiss = { viewOptionsOpen = false }
         )
     }
 
@@ -1305,6 +1310,17 @@ fun FileExplorerDialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)
     ) {
+        val view = LocalView.current
+        val window = (view.parent as? DialogWindowProvider)?.window
+        val darkIcons = MaterialTheme.colorScheme.background.luminance() > 0.179f
+        SideEffect {
+            window?.let {
+                WindowCompat.getInsetsController(it, view).apply {
+                    isAppearanceLightStatusBars = darkIcons
+                    isAppearanceLightNavigationBars = darkIcons
+                }
+            }
+        }
         Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
             FileExplorer(
                 stateKey = stateKey,
@@ -1378,7 +1394,7 @@ private fun SelectionBar(
         IconButton(onClick = onDelete) { Icon(Icons.Outlined.Delete, contentDescription = stringResource(R.string.browser_screen_delete), tint = MaterialTheme.colorScheme.error) }
         Box {
             IconButton(onClick = { onMenu(true) }) { Icon(Icons.Outlined.MoreVert, contentDescription = stringResource(R.string.text_selection_more)) }
-            DsAnchoredPopup(expanded = menuOpen, onDismissRequest = { onMenu(false) }, content = menu)
+            DsAnchoredPopup(expanded = menuOpen, onDismissRequest = { onMenu(false) }, fitContent = true, content = menu)
         }
     }
 }
@@ -1457,7 +1473,7 @@ private fun ConfirmFolderBar(folderName: String, path: String, label: String, en
         Column {
             DsHairlineDivider()
             Row(Modifier.padding(horizontal = AntiGemDesign.spacing.screenHorizontal, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-                Icon(Icons.Outlined.Folder, null, tint = MaterialTheme.colorScheme.onSurface, modifier = Modifier.size(22.dp))
+                ExplorerFolderIcon(24.dp)
                 Spacer(Modifier.width(10.dp))
                 Column(Modifier.weight(1f)) {
                     Text(folderName, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -1620,7 +1636,7 @@ private fun FolderTabs(
             IconButton(onClick = { if (showSides) addMenu = true else onAdd(ExplorerSide.BRIDGE) }) {
                 Icon(Icons.Outlined.Add, contentDescription = stringResource(R.string.browser_screen_new_tab_2))
             }
-            DsAnchoredPopup(expanded = addMenu, onDismissRequest = { addMenu = false }) {
+            DsAnchoredPopup(expanded = addMenu, onDismissRequest = { addMenu = false }, fitContent = true) {
                 DsActionItem(text = { Text(stringResource(R.string.file_explorer_new_tab_on, bridgeName.toString())) }, leadingIcon = { Icon(Icons.Outlined.Computer, null) },
                     onClick = { addMenu = false; onAdd(ExplorerSide.BRIDGE) })
                 DsActionItem(text = { Text(stringResource(R.string.file_explorer_new_tab_on_this_phone)) }, leadingIcon = { Icon(Icons.Outlined.PhoneAndroid, null) },

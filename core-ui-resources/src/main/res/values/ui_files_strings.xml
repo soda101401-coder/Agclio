@@ -63,10 +63,10 @@
     <string name="file_explorer_new_folder">"New folder"</string>
     <string name="file_explorer_new_file">"New file"</string>
     <string name="file_explorer_show_hidden_files">"Show hidden files"</string>
-    <string name="file_explorer_sort_view">"Sort &amp; view…"</string>
+    <string name="file_explorer_sort_view">Sort &amp; view</string>
     <string name="file_explorer_open_this_folder_in_ide">"Open this folder in IDE"</string>
-    <string name="file_explorer_copy_folder_path">"Copy folder path"</string>
-    <string name="file_explorer_folder_details">"Folder details"</string>
+    <string name="file_explorer_copy_folder_path">Copy path</string>
+    <string name="file_explorer_folder_details">Details</string>
     <string name="file_explorer_go_home">"Go home"</string>
     <string name="file_explorer_searching_all_subfolders_of">"Searching all subfolders of %1$s…"</string>
     <string name="file_explorer_replace">"Replace \"%1$s\"?"</string>
@@ -105,4 +105,6 @@
     <string name="incoming_share_dialog_files_received">"%1$s files received"</string>
     <string name="incoming_share_dialog_what_would_you_like_to_do_with">"What would you like to do with it?"</string>
     <string name="incoming_share_dialog_in_total_what_would_you_like_to">"%1$s in total. What would you like to do?"</string>
+    <string name="agclio_explorer_size_count">Size / item count</string>
+    <string name="agclio_explorer_sort_direction">Sort direction</string>
 </resources>

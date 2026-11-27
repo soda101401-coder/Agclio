@@ -63,10 +63,10 @@
     <string name="file_explorer_new_folder">"新建文件夹"</string>
     <string name="file_explorer_new_file">"新文件"</string>
     <string name="file_explorer_show_hidden_files">"显示隐藏文件"</string>
-    <string name="file_explorer_sort_view">"排序并查看…"</string>
+    <string name="file_explorer_sort_view">排序与查看</string>
     <string name="file_explorer_open_this_folder_in_ide">"在 IDE 中打开该文件夹"</string>
-    <string name="file_explorer_copy_folder_path">"复制文件夹路径"</string>
-    <string name="file_explorer_folder_details">"文件夹详细信息"</string>
+    <string name="file_explorer_copy_folder_path">复制路径</string>
+    <string name="file_explorer_folder_details">详细信息</string>
     <string name="file_explorer_go_home">"回家吧"</string>
     <string name="file_explorer_searching_all_subfolders_of">"正在搜索 %1$s 的所有子文件夹…"</string>
     <string name="file_explorer_replace">"替换“%1$s”？"</string>
@@ -105,4 +105,6 @@
     <string name="incoming_share_dialog_files_received">"收到 %1$s 文件"</string>
     <string name="incoming_share_dialog_what_would_you_like_to_do_with">"你想用它做什么？"</string>
     <string name="incoming_share_dialog_in_total_what_would_you_like_to">"总共 %1$s。你想做什么？"</string>
+    <string name="agclio_explorer_size_count">大小 / 项数</string>
+    <string name="agclio_explorer_sort_direction">排序方向</string>
 </resources>

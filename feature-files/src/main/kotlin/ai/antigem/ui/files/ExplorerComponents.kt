@@ -1,9 +1,13 @@
 package ai.antigem.ui.files
 
+import ai.antigem.ui.designsystem.DsSelectionCheck
+import androidx.compose.ui.graphics.vector.PathParser
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.SolidColor
 import ai.antigem.core.resources.R
 import androidx.compose.ui.res.stringResource
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
@@ -88,6 +92,24 @@ internal fun entrySubtitle(e: ExplorerEntry): String = if (e.isDir) {
 
 // ---------------- icon tile / thumbnail ----------------
 
+// Approved rounded, hollow folder silhouette. Shared by list, grid and folder confirmation.
+internal val ExplorerFolderVector: ImageVector by lazy {
+    ImageVector.Builder(name = "ExplorerFolder", defaultWidth = 30.dp, defaultHeight = 28.dp,
+        viewportWidth = 30f, viewportHeight = 28f)
+        .addPath(
+            pathData = PathParser().parsePathString("M3.5 9V7.5Q3.5 4.5 6.5 4.5H10Q11.2 4.5 12.1 5.7L13.3 7.2Q13.8 7.8 15 7.8H23.5Q26.5 7.8 26.5 10.8V20.5Q26.5 23.5 23.5 23.5H6.5Q3.5 23.5 3.5 20.5Z").toNodes(),
+            fill = null, stroke = SolidColor(Color.Black), strokeLineWidth = 2f,
+            strokeLineCap = StrokeCap.Round, strokeLineJoin = StrokeJoin.Round
+        ).build()
+}
+
+@Composable
+internal fun ExplorerFolderIcon(size: Dp, modifier: Modifier = Modifier) {
+    Icon(ExplorerFolderVector, contentDescription = null,
+        tint = if (isAppInDarkTheme()) Color.White else Color.Black,
+        modifier = modifier.size(size))
+}
+
 @Composable
 internal fun EntryIcon(entry: ExplorerEntry, size: Dp, thumbnails: Boolean, corner: Dp = 12.dp) {
     val folderColor = MaterialTheme.colorScheme.primary
@@ -99,16 +121,16 @@ internal fun EntryIcon(entry: ExplorerEntry, size: Dp, thumbnails: Boolean, corn
         modifier = Modifier
             .size(size)
             .clip(shape)
-            .background(tint.copy(alpha = if (kind == FileKind.FOLDER) 0.16f else 0.13f)),
+            .background(if (entry.isDir) Color.Transparent else tint.copy(alpha = 0.13f)),
         contentAlignment = Alignment.Center
     ) {
         val fallback: @Composable () -> Unit = {
-            Icon(
-                imageVector = if (kind == FileKind.FOLDER && entry.childCount > 0) Icons.Outlined.Folder else FileKinds.icon(kind, entry.name),
-                contentDescription = null,
-                tint = tint,
-                modifier = Modifier.size(size * 0.52f)
-            )
+            if (entry.isDir) {
+                ExplorerFolderIcon(if (size <= 36.dp) 29.dp else size * 0.75f)
+            } else {
+                Icon(FileKinds.icon(kind, entry.name), contentDescription = null,
+                    tint = tint, modifier = Modifier.size(size * 0.58f))
+            }
         }
         if (showThumb) {
             val context = LocalContext.current
@@ -147,13 +169,8 @@ internal fun EntryIcon(entry: ExplorerEntry, size: Dp, thumbnails: Boolean, corn
 
 @Composable
 private fun SelectionMark(selected: Boolean) {
-    val scale by animateFloatAsState(if (selected) 1f else 0.85f, label = "sel")
-    if (selected) {
-        Box(Modifier.size(24.dp).clip(CircleShape).background(MaterialTheme.colorScheme.primary), contentAlignment = Alignment.Center) {
-            Icon(Icons.Outlined.Check, null, tint = MaterialTheme.colorScheme.onPrimary, modifier = Modifier.size(16.dp * scale))
-        }
-    } else {
-        Surface(shape = CircleShape, color = Color.Transparent, border = BorderStroke(1.6.dp, MaterialTheme.colorScheme.outline), modifier = Modifier.size(22.dp)) {}
+    Box(Modifier.size(24.dp), contentAlignment = Alignment.Center) {
+        if (selected) DsSelectionCheck()
     }
 }
 
@@ -181,16 +198,17 @@ internal fun EntryRow(
             .clip(RoundedCornerShape(AntiGemDesign.radii.md))
             .background(bg)
             .combinedClickable(onClick = onClick, onLongClick = onLongClick)
-            .padding(start = 10.dp, end = 2.dp, top = 8.dp, bottom = 8.dp)
+            .heightIn(min = 57.dp)
+            .padding(start = 5.dp, end = 2.dp, top = 6.dp, bottom = 6.dp)
             .alpha(if (dimmed || cut) 0.45f else if (entry.hidden) 0.7f else 1f),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        EntryIcon(entry, 42.dp, thumbnails)
-        Spacer(Modifier.width(14.dp))
+        EntryIcon(entry, 34.dp, thumbnails)
+        Spacer(Modifier.width(AntiGemDesign.spacing.md))
         Column(Modifier.weight(1f)) {
             Text(
                 entry.name,
-                fontSize = 15.sp,
+                style = AntiGemDesign.typography.rowTitle,
                 fontWeight = if (entry.isDir) FontWeight.SemiBold else FontWeight.Medium,
                 color = MaterialTheme.colorScheme.onSurface,
                 maxLines = 1,
@@ -199,7 +217,7 @@ internal fun EntryRow(
             Spacer(Modifier.height(2.dp))
             Text(
                 subtitleOverride ?: entrySubtitle(entry),
-                fontSize = 12.sp,
+                style = AntiGemDesign.typography.rowSubtitle,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
@@ -321,38 +339,29 @@ internal fun BreadcrumbBar(
     ) {
         Surface(
             onClick = onPlaces,
-            shape = RoundedCornerShape(AntiGemDesign.radii.md),
+            shape = CircleShape,
             color = dsSoftSelectedFill(),
-            border = BorderStroke(AntiGemDesign.borders.hairline, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)),
-            modifier = Modifier.size(38.dp)
+            modifier = Modifier.size(34.dp)
         ) {
             Box(contentAlignment = Alignment.Center) {
                 Icon(Icons.Outlined.SdStorage, contentDescription = stringResource(R.string.explorer_components_places), tint = MaterialTheme.colorScheme.onSurface, modifier = Modifier.size(19.dp))
             }
         }
         Spacer(Modifier.width(8.dp))
-        Surface(
-            shape = RoundedCornerShape(AntiGemDesign.radii.md),
-            color = dsGroupedCardColor(),
-            border = BorderStroke(AntiGemDesign.borders.hairline, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)),
-            modifier = Modifier
-                .weight(1f)
-                .height(38.dp)
-        ) {
+        Box(Modifier.weight(1f)) {
             Row(
                 Modifier
-                    .horizontalScroll(scroll, overscrollEffect = ai.antigem.ui.components.rememberBouncyOverscrollEffect())
-                    .padding(horizontal = 4.dp),
+                    .horizontalScroll(scroll, overscrollEffect = ai.antigem.ui.components.rememberBouncyOverscrollEffect()),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 crumbs.forEachIndexed { i, c ->
                     val last = i == crumbs.lastIndex
                     Row(
                         Modifier
-                            .clip(RoundedCornerShape(AntiGemDesign.radii.sm))
+                            .clip(CircleShape)
                             .then(if (last) Modifier.background(dsSoftSelectedFill()) else Modifier)
                             .combinedClickableCompat(onClick = { onCrumb(c) }, onLongClick = onCopyPath)
-                            .padding(horizontal = 9.dp, vertical = 5.dp),
+                            .padding(horizontal = AntiGemDesign.spacing.md, vertical = AntiGemDesign.spacing.sm),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         c.icon?.let {
