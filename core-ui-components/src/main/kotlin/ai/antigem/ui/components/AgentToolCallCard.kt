@@ -55,6 +55,7 @@ import ai.antigem.domain.model.ToolCall
 import ai.antigem.domain.model.ToolType
 import ai.antigem.theme.*
 import ai.antigem.ui.designsystem.dsGroupedCardColor
+import ai.antigem.ui.designsystem.dsGroupedCanvasColor
 
 private val IMAGE_FILE_REGEX = Regex(".*\\.(png|jpe?g|webp|gif)(\\?.*)?$", RegexOption.IGNORE_CASE)
 
@@ -197,11 +198,11 @@ fun AgentToolCallCard(
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .padding(vertical = 3.dp)
+            .padding(vertical = AntiGemDesign.spacing.xxs)
     ) {
-        // Unified 16dp soft surface card with hairline border
+        // Lightweight execution record using shared theme geometry.
         Surface(
-            shape = RoundedCornerShape(16.dp),
+            shape = RoundedCornerShape(AntiGemDesign.radii.md),
             color = dsGroupedCardColor(),
             border = BorderStroke(
                 AntiGemDesign.borders.hairline,
@@ -214,7 +215,7 @@ fun AgentToolCallCard(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clickable { ToolCallExpansionCache.setExpanded(toolCall, !isExpanded) }
-                    .padding(horizontal = 14.dp, vertical = 10.dp),
+                    .padding(horizontal = AntiGemDesign.spacing.md, vertical = AntiGemDesign.spacing.sm),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Box(
@@ -224,21 +225,20 @@ fun AgentToolCallCard(
                         .background(dotColor)
                 )
 
-                Spacer(modifier = Modifier.width(10.dp))
+                Spacer(modifier = Modifier.width(AntiGemDesign.spacing.sm))
 
                 Column(modifier = Modifier.weight(1f)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(
                             text = actionPrefix,
-                            fontSize = 13.sp,
-                            fontWeight = FontWeight.Medium,
+                            style = AntiGemDesign.typography.sectionTitle,
                             color = if (isFailed || isTerminated) ai.antigem.theme.AppColors.danger else MaterialTheme.colorScheme.onSurface,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
                         val cardDurationMs = toolCall.durationMs
                         if (cardDurationMs != null && cardDurationMs > 0) {
-                            Spacer(modifier = Modifier.width(6.dp))
+                            Spacer(modifier = Modifier.width(AntiGemDesign.spacing.xs))
                             Text(
                                 text = formatDuration(cardDurationMs),
                                 fontSize = 11.sp,
@@ -247,19 +247,17 @@ fun AgentToolCallCard(
                             )
                         }
                         if (isTerminated) {
-                            Spacer(modifier = Modifier.width(6.dp))
+                            Spacer(modifier = Modifier.width(AntiGemDesign.spacing.xs))
                             Text(
                                 text = stringResource(R.string.agent_tool_call_card_stopped),
-                                fontSize = 10.5.sp,
-                                fontWeight = FontWeight.Medium,
+                                style = MaterialTheme.typography.labelSmall,
                                 color = ai.antigem.theme.AppColors.danger
                             )
                         } else if (toolCall.exitCode != null && toolCall.exitCode != 0 && !isRunning && !isPendingApproval && !isRejected) {
-                            Spacer(modifier = Modifier.width(6.dp))
+                            Spacer(modifier = Modifier.width(AntiGemDesign.spacing.xs))
                             Text(
                                 text = stringResource(R.string.agent_tool_call_card_exit, toolCall.exitCode.toString()),
-                                fontSize = 10.5.sp,
-                                fontWeight = FontWeight.Medium,
+                                style = MaterialTheme.typography.labelSmall,
                                 color = ai.antigem.theme.AppColors.danger
                             )
                         }
@@ -270,8 +268,7 @@ fun AgentToolCallCard(
                         Text(
                             text = toolCall.command,
                             fontFamily = if (isBash || isMcp || isViewFile || isEditFile) FontFamily.Monospace else FontFamily.Default,
-                            fontSize = 11.5.sp,
-                            fontWeight = FontWeight.Normal,
+                            style = AntiGemDesign.typography.rowSubtitle,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
@@ -281,28 +278,17 @@ fun AgentToolCallCard(
 
                 // Pristine Circular Terminate (Stop) Button while Running
                 if (isRunning && onTerminate != null && isBash) {
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Box(
-                        modifier = Modifier
-                            .size(24.dp)
-                            .clip(CircleShape)
-                            .background(ai.antigem.theme.AppColors.danger.copy(alpha = 0.16f))
-                            .clickable(
-                                role = androidx.compose.ui.semantics.Role.Button,
-                                onClick = { onTerminate(toolCall) }
-                            ),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(
-                            imageVector = DsRoundedIcons.Stop,
-                            contentDescription = stringResource(R.string.agent_tool_call_card_stop_command),
-                            tint = ai.antigem.theme.AppColors.danger,
-                            modifier = Modifier.size(13.dp)
-                        )
-                    }
+                    Spacer(modifier = Modifier.width(AntiGemDesign.spacing.sm))
+                    DsIconButton(
+                        icon = DsRoundedIcons.Stop,
+                        label = stringResource(R.string.agent_tool_call_card_stop_command),
+                        onClick = { onTerminate(toolCall) },
+                        tint = MaterialTheme.colorScheme.error,
+                        iconSize = DsRoundedIcons.messageSize
+                    )
                 }
 
-                Spacer(modifier = Modifier.width(6.dp))
+                Spacer(modifier = Modifier.width(AntiGemDesign.spacing.xs))
                 Icon(
                     imageVector = DsRoundedIcons.Right,
                     contentDescription = if (isExpanded) stringResource(R.string.agent_tool_call_card_collapse) else stringResource(R.string.agent_tool_call_card_expand),
@@ -342,23 +328,23 @@ fun AgentToolCallCard(
                     }
                 }
                 Surface(
-                    shape = RoundedCornerShape(8.dp),
-                    color = ai.antigem.theme.AppColors.terminalBg,
+                    shape = RoundedCornerShape(AntiGemDesign.radii.sm),
+                    color = dsGroupedCanvasColor(),
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(start = 12.dp, top = 4.dp, bottom = 4.dp)
+                        .padding(start = AntiGemDesign.spacing.md, top = AntiGemDesign.spacing.xs, bottom = AntiGemDesign.spacing.xs)
                 ) {
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(10.dp),
+                            .padding(AntiGemDesign.spacing.md),
                         horizontalAlignment = Alignment.CenterHorizontally
                     ) {
                         Box(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .clip(RoundedCornerShape(8.dp))
-                                .background(ai.antigem.theme.AppColors.editorBg)
+                                .clip(RoundedCornerShape(AntiGemDesign.radii.sm))
+                                .background(dsGroupedCardColor())
                                 .clickable {
                                     if (displayUri.isNotBlank()) showFullScreenViewer = true
                                 },
@@ -373,7 +359,7 @@ fun AgentToolCallCard(
                                 ) {
                                     Text(
                                         text = stringResource(R.string.agent_tool_call_card_loading_image),
-                                        fontSize = 12.sp,
+                                        style = AntiGemDesign.typography.rowSubtitle,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
                                 }
@@ -392,7 +378,7 @@ fun AgentToolCallCard(
                             }
                         }
 
-                        Spacer(modifier = Modifier.height(6.dp))
+                        Spacer(modifier = Modifier.height(AntiGemDesign.spacing.xs))
 
                         Row(
                             modifier = Modifier.fillMaxWidth(),
@@ -401,7 +387,7 @@ fun AgentToolCallCard(
                         ) {
                             Text(
                                 text = stringResource(R.string.agent_tool_call_card_tap_image_to_enlarge_double_tap_zoom),
-                                fontSize = 11.sp,
+                                style = AntiGemDesign.typography.rowSubtitle,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 modifier = Modifier.weight(1f)
                             )
@@ -445,20 +431,20 @@ fun AgentToolCallCard(
             exit = AppMotion.Transitions.collapse(reducedMotion)
         ) {
             Surface(
-                shape = RoundedCornerShape(16.dp),
-                color = ai.antigem.theme.AppColors.terminalBg,
+                shape = RoundedCornerShape(AntiGemDesign.radii.md),
+                color = dsGroupedCanvasColor(),
                 border = BorderStroke(
                     AntiGemDesign.borders.hairline,
                     MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)
                 ),
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(top = 6.dp, bottom = 2.dp)
+                    .padding(top = AntiGemDesign.spacing.xs, bottom = AntiGemDesign.spacing.xxs)
             ) {
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(10.dp)
+                        .padding(AntiGemDesign.spacing.md)
                 ) {
                     // Command Bar with copy
                     Row(
@@ -482,9 +468,8 @@ fun AgentToolCallCard(
                         Text(
                             text = commandPrefix,
                             fontFamily = if (isBash || isMcp) FontFamily.Monospace else FontFamily.Default,
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 11.5.sp,
-                            color = AppColors.primary,
+                            style = AntiGemDesign.typography.sectionTitle,
+                            color = MaterialTheme.colorScheme.onSurface,
                             modifier = Modifier.weight(1f)
                         )
 
@@ -522,7 +507,7 @@ fun AgentToolCallCard(
                         )
                     }
 
-                    Spacer(modifier = Modifier.height(6.dp))
+                    Spacer(modifier = Modifier.height(AntiGemDesign.spacing.xs))
                     val input = toolCall.inputRaw?.takeIf { it.isNotBlank() && it != toolCall.command }
                     if (input != null) {
                         var showInput by remember(toolCall.id) { mutableStateOf(false) }
@@ -532,9 +517,8 @@ fun AgentToolCallCard(
                         )
                         ai.antigem.ui.designsystem.DsExpandableContent(showInput) {
                             androidx.compose.foundation.text.selection.SelectionContainer {
-                                Text(input, fontFamily = FontFamily.Monospace,
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = AppColors.editorText,
+                                Text(input, style = AntiGemDesign.typography.codeBlock,
+                                    color = MaterialTheme.colorScheme.onSurface,
                                     modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()))
                             }
                         }
@@ -544,8 +528,8 @@ fun AgentToolCallCard(
                             title = path.substringAfterLast('/').ifBlank { path },
                             subtitle = path,
                             onClick = { links.onOpenFile(path) },
-                            leading = { Icon(DsRoundedIcons.File, null) },
-                            trailing = { Icon(DsRoundedIcons.Right, null) }
+                            leading = { Icon(DsRoundedIcons.File, null, modifier = Modifier.size(DsRoundedIcons.fileTreeSize)) },
+                            trailing = { Icon(DsRoundedIcons.Right, null, modifier = Modifier.size(DsRoundedIcons.popoverSize)) }
                         )
                     }
                     Text(stringResource(R.string.agclio_execution_tool_output), style = MaterialTheme.typography.labelMedium,
@@ -571,17 +555,14 @@ fun AgentToolCallCard(
                         }
                         Text(
                             text = emptyMessage,
-                            fontFamily = FontFamily.Monospace,
-                            fontSize = 11.sp,
+                            style = AntiGemDesign.typography.codeBlock,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     } else {
                         Text(
                             text = toolCall.output,
-                            fontFamily = FontFamily.Monospace,
-                            fontSize = 11.sp,
-                            lineHeight = 16.sp,
-                            color = ai.antigem.theme.AppColors.editorText,
+                            style = AntiGemDesign.typography.codeBlock,
+                            color = MaterialTheme.colorScheme.onSurface,
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .horizontalScroll(rememberScrollState())
