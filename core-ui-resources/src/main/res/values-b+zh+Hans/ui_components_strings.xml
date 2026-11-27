@@ -433,4 +433,5 @@
     <string name="markdown_content_youtube_thumbnail">"YouTube 视频缩略图"</string>
     <string name="markdown_content_agent_execution_error">"Agent 执行错误"</string>
     <string name="markdown_content_execution_notice">"执行提示"</string>
+    <string name="git_clone_dialog_same_as_repository">与仓库同名</string>
 </resources>
