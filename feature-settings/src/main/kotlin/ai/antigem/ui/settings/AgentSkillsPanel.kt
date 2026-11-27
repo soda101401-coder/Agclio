@@ -198,7 +198,7 @@ private fun AgentSkillsContent(agent: AgentKind?, accent: Color, showAdd: Boolea
         if (inspecting) DsLoadingRow(label = "正在仓库中查找技能…")
         findError?.let {
             Text(it, fontSize = 12.sp, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(top = 6.dp))
-            SetupWithAiLink(accent) { aiSetup = source.trim() to it }
+            if (agent != null) SetupWithAiLink(accent) { aiSetup = source.trim() to it }
         }
 
         found?.let { res ->
@@ -207,7 +207,7 @@ private fun AgentSkillsContent(agent: AgentKind?, accent: Color, showAdd: Boolea
                 Text("在 ${res.repo}" + (if (res.subpath.isNotBlank()) "/${res.subpath}" else "") + " 中未找到技能（没有包含 SKILL.md 的文件夹）。",
                     fontSize = 12.5.sp, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.8f))
                 pluginHint(agent, res.pluginKinds)?.let { PanelHint(it, Modifier.padding(top = 4.dp)) }
-                SetupWithAiLink(accent) { aiSetup = source.trim() to "它没有技能（没有 SKILL.md 所在文件夹）" }
+                if (agent != null) SetupWithAiLink(accent) { aiSetup = source.trim() to "它没有技能（没有 SKILL.md 所在文件夹）" }
             } else {
                 val count = picked.values.count { it }
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -380,7 +380,7 @@ private fun AgentSkillsContent(agent: AgentKind?, accent: Color, showAdd: Boolea
                         AgentKind.AGY -> "Antigravity"
                         AgentKind.OPENCODE -> "OpenCode"
                     }, trailing = {
-                        ai.antigem.ui.designsystem.DsSwitch(checked = enabled, onCheckedChange = { next ->
+                        ai.antigem.ui.designsystem.DsSwitch(checked = enabled, enabled = busy[s.id] == null, onCheckedChange = { next ->
                             if (busy[s.id] == null) {
                                 busy[s.id] = "assign"
                                 scope.launch {

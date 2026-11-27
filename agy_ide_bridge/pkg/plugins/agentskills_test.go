@@ -371,3 +371,17 @@ func TestSharedAssignmentPreservesExistingSkill(t *testing.T) {
 	if err := a.assignShared("codex", ids[0], false); err == nil { t.Fatal("removed private skill") }
 	if fi, err := os.Stat(target); err != nil || !fi.IsDir() { t.Fatal("private skill lost") }
 }
+
+func TestSharedAssignedSkillSourceCannotBeReplaced(t *testing.T) {
+	t.Setenv("AGCLIO_COMPONENTS_DIR", "")
+	a, _ := newTestSkills(t, map[string]memSnapshot{
+		"o/r": {"demo/SKILL.md": skillMD("demo", "original")},
+		"o/other": {"demo/SKILL.md": skillMD("demo", "different")},
+	})
+	ids, _, err := a.install("shared", "o/r", nil, false)
+	if err != nil || len(ids) != 1 { t.Fatalf("install: %v", err) }
+	if err := a.assignShared("codex", ids[0], true); err != nil { t.Fatal(err) }
+	if _, _, err := a.install("shared", "o/other", nil, true); err == nil {
+		t.Fatal("replaced assigned skill with a different source")
+	}
+}

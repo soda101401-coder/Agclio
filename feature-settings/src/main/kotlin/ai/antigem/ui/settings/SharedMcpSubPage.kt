@@ -123,7 +123,7 @@ internal fun SharedMcpSubPage(
                                 editing = def
                                 draft = McpDraft(name = def.name, remote = def.remote, url = def.url,
                                     headers = def.headers.entries.joinToString("\n") { it.key + ": " + it.value },
-                                    command = def.command.joinToString(" ") { "\"" + it + "\"" },
+                                    command = def.command.joinToString(" ") { "'" + it.replace("'", "'\"'\"'") + "'" },
                                     env = def.env.entries.joinToString("\n") { it.key + "=" + it.value }, isNew = false)
                             })
                         DsSettingsRow(title = stringResource(R.string.shared_mcp_remove), icon = DsRoundedIcons.Delete,

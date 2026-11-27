@@ -944,10 +944,15 @@ func (a *AgentSkills) installDirs(agent string, r Repo, dirs []string, ids map[s
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return nil, nil, err
 	}
-	if agent != "shared" {
-		for _, s := range skills {
-			if a.isSharedLink(filepath.Join(dir, s.ID), s.ID) {
-				return nil, nil, fmt.Errorf("Disable shared skill %s before replacing it", s.ID)
+	for _, s := range skills {
+		target := filepath.Join(dir, s.ID)
+		if agent != "shared" && a.isSharedLink(target, s.ID) {
+			return nil, nil, fmt.Errorf("Disable shared skill %s before replacing it", s.ID)
+		}
+		if agent == "shared" && len(a.sharedAssignments(s.ID)) > 0 {
+			src := readSkillSource(target)
+			if src == nil || !strings.EqualFold(src.Repo, r.slug()) || src.Path != s.Path {
+				return nil, nil, fmt.Errorf("Disable shared skill %s for all agents before replacing its source", s.ID)
 			}
 		}
 	}

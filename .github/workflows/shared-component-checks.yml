@@ -5,6 +5,7 @@ on:
     branches: [feature/cli-components, main]
     paths:
       - 'agy_ide_bridge/pkg/components/**'
+      - 'agy_ide_bridge/pkg/plugins/**'
       - '.github/workflows/shared-component-checks.yml'
   workflow_dispatch:
 
@@ -22,3 +23,6 @@ jobs:
       - name: Verify component store and archive handlers
         working-directory: agy_ide_bridge
         run: go test ./pkg/components
+      - name: Verify shared skill ownership and existing plugin handlers
+        working-directory: agy_ide_bridge
+        run: go test ./pkg/plugins
