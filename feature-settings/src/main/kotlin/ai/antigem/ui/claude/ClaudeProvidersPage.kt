@@ -51,8 +51,6 @@ import androidx.compose.material.icons.outlined.ErrorOutline
 import androidx.compose.material.icons.outlined.NetworkCheck
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -61,6 +59,7 @@ import ai.antigem.theme.AntiGemDesign
 import ai.antigem.ui.designsystem.DsActionItem
 import ai.antigem.ui.designsystem.DsAnchoredPopup
 import ai.antigem.ui.designsystem.DsButton
+import ai.antigem.ui.designsystem.DsPresetChip
 import ai.antigem.ui.designsystem.DsButtonKind
 import ai.antigem.ui.designsystem.DsCheckbox
 import ai.antigem.ui.designsystem.DsConfirmDialog
@@ -638,10 +637,7 @@ private fun ProviderEditor(
                         Text(stringResource(R.string.claude_providers_page_how_the_key_is_sent), fontSize = 12.sp, color = muted)
                         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             listOf("bearer" to "Bearer 令牌", "x-api-key" to "x-api-key 请求头").forEach { (mode, label) ->
-                                FilterChip(
-                                    selected = authMode == mode, onClick = { authMode = mode }, label = { Text(label) },
-                                    colors = FilterChipDefaults.filterChipColors(selectedContainerColor = AppColors.primary.copy(alpha = 0.2f))
-                                )
+                                DsPresetChip(selected = authMode == mode, onClick = { authMode = mode }, label = label)
                             }
                         }
                         Text(
@@ -977,10 +973,7 @@ private fun ModelEditDialog(model: ClaudeProviderModel, provider: ClaudeProvider
             if (model.can_think) Text(stringResource(R.string.claude_providers_page_the_provider_s_model_list_says_this), fontSize = 11.sp, color = muted)
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 listOf("" to "跟随提供商", "off" to "从不发送", "budget" to "自定义预算").forEach { (mode, label) ->
-                    FilterChip(
-                        selected = thinkMode == mode, onClick = { thinkMode = mode }, label = { Text(label) },
-                        colors = FilterChipDefaults.filterChipColors(selectedContainerColor = AppColors.primary.copy(alpha = 0.2f))
-                    )
+                    DsPresetChip(selected = thinkMode == mode, onClick = { thinkMode = mode }, label = label)
                 }
             }
             if (thinkMode == "") Text(stringResource(R.string.claude_providers_page_inherits_the_provider, inherited.toString()), fontSize = 11.sp, color = muted)
@@ -1249,10 +1242,7 @@ private fun ModelsMappingDialog(
             Text(stringResource(R.string.claude_providers_page_pagination), fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 listOf("" to "自动检测", "none" to "不分页", "cursor" to "游标", "token" to "页令牌", "next_url" to "下一页 URL").forEach { (mode, label) ->
-                    FilterChip(
-                        selected = m.pagination == mode, onClick = { m = m.copy(pagination = mode) }, label = { Text(label) },
-                        colors = FilterChipDefaults.filterChipColors(selectedContainerColor = AppColors.primary.copy(alpha = 0.2f))
-                    )
+                    DsPresetChip(selected = m.pagination == mode, onClick = { m = m.copy(pagination = mode) }, label = label)
                 }
             }
             Text(
