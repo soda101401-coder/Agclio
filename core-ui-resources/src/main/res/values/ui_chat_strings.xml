@@ -98,4 +98,10 @@
     <string name="turn_status_permission">Waiting for approval</string>
     <string name="turn_status_reply">Waiting for your reply</string>
     <string name="chat_screen_retry_loading">Retry loading chat</string>
+    <string name="reply_usage_provider_label">Provider</string>
+    <string name="reply_usage_first_token">Time to first token</string>
+    <string name="reply_usage_generation_rate">Generation rate</string>
+    <string name="reply_usage_requests">Model requests</string>
+    <string name="reply_usage_updated_at">Updated at</string>
+    <string name="reply_usage_model_copied">Model name copied</string>
 </resources>
