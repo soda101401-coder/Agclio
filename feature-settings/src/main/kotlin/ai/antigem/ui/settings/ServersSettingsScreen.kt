@@ -30,6 +30,8 @@ import ai.antigem.data.remote.RemoteServerManager
 import ai.antigem.data.ssh.SshSessionFactory
 import ai.antigem.theme.AppColors
 import ai.antigem.theme.AntiGemDesign
+import ai.antigem.ui.designsystem.DsActionSheet
+import ai.antigem.ui.designsystem.DsActionItem
 import ai.antigem.ui.designsystem.DsSettingsGroup
 import ai.antigem.ui.designsystem.DsSettingsRow
 import ai.antigem.ui.designsystem.DsSectionHeader
@@ -554,11 +556,12 @@ internal fun ServersSubScreen(
     val subtle = MaterialTheme.colorScheme.onSurfaceVariant
 
     val runtimeModes = listOf(
-        Triple("phone", stringResource(R.string.app_name), if (builtinInstalled) "已安装 · 无需 Root" else "未安装 · 无需 Root"),
-        Triple("chroot", "Ubuntu chroot", if (ubuntuInstalls.isNotEmpty()) "已安装 · 需要 Root" else "本机 Ubuntu · 需要 Root"),
+        Triple("phone", "Termux", stringResource(if (builtinInstalled) R.string.runtime_local_installed else R.string.runtime_local_not_installed)),
+        Triple("chroot", "Ubuntu chroot", stringResource(if (ubuntuInstalls.isNotEmpty()) R.string.runtime_root_installed else R.string.runtime_root_required)),
         Triple("server", stringResource(R.string.agclio_ui_runtime_server), stringResource(R.string.agclio_ui_runtime_server_detail)),
         Triple("tunnel", stringResource(R.string.agclio_ui_runtime_tunnel), stringResource(R.string.agclio_ui_runtime_tunnel_detail))
     )
+    var showRuntimePicker by remember { mutableStateOf(false) }
     val runtime = when { !remote && phoneChroot -> "chroot"; !remote -> "phone"; tunnel -> "tunnel"; else -> "server" }
     val activeRuntime = when { !AuthPreferences.currentRemoteMode && authPrefs.isChrootModeSync() -> "chroot"; !AuthPreferences.currentRemoteMode -> "phone"; AuthPreferences.currentRemoteTunnel -> "tunnel"; else -> "server" }
     val liveBridge = runtime == activeRuntime && bridgeText.trim().trimEnd('/') == currentBridgeUrl.trim().trimEnd('/') && isBridgeOnline
@@ -575,44 +578,81 @@ internal fun ServersSubScreen(
         modifier = Modifier.fillMaxSize().bouncyVerticalScroll(rememberScrollState()).padding(SettingsDesign.PageGutter),
         verticalArrangement = Arrangement.spacedBy(SettingsDesign.GroupSpacing)
     ) {
-        Column(Modifier.selectableGroup()) {
-            DsSettingsGroup(runtimeModes.size, containerColor = cardBg) { index ->
-                val (target, title, subtitle) = runtimeModes[index]
-                val checked = target == runtime
-                DsSettingsRow(title = title, subtitle = if (checked && runtime != activeRuntime) "$subtitle · 待应用" else subtitle,
-                    modifier = Modifier.selectable(selected = checked, enabled = !applying, role = Role.RadioButton, onClick = {
-                        when (target) {
-                            "phone" -> selectPhone(false)
-                            "chroot" -> selectPhone(true)
-                            "server" -> selectMode(true, false)
-                            "tunnel" -> selectMode(true, true)
+        val selectedMode = runtimeModes.first { it.first == runtime }
+        val savedMode = runtimeModes.first { it.first == activeRuntime }
+        DsSectionHeader(stringResource(R.string.runtime_agent_section))
+        DsSettingsGroup(1, containerColor = cardBg) {
+            DsSettingsRow(title = selectedMode.second,
+                subtitle = if (runtime != activeRuntime) stringResource(R.string.runtime_pending_selection, savedMode.second)
+                    else selectedMode.third,
+                icon = if (remote) DsRoundedIcons.Server else DsRoundedIcons.Terminal,
+                trailingText = stringResource(if (runtime != activeRuntime) R.string.runtime_pending else R.string.runtime_selected),
+                enabled = !applying, showChevron = true, onClick = { showRuntimePicker = true })
+        }
+        if (showRuntimePicker) {
+            DsActionSheet(onDismiss = { showRuntimePicker = false }) { launch ->
+                DsSectionHeader(stringResource(R.string.runtime_agent_choose))
+                runtimeModes.forEach { (target, title, detail) ->
+                    DsActionItem(text = {
+                        Column {
+                            Text(title)
+                            Text(detail, style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
-                    }),
-                    icon = if (target == "phone" || target == "chroot") DsRoundedIcons.Terminal else DsRoundedIcons.Server,
-                    trailing = { if (checked) Icon(DsRoundedIcons.Check, null, tint = MaterialTheme.colorScheme.onSurface) else Spacer(Modifier.size(24.dp)) })
-            }
-        }
-        if (!remote && !phoneChroot) {
-            TermuxStdioBackendSettings(authPrefs, cardBg, enabled = !applying)
-        }
-        if (!remote && android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.R) {
-            val allFilesGranted by rememberStoragePermission()
-            SettingsGroupCard(color = cardBg) {
-                Row(
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text(stringResource(R.string.runtime_all_files_access), modifier = Modifier.weight(1f))
-                    SettingsSwitch(allFilesGranted, onCheckedChange = {
-                        TermuxStorageSetupManager.requestStoragePermission(context)
-                    })
+                    }, selected = target == runtime, enabled = !applying,
+                        leadingIcon = { Icon(if (target == "phone" || target == "chroot") DsRoundedIcons.Terminal else DsRoundedIcons.Server, null) },
+                        onClick = launch {
+                            when (target) {
+                                "phone" -> selectPhone(false)
+                                "chroot" -> selectPhone(true)
+                                "server" -> selectMode(true, false)
+                                "tunnel" -> selectMode(true, true)
+                            }
+                        })
                 }
             }
         }
-        DsSectionHeader("当前环境")
+
+        // Local environment inventory is independent of the selected Agent mode.
+        // Independent Linux is not exposed as an Agent selection before its backend exists.
+        DsSectionHeader(stringResource(R.string.runtime_local_section))
+        val linuxStates by ai.antigem.data.local.LinuxEnvironmentManager.states.collectAsState()
+        val installedLinux = remember(context, linuxStates) {
+            ai.antigem.data.local.LinuxTerminalRuntime.entries.count {
+                ai.antigem.data.local.LinuxEnvironmentManager.installed(context, it)
+            }
+        }
+        DsSettingsGroup(if (!remote && phoneChroot) 3 else 2, containerColor = cardBg) { index ->
+            when (index) {
+                0 -> DsSettingsRow(title = "Termux",
+                    subtitle = stringResource(if (builtinInstalled) R.string.runtime_local_installed else R.string.runtime_local_not_installed),
+                    icon = DsRoundedIcons.Terminal,
+                    trailingText = if (builtinInstalled) null else stringResource(R.string.runtime_install),
+                    showChevron = !builtinInstalled, enabled = !applying,
+                    onClick = if (builtinInstalled) null else onInstallTermux)
+                1 -> DsSettingsRow(title = stringResource(R.string.linux_independent_title),
+                    subtitle = stringResource(R.string.runtime_linux_terminal_only),
+                    icon = DsRoundedIcons.Runtime,
+                    trailingText = stringResource(R.string.runtime_linux_count, installedLinux),
+                    enabled = !applying, showChevron = true,
+                    onClick = { runtimePage = RuntimePage.LINUX })
+                2 -> DsSettingsRow(title = stringResource(R.string.runtime_root_manage),
+                    icon = DsRoundedIcons.Runtime, trailingText = ubuntuInstalls.size.toString(),
+                    enabled = !applying, showChevron = true, onClick = { runtimePage = RuntimePage.UBUNTU })
+            }
+        }
+
+        if (!remote && !phoneChroot) {
+            DsSectionHeader(stringResource(R.string.runtime_executor_section))
+            DsSettingsGroup(1, containerColor = cardBg) {
+                DsSettingsRow(title = stringResource(R.string.termux_execution_backend),
+                    subtitle = stringResource(R.string.runtime_executor_note),
+                    icon = DsRoundedIcons.Runtime, enabled = !applying, showChevron = true,
+                    onClick = { runtimePage = RuntimePage.EXECUTOR })
+            }
+        }
+        DsSectionHeader(stringResource(R.string.runtime_connection_section))
         val pages = buildList {
-            if (!remote) add(RuntimePage.LINUX)
-            if (!remote && phoneChroot) add(RuntimePage.UBUNTU)
             add(RuntimePage.CONNECTION)
             add(RuntimePage.PATHS)
             add(RuntimePage.BRIDGE_EXPORT)
@@ -621,21 +661,23 @@ internal fun ServersSubScreen(
             if (remote) add(RuntimePage.FORWARDS)
             add(RuntimePage.SECURITY)
         }
-        val needsInstall = !remote && !phoneChroot && !builtinInstalled
-        DsSettingsGroup(pages.size + if (needsInstall) 1 else 0, containerColor = cardBg) { index ->
-            if (needsInstall && index == 0) {
-                DsSettingsRow(title = "安装运行环境", icon = Icons.Outlined.Storage, showChevron = true, onClick = onInstallTermux)
-            } else {
-                val page = pages[index - if (needsInstall) 1 else 0]
-                val value = when (page) {
-                    RuntimePage.CONNECTION -> if (liveHub && liveBridge) "已连接" else "未完全连接"
-                    RuntimePage.UBUNTU -> ubuntuInstalls.size.toString()
-                    else -> null
-                }
-                DsSettingsRow(title = if (page == RuntimePage.LINUX) stringResource(R.string.linux_independent_title) else page.title, icon = page.icon, enabled = !applying, showChevron = true,
-                    trailing = { if (value != null) Text(value, style = AntiGemDesign.typography.rowSubtitle,
-                        color = if (page == RuntimePage.CONNECTION && liveHub && liveBridge) QuotaGreen else subtle) },
-                    onClick = { runtimePage = page })
+        DsSettingsGroup(pages.size, containerColor = cardBg) { index ->
+            val page = pages[index]
+            val value = if (page == RuntimePage.CONNECTION)
+                stringResource(if (liveHub && liveBridge) R.string.runtime_connected else R.string.runtime_not_connected)
+                else null
+            DsSettingsRow(title = page.title, icon = page.icon, enabled = !applying,
+                showChevron = true, trailingText = value, onClick = { runtimePage = page })
+        }
+        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.R) {
+            val allFilesGranted by rememberStoragePermission()
+            DsSectionHeader(stringResource(R.string.runtime_device_section))
+            DsSettingsGroup(1, containerColor = cardBg) {
+                DsSettingsRow(title = stringResource(R.string.runtime_all_files_access),
+                    icon = DsRoundedIcons.Folder,
+                    trailing = { SettingsSwitch(allFilesGranted, onCheckedChange = {
+                        TermuxStorageSetupManager.requestStoragePermission(context)
+                    }) })
             }
         }
         DsSectionHeader(stringResource(R.string.agclio_ui_runtime_profiles))
@@ -759,13 +801,19 @@ internal fun ServersSubScreen(
             SettingsSubPage(title = page.title, onBack = { runtimePage = null }) {
                 BridgeExportContent(cardBg)
             }
+        } else if (page == RuntimePage.EXECUTOR) {
+            SettingsSubPage(title = stringResource(R.string.termux_execution_backend), onBack = { runtimePage = null }) {
+                Column(Modifier.padding(SettingsDesign.PageGutter), verticalArrangement = Arrangement.spacedBy(SettingsDesign.GroupSpacing)) {
+                    TermuxStdioBackendSettings(authPrefs, cardBg, enabled = !applying)
+                }
+            }
         } else if (page == RuntimePage.LINUX) {
             SettingsSubPage(title = stringResource(R.string.linux_independent_title), onBack = { runtimePage = null }) {
                 IndependentLinuxSettings(cardBg, onOpenLocalTerminal)
             }
         } else SettingsEditor(title = page.title, onBack = { runtimePage = null }, onSave = { runtimePage = null }) {
             when (page) {
-                RuntimePage.BRIDGE_EXPORT, RuntimePage.LINUX -> Unit // Separate pages handled above.
+                RuntimePage.BRIDGE_EXPORT, RuntimePage.LINUX, RuntimePage.EXECUTOR -> Unit // Separate pages handled above.
                 RuntimePage.CONNECTION -> {
             if (remote && tunnel) Hint("SSH 隧道使用 127.0.0.1 与服务端监听端口。")
             RuntimeFormCard {
@@ -1280,7 +1328,8 @@ private enum class RuntimePage(val title: String, val icon: androidx.compose.ui.
     FORWARDS("端口转发", Icons.Outlined.SettingsEthernet),
     SECURITY("安全设置", DsRoundedIcons.Security),
     UBUNTU("Ubuntu 管理", Icons.Outlined.Storage),
-    LINUX("Linux", Icons.Outlined.Storage)
+    LINUX("Linux", DsRoundedIcons.Runtime),
+    EXECUTOR("Executor", DsRoundedIcons.Runtime)
 }
 
 @Composable
