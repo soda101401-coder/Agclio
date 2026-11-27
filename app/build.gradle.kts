@@ -78,6 +78,11 @@ android {
 
     // the glibc runtime of this build's CPU (assets/glibc-min-<abi>.tar.xz)
     sourceSets.getByName("main").assets.srcDir("src/abi/$targetAbi/assets")
+    if (!isX86) {
+        sourceSets.getByName("main").jniLibs.srcDir(layout.buildDirectory.dir("crest/jniLibs"))
+        sourceSets.getByName("main").assets.srcDir(layout.buildDirectory.dir("crest/assets"))
+    }
+
 
     signingConfigs {
         create("release") {
@@ -143,6 +148,10 @@ android {
     }
 
     packaging {
+      jniLibs {
+        if (!isX86) useLegacyPackaging = true
+        keepDebugSymbols += "**/libcrest_chroot.so"
+      }
       resources {
         excludes += "/META-INF/{AL2.0,LGPL2.1}"
         excludes += "*.xsd"
