@@ -1463,22 +1463,14 @@ private fun PermissionDecisionChoices(
 
 @Composable
 private fun PermissionRefreshAction(loading: Boolean, onRefresh: () -> Unit) {
-    if (loading) {
-        IconButton(onClick = onRefresh, modifier = Modifier.size(36.dp)) {
-            CircularProgressIndicator(
-                modifier = Modifier.size(18.dp),
-                strokeWidth = 2.dp,
-                color = AppColors.primary
-            )
-        }
-    } else {
-        DsIconButton(
-            icon = DsRoundedIcons.Refresh,
-            label = stringResource(R.string.agent_sheet_ui_refresh),
-            onClick = onRefresh,
-            modifier = Modifier.size(36.dp),
-            tint = AppColors.primary,
-            iconSize = 20.dp
-        )
-    }
+    DsIconButton(
+        icon = DsRoundedIcons.Refresh,
+        label = stringResource(R.string.agent_sheet_ui_refresh),
+        onClick = onRefresh,
+        modifier = Modifier.size(36.dp),
+        tint = AppColors.primary,
+        iconSize = 20.dp,
+        loading = loading,
+        loadingIndicatorSize = 18.dp
+    )
 }
