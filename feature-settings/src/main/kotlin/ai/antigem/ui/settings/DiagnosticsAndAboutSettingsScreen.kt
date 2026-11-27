@@ -1,427 +1,226 @@
-@file:OptIn(
-    androidx.compose.material3.ExperimentalMaterial3Api::class,
-    androidx.compose.foundation.layout.ExperimentalLayoutApi::class
-)
-
 package ai.antigem.ui.settings
 
 import ai.antigem.core.resources.R
-import androidx.compose.ui.res.stringResource
+import ai.antigem.data.local.LocalServerManager
+import ai.antigem.data.preferences.AppBuildConfig
+import ai.antigem.data.remote.BridgeInfo
+import ai.antigem.data.updater.AppUpdateInfo
+import ai.antigem.data.updater.AppUpdateManager
+import ai.antigem.data.updater.UpdateCheckWorker
+import ai.antigem.theme.AntiGemDesign
+import ai.antigem.ui.components.AppIconImage
 import ai.antigem.ui.components.bouncyVerticalScroll
+import ai.antigem.ui.designsystem.*
+import ai.antigem.ui.updater.AppUpdateDialog
+import android.app.DownloadManager
 import android.content.Intent
 import android.net.Uri
 import android.os.Build
 import android.os.Environment
-import androidx.compose.animation.*
-import androidx.compose.animation.core.*
+import android.widget.Toast
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.*
 import androidx.compose.material.icons.outlined.*
-import androidx.compose.material3.*
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.font.FontFamily
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
-import ai.antigem.theme.*
-import ai.antigem.ui.designsystem.DsButton
-import ai.antigem.ui.designsystem.DsButtonKind
-import ai.antigem.ui.designsystem.DsHairlineDivider
-import ai.antigem.ui.designsystem.DsHintBanner
-import ai.antigem.ui.designsystem.DsSectionHeader
-import ai.antigem.ui.designsystem.DsGroupedCard
-import ai.antigem.ui.designsystem.DsSettingsGroup
-import ai.antigem.ui.designsystem.DsSettingsRow
-import ai.antigem.ui.designsystem.DsStatusPill
-import ai.antigem.ui.designsystem.DsStatusTone
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import ai.antigem.data.updater.AppUpdateManager
-import ai.antigem.data.updater.AppUpdateInfo
-import ai.antigem.ui.updater.AppUpdateDialog
-import ai.antigem.data.local.LocalServerManager
-import android.app.DownloadManager
-import android.widget.Toast
 import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
+private const val PROJECT_URL = "https://github.com/Soda14615/Agclio"
+private const val UPSTREAM_URL = "https://github.com/santoshkurmi/antigem"
 
 @Composable
 internal fun AboutSubScreen(
     cardBg: Color,
-    cardBorder: BorderStroke
+    @Suppress("UNUSED_PARAMETER") cardBorder: BorderStroke
 ) {
     val context = LocalContext.current
-    val coroutineScope = rememberCoroutineScope()
-    var updateIntervalHours by remember {
-        mutableStateOf(ai.antigem.data.updater.UpdateCheckWorker.intervalHours(context))
-    }
-    var isCheckingUpdate by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+    var interval by remember { mutableStateOf(UpdateCheckWorker.intervalHours(context)) }
+    var checking by remember { mutableStateOf(false) }
     var updateInfo by remember { mutableStateOf<AppUpdateInfo?>(null) }
-    var updateCheckResultText by remember { mutableStateOf<String?>(null) }
-    var isUpdateCheckError by remember { mutableStateOf(false) }
-
-    // Bridge file tracking in public Downloads directory
-    val downloadDir = remember { Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS) }
-    val bridgeFile = remember { File(downloadDir, "agy_ide_bridge") }
-    var bridgeExists by remember { mutableStateOf(bridgeFile.exists() && bridgeFile.length() > 0) }
-    var bridgeSize by remember { mutableStateOf(if (bridgeFile.exists()) bridgeFile.length() else 0L) }
-    var bridgeLastModified by remember { mutableStateOf(if (bridgeFile.exists()) bridgeFile.lastModified() else 0L) }
-    var isExportingBridge by remember { mutableStateOf(false) }
-
-    fun refreshBridgeStatus() {
-        val f = File(downloadDir, "agy_ide_bridge")
-        bridgeExists = f.exists() && f.length() > 0
-        bridgeSize = if (f.exists()) f.length() else 0L
-        bridgeLastModified = if (f.exists()) f.lastModified() else 0L
+    var updateStatus by remember { mutableStateOf<String?>(null) }
+    var updateError by remember { mutableStateOf<String?>(null) }
+    var showBuild by remember { mutableStateOf(false) }
+    var showLicense by remember { mutableStateOf(false) }
+    val buildTitle = stringResource(R.string.agclio_about_build)
+    val licenseTitle = stringResource(R.string.agclio_about_license)
+    fun openUrl(url: String) {
+        try { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }
+        catch (e: Exception) { Toast.makeText(context, context.getString(R.string.settings_system_settings_failed, e.message), Toast.LENGTH_SHORT).show() }
     }
-
-    if (updateInfo != null) {
-        AppUpdateDialog(
-            updateInfo = updateInfo!!,
-            onDismiss = { updateInfo = null }
-        )
-    }
-
+    updateInfo?.let { AppUpdateDialog(updateInfo = it, onDismiss = { updateInfo = null }) }
     Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .bouncyVerticalScroll(rememberScrollState())
-            .padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp)
+        Modifier.fillMaxSize().bouncyVerticalScroll(rememberScrollState()).padding(SettingsDesign.PageGutter),
+        verticalArrangement = Arrangement.spacedBy(SettingsDesign.GroupSpacing)
     ) {
-        DsGroupedCard(containerColor = cardBg) {
-            Row(Modifier.fillMaxWidth().padding(AntiGemDesign.spacing.lg),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.md)) {
-                ai.antigem.ui.components.AppIconImage(
-                    contentDescription = null,
-                    modifier = Modifier.size(56.dp).clip(RoundedCornerShape(AntiGemDesign.radii.md))
+        Column(
+            Modifier.fillMaxWidth().padding(vertical = 24.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.xs)
+        ) {
+            AppIconImage(contentDescription = null, modifier = Modifier.size(76.dp).clip(RoundedCornerShape(AntiGemDesign.radii.md)))
+            Text(stringResource(R.string.app_name), style = AntiGemDesign.typography.pageTitle)
+            Text(stringResource(R.string.settings_dialog_antigravity_mobile_hub_ai_pair_programmer),
+                style = AntiGemDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text("v${AppBuildConfig.versionName} (${AppBuildConfig.versionCode})",
+                style = AntiGemDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        DsSectionHeader(stringResource(R.string.settings_dialog_software_updates))
+        DsSettingsGroup(2, containerColor = cardBg) { index ->
+            when (index) {
+                0 -> DsSettingsRow(
+                    title = stringResource(R.string.settings_dialog_check_for_updates),
+                    icon = Icons.Outlined.Refresh, enabled = !checking,
+                    trailing = {
+                        if (checking) DsLoadingRow(stringResource(R.string.settings_dialog_checking_github))
+                        else updateStatus?.let { Text(it, style = AntiGemDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                    },
+                    onClick = {
+                        checking = true
+                        updateStatus = null
+                        updateError = null
+                        scope.launch {
+                            try {
+                                AppUpdateManager(context).checkForUpdates(forceCheck = true).onSuccess { info ->
+                                    if (info != null) updateInfo = info
+                                    else updateStatus = context.getString(R.string.settings_up_to_date)
+                                }.onFailure { error -> updateError = error.localizedMessage ?: error.toString() }
+                            } finally { checking = false }
+                        }
+                    }
                 )
-                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.xs)) {
-                    Text(stringResource(R.string.app_name), style = AntiGemDesign.typography.pageTitle)
-                    Text(stringResource(R.string.settings_dialog_antigravity_mobile_hub_ai_pair_programmer),
-                        style = AntiGemDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    Text("v${ai.antigem.data.preferences.AppBuildConfig.versionName} (${ai.antigem.data.preferences.AppBuildConfig.versionCode})",
-                        style = AntiGemDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
+                else -> SettingsNumberMenu(
+                    title = stringResource(R.string.agclio_about_auto_check),
+                    selected = interval, values = listOf(0, 6, 12, 24, 72),
+                    label = { if (it == 0) context.getString(R.string.agclio_about_off) else context.getString(R.string.agclio_about_hours, it) },
+                    onSelect = { interval = it; UpdateCheckWorker.setIntervalHours(context, it) }
+                )
             }
         }
-
-        DsSectionHeader(stringResource(R.string.settings_dialog_build_package_information))
-        val bridgeVersion by ai.antigem.data.remote.BridgeInfo.version.collectAsState()
-        val bv = bridgeVersion
-        val bridgeMatches = bv != null && ai.antigem.data.remote.BridgeInfo.compareBridgeToApp(bv) == 0
+        updateError?.let { DsHintBanner(text = it, tone = DsStatusTone.DANGER, icon = Icons.Outlined.ErrorOutline) }
+        DsSectionHeader(stringResource(R.string.agclio_about_project))
         DsSettingsGroup(4, containerColor = cardBg) { index ->
             when (index) {
-                0 -> DsSettingsRow(stringResource(R.string.settings_dialog_ide_bridge_connected),
-                    trailingText = when {
-                        bv == null -> stringResource(R.string.settings_dialog_not_connected)
-                        bridgeMatches -> "v$bv"
-                        else -> stringResource(R.string.settings_dialog_v_app_is_v, bv.toString(), ai.antigem.data.preferences.AppBuildConfig.versionName.toString())
-                    })
-                1 -> DsSettingsRow(stringResource(R.string.settings_dialog_application_id), trailingText = ai.antigem.data.preferences.AppBuildConfig.applicationId)
-                2 -> DsSettingsRow(stringResource(R.string.settings_dialog_build_type), trailingText = if (ai.antigem.data.preferences.AppBuildConfig.isDebug) "DEBUG" else "RELEASE")
-                3 -> DsSettingsRow(stringResource(R.string.settings_dialog_native_architecture), trailingText = Build.SUPPORTED_ABIS.firstOrNull() ?: "arm64-v8a")
-            }
-        }
-
-        // 3. Updates Card
-        DsSectionHeader(stringResource(R.string.settings_dialog_software_updates))
-        SettingsGroupCard(color = cardBg) {
-            Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                SettingsNumberMenu(
-                    title = "后台检查更新",
-                    selected = updateIntervalHours,
-                    values = listOf(0, 6, 12, 24, 72),
-                    label = { if (it == 0) "关闭" else "每 $it 小时" },
-                    onSelect = { hours ->
-                        updateIntervalHours = hours
-                        ai.antigem.data.updater.UpdateCheckWorker.setIntervalHours(context, hours)
-                    }
-                )
-
-                if (updateCheckResultText != null) {
-                    DsHintBanner(
-                        text = updateCheckResultText!!,
-                        icon = if (isUpdateCheckError) Icons.Default.Warning else Icons.Default.CheckCircle,
-                        tone = if (isUpdateCheckError) DsStatusTone.DANGER else DsStatusTone.SUCCESS
-                    )
-                }
-
-                DsButton(
-                    text = if (isCheckingUpdate) stringResource(R.string.settings_dialog_checking_github)
-                        else stringResource(R.string.settings_dialog_check_for_updates),
-                    onClick = {
-                        if (!isCheckingUpdate) {
-                            isCheckingUpdate = true
-                            updateCheckResultText = null
-                            isUpdateCheckError = false
-                            coroutineScope.launch {
-                                val updateManager = AppUpdateManager(context)
-                                val checkResult = updateManager.checkForUpdates(forceCheck = true)
-                                isCheckingUpdate = false
-                                checkResult.onSuccess { info ->
-                                    if (info != null) {
-                                        updateInfo = info
-                                        updateCheckResultText = null
-                                    } else {
-                                        isUpdateCheckError = false
-                                        updateCheckResultText = "Agclio 已是最新版本（v${ai.antigem.data.preferences.AppBuildConfig.versionName}）。"
-                                        Toast.makeText(context, context.getString(R.string.settings_up_to_date), Toast.LENGTH_SHORT).show()
-                                    }
-                                }.onFailure { err ->
-                                    isUpdateCheckError = true
-                                    val msg = err.localizedMessage ?: "无法连接到 GitHub"
-                                    updateCheckResultText = msg
-                                    Toast.makeText(context, context.getString(R.string.settings_update_check_failed, msg), Toast.LENGTH_LONG).show()
-                                }
-                            }
-                        }
-                    },
-                    modifier = Modifier.fillMaxWidth(),
-                    kind = DsButtonKind.PRIMARY,
-                    enabled = !isCheckingUpdate,
-                    loading = isCheckingUpdate,
-                    leadingIcon = Icons.Default.Refresh
-                )
-            }
-        }
-
-        // 4. AGY IDE Bridge Server & Downloads Card
-        SettingsGroupCard(color = cardBg) {
-            Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Outlined.FolderZip,
-                            contentDescription = null,
-                            tint = ai.antigem.theme.AppColors.accentTeal,
-                            modifier = Modifier.size(20.dp)
-                        )
-                        Text(
-                            text = stringResource(R.string.settings_dialog_agy_ide_bridge_binary),
-                            fontSize = 14.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            color = MaterialTheme.colorScheme.onSurface
-                        )
-                    }
-                    DsStatusPill(
-                        label = if (bridgeExists) stringResource(R.string.settings_dialog_in_downloads) else stringResource(R.string.settings_dialog_not_exported),
-                        tone = if (bridgeExists) DsStatusTone.SUCCESS else DsStatusTone.NEUTRAL
-                    )
-                }
-
-                Text(
-                    text = stringResource(R.string.settings_dialog_export_the_compiled_agy_ide_bridge_daemon),
-                    fontSize = 12.sp,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    lineHeight = 16.sp
-                )
-
-                Surface(
-                    shape = RoundedCornerShape(8.dp),
-                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Text(
-                            text = stringResource(R.string.settings_dialog_path, bridgeFile.absolutePath.toString()),
-                            fontSize = 11.sp,
-                            fontFamily = FontFamily.Monospace,
-                            color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.85f)
-                        )
-                        if (bridgeExists) {
-                            val sizeKb = bridgeSize / 1024
-                            val dateStr = SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.getDefault()).format(Date(bridgeLastModified))
-                            Text(
-                                text = stringResource(R.string.settings_dialog_size_kb_modified, sizeKb.toString(), dateStr.toString()),
-                                fontSize = 11.sp,
-                                fontFamily = FontFamily.Monospace,
-                                color = QuotaGreen
-                            )
-                        }
-                    }
-                }
-
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    DsButton(
-                        text = stringResource(R.string.settings_dialog_export_to_downloads),
-                        onClick = {
-                            isExportingBridge = true
-                            coroutineScope.launch(Dispatchers.IO) {
-                                val exported = LocalServerManager.saveBridgeToDownloads(context)
-                                withContext(Dispatchers.Main) {
-                                    isExportingBridge = false
-                                    refreshBridgeStatus()
-                                    if (exported != null && exported.exists()) {
-                                        Toast.makeText(context, context.getString(R.string.settings_bridge_saved), Toast.LENGTH_SHORT).show()
-                                    } else {
-                                        Toast.makeText(context, context.getString(R.string.settings_bridge_export_failed), Toast.LENGTH_LONG).show()
-                                    }
-                                }
-                            }
-                        },
-                        modifier = Modifier.weight(1f),
-                        kind = DsButtonKind.PRIMARY,
-                        enabled = !isExportingBridge,
-                        loading = isExportingBridge,
-                        leadingIcon = Icons.Default.FileDownload
-                    )
-
-                    if (bridgeExists) {
-                        DsButton(
-                            text = stringResource(R.string.settings_dialog_view_file),
-                            onClick = {
-                                try {
-                                    val intent = Intent(DownloadManager.ACTION_VIEW_DOWNLOADS).apply {
-                                        flags = Intent.FLAG_ACTIVITY_NEW_TASK
-                                    }
-                                    context.startActivity(intent)
-                                } catch (e: Exception) {
-                                    Toast.makeText(context, context.getString(R.string.settings_bridge_download_path, bridgeFile.absolutePath), Toast.LENGTH_LONG).show()
-                                }
-                            },
-                            modifier = Modifier.weight(0.7f),
-                            kind = DsButtonKind.OUTLINE,
-                            leadingIcon = Icons.Default.OpenInNew
-                        )
-                    }
-                }
-            }
-        }
-
-        // 5. GitHub & External Links
-        SettingsGroupCard(color = cardBg) {
-            Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(
-                    text = stringResource(R.string.settings_dialog_resources_repository),
-                    fontSize = 14.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    color = MaterialTheme.colorScheme.onSurface
-                )
-
-                Surface(
-                    shape = RoundedCornerShape(8.dp),
-                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clickable {
-                            val intent = Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/santoshkurmi/antigem"))
-                            context.startActivity(intent)
-                        }
-                ) {
-                    Row(
-                        modifier = Modifier.padding(12.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(10.dp)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.Code,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.onSurface,
-                                modifier = Modifier.size(20.dp)
-                            )
-                            Column {
-                                Text(
-                                    text = stringResource(R.string.settings_dialog_github_repository),
-                                    fontSize = 13.sp,
-                                    fontWeight = FontWeight.Medium,
-                                    color = MaterialTheme.colorScheme.onSurface
-                                )
-                                Text(
-                                    text = "github.com/santoshkurmi/antigem",
-                                    fontSize = 11.sp,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
-                        }
-                        Icon(
-                            imageVector = Icons.Default.ChevronRight,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.size(16.dp)
-                        )
-                    }
-                }
-
-                Surface(
-                    shape = RoundedCornerShape(8.dp),
-                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clickable {
-                            val intent = Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/santoshkurmi/antigem/releases"))
-                            context.startActivity(intent)
-                        }
-                ) {
-                    Row(
-                        modifier = Modifier.padding(12.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(10.dp)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Outlined.History,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.onSurface,
-                                modifier = Modifier.size(20.dp)
-                            )
-                            Column {
-                                Text(
-                                    text = stringResource(R.string.settings_dialog_release_changelogs),
-                                    fontSize = 13.sp,
-                                    fontWeight = FontWeight.Medium,
-                                    color = MaterialTheme.colorScheme.onSurface
-                                )
-                                Text(
-                                    text = stringResource(R.string.settings_dialog_view_tag_notes_apk_downloads),
-                                    fontSize = 11.sp,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
-                        }
-                        Icon(
-                            imageVector = Icons.Default.ChevronRight,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.size(16.dp)
-                        )
-                    }
-                }
+                0 -> DsSettingsRow(buildTitle, icon = Icons.Outlined.Info, showChevron = true, onClick = { showBuild = true })
+                1 -> DsSettingsRow(stringResource(R.string.settings_dialog_github_repository), icon = Icons.Outlined.Code, showChevron = true, onClick = { openUrl(PROJECT_URL) })
+                2 -> DsSettingsRow(stringResource(R.string.settings_dialog_release_changelogs), icon = Icons.Outlined.History, showChevron = true, onClick = { openUrl("$PROJECT_URL/releases") })
+                else -> DsSettingsRow(licenseTitle, icon = Icons.Outlined.Description, showChevron = true, onClick = { showLicense = true })
             }
         }
     }
+    if (showBuild) SettingsSubPage(title = buildTitle, onBack = { showBuild = false }) {
+        val bridgeVersion by BridgeInfo.version.collectAsState()
+        val bv = bridgeVersion
+        val values = listOf(
+            stringResource(R.string.agclio_about_version) to AppBuildConfig.versionName,
+            stringResource(R.string.agclio_about_build_number) to AppBuildConfig.versionCode.toString(),
+            stringResource(R.string.settings_dialog_ide_bridge_connected) to when {
+                bv == null -> stringResource(R.string.settings_dialog_not_connected)
+                BridgeInfo.compareBridgeToApp(bv) == 0 -> "v$bv"
+                else -> stringResource(R.string.settings_dialog_v_app_is_v, bv.toString(), AppBuildConfig.versionName)
+            },
+            stringResource(R.string.settings_dialog_application_id) to AppBuildConfig.applicationId,
+            stringResource(R.string.settings_dialog_build_type) to if (AppBuildConfig.isDebug) "DEBUG" else "RELEASE",
+            stringResource(R.string.settings_dialog_native_architecture) to (Build.SUPPORTED_ABIS.firstOrNull() ?: "arm64-v8a")
+        )
+        DsSettingsGroup(values.size, containerColor = cardBg) { index ->
+            DsSettingsRow(values[index].first, trailingText = values[index].second)
+        }
+    }
+    if (showLicense) SettingsSubPage(title = licenseTitle, onBack = { showLicense = false }) {
+        DsSettingsGroup(2, containerColor = cardBg) { index ->
+            when (index) {
+                0 -> DsSettingsRow("GNU GPL v3", subtitle = "GNU General Public License, version 3", icon = Icons.Outlined.Description, showChevron = true,
+                    onClick = { openUrl("https://www.gnu.org/licenses/gpl-3.0.html") })
+                else -> DsSettingsRow("AntiGem", subtitle = "santoshkurmi/antigem", icon = Icons.Outlined.Code, showChevron = true, onClick = { openUrl(UPSTREAM_URL) })
+            }
+        }
+        DsSectionHeader(stringResource(R.string.agclio_about_third_party))
+        DsSettingsGroup(2, containerColor = cardBg) { index ->
+            val name = if (index == 0) "Lobe Icons" else "Chrome extension API"
+            val path = if (index == 0) "third_party/lobe-icons/LICENSE" else "docs/chrome_extension_api/chrome/LICENSE"
+            DsSettingsRow(name, icon = Icons.Outlined.Description, showChevron = true, onClick = { openUrl("$PROJECT_URL/blob/main/$path") })
+        }
+    }
+}
+
+/** Export belongs to runtime management, not the application identity page. */
+@Composable
+internal fun BridgeExportContent(cardBg: Color) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val file = remember { File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS), "agy_ide_bridge") }
+    var exists by remember { mutableStateOf(file.exists() && file.length() > 0) }
+    var size by remember { mutableLongStateOf(file.length()) }
+    var modified by remember { mutableLongStateOf(file.lastModified()) }
+    var exporting by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf<String?>(null) }
+    val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner, file) {
+        val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
+            if (event == androidx.lifecycle.Lifecycle.Event.ON_RESUME) {
+                exists = file.exists() && file.length() > 0
+                size = file.length()
+                modified = file.lastModified()
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+    DsSettingsGroup(if (exists) 3 else 2, containerColor = cardBg) { index ->
+        when (index) {
+            0 -> DsSettingsRow(stringResource(R.string.settings_dialog_agy_ide_bridge_binary),
+                trailingText = stringResource(if (exists) R.string.settings_dialog_in_downloads else R.string.settings_dialog_not_exported))
+            1 -> DsSettingsRow(stringResource(R.string.agclio_about_export_path), subtitle = file.absolutePath)
+            else -> DsSettingsRow(stringResource(R.string.agclio_about_export_info),
+                subtitle = stringResource(R.string.settings_dialog_size_kb_modified, (size / 1024).toString(),
+                    SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.getDefault()).format(Date(modified))))
+        }
+    }
+    DsSettingsGroup(if (exists) 2 else 1, containerColor = cardBg) { index ->
+        when (index) {
+            0 -> DsSettingsRow(stringResource(R.string.settings_dialog_export_to_downloads), icon = Icons.Outlined.Download,
+                enabled = !exporting,
+                trailing = { if (exporting) DsLoadingRow(stringResource(R.string.agclio_about_exporting)) },
+                onClick = {
+                    exporting = true
+                    error = null
+                    scope.launch {
+                        try {
+                            val result = withContext(Dispatchers.IO) { LocalServerManager.saveBridgeToDownloads(context) }
+                            exists = file.exists() && file.length() > 0
+                            size = file.length()
+                            modified = file.lastModified()
+                            if (result == null || !result.exists()) error = context.getString(R.string.settings_bridge_export_failed)
+                            else Toast.makeText(context, context.getString(R.string.settings_bridge_saved), Toast.LENGTH_SHORT).show()
+                        } catch (e: Exception) { error = e.localizedMessage ?: context.getString(R.string.settings_bridge_export_failed) }
+                        finally { exporting = false }
+                    }
+                })
+            else -> DsSettingsRow(stringResource(R.string.settings_dialog_view_file), icon = Icons.Outlined.FolderOpen, showChevron = true,
+                onClick = {
+                    try { context.startActivity(Intent(DownloadManager.ACTION_VIEW_DOWNLOADS)) }
+                    catch (e: Exception) { Toast.makeText(context, context.getString(R.string.settings_bridge_download_path, file.absolutePath), Toast.LENGTH_LONG).show() }
+                })
+        }
+    }
+    error?.let { DsHintBanner(text = it, tone = DsStatusTone.DANGER, icon = Icons.Outlined.ErrorOutline) }
+    Hint(stringResource(R.string.settings_dialog_export_the_compiled_agy_ide_bridge_daemon))
 }

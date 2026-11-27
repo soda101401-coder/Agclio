@@ -588,6 +588,7 @@ internal fun ServersSubScreen(
             if (!remote && phoneChroot) add(RuntimePage.UBUNTU)
             add(RuntimePage.CONNECTION)
             add(RuntimePage.PATHS)
+            add(RuntimePage.BRIDGE_EXPORT)
             if (remote) add(RuntimePage.SSH)
             if (remote && !tunnel) add(RuntimePage.PROXY)
             if (remote) add(RuntimePage.FORWARDS)
@@ -727,8 +728,13 @@ internal fun ServersSubScreen(
 
     FactoryResetDialogs(showFactoryReset) { showFactoryReset = false }
     runtimePage?.let { page ->
-        SettingsEditor(title = page.title, onBack = { runtimePage = null }, onSave = { runtimePage = null }) {
+        if (page == RuntimePage.BRIDGE_EXPORT) {
+            SettingsSubPage(title = page.title, onBack = { runtimePage = null }) {
+                BridgeExportContent(cardBg)
+            }
+        } else SettingsEditor(title = page.title, onBack = { runtimePage = null }, onSave = { runtimePage = null }) {
             when (page) {
+                RuntimePage.BRIDGE_EXPORT -> Unit // Read-only page handled above.
                 RuntimePage.CONNECTION -> {
             if (remote && tunnel) Hint("SSH 隧道使用 127.0.0.1 与服务端监听端口。")
             RuntimeFormCard {
@@ -1238,6 +1244,7 @@ private fun RuntimeFormCard(content: @Composable () -> Unit) {
 private enum class RuntimePage(val title: String, val icon: androidx.compose.ui.graphics.vector.ImageVector) {
     CONNECTION("服务连接", Icons.Outlined.Dns),
     PATHS("智能体路径", Icons.Outlined.Terminal),
+    BRIDGE_EXPORT("IDE 桥", Icons.Outlined.Download),
     SSH("SSH 配置", Icons.Outlined.VpnKey),
     PROXY("代理访问头", Icons.Outlined.Security),
     FORWARDS("端口转发", Icons.Outlined.SettingsEthernet),

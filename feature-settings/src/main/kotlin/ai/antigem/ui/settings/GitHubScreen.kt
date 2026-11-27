@@ -66,6 +66,8 @@ fun GitHubScreen(cardBg: Color, cardBorder: BorderStroke, onBack: () -> Unit, on
     }
     val state by GitHubManager.state.collectAsState()
     var advanced by remember { mutableStateOf(false) }
+    var showRepos by remember { mutableStateOf(false) }
+    var showAccount by remember { mutableStateOf(false) }
     BackHandler(enabled = advanced) { advanced = false }
     var cloneUrl by remember { mutableStateOf<String?>(null) }
 
@@ -111,13 +113,23 @@ fun GitHubScreen(cardBg: Color, cardBorder: BorderStroke, onBack: () -> Unit, on
                     state.ghInstalled == false || state.installing -> InstallCard(state, cardBg, cardBorder)
                     !state.signedIn -> SignInCard(state, cardBg, cardBorder)
                     else -> {
-                        AccountCard(state, cardBg, onAdvanced = { advanced = true })
-                        ReposCard(state, cardBg, onClone = { cloneUrl = it })
+                        DevToolMenu(listOf(
+                            DevToolEntry("账号详情", Icons.Outlined.Person) { showAccount = true },
+                            DevToolEntry("Git 配置", Icons.Outlined.Settings, if (state.gitCredentialHelper) "已配置" else null, state.gitCredentialHelper) { advanced = true },
+                            DevToolEntry("仓库", Icons.Outlined.Book, if (state.reposLoaded) state.repos.size.toString() else null) { showRepos = true }
+                        ), cardBg)
                         GitHubSignOut(state, cardBg)
                     }
                 }
             }
         }
+    }
+
+    if (showAccount) SettingsSubPage(title = "GitHub 账号", onBack = { showAccount = false }) {
+        AccountCard(state, cardBg, onAdvanced = { showAccount = false; advanced = true })
+    }
+    if (showRepos) SettingsSubPage(title = "GitHub 仓库", onBack = { showRepos = false }) {
+        ReposCard(state, cardBg, onClone = { showRepos = false; cloneUrl = it })
     }
 
     cloneUrl?.let { url ->
@@ -216,13 +228,12 @@ private fun InstallCard(state: GitHubManager.State, cardBg: Color, cardBorder: B
             DsButton(
                 text = stringResource(R.string.git_hub_screen_install_gh),
                 onClick = GitHubManager::installGh,
-                kind = DsButtonKind.PRIMARY,
-                leadingIcon = Icons.Outlined.Download
+                kind = DsButtonKind.PRIMARY
             )
         } else {
             DsLoadingRow(label = state.installLog.lastOrNull { !it.startsWith("$") } ?: stringResource(R.string.claude_login_dialog_starting))
         }
-        if (state.installLog.isNotEmpty()) LogBox(state.installLog)
+        if (state.installLog.isNotEmpty()) DevToolLog(state.installLog)
         state.installError?.let { Text(it, fontSize = 12.sp, color = MaterialTheme.colorScheme.error) }
     }
 }
@@ -243,8 +254,7 @@ private fun SignInCard(state: GitHubManager.State, cardBg: Color, cardBorder: Bo
                 DsButton(
                     text = stringResource(R.string.git_hub_screen_sign_in_with_browser),
                     onClick = GitHubManager::startBrowserLogin,
-                    kind = DsButtonKind.PRIMARY,
-                    leadingIcon = Icons.Outlined.Login
+                    kind = DsButtonKind.PRIMARY
                 )
                 TokenLogin()
             }
@@ -266,8 +276,7 @@ private fun SignInCard(state: GitHubManager.State, cardBg: Color, cardBorder: Bo
                         openUrl(context, login.url)
                     },
                     modifier = Modifier.fillMaxWidth(),
-                    kind = DsButtonKind.PRIMARY,
-                    leadingIcon = Icons.Outlined.OpenInBrowser
+                    kind = DsButtonKind.PRIMARY
                 )
                 Busy("正在等待你在浏览器中确认…") { GitHubManager.cancelLogin() }
             }

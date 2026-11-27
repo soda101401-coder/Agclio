@@ -1,5 +1,11 @@
 package ai.antigem.ui.components
 
+import ai.antigem.ui.designsystem.DsHairlineDivider
+
+import ai.antigem.ui.designsystem.DsActionItem
+
+import ai.antigem.ui.designsystem.DsAnchoredPopup
+
 import ai.antigem.core.resources.R
 import androidx.compose.ui.res.stringResource
 import android.content.Context
@@ -47,7 +53,6 @@ import kotlin.math.roundToInt
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
-import androidx.compose.ui.window.PopupProperties
 import ai.antigem.data.local.LocalPtySession
 import ai.antigem.data.local.LocalTerminalManager
 import ai.antigem.data.preferences.AuthPreferences
@@ -808,64 +813,47 @@ fun LocalTerminalContent(
                     }
 
                     // Floating Sessions Dropdown Menu
-                    DropdownMenu(
+                    DsAnchoredPopup(
                         expanded = isTabsMenuExpanded,
                         onDismissRequest = { isTabsMenuExpanded = false },
-                        properties = PopupProperties(
-                            focusable = false,
-                            dismissOnClickOutside = true,
-                            dismissOnBackPress = true
-                        ),
-                        modifier = Modifier.background(ai.antigem.theme.AppColors.editorPanel)
+                        focusable = false
                     ) {
                         sessions.forEach { sess ->
                             val isSelected = sess.id == activeSession.id
                             val sessExited by sess.isExited.collectAsState()
                             val sessTitle by sess.title.collectAsState()
-                            DropdownMenuItem(
-                                text = {
-                                    Row(
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        modifier = Modifier.fillMaxWidth()
+                            DsActionItem(
+                                text = { Text(sessTitle, fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal) },
+                                leadingIcon = {
+                                    Box(
+                                        Modifier.size(6.dp).clip(CircleShape)
+                                            .background(if (sessExited) AppColors.danger else QuotaGreen)
+                                    )
+                                },
+                                trailingIcon = {
+                                    IconButton(
+                                        onClick = {
+                                            sessionToClose = sess
+                                            isTabsMenuExpanded = false
+                                        },
+                                        modifier = Modifier.size(32.dp)
                                     ) {
-                                        Box(
-                                            modifier = Modifier
-                                                .size(6.dp)
-                                                .clip(CircleShape)
-                                                .background(if (sessExited) ai.antigem.theme.AppColors.danger else QuotaGreen)
+                                        Icon(
+                                            imageVector = Icons.Default.Close,
+                                            contentDescription = stringResource(R.string.floating_terminal_inspector_close_tab),
+                                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            modifier = Modifier.size(16.dp)
                                         )
-                                        Spacer(modifier = Modifier.width(8.dp))
-                                        Text(
-                                            text = sessTitle,
-                                            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
-                                            color = if (isSelected) AppColors.primary else Color.White,
-                                            fontSize = 13.sp,
-                                            modifier = Modifier.weight(1f)
-                                        )
-                                        IconButton(
-                                            onClick = {
-                                                sessionToClose = sess
-                                                isTabsMenuExpanded = false
-                                            },
-                                            modifier = Modifier.size(20.dp)
-                                        ) {
-                                            Icon(
-                                                imageVector = Icons.Default.Close,
-                                                contentDescription = stringResource(R.string.floating_terminal_inspector_close_tab),
-                                                tint = Color.Gray,
-                                                modifier = Modifier.size(12.dp)
-                                            )
-                                        }
                                     }
                                 },
+                                selected = isSelected,
                                 onClick = {
                                     LocalTerminalManager.selectSession(sess.id)
                                     isTabsMenuExpanded = false
                                 }
                             )
                         }
-
-                        HorizontalDivider(thickness = 0.5.dp, color = ai.antigem.theme.AppColors.editorText.copy(alpha = 0.2f))
+                        DsHairlineDivider()
 
                         Surface(
                             color = Color.Transparent,
@@ -889,20 +877,20 @@ fun LocalTerminalContent(
                                 Icon(
                                     imageVector = Icons.Default.Add,
                                     contentDescription = stringResource(R.string.browser_screen_new_tab),
-                                    tint = if (!isSyncingTmux) AppColors.primary else Color.Gray,
+                                    tint = if (!isSyncingTmux) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f),
                                     modifier = Modifier.size(16.dp)
                                 )
                                 Spacer(modifier = Modifier.width(8.dp))
                                 Column {
                                     Text(
                                         text = stringResource(R.string.floating_terminal_inspector_new_session),
-                                        color = if (!isSyncingTmux) AppColors.primary else Color.Gray,
+                                        color = if (!isSyncingTmux) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f),
                                         fontSize = 13.sp,
                                         fontWeight = FontWeight.SemiBold
                                     )
                                     Text(
                                         text = stringResource(R.string.local_terminal_dialog_long_press_to_force_bash_shell),
-                                        color = ai.antigem.theme.AppColors.editorText.copy(alpha = 0.53f),
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                                         fontSize = 10.sp
                                     )
                                 }

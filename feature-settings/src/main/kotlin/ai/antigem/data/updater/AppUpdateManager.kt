@@ -24,8 +24,8 @@ import java.io.File
 import java.util.concurrent.TimeUnit
 
 private const val TAG = "AppUpdateManager"
-private const val FORK_REPO = "Soda14615/antigem"
-private const val DEFAULT_VERSION_URL = "https://raw.githubusercontent.com/$FORK_REPO/zh-cn/version.json"
+private const val FORK_REPO = "Soda14615/Agclio"
+private const val DEFAULT_VERSION_URL = "https://raw.githubusercontent.com/$FORK_REPO/main/version.json"
 private const val FORK_RELEASES_API_BASE = "https://api.github.com/repos/$FORK_REPO/releases"
 private const val FORK_RELEASES_PER_PAGE = 100
 private const val FORK_RELEASES_MAX_PAGES = 5
@@ -68,14 +68,14 @@ class AppUpdateManager(private val context: Context) {
         try {
             val request = Request.Builder()
                 .url(versionJsonUrl)
-                .header("User-Agent", "antiGem-Updater/${ai.antigem.data.preferences.AppBuildConfig.versionName}")
+                .header("User-Agent", "Agclio-Updater/${ai.antigem.data.preferences.AppBuildConfig.versionName}")
                 .header("Cache-Control", "no-cache")
                 .build()
 
             val response = httpClient.newCall(request).execute()
             if (!response.isSuccessful) {
                 val errorMsg = when (response.code) {
-                    404 -> "version.json not found on GitHub repository (HTTP 404). Please ensure version.json is pushed to the repository."
+                    404 -> "Agclio update source is unavailable (HTTP 404). The repository may be private or not yet published."
                     403 -> "GitHub rate limit exceeded or access forbidden (HTTP 403)."
                     else -> "Failed to fetch version info: HTTP ${response.code} (${response.message})"
                 }
@@ -96,6 +96,13 @@ class AppUpdateManager(private val context: Context) {
             }
             val isCritical = json.optBoolean("is_critical", false) || (ai.antigem.data.preferences.AppBuildConfig.versionCode < minSupportedCode)
 
+            if (remoteVersionCode <= 0) {
+                return@withContext Result.failure(IllegalStateException("Invalid Agclio version metadata"))
+            }
+            if (remoteVersionCode <= ai.antigem.data.preferences.AppBuildConfig.versionCode) {
+                return@withContext Result.success(null)
+            }
+
             // Resolve only APK releases from our own fork (tag v<version>-zh-cn.<n>), ignoring independent
             // runtime releases (runtime-*) even when a runtime release is published later or marked Latest.
             val downloadUrl = apkUrl(
@@ -109,7 +116,7 @@ class AppUpdateManager(private val context: Context) {
                 // Verify that the APK asset is actually published and downloadable on GitHub
                 if (!isPublished(downloadUrl)) {
                     // Release is not yet fully published or APK is still building on CI
-                    return@withContext Result.success(null)
+                    return@withContext Result.failure(IllegalStateException("Agclio APK is not downloadable yet"))
                 }
 
                 Result.success(
@@ -125,7 +132,7 @@ class AppUpdateManager(private val context: Context) {
                     )
                 )
             } else {
-                Result.success(null)
+                Result.failure(IllegalStateException("Agclio APK for the published version is not available yet"))
             }
         } catch (e: Exception) {
             Log.e(TAG, "Failed to check for updates: ${e.message}", e)
@@ -134,7 +141,7 @@ class AppUpdateManager(private val context: Context) {
     }
 
     /**
-     * Resolve only APK assets published by our own fork (`Soda14615/antigem`), never the original `ai.antigem`
+     * Resolve only APK assets published by our own fork (`Soda14615/Agclio`), never the original `ai.antigem`
      * package and never independent runtime releases (`runtime-*`).
      *
      * When [preferredTag] is provided in `version.json`, lookup is strictly scoped to that exact tag so an

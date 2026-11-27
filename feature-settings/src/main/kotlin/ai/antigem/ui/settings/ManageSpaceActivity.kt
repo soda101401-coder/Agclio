@@ -1,5 +1,13 @@
 package ai.antigem.ui.settings
 
+import ai.antigem.ui.designsystem.DsSectionHeader
+
+import ai.antigem.ui.designsystem.DsSettingsRow
+
+import ai.antigem.ui.designsystem.DsSettingsGroup
+
+import ai.antigem.ui.designsystem.DsPageFrame
+
 import ai.antigem.theme.AppColors
 import ai.antigem.core.resources.R
 import androidx.compose.ui.res.stringResource
@@ -35,6 +43,9 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Storage
+import androidx.compose.material.icons.outlined.CleaningServices
+import androidx.compose.material.icons.outlined.DeleteForever
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.CleaningServices
 import androidx.compose.material.icons.filled.DeleteForever
@@ -143,9 +154,10 @@ class ManageSpaceActivity : ComponentActivity() {
 }
 
 @Composable
-private fun ManageSpaceScreen(
+internal fun ManageSpaceScreen(
     onBack: () -> Unit,
-    onFactoryReset: () -> Unit
+    onFactoryReset: () -> Unit,
+    showHeader: Boolean = true
 ) {
     val context = androidx.compose.ui.platform.LocalContext.current
     val scope = rememberCoroutineScope()
@@ -229,171 +241,64 @@ private fun ManageSpaceScreen(
         refreshSizes()
     }
 
-    Scaffold(
-        modifier = Modifier
-            .fillMaxSize()
-            .statusBarsPadding(),
-        containerColor = MaterialTheme.colorScheme.background
-    ) { padding ->
+    val scroll = rememberScrollState()
+    val content: @Composable () -> Unit = {
         Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(padding)
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = 20.dp, vertical = 16.dp)
+            Modifier.fillMaxSize().verticalScroll(scroll)
+                .then(if (showHeader) Modifier.padding(SettingsDesign.PageGutter) else Modifier),
+            verticalArrangement = Arrangement.spacedBy(SettingsDesign.GroupSpacing)
         ) {
-            // Header
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                DsIconButton(
-                    icon = Icons.AutoMirrored.Filled.ArrowBack,
-                    label = stringResource(R.string.agent_approval_panel_back),
-                    onClick = onBack
+            DsSectionHeader(stringResource(R.string.manage_space_activity_total_app_footprint))
+            DsSettingsGroup(2) { index ->
+                when (index) {
+                    0 -> DsSettingsRow(
+                        title = stringResource(R.string.manage_space_activity_total_app_footprint),
+                        icon = Icons.Outlined.Storage,
+                        trailingText = if (isCalculating) stringResource(R.string.manage_space_activity_calculating_storage)
+                            else Formatter.formatFileSize(context, totalDataBytes)
+                    )
+                    else -> DsSettingsRow(
+                        title = stringResource(R.string.manage_space_activity_temporary_cache),
+                        icon = Icons.Outlined.CleaningServices,
+                        trailingText = if (isCalculating) null else Formatter.formatFileSize(context, cacheBytes)
+                    )
+                }
+            }
+            DsSettingsGroup(1) {
+                DsSettingsRow(
+                    title = stringResource(R.string.manage_space_activity_clear_temporary_cache),
+                    icon = Icons.Outlined.CleaningServices,
+                    enabled = !isCalculating,
+                    onClick = {
+                        isCalculating = true
+                        scope.launch(Dispatchers.IO) {
+                            try {
+                                context.cacheDir.deleteRecursively()
+                                context.codeCacheDir.deleteRecursively()
+                            } catch (_: Exception) {}
+                            refreshSizes()
+                        }
+                    }
                 )
-                Spacer(modifier = Modifier.width(8.dp))
-                Column {
-                    Text(
-                        text = stringResource(R.string.manage_space_activity_antigem_space_manager),
-                        fontSize = 20.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.onBackground
-                    )
-                    Text(
-                        text = stringResource(R.string.manage_space_activity_safe_storage_and_data_loss_protection),
-                        fontSize = 12.sp,
-                        color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.6f)
-                    )
-                }
             }
-
-            Spacer(modifier = Modifier.height(20.dp))
-
-            // Storage Breakdown Card
-            Surface(
-                shape = RoundedCornerShape(16.dp),
-                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f),
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.3f)),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Column(modifier = Modifier.padding(18.dp)) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Box(
-                            modifier = Modifier
-                                .size(40.dp)
-                                .clip(CircleShape)
-                                .background(AppColors.primary.copy(alpha = 0.15f)),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Icon(Icons.Default.Storage, contentDescription = null, tint = AppColors.primary, modifier = Modifier.size(22.dp))
-                        }
-                        Spacer(modifier = Modifier.width(12.dp))
-                        Column {
-                            Text(stringResource(R.string.manage_space_activity_total_app_footprint), fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
-                            Text(
-                                if (isCalculating) stringResource(R.string.manage_space_activity_calculating_storage) else Formatter.formatFileSize(context, totalDataBytes),
-                                fontSize = 18.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = AppColors.primary
-                            )
-                        }
-                    }
-
-                    Spacer(modifier = Modifier.height(14.dp))
-                    Text(
-                        text = stringResource(R.string.manage_space_activity_this_includes_your_termux_linux_packages_ai),
-                        fontSize = 11.5.sp,
-                        color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.65f),
-                        lineHeight = 16.sp
-                    )
-                }
+            Hint(stringResource(R.string.manage_space_activity_safe_to_clear_removes_temporary_logs_and))
+            DsSectionHeader(stringResource(R.string.manage_space_activity_danger_zone_factory_reset))
+            DsSettingsGroup(1) {
+                DsSettingsRow(
+                    title = stringResource(R.string.manage_space_activity_wipe_all_app_data),
+                    icon = Icons.Outlined.DeleteForever,
+                    destructive = true,
+                    showChevron = true,
+                    onClick = { showResetConfirmation = true }
+                )
             }
-
-            Spacer(modifier = Modifier.height(16.dp))
-
-            // Option 1: Safe Cache Cleanup
-            Surface(
-                shape = RoundedCornerShape(14.dp),
-                color = MaterialTheme.colorScheme.surface,
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Column(modifier = Modifier.padding(16.dp)) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(Icons.Default.CleaningServices, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(22.dp))
-                        Spacer(modifier = Modifier.width(10.dp))
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(stringResource(R.string.manage_space_activity_temporary_cache), fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
-                            Text(
-                                text = stringResource(R.string.manage_space_activity_size, (Formatter.formatFileSize(context, cacheBytes)).toString()),
-                                fontSize = 12.sp,
-                                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f)
-                            )
-                        }
-                    }
-                    Spacer(modifier = Modifier.height(8.dp))
-                    Text(
-                        text = stringResource(R.string.manage_space_activity_safe_to_clear_removes_temporary_logs_and),
-                        fontSize = 11.5.sp,
-                        color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f)
-                    )
-                    Spacer(modifier = Modifier.height(12.dp))
-                    DsButton(
-                        text = stringResource(R.string.manage_space_activity_clear_temporary_cache),
-                        onClick = {
-                            scope.launch(Dispatchers.IO) {
-                                try {
-                                    context.cacheDir.deleteRecursively()
-                                    context.codeCacheDir.deleteRecursively()
-                                } catch (_: Exception) {}
-                                refreshSizes()
-                            }
-                        },
-                        modifier = Modifier.fillMaxWidth(),
-                        kind = DsButtonKind.OUTLINE
-                    )
-                }
-            }
-
-            Spacer(modifier = Modifier.height(16.dp))
-
-            // Option 2: Full Reset (Danger Zone with Confirmation)
-            Surface(
-                shape = RoundedCornerShape(14.dp),
-                color = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.15f),
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.3f)),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Column(modifier = Modifier.padding(16.dp)) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(Icons.Default.Warning, contentDescription = null, tint = MaterialTheme.colorScheme.error, modifier = Modifier.size(22.dp))
-                        Spacer(modifier = Modifier.width(10.dp))
-                        Text(
-                            text = stringResource(R.string.manage_space_activity_danger_zone_factory_reset),
-                            fontSize = 14.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.error
-                        )
-                    }
-                    Spacer(modifier = Modifier.height(8.dp))
-                    Text(
-                        text = stringResource(R.string.manage_space_activity_performs_a_complete_wipe_of_all_app),
-                        fontSize = 11.5.sp,
-                        color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f)
-                    )
-                    Spacer(modifier = Modifier.height(12.dp))
-                    DsButton(
-                        text = stringResource(R.string.manage_space_activity_wipe_all_app_data),
-                        onClick = { showResetConfirmation = true },
-                        modifier = Modifier.fillMaxWidth(),
-                        kind = DsButtonKind.DANGER,
-                        leadingIcon = Icons.Default.DeleteForever
-                    )
-                }
-            }
+            Hint(stringResource(R.string.manage_space_activity_performs_a_complete_wipe_of_all_app))
         }
     }
+    if (showHeader) DsPageFrame(
+        header = { SettingsTopBar(stringResource(R.string.settings_dialog_open_space_manager_preview), onBack, scrolled = scroll.value > 0) }
+    ) { content() }
+    else content()
 
     if (showResetConfirmation) {
         DsConfirmDialog(

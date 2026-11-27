@@ -89,9 +89,11 @@ fun AdbConnectScreen(cardBg: Color, cardBorder: BorderStroke) {
 
     val installed = state.adbInstalled == true
     val connected = state.connectedDevice
+    val wirelessReady = devOptionsOn && wirelessOn
+    var page by remember { mutableStateOf<String?>(null) }
 
     Column(
-        Modifier.fillMaxSize().bouncyVerticalScroll(rememberScrollState()).padding(16.dp),
+        Modifier.fillMaxSize().bouncyVerticalScroll(rememberScrollState()).padding(SettingsDesign.PageGutter),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         StatusCard(state, cardBg, cardBorder)
@@ -106,124 +108,13 @@ fun AdbConnectScreen(cardBg: Color, cardBorder: BorderStroke) {
             )
         }
 
-        // Step 1: adb in the terminal
-        StepCard(
-            1,
-            stringResource(R.string.adb_connect_screen_install_adb),
-            if (installed) stringResource(R.string.claude_settings_screen_installed) else if (state.adbBroken != null) stringResource(R.string.adb_connect_screen_broken) else null,
-            cardBg,
-            cardBorder,
-            badgeColor = if (installed) QuotaGreen else AppColors.danger
-        ) {
-            when {
-                state.adbInstalled == null -> DsLoadingRow(stringResource(R.string.adb_connect_screen_checking_the_terminal_for_adb))
-                installed && !state.installing -> Mono(state.adbVersion ?: "adb")
-                state.adbBroken != null && !state.installing -> {
-                    Text(stringResource(R.string.adb_connect_screen_adb_is_installed_but_can_t_start), fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.error)
-                    Mono(state.adbBroken!!)
-                    Hint(stringResource(R.string.adb_connect_screen_usually_a_library_it_needs_such_as))
-                    DsButton(
-                        text = stringResource(R.string.adb_connect_screen_repair_adb),
-                        onClick = AdbConnectManager::installAdb,
-                        leadingIcon = Icons.Outlined.Build
-                    )
-                }
-                !state.installing && AdbConnectManager.inChroot -> {
-                    // the Ubuntu chroot is the phone's runtime: its agents use Ubuntu's adb
-                    Hint("Ubuntu chroot 里还没装 adb。这里会安装 Ubuntu 的 adb 和 fastboot 包：以你的用户身份运行，不需要 sudo（USB / OTG 设备同样适用）。")
-                    DsButton(
-                        text = "安装 adb 和 fastboot",
-                        onClick = AdbConnectManager::installAdb,
-                        leadingIcon = Icons.Outlined.Download
-                    )
-                }
-                !state.installing -> {
-                    Hint(stringResource(R.string.adb_connect_screen_adb_isn_t_installed_in_the_terminal))
-                    DsButton(
-                        text = stringResource(R.string.adb_connect_screen_install_android_tools),
-                        onClick = AdbConnectManager::installAdb,
-                        leadingIcon = Icons.Outlined.Download
-                    )
-                }
-            }
-            if (state.installing) {
-                DsLoadingRow(state.installLog.lastOrNull { !it.startsWith("$") } ?: stringResource(R.string.claude_login_dialog_starting))
-            }
-            if (state.installLog.isNotEmpty()) LogBox(state.installLog)
-            state.installError?.let {
-                DsHintBanner(text = it, icon = Icons.Outlined.ErrorOutline, tone = DsStatusTone.DANGER)
-            }
-        }
-
-        // Step 2: Wireless debugging
-        val wirelessReady = devOptionsOn && wirelessOn
-        StepCard(2, stringResource(R.string.adb_connect_screen_turn_on_wireless_debugging), if (wirelessReady) "已开启" else null, cardBg, cardBorder) {
-            if (!AdbConnectManager.isWirelessDebuggingSupported()) {
-                Hint(stringResource(R.string.adb_connect_screen_wireless_debugging_needs_android_11_or_newer))
-                return@StepCard
-            }
-            CheckRow("开发者选项", devOptionsOn)
-            CheckRow("无线调试", wirelessOn)
-            Hint(
-                when {
-                    !devOptionsOn -> stringResource(R.string.adb_connect_screen_open_about_phone_and_tap_build_number)
-                    !wirelessOn -> stringResource(R.string.adb_connect_screen_in_developer_options_turn_on_wireless_debugging)
-                    else -> stringResource(R.string.adb_connect_screen_ready_wireless_debugging_uses_a_new_port)
-                }
-            )
-            if (!wirelessReady) {
-                DsButton(
-                    text = if (devOptionsOn) stringResource(R.string.adb_connect_screen_open_wireless_debugging) else stringResource(R.string.adb_connect_screen_open_about_phone),
-                    onClick = { AdbConnectManager.openWirelessDebuggingSettings(context) },
-                    kind = DsButtonKind.OUTLINE
-                )
-            }
-        }
-
-        // Step 3: one-time pairing through the notification
-        StepCard(3, stringResource(R.string.adb_connect_screen_pair_this_device), if (state.pairedOnce) stringResource(R.string.adb_connect_screen_paired) else stringResource(R.string.adb_connect_screen_once), cardBg, cardBorder, badgeColor = if (state.pairedOnce) QuotaGreen else Amber) {
-            PairingSteps()
-            if (!notificationsOn) {
-                DsHintBanner(
-                    text = stringResource(R.string.adb_connect_screen_notifications_are_off_for_antigem_the_pairing),
-                    icon = Icons.Outlined.NotificationsOff,
-                    tone = DsStatusTone.WARNING,
-                    actionLabel = stringResource(R.string.adb_connect_screen_allow_notifications),
-                    onAction = {
-                        val intent = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O)
-                            Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
-                        else Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, android.net.Uri.fromParts("package", context.packageName, null))
-                        runCatching { context.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
-                    }
-                )
-            }
-            PairingStatus(state.pairing, state.host)
-            val pairingActive = state.pairing !is Pairing.Idle && state.pairing !is Pairing.Paired
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                if (pairingActive) {
-                    DsButton(
-                        text = stringResource(R.string.chat_input_bar_stop),
-                        onClick = { AdbConnectManager.stopPairing(context) },
-                        kind = DsButtonKind.OUTLINE
-                    )
-                    DsButton(
-                        text = stringResource(R.string.adb_connect_screen_open_wireless_debugging),
-                        onClick = { AdbConnectManager.openWirelessDebuggingSettings(context) }
-                    )
-                } else {
-                    DsButton(
-                        text = if (state.pairedOnce) stringResource(R.string.adb_connect_screen_pair_again) else stringResource(R.string.adb_connect_screen_start_pairing),
-                        enabled = installed && wirelessReady,
-                        onClick = {
-                            AdbConnectManager.startPairing(context)
-                            AdbConnectManager.openWirelessDebuggingSettings(context)
-                        }
-                    )
-                }
-            }
-            if (!installed || !wirelessReady) Hint(stringResource(R.string.adb_connect_screen_finish_the_steps_above_first))
-            ManualPairing(enabled = installed && state.pairing !is Pairing.InProgress)
-        }
+        DevToolMenu(listOf(
+            DevToolEntry("ADB 工具", Icons.Outlined.Terminal,
+                if (installed) "已安装" else if (state.adbBroken != null) "需修复" else "未安装", installed) { page = "ADB 工具" },
+            DevToolEntry("开发者选项", Icons.Outlined.Settings, if (devOptionsOn) "已开启" else "未开启", devOptionsOn) { page = "无线调试" },
+            DevToolEntry("无线调试", Icons.Outlined.Wifi, if (wirelessOn) "已开启" else "未开启", wirelessOn) { page = "无线调试" },
+            DevToolEntry("设备配对", Icons.Outlined.Link, if (state.pairedOnce) "已配对" else "未配对", state.pairedOnce) { page = "设备配对" }
+        ), cardBg)
 
         // Step 4: connect
         StepCard(4, stringResource(R.string.agy_cloud_ui_connect), if (connected != null) stringResource(R.string.connection_status_connected) else null, cardBg, cardBorder) {
@@ -279,21 +170,19 @@ fun AdbConnectScreen(cardBg: Color, cardBorder: BorderStroke) {
                 Spacer(Modifier.width(8.dp))
                 DsSwitch(checked = state.autoReconnect, onCheckedChange = AdbConnectManager::setAutoReconnect)
             }
-            if (state.devices.isNotEmpty()) {
-                DsHairlineDivider()
-                Text(stringResource(R.string.adb_connect_screen_devices), fontSize = 12.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                state.devices.forEach { device ->
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text(device.serial, fontFamily = FontFamily.Monospace, fontSize = 12.5.sp, modifier = Modifier.weight(1f))
-                        DsStatusPill(device.state, if (device.state == "device") DsStatusTone.SUCCESS else DsStatusTone.WARNING)
-                        DsIconButton(
-                            icon = Icons.Outlined.LinkOff,
-                            label = stringResource(R.string.agy_cloud_ui_disconnect),
-                            onClick = { AdbConnectManager.disconnect(device.serial) }
-                        )
-                    }
+        }
+        SettingsSectionTitle("设备（${state.devices.size}）")
+        if (state.devices.isEmpty()) {
+            SettingsContentCard { ai.antigem.ui.designsystem.DsEmptyState(icon = Icons.Outlined.PhonelinkSetup, title = "暂无连接设备") }
+        } else ai.antigem.ui.designsystem.DsSettingsGroup(state.devices.size, containerColor = cardBg) { index ->
+            val device = state.devices[index]
+            DsSettingsRow(title = device.serial, icon = Icons.Outlined.PhonelinkSetup, trailing = {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    DsStatusPill(device.state, if (device.state == "device") DsStatusTone.SUCCESS else DsStatusTone.WARNING)
+                    DsIconButton(icon = Icons.Outlined.LinkOff, label = stringResource(R.string.agy_cloud_ui_disconnect),
+                        onClick = { AdbConnectManager.disconnect(device.serial) })
                 }
-            }
+            })
         }
 
         if (connected != null) {
@@ -305,13 +194,143 @@ fun AdbConnectScreen(cardBg: Color, cardBorder: BorderStroke) {
             }
         }
     }
+    page?.let { selected ->
+        SettingsSubPage(title = selected, onBack = { page = null }) {
+            when (selected) {
+                "ADB 工具" -> {
+        // Step 1: adb in the terminal
+        StepCard(
+            1,
+            stringResource(R.string.adb_connect_screen_install_adb),
+            if (installed) stringResource(R.string.claude_settings_screen_installed) else if (state.adbBroken != null) stringResource(R.string.adb_connect_screen_broken) else null,
+            cardBg,
+            cardBorder,
+            badgeColor = if (installed) QuotaGreen else AppColors.danger
+        ) {
+            when {
+                state.adbInstalled == null -> DsLoadingRow(stringResource(R.string.adb_connect_screen_checking_the_terminal_for_adb))
+                installed && !state.installing -> Mono(state.adbVersion ?: "adb")
+                state.adbBroken != null && !state.installing -> {
+                    Text(stringResource(R.string.adb_connect_screen_adb_is_installed_but_can_t_start), fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.error)
+                    Mono(state.adbBroken!!)
+                    Hint(stringResource(R.string.adb_connect_screen_usually_a_library_it_needs_such_as))
+                    DsButton(
+                        text = stringResource(R.string.adb_connect_screen_repair_adb),
+                        onClick = AdbConnectManager::installAdb
+                    )
+                }
+                !state.installing && AdbConnectManager.inChroot -> {
+                    // the Ubuntu chroot is the phone's runtime: its agents use Ubuntu's adb
+                    Hint("Ubuntu chroot 里还没装 adb。这里会安装 Ubuntu 的 adb 和 fastboot 包：以你的用户身份运行，不需要 sudo（USB / OTG 设备同样适用）。")
+                    DsButton(
+                        text = "安装 adb 和 fastboot",
+                        onClick = AdbConnectManager::installAdb
+                    )
+                }
+                !state.installing -> {
+                    Hint(stringResource(R.string.adb_connect_screen_adb_isn_t_installed_in_the_terminal))
+                    DsButton(
+                        text = stringResource(R.string.adb_connect_screen_install_android_tools),
+                        onClick = AdbConnectManager::installAdb
+                    )
+                }
+            }
+            if (state.installing) {
+                DsLoadingRow(state.installLog.lastOrNull { !it.startsWith("$") } ?: stringResource(R.string.claude_login_dialog_starting))
+            }
+            if (state.installLog.isNotEmpty()) DevToolLog(state.installLog)
+            state.installError?.let {
+                DsHintBanner(text = it, icon = Icons.Outlined.ErrorOutline, tone = DsStatusTone.DANGER)
+            }
+        }
+
+
+                }
+                "无线调试" -> {
+        // Step 2: Wireless debugging
+        StepCard(2, stringResource(R.string.adb_connect_screen_turn_on_wireless_debugging), if (wirelessReady) "已开启" else null, cardBg, cardBorder) {
+            if (!AdbConnectManager.isWirelessDebuggingSupported()) {
+                Hint(stringResource(R.string.adb_connect_screen_wireless_debugging_needs_android_11_or_newer))
+                return@StepCard
+            }
+            CheckRow("开发者选项", devOptionsOn)
+            CheckRow("无线调试", wirelessOn)
+            Hint(
+                when {
+                    !devOptionsOn -> stringResource(R.string.adb_connect_screen_open_about_phone_and_tap_build_number)
+                    !wirelessOn -> stringResource(R.string.adb_connect_screen_in_developer_options_turn_on_wireless_debugging)
+                    else -> stringResource(R.string.adb_connect_screen_ready_wireless_debugging_uses_a_new_port)
+                }
+            )
+            if (!wirelessReady) {
+                DsButton(
+                    text = if (devOptionsOn) stringResource(R.string.adb_connect_screen_open_wireless_debugging) else stringResource(R.string.adb_connect_screen_open_about_phone),
+                    onClick = { AdbConnectManager.openWirelessDebuggingSettings(context) },
+                    kind = DsButtonKind.OUTLINE
+                )
+            }
+        }
+
+
+                }
+                "设备配对" -> {
+        // Step 3: one-time pairing through the notification
+        StepCard(3, stringResource(R.string.adb_connect_screen_pair_this_device), if (state.pairedOnce) stringResource(R.string.adb_connect_screen_paired) else stringResource(R.string.adb_connect_screen_once), cardBg, cardBorder, badgeColor = if (state.pairedOnce) QuotaGreen else Amber) {
+            PairingSteps()
+            if (!notificationsOn) {
+                DsHintBanner(
+                    text = stringResource(R.string.adb_connect_screen_notifications_are_off_for_antigem_the_pairing),
+                    icon = Icons.Outlined.NotificationsOff,
+                    tone = DsStatusTone.WARNING,
+                    actionLabel = stringResource(R.string.adb_connect_screen_allow_notifications),
+                    onAction = {
+                        val intent = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O)
+                            Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
+                        else Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, android.net.Uri.fromParts("package", context.packageName, null))
+                        runCatching { context.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+                    }
+                )
+            }
+            PairingStatus(state.pairing, state.host)
+            val pairingActive = state.pairing !is Pairing.Idle && state.pairing !is Pairing.Paired
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (pairingActive) {
+                    DsButton(
+                        text = stringResource(R.string.chat_input_bar_stop),
+                        onClick = { AdbConnectManager.stopPairing(context) },
+                        kind = DsButtonKind.OUTLINE
+                    )
+                    DsButton(
+                        text = stringResource(R.string.adb_connect_screen_open_wireless_debugging),
+                        onClick = { AdbConnectManager.openWirelessDebuggingSettings(context) }
+                    )
+                } else {
+                    DsButton(
+                        text = if (state.pairedOnce) stringResource(R.string.adb_connect_screen_pair_again) else stringResource(R.string.adb_connect_screen_start_pairing),
+                        enabled = installed && wirelessReady,
+                        onClick = {
+                            AdbConnectManager.startPairing(context)
+                            AdbConnectManager.openWirelessDebuggingSettings(context)
+                        }
+                    )
+                }
+            }
+            if (!installed || !wirelessReady) Hint(stringResource(R.string.adb_connect_screen_finish_the_steps_above_first))
+            ManualPairing(enabled = installed && state.pairing !is Pairing.InProgress)
+        }
+
+
+                }
+            }
+        }
+    }
 }
 
 @Composable
 private fun StatusCard(state: AdbConnectManager.State, cardBg: Color, cardBorder: BorderStroke) {
     val connected = state.connectedDevice
     val busy = state.busy
-    val (icon, tint, title, subtitle) = when {
+    val (_, tint, title, subtitle) = when {
         state.adbBroken != null -> Quad(Icons.Outlined.ErrorOutline, MaterialTheme.colorScheme.error, "ADB 无法启动", "点下方「修复 ADB」")
         state.adbInstalled == false -> Quad(Icons.Outlined.Download, Amber, "未安装 ADB", "在下方安装即可开始")
         connected != null -> Quad(Icons.Outlined.PhonelinkSetup, QuotaGreen, "已连接", connected.serial)
@@ -319,20 +338,16 @@ private fun StatusCard(state: AdbConnectManager.State, cardBg: Color, cardBorder
         else -> Quad(Icons.Outlined.PhonelinkErase, MaterialTheme.colorScheme.onSurface.copy(alpha = 0.5f), "未连接",
             if (state.pairedOnce) "打开无线调试即可连接" else "配对一次，之后即可连接")
     }
-    DsGroupedCard(containerColor = cardBg) {
-        Row(Modifier.fillMaxWidth().padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.size(48.dp).clip(RoundedCornerShape(12.dp)).background(tint.copy(alpha = 0.12f)), contentAlignment = Alignment.Center) {
-                Icon(icon, null, tint = tint, modifier = Modifier.size(26.dp))
-            }
-            Spacer(Modifier.width(14.dp))
-            Column(Modifier.weight(1f)) {
-                Text(title, fontSize = 16.sp, fontWeight = FontWeight.Bold)
-                Text(subtitle, fontSize = 12.sp, fontFamily = if (connected != null) FontFamily.Monospace else null,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-            if (state.refreshing) CircularProgressIndicator(Modifier.padding(12.dp).size(22.dp), strokeWidth = 2.dp)
-            else DsIconButton(icon = Icons.Outlined.Refresh, label = stringResource(R.string.agent_sheet_ui_refresh), onClick = { AdbConnectManager.refreshAndConnect() })
-        }
+    ai.antigem.ui.designsystem.DsSettingsGroup(1, containerColor = cardBg) {
+        DsSettingsRow(title = "ADB", subtitle = subtitle, icon = Icons.Outlined.PhonelinkSetup,
+            trailing = {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(title, style = AntiGemDesign.typography.rowSubtitle, color = tint)
+                    if (state.refreshing) CircularProgressIndicator(Modifier.padding(8.dp).size(18.dp), strokeWidth = 2.dp)
+                    else DsIconButton(icon = Icons.Outlined.Refresh, label = stringResource(R.string.agent_sheet_ui_refresh),
+                        onClick = { AdbConnectManager.refreshAndConnect() })
+                }
+            })
     }
 }
 
@@ -340,7 +355,7 @@ private data class Quad(val icon: ImageVector, val tint: Color, val title: Strin
 
 @Composable
 internal fun StepCard(
-    number: Int,
+    @Suppress("UNUSED_PARAMETER") number: Int,
     title: String,
     badge: String?,
     cardBg: Color,
@@ -348,21 +363,11 @@ internal fun StepCard(
     badgeColor: Color = QuotaGreen,
     content: @Composable ColumnScope.() -> Unit
 ) {
-    val done = badge != null && badgeColor == QuotaGreen
     DsGroupedCard(containerColor = cardBg) {
-        Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Column(Modifier.fillMaxWidth().padding(SettingsDesign.PageGutter), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Box(
-                    Modifier.size(26.dp).clip(CircleShape)
-                        .background(if (done) QuotaGreen else MaterialTheme.colorScheme.primary.copy(alpha = 0.12f)),
-                    contentAlignment = Alignment.Center
-                ) {
-                    if (done) Icon(Icons.Default.Check, null, tint = Color.White, modifier = Modifier.size(16.dp))
-                    else Text("$number", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
-                }
-                Spacer(Modifier.width(12.dp))
-                Text(title, fontSize = 14.5.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
-                badge?.let { Pill(it, badgeColor) }
+                Text(title, style = AntiGemDesign.typography.rowTitle, modifier = Modifier.weight(1f))
+                badge?.let { Text(it, style = AntiGemDesign.typography.rowSubtitle, color = badgeColor) }
             }
             content()
         }

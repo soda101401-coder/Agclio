@@ -36,7 +36,7 @@
     <string name="settings_section_termux_only_subtitle">"Works with the Termux environment"</string>
     <string name="settings_section_backups_title">"Backups &amp; Restore"</string>
     <string name="settings_section_backups_subtitle">"Backup rootfs environment and AGY chat histories"</string>
-    <string name="settings_section_data_protection_title">"Data Loss Protection"</string>
+    <string name="settings_section_data_protection_title">"Data protection"</string>
     <string name="settings_section_data_protection_subtitle">"Uninstall shield &amp; App Info clear data protection"</string>
     <string name="settings_section_project_checkpoints_title">"Project checkpoints"</string>
     <string name="settings_section_project_checkpoints_subtitle">"Go back to before any chat message: files restored with a preview"</string>
@@ -100,8 +100,8 @@
     <string name="settings_skill_plugin_count">"%1$d skills · %2$d plugins"</string>
     <string name="settings_termux_api_app">"Termux:API app"</string>
     <string name="settings_termux_no_app">"No app needed"</string>
-    <string name="settings_termux_builtin_desc">"AntiGem handles clipboard, toast, torch, vibration, text to speech, battery, volume and notifications. Other commands (location, camera, sensors, SMS, …) say they need AntiGem's Termux:API app."</string>
-    <string name="settings_termux_external_title">"AntiGem's Termux:API app"</string>
+    <string name="settings_termux_builtin_desc">"Agclio handles clipboard, toast, torch, vibration, text to speech, battery, volume and notifications. Other commands (location, camera, sensors, SMS, …) say they need Agclio's Termux:API app."</string>
+    <string name="settings_termux_external_title">"Agclio's Termux:API app"</string>
     <string name="settings_termux_external_desc">"Every termux-* command goes to the app (%1$s), all of them supported."</string>
     <string name="settings_termux_package">"termux-api package"</string>
     <string name="settings_termux_package_desc">"The termux-* commands, in the terminal"</string>

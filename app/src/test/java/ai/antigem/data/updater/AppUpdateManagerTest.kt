@@ -19,7 +19,7 @@ class AppUpdateManagerTest {
                 "assets": [
                   {
                     "name": "bootrapz_android17_arm64_2026-11-22.zip",
-                    "browser_download_url": "https://github.com/Soda14615/antigem/releases/download/runtime-2026.11.22-arm64/bootrapz_android17_arm64_2026-11-22.zip"
+                    "browser_download_url": "https://github.com/Soda14615/Agclio/releases/download/runtime-2026.11.22-arm64/bootrapz_android17_arm64_2026-11-22.zip"
                   }
                 ]
               },
@@ -30,7 +30,7 @@ class AppUpdateManagerTest {
                 "assets": [
                   {
                     "name": "AntiGem-v2.0.2-zh-CN-arm64.apk",
-                    "browser_download_url": "https://github.com/Soda14615/antigem/releases/download/v2.0.2-zh-cn.10/AntiGem-v2.0.2-zh-CN-arm64.apk"
+                    "browser_download_url": "https://github.com/Soda14615/Agclio/releases/download/v2.0.2-zh-cn.10/AntiGem-v2.0.2-zh-CN-arm64.apk"
                   }
                 ]
               },
@@ -41,7 +41,7 @@ class AppUpdateManagerTest {
                 "assets": [
                   {
                     "name": "AntiGem-v2.0.2-zh-CN-arm64.apk",
-                    "browser_download_url": "https://github.com/Soda14615/antigem/releases/download/v2.0.2-zh-cn.2/AntiGem-v2.0.2-zh-CN-arm64.apk"
+                    "browser_download_url": "https://github.com/Soda14615/Agclio/releases/download/v2.0.2-zh-cn.2/AntiGem-v2.0.2-zh-CN-arm64.apk"
                   }
                 ]
               }
@@ -58,7 +58,7 @@ class AppUpdateManagerTest {
                 "assets": [
                   {
                     "name": "AntiGem-v2.0.2-zh-CN-arm64.apk",
-                    "browser_download_url": "https://github.com/Soda14615/antigem/releases/download/v2.0.2-zh-cn.3/AntiGem-v2.0.2-zh-CN-arm64.apk"
+                    "browser_download_url": "https://github.com/Soda14615/Agclio/releases/download/v2.0.2-zh-cn.3/AntiGem-v2.0.2-zh-CN-arm64.apk"
                   }
                 ]
               }
@@ -72,7 +72,7 @@ class AppUpdateManagerTest {
             expectedVersionCode = 136
         )
         assertEquals(
-            "https://github.com/Soda14615/antigem/releases/download/v2.0.2-zh-cn.3/AntiGem-v2.0.2-zh-CN-arm64.apk",
+            "https://github.com/Soda14615/Agclio/releases/download/v2.0.2-zh-cn.3/AntiGem-v2.0.2-zh-CN-arm64.apk",
             url
         )
     }
@@ -89,7 +89,7 @@ class AppUpdateManagerTest {
                 "assets": [
                   {
                     "name": "AntiGem-v2.0.2-zh-CN-arm64.apk",
-                    "browser_download_url": "https://github.com/Soda14615/antigem/releases/download/v2.0.2-zh-cn.3/AntiGem-v2.0.2-zh-CN-arm64.apk"
+                    "browser_download_url": "https://github.com/Soda14615/Agclio/releases/download/v2.0.2-zh-cn.3/AntiGem-v2.0.2-zh-CN-arm64.apk"
                   }
                 ]
               }
@@ -113,7 +113,7 @@ class AppUpdateManagerTest {
             expectedVersionCode = 136
         )
         assertEquals(
-            "https://github.com/Soda14615/antigem/releases/download/v2.0.2-zh-cn.3/AntiGem-v2.0.2-zh-CN-arm64.apk",
+            "https://github.com/Soda14615/Agclio/releases/download/v2.0.2-zh-cn.3/AntiGem-v2.0.2-zh-CN-arm64.apk",
             matched
         )
     }

@@ -655,6 +655,27 @@ data class ProjectBackupManifestItem(
     val backupSubpath: String
 )
 
+/** Path segment containment, not raw prefix matching (foo must not include foobar). */
+internal fun backupPathIncludes(parent: String, path: String): Boolean =
+    parent == path || path.startsWith("$parent/")
+
+internal fun backupSelectionRoots(selected: Set<String>): Set<String> =
+    selected.filterTo(mutableSetOf()) { key ->
+        selected.none { other -> other != key && backupPathIncludes(other, key) }
+    }
+
+/** Unchecking a child clears covering ancestors, but keeps other selected branches. */
+internal fun toggleBackupSelection(available: Set<String>, selected: Set<String>, key: String): Set<String> {
+    if (key !in available) return selected
+    return if (key in selected) {
+        selected.filterTo(mutableSetOf()) { path ->
+            !backupPathIncludes(key, path) && !backupPathIncludes(path, key)
+        }
+    } else {
+        selected + available.filter { path -> backupPathIncludes(key, path) }
+    }
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun ProjectsBackupRestorePage(
@@ -667,6 +688,7 @@ private fun ProjectsBackupRestorePage(
     var selectedTab by remember { mutableIntStateOf(0) } // 0 = Backup, 1 = Restore
     // Projects list from IdeDaemonManager
     val allProjects by IdeDaemonManager.projects.collectAsState()
+    var loadingProjects by remember { mutableStateOf(true) }
     val homeDir = remember { RuntimeEnvironments.appRuntime(context).homePath.trimEnd('/') }
 
     fun normalizeProjectPath(p: String, home: String): String {
@@ -693,21 +715,33 @@ private fun ProjectsBackupRestorePage(
     }
 
     LaunchedEffect(Unit) {
-        IdeDaemonManager.loadProjects()
+        try {
+            IdeDaemonManager.loadProjects()
+        } finally {
+            loadingProjects = false
+        }
     }
 
     // --- Backup Tab State ---
-    val selectedProjectPaths = remember { mutableStateListOf<String>() }
+    val normalizedHome = remember(homeDir) { normalizeProjectPath(homeDir, homeDir) }
+    val projectKeys = remember(validProjects, normalizedHome) {
+        validProjects.associate { it.path to normalizeProjectPath(it.path, normalizedHome) }
+    }
+    val availableKeys = remember(projectKeys) { projectKeys.values.toSet() }
+    var selectedProjectKeys by remember { mutableStateOf(emptySet<String>()) }
     var hasAutoSelected by remember { mutableStateOf(false) }
     var backupMode by remember { mutableStateOf("git") } // "git" or "full"
     var searchQuery by remember { mutableStateOf("") }
 
-    // Auto-select valid projects by default only once on initial load
-    LaunchedEffect(validProjects) {
-        if (!hasAutoSelected && validProjects.isNotEmpty()) {
-            selectedProjectPaths.clear()
-            selectedProjectPaths.addAll(validProjects.map { it.path })
+    // Default to all projects once; retain normalized selection across refreshes.
+    LaunchedEffect(availableKeys) {
+        if (!hasAutoSelected && availableKeys.isNotEmpty()) {
+            selectedProjectKeys = availableKeys
             hasAutoSelected = true
+        } else if (hasAutoSelected) {
+            selectedProjectKeys = availableKeys.filterTo(mutableSetOf()) { key ->
+                selectedProjectKeys.any { parent -> backupPathIncludes(parent, key) }
+            }
         }
     }
 
@@ -716,9 +750,12 @@ private fun ProjectsBackupRestorePage(
         else validProjects.filter { it.name.contains(searchQuery, ignoreCase = true) || it.path.contains(searchQuery, ignoreCase = true) }
     }
 
-    val selectedCount = remember(selectedProjectPaths.toList(), validProjects) {
-        validProjects.count { selectedProjectPaths.contains(it.path) }
+    val selectedKeys = remember(selectedProjectKeys, availableKeys) {
+        availableKeys.filterTo(mutableSetOf()) { key ->
+            selectedProjectKeys.any { parent -> backupPathIncludes(parent, key) }
+        }
     }
+    val selectedCount = selectedKeys.size
 
     // Build nested tree list with path normalization
     val flattenedTree = remember(filteredProjects, homeDir) {
@@ -755,17 +792,9 @@ private fun ProjectsBackupRestorePage(
         result
     }
 
-    val effectiveBackupPaths = remember(selectedProjectPaths.toList(), validProjects, homeDir) {
-        val normHome = normalizeProjectPath(homeDir, homeDir)
-        val normMap = validProjects.associateWith { normalizeProjectPath(it.path, normHome) }
-        val selected = validProjects.filter { selectedProjectPaths.contains(it.path) }
-        selected.filter { item ->
-            val itemNorm = normMap[item] ?: ""
-            selected.none { other ->
-                val otherNorm = normMap[other] ?: ""
-                other.path != item.path && otherNorm.isNotBlank() && itemNorm.startsWith("$otherNorm/")
-            }
-        }.map { it.path }
+    val effectiveBackupPaths = remember(selectedKeys, projectKeys) {
+        val roots = backupSelectionRoots(selectedKeys)
+        validProjects.filter { projectKeys[it.path] in roots }.map { it.path }
     }
 
     // --- Restore Tab State ---
@@ -956,15 +985,14 @@ private fun ProjectsBackupRestorePage(
                                 DsButton(
                                     text = stringResource(R.string.select_all),
                                     onClick = {
-                                        selectedProjectPaths.clear()
-                                        selectedProjectPaths.addAll(validProjects.map { it.path })
+                                        selectedProjectKeys = availableKeys
                                     },
                                     kind = DsButtonKind.TEXT,
                                     minHeight = 32.dp
                                 )
                                 DsButton(
                                     text = stringResource(R.string.settings_dialog_deselect_all),
-                                    onClick = { selectedProjectPaths.clear() },
+                                    onClick = { selectedProjectKeys = emptySet() },
                                     kind = DsButtonKind.TEXT,
                                     contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
                                     minHeight = 32.dp
@@ -980,58 +1008,47 @@ private fun ProjectsBackupRestorePage(
                                     .fillMaxWidth(),
                                 contentAlignment = Alignment.Center
                             ) {
-                                Text(
-                                    text = stringResource(R.string.settings_dialog_no_open_projects_or_workspaces_detected_in),
-                                    fontSize = 12.5.sp,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
+                                if (loadingProjects) {
+                                    DsLoadingRow(stringResource(R.string.bridge_ui_checking))
+                                } else {
+                                    Text(
+                                        text = stringResource(R.string.settings_dialog_no_open_projects_or_workspaces_detected_in),
+                                        style = AntiGemDesign.typography.rowSubtitle,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
                             }
                         } else {
-                            val normHome = remember(homeDir) { normalizeProjectPath(homeDir, homeDir) }
                             LazyColumn(
                                 modifier = Modifier
                                     .weight(1f)
                                     .fillMaxWidth(),
                                 verticalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.xxs)
                             ) {
-                                items(flattenedTree, key = { it.first.path }) { (proj, level, parentProj) ->
-                                    val isParentSelected = parentProj != null && selectedProjectPaths.contains(parentProj.path)
-                                    val isDirectlySelected = selectedProjectPaths.contains(proj.path)
-                                    val isCoveredByParent = isParentSelected
-                                    val isSelected = isDirectlySelected || isCoveredByParent
-                                    val projNorm = normalizeProjectPath(proj.path, normHome)
+                                items(flattenedTree, key = { projectKeys.getValue(it.first.path) }) { (proj, level, _) ->
+                                    val key = projectKeys.getValue(proj.path)
+                                    val isSelected = key in selectedKeys
                                     val toggleNode: () -> Unit = {
-                                        if (isCoveredByParent && parentProj != null) {
-                                            selectedProjectPaths.remove(parentProj.path)
-                                            val parentNorm = normalizeProjectPath(parentProj.path, normHome)
-                                            val siblings = validProjects.filter {
-                                                val otherNorm = normalizeProjectPath(it.path, normHome)
-                                                it.path != parentProj.path && otherNorm.startsWith("$parentNorm/")
-                                            }
-                                            siblings.forEach { sib ->
-                                                if (sib.path != proj.path && !selectedProjectPaths.contains(sib.path)) {
-                                                    selectedProjectPaths.add(sib.path)
-                                                }
-                                            }
-                                            selectedProjectPaths.remove(proj.path)
-                                        } else {
-                                            if (isDirectlySelected) {
-                                                selectedProjectPaths.remove(proj.path)
-                                                val descendants = validProjects.filter {
-                                                    val otherNorm = normalizeProjectPath(it.path, normHome)
-                                                    otherNorm.startsWith("$projNorm/")
-                                                }
-                                                descendants.forEach { selectedProjectPaths.remove(it.path) }
-                                            } else {
-                                                selectedProjectPaths.add(proj.path)
-                                            }
-                                        }
+                                        selectedProjectKeys = toggleBackupSelection(availableKeys, selectedKeys, key)
                                     }
+                                    val displayPath = if (key.startsWith("$normalizedHome/")) {
+                                        "~/" + key.removePrefix("$normalizedHome/")
+                                    } else proj.path
 
-                                    DsSettingsGroup(1, modifier = Modifier.padding(start = (level.coerceAtMost(4) * 14).dp)) {
+                                    Box(
+                                        Modifier.fillMaxWidth()
+                                            .clip(ai.antigem.ui.designsystem.dsGroupedRowShape(
+                                                index = flattenedTree.indexOfFirst { it.first.path == proj.path },
+                                                count = flattenedTree.size,
+                                                outside = AntiGemDesign.radii.cardGroup,
+                                                inside = AntiGemDesign.spacing.xs
+                                            ))
+                                            .background(ai.antigem.ui.designsystem.dsGroupedCardColor())
+                                    ) {
                                         DsSettingsRow(
                                             title = proj.name,
-                                            subtitle = proj.path,
+                                            modifier = Modifier.padding(start = (level.coerceAtMost(4) * 14).dp),
+                                            subtitle = displayPath,
                                             icon = Icons.Outlined.Folder,
                                             trailing = {
                                                 DsCheckbox(

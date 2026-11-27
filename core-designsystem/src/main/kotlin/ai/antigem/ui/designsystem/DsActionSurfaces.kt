@@ -39,6 +39,10 @@ import androidx.compose.ui.window.PopupProperties
 import androidx.compose.foundation.BorderStroke
 import kotlinx.coroutines.launch
 
+/** Menu width follows its longest option, bounded by the available window and menu cap. */
+fun Modifier.dsAdaptivePopoverWidth(maxWidth: Dp = 320.dp): Modifier =
+    widthIn(min = minOf(112.dp, maxWidth), max = maxWidth).width(IntrinsicSize.Max)
+
 /** Shared action row for anchored cards and mobile action sheets. */
 @Composable
 fun DsActionItem(
@@ -57,7 +61,10 @@ fun DsActionItem(
     CompositionLocalProvider(LocalContentColor provides contentColor) {
         ProvideTextStyle(MaterialTheme.typography.bodyMedium.copy(fontSize = 15.sp, fontWeight = FontWeight.Medium)) {
             Row(
-                modifier = Modifier.fillMaxWidth().then(action)
+                modifier = Modifier.fillMaxWidth()
+                    .clip(RoundedCornerShape(AntiGemDesign.radii.md))
+                    .background(if (selected == true) dsSoftSelectedFill() else Color.Transparent)
+                    .then(action)
                     .heightIn(min = AntiGemDesign.sizes.touchTarget)
                     .padding(horizontal = AntiGemDesign.spacing.md, vertical = AntiGemDesign.spacing.xs),
                 verticalAlignment = Alignment.CenterVertically
@@ -67,11 +74,13 @@ fun DsActionItem(
                     Spacer(Modifier.width(AntiGemDesign.spacing.md))
                 }
                 Box(Modifier.weight(1f)) { text() }
-                if (trailingIcon != null || selected == true) {
+                if (trailingIcon != null || selected != null) {
                     Spacer(Modifier.width(AntiGemDesign.spacing.md))
                     if (trailingIcon != null) trailingIcon()
-                    else Icon(Icons.Default.Check, contentDescription = null, tint = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.size(AntiGemDesign.iconSizes.md))
+                    else Box(Modifier.size(AntiGemDesign.iconSizes.md), contentAlignment = Alignment.Center) {
+                        if (selected == true) Icon(Icons.Default.Check, contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onSurface, modifier = Modifier.fillMaxSize())
+                    }
                 }
             }
         }
@@ -89,6 +98,7 @@ fun DsAnchoredPopup(
     onDismissRequest: () -> Unit,
     maxMenuWidth: Dp = 320.dp,
     onClosed: (() -> Unit)? = null,
+    focusable: Boolean = true,
     content: @Composable ColumnScope.() -> Unit
 ) {
     val transition = remember { MutableTransitionState(false) }
@@ -133,7 +143,7 @@ fun DsAnchoredPopup(
     if (expanded || transition.currentState || !transition.isIdle) {
         Popup(popupPositionProvider = provider,
             onDismissRequest = { if (expanded) onDismissRequest() },
-            properties = PopupProperties(focusable = true)) {
+            properties = PopupProperties(focusable = focusable)) {
             Box(Modifier.padding(padding)) {
                 AnimatedVisibility(visibleState = transition,
                     enter = AppMotion.Transitions.popoverEnter(reduced, origin),
@@ -143,7 +153,9 @@ fun DsAnchoredPopup(
                     val maxHeight = (screenHeight - padding * 2).coerceAtLeast(56.dp).coerceAtMost(560.dp)
                     val maxWidth = (screenWidth - padding * 2).coerceAtLeast(56.dp).coerceAtMost(maxMenuWidth.coerceAtLeast(56.dp))
                     DsFloatingPopover(
-                        modifier = Modifier.widthIn(min = minOf(200.dp, maxWidth), max = maxWidth),
+                        // Measure the longest option (including leading/trailing slots) before
+                        // imposing the common row width. The viewport still bounds long labels.
+                        modifier = Modifier.dsAdaptivePopoverWidth(maxWidth),
                         contentPadding = PaddingValues(0.dp)
                     ) {
                         Column(

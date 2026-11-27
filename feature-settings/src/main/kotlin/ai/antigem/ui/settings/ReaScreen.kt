@@ -52,6 +52,10 @@ import ai.antigem.ui.designsystem.DsConfirmDialog
 import ai.antigem.ui.designsystem.DsGroupedCard
 import ai.antigem.ui.designsystem.DsSettingsGroup
 import ai.antigem.ui.designsystem.DsSettingsRow
+import ai.antigem.ui.designsystem.DsDisclosureHeader
+import ai.antigem.ui.designsystem.DsExpandableContent
+import ai.antigem.ui.designsystem.DsLoadingRow
+import ai.antigem.ui.designsystem.DsProgress
 import ai.antigem.ui.designsystem.DsSectionHeader
 import ai.antigem.ui.components.bouncyVerticalScroll
 import kotlinx.coroutines.delay
@@ -98,26 +102,27 @@ fun ReaScreen(
     var confirm by remember { mutableStateOf<String?>(null) }
     var showGuide by remember { mutableStateOf(false) }
     val reaReady = state.usable && state.requiredDone
-    var showInstallSteps by remember(reaReady) { mutableStateOf(!reaReady) }
+    var page by remember { mutableStateOf<String?>(null) }
 
     Column(
-        Modifier.fillMaxSize().bouncyVerticalScroll(rememberScrollState()).padding(16.dp),
+        Modifier.fillMaxSize().bouncyVerticalScroll(rememberScrollState()).padding(SettingsDesign.PageGutter),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         ReaIntroCard(state, cardBg)
-        FeatureGuideRow(title = "REA 使用指南", subtitle = "Agent 接入、工具暴露模式和终端命令", onClick = { showGuide = true })
+        if (!state.ready || !state.bootstrapInstalled) FeatureGuideRow(title = "REA 使用指南", subtitle = "Agent 接入与终端命令", onClick = { showGuide = true })
 
         state.message?.let { msg ->
-            Surface(shape = RoundedCornerShape(12.dp), color = (if (state.isError) MaterialTheme.colorScheme.error else QuotaGreen).copy(alpha = 0.1f)) {
-                Row(Modifier.fillMaxWidth().padding(start = 14.dp, top = 4.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text(msg, fontSize = 12.5.sp, color = if (state.isError) MaterialTheme.colorScheme.error else QuotaGreen, modifier = Modifier.weight(1f))
-                    IconButton(onClick = ReaManager::clearMessage) { Icon(Icons.Default.Close, stringResource(R.string.browser_screen_dismiss), Modifier.size(18.dp)) }
-                }
-            }
+            DsHintBanner(
+                text = msg,
+                icon = if (state.isError) Icons.Outlined.ErrorOutline else Icons.Outlined.CheckCircle,
+                tone = if (state.isError) DsStatusTone.DANGER else DsStatusTone.SUCCESS,
+                actionLabel = stringResource(R.string.browser_screen_dismiss),
+                onAction = ReaManager::clearMessage
+            )
         }
 
         if (!state.ready) {
-            Hint(stringResource(R.string.bridge_ui_checking))
+            DsLoadingRow(stringResource(R.string.bridge_ui_checking))
             return@Column
         }
         if (!state.bootstrapInstalled) {
@@ -127,101 +132,48 @@ fun ReaScreen(
             return@Column
         }
 
-        if (reaReady) {
-            OutlinedButton(
-                onClick = { showInstallSteps = !showInstallSteps },
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(12.dp)
-            ) {
-                Icon(
-                    if (showInstallSteps) Icons.Outlined.ExpandLess else Icons.Outlined.ExpandMore,
-                    contentDescription = null,
-                    modifier = Modifier.size(18.dp)
-                )
-                Spacer(Modifier.width(6.dp))
-                Text(if (showInstallSteps) "收起组件管理" else "组件管理")
-            }
+        DevToolMenu(listOf(
+            DevToolEntry("安装文件", Icons.Outlined.Download, state.filesUpdate?.let { "可更新" } ?: state.filesVersion?.let { "v$it" }, state.filesReady && state.filesUpdate == null) { page = "安装文件" },
+            DevToolEntry("组件管理", Icons.Outlined.Build, "${state.installed.size}/${Component.entries.size}", reaReady) { page = "组件管理" },
+            DevToolEntry("工具分组", Icons.Outlined.Category, state.groups.size.toString(), enabled = state.groups.isNotEmpty() || state.filesReady, onClick = onOpenGroups),
+            DevToolEntry("技能与插件", Icons.Outlined.Extension) { page = "技能与插件" },
+            DevToolEntry("环境诊断", Icons.Outlined.HealthAndSafety) { page = "环境诊断" },
+            DevToolEntry("设备连接", Icons.Outlined.PhonelinkSetup, if (adb.connectedDevice != null) "已连接" else "未连接", adb.connectedDevice != null, onClick = onOpenAdbConnect)
+        ), cardBg)
+        DevToolMenu(buildList {
+            add(DevToolEntry("使用指南", Icons.Outlined.MenuBook) { showGuide = true })
+            if (state.installed.isNotEmpty()) add(DevToolEntry("存储管理", Icons.Outlined.Storage) { page = "存储管理" })
+        }, cardBg)
+        if (busy) {
+            DsLoadingRow(state.progress ?: state.task.orEmpty())
+            DsButton(text = stringResource(R.string.chat_input_bar_stop), kind = DsButtonKind.OUTLINE, onClick = ReaManager::stop)
         }
-
-        if (!reaReady || showInstallSteps || busy || state.filesUpdate != null) {
-            // Step 1: setup files, downloaded on demand (nothing of REA ships in the app)
-            StepCard(
-                1, stringResource(R.string.android_dev_screen_setup_files),
-                when {
-                    state.filesUpdate != null -> stringResource(R.string.claude_settings_screen_update)
-                    state.filesVersion != null -> "v${state.filesVersion}"
-                    else -> null
-                },
-                cardBg, cardBorder,
-                badgeColor = if (state.filesUpdate != null) Amber else QuotaGreen
-            ) {
-                Hint(stringResource(R.string.rea_screen_rea_s_setup_scripts_rea_setup_sh))
-                SourceRow(state.source, enabled = !busy)
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    when {
-                        state.filesVersion == null -> Button(enabled = !busy, onClick = ReaManager::downloadSetupFiles) {
-                            Icon(Icons.Outlined.Download, null, Modifier.size(18.dp)); Spacer(Modifier.width(8.dp)); Text(stringResource(R.string.android_dev_screen_get_setup_files))
-                        }
-                        state.filesUpdate != null -> Button(enabled = !busy, onClick = ReaManager::downloadSetupFiles) {
-                            Icon(Icons.Outlined.Download, null, Modifier.size(18.dp)); Spacer(Modifier.width(8.dp)); Text(stringResource(R.string.android_dev_screen_update_to_v, state.filesUpdate.toString()))
-                        }
-                        else -> OutlinedButton(enabled = !busy, onClick = ReaManager::downloadSetupFiles) { Text(stringResource(R.string.android_dev_screen_download_again)) }
-                    }
-                    if (state.filesVersion != null && state.filesUpdate == null) {
-                        TextButton(enabled = !busy, onClick = ReaManager::checkForUpdate) { Text(stringResource(R.string.android_dev_screen_check_for_update)) }
-                    }
+        if (page == null) DevToolLog(state.log)
+    }
+    page?.let { selected ->
+        SettingsSubPage(title = selected, onBack = { page = null }) {
+            when (selected) {
+                "安装文件" -> DevToolSetupFiles(cardBg, state.filesVersion?.toString(), state.filesUpdate?.toString(),
+                    state.source, ReaManager.DEFAULT_SOURCE, busy,
+                    stringResource(R.string.rea_screen_rea_s_setup_scripts_rea_setup_sh),
+                    onSource = { ReaManager.setSource(it); ReaManager.checkForUpdate() },
+                    onDownload = ReaManager::downloadSetupFiles, onCheck = ReaManager::checkForUpdate) {
+                    ReaTaskOutput(state, "files")
                 }
-                ReaTaskOutput(state, "files")
-            }
-
-            // Step 2: the parts, installed one by one or several at once
-            InstallStep(state, cardBg, cardBorder)
-        }
-
-        // Step 3: which tools agents see
-        StepCard(
-            3, stringResource(R.string.rea_groups_screen_tool_groups),
-            if (state.groups.isNotEmpty()) stringResource(R.string.rea_screen_groups, state.groups.size.toString()) else null,
-            cardBg, cardBorder
-        ) {
-            if (state.groups.isNotEmpty()) {
-                val grouped = state.allToolNames.size - state.ungrouped.size
-                Mono(
-                    "${state.groups.size} 个分组 · ${state.allToolNames.size} 个工具中已分组 $grouped 个" +
-                        (if (state.ungrouped.isNotEmpty()) "\n${state.ungrouped.size} 个工具未分组" else "") +
-                        (state.toolsServer?.let { "\n工具列表来自 $it" } ?: "\n工具列表：安装 REA 后才能读取")
-                )
-            } else {
-                Hint(stringResource(R.string.rea_screen_the_default_groups_come_with_the_setup))
-            }
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Button(enabled = state.groups.isNotEmpty() || state.filesReady, onClick = onOpenGroups) {
-                    Icon(Icons.Outlined.Category, null, Modifier.size(18.dp)); Spacer(Modifier.width(8.dp)); Text(stringResource(R.string.rea_screen_edit_tool_groups))
-                }
-                OutlinedButton(enabled = !busy && state.usable, onClick = ReaManager::refreshTools) { Text(stringResource(R.string.rea_screen_refresh_tool_list)) }
-            }
-            ReaTaskOutput(state, "tools")
-        }
-
+                "组件管理" -> InstallStep(state, cardBg, cardBorder)
+                "环境诊断" -> {
         // Step 5: health check
         StepCard(5, stringResource(R.string.rea_screen_check_it_works), null, cardBg, cardBorder) {
-            OutlinedButton(enabled = !busy && state.usable, onClick = ReaManager::runDoctor) {
-                Icon(Icons.Outlined.HealthAndSafety, null, Modifier.size(18.dp)); Spacer(Modifier.width(8.dp)); Text(stringResource(R.string.rea_screen_run_health_check))
-            }
+            DsButton(text = stringResource(R.string.rea_screen_run_health_check), enabled = !busy && state.usable, onClick = ReaManager::runDoctor, kind = DsButtonKind.OUTLINE)
             ReaTaskOutput(state, "doctor")
         }
 
-        SkillPluginCard(state, busy, cardBg, cardBorder, onOpenPlugins)
 
-        // Optional: adb to this phone, for REA's device tools
-        InfoCard("手机访问（可选）", cardBg, cardBorder, pill = if (adb.connectedDevice != null) "已连接" to QuotaGreen else "可选" to MaterialTheme.colorScheme.primary) {
-            val device = adb.connectedDevice
-            if (device != null) Mono("adb 已连接：${device.serial}") else OutlinedButton(onClick = onOpenAdbConnect) { Text(stringResource(R.string.android_dev_screen_set_up_adb_connect)) }
+                }
+                "技能与插件" -> SkillPluginCard(state, busy, cardBg, cardBorder) { page = null; onOpenPlugins() }
+                "存储管理" -> RemoveCard(state, busy, cardBg, cardBorder, initiallyOpen = true) { confirm = it }
+            }
         }
-
-
-
-        RemoveCard(state, busy, cardBg, cardBorder) { confirm = it }
     }
 
     confirm?.let { what ->
@@ -293,35 +245,6 @@ private fun ReaFeatureGuideDialog(state: ReaManager.State, onDismiss: () -> Unit
     }
 }
 
-@Composable
-private fun SourceRow(source: String, enabled: Boolean) {
-    var editing by remember { mutableStateOf(false) }
-    var text by remember(source) { mutableStateOf(source) }
-    var error by remember { mutableStateOf<String?>(null) }
-    if (!editing) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(stringResource(R.string.android_dev_screen_from, source.toString()), fontSize = 12.sp, fontFamily = FontFamily.Monospace, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f), modifier = Modifier.weight(1f))
-            TextButton(enabled = enabled, onClick = { editing = true }) { Text(stringResource(R.string.android_dev_screen_change), fontSize = 12.sp) }
-        }
-        return
-    }
-    OutlinedTextField(
-        value = text, onValueChange = { text = it; error = null }, singleLine = true,
-        label = { Text(stringResource(R.string.android_dev_screen_owner_repo_branch)) }, isError = error != null,
-        supportingText = { Text(error ?: stringResource(R.string.android_dev_screen_a_fork_of_the_antigem_plugins_repository)) },
-        modifier = Modifier.fillMaxWidth()
-    )
-    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        Button(onClick = {
-            runCatching { ReaManager.setSource(text) }
-                .onSuccess { editing = false; ReaManager.checkForUpdate() }
-                .onFailure { error = it.message }
-        }) { Text(stringResource(R.string.claude_providers_page_save)) }
-        TextButton(onClick = { text = ReaManager.DEFAULT_SOURCE }) { Text(stringResource(R.string.android_dev_screen_default)) }
-        TextButton(onClick = { editing = false; text = source }) { Text(stringResource(R.string.accounts_ui_cancel)) }
-    }
-}
-
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun InstallStep(state: ReaManager.State, cardBg: Color, cardBorder: BorderStroke) {
@@ -361,9 +284,17 @@ private fun InstallStep(state: ReaManager.State, cardBg: Color, cardBorder: Bord
         if (facts.isNotEmpty()) Mono(facts.joinToString("\n"))
 
         Text(stringResource(R.string.rea_screen_needed_for_apk_analysis), fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-        Component.entries.filter { it.required }.forEach { c -> ComponentRow(c, state, c in selected, busy) { on -> if (on) selected.add(c) else selected.remove(c) } }
+        val requiredParts = Component.entries.filter { it.required }
+        DsSettingsGroup(requiredParts.size, containerColor = cardBg) { index ->
+            val c = requiredParts[index]
+            ComponentRow(c, state, c in selected, busy) { on -> if (on) selected.add(c) else selected.remove(c) }
+        }
         Text(stringResource(R.string.android_automation_screen_optional), fontSize = 13.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 4.dp))
-        Component.entries.filter { !it.required }.forEach { c -> ComponentRow(c, state, c in selected, busy) { on -> if (on) selected.add(c) else selected.remove(c) } }
+        val optionalParts = Component.entries.filter { !it.required }
+        DsSettingsGroup(optionalParts.size, containerColor = cardBg) { index ->
+            val c = optionalParts[index]
+            ComponentRow(c, state, c in selected, busy) { on -> if (on) selected.add(c) else selected.remove(c) }
+        }
 
         if (isInstallTask(state.task) || isInstallTask(state.logTask)) BatchProgress(state)
         if (!busy) {
@@ -375,21 +306,16 @@ private fun InstallStep(state: ReaManager.State, cardBg: Color, cardBorder: Bord
                 )
             }
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Button(enabled = plan.isNotEmpty(), onClick = { ReaManager.installAll(plan) }) {
-                    Icon(Icons.Outlined.Download, null, Modifier.size(18.dp)); Spacer(Modifier.width(8.dp))
-                    Text(if (plan.isEmpty()) stringResource(R.string.android_dev_screen_nothing_to_install) else stringResource(R.string.android_dev_screen_install_selected, plan.size.toString()))
-                }
-                TextButton(onClick = {
+                DsButton(text = if (plan.isEmpty()) stringResource(R.string.android_dev_screen_nothing_to_install) else stringResource(R.string.android_dev_screen_install_selected, plan.size.toString()), enabled = plan.isNotEmpty(), onClick = { ReaManager.installAll(plan) })
+                DsButton(text = stringResource(R.string.claude_providers_page_select_all), kind = DsButtonKind.TEXT, onClick = {
                     selected.clear(); selected.addAll(Component.entries.filter { it !in state.installed })
-                }) { Text(stringResource(R.string.claude_providers_page_select_all)) }
-                TextButton(onClick = { selected.clear() }) { Text(stringResource(R.string.custom_system_prompt_dialog_clear)) }
+                })
+                DsButton(text = stringResource(R.string.custom_system_prompt_dialog_clear), kind = DsButtonKind.TEXT, onClick = { selected.clear() })
             }
             if (!state.filesReady) Hint(stringResource(R.string.android_dev_screen_the_setup_files_are_downloaded_first))
-        } else {
+        } else if (isInstallTask(state.task)) {
             Hint(stringResource(R.string.android_dev_screen_keep_antigem_open_the_screen_stays_on))
-            OutlinedButton(onClick = ReaManager::stop, colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error)) {
-                Icon(Icons.Outlined.StopCircle, null, Modifier.size(18.dp)); Spacer(Modifier.width(8.dp)); Text(stringResource(R.string.chat_input_bar_stop))
-            }
+            DsButton(text = stringResource(R.string.chat_input_bar_stop), kind = DsButtonKind.DANGER, onClick = ReaManager::stop)
         }
     }
 }
@@ -398,45 +324,14 @@ private fun InstallStep(state: ReaManager.State, cardBg: Color, cardBorder: Bord
 private fun ComponentRow(c: Component, state: ReaManager.State, checked: Boolean, busy: Boolean, onCheck: (Boolean) -> Unit) {
     val installed = c in state.installed
     val running = state.installing == c
-    var expanded by remember { mutableStateOf(false) }
-    Surface(shape = RoundedCornerShape(10.dp), color = MaterialTheme.colorScheme.onSurface.copy(alpha = if (running) 0.08f else 0.03f)) {
-        Column(Modifier.fillMaxWidth().clickable { expanded = !expanded }.padding(horizontal = 6.dp, vertical = 4.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                if (installed) {
-                    Icon(Icons.Outlined.CheckCircle, stringResource(R.string.claude_settings_screen_installed), tint = QuotaGreen, modifier = Modifier.padding(12.dp).size(22.dp))
-                } else {
-                    Checkbox(checked = checked, enabled = !busy, onCheckedChange = onCheck)
-                }
-                Column(Modifier.weight(1f)) {
-                    Text(c.label, fontSize = 13.5.sp, fontWeight = FontWeight.Medium)
-                    Text(
-                        if (state.chroot && c == Component.CONTAINER) "这台手机的运行环境" else c.size + when {
-                            running -> " · 安装中…"
-                            installed -> " · 已安装"
-                            else -> ""
-                        },
-                        fontSize = 11.5.sp,
-                        color = if (running) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.55f)
-                    )
-                }
-                if (running) {
-                    CircularProgressIndicator(Modifier.padding(end = 12.dp).size(18.dp), strokeWidth = 2.dp)
-                } else if (!(state.chroot && c == Component.CONTAINER)) {
-                    // the Ubuntu chroot is the phone's runtime: nothing to install or reinstall here
-                    TextButton(enabled = !busy, onClick = { ReaManager.install(c) }) {
-                        Text(if (installed) (if (c == Component.REA) stringResource(R.string.claude_settings_screen_update) else stringResource(R.string.android_dev_screen_reinstall)) else stringResource(R.string.claude_settings_screen_install), fontSize = 12.5.sp)
-                    }
-                }
-            }
-            if (expanded || running) {
-                Text(c.description, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.65f), modifier = Modifier.padding(start = 12.dp, end = 12.dp, bottom = 8.dp))
-                val missing = c.needs.filter { it !in state.installed }
-                if (missing.isNotEmpty() && !installed) {
-                    Text(stringResource(R.string.android_dev_screen_also_installs, (missing.joinToString(", ") { it.label }).toString()), fontSize = 11.5.sp, color = Amber, modifier = Modifier.padding(start = 12.dp, bottom = 8.dp))
-                }
-            }
-        }
-    }
+    val missing = c.needs.filter { it !in state.installed }
+    DevToolPartRow(c.label, if (state.chroot && c == Component.CONTAINER) "当前运行环境" else c.size +
+        when { running -> " · 安装中"; installed -> " · 已安装"; else -> "" },
+        c.description, installed, running, checked, busy,
+        missing.takeIf { it.isNotEmpty() && !installed }?.let { "同时安装：${it.joinToString(", ") { item -> item.label }}" },
+        onCheck = onCheck, actionLabel = if (state.chroot && c == Component.CONTAINER) null else
+            stringResource(if (installed) (if (c == Component.REA) R.string.claude_settings_screen_update else R.string.android_dev_screen_reinstall) else R.string.claude_settings_screen_install),
+        onAction = { ReaManager.install(c) })
 }
 
 private fun isInstallTask(key: String?): Boolean = key == "batch" || Component.entries.any { it.step == key }
@@ -445,27 +340,24 @@ private fun isInstallTask(key: String?): Boolean = key == "batch" || Component.e
 private fun BatchProgress(state: ReaManager.State) {
     if (isInstallTask(state.task)) {
         val n = state.batch.size
+        val statusText = state.progress ?: state.log.lastOrNull { !it.startsWith("$") } ?: stringResource(R.string.claude_login_dialog_starting)
         if (n > 1) {
-            LinearProgressIndicator(
-                progress = { (state.batchIndex.toFloat() / n).coerceIn(0f, 1f) },
-                modifier = Modifier.fillMaxWidth().clip(CircleShape)
-            )
+            DsProgress(progress = (state.batchIndex.toFloat() / n).coerceIn(0f, 1f), label = statusText)
+        } else {
+            DsLoadingRow(statusText)
         }
-        LinearProgressIndicator(Modifier.fillMaxWidth().clip(CircleShape))
-        Hint(state.progress ?: state.log.lastOrNull { !it.startsWith("$") } ?: stringResource(R.string.claude_login_dialog_starting))
     }
-    if (isInstallTask(state.logTask) && state.log.isNotEmpty()) LogBox(state.log)
+    if (isInstallTask(state.logTask) && state.log.isNotEmpty()) DevToolLog(state.log)
 }
 
 /** Progress and the log of [task], shown in its own card while it runs and after it finishes. */
 @Composable
 private fun ReaTaskOutput(state: ReaManager.State, task: String) {
     if (state.task == task) {
-        LinearProgressIndicator(Modifier.fillMaxWidth().clip(CircleShape))
-        Hint(state.progress ?: state.log.lastOrNull { !it.startsWith("$") } ?: stringResource(R.string.claude_login_dialog_starting))
-        OutlinedButton(onClick = ReaManager::stop) { Text(stringResource(R.string.chat_input_bar_stop)) }
+        DsLoadingRow(state.progress ?: state.log.lastOrNull { !it.startsWith("$") } ?: stringResource(R.string.claude_login_dialog_starting))
+        DsButton(text = stringResource(R.string.chat_input_bar_stop), kind = DsButtonKind.OUTLINE, onClick = ReaManager::stop)
     }
-    if (state.logTask == task && state.log.isNotEmpty()) LogBox(state.log)
+    if (state.logTask == task && state.log.isNotEmpty()) DevToolLog(state.log)
 }
 
 /** Where REA is connected (each agent's own MCP settings), what the two ways of offering its tools cost, and the plain command. */
@@ -510,11 +402,11 @@ private fun SkillPluginCard(
     ) {
         Hint(stringResource(R.string.rea_screen_a_skills_only_plugin_from_the_antigem))
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Button(enabled = !busy, onClick = ReaManager::installSkillPlugin) {
-                Icon(Icons.Outlined.Extension, null, Modifier.size(18.dp)); Spacer(Modifier.width(8.dp))
-                Text(if (state.pluginInstalled) stringResource(R.string.android_dev_screen_update_skill) else stringResource(R.string.android_dev_screen_install_skill))
-            }
-            TextButton(onClick = onOpenPlugins) { Text(stringResource(R.string.android_dev_screen_plugins)) }
+            DsButton(
+                text = stringResource(if (state.pluginInstalled) R.string.android_dev_screen_update_skill else R.string.android_dev_screen_install_skill),
+                enabled = !busy, onClick = ReaManager::installSkillPlugin, leadingIcon = Icons.Outlined.Extension
+            )
+            DsButton(text = stringResource(R.string.android_dev_screen_plugins), kind = DsButtonKind.TEXT, onClick = onOpenPlugins)
         }
         ReaTaskOutput(state, "plugin")
         if (state.pluginInstalled) {
@@ -556,30 +448,41 @@ private fun ReaManualSetupGuide(state: ReaManager.State) {
     Hint(stringResource(R.string.rea_screen_each_step_can_be_run_again_to))
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun RemoveCard(state: ReaManager.State, busy: Boolean, cardBg: Color, cardBorder: BorderStroke, onConfirm: (String) -> Unit) {
+private fun RemoveCard(state: ReaManager.State, busy: Boolean, cardBg: Color, @Suppress("UNUSED_PARAMETER") cardBorder: BorderStroke, initiallyOpen: Boolean = false, onConfirm: (String) -> Unit) {
     if (state.installed.isEmpty()) return
-    var open by remember { mutableStateOf(false) }
-    SettingsGroupCard(color = cardBg) {
-        Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(stringResource(R.string.browser_screen_remove), fontSize = 14.5.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
-                TextButton(onClick = { open = !open }) { Text(if (open) stringResource(R.string.claude_settings_screen_hide) else stringResource(R.string.claude_settings_screen_show), fontSize = 12.5.sp) }
+    var open by remember { mutableStateOf(initiallyOpen) }
+    DsGroupedCard(containerColor = cardBg) {
+        Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            DsDisclosureHeader(
+                title = stringResource(R.string.browser_screen_remove),
+                expanded = open,
+                onToggle = { open = !open }
+            )
+            DsExpandableContent(expanded = open) {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.padding(horizontal = 4.dp)) {
+                    Hint(if (state.chroot) "移除 REA 会在 Ubuntu chroot 中保留 Java 和 Node.js 供其他用途。chroot 本身在它自己的页面删除（运行环境 → Ubuntu chroot）。"
+                        else "移除 REA 会保留 Ubuntu 容器（以及其中的 Java 和 Node.js）供其他用途。删除容器可以释放全部空间。")
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        DsButton(
+                            text = stringResource(R.string.rea_screen_remove_rea),
+                            enabled = !busy && state.filesReady && (Component.REA in state.installed || Component.LAUNCHER in state.installed),
+                            kind = DsButtonKind.DANGER,
+                            onClick = { onConfirm("uninstall") }
+                        )
+                        // The chroot is the phone's runtime, not REA's container.
+                        if (!state.chroot) DsButton(
+                            text = stringResource(R.string.rea_screen_delete_container),
+                            enabled = !busy && state.filesReady && Component.CONTAINER in state.installed,
+                            kind = DsButtonKind.DANGER,
+                            onClick = { onConfirm("remove-container") }
+                        )
+                    }
+                    ReaTaskOutput(state, "uninstall")
+                    ReaTaskOutput(state, "remove-container")
+                }
             }
-            if (!open) return@Column
-            Hint(if (state.chroot) "移除 REA 会在 Ubuntu chroot 中保留 Java 和 Node.js 供其他用途。chroot 本身在它自己的页面删除（智能体运行在哪里 → Ubuntu chroot）。"
-                else "移除 REA 会保留 Ubuntu 容器（以及其中的 Java 和 Node.js）供其他用途。删除容器可以释放全部空间。")
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedButton(enabled = !busy && state.filesReady && (Component.REA in state.installed || Component.LAUNCHER in state.installed), onClick = { onConfirm("uninstall") }) { Text(stringResource(R.string.rea_screen_remove_rea)) }
-                // the chroot is the phone's runtime, not REA's container: never deleted from here
-                if (!state.chroot) OutlinedButton(
-                    enabled = !busy && state.filesReady && Component.CONTAINER in state.installed,
-                    onClick = { onConfirm("remove-container") },
-                    colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error)
-                ) { Text(stringResource(R.string.rea_screen_delete_container)) }
-            }
-            ReaTaskOutput(state, "uninstall")
-            ReaTaskOutput(state, "remove-container")
         }
     }
 }

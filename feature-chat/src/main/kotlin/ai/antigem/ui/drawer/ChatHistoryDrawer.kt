@@ -1268,7 +1268,6 @@ private fun ChatHistoryItemRow(
             DsAnchoredPopup(
                 expanded = menuExpanded,
                 onDismissRequest = { menuExpanded = false },
-                maxMenuWidth = 232.dp,
                 onClosed = {
                     val action = pendingMenuAction
                     pendingMenuAction = null
