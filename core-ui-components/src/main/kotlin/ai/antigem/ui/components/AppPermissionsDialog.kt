@@ -15,28 +15,14 @@ import android.provider.Settings
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.animation.*
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.background
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Check
-import androidx.compose.material.icons.outlined.Folder
-import androidx.compose.material.icons.outlined.Mic
-import androidx.compose.material.icons.outlined.Shield
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.compose.LifecycleResumeEffect
@@ -98,7 +84,6 @@ fun AppPermissionsDialog(
 ) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
-    val isDark = isAppInDarkTheme() || isSystemInDarkTheme()
 
     var hasNotification by remember { mutableStateOf(PermissionUtils.hasNotificationPermission(context)) }
     var hasStorage by remember { mutableStateOf(PermissionUtils.hasStoragePermission(context)) }
@@ -350,8 +335,7 @@ private fun PermissionRow(
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
                     text = title,
-                    fontSize = 15.sp,
-                    fontWeight = FontWeight.SemiBold,
+                    style = AntiGemDesign.typography.rowTitle,
                     color = MaterialTheme.colorScheme.onSurface
                 )
                 if (required && !isGranted) {
@@ -367,8 +351,7 @@ private fun PermissionRow(
             Spacer(modifier = Modifier.height(2.dp))
             Text(
                 text = subtitle,
-                fontSize = 12.5.sp,
-                lineHeight = 17.sp,
+                style = AntiGemDesign.typography.rowSubtitle,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
         }
@@ -381,12 +364,12 @@ private fun PermissionRow(
                 modifier = Modifier.size(DsRoundedIcons.settingsSize)
             )
         } else {
-                DsButton(
-                    text = stringResource(R.string.app_permissions_dialog_allow),
-                    onClick = onAllow,
-                    kind = DsButtonKind.SECONDARY,
-                    minHeight = AntiGemDesign.sizes.touchTarget
-                )
+            DsButton(
+                text = stringResource(R.string.app_permissions_dialog_allow),
+                onClick = onAllow,
+                kind = DsButtonKind.SECONDARY,
+                minHeight = AntiGemDesign.sizes.touchTarget
+            )
         }
     }
 }

@@ -3,38 +3,17 @@ package ai.antigem.ui.settings
 import ai.antigem.ui.designsystem.DsRoundedIcons
 
 import ai.antigem.ui.designsystem.DsSettingsRow
-import ai.antigem.ui.designsystem.DsSettingsGroup
 import ai.antigem.ui.designsystem.DsHintBanner
 import androidx.compose.foundation.lazy.itemsIndexed
 
 import ai.antigem.core.resources.R
 import androidx.compose.ui.res.stringResource
-import androidx.compose.animation.*
-import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.*
-import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontFamily
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
 import ai.antigem.data.remote.dto.AvailableCascadePluginDto
 import ai.antigem.domain.model.McpServerState
 import ai.antigem.theme.*
@@ -42,8 +21,6 @@ import ai.antigem.ui.components.MarkdownContent
 import ai.antigem.ui.designsystem.DsButton
 import ai.antigem.ui.designsystem.DsButtonKind
 import ai.antigem.ui.designsystem.DsEmptyState
-import ai.antigem.ui.designsystem.DsHairlineDivider
-import ai.antigem.ui.designsystem.DsIconButton
 import ai.antigem.ui.designsystem.DsLoadingRow
 import ai.antigem.ui.designsystem.DsStatusPill
 import ai.antigem.ui.designsystem.DsStatusTone
@@ -91,7 +68,7 @@ fun CascadeMcpCatalogDialog(
                         color = dsGroupedCardColor(), modifier = Modifier.fillMaxWidth()) {
                         DsSettingsRow(title = plugin.title.ifBlank { plugin.id },
                             subtitle = listOfNotNull(plugin.id.takeIf { it.isNotBlank() },
-                                if (plugin.remote?.template != null) "远程" else "Stdio").joinToString(" · "),
+                                if (plugin.remote?.template != null) stringResource(R.string.agclio_mcp_catalog_remote) else "Stdio").joinToString(" · "),
                             icon = DsRoundedIcons.Mcp, showChevron = true,
                             trailingText = when {
                                 isInstalled -> stringResource(R.string.agclio_ui_runtime_installed)
@@ -153,7 +130,7 @@ private fun CascadePluginCard(
                     style = MaterialTheme.typography.bodySmall, fontFamily = FontFamily.Monospace)
             }
             if (remoteTemplate != null) {
-                Text("远程", style = AntiGemDesign.typography.rowTitle)
+                Text(stringResource(R.string.agclio_mcp_catalog_remote), style = AntiGemDesign.typography.rowTitle)
                 Text(remoteTemplate.serverUrl.toString(), style = MaterialTheme.typography.bodySmall, fontFamily = FontFamily.Monospace)
             }
             if (plugin.readme.isNotBlank()) DsSettingsRow(title = "README", icon = DsRoundedIcons.File,
@@ -187,7 +164,7 @@ fun ReadmePreviewDialog(
                 }
                 content = text
             } catch (e: Exception) {
-                error = "无法加载 README：${e.message}"
+                error = e.message ?: e.javaClass.simpleName
             } finally {
                 isLoading = false
             }
@@ -197,7 +174,7 @@ fun ReadmePreviewDialog(
     SettingsSubPage(title = title, onBack = onDismiss) {
         when {
             isLoading -> DsLoadingRow(label = stringResource(R.string.agclio_mcp_catalog_readme_loading))
-            error != null -> DsHintBanner(text = error.orEmpty(), tone = DsStatusTone.DANGER)
+            error != null -> DsHintBanner(text = stringResource(R.string.agclio_mcp_catalog_readme_error, error.orEmpty()), tone = DsStatusTone.DANGER)
             !content.isNullOrBlank() -> SettingsContentCard { MarkdownContent(content = content.orEmpty()) }
             else -> DsEmptyState(icon = DsRoundedIcons.File, title = stringResource(R.string.agclio_mcp_catalog_readme_empty))
         }

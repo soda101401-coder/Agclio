@@ -1103,4 +1103,6 @@
     <string name="agclio_mcp_catalog_trust">Catalog trust label: %1$s</string>
     <string name="agclio_mcp_catalog_readme_loading">Loading README…</string>
     <string name="agclio_mcp_catalog_readme_empty">No README content</string>
+    <string name="agclio_mcp_catalog_remote">Remote</string>
+    <string name="agclio_mcp_catalog_readme_error">Cannot load README: %1$s</string>
 </resources>

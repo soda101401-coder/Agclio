@@ -1103,4 +1103,6 @@
     <string name="agclio_mcp_catalog_trust">目录信任标记：%1$s</string>
     <string name="agclio_mcp_catalog_readme_loading">正在加载 README…</string>
     <string name="agclio_mcp_catalog_readme_empty">暂无 README 内容</string>
+    <string name="agclio_mcp_catalog_remote">远程</string>
+    <string name="agclio_mcp_catalog_readme_error">无法加载 README：%1$s</string>
 </resources>
