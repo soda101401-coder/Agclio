@@ -60,6 +60,7 @@ class FloatingChatActivity : ComponentActivity() {
             }
 
             GeminiTheme(darkTheme = useDarkTheme) {
+                ai.antigem.ui.components.AppNotificationHost {
                 FloatingChatWindow(
                     viewModel = chatViewModel,
                     onOpenFullApp = {
@@ -74,6 +75,7 @@ class FloatingChatActivity : ComponentActivity() {
                         finish()
                     }
                 )
+                }
             }
         }
     }

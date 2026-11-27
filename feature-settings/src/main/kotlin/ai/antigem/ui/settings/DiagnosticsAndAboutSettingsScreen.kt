@@ -1,5 +1,9 @@
 package ai.antigem.ui.settings
 
+import ai.antigem.ui.components.ChatToastType
+
+import ai.antigem.ui.components.AppToastHelper
+
 import ai.antigem.ui.designsystem.DsRoundedIcons
 
 import ai.antigem.core.resources.R
@@ -19,7 +23,6 @@ import android.content.Intent
 import android.net.Uri
 import android.os.Build
 import android.os.Environment
-import android.widget.Toast
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -65,7 +68,7 @@ internal fun AboutSubScreen(
     val licenseTitle = stringResource(R.string.agclio_about_license)
     fun openUrl(url: String) {
         try { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }
-        catch (e: Exception) { Toast.makeText(context, context.getString(R.string.settings_system_settings_failed, e.message), Toast.LENGTH_SHORT).show() }
+        catch (e: Exception) { AppToastHelper.showToast(context.getString(R.string.settings_system_settings_failed, e.message), ChatToastType.ERROR) }
     }
     updateInfo?.let { AppUpdateDialog(updateInfo = it, onDismiss = { updateInfo = null }) }
     Column(
@@ -211,7 +214,7 @@ internal fun BridgeExportContent(cardBg: Color) {
                             size = file.length()
                             modified = file.lastModified()
                             if (result == null || !result.exists()) error = context.getString(R.string.settings_bridge_export_failed)
-                            else Toast.makeText(context, context.getString(R.string.settings_bridge_saved), Toast.LENGTH_SHORT).show()
+                            else AppToastHelper.showToast(context.getString(R.string.settings_bridge_saved), ChatToastType.SUCCESS)
                         } catch (e: Exception) { error = e.localizedMessage ?: context.getString(R.string.settings_bridge_export_failed) }
                         finally { exporting = false }
                     }
@@ -219,7 +222,7 @@ internal fun BridgeExportContent(cardBg: Color) {
             else -> DsSettingsRow(stringResource(R.string.settings_dialog_view_file), icon = Icons.Outlined.FolderOpen, showChevron = true,
                 onClick = {
                     try { context.startActivity(Intent(DownloadManager.ACTION_VIEW_DOWNLOADS)) }
-                    catch (e: Exception) { Toast.makeText(context, context.getString(R.string.settings_bridge_download_path, file.absolutePath), Toast.LENGTH_LONG).show() }
+                    catch (e: Exception) { AppToastHelper.showToast(context.getString(R.string.settings_bridge_download_path, file.absolutePath), longDuration = true) }
                 })
         }
     }

@@ -8,6 +8,8 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.*
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -28,21 +30,66 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
 
-/** Existing toast events keep their identity, lifetime and host; this is their shared presentation. */
+/** Floating app notices are distinct from inline hint banners and reuse the menu material. */
 @Composable
-fun DsToastNotice(toast: ChatToast, modifier: Modifier = Modifier) {
-    val tone = when (toast.type) {
+fun DsToastNotice(toast: ChatToast, modifier: Modifier = Modifier) =
+    DsNotificationCard(toast.message, toast.type, modifier = modifier)
+
+@Composable
+fun DsNotificationCard(
+    message: String,
+    type: ChatToastType,
+    modifier: Modifier = Modifier,
+    actionLabel: String? = null,
+    onAction: (() -> Unit)? = null,
+    onDismiss: (() -> Unit)? = null,
+    showDismiss: Boolean = false
+) {
+    val tone = when (type) {
         ChatToastType.SUCCESS -> DsStatusTone.SUCCESS
         ChatToastType.ERROR -> DsStatusTone.DANGER
         ChatToastType.INFO -> DsStatusTone.NEUTRAL
     }
-    val icon = when (toast.type) {
+    val icon = when (type) {
         ChatToastType.SUCCESS -> Icons.Outlined.CheckCircle
         ChatToastType.ERROR -> Icons.Outlined.ErrorOutline
         ChatToastType.INFO -> DsRoundedIcons.About
     }
-    DsHintBanner(text = toast.message, icon = icon, modifier = modifier, tone = tone)
+    DsFloatingPopover(
+        modifier = modifier.widthIn(max = 420.dp).width(IntrinsicSize.Max),
+        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp)
+    ) {
+        Row(
+            modifier = if (actionLabel == null && onDismiss != null)
+                Modifier.clickable(onClick = onDismiss) else Modifier,
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Icon(icon, contentDescription = null, tint = dsStatusContentColor(tone),
+                modifier = Modifier.size(20.dp))
+            Text(
+                text = message,
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurface,
+                modifier = Modifier.weight(1f, fill = false)
+                    .heightIn(max = 160.dp).verticalScroll(rememberScrollState())
+            )
+            if (actionLabel != null && onAction != null) {
+                TextButton(onClick = onAction, contentPadding = PaddingValues(horizontal = 8.dp)) {
+                    Text(actionLabel)
+                }
+            }
+            if (showDismiss && onDismiss != null) {
+                IconButton(onClick = onDismiss, modifier = Modifier.size(32.dp)) {
+                    Icon(DsRoundedIcons.Close,
+                        contentDescription = androidx.compose.ui.res.stringResource(ai.antigem.core.resources.R.string.accounts_ui_close),
+                        modifier = Modifier.size(18.dp))
+                }
+            }
+        }
+    }
 }
 
 /** Determinate progress only when the business layer knows the actual fraction. */

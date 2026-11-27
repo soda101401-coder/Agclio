@@ -1,5 +1,7 @@
 package ai.antigem.ui.claude
 
+import ai.antigem.ui.components.AppToastHelper
+
 import ai.antigem.ui.designsystem.DsRoundedIcons
 
 import ai.antigem.ui.designsystem.DsHintBanner
@@ -30,7 +32,6 @@ import ai.antigem.core.resources.R
 import ai.antigem.ui.settings.SettingsContentCard
 import androidx.compose.ui.res.stringResource
 import ai.antigem.ui.components.bouncyVerticalScroll
-import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
@@ -211,10 +212,10 @@ fun ClaudeSettingsScreen(
     val context = LocalContext.current
     BackHandler { onBack() }
     LaunchedEffect(Unit) {
-        deps.config.messages.collect { Toast.makeText(context, it, Toast.LENGTH_SHORT).show() }
+        deps.config.messages.collect { AppToastHelper.showToast(it) }
     }
     LaunchedEffect(Unit) {
-        deps.account.messages.collect { Toast.makeText(context, it, Toast.LENGTH_SHORT).show() }
+        deps.account.messages.collect { AppToastHelper.showToast(it) }
     }
     // the plugin catalog is a lazy list of its own (thousands of entries); every other page scrolls as a whole
     if (page == ClaudeSettingsPage.PLUGINS) {

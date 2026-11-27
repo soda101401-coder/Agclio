@@ -1,5 +1,9 @@
 package ai.antigem.ui.settings
 
+import ai.antigem.ui.components.ChatToastType
+
+import ai.antigem.ui.components.AppToastHelper
+
 import ai.antigem.ui.designsystem.DsRoundedIcons
 
 import androidx.compose.material.icons.outlined.Check
@@ -43,7 +47,6 @@ import ai.antigem.ui.designsystem.DsSwitch
 import ai.antigem.ui.designsystem.DsTextField
 import android.content.Context
 import android.content.Intent
-import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
@@ -395,7 +398,7 @@ internal fun ServersSubScreen(
                 sshKey = text.trim()
                 saveFeedback = null
             } else {
-                Toast.makeText(context, context.getString(R.string.settings_invalid_key), Toast.LENGTH_LONG).show()
+                AppToastHelper.showToast(context.getString(R.string.settings_invalid_key), ChatToastType.ERROR, longDuration = true)
             }
         }
     }
@@ -991,7 +994,7 @@ internal fun ServersSubScreen(
                                 val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? android.content.ClipboardManager
                                 val text = cm?.primaryClip?.getItemAt(0)?.text?.toString().orEmpty()
                                 if (SshSessionFactory.looksLikePrivateKey(text)) { sshKey = text.trim(); saveFeedback = null }
-                                else Toast.makeText(context, context.getString(R.string.settings_no_private_key), Toast.LENGTH_SHORT).show()
+                                else AppToastHelper.showToast(context.getString(R.string.settings_no_private_key), ChatToastType.ERROR)
                             }
                         )
                     }
@@ -1055,7 +1058,7 @@ internal fun ServersSubScreen(
                             minHeight = AntiGemDesign.sizes.touchTarget,
                             onClick = {
                                 SshSessionFactory.forgetHostKey(sshHost.trim(), sshPort.toIntOrNull() ?: 22)
-                                Toast.makeText(context, context.getString(R.string.settings_host_key_forgotten), Toast.LENGTH_LONG).show()
+                                AppToastHelper.showToast(context.getString(R.string.settings_host_key_forgotten), ChatToastType.SUCCESS, longDuration = true)
                             }
                         )
                     }
@@ -1114,7 +1117,7 @@ internal fun ServersSubScreen(
                                     "# put this in every server { } block of the bridge and of the hub:\nif (\$antigem_key_ok = 0) { return 444; }"
                                 val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? android.content.ClipboardManager
                                 cm?.setPrimaryClip(android.content.ClipData.newPlainText("nginx rule", snippet))
-                                Toast.makeText(context, context.getString(R.string.settings_nginx_rule_copied), Toast.LENGTH_SHORT).show()
+                                AppToastHelper.showToast(context.getString(R.string.settings_nginx_rule_copied), ChatToastType.SUCCESS)
                             }
                         )
                     }
@@ -1171,7 +1174,7 @@ internal fun ServersSubScreen(
                         onClick = {
                             val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? android.content.ClipboardManager
                             clipboard?.setPrimaryClip(android.content.ClipData.newPlainText("Framed Security Header", framedHeader))
-                            Toast.makeText(context, "已复制认证请求头", Toast.LENGTH_SHORT).show()
+                            AppToastHelper.showToast("已复制认证请求头", ChatToastType.SUCCESS)
                         }
                     )
                 }
@@ -1356,7 +1359,7 @@ private fun PortForwardsCard(cardBg: Color, subtle: Color, reservedPorts: Set<In
                 DsSettingsRow(title = "复制地址", icon = DsRoundedIcons.Copy, onClick = {
                     val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? android.content.ClipboardManager
                     cm?.setPrimaryClip(android.content.ClipData.newPlainText("Forwarded address", "http://127.0.0.1:${item.localPort}"))
-                    Toast.makeText(context, "已复制地址", Toast.LENGTH_SHORT).show()
+                    AppToastHelper.showToast("已复制地址", ChatToastType.SUCCESS)
                 })
                 DsSettingsRow(title = "删除转发", destructive = true, onClick = { editing = null; deleting = index })
             }

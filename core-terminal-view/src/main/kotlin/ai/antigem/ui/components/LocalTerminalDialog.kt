@@ -868,7 +868,7 @@ fun LocalTerminalContent(
                                     },
                                     onLongClick = {
                                         LocalTerminalManager.createNewSession(context, forceShell = "bash")
-                                        android.widget.Toast.makeText(context, "已创建 Bash 会话", android.widget.Toast.LENGTH_SHORT).show()
+                                        AppToastHelper.showToast("已创建 Bash 会话", ChatToastType.SUCCESS)
                                         isTabsMenuExpanded = false
                                     }
                                 )

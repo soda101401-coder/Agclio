@@ -13,7 +13,8 @@ enum class ChatToastType {
 data class ChatToast(
     val id: Long = System.currentTimeMillis(),
     val message: String,
-    val type: ChatToastType = ChatToastType.INFO
+    val type: ChatToastType = ChatToastType.INFO,
+    val longDuration: Boolean = false
 )
 
 object AppToastHelper {
@@ -23,23 +24,26 @@ object AppToastHelper {
     )
     val toastFlow = _toastFlow.asSharedFlow()
 
-    fun showToast(message: String, type: ChatToastType? = null) {
+    fun showToast(message: String, type: ChatToastType? = null) = showToast(message, type, false)
+
+    fun showToast(message: String, type: ChatToastType? = null, longDuration: Boolean) {
         val trimmed = message.trim()
         if (trimmed.isBlank()) return
         val resolvedType = type ?: run {
             val lower = trimmed.lowercase()
             when {
-                lower.contains("success") || lower.contains("signed in") || lower.contains("logged in") ||
-                lower.contains("saved") || lower.contains("switched") || lower.contains("copied") ||
-                lower.contains("connected") || lower.contains("ready") -> ChatToastType.SUCCESS
+                listOf("error", "fail", "cannot", "can't", "invalid", "refused", "timeout",
+                    "exception", "denied", "unavailable", "disconnected", "not connected",
+                    "失败", "错误", "无法", "不可用", "未连接", "超时", "拒绝").any { it in lower } ->
+                    ChatToastType.ERROR
 
-                lower.contains("error") || lower.contains("fail") || lower.contains("cannot") ||
-                lower.contains("can't") || lower.contains("invalid") || lower.contains("refused") ||
-                lower.contains("timeout") || lower.contains("exception") || lower.contains("denied") -> ChatToastType.ERROR
+                listOf("success", "signed in", "logged in", "saved", "switched", "copied",
+                    "connected", "ready", "成功", "已保存", "已复制", "已创建", "已连接", "已删除").any { it in lower } ->
+                    ChatToastType.SUCCESS
 
                 else -> ChatToastType.INFO
             }
         }
-        _toastFlow.tryEmit(ChatToast(message = trimmed, type = resolvedType))
+        _toastFlow.tryEmit(ChatToast(message = trimmed, type = resolvedType, longDuration = longDuration))
     }
 }

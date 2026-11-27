@@ -14,7 +14,6 @@ import android.os.Looper
 import android.view.MotionEvent
 import android.webkit.JavascriptInterface
 import android.webkit.WebView
-import android.widget.Toast
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -106,7 +105,7 @@ fun StemBlockView(kind: StemKind, code: String, modifier: Modifier = Modifier) {
         val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
         clipboard.setPrimaryClip(ClipData.newPlainText(kind.label, code))
         isCopied = true
-        Toast.makeText(context, "代码已复制", Toast.LENGTH_SHORT).show()
+        AppToastHelper.showToast("代码已复制", ChatToastType.SUCCESS)
     }
     // TikZ: the compiled SVG once known (fullscreen shows it without compiling again)
     var tikzSvg by remember(code) { mutableStateOf<String?>(null) }

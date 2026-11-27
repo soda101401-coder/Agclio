@@ -64,7 +64,6 @@ import androidx.compose.material.icons.outlined.Cloud
 import androidx.compose.material.icons.outlined.FolderOff
 import ai.antigem.ui.components.AppToastHelper
 import ai.antigem.ui.components.ChatToastType
-import android.widget.Toast
 import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material3.*
@@ -1356,7 +1355,7 @@ private fun ChatHistoryItemRow(
                         },
                         onClick = dismissThen {
                             claudeActions.restart(conv.id) { msg ->
-                                scope.launch { android.widget.Toast.makeText(context, msg, android.widget.Toast.LENGTH_LONG).show() }
+                                scope.launch { AppToastHelper.showToast(msg, longDuration = true) }
                             }
                         }
                     )

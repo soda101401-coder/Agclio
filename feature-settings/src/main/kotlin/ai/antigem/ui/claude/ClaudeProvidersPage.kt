@@ -1,5 +1,9 @@
 package ai.antigem.ui.claude
 
+import ai.antigem.ui.components.ChatToastType
+
+import ai.antigem.ui.components.AppToastHelper
+
 import ai.antigem.ui.designsystem.DsRoundedIcons
 
 import ai.antigem.ui.settings.SettingsDesign
@@ -8,7 +12,6 @@ import ai.antigem.ui.designsystem.DsSlidingSelectorStyle
 import ai.antigem.theme.AppColors
 import ai.antigem.core.resources.R
 import androidx.compose.ui.res.stringResource
-import android.widget.Toast
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -203,7 +206,7 @@ fun ProvidersPage(deps: ClaudeSettingsDeps) {
                         importing = true
                         backend.importSettingsProvider { err ->
                             importing = false
-                            Toast.makeText(context, err ?: "已移入提供商", Toast.LENGTH_SHORT).show()
+                            AppToastHelper.showToast(err ?: "已移入提供商", if (err == null) ChatToastType.SUCCESS else ChatToastType.ERROR)
                         }
                     }
                 )
@@ -317,7 +320,7 @@ fun ProvidersPage(deps: ClaudeSettingsDeps) {
                         append(if (restarted == 0) "没有正在运行的聊天需要重启" else "已重启 $restarted 个聊天")
                         if (busy > 0) append("；还有 $busy 个正在回复，等它们结束后再重启")
                     }
-                    Toast.makeText(context, msg, Toast.LENGTH_LONG).show()
+                    AppToastHelper.showToast(msg, longDuration = true)
                 }
             }
         )
@@ -558,7 +561,7 @@ private fun ProviderEditor(
                 out.models.isNotEmpty() -> {
                     fetched = out.models
                     out.raw?.paging_error?.takeIf { it.isNotBlank() }?.let {
-                        Toast.makeText(context, "只读取了列表的一部分（$it）", Toast.LENGTH_LONG).show()
+                        AppToastHelper.showToast("只读取了列表的一部分（$it）", longDuration = true)
                     }
                 }
                 else -> {
@@ -1122,7 +1125,7 @@ private fun RawResponseDialog(raw: ClaudeFetchRaw, onDismiss: () -> Unit) {
         dismissLabel = stringResource(R.string.accounts_ui_close),
         onConfirm = {
             clipboard.setText(AnnotatedString(text))
-            Toast.makeText(context, "已复制", Toast.LENGTH_SHORT).show()
+            AppToastHelper.showToast("已复制", ChatToastType.SUCCESS)
         },
         onDismiss = onDismiss
     ) {

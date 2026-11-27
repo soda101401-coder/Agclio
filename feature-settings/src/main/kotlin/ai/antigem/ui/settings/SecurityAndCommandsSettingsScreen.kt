@@ -89,7 +89,6 @@ import ai.antigem.data.updater.AppUpdateInfo
 import ai.antigem.ui.updater.AppUpdateDialog
 import ai.antigem.data.local.LocalServerManager
 import android.app.DownloadManager
-import android.widget.Toast
 import java.io.File
 import java.net.HttpURLConnection
 import java.net.URL
@@ -215,7 +214,7 @@ internal fun DataProtectionSubScreen(
         try {
             context.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", context.packageName, null)))
         } catch (e: Exception) {
-            Toast.makeText(context, context.getString(R.string.settings_system_settings_failed, e.message), Toast.LENGTH_SHORT).show()
+            AppToastHelper.showToast(context.getString(R.string.settings_system_settings_failed, e.message), ChatToastType.ERROR)
         }
     }
     Column(

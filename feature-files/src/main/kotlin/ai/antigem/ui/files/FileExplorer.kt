@@ -232,7 +232,7 @@ fun FileExplorer(
     fun keyOf(s: ExplorerSide) = if (s == ExplorerSide.PHONE) "$stateKey:phone" else stateKey
     val scope = rememberCoroutineScope()
     val focusManager = LocalFocusManager.current
-    val snackbar = remember { SnackbarHostState() }
+    val snackbar = ai.antigem.ui.components.LocalSnackbarHostState.current ?: remember { SnackbarHostState() }
     val settings by ExplorerPrefs.settings.collectAsState()
     val projects by IdeDaemonManager.projects.collectAsState()
     // the IDE edits files on the bridge's machine: not this phone's (on the phone tab)
@@ -287,10 +287,7 @@ fun FileExplorer(
     var confirmOverwrite by remember { mutableStateOf<String?>(null) }
 
     fun snack(msg: String) {
-        scope.launch {
-            snackbar.currentSnackbarData?.dismiss()
-            snackbar.showSnackbar(msg, withDismissAction = true, duration = SnackbarDuration.Short)
-        }
+        ai.antigem.ui.components.AppToastHelper.showToast(msg)
     }
 
     suspend fun load(target: String, pushFrom: String?): Boolean {
@@ -624,7 +621,7 @@ fun FileExplorer(
         modifier = modifier.fillMaxSize(),
         containerColor = MaterialTheme.colorScheme.background,
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
-        snackbarHost = { SnackbarHost(snackbar) },
+        snackbarHost = {},
         topBar = {
             Surface(color = MaterialTheme.colorScheme.background) {
                 Column(Modifier.fillMaxWidth().statusBarsPadding()) {

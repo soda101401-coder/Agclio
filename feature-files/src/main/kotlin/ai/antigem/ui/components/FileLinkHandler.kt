@@ -15,7 +15,6 @@ import androidx.compose.ui.res.stringResource
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
-import android.widget.Toast
 import androidx.compose.animation.*
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -209,7 +208,7 @@ fun FileDetailsDialog(
             onClick = {
                 val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
                 cm.setPrimaryClip(ClipData.newPlainText("File Path", details.fullPath))
-                Toast.makeText(context, "路径已复制到剪贴板", Toast.LENGTH_SHORT).show()
+                AppToastHelper.showToast("路径已复制到剪贴板", ChatToastType.SUCCESS)
             },
             kind = DsButtonKind.OUTLINE,
             leadingIcon = DsRoundedIcons.Copy,
@@ -256,7 +255,7 @@ fun MarkdownDocViewerModal(
                             onClick = {
                                 val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
                                 cm.setPrimaryClip(ClipData.newPlainText("Markdown Content", content))
-                                Toast.makeText(context, "Markdown 内容已复制", Toast.LENGTH_SHORT).show()
+                                AppToastHelper.showToast("Markdown 内容已复制", ChatToastType.SUCCESS)
                             }
                         )
                         DsIconButton(

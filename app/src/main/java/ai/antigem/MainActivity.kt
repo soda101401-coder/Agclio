@@ -243,6 +243,7 @@ class MainActivity : ComponentActivity() {
             }
 
             GeminiTheme(darkTheme = useDarkTheme) {
+                ai.antigem.ui.components.AppNotificationHost {
                 CompositionLocalProvider(ai.antigem.navigation.LocalAppNavigator provides appNavigator) {
                 Surface(
                     modifier = Modifier.fillMaxSize(),
@@ -602,6 +603,7 @@ class MainActivity : ComponentActivity() {
                             }
                         }
                     }
+                }
                 }
                 }
             }

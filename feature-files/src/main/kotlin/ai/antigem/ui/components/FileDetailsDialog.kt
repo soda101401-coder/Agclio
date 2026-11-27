@@ -10,7 +10,6 @@ import ai.antigem.ui.designsystem.DsHairlineDivider
 import ai.antigem.ui.designsystem.DsIconButton
 import ai.antigem.ui.designsystem.dsGroupedCardColor
 import androidx.compose.ui.res.stringResource
-import android.widget.Toast
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -206,7 +205,7 @@ fun FileDetailsDialog(
                     actionDescription = "复制路径",
                     onActionClick = {
                         clipboardManager.setText(AnnotatedString(path))
-                        Toast.makeText(context, "路径已复制到剪贴板", Toast.LENGTH_SHORT).show()
+                        AppToastHelper.showToast("路径已复制到剪贴板", ChatToastType.SUCCESS)
                     }
                 )
 

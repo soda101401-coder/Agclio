@@ -8,9 +8,6 @@ package ai.antigem.ui.chat
 import ai.antigem.data.agent.paseo.PaseoConnectionMode
 import ai.antigem.core.resources.R
 import androidx.compose.ui.res.stringResource
-import ai.antigem.ui.components.ChatToast
-import ai.antigem.ui.components.ChatToastType
-import ai.antigem.ui.components.AppToastHelper
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
@@ -281,8 +278,6 @@ internal fun BoxScope.ChatUtilityDialogsHost(
     cloudEnabled: Boolean,
     cloudProjects: List<ai.antigem.data.agent.agy.AgyCloud.CloudProject>,
     usedProjects: List<ProjectItem>,
-    currentToast: ChatToast?,
-    onDismissToast: () -> Unit,
     showStopConfirmDialog: Boolean,
     onDismissStopConfirm: () -> Unit,
     showTerminalInspector: Boolean,
@@ -323,7 +318,6 @@ internal fun BoxScope.ChatUtilityDialogsHost(
     onTakePhotoClick: () -> Unit,
     photoPickerLauncher: androidx.activity.compose.ManagedActivityResultLauncher<String, List<android.net.Uri>>,
     filePickerLauncher: androidx.activity.compose.ManagedActivityResultLauncher<String, List<android.net.Uri>>,
-    snackbarHostState: SnackbarHostState,
     isInFloatingWindow: Boolean,
     agentStepPending: Boolean,
     launcherStepPending: Boolean,
@@ -689,49 +683,6 @@ internal fun BoxScope.ChatUtilityDialogsHost(
             }
         }
     }
-
-    // Bottom-Level Floating Toast Banner (Renders above all drawers, sidebar, dialogs, and scaffolds)
-    AnimatedVisibility(
-        visible = currentToast != null,
-        enter = slideInVertically(initialOffsetY = { it }) + fadeIn(),
-        exit = slideOutVertically(targetOffsetY = { it }) + fadeOut(),
-        modifier = Modifier
-            .align(Alignment.BottomCenter)
-            .zIndex(99999f)
-    ) {
-        currentToast?.let { toast ->
-            ChatToastBanner(
-                toast = toast,
-                onDismiss = { onDismissToast() },
-                modifier = Modifier
-                    .navigationBarsPadding()
-                    .imePadding()
-                    .padding(horizontal = 16.dp, vertical = 12.dp)
-            )
-        }
-    }
-
-    // Bottom-Level SnackbarHost (Renders above all drawers, sidebar, dialogs, and scaffolds with Open button)
-    SnackbarHost(
-        hostState = snackbarHostState,
-        modifier = Modifier
-            .align(Alignment.BottomCenter)
-            .navigationBarsPadding()
-            .imePadding()
-            .padding(horizontal = 16.dp, vertical = 12.dp)
-            .zIndex(99999f)
-    ) { data ->
-        Snackbar(
-            snackbarData = data,
-            shape = RoundedCornerShape(12.dp),
-            containerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
-            contentColor = MaterialTheme.colorScheme.onSurface,
-            actionColor = AppColors.primary,
-            actionContentColor = AppColors.primary,
-            dismissActionContentColor = MaterialTheme.colorScheme.onSurfaceVariant
-        )
-    }
-
 
 }
 

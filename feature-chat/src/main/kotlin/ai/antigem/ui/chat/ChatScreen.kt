@@ -5,7 +5,6 @@ import ai.antigem.ui.designsystem.DsRoundedIcons
 import ai.antigem.data.agent.paseo.PaseoConnectionMode
 import ai.antigem.core.resources.R
 import androidx.compose.ui.res.stringResource
-import ai.antigem.ui.components.ChatToast
 import ai.antigem.ui.components.ChatToastType
 import ai.antigem.ui.components.AppToastHelper
 import android.content.pm.PackageManager
@@ -50,6 +49,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.repeatOnLifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -76,7 +76,6 @@ import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.launch
 import ai.antigem.ui.designsystem.DsConfirmDialog
-import ai.antigem.ui.designsystem.DsToastNotice
 
 enum class ScrollDirection { UP, DOWN }
 
@@ -348,34 +347,8 @@ fun ChatScreen(
 
     val pendingApprovals by viewModel.pendingApprovals.collectAsState()
 
-    var currentToast by remember { mutableStateOf<ChatToast?>(null) }
-
-    fun showToast(message: String, type: ChatToastType? = null) {
-        val trimmed = message.trim()
-        if (trimmed.isBlank()) return
-        val resolvedType = type ?: run {
-            val lower = trimmed.lowercase()
-            when {
-                lower.contains("success") || lower.contains("signed in") || lower.contains("logged in") ||
-                lower.contains("saved") || lower.contains("switched") || lower.contains("copied") ||
-                lower.contains("connected") || lower.contains("ready") -> ChatToastType.SUCCESS
-
-                lower.contains("error") || lower.contains("fail") || lower.contains("cannot") ||
-                lower.contains("can't") || lower.contains("invalid") || lower.contains("refused") ||
-                lower.contains("timeout") || lower.contains("exception") || lower.contains("denied") -> ChatToastType.ERROR
-
-                else -> ChatToastType.INFO
-            }
-        }
-        currentToast = ChatToast(message = trimmed, type = resolvedType)
-    }
-
-    LaunchedEffect(currentToast) {
-        if (currentToast != null) {
-            delay(3500)
-            currentToast = null
-        }
-    }
+    fun showToast(message: String, type: ChatToastType? = null) =
+        AppToastHelper.showToast(message, type)
 
     val agyAuthInfo by viewModel.agyAuthInfo.collectAsState()
     val isAuthBusy by viewModel.isAuthBusy.collectAsState()
@@ -529,15 +502,9 @@ fun ChatScreen(
     }
     var showAccountsDialog by remember { mutableStateOf(false) }
 
-    LaunchedEffect(Unit) {
-        viewModel.authFeedbackMessage.collect { msg ->
-            showToast(msg)
-        }
-    }
-
-    LaunchedEffect(Unit) {
-        ai.antigem.ui.components.AppToastHelper.toastFlow.collect { toast ->
-            currentToast = toast
+    LaunchedEffect(lifecycleOwner) {
+        lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            viewModel.authFeedbackMessage.collect { msg -> showToast(msg) }
         }
     }
 
@@ -1241,7 +1208,7 @@ fun ChatScreen(
                         scope.launch { drawerState.close() }
                     }
                 } else {
-                    android.widget.Toast.makeText(context, context.getString(R.string.main_ui_this_conversation_doesn_t_exist), android.widget.Toast.LENGTH_SHORT).show()
+                    AppToastHelper.showToast(context.getString(R.string.main_ui_this_conversation_doesn_t_exist), ChatToastType.ERROR)
                 }
             }
         )
@@ -1273,8 +1240,6 @@ fun ChatScreen(
     BackHandler(enabled = drawerState.isOpen || drawerState.targetValue == DrawerValue.Open) {
         scope.launch { drawerState.close() }
     }
-
-    val snackbarHostState = remember { SnackbarHostState() }
 
     val paseoDraft = currentConv?.id?.startsWith("paseo-draft:") == true
     val boundPaseoWorkspace = paseoWorkspaces.firstOrNull { it.id == currentConv?.paseoWorkspaceId }
@@ -1468,8 +1433,7 @@ fun ChatScreen(
     )
     CompositionLocalProvider(
         LocalFileLinkHandler provides fileLinkHandler,
-        androidx.compose.ui.platform.LocalUriHandler provides safeUriHandler,
-        ai.antigem.ui.components.LocalSnackbarHostState provides snackbarHostState
+        androidx.compose.ui.platform.LocalUriHandler provides safeUriHandler
     ) {
         Box(modifier = Modifier.fillMaxSize()) {
             ModalNavigationDrawer(
@@ -1902,8 +1866,6 @@ fun ChatScreen(
         cloudEnabled = cloudEnabled,
         cloudProjects = cloudProjects,
         usedProjects = usedProjects,
-        currentToast = currentToast,
-        onDismissToast = { currentToast = null },
         showStopConfirmDialog = showStopConfirmDialog,
         onDismissStopConfirm = { showStopConfirmDialog = false },
         showTerminalInspector = showTerminalInspector,
@@ -1949,7 +1911,6 @@ fun ChatScreen(
         onTakePhotoClick = onTakePhotoClick,
         photoPickerLauncher = photoPickerLauncher,
         filePickerLauncher = filePickerLauncher,
-        snackbarHostState = snackbarHostState,
         isInFloatingWindow = isInFloatingWindow,
         agentStepPending = agentStepPending,
         launcherStepPending = launcherStepPending,
@@ -1961,21 +1922,6 @@ fun ChatScreen(
     } // End of Box
     } // End of CompositionLocalProvider
 } // End of fun ChatScreen
-
-@Composable
-fun ChatToastBanner(
-    toast: ChatToast,
-    onDismiss: () -> Unit,
-    modifier: Modifier = Modifier
-) {
-    DsToastNotice(
-        toast = toast,
-        modifier = modifier
-            .shadow(elevation = AntiGemDesign.elevation.floating, shape = RoundedCornerShape(AntiGemDesign.radii.md))
-            .clip(RoundedCornerShape(AntiGemDesign.radii.md))
-            .clickable(onClick = onDismiss)
-    )
-}
 
 enum class MessageActionType { EDIT, RETRY }
 data class PendingMessageAction(val type: MessageActionType, val message: ChatMessage)

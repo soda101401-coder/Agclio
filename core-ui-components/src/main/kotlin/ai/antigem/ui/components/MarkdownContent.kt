@@ -18,7 +18,6 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.widget.ImageView
-import android.widget.Toast
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.expandVertically
@@ -811,7 +810,7 @@ fun MermaidDiagramView(
                         val clip = ClipData.newPlainText("Mermaid Diagram", code)
                         clipboard.setPrimaryClip(clip)
                         isCopied = true
-                        Toast.makeText(context, context.getString(R.string.markdown_content_diagram_copied), Toast.LENGTH_SHORT).show()
+                        AppToastHelper.showToast(context.getString(R.string.markdown_content_diagram_copied), ChatToastType.SUCCESS)
                     },
                     modifier = Modifier.size(28.dp)
                 ) {
@@ -1061,7 +1060,7 @@ fun MermaidFullscreenDialog(
                             val clip = ClipData.newPlainText("Mermaid Diagram", code)
                             clipboard.setPrimaryClip(clip)
                             isCopied = true
-                            Toast.makeText(context, context.getString(R.string.markdown_content_diagram_copied), Toast.LENGTH_SHORT).show()
+                            AppToastHelper.showToast(context.getString(R.string.markdown_content_diagram_copied), ChatToastType.SUCCESS)
                         },
                         modifier = Modifier.size(36.dp)
                     ) {
@@ -1448,7 +1447,7 @@ fun AgentErrorCard(
                         }.trim()
                         val clip = ClipData.newPlainText("Error Details", copyText)
                         clipboard.setPrimaryClip(clip)
-                        Toast.makeText(context, context.getString(R.string.markdown_content_error_details_copied), Toast.LENGTH_SHORT).show()
+                        AppToastHelper.showToast(context.getString(R.string.markdown_content_error_details_copied), ChatToastType.SUCCESS)
                     },
                     tint = errorColor.copy(alpha = 0.7f),
                     iconSize = 14.dp,

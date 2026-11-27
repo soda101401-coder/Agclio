@@ -13,7 +13,6 @@ import android.content.ClipboardManager
 import android.content.Context
 import android.view.ViewGroup
 import android.webkit.WebView
-import android.widget.Toast
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -353,7 +352,7 @@ fun CodeBlock(
                     val clip = ClipData.newPlainText("Copied Code", code)
                     clipboard.setPrimaryClip(clip)
                     isCopied = true
-                    Toast.makeText(context, "代码已复制到剪贴板", Toast.LENGTH_SHORT).show()
+                    AppToastHelper.showToast("代码已复制到剪贴板", ChatToastType.SUCCESS)
                 },
                 tint = if (isCopied) QuotaGreen else AppColors.codeText.copy(alpha = 0.7f),
                 iconSize = if (isCopied) 16.dp else 15.dp,
@@ -578,7 +577,7 @@ fun CodeBlock(
                                     val clip = ClipData.newPlainText("Copied Code", code)
                                     clipboard.setPrimaryClip(clip)
                                     modalCopied = true
-                                    Toast.makeText(context, "代码已复制到剪贴板", Toast.LENGTH_SHORT).show()
+                                    AppToastHelper.showToast("代码已复制到剪贴板", ChatToastType.SUCCESS)
                                 },
                                 tint = if (modalCopied) QuotaGreen else MaterialTheme.colorScheme.onSurface
                             )

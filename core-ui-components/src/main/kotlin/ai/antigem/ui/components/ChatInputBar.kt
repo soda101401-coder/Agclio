@@ -5,7 +5,6 @@ import ai.antigem.ui.designsystem.DsRoundedIcons
 import ai.antigem.core.resources.R
 import androidx.compose.ui.res.stringResource
 import android.content.Intent
-import android.widget.Toast
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
@@ -369,10 +368,10 @@ fun ChatInputBar(
                                                                 }
                                                                 context.startActivity(Intent.createChooser(intent, context.getString(R.string.main_ui_open, att.name)))
                                                             } else {
-                                                                Toast.makeText(context, att.name, Toast.LENGTH_SHORT).show()
+                                                                AppToastHelper.showToast(att.name)
                                                             }
                                                         } catch (e: Exception) {
-                                                            Toast.makeText(context, context.getString(R.string.main_ui_cannot_open, e.message), Toast.LENGTH_SHORT).show()
+                                                            AppToastHelper.showToast(context.getString(R.string.main_ui_cannot_open, e.message), ChatToastType.ERROR)
                                                         }
                                                     }
                                                 }
@@ -651,15 +650,15 @@ fun ChatInputBar(
                                 onClick = {
                                     if (!canSend) return@Surface
                                     if (!isAuth) {
-                                        Toast.makeText(context, context.getString(R.string.main_ui_please_sign_in_first_to_send_messages), Toast.LENGTH_SHORT).show()
+                                        AppToastHelper.showToast(context.getString(R.string.main_ui_please_sign_in_first_to_send_messages))
                                         return@Surface
                                     }
                                     if (attachmentsBusy) {
-                                        Toast.makeText(context, context.getString(R.string.main_ui_wait_until_the_attachments_are_ready), Toast.LENGTH_SHORT).show()
+                                        AppToastHelper.showToast(context.getString(R.string.main_ui_wait_until_the_attachments_are_ready))
                                         return@Surface
                                     }
                                     if (!isOnline) {
-                                        Toast.makeText(context, offlineMessage, Toast.LENGTH_SHORT).show()
+                                        AppToastHelper.showToast(offlineMessage, ChatToastType.ERROR)
                                         return@Surface
                                     }
                                     // Single-owner clearing: caller clears draft & textFieldState only after validation and submission succeed.

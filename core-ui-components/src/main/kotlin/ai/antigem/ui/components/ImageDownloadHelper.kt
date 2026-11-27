@@ -8,7 +8,6 @@ import android.os.Build
 import android.os.Environment
 import android.provider.MediaStore
 import android.util.Base64
-import android.widget.Toast
 import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
@@ -38,7 +37,7 @@ object ImageDownloadHelper {
         snackbarHostState: SnackbarHostState? = null
     ) {
         if (imageSource.isBlank()) {
-            Toast.makeText(context, context.getString(ai.antigem.core.resources.R.string.image_download_no_image), Toast.LENGTH_SHORT).show()
+            AppToastHelper.showToast(context.getString(ai.antigem.core.resources.R.string.image_download_no_image), ChatToastType.ERROR)
             return
         }
 
@@ -58,10 +57,10 @@ object ImageDownloadHelper {
                         openImage(context, savedUri, mimeType)
                     }
                 } else {
-                    Toast.makeText(context, context.getString(ai.antigem.core.resources.R.string.image_download_saved), Toast.LENGTH_SHORT).show()
+                    AppToastHelper.showToast(context.getString(ai.antigem.core.resources.R.string.image_download_saved), ChatToastType.SUCCESS)
                 }
             } else {
-                Toast.makeText(context, context.getString(ai.antigem.core.resources.R.string.image_download_failed), Toast.LENGTH_SHORT).show()
+                AppToastHelper.showToast(context.getString(ai.antigem.core.resources.R.string.image_download_failed), ChatToastType.ERROR)
             }
         }
     }
@@ -71,16 +70,16 @@ object ImageDownloadHelper {
      */
     fun downloadVideo(context: Context, videoSource: String, title: String, coroutineScope: CoroutineScope) {
         if (videoSource.isBlank()) {
-            Toast.makeText(context, context.getString(ai.antigem.core.resources.R.string.image_download_no_video), Toast.LENGTH_SHORT).show()
+            AppToastHelper.showToast(context.getString(ai.antigem.core.resources.R.string.image_download_no_video), ChatToastType.ERROR)
             return
         }
         coroutineScope.launch {
-            Toast.makeText(context, context.getString(ai.antigem.core.resources.R.string.image_download_saving_video), Toast.LENGTH_SHORT).show()
+            AppToastHelper.showToast(context.getString(ai.antigem.core.resources.R.string.image_download_saving_video))
             val saved = withContext(Dispatchers.IO) { saveVideoToDownloads(context, videoSource, title) }
             if (saved != null) {
-                Toast.makeText(context, context.getString(ai.antigem.core.resources.R.string.image_download_video_saved), Toast.LENGTH_SHORT).show()
+                AppToastHelper.showToast(context.getString(ai.antigem.core.resources.R.string.image_download_video_saved), ChatToastType.SUCCESS)
             } else {
-                Toast.makeText(context, context.getString(ai.antigem.core.resources.R.string.image_download_video_failed), Toast.LENGTH_SHORT).show()
+                AppToastHelper.showToast(context.getString(ai.antigem.core.resources.R.string.image_download_video_failed), ChatToastType.ERROR)
             }
         }
     }
@@ -147,7 +146,7 @@ object ImageDownloadHelper {
             }
             context.startActivity(Intent.createChooser(intent, context.getString(ai.antigem.core.resources.R.string.image_download_open_image)))
         } catch (e: Exception) {
-            Toast.makeText(context, context.getString(ai.antigem.core.resources.R.string.image_download_no_app), Toast.LENGTH_SHORT).show()
+            AppToastHelper.showToast(context.getString(ai.antigem.core.resources.R.string.image_download_no_app), ChatToastType.ERROR)
         }
     }
 

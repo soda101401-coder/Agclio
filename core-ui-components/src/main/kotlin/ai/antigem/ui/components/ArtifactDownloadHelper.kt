@@ -9,7 +9,6 @@ import android.os.Environment
 import android.provider.MediaStore
 import android.util.Base64
 import android.webkit.MimeTypeMap
-import android.widget.Toast
 import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
@@ -34,7 +33,7 @@ object ArtifactDownloadHelper {
     ) {
         val targetUri = artifact.absoluteUri.ifBlank { artifact.name }
         if (targetUri.isBlank()) {
-            Toast.makeText(context, context.getString(ai.antigem.core.resources.R.string.artifact_download_no_file), Toast.LENGTH_SHORT).show()
+            AppToastHelper.showToast(context.getString(ai.antigem.core.resources.R.string.artifact_download_no_file), ChatToastType.ERROR)
             return
         }
 
@@ -54,10 +53,10 @@ object ArtifactDownloadHelper {
                         openFile(context, savedUri, mimeType)
                     }
                 } else {
-                    Toast.makeText(context, context.getString(ai.antigem.core.resources.R.string.artifact_download_saved, fileName), Toast.LENGTH_SHORT).show()
+                    AppToastHelper.showToast(context.getString(ai.antigem.core.resources.R.string.artifact_download_saved, fileName), ChatToastType.SUCCESS)
                 }
             } else {
-                Toast.makeText(context, context.getString(ai.antigem.core.resources.R.string.artifact_download_failed, fileName), Toast.LENGTH_SHORT).show()
+                AppToastHelper.showToast(context.getString(ai.antigem.core.resources.R.string.artifact_download_failed, fileName), ChatToastType.ERROR)
             }
         }
     }
@@ -71,7 +70,7 @@ object ArtifactDownloadHelper {
             }
             context.startActivity(Intent.createChooser(intent, context.getString(ai.antigem.core.resources.R.string.artifact_download_open_file)))
         } catch (e: Exception) {
-            Toast.makeText(context, context.getString(ai.antigem.core.resources.R.string.artifact_download_no_app), Toast.LENGTH_SHORT).show()
+            AppToastHelper.showToast(context.getString(ai.antigem.core.resources.R.string.artifact_download_no_app), ChatToastType.ERROR)
         }
     }
 

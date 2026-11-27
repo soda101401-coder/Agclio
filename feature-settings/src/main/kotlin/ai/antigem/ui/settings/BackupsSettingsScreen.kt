@@ -87,7 +87,6 @@ import ai.antigem.data.updater.AppUpdateInfo
 import ai.antigem.ui.updater.AppUpdateDialog
 import ai.antigem.data.local.LocalServerManager
 import android.app.DownloadManager
-import android.widget.Toast
 import java.io.File
 import java.net.HttpURLConnection
 import java.net.URL
@@ -358,7 +357,7 @@ private fun BackupsSubScreen(
         } else {
             val permission = ContextCompat.checkSelfPermission(context, Manifest.permission.WRITE_EXTERNAL_STORAGE)
             if (permission != PackageManager.PERMISSION_GRANTED) {
-                Toast.makeText(context, context.getString(R.string.settings_storage_needed), Toast.LENGTH_SHORT).show()
+                AppToastHelper.showToast(context.getString(R.string.settings_storage_needed))
             }
             onGranted()
         }
@@ -472,7 +471,7 @@ private fun BackupsSubScreen(
             onConfirm = {
                 onStopServer()
                 showServerRunningAlert = null
-                Toast.makeText(context, context.getString(R.string.settings_stop_and_rerun, actionName), Toast.LENGTH_SHORT).show()
+                AppToastHelper.showToast(context.getString(R.string.settings_stop_and_rerun, actionName))
             },
             onDismiss = { showServerRunningAlert = null }
         )
@@ -1071,7 +1070,7 @@ private fun ProjectsBackupRestorePage(
                                    else stringResource(R.string.settings_dialog_backup_selected_projects_workspace_roots, selectedCount.toString(), effectiveBackupPaths.size.toString()),
                             onClick = {
                                 if (effectiveBackupPaths.isEmpty()) {
-                                    Toast.makeText(context, context.getString(R.string.settings_no_backup_projects), Toast.LENGTH_SHORT).show()
+                                    AppToastHelper.showToast(context.getString(R.string.settings_no_backup_projects))
                                     return@DsButton
                                 }
                                 onRequestStoragePermission {
@@ -1221,7 +1220,7 @@ private fun ProjectsBackupRestorePage(
                             onClick = {
                                 val zipPath = restoreZipPath.trim()
                                 if (zipPath.isBlank()) {
-                                    Toast.makeText(context, context.getString(R.string.settings_choose_backup_zip), Toast.LENGTH_SHORT).show()
+                                    AppToastHelper.showToast(context.getString(R.string.settings_choose_backup_zip))
                                     return@DsButton
                                 }
                                 onDismiss()

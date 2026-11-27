@@ -1,12 +1,15 @@
 package ai.antigem.ui.ide
 
+import ai.antigem.ui.components.ChatToastType
+
+import ai.antigem.ui.components.AppToastHelper
+
 import ai.antigem.ui.designsystem.DsRoundedIcons
 
 import ai.antigem.theme.AppColors
 
 import ai.antigem.core.resources.R
 import androidx.compose.ui.res.stringResource
-import android.widget.Toast
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -232,9 +235,9 @@ fun GitSourceControlView(
                                             val ok = GitApiClient.checkoutBranch(projPath, b.name, create = false)
                                             if (ok) {
                                                 refreshGitData()
-                                                Toast.makeText(context, context.getString(R.string.git_sc_switched_branch, b.name), Toast.LENGTH_SHORT).show()
+                                                AppToastHelper.showToast(context.getString(R.string.git_sc_switched_branch, b.name), ChatToastType.SUCCESS)
                                             } else {
-                                                Toast.makeText(context, context.getString(R.string.git_sc_failed_switch_branch), Toast.LENGTH_SHORT).show()
+                                                AppToastHelper.showToast(context.getString(R.string.git_sc_failed_switch_branch), ChatToastType.ERROR)
                                             }
                                             isOperating = false
                                         }
@@ -327,7 +330,7 @@ fun GitSourceControlView(
                                             isOperating = true
                                             val ok = GitApiClient.stashPop(projPath)
                                             refreshGitData()
-                                            Toast.makeText(context, context.getString(if (ok) R.string.git_sc_stash_applied else R.string.git_sc_stash_pop_failed), Toast.LENGTH_SHORT).show()
+                                            AppToastHelper.showToast(context.getString(if (ok) R.string.git_sc_stash_applied else R.string.git_sc_stash_pop_failed), if (ok) ChatToastType.SUCCESS else ChatToastType.ERROR)
                                             isOperating = false
                                         }
                                     }
@@ -392,7 +395,7 @@ fun GitSourceControlView(
                             isOperating = true
                             val res = GitApiClient.initRepo(projPath)
                             if (res.success) {
-                                Toast.makeText(context, context.getString(R.string.git_sc_repo_initialized), Toast.LENGTH_SHORT).show()
+                                AppToastHelper.showToast(context.getString(R.string.git_sc_repo_initialized), ChatToastType.SUCCESS)
                                 refreshGitData()
                             } else {
                                 executionError = Pair("初始化失败", res.error.ifBlank { "无法初始化 Git 仓库。" })
@@ -450,7 +453,7 @@ fun GitSourceControlView(
                 text = stringResource(R.string.git_source_control_view_commit),
                 onClick = {
                     if (commitMessage.isBlank()) {
-                        Toast.makeText(context, context.getString(R.string.git_sc_enter_commit_message), Toast.LENGTH_SHORT).show()
+                        AppToastHelper.showToast(context.getString(R.string.git_sc_enter_commit_message))
                         return@DsButton
                     }
                     val projPath = activeProject?.path ?: return@DsButton
@@ -720,7 +723,7 @@ fun GitSourceControlView(
             onConfirm = {
                 val projPath = activeProject?.path ?: return@DsConfirmDialog
                 if (configUserName.trim().isBlank() || configUserEmail.trim().isBlank()) {
-                    Toast.makeText(context, context.getString(R.string.git_sc_author_empty), Toast.LENGTH_SHORT).show()
+                    AppToastHelper.showToast(context.getString(R.string.git_sc_author_empty))
                     return@DsConfirmDialog
                 }
                 scope.launch {
@@ -734,7 +737,7 @@ fun GitSourceControlView(
                         isGlobal = configIsGlobal
                     )
                     if (res.success) {
-                        Toast.makeText(context, context.getString(R.string.git_sc_config_saved), Toast.LENGTH_SHORT).show()
+                        AppToastHelper.showToast(context.getString(R.string.git_sc_config_saved), ChatToastType.SUCCESS)
                         val wasPromptedForCommit = configPromptReason != null
                         showConfigDialog = false
                         configPromptReason = null
@@ -938,9 +941,9 @@ fun GitSourceControlView(
                         val ok = GitApiClient.checkoutBranch(projPath, name, create = true)
                         if (ok) {
                             refreshGitData()
-                            Toast.makeText(context, context.getString(R.string.git_sc_branch_created, name), Toast.LENGTH_SHORT).show()
+                            AppToastHelper.showToast(context.getString(R.string.git_sc_branch_created, name), ChatToastType.SUCCESS)
                         } else {
-                            Toast.makeText(context, context.getString(R.string.git_sc_failed_create_branch), Toast.LENGTH_SHORT).show()
+                            AppToastHelper.showToast(context.getString(R.string.git_sc_failed_create_branch), ChatToastType.ERROR)
                         }
                         isOperating = false
                     }
@@ -972,9 +975,9 @@ fun GitSourceControlView(
                     val ok = GitApiClient.stash(projPath, stashMessage.trim())
                     if (ok) {
                         refreshGitData()
-                        Toast.makeText(context, context.getString(R.string.git_sc_changes_stashed), Toast.LENGTH_SHORT).show()
+                        AppToastHelper.showToast(context.getString(R.string.git_sc_changes_stashed), ChatToastType.SUCCESS)
                     } else {
-                        Toast.makeText(context, context.getString(R.string.git_sc_stash_failed), Toast.LENGTH_SHORT).show()
+                        AppToastHelper.showToast(context.getString(R.string.git_sc_stash_failed), ChatToastType.ERROR)
                     }
                     isOperating = false
                 }
@@ -1099,7 +1102,7 @@ fun GitSourceControlView(
                     val res = GitApiClient.pullDetailed(projPath)
                     refreshGitData()
                     if (res.success) {
-                        Toast.makeText(context, context.getString(R.string.git_sc_pull_success), Toast.LENGTH_SHORT).show()
+                        AppToastHelper.showToast(context.getString(R.string.git_sc_pull_success), ChatToastType.SUCCESS)
                     } else {
                         executionError = Pair("拉取失败", (res.error.ifBlank { res.output }).ifBlank { "Git 拉取失败。" })
                     }
@@ -1130,7 +1133,7 @@ fun GitSourceControlView(
                     val res = GitApiClient.pushDetailed(projPath)
                     refreshGitData()
                     if (res.success) {
-                        Toast.makeText(context, context.getString(R.string.git_sc_push_success), Toast.LENGTH_SHORT).show()
+                        AppToastHelper.showToast(context.getString(R.string.git_sc_push_success), ChatToastType.SUCCESS)
                     } else {
                         executionError = Pair("推送失败", (res.error.ifBlank { res.output }).ifBlank { "Git 推送失败。" })
                     }
@@ -1160,10 +1163,10 @@ fun GitSourceControlView(
                     if (res.success) {
                         commitMessage = ""
                         refreshGitData()
-                        Toast.makeText(context, context.getString(R.string.git_sc_committed_success), Toast.LENGTH_SHORT).show()
+                        AppToastHelper.showToast(context.getString(R.string.git_sc_committed_success), ChatToastType.SUCCESS)
                     } else {
                         val err = res.error.takeIf { it.isNotBlank() } ?: "提交失败"
-                        Toast.makeText(context, err, Toast.LENGTH_LONG).show()
+                        AppToastHelper.showToast(err, ChatToastType.ERROR, longDuration = true)
                     }
                     isOperating = false
                 }

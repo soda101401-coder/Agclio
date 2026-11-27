@@ -1,5 +1,9 @@
 package ai.antigem.ui.ide
 
+import ai.antigem.ui.components.ChatToastType
+
+import ai.antigem.ui.components.AppToastHelper
+
 import ai.antigem.ui.designsystem.DsRoundedIcons
 
 import ai.antigem.theme.AppColors
@@ -84,7 +88,6 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
 
-import android.widget.Toast
 import androidx.compose.ui.platform.LocalContext
 import ai.antigem.data.daemon.FileSaveResult
 
@@ -392,11 +395,7 @@ fun IdeScreen(
                         coroutineScope.launch {
                             val res = IdeApiClient.readFileDetailed(node.path)
                             if (res == null) {
-                                Toast.makeText(
-                                    context,
-                                    "无法打开“${node.name}”。IDE 桥接服务离线或文件不可达。",
-                                    Toast.LENGTH_LONG
-                                ).show()
+                                AppToastHelper.showToast("无法打开“${node.name}”。IDE 桥接服务离线或文件不可达。", ChatToastType.ERROR, longDuration = true)
                             } else {
                                 if (res.category == "binary") {
                                     binaryWarningDialog = BinaryWarningTab(
@@ -426,9 +425,9 @@ fun IdeScreen(
                             val ok = IdeApiClient.createFileOrDir(fullPath, isDir)
                             if (ok) {
                                 fileTree = IdeApiClient.getFileTree(activeProject?.path)
-                                Toast.makeText(context, context.getString(if (isDir) R.string.ide_screen_created_folder else R.string.ide_screen_created_file, name), Toast.LENGTH_SHORT).show()
+                                AppToastHelper.showToast(context.getString(if (isDir) R.string.ide_screen_created_folder else R.string.ide_screen_created_file, name), ChatToastType.SUCCESS)
                             } else {
-                                Toast.makeText(context, context.getString(if (isDir) R.string.ide_screen_failed_create_folder else R.string.ide_screen_failed_create_file), Toast.LENGTH_SHORT).show()
+                                AppToastHelper.showToast(context.getString(if (isDir) R.string.ide_screen_failed_create_folder else R.string.ide_screen_failed_create_file), ChatToastType.ERROR)
                             }
                         }
                     },
@@ -439,9 +438,9 @@ fun IdeScreen(
                                 val newName = File(newPath).name
                                 IdeDaemonManager.renameTab(oldPath, newPath, newName)
                                 fileTree = IdeApiClient.getFileTree(activeProject?.path)
-                                Toast.makeText(context, context.getString(R.string.ide_screen_renamed_to, newName), Toast.LENGTH_SHORT).show()
+                                AppToastHelper.showToast(context.getString(R.string.ide_screen_renamed_to, newName), ChatToastType.SUCCESS)
                             } else {
-                                Toast.makeText(context, context.getString(R.string.ide_screen_failed_rename), Toast.LENGTH_SHORT).show()
+                                AppToastHelper.showToast(context.getString(R.string.ide_screen_failed_rename), ChatToastType.ERROR)
                             }
                         }
                     },
@@ -451,9 +450,9 @@ fun IdeScreen(
                             if (ok) {
                                 IdeDaemonManager.closeTab(path)
                                 fileTree = IdeApiClient.getFileTree(activeProject?.path)
-                                Toast.makeText(context, context.getString(R.string.ide_screen_deleted), Toast.LENGTH_SHORT).show()
+                                AppToastHelper.showToast(context.getString(R.string.ide_screen_deleted), ChatToastType.SUCCESS)
                             } else {
-                                Toast.makeText(context, context.getString(R.string.ide_screen_failed_delete), Toast.LENGTH_SHORT).show()
+                                AppToastHelper.showToast(context.getString(R.string.ide_screen_failed_delete), ChatToastType.ERROR)
                             }
                         }
                     },
@@ -632,7 +631,7 @@ fun IdeScreen(
                                             when (result) {
                                                 is FileSaveResult.Success -> {
                                                     IdeDaemonManager.markTabSaved(activeTab.path, result.hash)
-                                                    Toast.makeText(context, context.getString(R.string.ide_screen_saved), Toast.LENGTH_SHORT).show()
+                                                    AppToastHelper.showToast(context.getString(R.string.ide_screen_saved), ChatToastType.SUCCESS)
                                                 }
                                                 is FileSaveResult.Conflict -> {
                                                     conflictDialogTab = activeTab.copy(
@@ -641,7 +640,7 @@ fun IdeScreen(
                                                     )
                                                 }
                                                 is FileSaveResult.Error -> {
-                                                    Toast.makeText(context, context.getString(R.string.ide_screen_save_error, result.message), Toast.LENGTH_LONG).show()
+                                                    AppToastHelper.showToast(context.getString(R.string.ide_screen_save_error, result.message), ChatToastType.ERROR, longDuration = true)
                                                 }
                                             }
                                         }
@@ -687,11 +686,11 @@ fun IdeScreen(
                                                     }
                                                 } else {
                                                     val ext = File(activePath).extension
-                                                    Toast.makeText(context, context.getString(R.string.ide_screen_no_default_runner, ext), Toast.LENGTH_SHORT).show()
+                                                    AppToastHelper.showToast(context.getString(R.string.ide_screen_no_default_runner, ext))
                                                     showAddProfileDialog = true
                                                 }
                                             } else {
-                                                Toast.makeText(context, context.getString(R.string.ide_screen_open_file_or_run_profile), Toast.LENGTH_SHORT).show()
+                                                AppToastHelper.showToast(context.getString(R.string.ide_screen_open_file_or_run_profile))
                                             }
                                         }
                                     },
@@ -779,11 +778,11 @@ fun IdeScreen(
                                                 if (runner != null) executeRun(runner)
                                             } else {
                                                 val ext = File(activePath).extension
-                                                Toast.makeText(context, context.getString(R.string.ide_screen_no_default_runner, ext), Toast.LENGTH_SHORT).show()
+                                                AppToastHelper.showToast(context.getString(R.string.ide_screen_no_default_runner, ext))
                                                 showAddProfileDialog = true
                                             }
                                         } else {
-                                            Toast.makeText(context, context.getString(R.string.ide_screen_open_file_to_run), Toast.LENGTH_SHORT).show()
+                                            AppToastHelper.showToast(context.getString(R.string.ide_screen_open_file_to_run))
                                         }
                                     }
                                 )
@@ -909,7 +908,7 @@ fun IdeScreen(
                                         showRunMenu = false
                                         val projectPath = activeProject?.path ?: ""
                                         if (projectPath.isBlank()) {
-                                            Toast.makeText(context, context.getString(R.string.ide_screen_open_project_folder_first), Toast.LENGTH_SHORT).show()
+                                            AppToastHelper.showToast(context.getString(R.string.ide_screen_open_project_folder_first))
                                         } else {
                                             showAddProfileDialog = true
                                         }
@@ -925,7 +924,7 @@ fun IdeScreen(
                                         showRunMenu = false
                                         val projectPath = activeProject?.path ?: ""
                                         if (projectPath.isBlank()) {
-                                            Toast.makeText(context, context.getString(R.string.ide_screen_open_project_folder_first), Toast.LENGTH_SHORT).show()
+                                            AppToastHelper.showToast(context.getString(R.string.ide_screen_open_project_folder_first))
                                         } else {
                                             val file = RunConfigManager.getOrCreateLaunchJson(projectPath, activeTabPath)
                                             val content = try { file.readText() } catch (_: Exception) { "{}" }
@@ -1455,11 +1454,11 @@ fun IdeScreen(
                             )
                             if (res is FileSaveResult.Success) {
                                 IdeDaemonManager.closeTab(target.path)
-                                Toast.makeText(context, context.getString(R.string.ide_screen_saved_and_closed), Toast.LENGTH_SHORT).show()
+                                AppToastHelper.showToast(context.getString(R.string.ide_screen_saved_and_closed), ChatToastType.SUCCESS)
                             } else if (res is FileSaveResult.Conflict) {
                                 conflictDialogTab = target.copy(diskConflict = true, diskContentOnConflict = res.diskContent)
                             } else {
-                                Toast.makeText(context, context.getString(R.string.ide_screen_failed_save_file), Toast.LENGTH_SHORT).show()
+                                AppToastHelper.showToast(context.getString(R.string.ide_screen_failed_save_file), ChatToastType.ERROR)
                             }
                         }
                     },
@@ -1498,9 +1497,9 @@ fun IdeScreen(
                             )
                             if (res is FileSaveResult.Success) {
                                 IdeDaemonManager.markTabSaved(target.path, res.hash)
-                                Toast.makeText(context, context.getString(R.string.ide_screen_saved_overwritten), Toast.LENGTH_SHORT).show()
+                                AppToastHelper.showToast(context.getString(R.string.ide_screen_saved_overwritten), ChatToastType.SUCCESS)
                             } else {
-                                Toast.makeText(context, context.getString(R.string.ide_screen_failed_overwrite_disk), Toast.LENGTH_SHORT).show()
+                                AppToastHelper.showToast(context.getString(R.string.ide_screen_failed_overwrite_disk), ChatToastType.ERROR)
                             }
                         }
                     },
@@ -1517,7 +1516,7 @@ fun IdeScreen(
                             val target = conflictDialogTab ?: return@DsButton
                             conflictDialogTab = null
                             IdeDaemonManager.resolveTabConflict(target.path, keepMine = false)
-                            Toast.makeText(context, context.getString(R.string.ide_screen_reverted_to_disk), Toast.LENGTH_SHORT).show()
+                            AppToastHelper.showToast(context.getString(R.string.ide_screen_reverted_to_disk), ChatToastType.SUCCESS)
                         },
                         kind = DsButtonKind.TEXT,
                         contentColor = ai.antigem.theme.AppColors.danger,
@@ -1601,9 +1600,9 @@ fun IdeScreen(
                                 IdeDaemonManager.markTabSaved(fullPath, res.hash)
                                 saveAsDialogTab = null
                                 refreshProjectsAndTree()
-                                Toast.makeText(context, context.getString(R.string.ide_screen_saved_to_path, fullPath), Toast.LENGTH_SHORT).show()
+                                AppToastHelper.showToast(context.getString(R.string.ide_screen_saved_to_path, fullPath), ChatToastType.SUCCESS)
                             } else if (res is FileSaveResult.Error) {
-                                Toast.makeText(context, context.getString(R.string.ide_screen_save_error, res.message), Toast.LENGTH_LONG).show()
+                                AppToastHelper.showToast(context.getString(R.string.ide_screen_save_error, res.message), ChatToastType.ERROR, longDuration = true)
                             }
                         }
                     },
@@ -1645,7 +1644,7 @@ fun IdeScreen(
                         RunConfigManager.addConfiguration(projPath, newProfile)
                         refreshRunConfigurations()
                         selectedProfileName = newProfile.name
-                        Toast.makeText(context, context.getString(R.string.ide_screen_added_run_config, newProfile.name), Toast.LENGTH_SHORT).show()
+                        AppToastHelper.showToast(context.getString(R.string.ide_screen_added_run_config, newProfile.name))
                     }
                 )
             }

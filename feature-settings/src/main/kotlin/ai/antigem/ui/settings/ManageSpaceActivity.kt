@@ -142,6 +142,7 @@ class ManageSpaceActivity : ComponentActivity() {
             }
 
             GeminiTheme(darkTheme = useDarkTheme) {
+                ai.antigem.ui.components.AppNotificationHost {
                 ManageSpaceScreen(
                     onBack = { finish() },
                     onFactoryReset = {
@@ -149,6 +150,7 @@ class ManageSpaceActivity : ComponentActivity() {
                         am?.clearApplicationUserData()
                     }
                 )
+                }
             }
         }
     }

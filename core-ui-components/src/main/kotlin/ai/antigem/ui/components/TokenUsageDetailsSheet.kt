@@ -4,7 +4,6 @@ import ai.antigem.core.resources.R
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
-import android.widget.Toast
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -249,7 +248,7 @@ fun TokenUsageDetailsSheet(
                             onClick = {
                                 (context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager)
                                     .setPrimaryClip(ClipData.newPlainText("Model", model))
-                                Toast.makeText(context, "模型名称已复制", Toast.LENGTH_SHORT).show()
+                                AppToastHelper.showToast("模型名称已复制", ChatToastType.SUCCESS)
                             }
                         )
                         if (model.contains('/')) {

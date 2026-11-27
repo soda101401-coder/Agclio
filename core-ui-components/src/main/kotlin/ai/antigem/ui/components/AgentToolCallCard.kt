@@ -12,7 +12,6 @@ import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
-import android.widget.Toast
 import androidx.compose.animation.*
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.BorderStroke
@@ -507,7 +506,7 @@ fun AgentToolCallCard(
                                 val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
                                 val clip = ClipData.newPlainText("Tool Output", toolCall.output)
                                 clipboard.setPrimaryClip(clip)
-                                Toast.makeText(context, "输出已复制", Toast.LENGTH_SHORT).show()
+                                AppToastHelper.showToast("输出已复制", ChatToastType.SUCCESS)
                             },
                             modifier = Modifier.size(24.dp)
                         ) {

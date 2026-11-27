@@ -8,7 +8,6 @@ import android.os.Build
 import android.os.Environment
 import android.provider.MediaStore
 import android.util.Log
-import android.widget.Toast
 import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
@@ -123,7 +122,7 @@ object ConversationExportHelper {
         } catch (e: Exception) {
             Log.w(TAG, "No default app to open file: ${e.message}")
             try {
-                Toast.makeText(context, context.getString(ai.antigem.core.resources.R.string.artifact_download_no_app), Toast.LENGTH_SHORT).show()
+                AppToastHelper.showToast(context.getString(ai.antigem.core.resources.R.string.artifact_download_no_app), ChatToastType.ERROR)
             } catch (_: Exception) {}
         }
     }

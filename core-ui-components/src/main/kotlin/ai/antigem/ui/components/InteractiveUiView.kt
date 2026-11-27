@@ -15,7 +15,6 @@ import android.webkit.WebSettings
 import android.webkit.RenderProcessGoneDetail
 import android.webkit.WebView
 import android.webkit.WebViewClient
-import android.widget.Toast
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -269,7 +268,7 @@ fun InteractiveUiView(
                                     }
                                     addJavascriptInterface(
                                         InteractiveUiJsBridge(ctx) { msg ->
-                                            Toast.makeText(ctx, msg, Toast.LENGTH_SHORT).show()
+                                            AppToastHelper.showToast(msg)
                                         },
                                         "antiGemini"
                                     )
@@ -372,7 +371,7 @@ fun InteractiveUiView(
                                         webViewClient = WebViewClient()
                                         addJavascriptInterface(
                                             InteractiveUiJsBridge(ctx) { msg ->
-                                                Toast.makeText(ctx, msg, Toast.LENGTH_SHORT).show()
+                                                AppToastHelper.showToast(msg)
                                             },
                                             "antiGemini"
                                         )

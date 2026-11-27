@@ -13,7 +13,6 @@ import androidx.compose.ui.res.stringResource
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
-import android.widget.Toast
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -85,7 +84,7 @@ fun SelectTextSheet(content: String, onDismiss: () -> Unit) {
                                 onClick = {
                                     val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
                                     clipboard.setPrimaryClip(ClipData.newPlainText("Copied Response", content))
-                                    Toast.makeText(context, "回复已复制", Toast.LENGTH_SHORT).show()
+                                    AppToastHelper.showToast("回复已复制", ChatToastType.SUCCESS)
                                 }
                             )
                         }

@@ -7,7 +7,6 @@ import androidx.compose.ui.res.stringResource
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
-import android.widget.Toast
 import androidx.compose.animation.*
 import androidx.compose.animation.core.*
 import androidx.compose.foundation.background
@@ -597,7 +596,7 @@ private fun TerminalCommandCard(
                         val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
                         val clip = ClipData.newPlainText("Output", command.output)
                         clipboard.setPrimaryClip(clip)
-                        Toast.makeText(context, "输出已复制", Toast.LENGTH_SHORT).show()
+                        AppToastHelper.showToast("输出已复制", ChatToastType.SUCCESS)
                     },
                     modifier = Modifier.size(22.dp)
                 ) {

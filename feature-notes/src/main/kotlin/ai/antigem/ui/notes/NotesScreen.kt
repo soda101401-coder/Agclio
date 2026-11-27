@@ -85,7 +85,7 @@ fun NotesScreen(
     LaunchedEffect(Unit) { NotesRepository.init(context) }
     val notes by NotesRepository.notes.collectAsState()
     var openId by rememberSaveable { mutableStateOf<String?>(null) }
-    val snackbar = remember { SnackbarHostState() }
+    val snackbar = ai.antigem.ui.components.LocalSnackbarHostState.current ?: remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
     val focusManager = LocalFocusManager.current
 
@@ -95,7 +95,6 @@ fun NotesScreen(
         NotesRepository.delete(note.id) ?: return
         if (note.isEmpty) return
         scope.launch {
-            snackbar.currentSnackbarData?.dismiss()
             val label = context.getString(if (note.kind == NoteKind.TODO) R.string.notes_screen_todo_deleted else R.string.notes_screen_note_deleted)
             if (snackbar.showSnackbar(label, actionLabel = context.getString(R.string.notes_screen_undo), duration = SnackbarDuration.Short) == SnackbarResult.ActionPerformed) {
                 NotesRepository.restore(note)
@@ -135,7 +134,7 @@ fun NotesScreen(
         modifier = modifier.fillMaxSize(),
         containerColor = dsGroupedCanvasColor(),
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
-        snackbarHost = { SnackbarHost(snackbar, Modifier.navigationBarsPadding().imePadding()) }
+        snackbarHost = {}
     ) { padding ->
         Box(Modifier.fillMaxSize().padding(padding)) {
             if (openNote != null) {

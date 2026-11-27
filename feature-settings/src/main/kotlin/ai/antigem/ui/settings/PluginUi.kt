@@ -1,5 +1,9 @@
 package ai.antigem.ui.settings
 
+import ai.antigem.ui.components.ChatToastType
+
+import ai.antigem.ui.components.AppToastHelper
+
 import ai.antigem.ui.designsystem.DsRoundedIcons
 
 import ai.antigem.core.resources.R
@@ -9,7 +13,6 @@ import android.content.Context
 import android.os.Build
 import android.os.Environment
 import android.provider.MediaStore
-import android.widget.Toast
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -129,7 +132,7 @@ private suspend fun saveToDownloads(context: Context, fileName: String, mime: St
             }
         }
     }
-    Toast.makeText(context, if (saved.isSuccess) context.getString(R.string.settings_plugin_saved, fileName) else context.getString(R.string.settings_plugin_save_failed, fileName, saved.exceptionOrNull()?.message), Toast.LENGTH_LONG).show()
+    AppToastHelper.showToast(if (saved.isSuccess) context.getString(R.string.settings_plugin_saved, fileName) else context.getString(R.string.settings_plugin_save_failed, fileName, saved.exceptionOrNull()?.message), if (saved.isSuccess) ChatToastType.SUCCESS else ChatToastType.ERROR, longDuration = true)
 }
 
 /** Full-screen view of a Markdown document with a download button. */

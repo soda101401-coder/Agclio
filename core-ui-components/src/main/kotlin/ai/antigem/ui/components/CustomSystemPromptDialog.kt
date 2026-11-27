@@ -13,7 +13,6 @@ import androidx.compose.ui.res.stringResource
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
-import android.widget.Toast
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
@@ -194,7 +193,7 @@ Available slash commands: /goal, /schedule, /browser, /plan, /grill-me, /teamwor
                                 val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
                                 val clip = ClipData.newPlainText("Antigravity System Prompt", defaultSystemPrompt)
                                 clipboard.setPrimaryClip(clip)
-                                Toast.makeText(context, "系统提示已复制到剪贴板", Toast.LENGTH_SHORT).show()
+                                AppToastHelper.showToast("系统提示已复制到剪贴板", ChatToastType.SUCCESS)
                             },
                             tint = MaterialTheme.colorScheme.primary
                         )

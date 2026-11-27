@@ -12,7 +12,6 @@ import androidx.compose.ui.res.stringResource
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
-import android.widget.Toast
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.*
 import androidx.compose.animation.expandVertically
@@ -184,7 +183,7 @@ fun MessageBubble(
                                 val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
                                 val clip = ClipData.newPlainText("Copied Prompt", message.content)
                                 clipboard.setPrimaryClip(clip)
-                                Toast.makeText(context, context.getString(R.string.message_bubble_copied_prompt), Toast.LENGTH_SHORT).show()
+                                AppToastHelper.showToast(context.getString(R.string.message_bubble_copied_prompt), ChatToastType.SUCCESS)
                                 showUserActions = false
                             },
                             modifier = Modifier.size(28.dp)
@@ -521,7 +520,7 @@ fun UserMessageBubble(
                         val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
                         val clip = ClipData.newPlainText("Copied Prompt", message.content)
                         clipboard.setPrimaryClip(clip)
-                        Toast.makeText(context, context.getString(R.string.message_bubble_copied_prompt), Toast.LENGTH_SHORT).show()
+                        AppToastHelper.showToast(context.getString(R.string.message_bubble_copied_prompt), ChatToastType.SUCCESS)
                         showUserActions = false
                     },
                     tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.5f),
@@ -624,7 +623,7 @@ fun AssistantMessageFooter(
                 val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
                 val clip = ClipData.newPlainText("Copied Response", MemoryBlocks.strip(message.content))
                 clipboard.setPrimaryClip(clip)
-                Toast.makeText(context, context.getString(R.string.message_bubble_copied_response), Toast.LENGTH_SHORT).show()
+                AppToastHelper.showToast(context.getString(R.string.message_bubble_copied_response), ChatToastType.SUCCESS)
             },
             tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.4f),
             iconSize = 15.dp,
@@ -1028,7 +1027,7 @@ private fun UserMessageDocumentItem(
                     scope.launch {
                         val file = HubMediaResolver.downloadBridgeFile(context, bridgeUrl, attachment.name)
                         if (file == null) {
-                            Toast.makeText(context, context.getString(R.string.message_bubble_attachment_unavailable, attachment.name), Toast.LENGTH_SHORT).show()
+                            AppToastHelper.showToast(context.getString(R.string.message_bubble_attachment_unavailable, attachment.name), ChatToastType.ERROR)
                         } else if (isText) {
                             fileLinkHandler.onOpenFile(file.absolutePath)
                         } else {
@@ -1040,7 +1039,7 @@ private fun UserMessageDocumentItem(
                                 }
                                 context.startActivity(Intent.createChooser(intent, "Open ${attachment.name}"))
                             } catch (e: Exception) {
-                                Toast.makeText(context, context.getString(R.string.message_bubble_cannot_open, e.message.orEmpty()), Toast.LENGTH_SHORT).show()
+                                AppToastHelper.showToast(context.getString(R.string.message_bubble_cannot_open, e.message.orEmpty()), ChatToastType.ERROR)
                             }
                         }
                     }
@@ -1074,10 +1073,10 @@ private fun UserMessageDocumentItem(
                             }
                             context.startActivity(Intent.createChooser(intent, "Open ${attachment.name}"))
                         } else {
-                            Toast.makeText(context, attachment.name, Toast.LENGTH_SHORT).show()
+                            AppToastHelper.showToast(attachment.name)
                         }
                     } catch (e: Exception) {
-                        Toast.makeText(context, context.getString(R.string.message_bubble_cannot_open, e.message.orEmpty()), Toast.LENGTH_SHORT).show()
+                        AppToastHelper.showToast(context.getString(R.string.message_bubble_cannot_open, e.message.orEmpty()), ChatToastType.ERROR)
                     }
                 }
             }

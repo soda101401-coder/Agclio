@@ -11,7 +11,6 @@ import androidx.compose.ui.res.stringResource
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
-import android.widget.Toast
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -138,7 +137,7 @@ fun FullPromptDialog(prompt: String, attachmentCount: Int = 0, onDismiss: () -> 
                         onClick = {
                             val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
                             clipboard.setPrimaryClip(ClipData.newPlainText("Full prompt", prompt))
-                            Toast.makeText(context, "完整提示已复制", Toast.LENGTH_SHORT).show()
+                            AppToastHelper.showToast("完整提示已复制", ChatToastType.SUCCESS)
                         },
                         kind = DsButtonKind.TEXT,
                         leadingIcon = DsIconKind.Copy.vector

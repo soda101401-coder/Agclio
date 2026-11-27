@@ -233,13 +233,11 @@ fun FullScreenImageDialog(
                 )
             }
 
-            // In-dialog Snackbar Host
-            SnackbarHost(
-                hostState = dialogSnackbarHostState,
-                modifier = Modifier
-                    .align(Alignment.BottomCenter)
-                    .navigationBarsPadding()
-                    .padding(16.dp)
+            // A separate dialog window retains its actionable queue and the shared top notice style.
+            AppNotificationSnackbarHost(
+                state = dialogSnackbarHostState,
+                modifier = Modifier.align(Alignment.TopCenter)
+                    .statusBarsPadding().padding(top = 64.dp)
             )
         }
     }
