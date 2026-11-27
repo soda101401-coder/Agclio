@@ -1880,7 +1880,7 @@ fun ChatScreen(
                             }
                             .padding(horizontal = 6.dp, vertical = 6.dp)
                     ) {
-                        Icon(androidx.compose.material.icons.DsRoundedIcons.History, null, tint = ai.antigem.theme.AppColors.info, modifier = Modifier.size(18.dp))
+                        Icon(DsRoundedIcons.History, null, tint = ai.antigem.theme.AppColors.info, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(8.dp))
                         Text(stringResource(R.string.chat_screen_put_files_back_too_use_this_message), fontSize = 13.5.sp, color = ai.antigem.theme.AppColors.info)
                     }
