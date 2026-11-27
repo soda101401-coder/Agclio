@@ -21,7 +21,7 @@ wire = "7.0.4"
 androidxWebkit = "1.17.1"
 
 [libraries]
-haze = { module = "dev.chrisbanes.haze:haze", version.ref = "haze" }
+haze-core = { module = "dev.chrisbanes.haze:haze", version.ref = "haze" }
 haze-blur = { module = "dev.chrisbanes.haze:haze-blur", version.ref = "haze" }
 androidx-core-ktx = { module = "androidx.core:core-ktx", version.ref = "androidxCore" }
 androidx-activity-compose = { module = "androidx.activity:activity-compose", version.ref = "androidxActivity" }

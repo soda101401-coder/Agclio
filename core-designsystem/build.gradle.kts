@@ -31,7 +31,7 @@ dependencies {
     api(libs.androidx.compose.material3)
     api(libs.androidx.compose.material.icons.extended)
     debugImplementation(libs.androidx.compose.ui.tooling)
-    implementation(libs.haze)
+    implementation(libs.haze.core)
     implementation(libs.haze.blur)
     implementation(libs.androidx.core.ktx)
     implementation(libs.kotlinx.coroutines.core)
