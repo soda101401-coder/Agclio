@@ -99,7 +99,9 @@ fun WebViewExtensionsScreen(onChanged: () -> Unit) {
             zip = uri
         }
     }
-    LaunchedEffect(Unit) { runCatching { manager.refreshExtensions() }.onFailure { error = it.message } }
+    LaunchedEffect(Unit) {
+        runCatching { manager.loadExtensions(); manager.refreshExtensions() }.onFailure { error = it.message }
+    }
     // Repository listings also drive the "update available" line on installed plugins
     LaunchedEffect(Unit) { PluginRepositories.refreshAll() }
     Column(Modifier.fillMaxSize().bouncyVerticalScroll(rememberScrollState()).padding(SettingsDesign.PageGutter), verticalArrangement = Arrangement.spacedBy(SettingsDesign.GroupSpacing)) {
@@ -121,7 +123,22 @@ fun WebViewExtensionsScreen(onChanged: () -> Unit) {
                 fontWeight = FontWeight.SemiBold
             )
         )
-        error?.let { DsHintBanner(text = it, tone = DsStatusTone.DANGER) }
+        val errors = listOfNotNull(error, manager.lastError).distinct()
+        var showErrors by remember(errors) { mutableStateOf(false) }
+        if (errors.isNotEmpty()) {
+            DsSettingsGroup(1) {
+                DsSettingsRow(title = "插件服务异常", subtitle = "查看错误详情",
+                    showChevron = true, onClick = { showErrors = !showErrors })
+            }
+            DsExpandableContent(expanded = showErrors) {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    errors.forEach { DsHintBanner(text = it, tone = DsStatusTone.DANGER) }
+                    AgentSettingAction("重试", Icons.Outlined.Refresh, enabled = !busy) {
+                        runOperation { manager.refreshExtensions(); null }
+                    }
+                }
+            }
+        }
         notice?.let { DsHintBanner(text = it, tone = DsStatusTone.SUCCESS) }
         if (tab == 1) {
             val progress = PluginRepositories.installProgress
@@ -130,14 +147,11 @@ fun WebViewExtensionsScreen(onChanged: () -> Unit) {
             PluginRepositoriesTab(busy, ::runOperation, ::folderTaken, ::freeFolder)
             return@Column
         }
-        DsSettingsGroup(2) { index ->
-            if (index == 0) AgentSettingAction(stringResource(R.string.web_view_extensions_screen_install_zip),
+        DsSettingsGroup(1) {
+            AgentSettingAction(stringResource(R.string.web_view_extensions_screen_install_zip),
                 Icons.Outlined.Download, enabled = !busy, busy = busy) { update = null; picker.launch(arrayOf("*/*")) }
-            else AgentSettingAction(stringResource(R.string.agent_sheet_ui_refresh), Icons.Outlined.Refresh,
-                enabled = !busy) { runOperation { manager.refreshExtensions(); null } }
         }
         PluginRepositories.installProgress?.let { PluginInstallProgress(it) }
-        manager.lastError?.takeIf { it != error }?.let { DsHintBanner(text = it, tone = DsStatusTone.DANGER) }
         if (manager.extensions.isEmpty()) {
             DsEmptyState(
                 icon = Icons.Outlined.Extension,
@@ -145,9 +159,9 @@ fun WebViewExtensionsScreen(onChanged: () -> Unit) {
             )
         }
         var expandedPlugins by remember { mutableStateOf(setOf<String>()) }
-        manager.extensions.forEach { extension ->
-            DsGroupedCard(Modifier.fillMaxWidth()) {
-                Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        if (manager.extensions.isNotEmpty()) DsSettingsGroup(manager.extensions.size) { index ->
+            val extension = manager.extensions[index]
+            Column {
                     DsSettingsRow(title = extension.folderName,
                         subtitle = "${PluginVersions.label(extension.version)} · ${extension.toolCount} 个 MCP 工具 · ${extension.skillCount} 个技能",
                         leading = { PluginIcon(extension.iconPath, size = 28.dp) },
@@ -157,13 +171,10 @@ fun WebViewExtensionsScreen(onChanged: () -> Unit) {
                             expandedPlugins = if (extension.id in expandedPlugins) expandedPlugins - extension.id else expandedPlugins + extension.id
                         })
                     DsExpandableContent(expanded = extension.id in expandedPlugins) {
-                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Column(Modifier.padding(horizontal = SettingsDesign.PageGutter, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        PluginIcon(extension.iconPath)
-                        Spacer(Modifier.width(12.dp))
                         Column(Modifier.weight(1f)) {
-                            Text(extension.folderName, style = MaterialTheme.typography.titleMedium)
-                            Text("${extension.name} · ${PluginVersions.label(extension.version)} · ${extension.toolCount} 个 MCP 工具" + (if (extension.skillCount > 0) " · ${extension.skillCount} 个技能" else ""), style = MaterialTheme.typography.bodySmall)
+                            Text(extension.name, style = MaterialTheme.typography.bodyMedium)
                             extension.source?.let { Text("来自 ${it.repo}" + (if (it.ref.isNotBlank()) "@${it.ref}" else ""), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
                         }
                         if (exporting == extension.id) Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator(Modifier.size(22.dp), strokeWidth = 2.dp) }
@@ -223,7 +234,6 @@ fun WebViewExtensionsScreen(onChanged: () -> Unit) {
                             enabled = !busy && extension.isEnabled,
                             minHeight = 36.dp
                         )
-                    }
                     }
                     }
                 }
@@ -317,7 +327,7 @@ fun WebViewExtensionMcpPicker(onDismiss: () -> Unit, onSelect: (BrowserExtension
             Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 12.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            Text(stringResource(R.string.web_view_extensions_screen_custom_antigem_plugin_mcp), style = MaterialTheme.typography.titleMedium)
+            Text("自定义插件 MCP", style = MaterialTheme.typography.titleMedium)
             val available = manager.extensions.filter { it.isEnabled && (it.toolCount > 0 || it.skillCount > 0) }
             if (available.isEmpty()) {
                 DsEmptyState(
@@ -325,15 +335,15 @@ fun WebViewExtensionMcpPicker(onDismiss: () -> Unit, onSelect: (BrowserExtension
                     title = stringResource(R.string.web_view_extensions_screen_enable_or_install_a_plugin_in_settings)
                 )
             } else {
-                DsGroupedCard(Modifier.fillMaxWidth()) {
-                    available.forEach { extension ->
-                        DsObjectRow(
+                DsSettingsGroup(available.size) { index ->
+                    val extension = available[index]
+                    DsSettingsRow(
                             title = extension.folderName,
                             subtitle = "${extension.name} · ${extension.toolCount} 个工具" + (if (extension.skillCount > 0) " · ${extension.skillCount} 个技能" else ""),
                             leading = { PluginIcon(extension.iconPath, 28.dp) },
+                            showChevron = true,
                             onClick = { onSelect(extension) }
                         )
-                    }
                 }
             }
             Spacer(Modifier.height(8.dp))

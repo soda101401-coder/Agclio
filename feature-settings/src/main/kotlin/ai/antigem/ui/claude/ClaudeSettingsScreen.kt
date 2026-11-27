@@ -821,13 +821,11 @@ private fun AddMcpDialog(
             else initial.headers.entries.joinToString("\n") { "${it.key}: ${it.value}" }
         )
     }
-    DsConfirmDialog(
+    ai.antigem.ui.settings.SettingsEditor(
         title = if (initial.name.isBlank()) stringResource(R.string.claude_settings_screen_add_mcp_server) else stringResource(R.string.claude_providers_page_add, initial.name.toString()),
-        confirmLabel = stringResource(R.string.browser_screen_add),
-        dismissLabel = stringResource(R.string.accounts_ui_cancel),
-        confirmEnabled = name.isNotBlank() && (if (transport == "stdio") command.isNotBlank() else url.isNotBlank()),
-        onDismiss = onDismiss,
-        onConfirm = {
+        canSave = name.isNotBlank() && (if (transport == "stdio") command.isNotBlank() else url.isNotBlank()),
+        onBack = onDismiss,
+        onSave = {
             val parts = command.trim().split(Regex("\\s+")).filter { it.isNotBlank() }
             val sep = if (transport == "stdio") "=" else ":"
             val map = pairs.lines().mapNotNull { line ->
@@ -845,7 +843,7 @@ private fun AddMcpDialog(
             )
         }
     ) {
-        Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             error?.let {
                 Surface(shape = RoundedCornerShape(8.dp), color = QuotaRed.copy(alpha = 0.08f), modifier = Modifier.fillMaxWidth()) {
                     Text(it, fontSize = 12.sp, color = QuotaRed, modifier = Modifier.padding(8.dp))
@@ -853,19 +851,11 @@ private fun AddMcpDialog(
             }
             DsTextField(value = name, onValueChange = { name = it.trim() }, label = stringResource(R.string.browser_screen_name), modifier = Modifier.fillMaxWidth())
             Text(stringResource(R.string.claude_settings_screen_transport), fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                listOf("stdio", "http", "sse").forEach { t ->
-                    ControlChip(t, highlighted = transport == t, color = if (transport == t) AppColors.primary else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f), onClick = { transport = t })
-                }
-            }
+            ai.antigem.ui.settings.SettingsSegments(listOf("stdio" to "Stdio", "http" to "HTTP", "sse" to "SSE"), transport, { transport = it })
             Text(stringResource(R.string.claude_settings_screen_available_in), fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                listOf("user" to "所有项目", "local" to "本项目（仅我）", "project" to "本项目（.mcp.json）").forEach { (sc, label) ->
-                    val enabled = sc == "user" || cwd != null
-                    ControlChip(label, highlighted = scope == sc, color = if (scope == sc) AppColors.primary else MaterialTheme.colorScheme.onSurface.copy(alpha = if (enabled) 0.7f else 0.3f),
-                        onClick = { if (enabled) scope = sc })
-                }
-            }
+            ai.antigem.ui.settings.SettingsSegments(
+                listOf("user" to "所有项目", "local" to "本项目（仅我）", "project" to "本项目（.mcp.json）")
+                    .filter { it.first == "user" || cwd != null }, scope, { scope = it })
             if (transport == "stdio") {
                 DsTextField(
                     value = command,

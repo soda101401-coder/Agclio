@@ -1,5 +1,11 @@
 package ai.antigem.ui.settings
 
+import ai.antigem.ui.designsystem.DsTextField
+import ai.antigem.ui.designsystem.DsHintBanner
+import ai.antigem.ui.designsystem.DsStatusTone
+import ai.antigem.ui.designsystem.DsCheckbox
+import ai.antigem.ui.designsystem.DsSwitch
+
 import ai.antigem.core.resources.R
 import androidx.compose.ui.res.stringResource
 import android.content.Intent
@@ -654,24 +660,23 @@ internal fun ReaServerDialog(
     val directTokens = state.serverTokens(ReaManager.Mode.DIRECT, scope, emptyList(), fullSchemas)
     val tokens = if (mode == ReaManager.Mode.ON_DEMAND) onDemandTokens else directTokens
     fun tk(t: Int?) = t?.let { "≈${formatTokens(it)} token" } ?: "安装 REA 前无法确定大小"
-    val dialogScroll = rememberScrollState()
-    val scrollScope = rememberCoroutineScope()
-
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text(if (current != null && canReplace) stringResource(R.string.rea_screen_rea_server, name.toString(), agent.toString()) else stringResource(R.string.rea_screen_add_rea_to, agent.toString())) },
-        text = {
-            // The dialog has more than fits on a screen: a scrollbar, a fade at the bottom and a "More options
-            // below" button make that visible, so the choices further down are not missed
-            Column {
-            Box(Modifier.weight(1f, fill = false).scrollIndicator(dialogScroll, AlertDialogDefaults.containerColor)) {
-            Column(
-                Modifier.bouncyVerticalScroll(dialogScroll).padding(end = 10.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
+    SettingsEditor(
+        title = if (current != null && canReplace) "编辑 REA" else "添加 REA",
+        onBack = onDismiss,
+        canSave = nameError == null && (allTools || chosen.isNotEmpty()),
+        onSave = {
+            onSave(name, ReaManager.serverEnv(
+                if (allTools) emptyList() else chosen.toList(), fullSchemas, mode,
+                directGroups = if (mode == ReaManager.Mode.ON_DEMAND) directIds else emptyList(),
+                base = current.orEmpty()))
+        }
+    ) {
                 if (!state.usable) {
-                    Text(stringResource(R.string.rea_screen_rea_is_not_installed_yet_set_it), fontSize = 12.5.sp, color = Amber)
-                    if (onOpenRea != null) OutlinedButton(onClick = onOpenRea) { Text(stringResource(R.string.rea_groups_screen_open_rea_setup)) }
+                    DsHintBanner(text = stringResource(R.string.rea_screen_rea_is_not_installed_yet_set_it), tone = DsStatusTone.WARNING)
+                    if (onOpenRea != null) DsSettingsGroup(1) {
+                        DsSettingsRow(title = stringResource(R.string.rea_groups_screen_open_rea_setup),
+                            icon = Icons.Outlined.Settings, showChevron = true, onClick = onOpenRea)
+                    }
                 }
                 if (ai.antigem.data.preferences.AuthPreferences.currentRemoteMode) {
                     Text(
@@ -679,57 +684,37 @@ internal fun ReaServerDialog(
                         fontSize = 12.5.sp, color = Amber
                     )
                 }
-                OutlinedTextField(
+                DsTextField(
                     value = name, onValueChange = { name = it.trim() }, singleLine = true,
-                    label = { Text(stringResource(R.string.rea_screen_server_name)) }, isError = nameError != null,
-                    supportingText = {
-                        Text(nameError ?: if (current != null) stringResource(R.string.rea_screen_changes_the_existing_rea_server, name.toString()) else if (existing.isNotEmpty()) stringResource(R.string.rea_screen_a_new_rea_server_type_an_existing, (existing.keys.joinToString()).toString()) else stringResource(R.string.rea_screen_a_new_rea_server))
-                    },
+                    label = stringResource(R.string.rea_screen_server_name), isError = nameError != null,
+                    supportingText = nameError ?: if (current != null) "编辑现有服务器" else null,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Ascii),
                     modifier = Modifier.fillMaxWidth()
                 )
 
-                Text(stringResource(R.string.rea_screen_how_the_agent_sees_rea_s_tools), fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-                ModeCard(
-                    selected = mode == ReaManager.Mode.ON_DEMAND,
-                    title = stringResource(R.string.rea_screen_on_demand),
-                    badge = "推荐",
-                    cost = tk(onDemandTokens),
-                    text = "智能体获得 4 个小工具：按名称列出 REA 的工具，读取需要的详情，然后运行。" +
-                        "无论允许多少工具，上下文都很小。首次使用某个工具会多花 1–2 步。" +
-                        "会改动内容的工具（安装应用、调试器、Frida……）通过各自的专用工具执行，因此可以单独审批。"
-                ) { mode = ReaManager.Mode.ON_DEMAND }
-                ModeCard(
-                    selected = mode == ReaManager.Mode.DIRECT,
-                    title = stringResource(R.string.rea_screen_directly),
-                    badge = null,
-                    cost = tk(directTokens),
-                    text = "每个允许的工具都是普通 MCP 工具，智能体可直接使用。但每个请求都会携带所有工具的描述：" +
-                        "建议只允许少数几个组（默认五组约 24k token；REA 全部约 75k）。"
-                ) { mode = ReaManager.Mode.DIRECT }
-
-                Text(stringResource(R.string.rea_screen_tools_the_agent_may_use), fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.clickable { allTools = false }) {
-                    RadioButton(selected = !allTools, onClick = { allTools = false }); Text(stringResource(R.string.rea_screen_chosen_tool_groups), fontSize = 13.sp)
+                DsSectionHeader("工具加载方式")
+                SettingsGroupCard {
+                    Column(Modifier.padding(SettingsDesign.PageGutter), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        SettingsSegments(listOf(ReaManager.Mode.ON_DEMAND to "按需加载", ReaManager.Mode.DIRECT to "直接加载"), mode, { mode = it })
+                        Text(if (mode == ReaManager.Mode.ON_DEMAND) "每次请求 · ${tk(onDemandTokens)}" else "每次请求 · ${tk(directTokens)}",
+                            style = AntiGemDesign.typography.rowTitle)
+                        Hint(if (mode == ReaManager.Mode.ON_DEMAND) "通过网关按需读取工具，首次调用多 1–2 步；修改类工具仍可单独审批。"
+                            else "所有启用工具直接注册到 MCP，每次请求携带工具描述。")
+                    }
                 }
-                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.clickable { allTools = true }) {
-                    RadioButton(selected = allTools, onClick = { allTools = true }); Text(stringResource(R.string.rea_screen_all_rea_tools, state.allToolNames.size.toString()), fontSize = 13.sp)
-                }
+                DsSectionHeader("工具范围")
+                SettingsSegments(listOf(false to "指定工具组", true to "全部工具"), allTools, { allTools = it })
                 if (!allTools) {
                     if (state.groups.isEmpty()) {
                         Hint(stringResource(R.string.rea_screen_no_tool_groups_yet_download_the_setup))
                     } else {
-                        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                            state.groups.forEach { g ->
-                                FilterChip(
-                                    selected = g.id in chosen,
-                                    onClick = { if (g.id in chosen) chosen.remove(g.id) else chosen.add(g.id) },
-                                    label = {
-                                        val cost = if (mode == ReaManager.Mode.DIRECT) state.tokensFor(listOf(g.id))?.let { " · ${formatTokens(it)}" }.orEmpty() else ""
-                                        Text("${g.name} · ${g.tools.size}$cost", fontSize = 12.sp)
-                                    }
-                                )
-                            }
+                        DsSettingsGroup(state.groups.size) { index ->
+                            val g = state.groups[index]
+                            val cost = if (mode == ReaManager.Mode.DIRECT) state.tokensFor(listOf(g.id))?.let { " · ${formatTokens(it)} token" }.orEmpty() else ""
+                            val toggle = { if (g.id in chosen) chosen.remove(g.id) else chosen.add(g.id); Unit }
+                            DsSettingsRow(title = g.name, subtitle = "${g.tools.size} 个工具$cost",
+                                trailing = { DsCheckbox(checked = g.id in chosen, onCheckedChange = { toggle() }) },
+                                onClick = toggle)
                         }
                         Hint(
                             if (mode == ReaManager.Mode.ON_DEMAND) stringResource(R.string.rea_screen_on_demand_allowing_more_groups_costs_nothing)
@@ -745,21 +730,17 @@ internal fun ReaServerDialog(
                     Text(stringResource(R.string.rea_screen_also_offer_directly_optional), fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
                     Hint(stringResource(R.string.rea_screen_for_groups_the_agent_uses_all_the))
                     val offerable = state.groups.filter { allTools || it.id in chosen }
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        offerable.forEach { g ->
-                            FilterChip(
-                                selected = g.id in direct,
-                                onClick = { if (g.id in direct) direct.remove(g.id) else direct.add(g.id) },
-                                label = {
-                                    val cost = state.tokensFor(listOf(g.id))?.let { " +${formatTokens(it)}" }.orEmpty()
-                                    Text("${g.name}$cost", fontSize = 12.sp)
-                                }
-                            )
-                        }
+                    if (offerable.isNotEmpty()) DsSettingsGroup(offerable.size) { index ->
+                        val g = offerable[index]
+                        val toggle = { if (g.id in direct) direct.remove(g.id) else direct.add(g.id); Unit }
+                        DsSettingsRow(title = g.name,
+                            subtitle = state.tokensFor(listOf(g.id))?.let { "+${formatTokens(it)} token" },
+                            trailing = { DsCheckbox(checked = g.id in direct, onCheckedChange = { toggle() }) },
+                            onClick = toggle)
                     }
                 }
 
-                Surface(shape = RoundedCornerShape(8.dp), color = MaterialTheme.colorScheme.primary.copy(alpha = 0.08f)) {
+                SettingsGroupCard {
                     Column(Modifier.fillMaxWidth().padding(10.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                         Text(stringResource(R.string.rea_screen_of_context_per_request, (tk(tokens).replaceFirstChar { it.uppercase() }).toString()), fontSize = 12.5.sp, fontWeight = FontWeight.Medium)
                         Text(
@@ -773,69 +754,12 @@ internal fun ReaServerDialog(
                         if (tokens != null && tokens > 40_000) Text(stringResource(R.string.rea_screen_that_is_a_lot_agents_get_slower), fontSize = 11.5.sp, color = Amber)
                     }
                 }
-                Row(verticalAlignment = Alignment.Top, modifier = Modifier.clickable { fullSchemas = !fullSchemas }) {
-                    Checkbox(checked = fullSchemas, onCheckedChange = { fullSchemas = it })
-                    Column(Modifier.padding(top = 12.dp)) {
-                        Text(stringResource(R.string.rea_screen_full_output_schemas), fontSize = 13.sp)
-                        Text(
-                            stringResource(R.string.rea_screen_describes_the_shape_of_every_rea_result, ReaManager.FULL_SCHEMA_FACTOR.toString()),
-                            fontSize = 11.5.sp, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f)
-                        )
-                    }
+                DsSettingsGroup(1) {
+                    DsSettingsRow(title = stringResource(R.string.rea_screen_full_output_schemas),
+                        subtitle = stringResource(R.string.rea_screen_describes_the_shape_of_every_rea_result, ReaManager.FULL_SCHEMA_FACTOR.toString()),
+                        trailing = { DsSwitch(checked = fullSchemas, onCheckedChange = { fullSchemas = it }) })
                 }
                 Hint(stringResource(R.string.rea_screen_changes_apply_when_the_server_restarts))
-            }
-            }
-            if (dialogScroll.canScrollForward) {
-                TextButton(
-                    onClick = { scrollScope.launch { dialogScroll.animateScrollTo(dialogScroll.maxValue) } },
-                    contentPadding = PaddingValues(horizontal = 4.dp, vertical = 0.dp)
-                ) {
-                    Icon(Icons.Outlined.KeyboardDoubleArrowDown, null, Modifier.size(18.dp)); Spacer(Modifier.width(6.dp))
-                    Text(stringResource(R.string.rea_screen_more_options_below), fontSize = 12.5.sp)
-                }
-            }
-            }
-        },
-        confirmButton = {
-            TextButton(
-                enabled = nameError == null && (allTools || chosen.isNotEmpty()),
-                onClick = {
-                    onSave(
-                        name,
-                        ReaManager.serverEnv(
-                            if (allTools) emptyList() else chosen.toList(), fullSchemas, mode,
-                            directGroups = if (mode == ReaManager.Mode.ON_DEMAND) directIds else emptyList(),
-                            base = current.orEmpty()
-                        )
-                    )
-                }
-            ) { Text(stringResource(R.string.claude_providers_page_save)) }
-        },
-        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.accounts_ui_cancel)) } }
-    )
-}
-
-/** One choice of how the agent sees the tools: a selectable card with what it does and what it costs. */
-@Composable
-private fun ModeCard(selected: Boolean, title: String, badge: String?, cost: String, text: String, onClick: () -> Unit) {
-    Surface(
-        shape = RoundedCornerShape(10.dp),
-        color = if (selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.10f) else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.04f),
-        border = if (selected) BorderStroke(1.5.dp, MaterialTheme.colorScheme.primary) else null,
-        modifier = Modifier.fillMaxWidth().clickable(onClick = onClick)
-    ) {
-        Row(Modifier.padding(end = 10.dp, top = 6.dp, bottom = 10.dp), verticalAlignment = Alignment.Top) {
-            RadioButton(selected = selected, onClick = onClick)
-            Column(Modifier.padding(top = 12.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text(title, fontSize = 13.5.sp, fontWeight = FontWeight.Bold)
-                    badge?.let { Pill(it, QuotaGreen) }
-                }
-                Text(stringResource(R.string.rea_screen_per_request, cost), fontSize = 12.sp, fontWeight = FontWeight.Medium, color = MaterialTheme.colorScheme.primary)
-                Text(text, fontSize = 11.5.sp, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f))
-            }
-        }
     }
 }
 

@@ -105,6 +105,11 @@ private fun pluginHint(agent: AgentKind, kinds: List<String>): String? {
  */
 @Composable
 fun AgentSkillsPanel(agent: AgentKind, accent: Color, onChanged: () -> Unit = {}) {
+    AgentSkillsContent(agent, accent, showAdd = true, showInstalled = true, onChanged = onChanged)
+}
+
+@Composable
+private fun AgentSkillsContent(agent: AgentKind, accent: Color, showAdd: Boolean, showInstalled: Boolean, onChanged: () -> Unit = {}) {
     val scope = rememberCoroutineScope()
     var skillQuery by remember(agent) { mutableStateOf("") }
     var skills by remember { mutableStateOf<List<AgentSkillDto>?>(null) }
@@ -159,11 +164,11 @@ fun AgentSkillsPanel(agent: AgentKind, accent: Color, onChanged: () -> Unit = {}
 
     var addExpanded by remember(agent) { mutableStateOf(false) }
     var expandedSkills by remember(agent) { mutableStateOf(setOf<String>()) }
-    DsSettingsGroup(1) {
+    if (showAdd && showInstalled) DsSettingsGroup(1) {
         DsSettingsRow(title = "从 GitHub 添加技能", icon = Icons.Outlined.Add,
             showChevron = true, onClick = { addExpanded = !addExpanded })
     }
-    DsExpandableContent(expanded = addExpanded) {
+    DsExpandableContent(expanded = showAdd && (!showInstalled || addExpanded)) {
     ClaudeCard {
         PanelHint("输入仓库地址，选择包含 SKILL.md 的技能。")
         Spacer(Modifier.height(8.dp))
@@ -172,7 +177,7 @@ fun AgentSkillsPanel(agent: AgentKind, accent: Color, onChanged: () -> Unit = {}
                 value = source,
                 onValueChange = { source = it; findError = null },
                 singleLine = true,
-                placeholder = stringResource(R.string.agent_skills_panel_owner_repo_or_github_com_link),
+                placeholder = "owner/repo 或 GitHub URL",
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Search),
                 keyboardActions = KeyboardActions(onSearch = { find() }),
                 modifier = Modifier.weight(1f),
@@ -284,16 +289,16 @@ fun AgentSkillsPanel(agent: AgentKind, accent: Color, onChanged: () -> Unit = {}
     }
 
     // ---- the skills folder
-    ClaudeCard {
+    if (showInstalled) ClaudeCard {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 PanelTitle("你的技能" + (skills?.let { "（${it.size}）" } ?: ""))
                 // The storage path is secondary to the installed count.
             }
             if (loading) CircularProgressIndicator(Modifier.padding(12.dp).size(16.dp), strokeWidth = 2.dp, color = accent)
-            else DsIconButton(
+            else if (loadError != null) DsIconButton(
                 icon = Icons.Outlined.Refresh,
-                label = stringResource(R.string.agent_sheet_ui_refresh),
+                label = "重试",
                 onClick = { scope.launch { reload() } }
             )
         }
@@ -402,32 +407,17 @@ fun AgentSkillsPanel(agent: AgentKind, accent: Color, onChanged: () -> Unit = {}
     }
 }
 
-/** [AgentSkillsPanel] in a full-height dialog, for screens whose own list can't hold it (Antigravity's Skills tab). */
+/** Separate import and local management pages reuse the same backend. */
 @Composable
 fun AgentSkillsDialog(agent: AgentKind, accent: Color, title: String, onDismiss: () -> Unit) {
-    Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-        Surface(
-            shape = RoundedCornerShape(18.dp), color = dsGroupedCardColor(),
-            modifier = Modifier.fillMaxWidth(0.94f).fillMaxHeight(0.88f)
-        ) {
-            Column(Modifier.padding(top = 12.dp)) {
-                Row(Modifier.padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text(title, fontWeight = FontWeight.Bold, fontSize = 16.sp, modifier = Modifier.weight(1f))
-                    DsButton(
-                        text = stringResource(R.string.browser_screen_done),
-                        onClick = onDismiss,
-                        kind = DsButtonKind.TEXT,
-                        minHeight = 36.dp
-                    )
-                }
-                Column(
-                    Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 8.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    AgentSkillsPanel(agent, accent)
-                }
-            }
-        }
+    AgentSkillsSubPage(agent, accent, title, onDismiss = onDismiss)
+}
+
+@Composable
+internal fun AgentSkillsSubPage(agent: AgentKind, accent: Color, title: String, addOnly: Boolean = false,
+    manageOnly: Boolean = false, onDismiss: () -> Unit) {
+    SettingsSubPage(title = title, onBack = onDismiss) {
+        AgentSkillsContent(agent, accent, showAdd = !manageOnly, showInstalled = !addOnly)
     }
 }
 

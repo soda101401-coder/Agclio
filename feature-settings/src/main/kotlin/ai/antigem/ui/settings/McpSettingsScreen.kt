@@ -855,15 +855,13 @@ private fun AddEditMcpServerDialog(
         }
     }
 
-    DsConfirmDialog(
+    SettingsEditor(
         title = if (initialSpec != null && initialSpec.serverName.isNotBlank()) stringResource(R.string.settings_dialog_edit_mcp_server) else stringResource(R.string.settings_dialog_add_mcp_server),
-        confirmLabel = stringResource(R.string.claude_providers_page_save),
-        dismissLabel = stringResource(R.string.accounts_ui_cancel),
-        onConfirm = {
+        onSave = {
             val cleanName = name.trim()
             if (cleanName.isBlank()) {
                 validationError = context.getString(R.string.review_ui_mcp_server_name_required)
-                return@DsConfirmDialog
+                return@SettingsEditor
             }
 
             if (mode == McpEditMode.RAW) {
@@ -873,7 +871,7 @@ private fun AddEditMcpServerDialog(
                     val sCmd = sObj.optString("command", "").trim()
                     if (sUrl.isBlank() && sCmd.isBlank()) {
                         validationError = "JSON 必须指定 'command' 或 'serverUrl'"
-                        return@DsConfirmDialog
+                        return@SettingsEditor
                     }
                     val isDis = sObj.optBoolean("disabled", initialSpec?.disabled ?: false)
                     val spec = ai.antigem.domain.model.McpServerSpec(
@@ -885,13 +883,13 @@ private fun AddEditMcpServerDialog(
                     onSave(spec, rawJsonText.trim())
                 } catch (e: Exception) {
                     validationError = "JSON 无效：${e.message}"
-                    return@DsConfirmDialog
+                    return@SettingsEditor
                 }
             } else if (mode == McpEditMode.STDIO) {
                 val cleanCmd = command.trim()
                 if (cleanCmd.isBlank()) {
                     validationError = context.getString(R.string.review_ui_mcp_command_required)
-                    return@DsConfirmDialog
+                    return@SettingsEditor
                 }
                 val argsList = mutableListOf<String>()
                 val regex = """[^\s"']+|"([^"]*)"|'([^']*)'""".toRegex()
@@ -919,7 +917,7 @@ private fun AddEditMcpServerDialog(
                 val cleanUrl = serverUrl.trim()
                 if (cleanUrl.isBlank()) {
                     validationError = context.getString(R.string.review_ui_mcp_url_required)
-                    return@DsConfirmDialog
+                    return@SettingsEditor
                 }
                 val headersMap = mutableMapOf<String, String>()
                 headersText.lines().forEach { line ->
@@ -943,16 +941,14 @@ private fun AddEditMcpServerDialog(
                 onSave(spec, null)
             }
         },
-        onDismiss = onDismiss
+        onBack = onDismiss
     ) {
         Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .heightIn(max = 460.dp)
-                .verticalScroll(rememberScrollState()),
+            modifier = Modifier.fillMaxWidth(),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             DsSlidingSelector(
+                style = ai.antigem.ui.designsystem.DsSlidingSelectorStyle.HighContrast,
                 options = remember { McpEditMode.entries.map { DsSegmentOption(it, it.label) } },
                 selected = mode,
                 onSelect = { m ->

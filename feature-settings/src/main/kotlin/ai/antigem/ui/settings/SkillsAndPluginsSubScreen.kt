@@ -84,6 +84,7 @@ fun SkillsAndPluginsSubScreen(
 ) {
     var selectedTab by remember { mutableIntStateOf(0) } // 0: Skills, 1: Installed Plugins, 2: Google Marketplace
     var selectedSkillForDetail by remember { mutableStateOf<SkillDefinitionDto?>(null) }
+    var showLocalSkills by remember { mutableStateOf(false) }
     var showSkillsFromGitHub by remember { mutableStateOf(false) }
     var showPluginFromGitHub by remember { mutableStateOf(false) }
 
@@ -163,16 +164,17 @@ fun SkillsAndPluginsSubScreen(
             // Tab Content
             when (selectedTab) {
                 0 -> Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    DsSettingsGroup(1) {
-                        DsSettingsRow(title = stringResource(R.string.agclio_agent_github_skills),
+                    DsSettingsGroup(2) { index ->
+                        if (index == 0) DsSettingsRow(title = stringResource(R.string.agclio_agent_github_skills),
                             icon = Icons.Outlined.Add, showChevron = true, onClick = { showSkillsFromGitHub = true })
+                        else DsSettingsRow(title = "本地技能", icon = Icons.Outlined.Folder,
+                            showChevron = true, onClick = { showLocalSkills = true })
                     }
                     SkillsTabView(
                         skills = skills,
                         isLoading = isSkillsLoading,
                         filterScope = skillsFilterScope,
                         onSetScope = onSetSkillsFilterScope,
-                        onRefresh = onRefreshSkills,
                         onSkillClick = { selectedSkillForDetail = it }
                     )
                 }
@@ -207,8 +209,14 @@ fun SkillsAndPluginsSubScreen(
         }
     }
 
+    if (showLocalSkills) {
+        AgentSkillsSubPage(AgentKind.AGY, AppColors.primary, "本地技能", manageOnly = true) {
+            showLocalSkills = false
+            onRefreshSkills()
+        }
+    }
     if (showSkillsFromGitHub) {
-        AgentSkillsDialog(AgentKind.AGY, AppColors.primary, "Antigravity 技能") {
+        AgentSkillsSubPage(AgentKind.AGY, AppColors.primary, "添加技能", addOnly = true) {
             showSkillsFromGitHub = false
             onRefreshSkills()
         }
@@ -239,7 +247,6 @@ private fun SkillsTabView(
     isLoading: Boolean,
     filterScope: String,
     onSetScope: (String) -> Unit,
-    onRefresh: () -> Unit,
     onSkillClick: (SkillDefinitionDto) -> Unit
 ) {
     Column(
@@ -262,7 +269,7 @@ private fun SkillsTabView(
                 selected = filterScope,
                 onSelect = onSetScope,
                 containerColor = MaterialTheme.colorScheme.surface,
-                modifier = Modifier.weight(1f),
+                modifier = Modifier.fillMaxWidth(),
                 equalWidth = true,
                 contentPadding = PaddingValues(3.dp),
                 itemSpacing = 2.dp,
@@ -274,13 +281,7 @@ private fun SkillsTabView(
                 )
             )
 
-            IconButton(onClick = onRefresh, modifier = Modifier.size(32.dp)) {
-                if (isLoading) {
-                    CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp, color = AppColors.info)
-                } else {
-                    Icon(Icons.Default.Refresh, contentDescription = stringResource(R.string.agent_sheet_ui_refresh), modifier = Modifier.size(18.dp))
-                }
-            }
+
         }
 
         if (isLoading && skills.isEmpty()) {
@@ -766,85 +767,14 @@ fun SkillDetailMarkdownDialog(
     skill: SkillDefinitionDto,
     onDismiss: () -> Unit
 ) {
-    Dialog(
-        onDismissRequest = onDismiss,
-        properties = DialogProperties(usePlatformDefaultWidth = false)
-    ) {
-        Surface(
-            modifier = Modifier
-                .fillMaxWidth(0.94f)
-                .fillMaxHeight(0.85f),
-            shape = RoundedCornerShape(20.dp),
-            color = dsGroupedCardColor(),
-            tonalElevation = 0.dp
-        ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(18.dp)
-            ) {
-                // Header
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            Text(
-                                text = "/${skill.name}",
-                                fontSize = 17.sp,
-                                fontWeight = FontWeight.Bold,
-                                fontFamily = FontFamily.Monospace,
-                                color = MaterialTheme.colorScheme.onSurface
-                            )
-                            if (!skill.displayName.isNullOrBlank()) {
-                                Text(
-                                    text = "• ${skill.displayName}",
-                                    fontSize = 14.sp,
-                                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f)
-                                )
-                            }
-                        }
-                        Text(
-                            text = skill.path.ifBlank { skill.discoveredIn },
-                            fontSize = 11.sp,
-                            fontFamily = FontFamily.Monospace,
-                            color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.5f),
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-                    DsIconButton(
-                        icon = Icons.Default.Close,
-                        label = stringResource(R.string.accounts_ui_close),
-                        onClick = onDismiss
-                    )
-                }
-
-                DsHairlineDivider(modifier = Modifier.padding(vertical = 10.dp))
-
-                // Markdown Renderer
-                Box(
-                    modifier = Modifier
-                        .weight(1f)
-                        .fillMaxWidth()
-                ) {
-                    if (skill.content.isNotBlank()) {
-                        Column(
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .verticalScroll(rememberScrollState())
-                        ) {
-                            MarkdownContent(content = skill.content)
-                        }
-                    } else {
-                        Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                            Text(stringResource(R.string.skills_and_plugins_sub_screen_no_markdown_content_found_in_skill_md), fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.5f))
-                        }
-                    }
-                }
-            }
+    SettingsSubPage(title = "/${skill.name}", onBack = onDismiss) {
+        SettingsContentCard {
+            if (!skill.displayName.isNullOrBlank()) Text(skill.displayName.orEmpty(), style = AntiGemDesign.typography.rowTitle)
+            AgentCliPath(skill.path.ifBlank { skill.discoveredIn }, title = "技能路径")
         }
+        if (skill.content.isNotBlank()) SettingsContentCard {
+            MarkdownContent(content = skill.content)
+        } else DsEmptyState(icon = Icons.Outlined.Description,
+            title = stringResource(R.string.skills_and_plugins_sub_screen_no_markdown_content_found_in_skill_md))
     }
 }

@@ -56,6 +56,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
@@ -149,6 +150,19 @@ internal fun SettingsEditor(
     canSave: Boolean = true,
     content: @Composable () -> Unit
 ) {
+    SettingsSubPage(title, onBack, onSave, canSave) { content() }
+}
+
+/** The settings page frame also hosts read-only lists and catalogues without a Save action. */
+@Composable
+internal fun SettingsSubPage(
+    title: String,
+    onBack: () -> Unit,
+    onSave: (() -> Unit)? = null,
+    canSave: Boolean = true,
+    scrollContent: Boolean = true,
+    content: @Composable ColumnScope.() -> Unit
+) {
     Dialog(
         onDismissRequest = onBack,
         properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)
@@ -173,7 +187,7 @@ internal fun SettingsEditor(
             insets = WindowInsets.safeDrawing,
             header = {
                 SettingsTopBar(title, onBack, scrolled = scrollState.value > 0) {
-                    DsButton(
+                    if (onSave != null) DsButton(
                         text = stringResource(R.string.claude_providers_page_save),
                         onClick = onSave,
                         kind = DsButtonKind.PRIMARY,
@@ -186,7 +200,7 @@ internal fun SettingsEditor(
             Column(
                 Modifier.fillMaxWidth()
                     .imePadding()
-                    .verticalScroll(scrollState)
+                    .then(if (scrollContent) Modifier.verticalScroll(scrollState) else Modifier.fillMaxSize())
                     .padding(SettingsDesign.PageGutter),
                 verticalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.md)
             ) {

@@ -1,5 +1,9 @@
 package ai.antigem.ui.codex
 
+import ai.antigem.ui.settings.McpDraft
+import ai.antigem.ui.settings.splitMcpCommand
+import ai.antigem.ui.settings.AgentMcpServerEditor
+
 import ai.antigem.ui.settings.AgentMcpHeader
 import ai.antigem.ui.settings.AgentMcpPresets
 import ai.antigem.ui.settings.AgentMcpPresetUi
@@ -79,17 +83,6 @@ import ai.antigem.ui.components.ChatToastType
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.JsonPrimitive
 
-/** A server being added or edited: remote (URL + headers) or local (a command Codex starts). */
-private data class McpDraft(
-    val name: String = "",
-    val remote: Boolean = true,
-    val url: String = "",
-    val headers: String = "",
-    val command: String = "",
-    val env: String = "",
-    val isNew: Boolean = true
-)
-
 private class CodexMcpPreset(val name: String, val subtitle: String, val icon: ImageVector, val accent: Color, val draft: McpDraft?)
 
 private fun lines(map: Map<String, String>) = map.entries.joinToString("\n") { "${it.key}: ${it.value}" }
@@ -98,23 +91,6 @@ private fun lines(map: Map<String, String>) = map.entries.joinToString("\n") { "
 private fun parsePairs(text: String, sep: Char): Map<String, String> =
     text.lines().map { it.trim() }.filter { it.isNotEmpty() && it.contains(sep) }
         .associate { it.substringBefore(sep).trim() to it.substringAfter(sep).trim() }
-
-/** A command line → its words (quotes keep spaces together). */
-private fun splitCommand(text: String): List<String> {
-    val out = mutableListOf<String>()
-    val cur = StringBuilder()
-    var quote: Char? = null
-    for (c in text.trim()) {
-        when {
-            quote != null && c == quote -> quote = null
-            quote == null && (c == '"' || c == '\'') -> quote = c
-            quote == null && c.isWhitespace() -> if (cur.isNotEmpty()) { out.add(cur.toString()); cur.setLength(0) }
-            else -> cur.append(c)
-        }
-    }
-    if (cur.isNotEmpty()) out.add(cur.toString())
-    return out
-}
 
 private fun stringsOf(o: kotlinx.serialization.json.JsonObject?, key: String): Map<String, String> =
     o.o(key)?.mapValues { (it.value as? JsonPrimitive)?.content.orEmpty() }.orEmpty()
@@ -271,94 +247,16 @@ fun CodexMcpPage(backend: CodexChatBackend, onOpenRea: () -> Unit = {}, onOpenRe
     }
 
     draft?.let { d ->
-        McpServerDialog(d, onDismiss = { draft = null }) { saved, done ->
+        AgentMcpServerEditor(d, serverHint = stringResource(R.string.codex_mcp_page_it_runs_on_the_server_in_codex), onDismiss = { draft = null }) { saved, done ->
             scope.launch {
                 val r = if (saved.remote) backend.addRemoteMcp(saved.name.trim(), saved.url.trim(), parsePairs(saved.headers, ':'))
-                else backend.addLocalMcp(saved.name.trim(), splitCommand(saved.command), parsePairs(saved.env, '='))
+                else backend.addLocalMcp(saved.name.trim(), splitMcpCommand(saved.command), parsePairs(saved.env, '='))
                 r.onSuccess {
                     AppToastHelper.showToast("${saved.name.trim()} 已保存", ChatToastType.SUCCESS)
                     draft = null
                     reload()
                 }.onFailure { AppToastHelper.showToast("无法保存：${it.message}", ChatToastType.ERROR) }
                 done()
-            }
-        }
-    }
-}
-
-@Composable
-private fun McpServerDialog(initial: McpDraft, onDismiss: () -> Unit, onSave: (McpDraft, () -> Unit) -> Unit) {
-    var d by remember { mutableStateOf(initial) }
-    var saving by remember { mutableStateOf(false) }
-    val nameOk = Regex("^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$").matches(d.name.trim())
-    val ok = nameOk && if (d.remote) d.url.trim().let { it.startsWith("http://") || it.startsWith("https://") } else splitCommand(d.command).isNotEmpty()
-    DsConfirmDialog(
-        title = if (initial.isNew) stringResource(R.string.codex_mcp_page_add_an_mcp_server) else stringResource(R.string.claude_providers_page_edit, initial.name.toString()),
-        confirmLabel = if (saving) stringResource(R.string.claude_providers_page_saving) else stringResource(R.string.claude_providers_page_save),
-        dismissLabel = stringResource(R.string.accounts_ui_cancel),
-        confirmEnabled = ok && !saving,
-        onConfirm = { saving = true; onSave(d) { saving = false } },
-        onDismiss = onDismiss
-    ) {
-        Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            DsTextField(
-                value = d.name,
-                onValueChange = { d = d.copy(name = it) },
-                label = stringResource(R.string.browser_screen_name),
-                enabled = initial.isNew,
-                isError = d.name.isNotBlank() && !nameOk,
-                modifier = Modifier.fillMaxWidth()
-            )
-            ai.antigem.ui.designsystem.DsSlidingSelector(
-                options = listOf(
-                    ai.antigem.ui.designsystem.DsSegmentOption(true, stringResource(R.string.codex_mcp_page_remote_http)),
-                    ai.antigem.ui.designsystem.DsSegmentOption(false, stringResource(R.string.codex_mcp_page_local_command))
-                ),
-                selected = d.remote,
-                onSelect = { d = d.copy(remote = it) },
-                equalWidth = true,
-                contentPadding = PaddingValues(3.dp),
-                itemSpacing = 4.dp,
-                itemContentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
-                minItemHeight = 36.dp,
-                textStyle = MaterialTheme.typography.labelSmall.copy(
-                    fontSize = 12.sp,
-                    fontWeight = FontWeight.SemiBold
-                )
-            )
-            if (d.remote) {
-                DsTextField(
-                    value = d.url,
-                    onValueChange = { d = d.copy(url = it) },
-                    label = "URL",
-                    placeholder = "https://example.com/mcp",
-                    modifier = Modifier.fillMaxWidth()
-                )
-                DsTextField(
-                    value = d.headers,
-                    onValueChange = { d = d.copy(headers = it) },
-                    label = stringResource(R.string.codex_mcp_page_headers_one_per_line_name_value),
-                    singleLine = false,
-                    minLines = 2,
-                    modifier = Modifier.fillMaxWidth()
-                )
-            } else {
-                DsTextField(
-                    value = d.command,
-                    onValueChange = { d = d.copy(command = it) },
-                    label = stringResource(R.string.agy_cloud_ui_command),
-                    placeholder = "npx -y @modelcontextprotocol/server-filesystem ~/projects",
-                    modifier = Modifier.fillMaxWidth()
-                )
-                DsTextField(
-                    value = d.env,
-                    onValueChange = { d = d.copy(env = it) },
-                    label = stringResource(R.string.codex_mcp_page_environment_one_per_line_key_value),
-                    singleLine = false,
-                    minLines = 2,
-                    modifier = Modifier.fillMaxWidth()
-                )
-                Text(stringResource(R.string.codex_mcp_page_it_runs_on_the_server_in_codex), fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.55f))
             }
         }
     }
