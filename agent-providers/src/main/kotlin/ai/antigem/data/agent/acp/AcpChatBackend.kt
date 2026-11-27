@@ -71,6 +71,7 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
         val previousMessageCount: Int = 0,
         val continuationPending: Boolean = false,
         val selectedMode: String? = null,
+        val agyDisabledTools: List<String>? = null,
     )
 
     data class Approval(val request: JsonObject, val reply: CompletableDeferred<JsonObject>, val id: String = UUID.randomUUID().toString())
@@ -228,11 +229,12 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
     private fun launchConfig(
         runtime: RuntimeEnvironment,
         provider: AcpProvider,
+        lookupDirectory: String,
         applyPermissionMode: Boolean = false,
     ): LaunchConfig {
         val home = runtime.homePath
         fun find(name: String): String? = runCatching {
-            runtime.resolveExecutable(name, home)
+            runtime.resolveExecutable(name, lookupDirectory, provider.environment)
         }.getOrNull()
 
         val command = when {
@@ -263,9 +265,9 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
         val workspace = if (independent) hostWorkspace(selection) else null
         val selected = cliRuntime(runtime, provider)
         val directory = resolveDirectory(selection, runtime)
-        val config = launchConfig(selected, provider, applyPermissionMode = true)
+        val lookupDir = if (workspace == null) directory else selected.homePath
+        val config = launchConfig(selected, provider, lookupDir, applyPermissionMode = true)
         val command = if (!independent) config.command else {
-            val lookupDir = if (workspace == null) directory else selected.homePath
             val executable = try {
                 selected.resolveExecutable(config.command.first(), lookupDir, config.environment)
             } catch (failure: java.io.IOException) {
@@ -296,14 +298,17 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
         val runtime = RuntimeEnvironments.current(app)
         executionUnavailable(runtime)?.let { error(it) }
         val registry = runCatching { AcpRegistry.fetch() }.getOrNull()
-        val home = runtime.homePath
         val known = AgentKind.entries.mapNotNull { AcpPreferences.builtIn(it) }
         val found = (known + registry.orEmpty()).mapNotNull { provider ->
             currentCoroutineContext().ensureActive()
             val selected = cliRuntime(runtime, provider)
-            val config = launchConfig(selected, provider)
+            val directory = runCatching { resolveDirectory(provider.directory, runtime) }
+                .getOrNull() ?: return@mapNotNull null
+            val lookupDir = if (RuntimeEnvironments.independentDistro(runtime) != null && hostWorkspace(provider.directory) != null)
+                selected.homePath else directory
+            val config = launchConfig(selected, provider, lookupDir)
             val executable = runCatching {
-                selected.resolveExecutable(config.command.first(), home, config.environment)
+                selected.resolveExecutable(config.command.first(), lookupDir, config.environment)
             }.getOrNull() ?: return@mapNotNull null
             provider.copy(
                 command = listOf(executable) + config.command.drop(1),
@@ -319,8 +324,9 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
     suspend fun probe(provider: AcpProvider): Probe = withContext(Dispatchers.IO) {
         val runtime = RuntimeEnvironments.current(app)
         executionUnavailable(runtime)?.let { error(it) }
-        val directory = provider.directory.ifBlank { runtime.homePath }
-        val launch = launch(runtime, provider, directory)
+        val selection = provider.directory
+        resolveDirectory(selection, runtime)
+        val launch = launch(runtime, provider, selection)
         AcpConnection(
             launch.process,
             onNotification = {},
@@ -351,7 +357,9 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
             sessionId = "",
             workingDirectory = provider.directory.ifBlank { project },
         )
-        mutableSessions.value += conversation.id to SessionState(Transcript(conversation, provider, runtimeId = runtime.id))
+        val toolFilter = if (provider.id == "agy") AcpPreferences.get(app).agyDisabledTools(runtime.id).sorted() else null
+        mutableSessions.value += conversation.id to SessionState(Transcript(conversation, provider, runtimeId = runtime.id,
+            agyDisabledTools = toolFilter))
         return conversation
     }
 
@@ -860,8 +868,11 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
             )
             executor.restoring = conversation.sessionId.isNotBlank() && !newNativeSession
             executor.replay.clear()
-            var setup = if (executor.restoring) client.restoreSession(conversation.sessionId, directory, record.provider.mcpServers)
-                else client.newSession(directory, record.provider.mcpServers)
+            val metadata = if (record.provider.id == "agy") record.agyDisabledTools?.let {
+                ai.antigem.data.agent.agy.AgyNativeToolsManager.sessionMetadata(it)
+            } else null
+            var setup = if (executor.restoring) client.restoreSession(conversation.sessionId, directory, record.provider.mcpServers, metadata)
+                else client.newSession(directory, record.provider.mcpServers, metadata)
             val sessionId = setup.str("sessionId") ?: conversation.sessionId.takeIf { executor.restoring }
             require(!sessionId.isNullOrBlank()) { "ACP Agent 未返回会话标识" }
             setup = restoreMode(client, record, sessionId, setup)

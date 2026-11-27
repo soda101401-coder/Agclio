@@ -56,6 +56,9 @@ jobs:
           export ANDROID_NDK_HOME="$ANDROID_HOME/ndk/28.2.13676358"
           rustc --version
           bash native/runtime-core/build-android.sh "$RUNNER_TEMP/agclio-rust-jni"
+          cargo build --locked --manifest-path native/local-bridge/Cargo.toml
+          python3 native/local-bridge/smoke.py native/local-bridge/target/debug/agclio-local-bridge
+          bash native/local-bridge/build-android.sh "$RUNNER_TEMP/agclio-rust-jni"
 
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v4
@@ -102,6 +105,8 @@ jobs:
           done
           python3 native/runtime-core/verify_elf.py \
             "$RUNNER_TEMP/agclio-rust-jni/arm64-v8a/libagclio_runtime_core.so" "$apk"
+          python3 native/runtime-core/verify_elf.py \
+            "$RUNNER_TEMP/agclio-rust-jni/arm64-v8a/libagclio_local_bridge.so" "$apk"
           badging=$("$ANDROID_HOME/build-tools/36.0.0/aapt2" dump badging "$apk")
           grep -Fq "package: name='$application_id'" <<< "$badging"
           grep -Fxq "native-code: 'arm64-v8a'" <<< "$badging"

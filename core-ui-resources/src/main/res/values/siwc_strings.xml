@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="siwc_title">ChatGPT plan (SIWC)</string>
+    <string name="siwc_continue">Continue with ChatGPT</string>
+    <string name="siwc_wait_browser">Complete authorization in your browser</string>
+    <string name="siwc_error">Operation failed (%1$s)</string>
+    <string name="siwc_revoke_unconfirmed">Signed out locally. Remote revocation was not confirmed; disconnect this app in ChatGPT settings.</string>
+    <string name="siwc_registration">Account registration</string>
+    <string name="siwc_plan_enabled">ChatGPT plan authorized</string>
+    <string name="siwc_identity_only">Identity only · plan not authorized</string>
+    <string name="siwc_reconnect">Sign in again</string>
+    <string name="siwc_selected">Current</string>
+    <string name="siwc_select">Use this account</string>
+    <string name="siwc_models">Query available models</string>
+    <string name="siwc_no_models">No listed models for this account</string>
+    <string name="siwc_usage">Manage usage</string>
+    <string name="siwc_scope">Preview account interface. Authorizes eligible cloud model requests; Codex native login and chat routing remain separate until integration.</string>
+    <string name="siwc_welcome_title">You\'re using your ChatGPT plan</string>
+    <string name="siwc_welcome_body">Eligible AI requests use your ChatGPT plan or available credits. Manage usage in ChatGPT settings.</string>
+    <string name="siwc_got_it">Got it</string>
+</resources>

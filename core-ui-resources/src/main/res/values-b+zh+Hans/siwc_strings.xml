@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="siwc_title">ChatGPT 套餐（SIWC）</string>
+    <string name="siwc_continue">使用 ChatGPT 继续</string>
+    <string name="siwc_wait_browser">请在系统浏览器完成授权</string>
+    <string name="siwc_error">操作失败（%1$s）</string>
+    <string name="siwc_revoke_unconfirmed">已本地退出，未确认远程撤销。可在 ChatGPT 设置中断开此应用。</string>
+    <string name="siwc_registration">账户注册</string>
+    <string name="siwc_plan_enabled">已授权使用 ChatGPT 套餐</string>
+    <string name="siwc_identity_only">仅身份登录 · 未授权套餐</string>
+    <string name="siwc_reconnect">重新登录</string>
+    <string name="siwc_selected">当前</string>
+    <string name="siwc_select">使用此账户</string>
+    <string name="siwc_models">查询可用模型</string>
+    <string name="siwc_no_models">此账户暂无可显示的模型</string>
+    <string name="siwc_usage">管理用量</string>
+    <string name="siwc_scope">账户接口预览。授权可用的云端模型请求；Codex 原生登录与聊天调用尚未接入此账户。</string>
+    <string name="siwc_welcome_title">已授权 ChatGPT 套餐</string>
+    <string name="siwc_welcome_body">符合条件的 AI 请求使用你的 ChatGPT 套餐或可用 credits。可在 ChatGPT 设置中管理用量。</string>
+    <string name="siwc_got_it">知道了</string>
+</resources>

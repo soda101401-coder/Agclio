@@ -4,7 +4,8 @@ import struct
 import sys
 import zipfile
 
-elf = pathlib.Path(sys.argv[1]).read_bytes()
+binary = pathlib.Path(sys.argv[1])
+elf = binary.read_bytes()
 assert elf[:7] == b"\x7fELF\x02\x01\x01", "Expected ELF64 little-endian"
 kind, machine = struct.unpack_from("<HH", elf, 16)
 assert (kind, machine) == (3, 183), "Expected AArch64 ET_DYN"
@@ -25,8 +26,8 @@ for i in range(count):
 assert load_count and interpreter == b"/system/bin/linker64", "Expected Android Bionic PIE"
 if len(sys.argv) > 2:
     with zipfile.ZipFile(sys.argv[2]) as apk:
-        name = "lib/arm64-v8a/libagclio_runtime_core.so"
-        assert apk.namelist().count(name) == 1, "Missing or duplicate runtime core"
-        assert apk.read(name) == elf, "APK payload differs from verified runtime core"
+        name = f"lib/arm64-v8a/{binary.name}"
+        assert apk.namelist().count(name) == 1, "Missing or duplicate native executable"
+        assert apk.read(name) == elf, "APK payload differs from verified native executable"
         assert apk.getinfo(name).compress_type == zipfile.ZIP_DEFLATED, "Expected install-time extraction"
 print("Verified AArch64 Android PIE and 16 KB PT_LOAD alignment")
