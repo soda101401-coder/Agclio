@@ -295,6 +295,7 @@ fun ChatScreen(
     val activeRunState by viewModel.activeRunState.collectAsState()
     val activeContextState by viewModel.activeContextState.collectAsState()
     val activeSessionUsage by viewModel.activeSessionUsage.collectAsState()
+    val activeReportedUsage by viewModel.activeReportedUsage.collectAsState()
     val chatDisplayPolicy by viewModel.chatDisplayPolicy.collectAsState()
     var showSettingsDialog by remember { mutableStateOf(false) }
     // an error card's "Reconnect in Settings" (an OpenCode account the provider rejected)
@@ -351,7 +352,6 @@ fun ChatScreen(
     val claudeModelsError by claudeBackend.modelsError.collectAsState()
     val claudeModelsRefreshing by claudeBackend.isRefreshingModels.collectAsState()
     var showClaudeUsage by remember { mutableStateOf(false) }
-    var showClaudeContext by remember { mutableStateOf(false) }
     val claudeState by viewModel.claudeAccount.state.collectAsState()
     // a chat on a custom provider's model needs no Claude login: it can send (and shows no sign-in prompt) signed out
     val claudeChatState = if (
@@ -474,7 +474,7 @@ fun ChatScreen(
     val handleClaudeCommand: (ai.antigem.data.agent.claude.ClaudeAppCommand) -> Unit = { cmd ->
         when (cmd) {
             ai.antigem.data.agent.claude.ClaudeAppCommand.Usage -> showClaudeUsage = true
-            ai.antigem.data.agent.claude.ClaudeAppCommand.Context -> showClaudeContext = true
+            ai.antigem.data.agent.claude.ClaudeAppCommand.Context -> showChatTelemetryDialog = true
             ai.antigem.data.agent.claude.ClaudeAppCommand.ModelPicker -> showModelSelector = true
             ai.antigem.data.agent.claude.ClaudeAppCommand.Mcp -> {
                 claudeSettingsPage = ai.antigem.ui.claude.ClaudeSettingsPage.MCP
@@ -1058,7 +1058,6 @@ fun ChatScreen(
         val usage by viewModel.paseoBackend.usage.collectAsState()
         usage[currentConv?.id]
     } else null
-    var showPaseoUsage by remember(currentConv?.id) { mutableStateOf(false) }
     val paseoQuotaAgent = currentConv?.id?.takeIf { isPaseoChat && !it.startsWith("paseo-draft:") }
     var paseoQuota by remember(paseoQuotaAgent, paseoConnected, selectedModelId) {
         mutableStateOf<ai.antigem.domain.model.ModelQuota?>(null)
@@ -1257,7 +1256,6 @@ fun ChatScreen(
             cloudProjects = cloudProjects,
             agentEntries = agentEntries,
             systemConnectionState = systemConnectionState,
-            isDevModeEnabled = isDevModeEnabled,
             isLocalToolsInstalled = isLocalToolsInstalled,
             isAtBottom = isAtBottom,
             conversationBackStack = conversationBackStack,
@@ -1271,6 +1269,8 @@ fun ChatScreen(
             onOpenModelPicker = { showModelSelector = true },
             contextState = activeContextState,
             sessionUsage = activeSessionUsage,
+            reportedUsage = activeReportedUsage,
+            canOpenNativeCli = !isReadOnlyChat && !isPaseoChat && currentConv?.acpProvider == null && currentConv?.isCloud != true && !AuthPreferences.currentRemoteMode,
             onOpenLocalServerOutput = { showLocalServerOutputDialog = true },
             onOpenDisplayPolicy = { showDisplayPolicySheet = true },
             onOpenNativeCliTui = { showNativeCliTerminal = true },
@@ -1409,7 +1409,7 @@ fun ChatScreen(
         onSetModelPopoverOpen = { showModelPopover = it },
         onOpenAttachmentSelector = { showAttachmentSelector = true },
         onOpenStopConfirm = { showStopConfirmDialog = true },
-        onOpenPaseoUsage = { showPaseoUsage = true },
+        onOpenPaseoUsage = { showChatTelemetryDialog = true },
         onSetPaseoDelegateParent = { paseoDelegateParent = it },
         onSetPaseoFoldOverride = { paseoFoldOverride = it },
         onSetPaseoTurnBehavior = { paseoTurnBehavior = it },
@@ -1493,11 +1493,8 @@ fun ChatScreen(
             paseoDraft = paseoDraft,
             boundPaseoWorkspace = boundPaseoWorkspace,
             conversationDirectory = conversationDirectory,
-            paseoChatUsage = paseoChatUsage,
             showWorkspaceDialog = showPaseoWorkspaceDialog,
             onDismissWorkspaceDialog = { showPaseoWorkspaceDialog = false },
-            showUsageDialog = showPaseoUsage,
-            onDismissUsageDialog = { showPaseoUsage = false },
             delegateParentId = paseoDelegateParent,
             onDismissDelegateDialog = { paseoDelegateParent = null }
         )
@@ -1675,9 +1672,7 @@ fun ChatScreen(
         showLogin = showClaudeLogin,
         onDismissLogin = { showClaudeLogin = false },
         showUsage = showClaudeUsage,
-        onDismissUsage = { showClaudeUsage = false },
-        showContext = showClaudeContext,
-        onDismissContext = { showClaudeContext = false }
+        onDismissUsage = { showClaudeUsage = false }
     )
 
     // asked once the local environment (rootfs) is installed, before the local server starts

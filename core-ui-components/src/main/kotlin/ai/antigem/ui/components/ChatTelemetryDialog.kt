@@ -86,7 +86,8 @@ fun ChatTelemetryDialog(
     onDismiss: () -> Unit,
     contextState: ContextWindowState = ContextWindowState.EMPTY,
     sessionUsage: SessionUsageSummary = SessionUsageSummary.EMPTY,
-    activeTurnUsage: TurnUsageStats? = null
+    activeTurnUsage: TurnUsageStats? = null,
+    reportedUsage: ai.antigem.domain.model.ReportedTokenUsage? = null
 ) {
     Dialog(onDismissRequest = onDismiss) {
         Surface(
@@ -96,7 +97,7 @@ fun ChatTelemetryDialog(
             modifier = Modifier.fillMaxWidth(0.95f).heightIn(max = (androidx.compose.ui.platform.LocalConfiguration.current.screenHeightDp * 0.84f).dp)
         ) {
             Column(Modifier.verticalScroll(rememberScrollState())) {
-                ChatTelemetryContent(conversation, messages, onOpenSystemPrompt, onDismiss, contextState, sessionUsage, activeTurnUsage)
+                ChatTelemetryContent(conversation, messages, onOpenSystemPrompt, onDismiss, contextState, sessionUsage, activeTurnUsage, reportedUsage)
             }
         }
     }
@@ -110,7 +111,8 @@ fun ChatTelemetryContent(
     onDismiss: () -> Unit,
     contextState: ContextWindowState = ContextWindowState.EMPTY,
     sessionUsage: SessionUsageSummary = SessionUsageSummary.EMPTY,
-    activeTurnUsage: TurnUsageStats? = null
+    activeTurnUsage: TurnUsageStats? = null,
+    reportedUsage: ai.antigem.domain.model.ReportedTokenUsage? = null
 ) {
     val numberFormat = NumberFormat.getNumberInstance(Locale.US)
     val dividerColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f)
@@ -278,10 +280,19 @@ fun ChatTelemetryContent(
 
                     // Section 3: Session Cumulative
                     HorizontalDivider(modifier = Modifier.padding(vertical = 10.dp), color = dividerColor)
+                    if (reportedUsage != null) {
+                        TelemetryGroupHeader(title = "Agent 报告用量")
+                        listOf("输入" to reportedUsage.inputTokens, "输出" to reportedUsage.outputTokens, "缓存读取" to reportedUsage.cacheReadTokens).forEach { (label, count) ->
+                            TelemetryKeyValueRow(label, count?.let { "${numberFormat.format(it)} tokens" } ?: "未知")
+                        }
+                    } else {
                     TelemetryGroupHeader(
                         title = "会话累计",
                         badgeSource = sessionUsage.source.takeIf { useSummary && it != MetricSource.EXACT && it != MetricSource.UNKNOWN }
                     )
+                    if (!useSummary && turnsWithUsage.isEmpty()) {
+                        Text("暂无会话累计用量", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    } else {
                     TelemetryKeyValueRow("累计输入", "${numberFormat.format(totalPromptTokens)} tokens")
                     TelemetryKeyValueRow("累计输出", "${numberFormat.format(totalOutputTokens)} tokens")
                     if (totalReasoningTokens > 0L) {
@@ -332,6 +343,9 @@ fun ChatTelemetryContent(
                                 value = delta
                             )
                         }
+                    }
+
+                    }
                     }
 
                     // Section 4: Session Metadata

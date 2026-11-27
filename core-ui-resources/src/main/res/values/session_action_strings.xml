@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="agclio_session_actions">Session actions</string>
+    <string name="agclio_session_context">Context and usage</string>
+    <string name="agclio_session_display">Message display</string>
+    <string name="agclio_session_native_cli">Native CLI</string>
+</resources>

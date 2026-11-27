@@ -26,7 +26,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.platform.LocalContext
 
 /**
- * Paseo-specific dialogs (workspace info, usage, and child task delegation).
+ * Paseo-specific workspace and child task dialogs.
  * Reads workspaces, providers, and profiles directly from [PaseoChatBackend].
  */
 @Composable
@@ -37,11 +37,8 @@ internal fun ChatPaseoDialogsHost(
     paseoDraft: Boolean,
     boundPaseoWorkspace: PaseoWorkspace?,
     conversationDirectory: String,
-    paseoChatUsage: PaseoChatUsage?,
     showWorkspaceDialog: Boolean,
     onDismissWorkspaceDialog: () -> Unit,
-    showUsageDialog: Boolean,
-    onDismissUsageDialog: () -> Unit,
     delegateParentId: String?,
     onDismissDelegateDialog: () -> Unit
 ) {
@@ -56,9 +53,6 @@ internal fun ChatPaseoDialogsHost(
         ) {
             Text(conversationDirectory.ifBlank { "Daemon 未返回工作区目录。" })
         }
-    }
-    if (showUsageDialog) {
-        paseoChatUsage?.let { usage -> PaseoUsageDialog(usage, onDismissUsageDialog) }
     }
     val delegationParent = currentConv?.takeIf { it.id == delegateParentId && it.paseo }
     if (delegationParent != null) {
@@ -253,7 +247,7 @@ internal fun ChatModelSheetsHost(
 }
 
 /**
- * Claude-specific dialogs (login, plan usage, context inspection).
+ * Claude-specific account login and plan usage dialogs.
  */
 @Composable
 internal fun ChatClaudeDialogsHost(
@@ -262,17 +256,12 @@ internal fun ChatClaudeDialogsHost(
     showLogin: Boolean,
     onDismissLogin: () -> Unit,
     showUsage: Boolean,
-    onDismissUsage: () -> Unit,
-    showContext: Boolean,
-    onDismissContext: () -> Unit
+    onDismissUsage: () -> Unit
 ) {
     if (showLogin) {
         ai.antigem.ui.claude.ClaudeLoginDialog(claudeAccount, onDismissLogin)
     }
     if (showUsage) {
         ai.antigem.ui.claude.ClaudeUsageDialog(claudeAccount, claudeBackend, onDismissUsage)
-    }
-    if (showContext) {
-        ai.antigem.ui.claude.ClaudeContextDialog(claudeBackend, onDismissContext)
     }
 }

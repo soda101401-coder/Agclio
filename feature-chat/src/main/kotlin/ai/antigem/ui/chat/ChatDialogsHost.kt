@@ -481,6 +481,12 @@ internal fun BoxScope.ChatUtilityDialogsHost(
     if (showChatTelemetryDialog) {
         val activeContextState by viewModel.activeContextState.collectAsState()
         val activeSessionUsage by viewModel.activeSessionUsage.collectAsState()
+        val reportedUsage by viewModel.activeReportedUsage.collectAsState()
+        LaunchedEffect(currentConv?.id) {
+            if (currentConv?.agent == ai.antigem.domain.model.AgentKind.CLAUDE && currentConv?.paseo != true && currentConv?.acpProvider == null) {
+                viewModel.claudeBackend.refreshContextUsage()
+            }
+        }
         val latestTurnUsage = remember(messages) {
             messages.lastOrNull { it.role == MessageRole.ASSISTANT && it.turnUsage != null }?.turnUsage
         }
@@ -490,7 +496,8 @@ internal fun BoxScope.ChatUtilityDialogsHost(
             onDismiss = { onDismissChatTelemetry() },
             contextState = activeContextState,
             sessionUsage = activeSessionUsage,
-            activeTurnUsage = latestTurnUsage
+            activeTurnUsage = latestTurnUsage,
+            reportedUsage = reportedUsage
         )
     }
 

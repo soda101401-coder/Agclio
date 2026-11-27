@@ -209,33 +209,3 @@ internal fun PaseoComposerActions(
     }
 }
 
-@Composable
-internal fun PaseoUsageDialog(usage: PaseoChatUsage, onDismiss: () -> Unit) {
-    val format = remember { java.text.NumberFormat.getIntegerInstance() }
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text("上下文和 Token 用量") },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                usage.contextFraction?.let { fraction ->
-                    ai.antigem.ui.claude.UsageBar("上下文窗口", fraction, null)
-                }
-                listOf(
-                    "上下文已用" to usage.contextUsed,
-                    "上下文容量" to usage.contextMax,
-                    "输入 Token" to usage.input,
-                    "输出 Token" to usage.output,
-                    "缓存读取 Token" to usage.cacheRead
-                ).forEach { (label, value) ->
-                    if (value != null) {
-                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                            Text(label)
-                            Text(format.format(value))
-                        }
-                    }
-                }
-            }
-        },
-        confirmButton = { TextButton(onClick = onDismiss) { Text("关闭") } }
-    )
-}

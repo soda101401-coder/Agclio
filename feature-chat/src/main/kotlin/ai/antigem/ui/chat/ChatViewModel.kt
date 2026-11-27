@@ -258,12 +258,30 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
     val artifacts = agyBackend.artifacts
     val pendingApprovals = routed(agyBackend.pendingApprovals, agyBackend.pendingApprovals, agyBackend.pendingApprovals, agyBackend.pendingApprovals, acp = { emptyList() })
     val isStreaming = routed(agyBackend.isStreaming, claudeBackend.isStreaming, openCodeBackend.isStreaming, codexBackend.isStreaming, paseoBackend.isStreaming, acp = { it.generating })
+    private val paseoContextState = combine(store.currentConversation, paseoBackend.usage) { conversation, usage ->
+        val value = conversation?.takeIf { it.paseo }?.id?.let(usage::get)
+        fun metric(tokens: Long?): ai.antigem.domain.model.MetricValue<Int> =
+            tokens?.takeIf { it in 0L..Int.MAX_VALUE.toLong() }?.let {
+                ai.antigem.domain.model.MetricValue.exact(it.toInt())
+            } ?: ai.antigem.domain.model.MetricValue.unknown()
+        ai.antigem.domain.model.ContextWindowState(
+            currentTokens = metric(value?.contextUsed),
+            maxContextTokens = metric(value?.contextMax)
+        )
+    }.stateIn(viewModelScope, SharingStarted.Eagerly, ai.antigem.domain.model.ContextWindowState.EMPTY)
+    val activeReportedUsage = combine(store.currentConversation, paseoBackend.usage) { conversation, usage ->
+        conversation?.takeIf { it.paseo }?.let { current ->
+            val value = usage[current.id]
+            ai.antigem.domain.model.ReportedTokenUsage(value?.input, value?.output, value?.cacheRead)
+        }
+    }.stateIn(viewModelScope, SharingStarted.Eagerly, null)
+
     val activeContextState = routed(
         agyBackend.contextState,
         claudeBackend.contextState,
         openCodeBackend.contextState,
         codexBackend.contextState,
-        ai.antigem.data.agent.EmptyAgentTelemetry.contextState,
+        paseoContextState,
         acp = { session ->
             val ctx = acpBackend.controls(session.transcript.conversation.id)?.context
             if (ctx != null && ctx.limit > 0L) {

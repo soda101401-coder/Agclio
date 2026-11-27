@@ -185,6 +185,13 @@ data class ModelUsageRecord(
     val costUsd: Double? = null
 )
 
+/** Raw provider-reported counts whose scope or cache overlap is not guaranteed. */
+data class ReportedTokenUsage(
+    val inputTokens: Long? = null,
+    val outputTokens: Long? = null,
+    val cacheReadTokens: Long? = null
+)
+
 /**
  * Scope 3: Cumulative Session usage across all turns in the conversation.
  */

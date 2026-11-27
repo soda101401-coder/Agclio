@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="agclio_session_actions">会话操作</string>
+    <string name="agclio_session_context">上下文与用量</string>
+    <string name="agclio_session_display">消息显示</string>
+    <string name="agclio_session_native_cli">原生 CLI</string>
+</resources>

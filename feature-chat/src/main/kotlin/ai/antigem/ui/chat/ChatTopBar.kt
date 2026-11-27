@@ -35,6 +35,7 @@ import ai.antigem.domain.model.ContextWindowState
 import ai.antigem.domain.model.SessionUsageSummary
 import ai.antigem.ui.components.ChatTelemetryContent
 import ai.antigem.ui.designsystem.DsAnchoredPopup
+import ai.antigem.ui.designsystem.DsActionItem
 import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -173,7 +174,6 @@ internal fun ChatTopBar(
     cloudProjects: List<ai.antigem.data.agent.agy.AgyCloud.CloudProject>,
     agentEntries: List<ai.antigem.ui.agents.AgentStatusEntry>,
     systemConnectionState: ai.antigem.data.remote.SystemConnectionState,
-    isDevModeEnabled: Boolean,
     isLocalToolsInstalled: Boolean,
     isAtBottom: Boolean,
     conversationBackStack: List<String>,
@@ -187,6 +187,8 @@ internal fun ChatTopBar(
     onOpenModelPicker: () -> Unit = {},
     contextState: ContextWindowState = ContextWindowState.EMPTY,
     sessionUsage: SessionUsageSummary = SessionUsageSummary.EMPTY,
+    reportedUsage: ai.antigem.domain.model.ReportedTokenUsage? = null,
+    canOpenNativeCli: Boolean = false,
     onOpenLocalServerOutput: () -> Unit,
     onOpenDisplayPolicy: () -> Unit = {},
     onOpenNativeCliTui: () -> Unit = {},
@@ -524,6 +526,7 @@ internal fun ChatTopBar(
                                     onDismiss = { contextPanelOpen = false },
                                     contextState = contextState,
                                     sessionUsage = sessionUsage,
+                                    reportedUsage = reportedUsage,
                                     activeTurnUsage = remember(messages) {
                                         messages.lastOrNull { it.role == MessageRole.ASSISTANT && it.turnUsage != null }?.turnUsage
                                     }
@@ -674,15 +677,35 @@ internal fun ChatTopBar(
                         iconSize = 19.dp,
                         contentColor = MaterialTheme.colorScheme.onSurface
                     )
-                    if (isDevModeEnabled) {
+                    var sessionActionsOpen by remember { mutableStateOf(false) }
+                    Box {
                         DsCircleIconButton(
-                            icon = Icons.Outlined.Analytics,
-                            contentDescription = stringResource(R.string.chat_screen_chat_telemetry_tokens),
-                            onClick = { onOpenChatTelemetry() },
+                            icon = DsRoundedIcons.More,
+                            contentDescription = stringResource(R.string.agclio_session_actions),
+                            onClick = { sessionActionsOpen = true },
                             size = 40.dp,
                             iconSize = 19.dp,
                             contentColor = MaterialTheme.colorScheme.onSurface
                         )
+                        DsAnchoredPopup(expanded = sessionActionsOpen, onDismissRequest = { sessionActionsOpen = false }) {
+                            DsActionItem(
+                                text = { Text(stringResource(R.string.agclio_session_context)) },
+                                leadingIcon = { Icon(DsRoundedIcons.Context, null) },
+                                onClick = { sessionActionsOpen = false; onOpenChatTelemetry() }
+                            )
+                            DsActionItem(
+                                text = { Text(stringResource(R.string.agclio_session_display)) },
+                                leadingIcon = { Icon(DsRoundedIcons.Settings, null) },
+                                onClick = { sessionActionsOpen = false; onOpenDisplayPolicy() }
+                            )
+                            if (canOpenNativeCli) {
+                                DsActionItem(
+                                    text = { Text(stringResource(R.string.agclio_session_native_cli)) },
+                                    leadingIcon = { Icon(DsRoundedIcons.Terminal, null) },
+                                    onClick = { sessionActionsOpen = false; onOpenNativeCliTui() }
+                                )
+                            }
+                        }
                     }
                 }
             },
