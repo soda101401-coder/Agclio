@@ -6,6 +6,7 @@
 package ai.antigem.ui.chat
 
 import ai.antigem.ui.designsystem.DsRoundedIcons
+import ai.antigem.ui.designsystem.DsLabeledDivider
 
 import android.view.WindowManager
 import androidx.core.content.ContextCompat
@@ -119,7 +120,6 @@ import ai.antigem.ui.components.parseMarkdownBlocks
 import ai.antigem.ui.components.UserMessageBubble
 import ai.antigem.ui.components.AssistantMessageFooter
 import ai.antigem.ui.components.ThinkingAccordion
-import ai.antigem.ui.components.ConnectionStatusBadge
 import ai.antigem.ui.components.FileLinkHandler
 import ai.antigem.ui.components.LocalFileLinkHandler
 import ai.antigem.ui.components.FileDetailsDialog
@@ -418,7 +418,7 @@ internal fun ChatTimeline(
                                                 }
                                             }
                                         }
-                                        is ChatFeedItem.Divider -> ai.antigem.ui.components.WaveDivider(label = feedItem.label)
+                                        is ChatFeedItem.Divider -> DsLabeledDivider(label = feedItem.label)
                                         is ChatFeedItem.User -> {
                                             val msgIndex = messages.indexOfFirst { it.id == feedItem.message.id }
                                             val willDeleteOutput = msgIndex < messages.lastIndex
