@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="codex_cloud_title">云端 Codex</string>
+    <string name="codex_cloud_scope">使用 Codex 原生账户与 OpenAI 托管任务。云端任务与本地聊天独立；当前 CLI 可能无法发现新版云端环境。</string>
+    <string name="codex_cloud_web">打开 Codex Cloud</string>
+    <string name="codex_cloud_new">新建云端任务</string>
+    <string name="codex_cloud_refresh">刷新任务</string>
+    <string name="codex_cloud_empty">Codex Cloud 未返回任务</string>
+    <string name="codex_cloud_more">加载更多</string>
+    <string name="codex_cloud_environment">云端环境 ID</string>
+    <string name="codex_cloud_recent_env">近期任务中的环境</string>
+    <string name="codex_cloud_branch">Git 分支（留空使用当前分支）</string>
+    <string name="codex_cloud_workspace">Codex 所在设备的工作区路径</string>
+    <string name="codex_cloud_prompt">任务指令</string>
+    <string name="codex_cloud_submit_scope">提交后启动云端任务并消耗套餐额度。需使用已创建的环境。如果提交中断，请先刷新任务历史再重试。</string>
+    <string name="codex_cloud_status">查询状态</string>
+    <string name="codex_cloud_diff">查看变更</string>
+    <string name="codex_cloud_attempt">第 %1$d 次执行</string>
+    <string name="codex_cloud_apply">应用已查看的变更</string>
+    <string name="codex_cloud_apply_scope">将已查看的补丁应用到 %1$s。请确认仓库与分支对应，工作区必须干净。不会自动提交或推送。</string>
+    <string name="codex_cloud_applied">变更已应用到工作区，请在本地检查并提交。</string>
+</resources>

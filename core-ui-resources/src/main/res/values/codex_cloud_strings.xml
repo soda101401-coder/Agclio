@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="codex_cloud_title">Cloud Codex</string>
+    <string name="codex_cloud_scope">Uses the signed-in Codex CLI account and OpenAI-hosted tasks. Cloud tasks are separate from local chats. New Cloud environments may not be discoverable in this CLI version.</string>
+    <string name="codex_cloud_web">Open Codex Cloud</string>
+    <string name="codex_cloud_new">New cloud task</string>
+    <string name="codex_cloud_refresh">Refresh tasks</string>
+    <string name="codex_cloud_empty">No tasks returned by Codex Cloud</string>
+    <string name="codex_cloud_more">Load more</string>
+    <string name="codex_cloud_environment">Cloud environment ID</string>
+    <string name="codex_cloud_recent_env">Environments from recent tasks</string>
+    <string name="codex_cloud_branch">Git branch (blank uses current branch)</string>
+    <string name="codex_cloud_workspace">Workspace path on Codex host</string>
+    <string name="codex_cloud_prompt">Task instructions</string>
+    <string name="codex_cloud_submit_scope">Submitting starts a cloud task and uses your plan allowance. The selected environment must already exist. If submission is interrupted, refresh history before retrying.</string>
+    <string name="codex_cloud_status">Query status</string>
+    <string name="codex_cloud_diff">View changes</string>
+    <string name="codex_cloud_attempt">Attempt %1$d</string>
+    <string name="codex_cloud_apply">Apply reviewed changes</string>
+    <string name="codex_cloud_apply_scope">Apply the exact reviewed patch to %1$s. Confirm this is the corresponding repository and branch. The working tree must be clean. No commit or push will be made.</string>
+    <string name="codex_cloud_applied">Changes applied to the working tree. Review and commit locally.</string>
+</resources>

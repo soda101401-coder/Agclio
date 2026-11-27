@@ -84,6 +84,7 @@ import kotlinx.coroutines.launch
 enum class CodexSettingsPage(val titleRes: Int, val subtitleRes: Int) {
     ACCOUNT(R.string.claude_settings_screen_account, R.string.agent_settings_sign_in_with_chatgpt_or_sign_out),
     USAGE(R.string.codex_settings_screen_usage_limits, R.string.agent_settings_how_much_of_your_plan_s_limits_is_used_and_when_they_reset),
+    CLOUD(R.string.codex_cloud_title, R.string.codex_cloud_scope),
     PERMISSIONS(R.string.app_permissions_dialog_permissions, R.string.agent_settings_what_codex_asks_before_acting_in_new_chats),
     MCP(R.string.agent_settings_mcp_servers, R.string.agent_settings_tools_codex_can_call_presets_and_your_own_servers),
     PLUGINS(R.string.android_dev_screen_plugins, R.string.agent_settings_install_plugins_from_codex_catalog_or_any_github_marketplace),
@@ -114,7 +115,8 @@ fun CodexSettingsGroup(backend: CodexChatBackend, cardBg: Color, onOpen: (CodexS
                 row(CodexSettingsPage.ACCOUNT, DsRoundedIcons.Account,
                     if (account != null) account?.plan?.replaceFirstChar { it.uppercase() }?.let { "$it 套餐" } ?: "已登录" else state.label,
                     agentStatusColor(state)),
-                row(CodexSettingsPage.USAGE, Icons.Outlined.DataUsage, limits?.primary?.let { "已用 ${it.usedPercent.toInt()}%" })
+                row(CodexSettingsPage.USAGE, Icons.Outlined.DataUsage, limits?.primary?.let { "已用 ${it.usedPercent.toInt()}%" }),
+                row(CodexSettingsPage.CLOUD, DsRoundedIcons.Cloud)
             ),
             listOf(
                 row(CodexSettingsPage.PERMISSIONS, DsRoundedIcons.Security, codexModeLabel(mode)),
@@ -137,6 +139,10 @@ fun CodexSettingsScreen(
     backend: CodexChatBackend,
     page: CodexSettingsPage = CodexSettingsPage.ACCOUNT
 ) {
+    if (page == CodexSettingsPage.CLOUD) {
+        CodexCloudSettings(backend)
+        return
+    }
     if (page == CodexSettingsPage.MCP) {
         CodexMcpPage(backend)
         return
