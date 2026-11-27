@@ -1,5 +1,7 @@
 package ai.antigem.ui.components
 
+import ai.antigem.ui.designsystem.DsRoundedIcons
+
 import ai.antigem.core.resources.R
 import androidx.compose.ui.res.stringResource
 import android.Manifest
@@ -217,7 +219,7 @@ fun AppPermissionsDialog(
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(
-                        imageVector = Icons.Outlined.Shield,
+                        imageVector = DsRoundedIcons.Security,
                         contentDescription = null,
                         tint = Color.White,
                         modifier = Modifier.size(34.dp)
@@ -290,7 +292,7 @@ fun AppPermissionsDialog(
                     )
                     DsInsetDivider(startIndent = 68.dp)
                     PermissionRow(
-                        icon = Icons.Outlined.Folder,
+                        icon = DsRoundedIcons.Folder,
                         accent = AppColors.info,
                         title = stringResource(R.string.app_permissions_files_title),
                         subtitle = stringResource(R.string.app_permissions_files_subtitle),
@@ -300,7 +302,7 @@ fun AppPermissionsDialog(
                     )
                     DsInsetDivider(startIndent = 68.dp)
                     PermissionRow(
-                        icon = Icons.Outlined.Mic,
+                        icon = DsRoundedIcons.Mic,
                         accent = AppColors.accentAlt,
                         title = stringResource(R.string.app_permissions_microphone_title),
                         subtitle = stringResource(R.string.app_permissions_microphone_subtitle),
@@ -412,7 +414,7 @@ private fun PermissionRow(
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(
-                        imageVector = Icons.Default.Check,
+                        imageVector = DsRoundedIcons.Check,
                         contentDescription = stringResource(R.string.app_permissions_dialog_allowed),
                         tint = AppColors.success,
                         modifier = Modifier.size(18.dp)

@@ -1,5 +1,7 @@
 package ai.antigem.ui.components
 
+import ai.antigem.ui.designsystem.DsRoundedIcons
+
 import ai.antigem.theme.AppColors
 import ai.antigem.core.resources.R
 import androidx.compose.ui.res.stringResource
@@ -168,14 +170,14 @@ fun FloatingSwitcherWidget(
 
     // Directional arrows: expand points toward the growth direction, collapse points back to the anchor.
     val expandArrowIcon: ImageVector = if (isVertical) {
-        if (anchorBottom) Icons.Outlined.ExpandLess else Icons.Outlined.ExpandMore
+        if (anchorBottom) DsRoundedIcons.Up else DsRoundedIcons.Down
     } else {
-        if (anchorRight) Icons.Outlined.ChevronLeft else Icons.Outlined.ChevronRight
+        if (anchorRight) DsRoundedIcons.Left else DsRoundedIcons.Right
     }
     val collapseArrowIcon: ImageVector = if (isVertical) {
-        if (anchorBottom) Icons.Outlined.ExpandMore else Icons.Outlined.ExpandLess
+        if (anchorBottom) DsRoundedIcons.Down else DsRoundedIcons.Up
     } else {
-        if (anchorRight) Icons.Outlined.ChevronRight else Icons.Outlined.ChevronLeft
+        if (anchorRight) DsRoundedIcons.Right else DsRoundedIcons.Left
     }
 
     val imeBottomPx = WindowInsets.ime.getBottom(density).toFloat()
@@ -315,13 +317,13 @@ fun FloatingSwitcherWidget(
                     else -> false
                 }
                 val iconVector: ImageVector = when (id) {
-                    "chat" -> Icons.Outlined.ChatBubbleOutline
-                    "ide" -> Icons.Outlined.Code
-                    "terminal" -> Icons.Outlined.Terminal
+                    "chat" -> DsRoundedIcons.Chat
+                    "ide" -> DsRoundedIcons.Code
+                    "terminal" -> DsRoundedIcons.Terminal
                     "notes" -> Icons.Outlined.EditNote
-                    "files" -> Icons.Outlined.FolderOpen
+                    "files" -> DsRoundedIcons.FolderOpen
                     "run" -> Icons.Outlined.PlayCircle
-                    else -> Icons.Outlined.ChatBubbleOutline
+                    else -> DsRoundedIcons.Chat
                 }
                 val contentDesc = when (id) {
                     "chat" -> "Chat"
