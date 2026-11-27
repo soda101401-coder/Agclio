@@ -104,4 +104,11 @@
     <string name="reply_usage_requests">Model requests</string>
     <string name="reply_usage_updated_at">Updated at</string>
     <string name="reply_usage_model_copied">Model name copied</string>
+    <string name="paseo_composer_more_actions">More chat actions</string>
+    <string name="paseo_composer_show_steps">Show all tool steps</string>
+    <string name="paseo_composer_fold_steps">Collapse completed tool steps</string>
+    <string name="paseo_composer_delegate">Delegate task</string>
+    <string name="paseo_composer_context_percent">Context %1$d%%</string>
+    <string name="paseo_composer_steer">Add to current task</string>
+    <string name="paseo_composer_interrupt">Interrupt and send</string>
 </resources>
