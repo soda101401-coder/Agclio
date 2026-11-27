@@ -466,10 +466,10 @@ internal fun ChatComposerArea(
                                         keyboardController?.hide()
                                         workspaceExpanded = !workspaceExpanded
                                     },
-                                    shape = RoundedCornerShape(999.dp),
+                                    shape = RoundedCornerShape(AntiGemDesign.radii.pill),
                                     color = if (workspaceExpanded) MaterialTheme.colorScheme.surfaceContainerHigh
                                         else MaterialTheme.colorScheme.surface,
-                                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                                    border = BorderStroke(AntiGemDesign.borders.hairline, MaterialTheme.colorScheme.outlineVariant),
                                     shadowElevation = 0.dp
                                 ) {
                                     Row(

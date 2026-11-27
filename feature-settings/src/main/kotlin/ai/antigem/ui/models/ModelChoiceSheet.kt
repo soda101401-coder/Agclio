@@ -81,10 +81,16 @@ fun ModelChoiceSheet(
     val choose: (() -> Unit) -> Unit = { applySelection ->
         if (!closing) {
             closing = true
-            applySelection()
             scope.launch {
-                sheetState.hide()
-                if (!sheetState.isVisible) dismiss() else closing = false
+                try {
+                    sheetState.hide()
+                    if (!sheetState.isVisible) {
+                        dismiss()
+                        applySelection()
+                    }
+                } finally {
+                    closing = false
+                }
             }
         }
     }
@@ -123,19 +129,15 @@ fun ModelChoiceSheet(
                         }
                     )
                 }
-                if (refreshing) {
-                    Box(Modifier.size(AntiGemDesign.sizes.touchTarget), contentAlignment = Alignment.Center) {
-                        CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
-                    }
-                } else {
-                    ai.antigem.ui.designsystem.DsIconButton(
-                        icon = DsRoundedIcons.Refresh,
-                        label = stringResource(R.string.agent_sheet_ui_refresh),
-                        tint = colors.onSurfaceVariant,
-                        enabled = !closing,
-                        onClick = onRefresh
-                    )
-                }
+                ai.antigem.ui.designsystem.DsIconButton(
+                    icon = DsRoundedIcons.Refresh,
+                    label = stringResource(R.string.agent_sheet_ui_refresh),
+                    tint = colors.onSurfaceVariant,
+                    enabled = !closing && !refreshing,
+                    loading = refreshing,
+                    iconSize = DsRoundedIcons.toolbarSize,
+                    onClick = onRefresh
+                )
             }
             if (canSearch && searchOpen) {
                 SettingsSearch(

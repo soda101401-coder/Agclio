@@ -1,6 +1,9 @@
 package ai.antigem.ui.models
 
 import ai.antigem.ui.designsystem.DsRoundedIcons
+import ai.antigem.theme.AntiGemDesign
+import ai.antigem.theme.AppMotion
+import androidx.compose.runtime.rememberUpdatedState
 
 import ai.antigem.core.resources.R
 import androidx.compose.ui.res.stringResource
@@ -66,7 +69,11 @@ import ai.antigem.ui.designsystem.DsSegmentedSelector
 fun QuotaMeter(window: QuotaWindowUi, modifier: Modifier = Modifier) {
     val pctText = quotaPercentText(window.remaining, window.oneDecimal)
     val color = quotaLeftColor(window.remaining)
-    val fill by animateFloatAsState(window.remaining.coerceIn(0f, 1f), label = "quota_meter")
+    val fill by animateFloatAsState(
+        window.remaining.coerceIn(0f, 1f),
+        animationSpec = AppMotion.standardTween(AppMotion.Durations.FAST, AntiGemDesign.reducedMotion),
+        label = "quota_meter"
+    )
     val time = formatCleanCountdown(window.resetIso, window.countdown)
     val onSurface = MaterialTheme.colorScheme.onSurface
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
@@ -203,7 +210,11 @@ fun PillWindowRow(selected: QuotaPillWindow, accent: Color, modifier: Modifier =
 /** Header button that turns group editing on and off. */
 @Composable
 fun EditGroupsAction(editing: Boolean, accent: Color, onToggle: () -> Unit) {
-    val bg by animateColorAsState(if (editing) ai.antigem.ui.designsystem.dsSoftSelectedFill() else Color.Transparent, label = "edit_groups_bg")
+    val bg by animateColorAsState(
+        if (editing) ai.antigem.ui.designsystem.dsSoftSelectedFill() else Color.Transparent,
+        animationSpec = AppMotion.standardTween(AppMotion.Durations.FAST, AntiGemDesign.reducedMotion),
+        label = "edit_groups_bg"
+    )
     Box(Modifier.size(38.dp).clip(CircleShape).background(bg), contentAlignment = Alignment.Center) {
         DsIconButton(
             icon = if (editing) DsRoundedIcons.Check else DsRoundedIcons.Edit,
@@ -238,12 +249,20 @@ fun GroupMoveButton(
     onPick: (String?) -> Unit
 ) {
     var open by remember { mutableStateOf(false) }
+    var pendingAction by remember { mutableStateOf<(() -> Unit)?>(null) }
+    val currentOnPick by rememberUpdatedState(onPick)
+    fun pickAfterClose(id: String?) {
+        if (open && pendingAction == null) {
+            pendingAction = { currentOnPick(id) }
+            open = false
+        }
+    }
     val onSurface = MaterialTheme.colorScheme.onSurface
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
     Box {
         Surface(
-            onClick = { open = true },
-            shape = RoundedCornerShape(8.dp),
+            onClick = { if (pendingAction == null) open = true },
+            shape = RoundedCornerShape(AntiGemDesign.radii.sm),
             color = ai.antigem.ui.designsystem.dsSoftSelectedFill(),
             border = BorderStroke(0.75.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
         ) {
@@ -255,7 +274,16 @@ fun GroupMoveButton(
                 Icon(DsRoundedIcons.Down, null, tint = onSurface, modifier = Modifier.size(18.dp))
             }
         }
-        DsAnchoredPopup(expanded = open, onDismissRequest = { open = false }) {
+        DsAnchoredPopup(
+            expanded = open,
+            onDismissRequest = { open = false },
+            fitContent = true,
+            onClosed = {
+                val action = pendingAction
+                pendingAction = null
+                action?.invoke()
+            }
+        ) {
             DsActionItem(
                 text = {
                     Column {
@@ -264,7 +292,7 @@ fun GroupMoveButton(
                     }
                 },
                 selected = !isMoved,
-                onClick = { open = false; onPick(null) }
+                onClick = { pickAfterClose(null) }
             )
             DsHairlineDivider()
             groups.forEach { g ->
@@ -277,7 +305,7 @@ fun GroupMoveButton(
                         }
                     },
                     selected = isMoved && g.id == current?.id,
-                    onClick = { open = false; onPick(g.id) }
+                    onClick = { pickAfterClose(g.id) }
                 )
             }
         }

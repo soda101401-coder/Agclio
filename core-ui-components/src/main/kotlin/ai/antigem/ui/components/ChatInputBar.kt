@@ -2,6 +2,7 @@ package ai.antigem.ui.components
 
 import ai.antigem.ui.designsystem.DsRoundedIcons
 import ai.antigem.ui.designsystem.DsIconButton
+import ai.antigem.ui.designsystem.DsLoadingRow
 
 import ai.antigem.core.resources.R
 import androidx.compose.ui.res.stringResource
@@ -213,18 +214,10 @@ fun ChatInputBar(
                             EmbeddedContextProgressLine(contextState, isDark, { onOpenContextDetails?.invoke() }, atTop = true, insetFromGlow = showActiveGlow)
                         }
                         if (isTranscribingAudio) {
-                            Surface(
-                                shape = RoundedCornerShape(10.dp),
-                                color = AppColors.primary.copy(alpha = 0.12f),
-                                border = BorderStroke(1.dp, AppColors.primary.copy(alpha = 0.4f)),
-                                modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 4.dp)
-                            ) {
-                                Row(modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                                    CircularProgressIndicator(modifier = Modifier.size(13.dp), strokeWidth = 2.dp, color = AppColors.primary)
-                                    Spacer(modifier = Modifier.width(8.dp))
-                                    Text(stringResource(R.string.chat_input_bar_transcribing_audio_via_agy_hub), fontSize = 12.sp, color = AppColors.primary, fontWeight = FontWeight.Medium)
-                                }
-                            }
+                            DsLoadingRow(
+                                label = stringResource(R.string.chat_input_bar_transcribing_audio_via_agy_hub),
+                                modifier = Modifier.fillMaxWidth().padding(horizontal = AntiGemDesign.spacing.sm)
+                            )
                         }
                         // 1. Text Field Area on Top (Foundation BasicTextField avoids M3's forced 56dp minHeight
                         //    while preserving TextFieldState, IME composition, cursor & natural multi-line growth)
@@ -278,26 +271,14 @@ fun ChatInputBar(
                         ) {
                             if (isUploadingAttachment) {
                                 Surface(
-                                    shape = RoundedCornerShape(12.dp),
+                                    shape = RoundedCornerShape(AntiGemDesign.radii.md),
                                     color = MaterialTheme.colorScheme.background,
-                                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f))
+                                    border = BorderStroke(AntiGemDesign.borders.hairline, MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f))
                                 ) {
-                                    Row(
-                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-                                        verticalAlignment = Alignment.CenterVertically
-                                    ) {
-                                        CircularProgressIndicator(
-                                            modifier = Modifier.size(14.dp),
-                                            strokeWidth = 2.dp,
-                                            color = AppColors.primary
-                                        )
-                                        Spacer(modifier = Modifier.width(6.dp))
-                                        Text(
-                                            text = stringResource(R.string.chat_input_bar_preparing_attachment),
-                                            fontSize = 11.5.sp,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                                        )
-                                    }
+                                    DsLoadingRow(
+                                        label = stringResource(R.string.chat_input_bar_preparing_attachment),
+                                        modifier = Modifier.padding(horizontal = AntiGemDesign.spacing.sm)
+                                    )
                                 }
                             }
 
@@ -315,9 +296,9 @@ fun ChatInputBar(
                                 }
 
                                 Surface(
-                                    shape = RoundedCornerShape(12.dp),
+                                    shape = RoundedCornerShape(AntiGemDesign.radii.md),
                                     color = MaterialTheme.colorScheme.background,
-                                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f))
+                                    border = BorderStroke(AntiGemDesign.borders.hairline, MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f))
                                 ) {
                                     Row(
                                         verticalAlignment = Alignment.CenterVertically
@@ -703,14 +684,12 @@ private fun EmbeddedContextProgressLine(
     val threshold = contextState.autoCompactionThresholdTokens.value
     val rawFraction = contextState.usageFraction
         ?: if (current != null && threshold != null && threshold > 0) {
-            (current.toFloat() / threshold.toFloat()).coerceIn(0f, 1f)
-        } else 0f
+            current.toFloat() / threshold.toFloat()
+        } else null
 
-    val targetFraction = when {
-        contextState.isCompacting -> rawFraction.coerceIn(0.15f, 1f)
-        rawFraction > 0f -> rawFraction.coerceIn(0.02f, 1f)
-        else -> 0f
-    }
+    // Preserve the actual fraction; an unknown value has no filled progress.
+    val knownFraction = rawFraction?.takeIf { it.isFinite() }?.coerceIn(0f, 1f)
+    val targetFraction = knownFraction ?: 0f
 
     val trackColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)
     val normalColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f)
@@ -719,10 +698,10 @@ private fun EmbeddedContextProgressLine(
 
     val isCritical = contextState.isCompacting ||
         (threshold != null && current != null && current >= threshold) ||
-        rawFraction >= 0.90f
+        (knownFraction != null && knownFraction >= 0.90f)
     val isWarning = !isCritical && (
         (threshold != null && current != null && current >= (threshold * 0.85f).toInt()) ||
-            rawFraction >= 0.75f
+            (knownFraction != null && knownFraction >= 0.75f)
         )
 
     val targetColor = when {
@@ -761,7 +740,7 @@ private fun EmbeddedContextProgressLine(
                 .clip(CircleShape)
                 .background(trackColor)
         ) {
-            if (animatedFraction > 0f) {
+            if (knownFraction != null && animatedFraction > 0f) {
                 Box(
                     modifier = Modifier
                         .fillMaxHeight()
