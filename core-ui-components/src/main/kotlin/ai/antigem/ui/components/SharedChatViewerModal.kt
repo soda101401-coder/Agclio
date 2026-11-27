@@ -7,6 +7,7 @@ import ai.antigem.theme.AppColors
 import ai.antigem.core.resources.R
 import ai.antigem.ui.designsystem.DsButton
 import ai.antigem.ui.designsystem.DsButtonKind
+import ai.antigem.ui.designsystem.DsLoadingRow
 import ai.antigem.ui.designsystem.DsEmptyState
 import ai.antigem.ui.designsystem.DsHairlineDivider
 import ai.antigem.ui.designsystem.DsIconButton
@@ -64,37 +65,37 @@ fun SharedChatViewerModal(
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(horizontal = 16.dp, vertical = 10.dp),
+                                .padding(horizontal = AntiGemDesign.spacing.lg, vertical = AntiGemDesign.spacing.sm),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Column(modifier = Modifier.weight(1f)) {
                                 Row(verticalAlignment = Alignment.CenterVertically) {
                                     Text(
-                                        text = data.title.ifBlank { "分享的对话" },
-                                        fontSize = 15.sp,
-                                        fontWeight = FontWeight.Bold,
+                                        text = data.title.ifBlank { stringResource(R.string.shared_chat_viewer_modal_title) },
+                                        style = MaterialTheme.typography.titleMedium,
                                         color = MaterialTheme.colorScheme.onSurface,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis,
                                         modifier = Modifier.weight(1f, fill = false)
                                     )
-                                    Spacer(modifier = Modifier.width(6.dp))
-                                    DsStatusPill(label = "只读", tone = DsStatusTone.NEUTRAL)
+                                    Spacer(modifier = Modifier.width(AntiGemDesign.spacing.xs))
+                                    DsStatusPill(label = stringResource(R.string.shared_chat_viewer_modal_read_only), tone = DsStatusTone.NEUTRAL)
                                 }
 
                                 Text(
                                     text = stringResource(R.string.shared_chat_viewer_modal_messages_antigem_shared_trajectory, data.messages.size.toString()),
-                                    fontSize = 11.5.sp,
+                                    style = AntiGemDesign.typography.rowSubtitle,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                             }
 
-                            Spacer(modifier = Modifier.width(8.dp))
+                            Spacer(modifier = Modifier.width(AntiGemDesign.spacing.sm))
 
                             DsIconButton(
                                 icon = DsIconKind.Close.vector,
                                 label = stringResource(R.string.accounts_ui_close),
-                                onClick = onDismiss
+                                onClick = onDismiss,
+                                iconSize = DsRoundedIcons.toolbarSize
                             )
                         }
                         DsHairlineDivider()
@@ -118,7 +119,7 @@ fun SharedChatViewerModal(
                 LazyColumn(
                     state = listState,
                     modifier = Modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(vertical = 12.dp)
+                    contentPadding = PaddingValues(vertical = AntiGemDesign.spacing.md)
                 ) {
                     items(data.messages, key = { it.id }) { msg ->
                         MessageBubble(
@@ -146,59 +147,27 @@ fun SharedChatLoadingDialog(
             shape = RoundedCornerShape(AntiGemDesign.radii.sheet),
             color = dsGroupedCardColor(),
             border = BorderStroke(AntiGemDesign.borders.hairline, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)),
-            shadowElevation = AntiGemDesign.elevation.floating,
+            tonalElevation = AntiGemDesign.elevation.flat,
             modifier = Modifier
-                .fillMaxWidth(0.88f)
-                .padding(16.dp)
+                .fillMaxWidth()
         ) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(22.dp),
+                    .padding(AntiGemDesign.spacing.lg),
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.Center
             ) {
-                Box(
-                    modifier = Modifier
-                        .size(52.dp)
-                        .clip(CircleShape)
-                        .background(AppColors.primary.copy(alpha = 0.15f)),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(
-                        imageVector = DsRoundedIcons.Chat,
-                        contentDescription = null,
-                        tint = AppColors.primary,
-                        modifier = Modifier.size(26.dp)
-                    )
-                }
-
-                Spacer(modifier = Modifier.height(16.dp))
-
-                Text(
-                    text = stringResource(R.string.shared_chat_viewer_modal_opening_shared_chat),
-                    fontSize = 16.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.onSurface,
-                    textAlign = androidx.compose.ui.text.style.TextAlign.Center
+                DsLoadingRow(
+                    label = stringResource(R.string.shared_chat_viewer_modal_opening_shared_chat)
                 )
-
-                Spacer(modifier = Modifier.height(6.dp))
-
-                Text(
-                    text = stringResource(R.string.shared_chat_viewer_modal_reading_trajectory_steps_and_conversation_messages),
-                    fontSize = 12.5.sp,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    textAlign = androidx.compose.ui.text.style.TextAlign.Center,
-                    lineHeight = 18.sp
-                )
-
-                Spacer(modifier = Modifier.height(18.dp))
+                Spacer(modifier = Modifier.height(AntiGemDesign.spacing.md))
 
                 DsButton(
                     text = stringResource(R.string.shared_chat_viewer_modal_don_t_open),
                     onClick = onCancel,
-                    kind = DsButtonKind.OUTLINE
+                    kind = DsButtonKind.SECONDARY,
+                    modifier = Modifier.fillMaxWidth()
                 )
             }
         }
