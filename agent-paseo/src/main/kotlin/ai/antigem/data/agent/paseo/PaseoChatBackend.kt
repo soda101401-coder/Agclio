@@ -258,13 +258,25 @@ class PaseoChatBackend(
         if (config != PaseoConnectionConfig.default()) scope.launch(Dispatchers.IO) { syncAgents() }
     }
 
-    fun startNewChat(workspace: String = "") {
+    fun startNewChat(workspace: String = "", providerId: String? = null, modelId: String? = null) {
         if (!client.connected) refresh()
         val id = "paseo-draft:${UUID.randomUUID()}"
+        if (providerId != null) {
+            val provider = _providers.value.firstOrNull { it.id == providerId && it.available }
+                ?: error("Paseo 主智能体不可用。")
+            require(modelId == null || provider.models.any { it.id == modelId }) { "Paseo 模型不可用。" }
+            // Retain the configured host/workspace, but never inherit a different provider's profile or options.
+            persistSelection(selection.copy(
+                provider = provider.id, model = modelId, profileId = null,
+                modeId = provider.defaultModeId, thinkingOptionId = null, featuresJson = "{}"
+            ))
+        }
         val defaults = selection
+        val provider = providerId ?: defaults.provider ?: _providers.value.firstOrNull { it.available }?.id
+        val model = if (providerId != null) modelId.orEmpty() else
+            defaults.model ?: _providers.value.firstOrNull { it.id == provider }?.models?.firstOrNull()?.id.orEmpty()
         val conv = Conversation(id = id, sessionId = id, title = "新建 Paseo Agent", workspaceUri = workspace,
-            agent = AgentKind.AGY, paseo = true, paseoProvider = defaults.provider ?: _providers.value.firstOrNull { it.available }?.id,
-            modelId = defaults.model ?: _providers.value.firstOrNull { it.available }?.models?.firstOrNull()?.id.orEmpty())
+            agent = AgentKind.AGY, paseo = true, paseoProvider = provider, modelId = model)
         currentId = id
         store.currentConversation.value = conv
         store.messages.value = emptyList()
@@ -366,8 +378,16 @@ class PaseoChatBackend(
     fun selectPaseoProvider(provider: String, model: String? = null) {
         val conv = store.currentConversation.value?.takeIf { it.paseo } ?: return
         val resolvedModel = model.orEmpty()
+        val previous = selection
+        val providerChanged = previous.provider != provider
+        val modelChanged = providerChanged || previous.model != model
         store.currentConversation.value = conv.copy(paseoProvider = provider, modelId = resolvedModel)
-        persistSelection(selection.copy(provider = provider, model = model, profileId = null))
+        persistSelection(previous.copy(
+            provider = provider, model = model, profileId = null,
+            modeId = if (providerChanged) _providers.value.firstOrNull { it.id == provider }?.defaultModeId else previous.modeId,
+            thinkingOptionId = if (modelChanged) null else previous.thinkingOptionId,
+            featuresJson = if (providerChanged) "{}" else previous.featuresJson
+        ))
         if (!conv.id.startsWith("paseo-draft:") && resolvedModel.isNotBlank()) {
             updateAgent(conv.id, settings = selectedSettings(provider, resolvedModel))
         }
@@ -376,7 +396,8 @@ class PaseoChatBackend(
     fun selectPaseoModel(model: String) {
         val conv = store.currentConversation.value?.takeIf { it.paseo } ?: return
         store.currentConversation.value = conv.copy(modelId = model)
-        persistSelection(selection.copy(model = model, profileId = null))
+        persistSelection(selection.copy(model = model, profileId = null,
+            thinkingOptionId = selection.thinkingOptionId.takeIf { selection.model == model }))
         if (!conv.id.startsWith("paseo-draft:")) {
             updateAgent(conv.id, settings = selectedSettings(conv.paseoProvider, model))
         }
@@ -644,6 +665,9 @@ class PaseoChatBackend(
     fun sendMessage(text: String, activeTurnBehavior: String? = null, attachments: List<ChatAttachment> = emptyList()) {
         val conv = store.currentConversation.value?.takeIf { it.paseo } ?: return
         if (text.isBlank() && attachments.isEmpty()) return
+        if (conv.id.startsWith("paseo-draft:") && paseoAgentKind(conv.paseoProvider)?.let(::teamProviderId) != null) {
+            require(conv.modelId.isNotBlank()) { "请先选择 Paseo 服务支持的模型。" }
+        }
         val images = attachments.mapNotNull { attachment ->
             val data = attachment.base64?.takeIf { attachment.isImage && it.isNotBlank() } ?: return@mapNotNull null
             mapOf("data" to data, "mimeType" to (attachment.mimeType ?: "image/jpeg"))
@@ -665,7 +689,17 @@ class PaseoChatBackend(
                 val uploaded = files.map { uploadAttachment(it, server) }
                 check(client.connected && client.serverId == server) { "Paseo 连接已切换，请重新发送。" }
                 if (conv.id.startsWith("paseo-draft:")) {
-                    val profile = selection.profileId?.let { id -> _profiles.value.firstOrNull { it.id == id } }
+                    if (paseoAgentKind(conv.paseoProvider)?.let(::teamProviderId) != null) {
+                        check(orchestrationEnabled()) { "Paseo 协作工具未启用，请在设置中开启后重试。" }
+                        check(client.connected && client.serverId == server) { "Paseo 服务已切换。" }
+                        check(_providers.value.any { provider ->
+                            provider.id == conv.paseoProvider && provider.available &&
+                                provider.models.any { it.id == conv.modelId }
+                        }) { "所选 Paseo 主智能体或模型已不可用。" }
+                    }
+                    val profile = selection.profileId?.let { id -> _profiles.value.firstOrNull {
+                        it.id == id && it.provider == conv.paseoProvider && it.model.orEmpty() == conv.modelId
+                    } }
                     createAgent(
                         title = "Paseo Agent",
                         cwd = conv.workspaceUri.removePrefix("file://"),
@@ -1176,12 +1210,14 @@ class PaseoChatBackend(
         val resolvedProvider = provider?.takeIf(String::isNotBlank)
             ?: selected.provider
             ?: selectedProvider()
-        val features = runCatching { JSONObject(selected.featuresJson) }.getOrNull()?.let(::jsonObjectToMap).orEmpty()
+        val sameProvider = selected.provider == resolvedProvider
+        val resolvedModel = model?.takeIf(String::isNotBlank) ?: selected.model.takeIf { sameProvider }
+        val features = if (sameProvider) runCatching { JSONObject(selected.featuresJson) }.getOrNull()?.let(::jsonObjectToMap).orEmpty() else emptyMap()
         return PaseoAgentSettings(
             provider = resolvedProvider,
-            model = model?.takeIf(String::isNotBlank) ?: selected.model,
-            modeId = selected.modeId,
-            thinkingOptionId = selected.thinkingOptionId,
+            model = resolvedModel,
+            modeId = selected.modeId.takeIf { sameProvider },
+            thinkingOptionId = selected.thinkingOptionId.takeIf { sameProvider && selected.model == resolvedModel },
             features = features
         )
     }
@@ -1616,6 +1652,22 @@ class PaseoChatBackend(
         }
         bindLocalWorkspace(cwd)
     }
+}
+
+/** Built-in providers with Paseo orchestration tools. Antigravity currently lacks tool injection. */
+fun teamProviderId(agent: AgentKind): String? = when (agent) {
+    AgentKind.CLAUDE -> "claude"
+    AgentKind.CODEX -> "codex"
+    AgentKind.OPENCODE -> "opencode"
+    AgentKind.AGY -> null
+}
+
+fun paseoAgentKind(provider: String?): AgentKind? = when (provider) {
+    "claude" -> AgentKind.CLAUDE
+    "codex" -> AgentKind.CODEX
+    "opencode" -> AgentKind.OPENCODE
+    "antigravity", "agy" -> AgentKind.AGY
+    else -> null
 }
 
 data class PaseoChatUsage(

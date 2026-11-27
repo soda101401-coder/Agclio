@@ -98,14 +98,6 @@ fun ChatScreen(
     val focusManager = LocalFocusManager.current
     val scope = rememberCoroutineScope()
     val drawerState = rememberDrawerState(initialValue = DrawerValue.Closed)
-    // Paseo agents are ordinary chat rows in AntiGem; the daemon owns their lifecycle.
-    val openNativeTeam: () -> Unit = {
-        val current = viewModel.currentConversation.value
-        val projectPath = IdeDaemonManager.activeProject.value?.path
-            ?: current?.takeUnless { it.paseo || it.isCloud }?.workspaceUri.orEmpty()
-        viewModel.startPaseoChat(projectPath)
-        scope.launch { drawerState.close() }
-    }
     // The history surface tracks the screen width, so turning the phone (e.g. a landscape full-screen video)
     // changes its width; the drawer then moves to whichever position is nearest and can open by itself.
     // Remember where it was before the width changed and put it back once the new layout is in.
@@ -152,6 +144,7 @@ fun ChatScreen(
         }
     }
     val newChatAgent by viewModel.newChatAgent.collectAsState()
+    val thinkingPref by viewModel.thinkingPreference.collectAsState()
     val isPaseoChat = currentConv?.paseo == true
     val backendControls by viewModel.activeControls.collectAsState()
     val isAcpChat = currentConv?.acpProvider != null || backendControls?.conversationId?.let { it == currentConv?.id } == true
@@ -1060,7 +1053,10 @@ fun ChatScreen(
         val activeModel = selectedModelId.ifBlank { paseoSelection.model.orEmpty() }
         AiModel(
             id = activeModel.ifBlank { activeProvider.orEmpty() },
-            displayName = listOfNotNull(activeProvider, activeModel.takeIf(String::isNotBlank)).joinToString(" · ").ifBlank { "Paseo Agent" },
+            displayName = paseoProviders.firstOrNull { it.id == activeProvider }?.models
+                ?.firstOrNull { it.id == activeModel }?.label
+                ?: activeModel.takeIf(String::isNotBlank)
+                ?: stringResource(R.string.main_ui_choose_model),
             family = ai.antigem.domain.model.ModelFamily.OTHER
         )
     } else if (isClaudeChat) {
@@ -1317,7 +1313,6 @@ fun ChatScreen(
             isAtBottom = isAtBottom,
             conversationBackStack = conversationBackStack,
             onClearConversationBackStack = { conversationBackStack.clear() },
-            openNativeTeam = openNativeTeam,
             onNavigateBackConversation = navigateBackConversation,
             onOpenFullScreen = onOpenFullScreen,
             onMinimizeWindow = onMinimizeWindow,

@@ -224,9 +224,14 @@ internal fun ChatComposerArea(
     // Signed-out Claude can still choose an already configured custom provider.
     val claudeCanPickProvider = isClaudeChat && !serverRestarting &&
         claudeChatState == ai.antigem.data.agent.claude.ClaudeStatus.SIGNED_OUT
-    val showModelEntry = modelControlsReady || claudeCanPickProvider
-    LaunchedEffect(modelControlsReady, state.activeConversationKey) {
-        if (!modelControlsReady) callbacks.onSetModelPopoverOpen(false)
+    val primaryAgent = if (isPaseoChat) ai.antigem.data.agent.paseo.paseoAgentKind(currentConv?.paseoProvider)
+        else currentConv?.agent ?: draftAgent
+    val teamSupported = primaryAgent?.let { ai.antigem.data.agent.paseo.teamProviderId(it) } != null
+    val teamEntryAvailable = !isPaseoChat && teamSupported && paseoConnected && currentConv?.isCloud != true
+    val modelPanelAvailable = modelControlsReady || teamEntryAvailable
+    val showModelEntry = modelPanelAvailable || claudeCanPickProvider
+    LaunchedEffect(modelPanelAvailable, state.activeConversationKey) {
+        if (!modelPanelAvailable) callbacks.onSetModelPopoverOpen(false)
     }
 
     val openClaudeSetup = callbacks.openClaudeSetup
@@ -561,7 +566,7 @@ internal fun ChatComposerArea(
                     onOpenModelSelector = {
                         focusManager.clearFocus(force = true)
                         keyboardController?.hide()
-                        if (modelControlsReady) {
+                        if (modelPanelAvailable) {
                             callbacks.onSetModelPopoverOpen(true)
                         } else if (claudeCanPickProvider) {
                             callbacks.onOpenModelSelector()
@@ -636,7 +641,7 @@ internal fun ChatComposerArea(
                 )
 
                 // Compact floating model, quota, reasoning-tier & execution-permission popover card
-                if (state.isModelPopoverOpen && !isReadOnlyChat && modelControlsReady && composerWidthPx > 0) {
+                if (state.isModelPopoverOpen && !isReadOnlyChat && modelPanelAvailable && composerWidthPx > 0) {
                     val quotaWindows: List<ai.antigem.domain.model.QuotaWindowUi>
                     var quotaSections: List<Pair<String, List<ai.antigem.domain.model.QuotaWindowUi>>> = emptyList()
                     val workModes: List<ComposerTierOption>
@@ -647,6 +652,12 @@ internal fun ChatComposerArea(
                     var details: List<ComposerDetail> = emptyList()
 
                     when {
+                        !modelControlsReady -> {
+                            quotaWindows = emptyList()
+                            workModes = emptyList()
+                            tierOptions = emptyList()
+                            permissionOptions = emptyList()
+                        }
                         hasBackendControls && activeControls == null -> {
                             quotaWindows = emptyList()
                             workModes = emptyList()
@@ -974,6 +985,44 @@ internal fun ChatComposerArea(
                         }
                     }
 
+                    // Team selects a different execution owner, not a model or native CLI flag.
+                    val teamSwitchScope = rememberCoroutineScope()
+                    var switchingTeam by remember(activeConversationKey) { mutableStateOf(false) }
+                    val switchTeam: (Boolean?) -> Unit = { plan ->
+                        if (!switchingTeam) {
+                            if (inputState.text.isNotBlank() || attachments.isNotEmpty()) {
+                                showToast("请先清空或发送当前草稿，再切换工作模式。", ChatToastType.INFO)
+                            } else if (isPaseoChat) {
+                                if (viewModel.leaveTeamMode(currentConv?.id, plan)) callbacks.onSetModelPopoverOpen(false)
+                            } else if (primaryAgent != null) {
+                                switchingTeam = true
+                                teamSwitchScope.launch {
+                                    try {
+                                        if (viewModel.enterTeamMode(currentConv?.id, primaryAgent, selectedModelId)) {
+                                            callbacks.onSetModelPopoverOpen(false)
+                                        }
+                                    } finally {
+                                        switchingTeam = false
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    val displayedWorkModes = when {
+                        isPaseoChat && teamSupported -> {
+                            val solo = if (primaryAgent == AgentKind.CODEX) listOf(
+                                ComposerTierOption("native-build", "Build", false) { switchTeam(false) },
+                                ComposerTierOption("native-plan", "Plan", false) { switchTeam(true) }
+                            ) else listOf(ComposerTierOption("native-solo", "Solo", false) { switchTeam(null) })
+                            solo + ComposerTierOption("paseo-team", "Team", true) {}
+                        }
+                        !isPaseoChat && teamSupported && currentConv?.isCloud != true -> {
+                            val native = workModes.ifEmpty { listOf(ComposerTierOption("native-solo", "Solo", true) {}) }
+                            native + ComposerTierOption("paseo-team", "Team", false) { switchTeam(null) }
+                        }
+                        else -> workModes
+                    }
+
                     ComposerModelCardPopover(
                         currentModel = currentModel,
                         composerWidth = with(LocalDensity.current) { composerWidthPx.toDp() },
@@ -981,7 +1030,7 @@ internal fun ChatComposerArea(
                         quotaSections = quotaSections.takeIf { state.showModelQuota }.orEmpty(),
                         quotaLoading = state.showModelQuota && hasBackendControls && chatControlQuota?.loading == true,
                         quotaError = chatControlQuota?.error.takeIf { state.showModelQuota && hasBackendControls },
-                        workModes = workModes,
+                        workModes = displayedWorkModes,
                         tierOptions = tierOptions,
                         permissionOptions = permissionOptions,
                         permissionTitle = permissionTitle,

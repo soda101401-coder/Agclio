@@ -246,7 +246,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
         claudePrefs.setNewChatAgent(agent)
         val cur = store.currentConversation.value
         val isFreshChat = cur == null || (cur.title == "New Chat" && messages.value.isEmpty())
-        if (isFreshChat && cur?.agent != agent) startNewChat()
+        if (cur?.paseo == true || (isFreshChat && cur?.agent != agent)) startNewChat(agent)
     }
 
     // ==================== ANTIGRAVITY (AGY) — delegated to data/agent/agy ====================
@@ -554,12 +554,76 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
         restoreAttachmentsFor(null)
         backendOf(agent).startNewChat()
     }
-    fun startPaseoChat(workspace: String = "") {
+    /** Select Team before the first send. The configured Paseo daemon owns the actual Agent. */
+    suspend fun enterTeamMode(expectedId: String?, agent: AgentKind, modelId: String): Boolean {
+        val origin = store.currentConversation.value
+        fun reject(message: String): Boolean {
+            agentUiHooks.onErrorMessage(message)
+            return false
+        }
+        fun fresh(): Boolean {
+            val current = store.currentConversation.value
+            return current?.id == expectedId && current?.paseo != true &&
+                (current == null || current.title == "New Chat") && current?.isCloud != true &&
+                messages.value.isEmpty() && !isCurrentChatActivelyRunning.value &&
+                !isLoadingConversation.value && _attachments.value.isEmpty() && !_isUploadingAttachment.value
+        }
+        if (!fresh()) return reject("请在未发送消息的新会话中选择 Team。")
+        if (agent !in enabledAgents.value) return reject("主智能体尚未启用。")
+        val providerId = ai.antigem.data.agent.paseo.teamProviderId(agent)
+            ?: return reject("当前智能体不支持 Paseo 协作工具。")
+        if (!paseoBackend.connected.value) return reject("请先在 Paseo 设置中连接服务。")
+        val config = paseoBackend.connectionConfig.value
+        val provider = paseoBackend.providers.value.firstOrNull { it.id == providerId && it.available }
+            ?: return reject("当前 Paseo 服务未提供此智能体，请检查 Provider。")
+        val injected = try {
+            paseoBackend.orchestrationEnabled()
+        } catch (cancelled: kotlinx.coroutines.CancellationException) {
+            throw cancelled
+        } catch (error: Exception) {
+            return reject(error.message ?: "无法验证 Paseo 协作工具。")
+        }
+        if (!injected) return reject("请在 Paseo 设置中开启「注入 Paseo 工具」。")
+        if (!fresh() || !paseoBackend.connected.value || paseoBackend.connectionConfig.value != config)
+            return reject("会话或 Paseo 服务已切换，请重试。")
+        val liveProvider = paseoBackend.providers.value.firstOrNull { it.id == provider.id && it.available }
+            ?: return reject("Paseo Provider 已不可用。")
+        // Exact IDs only. If the host has a different model catalogue, require explicit selection.
+        val matchingModel = liveProvider.models.firstOrNull { it.id == modelId }?.id
+        val workspace = if (config.mode == ai.antigem.data.agent.paseo.PaseoConnectionMode.AUTO)
+            origin?.workspaceUri?.removePrefix("file://").orEmpty() else ""
         flushMemoryWait()
         saveCurrentAttachments()
         detachOtherBackends(keep = null)
         restoreAttachmentsFor(null)
-        paseoBackend.startNewChat(workspace)
+        paseoBackend.startNewChat(workspace, providerId, matchingModel)
+        claudePrefs.setNewChatAgent(agent)
+        return true
+    }
+
+    /** Leave an unsent Team draft; an existing daemon session is never migrated or stopped here. */
+    fun leaveTeamMode(expectedId: String?, plan: Boolean? = null): Boolean {
+        val current = store.currentConversation.value
+        if (current == null || current.id != expectedId || !current.paseo ||
+            !current.id.startsWith("paseo-draft:") || messages.value.isNotEmpty() ||
+            isCurrentChatActivelyRunning.value || _attachments.value.isNotEmpty() || _isUploadingAttachment.value) {
+            agentUiHooks.onErrorMessage("请新建会话后切换运行方式。")
+            return false
+        }
+        val agent = ai.antigem.data.agent.paseo.paseoAgentKind(current.paseoProvider)
+            ?: return false
+        if (agent !in enabledAgents.value) {
+            agentUiHooks.onErrorMessage("主智能体尚未启用。")
+            return false
+        }
+        val workspace = current.workspaceUri.takeIf {
+            paseoBackend.connectionConfig.value.mode == ai.antigem.data.agent.paseo.PaseoConnectionMode.AUTO
+        }.orEmpty().removePrefix("file://")
+        claudePrefs.setNewChatAgent(agent)
+        startNewChat(agent, nativeOnly = plan != null)
+        if (plan != null && agent == AgentKind.CODEX) codexBackend.setPlanMode(plan)
+        if (workspace.isNotBlank() && store.currentConversation.value?.paseo != true) onProjectChanged(workspace)
+        return store.currentConversation.value?.paseo != true
     }
     fun selectConversation(id: String) {
         flushMemoryWait()
@@ -776,6 +840,11 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
             }
         }
         if (origin.paseo) {
+            val conv = store.currentConversation.value
+            if (conv?.id?.startsWith("paseo-draft:") == true && conv.modelId.isBlank()) {
+                agentUiHooks.onErrorMessage("请先选择当前 Paseo 服务支持的模型。")
+                return SendMessageResult.REJECTED
+            }
             val dispatched = runCatching {
                 paseoBackend.sendMessage(content, paseoTurnBehavior, batchAttachments)
             }.isSuccess

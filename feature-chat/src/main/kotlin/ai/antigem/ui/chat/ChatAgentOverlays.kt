@@ -221,8 +221,8 @@ internal fun ChatModelSheetsHost(
         val paseoConfig by paseoBackend.connectionConfig.collectAsState()
         val paseoSelection = paseoConfig.selection
         PaseoModelSelectorSheet(
-            providers = paseoProviders,
-            profiles = paseoProfiles,
+            providers = paseoProviders.filter { it.id == (currentConv?.paseoProvider ?: paseoSelection.provider) },
+            profiles = paseoProfiles.filter { it.provider == (currentConv?.paseoProvider ?: paseoSelection.provider) && !it.model.isNullOrBlank() },
             selection = paseoSelection,
             activeProviderId = currentConv?.paseoProvider ?: paseoSelection.provider,
             activeModelId = selectedModelId.takeIf(String::isNotBlank) ?: paseoSelection.model,

@@ -178,7 +178,6 @@ internal fun ChatTopBar(
     isAtBottom: Boolean,
     conversationBackStack: List<String>,
     onClearConversationBackStack: () -> Unit,
-    openNativeTeam: () -> Unit,
     onNavigateBackConversation: () -> Unit,
     onOpenFullScreen: () -> Unit,
     onMinimizeWindow: () -> Unit,
@@ -281,7 +280,7 @@ internal fun ChatTopBar(
 
                 LaunchedEffect(context) { ai.antigem.data.preferences.ChatNavStylePrefs.ensureInit(context) }
                 val navStyle by ai.antigem.data.preferences.ChatNavStylePrefs.style.collectAsState()
-                val activeAgent = currentConv?.agent ?: newChatAgent
+                val activeAgent = if (isPaseoChat) ai.antigem.data.agent.paseo.paseoAgentKind(currentConv?.paseoProvider) ?: newChatAgent else currentConv?.agent ?: newChatAgent
                 val orderedAgents = remember(enabledAgents) {
                     listOf(
                         ai.antigem.domain.model.AgentKind.AGY,
@@ -290,7 +289,7 @@ internal fun ChatTopBar(
                         ai.antigem.domain.model.AgentKind.CLAUDE,
                     ).filter { it in enabledAgents }
                 }
-                val activeAgentLabel = if (isPaseoChat) {
+                val activeAgentLabel = if (isPaseoChat && ai.antigem.data.agent.paseo.paseoAgentKind(currentConv?.paseoProvider) == null) {
                     "Paseo"
                 } else when (activeAgent) {
                     ai.antigem.domain.model.AgentKind.AGY -> "AGY"
@@ -313,14 +312,14 @@ internal fun ChatTopBar(
                 val currentWorkspacePath = currentConv?.workspaceUri?.removePrefix("file://")?.trimEnd('/').orEmpty()
 
                 val handlePickAgent: (ai.antigem.domain.model.AgentKind) -> Unit = { agent ->
-                    if (agent != activeAgent) {
+                    if (agent != activeAgent || isPaseoChat) {
                         if (isChatStarted) {
                             val currentId = currentConv?.id
                             if (!currentId.isNullOrBlank() && feedItems.isNotEmpty()) {
                                 ConversationScrollCache.save(currentId, listState.firstVisibleItemIndex, listState.firstVisibleItemScrollOffset, isAtBottom)
                             }
                             onClearConversationBackStack()
-                            viewModel.startNewChat()
+                            if (!isPaseoChat) viewModel.startNewChat()
                         }
                         onPickAgent(agent)
                     }
@@ -409,7 +408,7 @@ internal fun ChatTopBar(
                             shadowElevation = 0.dp
                         ) {
                             AnimatedContent(
-                                targetState = capsuleExpanded && orderedAgents.size > 1 && !isPaseoChat,
+                                targetState = capsuleExpanded && orderedAgents.size > 1,
                                 transitionSpec = {
                                     val contentTransition = if (reducedMotion) {
                                         EnterTransition.None togetherWith ExitTransition.None
@@ -464,7 +463,7 @@ internal fun ChatTopBar(
                                         modifier = Modifier
                                             .clip(CircleShape)
                                             .clickable {
-                                                if (!isPaseoChat && orderedAgents.size > 1) {
+                                                if (orderedAgents.size > 1) {
                                                     capsuleExpanded = true
                                                 } else if (showStatusDot) {
                                                     statusMenuOpen = true
@@ -474,7 +473,7 @@ internal fun ChatTopBar(
                                         verticalAlignment = Alignment.CenterVertically,
                                         horizontalArrangement = Arrangement.spacedBy(7.dp)
                                     ) {
-                                        if (!isPaseoChat) {
+                                        if (!isPaseoChat || ai.antigem.data.agent.paseo.paseoAgentKind(currentConv?.paseoProvider) != null) {
                                             ai.antigem.ui.components.AgentBrandLogo(
                                                 agent = activeAgent,
                                                 size = 16.dp,
@@ -488,7 +487,7 @@ internal fun ChatTopBar(
                                             color = MaterialTheme.colorScheme.onSurface,
                                             maxLines = 1
                                         )
-                                        if (!isPaseoChat && orderedAgents.size > 1) {
+                                        if (orderedAgents.size > 1) {
                                             Icon(
                                                 imageVector = Icons.Rounded.Code,
                                                 contentDescription = null,
@@ -512,7 +511,7 @@ internal fun ChatTopBar(
                             modifier = Modifier
                                 .clip(RoundedCornerShape(10.dp))
                                 .clickable {
-                                    if (!isPaseoChat && orderedAgents.isNotEmpty()) {
+                                    if (orderedAgents.isNotEmpty()) {
                                         showAgentDropdown = true
                                     } else if (showStatusDot) {
                                         statusMenuOpen = true
@@ -529,7 +528,7 @@ internal fun ChatTopBar(
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
-                            if (!isPaseoChat && orderedAgents.isNotEmpty()) {
+                            if (orderedAgents.isNotEmpty()) {
                                 Spacer(Modifier.width(2.dp))
                                 Icon(
                                     imageVector = Icons.Rounded.KeyboardArrowDown,

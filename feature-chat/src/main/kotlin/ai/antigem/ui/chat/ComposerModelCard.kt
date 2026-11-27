@@ -270,16 +270,20 @@ private fun ControlOptions(
     val textMeasurer = rememberTextMeasurer()
     val optionStyle = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium)
     BoxWithConstraints(Modifier.fillMaxWidth().padding(vertical = if (track) 8.dp else 10.dp)) {
-        val compactWidth = if (track && options.size <= 2) {
+        val compactWidth = if (track && options.size <= 3) {
             val textWidth = options.sumOf { option ->
                 textMeasurer.measure(
                     AnnotatedString(option.label), style = optionStyle, maxLines = 1, softWrap = false
                 ).size.width
             }
-            maxOf(144.dp, with(density) { textWidth.toDp() } + 10.dp * options.size + 10.dp)
+            maxOf(144.dp, with(density) { textWidth.toDp() } + 12.dp * options.size + 8.dp)
         } else 0.dp
         // Keep simple work modes inline; larger or longer model-specific sets get a full-width track.
-        val compact = compactWidth > 0.dp && maxWidth >= compactWidth + 132.dp && density.fontScale <= 1.3f
+        val titleWidth = with(density) {
+            textMeasurer.measure(AnnotatedString(title), style = MaterialTheme.typography.titleMedium,
+                maxLines = 1, softWrap = false).size.width.toDp()
+        } + 52.dp
+        val compact = compactWidth > 0.dp && maxWidth >= compactWidth + titleWidth && density.fontScale <= 1.3f
         val label: @Composable () -> Unit = {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                 Icon(icon, null, Modifier.size(20.dp), tint = colors.onSurfaceVariant)
