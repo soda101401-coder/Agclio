@@ -83,6 +83,36 @@ if __name__ == "__main__":
         assert process.wait(timeout=3) == (17 if stop == "exit" else 143)
         assert_gone(child)
         assert not pathlib.Path(f"/proc/{child}").exists(), "group child was not reaped"
+    # Double fork and setsid put the descendant outside the original group.
+    detached = """
+import os
+import time
+
+r, w = os.pipe()
+if os.fork():
+    os.close(w)
+    os.read(r, 1)
+    os._exit(0)
+os.close(r)
+os.setsid()
+if os.fork():
+    os._exit(0)
+print(os.getpid(), flush=True)
+os.write(w, b"x")
+os.close(w)
+time.sleep(60)
+"""
+    for stop in ("exit", "cancel"):
+        process = start(binary)
+        command = '"$1" -c "$2"; ' + ('exit 17' if stop == "exit" else 'read -r unused')
+        launch(process, [shell, "-c", command, "fixture", sys.executable, detached],
+               {"PATH": os.environ["PATH"]}, owned_tree=True)
+        child = int(process.stdout.readline())
+        if stop == "cancel":
+            process.send_signal(signal.SIGTERM)
+        assert process.wait(timeout=3) == (17 if stop == "exit" else 143)
+        assert not pathlib.Path(f"/proc/{child}").exists(), "detached child was not reaped"
+
     helper = subprocess.check_output([sys.executable, __file__, binary, "--orphan"], timeout=5)
     assert_gone(int(helper))
 

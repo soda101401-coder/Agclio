@@ -60,7 +60,7 @@ enum class LinuxTerminalRuntime(val title: String, val container: String, val im
             LinuxExecutor.CREST -> crestCommand(commandArguments.ifEmpty { "/bin/sh -l" })
         }
         val preflight = if (executor == LinuxExecutor.CREST) crestPreflight(requireNotNull(crestExecutable)) else ""
-        return "set -e\n$preflight\n$prepare\n$command"
+        return listOf("set -e", preflight, prepare, command).filter(String::isNotEmpty).joinToString("\n")
     }
 
     fun startStdio(
@@ -85,6 +85,12 @@ enum class LinuxTerminalRuntime(val title: String, val container: String, val im
     internal fun crestExecutable(context: Context) =
         File(context.applicationInfo.nativeLibraryDir, "libcrest_chroot.so")
 
+    companion object {
+        fun isExecutorPackaged(context: Context, executor: LinuxExecutor): Boolean =
+            executor == LinuxExecutor.PROOT ||
+                (UBUNTU.crestExecutable(context).canExecute() && TermuxStdioBackends.rustPackaged(context))
+    }
+
     private fun crestPreflight(executable: String): String = """
         crest=${quoteShellArgument(executable)}
         if [ ! -x "${'$'}crest" ]; then
@@ -103,8 +109,13 @@ enum class LinuxTerminalRuntime(val title: String, val container: String, val im
     """.trimIndent()
 
     private fun crestCommand(commandArguments: String): String = """
+        if [ -d "${'$'}rootfs/.l2s" ] &&
+           [ -n "${'$'}(find "${'$'}rootfs/.l2s" -mindepth 1 -print -quit)" ]; then
+            printf '%s\n' 'This rootfs contains PRoot hardlink metadata. Open it with PRoot.' >&2
+            exit 125
+        fi
         exec env -u LD_PRELOAD -u LD_LIBRARY_PATH "${'$'}crest" \
-            --work-dir /root --env HOME=/root --env USER=root --env LOGNAME=root \
+            --work-dir /root --env HOME=/root \
             --env PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin \
             "${'$'}rootfs" $commandArguments
     """.trimIndent()

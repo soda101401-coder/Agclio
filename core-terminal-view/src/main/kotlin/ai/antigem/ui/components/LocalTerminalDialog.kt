@@ -862,7 +862,7 @@ fun LocalTerminalContent(
                         if (!activeSession.isSsh && LocalEnvironmentManager.isTermuxInstalled(context) &&
                             android.os.Build.SUPPORTED_ABIS.contains("arm64-v8a")) {
                             LinuxTerminalRuntime.entries.forEach { distro ->
-                                LinuxExecutor.entries.forEach { executor ->
+                                LinuxExecutor.entries.filter { LinuxTerminalRuntime.isExecutorPackaged(context, it) }.forEach { executor ->
                                     DsActionItem(
                                         text = { Text("${distro.title} · ${executor.title}") },
                                         onClick = {

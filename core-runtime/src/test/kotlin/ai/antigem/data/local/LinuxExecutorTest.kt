@@ -14,6 +14,7 @@ class LinuxExecutorTest {
         assertTrue(crest.contains("/containers/${distro.container}/rootfs"))
         assertTrue(crest.contains("'/native path/libcrest_chroot.so'"))
         assertTrue(crest.contains("--probe"))
+        assertTrue(crest.contains("/.l2s"))
         assertFalse(crest.contains("login --isolated"))
         assertFalse(crest.contains("--rewrite"))
         assertFalse(crest.contains("link2symlink"))
