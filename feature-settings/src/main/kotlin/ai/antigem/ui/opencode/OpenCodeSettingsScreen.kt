@@ -61,7 +61,6 @@ import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.Link
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Search
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -72,6 +71,8 @@ import ai.antigem.ui.designsystem.DsButtonKind
 import ai.antigem.ui.designsystem.DsCheckbox
 import ai.antigem.ui.designsystem.DsHairlineDivider
 import ai.antigem.ui.designsystem.DsIconButton
+import ai.antigem.ui.designsystem.DsHintBanner
+import ai.antigem.ui.designsystem.DsStatusTone
 import ai.antigem.ui.designsystem.DsPasswordField
 import ai.antigem.ui.designsystem.DsRadioButton
 import ai.antigem.ui.designsystem.DsSearchField
@@ -238,15 +239,15 @@ fun OpenCodeSettingsScreen(
                 ai.antigem.ui.components.AgentBrandLogo(agent = ai.antigem.domain.model.AgentKind.OPENCODE, size = 32.dp, tone = ai.antigem.ui.components.BrandLogoTone.BrandColor, contentDescription = "OpenCode")
                 Spacer(Modifier.width(12.dp))
                 Column(Modifier.weight(1f)) {
-                    Text("OpenCode", fontWeight = FontWeight.Bold, fontSize = 15.sp)
+                    Text("OpenCode", style = AntiGemDesign.typography.rowTitle)
                     Text(
                         listOfNotNull(state.label, status?.version, if (status?.running == true) "服务运行中" else null).joinToString(" · "),
                         fontSize = 12.sp,
                         color = agentStatusColor(state)
                     )
                 }
-                if (loading) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
-                else DsIconButton(icon = DsRoundedIcons.Refresh, label = stringResource(R.string.agent_sheet_ui_refresh), onClick = { scope.launch { reload() } })
+                DsIconButton(icon = DsRoundedIcons.Refresh, label = stringResource(R.string.agent_sheet_ui_refresh),
+                    onClick = { scope.launch { reload() } }, enabled = !loading, loading = loading)
             }
             AgentCliPath(status?.binary)
             if (state == OpenCodeState.NOT_INSTALLED) {
@@ -279,7 +280,7 @@ fun OpenCodeSettingsScreen(
             }
             status?.error?.takeIf { state != OpenCodeState.READY || status?.running == false }?.let {
                 Spacer(Modifier.height(6.dp))
-                Text(it, fontSize = 11.5.sp, color = MaterialTheme.colorScheme.error, maxLines = 4, overflow = TextOverflow.Ellipsis)
+                DsHintBanner(text = it, tone = DsStatusTone.DANGER)
             }
             if (state == OpenCodeState.READY) {
                 var confirmRestart by remember { mutableStateOf(false) }
@@ -661,7 +662,7 @@ private fun CustomProviderDialog(backend: OpenCodeChatBackend, initial: OpenCode
 private fun ProviderModelRow(model: OpenCodeCustomModel, added: OpenCodeCustomModel?, onToggle: () -> Unit, onChange: (OpenCodeCustomModel) -> Unit) {
     val dim = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.5f)
     val cur = added ?: model
-    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).clickable(onClick = onToggle)) {
+    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(AntiGemDesign.radii.sm)).clickable(onClick = onToggle)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             DsCheckbox(checked = added != null, onCheckedChange = { onToggle() })
             Column(Modifier.weight(1f)) {

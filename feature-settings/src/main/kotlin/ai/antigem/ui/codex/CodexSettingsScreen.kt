@@ -47,12 +47,12 @@ import androidx.compose.material.icons.outlined.Hub
 import androidx.compose.material.icons.outlined.Psychology
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Tune
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import ai.antigem.ui.designsystem.DsButton
 import ai.antigem.ui.designsystem.DsButtonKind
 import ai.antigem.ui.designsystem.DsIconButton
+import ai.antigem.ui.designsystem.DsHintBanner
 import ai.antigem.ui.designsystem.DsMetricBar
 import ai.antigem.ui.designsystem.DsStatusTone
 import androidx.compose.runtime.Composable
@@ -191,7 +191,7 @@ fun CodexSettingsScreen(
                 ai.antigem.ui.components.AgentBrandLogo(agent = ai.antigem.domain.model.AgentKind.CODEX, size = 32.dp, tone = ai.antigem.ui.components.BrandLogoTone.BrandColor, contentDescription = "Codex")
                 Spacer(Modifier.width(12.dp))
                 Column(Modifier.weight(1f)) {
-                    Text("Codex", fontWeight = FontWeight.Bold, fontSize = 15.sp)
+                    Text("Codex", style = AntiGemDesign.typography.rowTitle)
                     Text(
                         when {
                             account != null -> listOfNotNull(account?.email, account?.plan?.replaceFirstChar { it.uppercase() }?.let { "$it 套餐" }).joinToString(" · ").ifBlank { "已登录" }
@@ -201,8 +201,8 @@ fun CodexSettingsScreen(
                         color = agentStatusColor(state)
                     )
                 }
-                if (loading) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
-                else DsIconButton(icon = DsRoundedIcons.Refresh, label = stringResource(R.string.agent_sheet_ui_refresh), onClick = { scope.launch { reload() } })
+                DsIconButton(icon = DsRoundedIcons.Refresh, label = stringResource(R.string.agent_sheet_ui_refresh),
+                    onClick = { scope.launch { reload() } }, enabled = !loading, loading = loading)
             }
             val l = login
             when {
@@ -314,8 +314,8 @@ fun CodexSettingsScreen(
                     Text(listOfNotNull(status?.version, if (status?.running == true) "运行中" else state.label).joinToString(" · "),
                         style = AntiGemDesign.typography.rowSubtitle, color = agentStatusColor(state))
                 }
-                if (loading) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
-                else DsIconButton(icon = DsRoundedIcons.Refresh, label = stringResource(R.string.agent_sheet_ui_refresh), onClick = { scope.launch { reload() } })
+                DsIconButton(icon = DsRoundedIcons.Refresh, label = stringResource(R.string.agent_sheet_ui_refresh),
+                    onClick = { scope.launch { reload() } }, enabled = !loading, loading = loading)
             }
             AgentCliPath(status?.binary)
             if (state == CodexState.NOT_INSTALLED) {
@@ -358,7 +358,7 @@ fun CodexSettingsScreen(
             }
             status?.error?.takeIf { state != CodexState.READY }?.let {
                 Spacer(Modifier.height(6.dp))
-                Text(it, fontSize = 11.5.sp, color = MaterialTheme.colorScheme.error, maxLines = 5, overflow = TextOverflow.Ellipsis)
+                DsHintBanner(text = it, tone = DsStatusTone.DANGER)
             }
         }
     }

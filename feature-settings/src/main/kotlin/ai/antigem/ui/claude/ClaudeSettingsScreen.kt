@@ -350,7 +350,7 @@ private fun AccountPage(deps: ClaudeSettingsDeps) {
                 if (usageRefreshing) CircularProgressIndicator(Modifier.padding(12.dp).size(20.dp), strokeWidth = 2.dp, color = AppColors.primary)
                 else DsIconButton(icon = DsRoundedIcons.Refresh, label = stringResource(R.string.claude_settings_screen_refresh_usage), onClick = { deps.account.refreshUsage(force = true) })
             }
-            usageError?.let { Text(stringResource(R.string.claude_settings_screen_could_not_update, it.toString()), fontSize = 12.sp, color = QuotaRed) }
+            usageError?.let { DsHintBanner(text = stringResource(R.string.claude_settings_screen_could_not_update, it.toString()), tone = DsStatusTone.DANGER) }
             val u = usage ?: return@SettingsContentCard
             val rl = u.rate_limits
             if (rl == null || !u.rate_limits_available) {
@@ -574,25 +574,18 @@ private fun McpPage(deps: ClaudeSettingsDeps) {
     fun local(name: String, path: String) =
         ClaudeMcpAddRequest(name = name, transport = "http", url = "http://127.0.0.1:${bridge.DEFAULT_PORT}$path", headers = deviceHeaders)
     val presets = listOf(
-        ClaudeMcpPreset("终端", "在终端里执行命令", DsRoundedIcons.Terminal, QuotaGreen, local("terminal_mcp", "/terminal")),
-        ClaudeMcpPreset("Android", "点按、输入并读取这台手机", DsRoundedIcons.Device, ai.antigem.theme.AppColors.accentTeal, local(bridge.ANDROID_AUTOMATION_MCP_NAME, "/android")),
-        ClaudeMcpPreset("主题", "创建并切换应用主题", DsRoundedIcons.Theme, ai.antigem.theme.AppColors.accentAlt, local(bridge.THEME_MCP_NAME, "/theme")),
-        ClaudeMcpPreset("Stitch", "Google Stitch UI 设计 · API 密钥", Icons.Outlined.Palette, ai.antigem.theme.AppColors.accentPink,
+        ClaudeMcpPreset("终端", "在终端里执行命令", DsRoundedIcons.Terminal, local("terminal_mcp", "/terminal")),
+        ClaudeMcpPreset("Android", "点按、输入并读取这台手机", DsRoundedIcons.Device, local(bridge.ANDROID_AUTOMATION_MCP_NAME, "/android")),
+        ClaudeMcpPreset("主题", "创建并切换应用主题", DsRoundedIcons.Theme, local(bridge.THEME_MCP_NAME, "/theme")),
+        ClaudeMcpPreset("Stitch", "Google Stitch UI 设计 · API 密钥", Icons.Outlined.Palette,
             ClaudeMcpAddRequest(name = "stitch", transport = "http", url = "https://stitch.googleapis.com/mcp", headers = mapOf("X-Goog-Api-Key" to "")))
     )
-    val tiles = presets +
-        ClaudeMcpPreset("Custom server", "任何 stdio、HTTP 或 SSE 服务", DsRoundedIcons.Add, AppColors.primary, null)
     // servers being added show up right away with their progress
     ops.filterKeys { name -> servers.none { it.name == name } }.forEach { (name, op) ->
         SettingsContentCard {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp, color = AppColors.primary)
-                Spacer(Modifier.width(10.dp))
-                Column(Modifier.weight(1f)) {
-                    Text(name, fontWeight = FontWeight.Bold, fontSize = 14.sp)
-                    Hint(if (op.startsWith("Connecting")) stringResource(R.string.claude_settings_screen_added_checking_that_it_starts_and_listing) else op)
-                }
-            }
+            Text(name, style = AntiGemDesign.typography.rowTitle)
+            DsLoadingRow(label = if (op.startsWith("Connecting"))
+                stringResource(R.string.claude_settings_screen_added_checking_that_it_starts_and_listing) else op)
         }
     }
 
@@ -612,7 +605,7 @@ private fun McpPage(deps: ClaudeSettingsDeps) {
     servers.forEach { srv ->
         val op = ops[srv.name]
         val (statusColor, statusLabel) = when {
-            op != null -> AppColors.primary to op
+            op != null -> MaterialTheme.colorScheme.onSurfaceVariant to op
             srv.status == "connected" -> QuotaGreen to "已连接"
             srv.status == "pending" -> QuotaAmber to "启动中"
             srv.status == "failed" -> QuotaRed to "失败"
@@ -630,7 +623,7 @@ private fun McpPage(deps: ClaudeSettingsDeps) {
                 title = srv.name, leading = { Icon(DsRoundedIcons.Mcp, contentDescription = null, tint = statusColor) },
                 subtitle = listOfNotNull(transport, statusLabel, (srv.scope ?: srv.source)?.let { scopeLabel(it) }).joinToString(" · "),
                 trailing = { when {
-                    op != null -> CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp, color = AppColors.primary)
+                    op != null -> Unit
                     srv.scope in setOf("user", "project", "local") -> DsIconButton(
                         icon = DsRoundedIcons.Delete,
                         label = stringResource(R.string.browser_screen_remove),
@@ -641,7 +634,7 @@ private fun McpPage(deps: ClaudeSettingsDeps) {
             )
             Column(Modifier.padding(horizontal = SettingsDesign.PageGutter, vertical = AntiGemDesign.spacing.sm)) {
             if (target.isNotBlank()) {
-                Surface(Modifier.fillMaxWidth(), shape = RoundedCornerShape(8.dp), color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f)) {
+                Surface(Modifier.fillMaxWidth(), shape = RoundedCornerShape(AntiGemDesign.radii.sm), color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f)) {
                     Text(if (transport == "stdio") "> $target" else stringResource(R.string.claude_settings_screen_url, target.toString()), fontSize = 11.5.sp, fontFamily = FontFamily.Monospace,
                         maxLines = 2, overflow = TextOverflow.Ellipsis, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.8f),
                         modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp))
@@ -651,8 +644,8 @@ private fun McpPage(deps: ClaudeSettingsDeps) {
                 val open = srv.name in expandedErrors
                 Spacer(Modifier.height(8.dp))
                 Surface(
-                    Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).clickable { expandedErrors = if (open) expandedErrors - srv.name else expandedErrors + srv.name },
-                    shape = RoundedCornerShape(8.dp), color = QuotaRed.copy(alpha = 0.08f)
+                    Modifier.fillMaxWidth().clip(RoundedCornerShape(AntiGemDesign.radii.sm)).clickable { expandedErrors = if (open) expandedErrors - srv.name else expandedErrors + srv.name },
+                    shape = RoundedCornerShape(AntiGemDesign.radii.sm), color = QuotaRed.copy(alpha = 0.08f)
                 ) {
                     Text(err, fontSize = 11.5.sp, color = QuotaRed, maxLines = if (open) Int.MAX_VALUE else 2, overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp))
@@ -670,7 +663,7 @@ private fun McpPage(deps: ClaudeSettingsDeps) {
                 DsExpandableContent(expanded = open) {
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         srv.tools.forEach { tool ->
-                            Surface(shape = RoundedCornerShape(5.dp), color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)) {
+                            Surface(shape = RoundedCornerShape(AntiGemDesign.radii.xs), color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)) {
                                 Text(tool.name, fontSize = 10.5.sp, fontFamily = FontFamily.Monospace, modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp))
                             }
                         }
@@ -681,7 +674,7 @@ private fun McpPage(deps: ClaudeSettingsDeps) {
         }
     }
 
-    AgentMcpPresets(tiles.filter { it.name != "Custom server" }.map { p ->
+    AgentMcpPresets(presets.map { p ->
         val req = p.request
         val added = req != null && servers.any { it.name == req.name }
         val busy = req != null && req.name in ops
@@ -714,18 +707,6 @@ private fun McpPage(deps: ClaudeSettingsDeps) {
             },
             onDismiss = { toDelete = null }
         )
-    }
-}
-
-private fun transportColor(transport: String) = if (transport == "stdio") ai.antigem.theme.AppColors.accentAlt else ai.antigem.theme.AppColors.info
-
-@Composable
-private fun TransportBadge(transport: String) = Badge(if (transport == "stdio") stringResource(R.string.claude_settings_screen_stdio) else transport.uppercase(), transportColor(transport))
-
-@Composable
-private fun Badge(text: String, color: Color) {
-    Surface(shape = RoundedCornerShape(4.dp), color = color.copy(alpha = 0.15f)) {
-        Text(text, fontSize = 10.sp, fontWeight = FontWeight.Bold, color = color, modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp))
     }
 }
 
@@ -780,7 +761,7 @@ private fun AddMcpDialog(
     ) {
         Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             error?.let {
-                Surface(shape = RoundedCornerShape(8.dp), color = QuotaRed.copy(alpha = 0.08f), modifier = Modifier.fillMaxWidth()) {
+                Surface(shape = RoundedCornerShape(AntiGemDesign.radii.sm), color = QuotaRed.copy(alpha = 0.08f), modifier = Modifier.fillMaxWidth()) {
                     Text(it, fontSize = 12.sp, color = QuotaRed, modifier = Modifier.padding(8.dp))
                 }
             }
@@ -1238,7 +1219,7 @@ private fun MemoryPage(deps: ClaudeSettingsDeps) {
                         )
                     }
                     if (open) {
-                        Surface(shape = RoundedCornerShape(8.dp), color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.05f), modifier = Modifier.fillMaxWidth()) {
+                        Surface(shape = RoundedCornerShape(AntiGemDesign.radii.sm), color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.05f), modifier = Modifier.fillMaxWidth()) {
                             Text(f.content, fontFamily = FontFamily.Monospace, fontSize = 11.sp, modifier = Modifier.padding(8.dp))
                         }
                     }
@@ -1318,6 +1299,5 @@ private data class ClaudeMcpPreset(
     val name: String,
     val subtitle: String,
     val icon: androidx.compose.ui.graphics.vector.ImageVector,
-    val accent: Color,
     val request: ClaudeMcpAddRequest?
 )
