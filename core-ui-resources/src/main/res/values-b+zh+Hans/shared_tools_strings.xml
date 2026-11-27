@@ -10,7 +10,7 @@
     <string name="shared_tools_commands">命令行工具</string>
     <string name="shared_tools_build">构建工具</string>
     <string name="shared_tools_android">Android 开发</string>
-    <string name="shared_tools_android_note">原生构建工具与 Google 官方平台、Java 文件独立保存。完整 SDK 路径组装、NDK 和真机构建仍待验证。</string>
+    <string name="shared_tools_android_note">原生构建工具与 Google 官方平台、Java 文件独立保存。NDK 组件提供 Clang 与目标库；完整 SDK 路径组装、Gradle/ndk-build 适配和真机构建仍待验证。</string>
     <string name="shared_tools_storage">已安装版本 · %1$s</string>
     <string name="shared_tools_downloaded">已下载 %1$s</string>
     <string name="shared_tools_working">处理中</string>

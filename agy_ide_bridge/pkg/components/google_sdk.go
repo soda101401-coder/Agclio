@@ -23,6 +23,7 @@ type sdkPackage struct {
 // Data packages remain independently versioned. A full SDK root is composed
 // by the runtime later; do not execute or advertise an x86 host tool.
 var sdkPackages=map[string]sdkPackage{
+ "android-ndk-28":{"ndk;28.2.13676358","ndk/28.2.13676358","ndk/28.2.13676358/source.properties","^android-ndk-r28c-linux\\.zip$",true},
  "android-platform-36":{"platforms;android-36","platforms/android-36","platforms/android-36/android.jar","^platform-36_r[0-9]+\\.zip$",false},
  "android-platform-37-1":{"platforms;android-37.1","platforms/android-37.1","platforms/android-37.1/android.jar","^platform-37\\.1_r[0-9]+\\.zip$",false},
  "android-java-tools":{"build-tools;36.0.0","build-tools/36.0.0","build-tools/36.0.0/lib/d8.jar","^build-tools_r36(?:\\.0\\.0)?_linux\\.zip$",true},
@@ -63,7 +64,9 @@ func parseGoogleSDKRelease(body string,spec sdkPackage)(toolRelease,error){
    }else if a.OS!=""||a.Arch!=""{continue}
    f:=a.Complete.URL
    sum:=strings.TrimSpace(a.Complete.Sum.Value)
-   if !regexp.MustCompile(spec.filenamePattern).MatchString(f)||a.Complete.Size<=0||a.Complete.Size>maxToolArchive||
+   limit:=int64(maxToolArchive)
+   if strings.HasPrefix(spec.packageID,"ndk;"){limit=maxNDKArchive}
+   if !regexp.MustCompile(spec.filenamePattern).MatchString(f)||a.Complete.Size<=0||a.Complete.Size>limit||
      a.Complete.Sum.Type!="sha1"||!sdkSHA1.MatchString(sum){continue}
    // The official filename distinguishes platform revisions; build-tools
    // can keep its filename, so include the publisher digest in the key.

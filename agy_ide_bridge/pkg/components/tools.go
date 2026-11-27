@@ -288,7 +288,9 @@ func downloadAndExtract(ctx context.Context,s Store,rel toolRelease,log io.Write
  }
  fmt.Fprintf(log,"Downloading %s\n",rel.url)
  progress:=&toolProgress{out:log}
- err=toolGet(ctx,rel.url,maxToolArchive,io.MultiWriter(file,digest,progress));closeErr:=file.Close()
+ limit:=int64(maxToolArchive)
+ if rel.prefix=="ndk-arm64"||rel.prefix=="ndk-official"{limit=maxNDKArchive}
+ err=toolGet(ctx,rel.url,limit,io.MultiWriter(file,digest,progress));closeErr:=file.Close()
  if err!=nil{return err};if closeErr!=nil{return closeErr}
  if hex.EncodeToString(digest.Sum(nil))!=expected{return fmt.Errorf("publisher archive checksum mismatch")}
  fmt.Fprintln(log,"Verified; extracting")
@@ -301,6 +303,8 @@ func installTool(ctx context.Context,s Store,name string,log io.Writer)error{
   releases,err=rustReleases(ctx)
  }else if name=="android-build-tools"{
   releases,err=androidBuildReleases(ctx)
+ }else if name=="android-ndk-28"{
+  releases,err=ndkReleases(ctx)
  }else if _,ok:=sdkPackages[name];ok{
   var rel toolRelease
   rel,err=googleSDKRelease(ctx,name)
@@ -332,6 +336,7 @@ func installTool(ctx context.Context,s Store,name string,log io.Writer)error{
     f,e:=os.Open(archive);if e!=nil{return e};defer f.Close()
     return writeToolBinary(f,stage,rel.prefix)
    }
+   if name=="android-ndk-28"{return extractNDKPart(ctx,rel,archive,stage)}
    if spec,ok:=sdkPackages[name];ok{return extractSDK(ctx,spec,archive,stage)}
    return extractTool(ctx,name,rel,archive,stage)
   })
@@ -346,6 +351,7 @@ func installTool(ctx context.Context,s Store,name string,log io.Writer)error{
    if err=requireExecutable(filepath.Join(stage,"bin",command));err!=nil{return err}
   }
  }
+ if name=="android-ndk-28"{if err=validateNDK(stage);err!=nil{return err}}
  if err=os.WriteFile(filepath.Join(stage,".agclio-source-sha256"),[]byte(sourceHash+"\n"),0600);err!=nil{return err}
  if err=ctx.Err();err!=nil{return err}
  if err=s.Publish(key,stage);err!=nil{return err}
