@@ -44,8 +44,8 @@ dependencies {
     implementation(libs.kotlinx.serialization.json)
     implementation("io.coil-kt:coil-compose:2.7.0")
     implementation("io.coil-kt:coil-svg:2.7.0")
-    implementation("io.github.Rosemoe.sora-editor:editor:0.23.6")
-    implementation("io.github.Rosemoe.sora-editor:language-textmate:0.23.6")
-    implementation("io.github.Rosemoe.sora-editor:language-java:0.23.6")
+    // Pin published upstream artifacts; TextMate was never wired into the editor.
+    implementation("io.github.rosemoe:editor:0.24.7")
+    implementation("io.github.rosemoe:language-java:0.24.6")
     testImplementation(libs.junit)
 }

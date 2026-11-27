@@ -4,8 +4,6 @@ import androidx.compose.ui.graphics.toArgb
 
 import android.content.Context
 import android.graphics.Typeface
-import android.util.AttributeSet
-import android.util.Log
 import android.widget.FrameLayout
 import io.github.rosemoe.sora.event.ContentChangeEvent
 import io.github.rosemoe.sora.widget.CodeEditor
@@ -14,32 +12,28 @@ import io.github.rosemoe.sora.widget.schemes.EditorColorScheme
 import io.github.rosemoe.sora.widget.schemes.SchemeDarcula
 import androidx.core.graphics.ColorUtils
 
-class CodeEditorView @JvmOverloads constructor(
+/** Native Sora adapter; the Compose screen owns file identity, persistence and navigation. */
+class CodeEditorView(
     context: Context,
-    attrs: AttributeSet? = null,
-    defStyleAttr: Int = 0
-) : FrameLayout(context, attrs, defStyleAttr) {
+    initialTheme: EditorThemeColors
+) : FrameLayout(context) {
 
-    companion object {
-        private const val TAG = "CodeEditorDebug"
-    }
-
-    private var currentFile = ""
+    private var currentFile: String? = null
+    private var searchKey: Pair<String, Boolean>? = null
     private var isSettingContentProgrammatically = false
 
     val editor = CodeEditor(context).apply {
         typefaceText = Typeface.MONOSPACE
         typefaceLineNumber = Typeface.MONOSPACE
         setTextSize(14f)
-        // VS Code dark until the screen hands over the app theme's colors (applyThemeColors)
-        colorScheme = buildColorScheme(EditorThemeColors.VS_DARK)
+        colorScheme = buildColorScheme(initialTheme)
         isLineNumberEnabled = true
         setPinLineNumber(true)
         isWordwrap = false
         isEditable = true
     }
 
-    private var appliedTheme: EditorThemeColors? = null
+    private var appliedTheme: EditorThemeColors = initialTheme
 
     /** Colors the editor with the app theme's IDE colors; does nothing when they did not change. */
     fun applyThemeColors(theme: EditorThemeColors) {
@@ -136,10 +130,10 @@ class CodeEditorView @JvmOverloads constructor(
         // Disable auto-completion popup hints
         editor.getComponent(EditorAutoCompletion::class.java).isEnabled = false
         editor.searcher.setCyclicJumping(true)
+        editor.searcher.setEnsureOccurrenceVisible(true)
 
         editor.subscribeEvent(ContentChangeEvent::class.java) { _, _ ->
             if (isSettingContentProgrammatically) return@subscribeEvent
-            Log.d(TAG, "ContentChangeEvent: editorTextLen=${editor.text.length}")
             onContentChangeListener?.invoke(editor.text.toString())
             onUndoRedoStateListener?.invoke(editor.canUndo(), editor.canRedo())
         }
@@ -180,14 +174,17 @@ class CodeEditorView @JvmOverloads constructor(
         if (query.isEmpty()) {
             stopSearch()
         } else {
+            val key = query to caseSensitive
+            if (searchKey == key && editor.searcher.hasQuery()) return
             try {
                 val options = io.github.rosemoe.sora.widget.EditorSearcher.SearchOptions(
                     io.github.rosemoe.sora.widget.EditorSearcher.SearchOptions.TYPE_NORMAL,
                     !caseSensitive
                 )
                 editor.searcher.search(query, options)
-            } catch (e: Exception) {
-                Log.e(TAG, "Search error", e)
+                searchKey = key
+            } catch (_: Exception) {
+                searchKey = null
                 onSearchResultListener?.invoke(0, -1)
             }
         }
@@ -216,6 +213,7 @@ class CodeEditorView @JvmOverloads constructor(
     }
 
     fun stopSearch() {
+        searchKey = null
         try {
             if (editor.searcher.hasQuery()) {
                 editor.searcher.stopSearch()
@@ -256,16 +254,15 @@ class CodeEditorView @JvmOverloads constructor(
         }
     }
 
-    fun setFile(fileName: String, content: String) {
-        Log.d(TAG, "setFile: requestFile=$fileName, currentFile=$currentFile, editorLength=${editor.text.length}")
-        if (currentFile != fileName) {
-            currentFile = fileName
+    fun setFile(path: String, fileName: String, content: String) {
+        if (currentFile != path) {
+            currentFile = path
+            stopSearch()
             val ext = fileName.substringAfterLast('.', "").lowercase()
             val lang = when (ext) {
-                "c", "cpp", "h", "hpp", "java", "kt", "kts", "cs" -> io.github.rosemoe.sora.langs.java.JavaLanguage()
+                "java" -> io.github.rosemoe.sora.langs.java.JavaLanguage()
                 else -> UniversalCodeLanguage(ext)
             }
-            Log.d(TAG, "setFile: setting language ${lang.javaClass.simpleName} for ext=$ext, contentLen=${content.length}")
             editor.setEditorLanguage(lang)
             isSettingContentProgrammatically = true
             try {
@@ -276,6 +273,14 @@ class CodeEditorView @JvmOverloads constructor(
         } else {
             updateContentIfDifferent(content)
         }
+    }
+
+    fun release() {
+        onContentChangeListener = null
+        onUndoRedoStateListener = null
+        onSearchResultListener = null
+        searchKey = null
+        editor.release()
     }
 }
 
@@ -299,14 +304,6 @@ data class EditorThemeColors(
     val attribute: Int
 ) {
     companion object {
-        /** The look the editor had before it followed the theme (VS Code dark). */
-        val VS_DARK = EditorThemeColors(
-            background = 0xFF1E1E1E.toInt(), panel = 0xFF252526.toInt(), line = 0xFF2D2D2D.toInt(), border = 0xFF3C3C3C.toInt(),
-            text = 0xFFD4D4D4.toInt(), muted = 0xFF6E7681.toInt(), selection = 0xFF264F78.toInt(), accent = 0xFF007ACC.toInt(),
-            keyword = 0xFFC586C0.toInt(), string = 0xFFCE9178.toInt(), comment = 0xFF6A9955.toInt(), function = 0xFFDCDCAA.toInt(),
-            punctuation = 0xFFD4D4D4.toInt(), annotation = 0xFFDCDCAA.toInt(), tag = 0xFF569CD6.toInt(), attribute = 0xFF9CDCFE.toInt()
-        )
-
         /** The current app theme's IDE colors (reading them in Compose follows theme changes). */
         fun fromAppTheme(): EditorThemeColors {
             val c = ai.antigem.theme.AppColors

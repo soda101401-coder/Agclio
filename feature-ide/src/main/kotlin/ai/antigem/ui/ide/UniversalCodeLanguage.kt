@@ -6,6 +6,7 @@ import io.github.rosemoe.sora.lang.analysis.AnalyzeManager
 import io.github.rosemoe.sora.lang.analysis.AsyncIncrementalAnalyzeManager
 import io.github.rosemoe.sora.lang.analysis.IncrementalAnalyzeManager
 import io.github.rosemoe.sora.lang.styling.Span
+import io.github.rosemoe.sora.lang.styling.SpanFactory
 import io.github.rosemoe.sora.lang.styling.TextStyle
 import io.github.rosemoe.sora.text.Content
 import io.github.rosemoe.sora.widget.schemes.EditorColorScheme
@@ -233,19 +234,19 @@ class UniversalCodeAnalyzer(private val fileExt: String) : AsyncIncrementalAnaly
         try {
             val tokens = result.tokens
             if (tokens.isNullOrEmpty()) {
-                return listOf(Span.obtain(0, TextStyle.makeStyle(EditorColorScheme.TEXT_NORMAL)))
+                return listOf(SpanFactory.obtain(0, TextStyle.makeStyle(EditorColorScheme.TEXT_NORMAL)))
             }
             val spans = ArrayList<Span>(tokens.size + 1)
             if (tokens[0].column != 0) {
-                spans.add(Span.obtain(0, TextStyle.makeStyle(EditorColorScheme.TEXT_NORMAL)))
+                spans.add(SpanFactory.obtain(0, TextStyle.makeStyle(EditorColorScheme.TEXT_NORMAL)))
             }
             for (token in tokens) {
-                spans.add(Span.obtain(token.column, TextStyle.makeStyle(token.colorId)))
+                spans.add(SpanFactory.obtain(token.column, TextStyle.makeStyle(token.colorId)))
             }
             return spans
         } catch (e: Throwable) {
             Log.e(TAG, "generateSpansForLine ERROR", e)
-            return listOf(Span.obtain(0, TextStyle.makeStyle(EditorColorScheme.TEXT_NORMAL)))
+            return listOf(SpanFactory.obtain(0, TextStyle.makeStyle(EditorColorScheme.TEXT_NORMAL)))
         }
     }
 
