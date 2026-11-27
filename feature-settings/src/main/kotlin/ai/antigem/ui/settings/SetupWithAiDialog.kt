@@ -27,8 +27,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.ContentCopy
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -52,6 +50,7 @@ import androidx.compose.ui.window.DialogProperties
 import ai.antigem.domain.model.AgentKind
 import ai.antigem.ui.designsystem.DsActionPair
 import ai.antigem.ui.designsystem.DsButton
+import ai.antigem.ui.designsystem.DsPresetChip
 import ai.antigem.ui.designsystem.DsButtonKind
 import ai.antigem.ui.designsystem.DsIconButton
 import ai.antigem.ui.designsystem.dsGroupedCardColor
@@ -180,19 +179,13 @@ fun SetupWithAiDialog(source: String, agent: AgentKind, reason: String?, onDismi
                 Text(stringResource(R.string.setup_with_ai_dialog_install_it_for), fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
                 Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     AgentKind.entries.forEach { a ->
-                        FilterChip(
-                            selected = target == a, onClick = { target = a }, label = { Text(agentName(a), fontSize = 12.sp) },
-                            colors = FilterChipDefaults.filterChipColors(selectedContainerColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.18f), selectedLabelColor = MaterialTheme.colorScheme.primary)
-                        )
+                        DsPresetChip(selected = target == a, onClick = { target = a }, label = agentName(a))
                     }
                 }
                 Text(stringResource(R.string.setup_with_ai_dialog_what_to_install), fontWeight = FontWeight.SemiBold, fontSize = 13.sp, modifier = Modifier.padding(top = 6.dp))
                 Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     RepoSetupKind.entries.forEach { k ->
-                        FilterChip(
-                            selected = kind == k, onClick = { kind = k }, label = { Text(k.label, fontSize = 12.sp) },
-                            colors = FilterChipDefaults.filterChipColors(selectedContainerColor = accent.copy(alpha = 0.18f), selectedLabelColor = accent)
-                        )
+                        DsPresetChip(selected = kind == k, onClick = { kind = k }, label = k.label)
                     }
                 }
 
