@@ -2,7 +2,6 @@ package ai.antigem
 
 import android.app.Application
 import ai.antigem.data.adb.AdbConnectManager
-import ai.antigem.data.updater.PluginUpdateCheckWorker
 import ai.antigem.data.updater.UpdateCheckWorker
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 
@@ -85,9 +84,6 @@ class AntiGemApplication : Application(), coil.ImageLoaderFactory {
         ai.antigem.data.remote.DataUiBridge.onWebViewRendererGone = { view ->
             ai.antigem.ui.components.ChatWebViewCache.onRendererGone(view)
         }
-        ai.antigem.data.remote.DataUiBridge.extensionHostPortProvider = {
-            ai.antigem.ui.browser.BrowserExtensionManager.instance.hostPort()
-        }
         ai.antigem.data.remote.DataUiBridge.downloadRemoteFile = { remotePath, dest, onProgress ->
             val r = ai.antigem.data.files.FileExplorerApi.download(remotePath, dest, onProgress)
             r.ok to r.error
@@ -97,15 +93,6 @@ class AntiGemApplication : Application(), coil.ImageLoaderFactory {
         }
         ai.antigem.data.remote.DataUiBridge.localBridgeBoundPortProvider = {
             ai.antigem.data.remote.AndroidLocalBridgeServer.instance.boundPort
-        }
-        ai.antigem.data.remote.DataUiBridge.pluginExists = { id ->
-            ai.antigem.ui.browser.BrowserExtensionManager.instance.extensions.any { it.isEnabled && it.id.equals(id, ignoreCase = true) }
-        }
-        ai.antigem.data.remote.DataUiBridge.pluginGuide = { pluginId, skillName ->
-            ai.antigem.ui.browser.BrowserPromptHooks.pluginGuide(pluginId, skillName)
-        }
-        ai.antigem.data.remote.DataUiBridge.pluginSuggestions = { afterExt ->
-            ai.antigem.ui.browser.BrowserPromptHooks.pluginSuggestions(afterExt)
         }
         ai.antigem.data.adb.DeviceBridgeHooks.apply {
             remoteExec = { command, timeoutMs ->
@@ -132,14 +119,28 @@ class AntiGemApplication : Application(), coil.ImageLoaderFactory {
         ai.antigem.ui.components.CodeBlockHooks.whatsNewCard = { bg, border, onClick ->
             ai.antigem.ui.settings.WhatsNewCard(cardBg = bg, cardBorder = border, onClick = onClick)
         }
-        ai.antigem.ui.browser.BrowserMcpRegistration.registerAll()
+        ai.antigem.data.remote.LocalMcpRegistry.register(object : ai.antigem.data.remote.LocalMcpEndpointProvider {
+            override val endpoint = ai.antigem.data.remote.AndroidLocalBridgeServer.McpEndpoint.NOTES
+            override fun instructions(context: android.content.Context?): String = ai.antigem.data.notes.NotesMcp.INSTRUCTIONS
+            override suspend fun tools(context: android.content.Context) = ai.antigem.data.notes.NotesMcp.tools()
+            override fun canHandleTool(toolName: String): Boolean = toolName.startsWith("notes_")
+            override suspend fun callTool(context: android.content.Context, toolName: String, args: org.json.JSONObject) =
+                ai.antigem.data.notes.NotesMcp.call(context, toolName, args)
+        })
+        ai.antigem.data.remote.LocalMcpRegistry.register(object : ai.antigem.data.remote.LocalMcpEndpointProvider {
+            override val endpoint = ai.antigem.data.remote.AndroidLocalBridgeServer.McpEndpoint.THEME
+            override fun instructions(context: android.content.Context?): String = ai.antigem.theme.ThemeMcp.INSTRUCTIONS
+            override suspend fun tools(context: android.content.Context) = ai.antigem.theme.ThemeMcp.tools()
+            override fun canHandleTool(toolName: String): Boolean = toolName.startsWith("theme_")
+            override suspend fun callTool(context: android.content.Context, toolName: String, args: org.json.JSONObject) =
+                ai.antigem.theme.ThemeMcp.call(toolName, args)
+        })
         // the chosen light / dark themes and the custom ones, before the first screen draws
         ai.antigem.theme.ThemeManager.onThemeColorsApplied = { colors ->
             ai.antigem.theme.ThemeTerminal.apply(colors)
         }
         ai.antigem.theme.ThemeManager.init(this)
         runStartupStep("UpdateCheckWorker") { UpdateCheckWorker.schedule(this) }
-        runStartupStep("PluginUpdateCheckWorker") { PluginUpdateCheckWorker.schedule(this) }
         // Reconnects adb when Wireless debugging turns back on (it gets a new port every time)
         runStartupStep("AdbConnectManager") { AdbConnectManager.init(this) }
         // the rooted Ubuntu chroot runtime: its installs and which one is in use (no root call here)

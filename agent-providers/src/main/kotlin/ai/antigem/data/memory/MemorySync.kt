@@ -108,10 +108,10 @@ object MemorySync {
         scope.launch { sync(c) }
     }
 
-    /** A deleted chat's history file goes too (also with memory off: it must not come back when memory is turned on). */
+    /** A deleted chat's history file goes too (only on local bridge or when remote sync is explicitly authorized). */
     fun onChatDeleted(chatId: String) {
         lastSent.remove(chatId)
-        if (chatId.isBlank()) return
+        if (chatId.isBlank() || !AgentMemory.isRemoteSyncAllowed()) return
         scope.launch { MemoryBridgeClient.deleteHistory(chatId).onFailure { Log.w(TAG, "history of $chatId not deleted: ${it.message}") } }
     }
 

@@ -102,6 +102,7 @@ fun AgentMemoryScreen(onOpenHistory: (() -> Unit)? = null) {
     val agents by AgentMemory.agents.collectAsState()
     val listLimit by AgentMemory.listLimit.collectAsState()
     val saveHistory by AgentMemory.saveHistory.collectAsState()
+    val allowRemoteSync by AgentMemory.allowRemoteSync.collectAsState()
     val changes by AgentMemory.changes.collectAsState()
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
 
@@ -185,17 +186,21 @@ fun AgentMemoryScreen(onOpenHistory: (() -> Unit)? = null) {
                 }
             }
             Spacer(Modifier.height(AntiGemDesign.spacing.lg))
-            DsSettingsGroup(if (onOpenHistory != null) 2 else 1) { index ->
-                if (index == 0) {
-                    DsSettingsRow(
+            DsSettingsGroup(if (onOpenHistory != null) 3 else 2) { index ->
+                when (index) {
+                    0 -> DsSettingsRow(
                         title = stringResource(R.string.agent_memory_screen_save_chat_history),
                         subtitle = stringResource(R.string.agclio_chat_saved_scope),
                         trailing = { DsSwitch(saveHistory, { AgentMemory.setSaveHistory(it) }) }
                     )
-                } else {
-                    DsSettingsRow(
+                    1 -> DsSettingsRow(
+                        title = "允许远程服务器同步记忆",
+                        subtitle = "默认仅同步到本机；连接远程服务器时需明确开启后才会上传记忆与聊天记录",
+                        trailing = { DsSwitch(allowRemoteSync, { AgentMemory.setAllowRemoteSync(it) }) }
+                    )
+                    else -> DsSettingsRow(
                         title = stringResource(R.string.agent_memory_screen_saved_chats),
-                        icon = DsRoundedIcons.History, showChevron = true, onClick = onOpenHistory
+                        icon = DsRoundedIcons.History, showChevron = true, onClick = onOpenHistory!!
                     )
                 }
             }

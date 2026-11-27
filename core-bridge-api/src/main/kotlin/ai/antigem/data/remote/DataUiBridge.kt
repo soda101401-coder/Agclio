@@ -18,11 +18,6 @@ object DataUiBridge {
     @Volatile
     var onWebViewRendererGone: ((WebView) -> Unit)? = null
 
-    @Volatile
-    var extensionHostPortProvider: (() -> Int)? = null
-
-    fun extensionHostPort(): Int = extensionHostPortProvider?.invoke() ?: 0
-
     /** Host-provided remote file downloader (wired to FileExplorerApi.download in AntiGemApplication). */
     @Volatile
     var downloadRemoteFile: (suspend (remotePath: String, destination: java.io.File, onProgress: (Long, Long) -> Unit) -> Pair<Boolean, String?>)? = null
@@ -32,8 +27,5 @@ object DataUiBridge {
     fun localBridgeDefaultPort(): Int = localBridgeDefaultPortProvider()
     fun localBridgeBoundPort(): Int = localBridgeBoundPortProvider()
 
-    @Volatile var pluginExists: (String) -> Boolean = { false }
-    @Volatile var pluginGuide: (pluginId: String, skillName: String?) -> String? = { _, _ -> null }
-    @Volatile var pluginSuggestions: (afterExt: String) -> List<SlashCommandItem> = { emptyList() }
     @Volatile var stopForegroundService: ((android.content.Context) -> Unit)? = null
 }

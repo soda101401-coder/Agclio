@@ -54,7 +54,6 @@ class MainActivity : ComponentActivity() {
     private val appAuthPrefs: ai.antigem.data.preferences.AuthPreferences by lazy {
         ai.antigem.data.preferences.AuthPreferences.getInstance(applicationContext)
     }
-    private var saveFloatingSwitcherPosJob: kotlinx.coroutines.Job? = null
 
     private inline fun runStartupStep(name: String, block: () -> Unit) {
         try {
@@ -171,18 +170,6 @@ class MainActivity : ComponentActivity() {
                 }
             }
 
-            val initialFloatingPos = remember { appAuthPrefs.getFloatingSwitcherPositionSync() }
-            val floatingSwitcherOrientation by appAuthPrefs.floatingSwitcherOrientation.collectAsState(
-                initial = remember { appAuthPrefs.getFloatingSwitcherOrientationSync() }
-            )
-            val floatingSwitcherItems by appAuthPrefs.floatingSwitcherItems.collectAsState(
-                initial = remember { appAuthPrefs.getFloatingSwitcherItemsSync() }
-            )
-            val floatingSwitcherAutoCollapseSec by appAuthPrefs.floatingSwitcherAutoCollapseSec.collectAsState(
-                initial = remember { appAuthPrefs.getFloatingSwitcherAutoCollapseSecSync() }
-            )
-            val floatingSwitcherPosX by appAuthPrefs.floatingSwitcherPosX.collectAsState(initial = initialFloatingPos.first)
-            val floatingSwitcherPosY by appAuthPrefs.floatingSwitcherPosY.collectAsState(initial = initialFloatingPos.second)
             var pendingUpdateInfo by remember { mutableStateOf<ai.antigem.data.updater.AppUpdateInfo?>(null) }
             val updateManager = remember { ai.antigem.data.updater.AppUpdateManager(this@MainActivity) }
 
@@ -460,95 +447,6 @@ class MainActivity : ComponentActivity() {
                                             }
                                         )
                                     }
-                                }
-
-                                // Floating App Switcher Across Whole App (always on; renders on top of Chat, IDE, Terminal, Browser)
-                                // Its Terminal needs a shell: SSH, server mode, or the local Linux tools (turned on here when
-                                // installed but off); without any, it offers to install the Linux tools instead.
-                                val switcherUseSsh by appAuthPrefs.useSshTerminal.collectAsState(initial = false)
-                                val switcherToolsEnabled by appAuthPrefs.isLocalToolsEnabled.collectAsState(initial = false)
-                                var showSwitcherToolsInstall by remember { mutableStateOf(false) }
-                                val openTerminalFromSwitcher: () -> Unit = {
-                                    val ready = switcherUseSsh ||
-                                        ai.antigem.data.preferences.AuthPreferences.currentRemoteMode ||
-                                        (isInstalledState && switcherToolsEnabled)
-                                    when {
-                                        ready -> {
-                                            navigateToRoute(AppRoute.Terminal)
-                                        }
-                                        isInstalledState -> {
-                                            chatViewModel.setLocalToolsEnabled(true)
-                                            navigateToRoute(AppRoute.Terminal)
-                                        }
-                                        else -> showSwitcherToolsInstall = true
-                                    }
-                                }
-                                // Double-tap "back" target: the screen shown just before the current one, however we
-                                // got here (switcher, close buttons, other in-app navigation). Tracked separately from
-                                // previousViewMode because the close handlers don't update that.
-                                var switcherBackTarget by remember { mutableStateOf<AppViewMode?>(null) }
-                                var switcherLastSeenMode by remember { mutableStateOf(currentViewMode) }
-                                LaunchedEffect(currentViewMode) {
-                                    if (currentViewMode != switcherLastSeenMode) {
-                                        switcherBackTarget = switcherLastSeenMode
-                                        switcherLastSeenMode = currentViewMode
-                                    }
-                                }
-                                ai.antigem.ui.components.FloatingSwitcherWidget(
-                                    currentViewMode = currentViewMode,
-                                    orientation = floatingSwitcherOrientation,
-                                    items = floatingSwitcherItems,
-                                    autoCollapseTimeoutSec = floatingSwitcherAutoCollapseSec,
-                                    savedPosXRatio = floatingSwitcherPosX,
-                                    savedPosYRatio = floatingSwitcherPosY,
-                                    onNavigateToChat = {
-                                        navigateToRoute(AppRoute.Chat)
-                                    },
-                                    onNavigateToIde = {
-                                        navigateToRoute(AppRoute.Ide)
-                                    },
-                                    onNavigateToTerminal = openTerminalFromSwitcher,
-                                    onNavigateToNotes = {
-                                        navigateToRoute(AppRoute.Notes)
-                                    },
-                                    onNavigateToFiles = {
-                                        navigateToRoute(AppRoute.Files)
-                                    },
-                                    onNavigateToRun = {
-                                        navigateToRoute(AppRoute.Run)
-                                    },
-                                    onNavigateBack = {
-                                        val target = switcherBackTarget
-                                        when {
-                                            target == null || target == currentViewMode -> Unit
-                                            target == AppViewMode.TERMINAL -> openTerminalFromSwitcher()
-                                            else -> {
-                                                navigateToRoute(target.toAppRoute())
-                                            }
-                                        }
-                                    },
-                                    onPositionSaved = { x, y ->
-                                        saveFloatingSwitcherPosJob?.cancel()
-                                        saveFloatingSwitcherPosJob = lifecycleScope.launch(kotlinx.coroutines.Dispatchers.IO) {
-                                            kotlinx.coroutines.delay(250)
-                                            appAuthPrefs.saveFloatingSwitcherPosition(x, y)
-                                        }
-                                    },
-                                    onOrientationChange = { orientation ->
-                                        lifecycleScope.launch {
-                                            appAuthPrefs.saveFloatingSwitcherOrientation(orientation)
-                                        }
-                                    }
-                                )
-                                if (showSwitcherToolsInstall) {
-                                    ai.antigem.ui.settings.LocalToolsInstallDialog(
-                                        authPreferences = appAuthPrefs,
-                                        onOpenTerminal = {
-                                            showSwitcherToolsInstall = false
-                                            navigateToRoute(AppRoute.Terminal)
-                                        },
-                                        onDismiss = { showSwitcherToolsInstall = false }
-                                    )
                                 }
 
                                 // Commands running: the screen stays on, and on other screens a bubble shows them (tap → Run)

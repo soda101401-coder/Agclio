@@ -1486,9 +1486,6 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
     val groupChatsByWorkspace: StateFlow<Boolean> = authPrefs.groupChatsByWorkspace
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), false)
 
-    val isFloatingBubbleEnabled: StateFlow<Boolean> = authPrefs.isFloatingBubbleEnabled
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), authPrefs.getFloatingBubbleEnabledSync())
-
     val chatHeaderItems: StateFlow<List<String>> = authPrefs.chatHeaderItems
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), authPrefs.getChatHeaderItemsSync())
 

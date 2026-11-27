@@ -150,35 +150,15 @@ internal fun AppearanceSettingsScreen(
     cardBorder: BorderStroke
 ) {
     val chatFontScale by authPrefs.chatFontScale.collectAsState(initial = 1.0f)
-    val floatingSwitcherOrientation by authPrefs.floatingSwitcherOrientation.collectAsState(initial = "VERTICAL")
-    val floatingSwitcherItems by authPrefs.floatingSwitcherItems.collectAsState(
-        initial = listOf("chat", "ide", "terminal", "notes", "files")
-    )
-    val floatingSwitcherAutoCollapseSec by authPrefs.floatingSwitcherAutoCollapseSec.collectAsState(initial = 0)
     val chatHeaderItems by authPrefs.chatHeaderItems.collectAsState(initial = listOf("newchat"))
 
     AppearanceSubScreen(
         authPrefs = authPrefs,
         chatFontScale = chatFontScale,
-        floatingSwitcherOrientation = floatingSwitcherOrientation,
-        floatingSwitcherItems = floatingSwitcherItems,
-        floatingSwitcherAutoCollapseSec = floatingSwitcherAutoCollapseSec,
         cardBg = cardBg,
         cardBorder = cardBorder,
         onSetChatFontScale = { scale ->
             settingsWriteScope.launch { authPrefs.saveChatFontScale(scale) }
-        },
-        onSetFloatingSwitcherOrientation = { orientation ->
-            settingsWriteScope.launch { authPrefs.saveFloatingSwitcherOrientation(orientation) }
-        },
-        onSetFloatingSwitcherItems = { items ->
-            settingsWriteScope.launch { authPrefs.saveFloatingSwitcherItems(items) }
-        },
-        onSetFloatingSwitcherAutoCollapseSec = { sec ->
-            settingsWriteScope.launch { authPrefs.saveFloatingSwitcherAutoCollapseSec(sec) }
-        },
-        onResetFloatingSwitcherPosition = {
-            settingsWriteScope.launch { authPrefs.saveFloatingSwitcherPosition(0.95f, 0.50f) }
         },
         chatHeaderItems = chatHeaderItems,
         onSetChatHeaderItems = { items ->
@@ -237,16 +217,9 @@ private fun ThemesSubScreen(
 private fun AppearanceSubScreen(
     authPrefs: AuthPreferences,
     chatFontScale: Float,
-    floatingSwitcherOrientation: String,
-    floatingSwitcherItems: List<String>,
-    floatingSwitcherAutoCollapseSec: Int,
     cardBg: Color,
     cardBorder: BorderStroke,
     onSetChatFontScale: (Float) -> Unit,
-    onSetFloatingSwitcherOrientation: (String) -> Unit,
-    onSetFloatingSwitcherItems: (List<String>) -> Unit,
-    onSetFloatingSwitcherAutoCollapseSec: (Int) -> Unit,
-    onResetFloatingSwitcherPosition: () -> Unit,
     chatHeaderItems: List<String>,
     onSetChatHeaderItems: (List<String>) -> Unit
 ) {
@@ -348,72 +321,8 @@ private fun AppearanceSubScreen(
                     ChatInlineAccentSettings()
                 }
                 2 -> AppearanceDetailRow(stringResource(R.string.agclio_ui_chat_shortcuts), stringResource(R.string.agclio_ui_item_count, chatHeaderItems.size), opened == "chatIcons", { toggle("chatIcons") }) {
-                    AppearanceShortcutList(chatHeaderItems, onSetChatHeaderItems, floating = false)
+                    AppearanceShortcutList(chatHeaderItems, onSetChatHeaderItems)
                 }
-            }
-        }
-
-        DsSectionHeader(stringResource(R.string.agclio_ui_floating_navigation))
-        DsSettingsGroup(4, containerColor = cardBg) { index ->
-            when (index) {
-                0 -> AppearanceInlineControl(stringResource(R.string.settings_dialog_layout_orientation)) {
-                    val orientationOptions = listOf(
-                        ai.antigem.ui.designsystem.DsSegmentOption("VERTICAL", stringResource(R.string.settings_dialog_vertical)),
-                        ai.antigem.ui.designsystem.DsSegmentOption("HORIZONTAL", stringResource(R.string.settings_dialog_horizontal))
-                    )
-                    val normalizedOrientation = if (floatingSwitcherOrientation.equals("VERTICAL", ignoreCase = true)) {
-                        "VERTICAL"
-                    } else {
-                        "HORIZONTAL"
-                    }
-                    ai.antigem.ui.designsystem.DsSlidingSelector(
-                        style = ai.antigem.ui.designsystem.DsSlidingSelectorStyle.HighContrast,
-                        options = orientationOptions,
-                        selected = normalizedOrientation,
-                        onSelect = onSetFloatingSwitcherOrientation,
-                        equalWidth = true,
-                        contentPadding = PaddingValues(4.dp),
-                        itemSpacing = 4.dp,
-                        itemContentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
-                        minItemHeight = 38.dp
-                    ) { option, _, contentColor ->
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
-                        ) {
-                            Icon(
-                                imageVector = if (option.value == "VERTICAL") DsRoundedIcons.Up else DsRoundedIcons.Right,
-                                contentDescription = null,
-                                tint = contentColor,
-                                modifier = Modifier.size(16.dp)
-                            )
-                            Text(
-                                text = option.label,
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                color = contentColor,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-                    }
-
-                }
-                1 -> AppearanceInlineControl(stringResource(R.string.agclio_ui_auto_collapse)) {
-                    val timeouts = listOf(
-                        ai.antigem.ui.designsystem.DsSegmentOption(0, stringResource(R.string.review_ui_never)),
-                        ai.antigem.ui.designsystem.DsSegmentOption(3, "3s"),
-                        ai.antigem.ui.designsystem.DsSegmentOption(5, "5s"),
-                        ai.antigem.ui.designsystem.DsSegmentOption(10, "10s"),
-                        ai.antigem.ui.designsystem.DsSegmentOption(15, "15s")
-                    )
-                    SettingsSegments(timeouts.map { it.value to it.label }, floatingSwitcherAutoCollapseSec, onSetFloatingSwitcherAutoCollapseSec)
-
-                }
-                2 -> AppearanceDetailRow(stringResource(R.string.agclio_ui_icon_order), stringResource(R.string.agclio_ui_item_count, floatingSwitcherItems.size), opened == "floatingIcons", { toggle("floatingIcons") }) {
-                    AppearanceShortcutList(floatingSwitcherItems, onSetFloatingSwitcherItems, floating = true)
-                }
-                3 -> DsSettingsRow(stringResource(R.string.agclio_ui_reset_floating_position), icon = DsRoundedIcons.Refresh, onClick = onResetFloatingSwitcherPosition)
             }
         }
 
@@ -482,10 +391,10 @@ private fun AppearanceDetailRow(
     }
 }
 
-/** Both shortcut editors share ordering and selection UI; the floating switcher keeps at least one item. */
+/** Chat header shortcut ordering and selection UI. */
 @Composable
-private fun AppearanceShortcutList(items: List<String>, onSetItems: (List<String>) -> Unit, floating: Boolean) {
-    val available = listOf(if (floating) "chat" else "newchat", "ide", "terminal", "notes", "files", "run")
+private fun AppearanceShortcutList(items: List<String>, onSetItems: (List<String>) -> Unit) {
+    val available = listOf("newchat", "ide", "terminal", "notes", "files", "run")
     val current = items.filter { it in available }
     val displayed = current + available.filterNot { it in current }
     fun move(index: Int, target: Int) {
@@ -520,13 +429,13 @@ private fun AppearanceShortcutList(items: List<String>, onSetItems: (List<String
         val contentColor = MaterialTheme.colorScheme.onSurface
         val moveTint = MaterialTheme.colorScheme.onSurface
         val disabledMoveTint = moveTint.copy(alpha = AntiGemDesign.alpha.disabled)
-        val canToggle = !checked || !floating || current.size > 1
+        val canToggle = true
         key(id) {
             Row(
                 modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
                     .toggleable(value = checked, enabled = canToggle, role = Role.Checkbox) { select ->
                         if (select) onSetItems(current + id)
-                        else if (!floating || current.size > 1) onSetItems(current.filterNot { it == id })
+                        else onSetItems(current.filterNot { it == id })
                     },
                 verticalAlignment = Alignment.CenterVertically
             ) {

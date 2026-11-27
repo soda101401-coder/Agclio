@@ -38,7 +38,7 @@ fun AppRoute.toViewModeOrNull(): AppViewMode? = when (this) {
     is AppRoute.Settings -> null
 }
 
-/** 统一导航动作契约，由主宿主（MainActivity / FloatingChatActivity）通过 LocalAppNavigator 提供。 */
+/** 统一导航动作契约，由主宿主（MainActivity）通过 LocalAppNavigator 提供。 */
 interface AppNavigator {
     val settingsRoute: AppRoute.Settings? get() = null
     fun dismissSettings() = Unit

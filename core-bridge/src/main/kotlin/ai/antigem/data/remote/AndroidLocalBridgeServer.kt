@@ -1,0 +1,687 @@
+package ai.antigem.data.remote
+
+import android.content.Context
+import android.util.Log
+import ai.antigem.data.local.LocalTerminalBridge
+import kotlinx.coroutines.*
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.ByteArrayOutputStream
+import java.io.InputStream
+import java.io.OutputStream
+import java.net.InetAddress
+import java.net.ServerSocket
+import java.net.Socket
+import java.util.concurrent.Executors
+
+/**
+ * Embedded Local Bridge Server providing JSON-RPC 2.0 MCP and REST APIs
+ * for Live Terminal Control, Android Automation, Notes, and Theme MCP endpoints.
+ */
+class AndroidLocalBridgeServer private constructor() {
+
+    enum class McpEndpoint(val serverName: String) {
+        TERMINAL("terminal_mcp"),
+        ANDROID("android_automation_mcp"),
+        NOTES("notes_mcp"),
+        THEME("theme_mcp"),
+    }
+
+    companion object {
+        const val ANDROID_AUTOMATION_MCP_NAME = "android_automation_mcp"
+        const val NOTES_MCP_NAME = "notes_mcp"
+        const val THEME_MCP_NAME = "theme_mcp"
+        private const val TAG = "AndroidBridgeServer"
+        private const val MAX_HEADER_BYTES = 64 * 1024
+        /** Uploads arrive as base64 in JSON: allow large bodies, but not unbounded ones. */
+        private const val MAX_BODY_BYTES = 512L * 1024 * 1024
+        /** Differs from the old com.termux build's port so both apps can run together. */
+        val DEFAULT_PORT = ai.antigem.data.preferences.AppBuildConfig.browserMcpPort
+        val instance: AndroidLocalBridgeServer by lazy { AndroidLocalBridgeServer() }
+    }
+
+    private var serverSocket: ServerSocket? = null
+    private var isRunning = false
+    private val serverScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val clientThreadPool = Executors.newCachedThreadPool()
+    private var appContext: Context? = null
+    @Volatile
+    private var cachedDeviceId: String = ""
+    var boundPort: Int = DEFAULT_PORT
+        private set
+
+    fun start(context: Context, port: Int = DEFAULT_PORT) {
+        if (isRunning) return
+        appContext = context.applicationContext
+        cachedDeviceId = try {
+            android.provider.Settings.Secure.getString(context.contentResolver, android.provider.Settings.Secure.ANDROID_ID) ?: ""
+        } catch (_: Exception) { "" }
+        LocalTerminalBridge.instance.init(context)
+        CustomSlashCommands.init(context)
+
+        serverScope.launch {
+            try {
+                // Bind to localhost only for security
+                val bindAddr = InetAddress.getByName("127.0.0.1")
+                var currentPort = port
+                var socket: ServerSocket? = null
+                for (attempt in 0..5) {
+                    try {
+                        socket = ServerSocket(currentPort, 50, bindAddr)
+                        boundPort = currentPort
+                        break
+                    } catch (e: Exception) {
+                        currentPort++
+                    }
+                }
+                serverSocket = socket ?: ServerSocket(0, 50, bindAddr).also { boundPort = it.localPort }
+                isRunning = true
+                Log.i(TAG, "Bridge MCP / REST Server running on http://127.0.0.1:$boundPort")
+                // a server (Remote mode) reaches this MCP server through an SSH reverse tunnel: point it at the bound port
+                RemoteServerManager.resyncTunnels()
+
+                while (isRunning && !serverSocket!!.isClosed) {
+                    val client = serverSocket!!.accept()
+                    clientThreadPool.execute {
+                        handleClient(client)
+                    }
+                }
+            } catch (e: Exception) {
+                if (isRunning) {
+                    Log.e(TAG, "Server accept error", e)
+                }
+            }
+        }
+    }
+
+    fun stop() {
+        isRunning = false
+        try {
+            serverSocket?.close()
+        } catch (_: Exception) {}
+        serverSocket = null
+        Log.i(TAG, "Bridge Server stopped")
+    }
+
+    /** One HTTP/1.1 request; [body] is the raw body bytes decoded as UTF-8. */
+    private class HttpRequest(val method: String, val rawPath: String, val headers: Map<String, String>, val body: String)
+
+    /** Remembers whether anything was written, so a failure after a response never writes a second one. */
+    private class TrackingOutputStream(private val out: OutputStream) : OutputStream() {
+        @Volatile var used = false
+            private set
+        override fun write(b: Int) { used = true; out.write(b) }
+        override fun write(b: ByteArray, off: Int, len: Int) { used = true; out.write(b, off, len) }
+        override fun flush() = out.flush()
+    }
+
+    private fun readRequest(input: InputStream): HttpRequest? {
+        val head = ByteArrayOutputStream()
+        while (true) {
+            val b = input.read()
+            if (b == -1) return null
+            head.write(b)
+            if (head.size() > MAX_HEADER_BYTES) throw java.io.IOException("request headers too large")
+            val bytes = head.size()
+            if (b == '\n'.code) {
+                val arr = head.toByteArray()
+                val endsCrlf = bytes >= 4 && arr[bytes - 2] == '\r'.code.toByte() && arr[bytes - 3] == '\n'.code.toByte() && arr[bytes - 4] == '\r'.code.toByte()
+                val endsLf = bytes >= 2 && arr[bytes - 2] == '\n'.code.toByte()
+                if (endsCrlf || endsLf) break
+                if (bytes <= 2 && arr.all { it == '\r'.code.toByte() || it == '\n'.code.toByte() }) head.reset()
+            }
+        }
+        val lines = String(head.toByteArray(), Charsets.UTF_8).split('\n').map { it.trimEnd('\r') }
+        val requestLine = lines.firstOrNull()?.split(" ")?.takeIf { it.size >= 2 } ?: return null
+        val headers = mutableMapOf<String, String>()
+        for (line in lines.drop(1)) {
+            val colon = line.indexOf(':')
+            if (colon > 0) headers[line.substring(0, colon).trim().lowercase()] = line.substring(colon + 1).trim()
+        }
+        val bodyBytes = when {
+            headers["transfer-encoding"]?.contains("chunked", ignoreCase = true) == true -> readChunked(input)
+            else -> {
+                val length = headers["content-length"]?.toLongOrNull() ?: 0L
+                if (length > MAX_BODY_BYTES) throw java.io.IOException("request body too large ($length bytes)")
+                readExactly(input, length.toInt())
+            }
+        }
+        return HttpRequest(requestLine[0].uppercase(), requestLine[1], headers, String(bodyBytes, Charsets.UTF_8))
+    }
+
+    private fun readExactly(input: InputStream, length: Int): ByteArray {
+        val buf = ByteArray(length)
+        var read = 0
+        while (read < length) {
+            val r = input.read(buf, read, length - read)
+            if (r == -1) throw java.io.EOFException("request body ended after $read of $length bytes")
+            read += r
+        }
+        return buf
+    }
+
+    private fun readAsciiLine(input: InputStream): String {
+        val line = ByteArrayOutputStream()
+        while (true) {
+            val b = input.read()
+            if (b == -1 || b == '\n'.code) break
+            if (b != '\r'.code) line.write(b)
+            if (line.size() > MAX_HEADER_BYTES) throw java.io.IOException("chunk header too large")
+        }
+        return line.toString(Charsets.US_ASCII.name())
+    }
+
+    private fun readChunked(input: InputStream): ByteArray {
+        val body = ByteArrayOutputStream()
+        while (true) {
+            val size = readAsciiLine(input).substringBefore(';').trim().toLongOrNull(16)
+                ?: throw java.io.IOException("invalid chunk size")
+            if (size == 0L) {
+                while (readAsciiLine(input).isNotEmpty()) Unit
+                break
+            }
+            if (body.size() + size > MAX_BODY_BYTES) throw java.io.IOException("request body too large")
+            body.write(readExactly(input, size.toInt()))
+            readAsciiLine(input)
+        }
+        return body.toByteArray()
+    }
+
+    private fun handleClient(socket: Socket) {
+        var request: HttpRequest? = null
+        var output: TrackingOutputStream? = null
+        try {
+            socket.soTimeout = 30000
+            val input = java.io.BufferedInputStream(socket.getInputStream(), 64 * 1024)
+            val out = TrackingOutputStream(java.io.BufferedOutputStream(socket.getOutputStream(), 64 * 1024))
+            output = out
+            val req = readRequest(input) ?: return
+            request = req
+
+            val method = req.method
+            val rawPath = req.rawPath
+            val path = rawPath.substringBefore("?")
+            val queryString = if (rawPath.contains("?")) rawPath.substringAfter("?") else ""
+            val headers = req.headers
+            val body = req.body
+
+            if (method == "OPTIONS") {
+                sendResponse(out, 200, "application/json", "{}")
+                return
+            }
+
+            if (cachedDeviceId.length <= 5) {
+                Log.e(TAG, "Bridge server security error: cachedDeviceId is not initialized or invalid")
+                sendResponse(out, 500, "application/json", "{\"error\": \"Server security error: Device ID not initialized or invalid\"}")
+                return
+            }
+
+            val clientDeviceId = headers["x-device-id"]
+            if (clientDeviceId.isNullOrBlank() || clientDeviceId != cachedDeviceId) {
+                Log.w(TAG, "Blocked unauthorized request to $path (missing or invalid X-Device-Id header)")
+                sendResponse(out, 401, "application/json", "{\"error\": \"Unauthorized: Invalid or missing X-Device-Id header\"}")
+                return
+            }
+
+            runBlocking {
+                when {
+                    path == "/terminal" -> handleMcpHttp(McpEndpoint.TERMINAL, method, body, out)
+                    path == "/android" -> handleMcpHttp(McpEndpoint.ANDROID, method, body, out)
+                    path == "/notes" -> handleMcpHttp(McpEndpoint.NOTES, method, body, out)
+                    path == "/theme" -> handleMcpHttp(McpEndpoint.THEME, method, body, out)
+                    path == "/api/health" -> {
+                        val res = JSONObject().apply {
+                            put("status", "ok")
+                            put("port", boundPort)
+                            put("terminalsCount", LocalTerminalBridge.instance.listSessions().size)
+                        }
+                        sendResponse(out, 200, "application/json", res.toString())
+                    }
+                    path.startsWith("/api/terminal/") -> {
+                        handleTerminalRest(path.removePrefix("/api/terminal/"), method, body, queryString, out)
+                    }
+                    else -> {
+                        sendResponse(out, 404, "application/json", "{\"error\": \"Not Found\"}")
+                    }
+                }
+            }
+        } catch (t: Throwable) {
+            Log.w(TAG, "Error handling client request ${request?.method} ${request?.rawPath}", t)
+            val out = output
+            val req = request
+            if (out != null && req != null && !out.used) {
+                runCatching {
+                    val path = req.rawPath.substringBefore("?")
+                    if (path == "/terminal" || path == "/android" || path == "/notes" || path == "/theme") {
+                        val id = runCatching { JSONObject(req.body).opt("id") }.getOrNull()
+                        sendResponse(out, 200, "application/json", jsonRpcError(id, -32603, "Internal error: ${t.message ?: t.javaClass.simpleName}").toString())
+                    } else {
+                        sendResponse(out, 500, "application/json", JSONObject().put("error", t.message ?: t.javaClass.simpleName).toString())
+                    }
+                }
+            }
+        } finally {
+            try { output?.flush() } catch (_: Exception) {}
+            try { socket.close() } catch (_: Exception) {}
+        }
+    }
+
+    private suspend fun handleMcpHttp(endpoint: McpEndpoint, method: String, body: String, out: OutputStream) {
+        if (method != "POST") {
+            sendResponse(out, 405, "application/json", jsonRpcError(null, -32600, "Use POST for MCP requests").toString(), allow = "POST, OPTIONS")
+            return
+        }
+        val trimmed = body.trim()
+        if (trimmed.startsWith("[")) {
+            val batch = runCatching { JSONArray(trimmed) }.getOrNull()
+            if (batch == null) {
+                sendResponse(out, 200, "application/json", jsonRpcError(null, -32700, "Parse error").toString())
+                return
+            }
+            val responses = JSONArray()
+            for (i in 0 until batch.length()) {
+                val item = batch.optJSONObject(i)
+                if (item == null) {
+                    responses.put(jsonRpcError(null, -32600, "Invalid request"))
+                    continue
+                }
+                if (!item.has("id")) continue
+                responses.put(runMcpRequest(item, endpoint))
+            }
+            if (responses.length() == 0) sendResponse(out, 202, "application/json", "")
+            else sendResponse(out, 200, "application/json", responses.toString())
+            return
+        }
+        val req = runCatching { JSONObject(trimmed) }.getOrNull()
+        when {
+            req == null -> sendResponse(out, 200, "application/json", jsonRpcError(null, -32700, "Parse error").toString())
+            !req.has("id") -> sendResponse(out, 202, "application/json", "")
+            else -> {
+                val result = runMcpRequest(req, endpoint).toString()
+                sendResponse(out, 200, "application/json", result)
+            }
+        }
+    }
+
+    private suspend fun runMcpRequest(req: JSONObject, endpoint: McpEndpoint): JSONObject = try {
+        handleMcpJsonRpc(req.toString(), endpoint)
+    } catch (e: CancellationException) {
+        throw e
+    } catch (t: Throwable) {
+        Log.w(TAG, "MCP request ${req.optString("method")} failed", t)
+        jsonRpcError(req.opt("id"), -32603, "Internal error: ${t.message ?: t.javaClass.simpleName}")
+    }
+
+    private fun jsonRpcError(id: Any?, code: Int, message: String): JSONObject = JSONObject().apply {
+        put("jsonrpc", "2.0")
+        put("id", id ?: JSONObject.NULL)
+        put("error", JSONObject().apply {
+            put("code", code)
+            put("message", message)
+        })
+    }
+
+    private fun sendResponse(
+        out: OutputStream,
+        statusCode: Int,
+        contentType: String,
+        body: String,
+        allow: String? = null,
+        extraHeaders: Map<String, String> = emptyMap()
+    ) {
+        val bytes = body.toByteArray(Charsets.UTF_8)
+        val statusText = when (statusCode) {
+            200 -> "OK"
+            202 -> "Accepted"
+            400 -> "Bad Request"
+            401 -> "Unauthorized"
+            404 -> "Not Found"
+            405 -> "Method Not Allowed"
+            500 -> "Internal Server Error"
+            else -> "OK"
+        }
+        val header = "HTTP/1.1 $statusCode $statusText\r\n" +
+                "Content-Type: $contentType; charset=utf-8\r\n" +
+                "Content-Length: ${bytes.size}\r\n" +
+                (allow?.let { "Allow: $it\r\n" } ?: "") +
+                extraHeaders.entries.joinToString("") { "${it.key}: ${it.value}\r\n" } +
+                "Access-Control-Allow-Origin: *\r\n" +
+                "Access-Control-Allow-Methods: GET, POST, OPTIONS\r\n" +
+                "Access-Control-Allow-Headers: Content-Type, X-Device-Id\r\n" +
+                "Connection: close\r\n\r\n"
+        out.write(header.toByteArray(Charsets.UTF_8))
+        out.write(bytes)
+        out.flush()
+    }
+
+    private suspend fun handleMcpJsonRpc(body: String, endpoint: McpEndpoint): JSONObject {
+        val req = try { JSONObject(body) } catch (_: Exception) { JSONObject() }
+        val id = req.opt("id")
+        val jsonrpc = req.optString("jsonrpc", "2.0")
+        val method = req.optString("method", "")
+
+        val res = JSONObject().apply {
+            put("jsonrpc", jsonrpc)
+            if (id != null) put("id", id)
+        }
+
+        if (endpoint == McpEndpoint.ANDROID && method != "ping") {
+            ai.antigem.data.automation.AndroidAutomation.notReadyMessage(appContext!!)?.let { return jsonRpcError(id, -32001, it) }
+        }
+
+        when (method) {
+            "initialize" -> {
+                val result = JSONObject().apply {
+                    put("protocolVersion", "2024-11-05")
+                    if (endpoint == McpEndpoint.ANDROID) put("instructions", ai.antigem.data.automation.AndroidAutomation.INSTRUCTIONS)
+                    LocalMcpRegistry.providerFor(endpoint)?.instructions(appContext)?.takeIf { it.isNotBlank() }?.let {
+                        put("instructions", it)
+                    }
+                    put("capabilities", JSONObject().apply {
+                        put("tools", JSONObject())
+                    })
+                    put("serverInfo", JSONObject().apply {
+                        put("name", endpoint.serverName)
+                        put("version", "1.0.0")
+                    })
+                }
+                res.put("result", result)
+            }
+            "ping" -> {
+                res.put("result", JSONObject())
+            }
+            "tools/list" -> {
+                res.put("result", JSONObject().apply {
+                    put("tools", getMcpToolsList(endpoint))
+                })
+            }
+            "tools/call" -> {
+                val params = req.optJSONObject("params") ?: JSONObject()
+                val toolName = params.optString("name", "")
+                val availableTools = getMcpToolsList(endpoint)
+                val toolExists = (0 until availableTools.length()).any {
+                    availableTools.getJSONObject(it).getString("name") == toolName
+                } || (LocalMcpRegistry.providerFor(endpoint)?.isHiddenTool(toolName) == true)
+                if (!toolExists) {
+                    res.put("error", JSONObject().apply {
+                        put("code", -32601)
+                        put("message", "Tool '$toolName' is not available on ${endpoint.serverName}")
+                    })
+                } else {
+                    val args = params.optJSONObject("arguments") ?: JSONObject()
+                    res.put("result", executeMcpToolCall(toolName, args))
+                }
+            }
+            else -> {
+                res.put("error", JSONObject().apply {
+                    put("code", -32601)
+                    put("message", "Method not found: $method")
+                })
+            }
+        }
+        return res
+    }
+
+    private suspend fun getMcpToolsList(endpoint: McpEndpoint): JSONArray {
+        LocalMcpRegistry.providerFor(endpoint)?.let { return it.tools(appContext!!) }
+        if (endpoint == McpEndpoint.ANDROID) return ai.antigem.data.automation.AndroidAutomation.tools()
+        val tools = JSONArray()
+        if (endpoint == McpEndpoint.TERMINAL) {
+            tools.put(JSONObject().apply {
+                put("name", "terminal_list_sessions")
+                put("description", "List all active in-app terminal sessions (tmux windows & local PTYs) with their paths and status.")
+                put("inputSchema", JSONObject().apply {
+                    put("type", "object")
+                    put("properties", JSONObject())
+                })
+            })
+            tools.put(JSONObject().apply {
+                put("name", "terminal_send_command")
+                put("description", "Send a command (e.g. npm run dev, git status) or control key (Ctrl+C) to a live in-app terminal session.")
+                put("inputSchema", JSONObject().apply {
+                    put("type", "object")
+                    put("properties", JSONObject().apply {
+                        put("session_id", JSONObject().apply { put("type", "string"); put("description", "Session ID or name") })
+                        put("command", JSONObject().apply { put("type", "string"); put("description", "Command line to execute") })
+                        put("control_key", JSONObject().apply { put("type", "string"); put("description", "Optional control key (e.g. CTRL+C, CTRL+D, ENTER)") })
+                        put("append_enter", JSONObject().apply { put("type", "boolean"); put("description", "Append Enter key (default true)") })
+                    })
+                })
+            })
+            tools.put(JSONObject().apply {
+                put("name", "terminal_read_output")
+                put("description", "Read terminal output from a live in-app terminal session. Supports structured 'last_command' mode (returns last executed command, running status, and its direct output) or 'raw' mode (returns full raw transcript).")
+                put("inputSchema", JSONObject().apply {
+                    put("type", "object")
+                    put("properties", JSONObject().apply {
+                        put("session_id", JSONObject().apply { put("type", "string"); put("description", "Optional session ID (defaults to active session)") })
+                        put("mode", JSONObject().apply {
+                            put("type", "string")
+                            put("enum", JSONArray().apply { put("last_command"); put("raw") })
+                            put("description", "Output mode: 'last_command' (default, returns structured JSON of last command and its output) or 'raw' (returns unparsed transcript buffer).")
+                        })
+                        put("lines_count", JSONObject().apply { put("type", "integer"); put("description", "Max lines to return (default 100)") })
+                    })
+                })
+            })
+            tools.put(JSONObject().apply {
+                put("name", "terminal_create_session")
+                put("description", "Create a new named terminal tab in the app.")
+                put("inputSchema", JSONObject().apply {
+                    put("type", "object")
+                    put("properties", JSONObject().apply {
+                        put("working_dir", JSONObject().apply { put("type", "string") })
+                        put("force_shell", JSONObject().apply { put("type", "string") })
+                    })
+                })
+            })
+            tools.put(JSONObject().apply {
+                put("name", "terminal_kill_process")
+                put("description", "Send a termination signal (SIGINT/Ctrl+C, SIGTERM, or SIGKILL) to stop a running process in the terminal (e.g. npm run dev, python, long tasks).")
+                put("inputSchema", JSONObject().apply {
+                    put("type", "object")
+                    put("properties", JSONObject().apply {
+                        put("session_id", JSONObject().apply { put("type", "string"); put("description", "Session ID or name") })
+                        put("signal", JSONObject().apply {
+                            put("type", "string")
+                            put("enum", JSONArray().apply { put("SIGINT"); put("SIGTERM"); put("SIGKILL"); put("CTRL+C") })
+                            put("description", "Signal to send (default SIGINT / Ctrl+C)")
+                        })
+                    })
+                })
+            })
+            tools.put(JSONObject().apply {
+                put("name", "terminal_close_session")
+                put("description", "Close and destroy an entire terminal session tab.")
+                put("inputSchema", JSONObject().apply {
+                    put("type", "object")
+                    put("properties", JSONObject().apply {
+                        put("session_id", JSONObject().apply { put("type", "string"); put("description", "Session ID to close") })
+                    })
+                    put("required", JSONArray().apply { put("session_id") })
+                })
+            })
+        }
+        return tools
+    }
+
+    private suspend fun executeMcpToolCall(toolName: String, args: JSONObject): JSONObject {
+        if (toolName.startsWith("android_")) return ai.antigem.data.automation.AndroidAutomation.call(appContext!!, toolName, args)
+        LocalMcpRegistry.providerForTool(toolName)?.let { return it.callTool(appContext!!, toolName, args) }
+
+        val tBridge = LocalTerminalBridge.instance
+        val content = JSONArray()
+
+        try {
+            when (toolName) {
+                "terminal_list_sessions" -> {
+                    val sessions = tBridge.listSessionsJson()
+                    content.put(JSONObject().apply {
+                        put("type", "text")
+                        put("text", sessions.toString(2))
+                    })
+                }
+                "terminal_send_command" -> {
+                    val sessionId = args.optString("session_id").ifBlank { null }
+                    val command = args.optString("command", "")
+                    val ctrlKey = args.optString("control_key").ifBlank { null }
+                    val appendEnter = args.optBoolean("append_enter", true)
+
+                    if (!ctrlKey.isNullOrBlank()) {
+                        val res = tBridge.sendControlKey(sessionId, ctrlKey)
+                        content.put(JSONObject().apply {
+                            put("type", "text")
+                            put("text", if (res.isSuccess) "Sent control key $ctrlKey" else "Failed: ${res.exceptionOrNull()?.message}")
+                        })
+                    } else {
+                        val res = tBridge.sendCommand(sessionId, command, appendEnter)
+                        content.put(JSONObject().apply {
+                            put("type", "text")
+                            put("text", if (res.isSuccess) "Sent command to terminal" else "Failed: ${res.exceptionOrNull()?.message}")
+                        })
+                    }
+                }
+                "terminal_kill_process" -> {
+                    val sessionId = args.optString("session_id").ifBlank { null }
+                    val signal = args.optString("signal", "SIGINT")
+                    val res = tBridge.killProcess(sessionId, signal)
+                    content.put(JSONObject().apply {
+                        put("type", "text")
+                        put("text", if (res.isSuccess) "Sent $signal to terminate running process" else "Failed to kill process: ${res.exceptionOrNull()?.message}")
+                    })
+                }
+                "terminal_close_session" -> {
+                    val sessionId = args.optString("session_id", "")
+                    val res = tBridge.closeSession(sessionId)
+                    content.put(JSONObject().apply {
+                        put("type", "text")
+                        put("text", if (res.isSuccess) "Closed terminal session $sessionId" else "Failed to close session: ${res.exceptionOrNull()?.message}")
+                    })
+                }
+                "terminal_read_output" -> {
+                    val sessionId = args.optString("session_id").ifBlank { null }
+                    val linesCount = args.optInt("lines_count", 100)
+                    val mode = args.optString("mode", "last_command")
+                    if (mode == "raw") {
+                        val res = tBridge.readTranscript(sessionId, linesCount)
+                        content.put(JSONObject().apply {
+                            put("type", "text")
+                            put("text", if (res.isSuccess) res.getOrNull() ?: "" else "Error: ${res.exceptionOrNull()?.message}")
+                        })
+                    } else {
+                        val res = tBridge.getLastExecution(sessionId, linesCount)
+                        content.put(JSONObject().apply {
+                            put("type", "text")
+                            put("text", if (res.isSuccess) res.getOrNull()!!.toString(2) else "Error: ${res.exceptionOrNull()?.message}")
+                        })
+                    }
+                }
+                "terminal_create_session" -> {
+                    val workingDir = args.optString("working_dir").ifBlank { null }
+                    val forceShell = args.optString("force_shell").ifBlank { null }
+                    val res = tBridge.createSession(workingDir, forceShell)
+                    content.put(JSONObject().apply {
+                        put("type", "text")
+                        put("text", if (res.isSuccess) res.getOrNull()!!.toJsonObject().toString(2) else "Error: ${res.exceptionOrNull()?.message}")
+                    })
+                }
+                else -> {
+                    return JSONObject().apply {
+                        put("isError", true)
+                        put("content", JSONArray().apply {
+                            put(JSONObject().apply {
+                                put("type", "text")
+                                put("text", "Unknown tool: $toolName")
+                            })
+                        })
+                    }
+                }
+            }
+        } catch (e: Exception) {
+            return JSONObject().apply {
+                put("isError", true)
+                put("content", JSONArray().apply {
+                    put(JSONObject().apply {
+                        put("type", "text")
+                        put("text", "Tool execution error: ${e.message}")
+                    })
+                })
+            }
+        }
+
+        return JSONObject().apply {
+            put("content", content)
+        }
+    }
+
+    private suspend fun handleTerminalRest(
+        subPath: String,
+        httpMethod: String,
+        body: String,
+        query: String,
+        out: OutputStream
+    ) {
+        val tBridge = LocalTerminalBridge.instance
+        val bodyJson = try { JSONObject(body) } catch (_: Exception) { JSONObject() }
+
+        when (subPath) {
+            "sessions" -> {
+                sendResponse(out, 200, "application/json", tBridge.listSessionsJson().toString())
+            }
+            "send" -> {
+                val sessionId = bodyJson.optString("session_id").ifBlank { null }
+                val cmd = bodyJson.optString("command", "")
+                val ctrlKey = bodyJson.optString("control_key").ifBlank { null }
+                val appendEnter = bodyJson.optBoolean("append_enter", true)
+
+                val res = if (!ctrlKey.isNullOrBlank()) {
+                    tBridge.sendControlKey(sessionId, ctrlKey)
+                } else {
+                    tBridge.sendCommand(sessionId, cmd, appendEnter)
+                }
+                sendResponse(out, if (res.isSuccess) 200 else 500, "application/json", "{\"success\": ${res.isSuccess}}")
+            }
+            "read" -> {
+                val sessionId = bodyJson.optString("session_id").ifBlank { null }
+                val lines = bodyJson.optInt("lines_count", 100)
+                val mode = bodyJson.optString("mode", "last_command")
+                if (mode == "raw") {
+                    val res = tBridge.readTranscript(sessionId, lines)
+                    if (res.isSuccess) {
+                        val json = JSONObject().apply {
+                            put("success", true)
+                            put("transcript", res.getOrNull())
+                        }
+                        sendResponse(out, 200, "application/json", json.toString())
+                    } else {
+                        sendResponse(out, 500, "application/json", "{\"error\": \"${res.exceptionOrNull()?.message}\"}")
+                    }
+                } else {
+                    val res = tBridge.getLastExecution(sessionId, lines)
+                    if (res.isSuccess) {
+                        val json = JSONObject().apply {
+                            put("success", true)
+                            put("execution", res.getOrNull())
+                        }
+                        sendResponse(out, 200, "application/json", json.toString())
+                    } else {
+                        sendResponse(out, 500, "application/json", "{\"error\": \"${res.exceptionOrNull()?.message}\"}")
+                    }
+                }
+            }
+            "create" -> {
+                val workingDir = bodyJson.optString("working_dir").ifBlank { null }
+                val forceShell = bodyJson.optString("force_shell").ifBlank { null }
+                val res = tBridge.createSession(workingDir, forceShell)
+                if (res.isSuccess) {
+                    sendResponse(out, 200, "application/json", res.getOrNull()!!.toJsonObject().toString())
+                } else {
+                    sendResponse(out, 500, "application/json", "{\"error\": \"${res.exceptionOrNull()?.message}\"}")
+                }
+            }
+            else -> {
+                sendResponse(out, 404, "application/json", "{\"error\": \"Unknown terminal API\"}")
+            }
+        }
+    }
+}

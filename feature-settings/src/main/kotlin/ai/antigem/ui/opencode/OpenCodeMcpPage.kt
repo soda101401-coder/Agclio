@@ -105,15 +105,13 @@ private fun parsePairs(text: String, sep: Char): Map<String, String> =
  * but changed there.
  */
 @Composable
-fun OpenCodeMcpPage(backend: OpenCodeChatBackend, onOpenRea: () -> Unit = {}, onOpenReaGroups: () -> Unit = {}) {
+fun OpenCodeMcpPage(backend: OpenCodeChatBackend) {
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
     var servers by remember { mutableStateOf<List<OpenCodeBridgeClient.McpServer>>(emptyList()) }
     var loading by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     var draft by remember { mutableStateOf<McpDraft?>(null) }
-    var choosePlugin by remember { mutableStateOf(false) }
-    var showReaDialog by remember { mutableStateOf(false) }
 
     suspend fun reload() {
         loading = true
@@ -129,47 +127,14 @@ fun OpenCodeMcpPage(backend: OpenCodeChatBackend, onOpenRea: () -> Unit = {}, on
     val bridge = ai.antigem.data.remote.AndroidLocalBridgeServer
     fun local(name: String, path: String) = McpDraft(name = name, url = "http://127.0.0.1:${bridge.DEFAULT_PORT}$path", headers = lines(deviceHeaders))
     val presets = listOf(
-        OpenCodeMcpPreset("自定义插件 MCP", "选一个已安装的插件", DsRoundedIcons.Extensions, AppColors.primary, null),
-        OpenCodeMcpPreset("插件开发", "构建并测试 Agclio 插件", Icons.Outlined.DeveloperMode, AppColors.accentAlt, local(bridge.DEVELOPER_MCP_NAME, "/extension_developer")),
         OpenCodeMcpPreset("终端", "在终端里执行命令", DsRoundedIcons.Terminal, QuotaGreen, local("terminal_mcp", "/terminal")),
         OpenCodeMcpPreset("Android", "点按、输入并读取这台手机", DsRoundedIcons.Device, ai.antigem.theme.AppColors.accentTeal, local(bridge.ANDROID_AUTOMATION_MCP_NAME, "/android")),
         OpenCodeMcpPreset("笔记与待办", "读取并编辑你的笔记", Icons.Outlined.EditNote, ai.antigem.theme.AppColors.warning, local(bridge.NOTES_MCP_NAME, "/notes")),
         OpenCodeMcpPreset("主题", "创建并切换应用主题", Icons.Outlined.Palette, ai.antigem.theme.AppColors.accentAlt, local(bridge.THEME_MCP_NAME, "/theme")),
         OpenCodeMcpPreset("Stitch", "Google Stitch UI 设计 · API 密钥", Icons.Outlined.Palette, ai.antigem.theme.AppColors.accentPink,
             McpDraft(name = "stitch", url = "https://stitch.googleapis.com/mcp", headers = "X-Goog-Api-Key: ")),
-        // REA runs in the terminal's proot-distro Ubuntu; its tile picks the tool groups
-        OpenCodeMcpPreset("REA", "逆向工程 · APK 与原生", Icons.Outlined.BugReport, ai.antigem.theme.AppColors.accentPink, null),
         OpenCodeMcpPreset("自定义服务", "任何远程（HTTP）或本地（命令）服务", DsRoundedIcons.Add, AppColors.primary, McpDraft())
-    ).filterNotNull()
-    // REA servers: local servers running the rea-mcp launcher (name → env)
-    val reaServers = servers.mapNotNull { srv ->
-        val c = srv.config ?: return@mapNotNull null
-        val command = c.a("command")?.firstOrNull()?.let { (it as? JsonPrimitive)?.content }
-        if (c.str("type") != "local" || !ai.antigem.data.rea.ReaManager.isReaCommand(command)) return@mapNotNull null
-        srv.name to c.o("environment")?.mapValues { (it.value as? JsonPrimitive)?.content.orEmpty() }.orEmpty()
-    }.toMap()
-    if (showReaDialog) ai.antigem.ui.settings.ReaServerDialog(
-        agent = "OpenCode",
-        existing = reaServers,
-        takenNames = servers.map { it.name }.toSet(),
-        canReplace = true,
-        onDismiss = { showReaDialog = false },
-        onSave = { name, env ->
-            showReaDialog = false
-            scope.launch {
-                backend.client.addLocalMcp(name, listOf(ai.antigem.data.rea.ReaManager.LAUNCHER), env)
-                    .onSuccess { AppToastHelper.showToast("$name 已保存", ChatToastType.SUCCESS); reload() }
-                    .onFailure { AppToastHelper.showToast("无法保存：${it.message}", ChatToastType.ERROR) }
-            }
-        },
-        onOpenRea = { showReaDialog = false; onOpenRea() },
-        onOpenGroups = { showReaDialog = false; onOpenReaGroups() }
     )
-    if (choosePlugin) ai.antigem.ui.settings.WebViewExtensionMcpPicker(onDismiss = { choosePlugin = false }) { extension ->
-        val m = ai.antigem.ui.browser.BrowserExtensionManager.instance
-        draft = McpDraft(name = m.mcpServerName(extension.id), url = m.mcpUrl(extension.id), headers = lines(deviceHeaders))
-        choosePlugin = false
-    }
 
     AgentMcpHeader(servers.size, loading, { scope.launch { reload() } }, { draft = McpDraft() })
     DsGroupedCard {
@@ -235,15 +200,9 @@ fun OpenCodeMcpPage(backend: OpenCodeChatBackend, onOpenRea: () -> Unit = {}, on
     AgentMcpPresets(presets.filter { it.name != "自定义服务" }.map { p ->
         val draftValue = p.draft
         val name = draftValue?.name.orEmpty()
-        val isRea = p.name == "REA" && draftValue == null
-        val added = if (isRea) reaServers.isNotEmpty()
-            else name.isNotBlank() && servers.any { it.name == name || (bridge.isDeveloperMcpName(name) && bridge.isDeveloperMcpName(it.name)) }
-        AgentMcpPresetUi(p.name, p.subtitle, p.icon, added, isRea || !added) {
-            when {
-                isRea -> showReaDialog = true
-                draftValue == null -> choosePlugin = true
-                else -> draft = draftValue
-            }
+        val added = name.isNotBlank() && servers.any { it.name == name }
+        AgentMcpPresetUi(p.name, p.subtitle, p.icon, added, !added) {
+            if (draftValue != null) draft = draftValue
         }
     })
 

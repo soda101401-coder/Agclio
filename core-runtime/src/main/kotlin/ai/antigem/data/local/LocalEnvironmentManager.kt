@@ -109,8 +109,8 @@ object LocalEnvironmentManager {
     // Minimum 10 MB required for a real Termux bootstrap archive
     private const val MIN_BOOTSTRAP_SIZE_BYTES = 10 * 1024 * 1024L
 
-    private const val FORK_REPO = "Soda14615/antigem"
-    const val RUNTIME_MANIFEST_URL = "https://raw.githubusercontent.com/$FORK_REPO/zh-cn/runtime.json"
+    private const val FORK_REPO = "Soda14615/Agclio"
+    const val RUNTIME_MANIFEST_URL = "https://raw.githubusercontent.com/$FORK_REPO/main/runtime.json"
     private const val FORK_DOWNLOAD_PREFIX = "https://github.com/$FORK_REPO/releases/download/"
 
     const val HARDCODED_ROOTFS_TAG = "runtime-2026.11.22-arm64"
@@ -145,7 +145,7 @@ object LocalEnvironmentManager {
 
     /**
      * Parses `runtime.json` and returns the matching artifact for [targetAbi] only if it is compatible with
-     * [apkVersionCode] and [deviceSdk] and points to our own `Soda14615/antigem` release channel.
+     * [apkVersionCode] and [deviceSdk] and points to our own `Soda14615/Agclio` release channel.
      */
     internal fun parseRuntimeArtifact(
         rawJson: String,
@@ -201,7 +201,7 @@ object LocalEnvironmentManager {
 
     /**
      * Resolves the current Android 17 ARM64 runtime metadata from our `runtime.json` manifest, falling back strictly
-     * to our built-in `Soda14615/antigem` Android 17 ARM64 release when offline or unreachable.
+     * to our built-in `Soda14615/Agclio` Android 17 ARM64 release when offline or unreachable.
      */
     internal fun resolveRuntimeArtifact(): RuntimeArtifact? {
         return runCatching {

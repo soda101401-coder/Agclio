@@ -174,7 +174,7 @@ class CrashActivity : ComponentActivity() {
     private fun toast(@StringRes message: Int) = Toast.makeText(this, message, Toast.LENGTH_LONG).show()
 
     private companion object {
-        const val ISSUES_URL = "https://github.com/Santoshkurmi/antigem/issues/new"
+        const val ISSUES_URL = "https://github.com/Soda14615/Agclio/issues/new"
         const val MAX_URL_CHARS = 7500
     }
 }

@@ -56,7 +56,6 @@ private fun groupOf(type: String): SlashGroup = when (type) {
     "app" -> SlashGroup(R.string.main_ui_opens_in_the_app, DsRoundedIcons.External, AppColors.primary)
     "command" -> SlashGroup(R.string.main_ui_commands, DsRoundedIcons.Terminal, AppColors.primary)
     "custom" -> SlashGroup(R.string.main_ui_custom_commands, DsRoundedIcons.Agent, AppColors.primary)
-    "plugin" -> SlashGroup(R.string.main_ui_custom_antigem_plugins, DsRoundedIcons.Extensions, AppColors.primary)
     else -> SlashGroup(R.string.main_ui_skills_plugins, DsRoundedIcons.Extensions, QuotaGreen)
 }
 
@@ -130,9 +129,7 @@ private fun SlashRow(item: SlashCommandItem, group: SlashGroup, query: String, r
             Modifier.size(30.dp).clip(RoundedCornerShape(9.dp)).background(group.color.copy(alpha = 0.13f)),
             contentAlignment = Alignment.Center
         ) {
-            // Custom AntiGem plugins carry their icon file in path
-            if (item.type == "plugin" && item.path.isNotBlank()) ai.antigem.ui.settings.PluginIcon(item.path, 30.dp)
-            else Icon(if (item.type == "skill" && item.pluginName == null) DsRoundedIcons.Agent else group.icon, null, tint = group.color, modifier = Modifier.size(16.dp))
+            Icon(if (item.type == "skill" && item.pluginName == null) DsRoundedIcons.Agent else group.icon, null, tint = group.color, modifier = Modifier.size(16.dp))
         }
         Spacer(Modifier.width(10.dp))
         Column(Modifier.weight(1f)) {

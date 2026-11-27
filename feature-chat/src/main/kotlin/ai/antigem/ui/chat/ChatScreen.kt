@@ -272,11 +272,6 @@ fun ChatScreen(
         }
     }
 
-    // Avoid right-edge floating switcher overlapping the history drawer or empty new-chat screen
-    ai.antigem.ui.components.SuppressFloatingSwitcher(
-        active = drawerState.isOpen || drawerState.targetValue == DrawerValue.Open || messages.isEmpty()
-    )
-
     LaunchedEffect(drawerState.isOpen) {
         if (drawerState.isOpen) {
             viewModel.onDrawerOpened()
@@ -285,7 +280,6 @@ fun ChatScreen(
 
     var showModelSelector by remember { mutableStateOf(false) }
     var paseoTurnBehavior by remember(currentConv?.id) { mutableStateOf("steer") }
-    var showTerminalInspector by remember { mutableStateOf(false) }
     var showLocalTerminalDialog by rememberSaveable { mutableStateOf(false) }
     var showPaseoWorkspaceDialog by rememberSaveable { mutableStateOf(false) }
     var paseoDelegateParent by remember { mutableStateOf<String?>(null) }
@@ -1868,8 +1862,6 @@ fun ChatScreen(
         usedProjects = usedProjects,
         showStopConfirmDialog = showStopConfirmDialog,
         onDismissStopConfirm = { showStopConfirmDialog = false },
-        showTerminalInspector = showTerminalInspector,
-        onDismissTerminalInspector = { showTerminalInspector = false },
         showLocalTerminalDialog = showLocalTerminalDialog,
         onDismissLocalTerminal = { showLocalTerminalDialog = false },
         showLocalServerOutputDialog = showLocalServerOutputDialog,

@@ -33,8 +33,6 @@ enum class UbuntuRelease(val version: String, val label: String) {
 sealed class ChrootSource {
     /** Ubuntu Base from cdimage.ubuntu.com: the newest point release, checked against Ubuntu's SHA256SUMS. */
     data class Official(val release: UbuntuRelease) : ChrootSource()
-    /** AntiGem's preconfigured Ubuntu from its GitHub release. */
-    object Prebuilt : ChrootSource()
     data class Url(val url: String, val sha256: String?) : ChrootSource()
     data class LocalFile(val uri: Uri, val displayName: String) : ChrootSource()
 }
@@ -89,9 +87,6 @@ data class ChrootInstallState(
 /** Installs an Ubuntu chroot (the full-page setup in Settings and at first launch). */
 object ChrootInstaller {
     private const val TAG = "ChrootInstaller"
-    const val PREBUILT_REPO = "Santoshkurmi/antigem"
-    const val PREBUILT_TAG = "chroot-ubuntu-v1"
-    const val PREBUILT_PAGE = "https://github.com/$PREBUILT_REPO/releases/tag/$PREBUILT_TAG"
     private const val MIN_FREE_BYTES = 1L shl 30
 
     private val http = OkHttpClient.Builder()
@@ -130,17 +125,7 @@ object ChrootInstaller {
 
     private class InstallError(message: String) : Exception(message)
 
-    fun prebuiltAsset(): String = "ubuntu-24.04-antigem-${if (ChrootManager.defaultArch() == "x86_64") "amd64" else "arm64"}.tar.xz"
-    fun prebuiltUrl(): String = "https://github.com/$PREBUILT_REPO/releases/download/$PREBUILT_TAG/${prebuiltAsset()}"
-
-    /** Whether AntiGem's prebuilt image is published for this CPU (null: no answer). */
-    suspend fun prebuiltAvailable(): Boolean? = withContext(Dispatchers.IO) {
-        try {
-            http.newCall(Request.Builder().url(prebuiltUrl()).head().build()).execute().use { it.isSuccessful }
-        } catch (_: Exception) {
-            null
-        }
-    }
+    fun cleanImageAsset(): String = "ubuntu-24.04-agclio-${if (ChrootManager.defaultArch() == "x86_64") "amd64" else "arm64"}.tar.xz"
 
     fun start(context: Context, request: ChrootInstallRequest) {
         if (job?.isActive == true) return
@@ -238,11 +223,6 @@ object ChrootInstaller {
         set(ChrootInstallStep.DOWNLOAD, "正在查找版本…")
         val (url, sha) = when (source) {
             is ChrootSource.Official -> resolveOfficial(source.release)
-            is ChrootSource.Prebuilt -> {
-                val shaText = httpText("${prebuiltUrl()}.sha256")
-                    ?: throw InstallError("AntiGem 预构建的 Ubuntu 尚未发布（$PREBUILT_PAGE）。请改选官方 Ubuntu。")
-                prebuiltUrl() to shaText.trim().split(Regex("\\s+")).firstOrNull()
-            }
             is ChrootSource.Url -> source.url to source.sha256?.trim()?.lowercase()?.takeIf { it.matches(Regex("^[0-9a-f]{64}$")) }
             is ChrootSource.LocalFile -> error("no download for a local file")
         }
@@ -509,7 +489,6 @@ object ChrootInstaller {
 
     fun sourceLabel(source: ChrootSource): String = when (source) {
         is ChrootSource.Official -> "官方 ${source.release.label}"
-        is ChrootSource.Prebuilt -> "AntiGem 预构建（$PREBUILT_TAG）"
         is ChrootSource.Url -> "链接 ${source.url.take(200)}"
         is ChrootSource.LocalFile -> "文件 ${source.displayName.take(120)}"
     }

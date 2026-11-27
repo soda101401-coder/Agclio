@@ -170,9 +170,7 @@ fun OpenCodeSettingsGroup(backend: OpenCodeChatBackend, cardBg: Color, onOpen: (
 @Composable
 fun OpenCodeSettingsScreen(
     backend: OpenCodeChatBackend,
-    page: OpenCodeSettingsPage = OpenCodeSettingsPage.SERVER,
-    onOpenRea: () -> Unit = {},
-    onOpenReaGroups: () -> Unit = {}
+    page: OpenCodeSettingsPage = OpenCodeSettingsPage.SERVER
 ) {
     if (page == OpenCodeSettingsPage.SKILLS) {
         Column(
@@ -399,7 +397,7 @@ fun OpenCodeSettingsScreen(
                 leadingIcon = DsRoundedIcons.Add
             )
         }
-        if (page == OpenCodeSettingsPage.MCP) OpenCodeMcpPage(backend, onOpenRea, onOpenReaGroups)
+        if (page == OpenCodeSettingsPage.MCP) OpenCodeMcpPage(backend)
         Spacer(Modifier.height(24.dp))
     }
 

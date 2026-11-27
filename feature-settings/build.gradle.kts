@@ -39,7 +39,6 @@ dependencies {
     implementation(project(":core-ui-resources"))
     implementation(project(":core-device"))
     implementation(project(":core-bridge-api"))
-    implementation(project(":feature-browser"))
 
     val composeBom = platform(libs.androidx.compose.bom)
     api(composeBom)

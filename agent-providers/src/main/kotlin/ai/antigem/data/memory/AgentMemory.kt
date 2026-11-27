@@ -43,6 +43,10 @@ object AgentMemory {
     /** Keep a cleaned copy of every chat (the user's messages and the replies) the agents can look up. */
     val saveHistory: StateFlow<Boolean> = _saveHistory.asStateFlow()
 
+    private val _allowRemoteSync = MutableStateFlow(false)
+    /** Explicit opt-in required before syncing memories or chat history to a remote server bridge. */
+    val allowRemoteSync: StateFlow<Boolean> = _allowRemoteSync.asStateFlow()
+
     private val _changes = MutableStateFlow(0)
     /** Bumps when memories changed (a reply saved one, or the settings screen did): lists reload. */
     val changes: StateFlow<Int> = _changes.asStateFlow()
@@ -59,6 +63,7 @@ object AgentMemory {
         }
         _listLimit.value = p.getInt("list_limit", DEFAULT_LIST_LIMIT).coerceIn(0, MAX_LIST_LIMIT)
         _saveHistory.value = p.getBoolean("save_history", true)
+        _allowRemoteSync.value = p.getBoolean("allow_remote_sync", false)
         synchronized(resend) { p.getStringSet("resend", emptySet())?.let { resend.addAll(it) } }
         sp = p
     }
@@ -83,9 +88,16 @@ object AgentMemory {
         sp?.edit()?.putBoolean("save_history", on)?.apply()
     }
 
+    fun setAllowRemoteSync(on: Boolean) {
+        _allowRemoteSync.value = on
+        sp?.edit()?.putBoolean("allow_remote_sync", on)?.apply()
+    }
+
+    fun isRemoteSyncAllowed(): Boolean = !AuthPreferences.isRemoteEndpoint() || _allowRemoteSync.value
+
     fun changed() = _changes.update { it + 1 }
 
-    fun isOnFor(agent: AgentKind?): Boolean = agent != null && _enabled.value && agent in _agents.value
+    fun isOnFor(agent: AgentKind?): Boolean = agent != null && _enabled.value && agent in _agents.value && isRemoteSyncAllowed()
 
     /** The message about to go out needs the memory text: a chat's first message, or its first after compaction. */
     fun wants(agent: AgentKind?, chatId: String?, hasEarlierMessages: Boolean): Boolean {
