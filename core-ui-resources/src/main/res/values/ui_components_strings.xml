@@ -434,4 +434,6 @@
     <string name="markdown_content_agent_execution_error">"Agent Execution Error"</string>
     <string name="markdown_content_execution_notice">"Execution Notice"</string>
     <string name="git_clone_dialog_same_as_repository">Same as repository</string>
+    <string name="shared_chat_viewer_modal_title">Shared chat</string>
+    <string name="shared_chat_viewer_modal_read_only">Read-only</string>
 </resources>
