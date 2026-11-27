@@ -96,20 +96,20 @@ object SharedTools {
         verifiedRelease(target, tool, version)
     }.getOrNull()
 
-    // Go components.Store publishes this release only after verifying the npm archive.
-    private fun bindCli(root: File, id: String, entrypoint: String, libc: RuntimeLibc): Mount? = runCatching {
+    // Go components.Store validates and publishes CLI releases before activating the version.
+    private fun bindCli(root: File, id: String, libc: RuntimeLibc): Mount? = runCatching {
         val target = target(root, id) ?: return@runCatching null
         val version = activeVersion(target) ?: return@runCatching null
         val release = File(target, version)
-        val entry = File(release, entrypoint)
+        val entry = File(release, id)
         if (!Files.isDirectory(release.toPath(), NOFOLLOW_LINKS) ||
             !Files.isRegularFile(entry.toPath(), NOFOLLOW_LINKS) || !entry.canExecute() ||
             release.canonicalFile != release.absoluteFile || entry.canonicalFile != entry.absoluteFile ||
             ':' in release.path || '\n' in release.path) return@runCatching null
         val elf = RuntimeElf.read(entry) ?: return@runCatching null
-        if (elf.abi != "arm64-v8a" || elf.libc != libc) return@runCatching null
+        if (elf.abi != "arm64-v8a" || (elf.interpreter != null && elf.libc != libc)) return@runCatching null
         val guest = "/opt/agclio/cli/$id"
-        Mount(release.absolutePath, guest, File(guest, entrypoint).parent ?: return@runCatching null)
+        Mount(release.absolutePath, guest, guest)
     }.getOrNull()
 
     fun version(context: Context, tool: SharedTool): String? = activeRelease(root(context), tool)?.name
@@ -304,7 +304,9 @@ object SharedTools {
             require(':' !in release.path && '\n' !in release.path)
             Mount(release.absolutePath, "/opt/agclio/tools/${tool.id}")
         }
-        val cli = listOfNotNull(bindCli(root, "opencode", "opencode", distro.libc))
+        val cli = listOf("codex", "claude", "opencode", "agy").mapNotNull { id ->
+            bindCli(root, id, distro.libc)
+        }
         return Binding(cli + mounts, SharedAndroidSdk.layout(root, active))
     }
 
