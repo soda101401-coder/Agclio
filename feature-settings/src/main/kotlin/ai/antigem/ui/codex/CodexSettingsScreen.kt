@@ -186,6 +186,7 @@ fun CodexSettingsScreen(
         verticalArrangement = Arrangement.spacedBy(SettingsDesign.GroupSpacing)
     ) {
         // ---- account
+        if (page == CodexSettingsPage.ACCOUNT) SiwcAccountEntry()
         if (page == CodexSettingsPage.ACCOUNT) SettingsContentCard {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 ai.antigem.ui.components.AgentBrandLogo(agent = ai.antigem.domain.model.AgentKind.CODEX, size = 32.dp, tone = ai.antigem.ui.components.BrandLogoTone.BrandColor, contentDescription = "Codex")

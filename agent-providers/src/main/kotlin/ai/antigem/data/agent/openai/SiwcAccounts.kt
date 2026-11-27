@@ -65,12 +65,12 @@ private class SiwcStorage(context: Context) {
     }
 
     fun load(): SavedState {
-        if (!file.baseFile.exists()) {
+        val bytes = try { file.readFully() } catch (missing: java.io.FileNotFoundException) {
+            if (file.baseFile.exists() || File(file.baseFile.path + ".bak").exists()) throw missing
             val state = SavedState("urn:uuid:" + UUID.randomUUID())
             save(state)
             return state
         }
-        val bytes = file.readFully()
         require(bytes.size in 29..(4 * 1024 * 1024) && bytes[0] == 1.toByte())
         val cipher = Cipher.getInstance("AES/GCM/NoPadding")
         cipher.init(Cipher.DECRYPT_MODE, key(false), GCMParameterSpec(128, bytes.copyOfRange(1, 13)))
@@ -93,7 +93,7 @@ private class SiwcStorage(context: Context) {
 class SiwcAccounts private constructor(context: Context) {
     private val storage = SiwcStorage(context.applicationContext)
     private val lock = Mutex()
-    private data class Running(val accountId: String, val source: EventSource)
+    private data class Running(val accountId: String, val source: EventSource, val stop: () -> Unit)
     private val running = ConcurrentHashMap<String, Running>()
 
     suspend fun state(): SiwcAccountState = withContext(Dispatchers.IO) { lock.withLock { storage.load().summary() } }
@@ -145,7 +145,7 @@ class SiwcAccounts private constructor(context: Context) {
         lock.withLock {
             val state = storage.load()
             val account = state.accounts.first { it.id == id }
-            running.values.filter { it.accountId == id }.forEach { it.source.cancel() }
+            running.values.filter { it.accountId == id }.forEach { it.stop(); it.source.cancel() }
             val confirmed = account.refreshToken?.let { token ->
                 runCatching { SiwcProtocol.revoke(id, token) }.getOrDefault(false)
             } ?: true
@@ -204,7 +204,11 @@ class SiwcAccounts private constructor(context: Context) {
                     EventSources.createFactory(SiwcProtocol.http).newEventSource(request, object : EventSourceListener() {
                         override fun onEvent(eventSource: EventSource, id: String?, type: String?, data: String) {
                             val event = runCatching { Json.parseToJsonElement(data) as? JsonObject }.getOrNull()
-                                ?: return
+                            if (event == null) {
+                                close(SiwcException("invalid_stream_event"))
+                                eventSource.cancel()
+                                return
+                            }
                             when (event.string("type") ?: type) {
                                 "response.completed" -> {
                                     trySendBlocking(event)
@@ -222,9 +226,9 @@ class SiwcAccounts private constructor(context: Context) {
                         }
                         override fun onClosed(eventSource: EventSource) { close(SiwcException("stream_ended_without_completion")) }
                         override fun onFailure(eventSource: EventSource, t: Throwable?, response: Response?) {
-                            close(SiwcException(response?.let { "http_" + it.code } ?: "stream_interrupted"))
+                            close(SiwcException(SiwcProtocol.streamError(response)))
                         }
-                    }).also { running[streamId] = Running(id, it) }
+                    }).also { running[streamId] = Running(id, it) { close(SiwcException("signed_out")) } }
                 }
             }
             awaitClose { running.remove(streamId); source.cancel() }
@@ -242,6 +246,7 @@ class SiwcAccounts private constructor(context: Context) {
         }
 
     companion object {
+        const val USAGE_URL = "https://chatgpt.com/settings/usage"
         @Volatile private var instance: SiwcAccounts? = null
         fun get(context: Context): SiwcAccounts = instance ?: synchronized(this) {
             instance ?: SiwcAccounts(context).also { instance = it }

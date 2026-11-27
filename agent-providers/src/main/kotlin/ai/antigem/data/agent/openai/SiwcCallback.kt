@@ -11,7 +11,9 @@ import java.net.SocketTimeoutException
 import java.nio.charset.StandardCharsets
 import java.security.MessageDigest
 
-internal data class SiwcCode(val code: String, val clientId: String)
+internal data class SiwcCode(val code: String, val clientId: String) {
+    override fun toString() = "SiwcCode(redacted)"
+}
 
 /** One short-lived loopback listener; no public server, cookies or credential-bearing browser storage. */
 internal class SiwcCallback : Closeable {
@@ -25,19 +27,20 @@ internal class SiwcCallback : Closeable {
             val socket = try { listener.accept() } catch (_: SocketTimeoutException) { continue }
             socket.use {
                 it.soTimeout = 1500
-                val line = try { line(it.getInputStream()) } catch (_: Exception) { null }
+                val line = try { readLineBounded(it.getInputStream()) } catch (_: Exception) { null }
                 val parts = line?.split(' ')
                 val path = parts?.getOrNull(1)?.takeIf { p -> p.startsWith(SiwcProtocol.CALLBACK_PATH + "?") }
                 val url = path?.let { p -> ("http://127.0.0.1:" + listener.localPort + p).toHttpUrlOrNull() }
-                val valid = parts?.size == 3 && parts[0] == "GET" && url?.encodedPath == SiwcProtocol.CALLBACK_PATH &&
+                val valid = parts != null && parts.size == 3 && parts[0] == "GET" &&
+                    url != null && url.encodedPath == SiwcProtocol.CALLBACK_PATH &&
                     url.queryParameterValues("state").singleOrNull()?.let { returned ->
                         MessageDigest.isEqual(state.toByteArray(), returned.toByteArray())
                     } == true
                 val result = if (valid && url != null) {
-                    val error = url.queryParameterValues("error").singleOrNull()
-                    if (error != null) {
-                        reply(it.getOutputStream(), true)
-                        throw SiwcException(SiwcProtocol.errorCode(error))
+                    val errors = url.queryParameterValues("error")
+                    if (errors.isNotEmpty()) {
+                        reply(it.getOutputStream(), errors.size == 1)
+                        throw SiwcException(SiwcProtocol.errorCode(errors.singleOrNull()))
                     }
                     val code = url.queryParameterValues("code").singleOrNull()?.takeIf { c -> c.isNotBlank() && c.length <= 8192 }
                     val returnedIds = url.queryParameterValues("client_id")
@@ -52,9 +55,11 @@ internal class SiwcCallback : Closeable {
         throw SiwcException("authorization_timeout")
     }
 
-    private fun line(input: InputStream): String {
+    private fun readLineBounded(input: InputStream): String {
         val bytes = java.io.ByteArrayOutputStream()
+        val deadline = System.nanoTime() + 3_000_000_000L
         repeat(16_384) {
+            if (System.nanoTime() >= deadline) throw SiwcException("invalid_callback")
             val b = input.read()
             if (b == -1 || b == 10) return bytes.toString(StandardCharsets.US_ASCII.name()).trimEnd('\r')
             bytes.write(b)

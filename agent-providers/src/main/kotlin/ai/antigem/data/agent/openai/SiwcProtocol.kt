@@ -27,7 +27,6 @@ internal object SiwcProtocol {
     const val DYNAMIC_CLIENT = "dynamic_agent_client"
     const val SCOPES = "openid profile email offline_access resource.invoke chatgpt.tokens.use.direct"
     const val CALLBACK_PATH = "/auth/callback"
-    const val USAGE_URL = "https://chatgpt.com/"
     private val random = SecureRandom()
 
     val http = OkHttpClient.Builder()
@@ -117,6 +116,12 @@ internal object SiwcProtocol {
         val body = FormBody.Builder().add("client_id", clientId).add("token", refreshToken)
             .add("token_type_hint", "refresh_token").build()
         return http.newCall(Request.Builder().url(url).post(body).build()).execute().use { it.code == 200 }
+    }
+
+    fun streamError(response: Response?): String {
+        if (response == null) return "stream_interrupted"
+        val data = runCatching { Json.parseToJsonElement(response.peekBody(64L * 1024).string()) as? JsonObject }.getOrNull()
+        return errorCode((data?.get("error") as? JsonObject)?.text("code") ?: "http_" + response.code)
     }
 
     fun models(accessToken: String): List<SiwcModel> = parseModels(readJson(Request.Builder()
