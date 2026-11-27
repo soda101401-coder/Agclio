@@ -1,5 +1,7 @@
 package ai.antigem.ui.checkpoint
 
+import ai.antigem.ui.designsystem.DsActivityIndicator
+
 import ai.antigem.ui.designsystem.DsRoundedIcons
 
 import ai.antigem.core.resources.R
@@ -415,7 +417,7 @@ private fun CheckpointHistory(project: CheckpointProjectInfo, onBack: () -> Unit
         error?.let { Box(Modifier.padding(16.dp)) { Notice(Icons.Outlined.WarningAmber, AppColors.danger, it) } }
         val list = items
         if (list == null && error == null) {
-            Box(Modifier.fillMaxWidth().padding(30.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator(Modifier.size(22.dp), strokeWidth = 2.dp) }
+            Box(Modifier.fillMaxWidth().padding(30.dp), contentAlignment = Alignment.Center) { DsActivityIndicator(Modifier.size(22.dp), strokeWidth = 2.dp) }
         } else if (list != null && list.isEmpty()) {
             Text(stringResource(R.string.project_checkpoints_screen_no_checkpoints_left), fontSize = 13.sp, color = muted, modifier = Modifier.padding(20.dp))
         } else if (list != null) {

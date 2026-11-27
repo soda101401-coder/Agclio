@@ -63,6 +63,29 @@ def scan_color_review() -> None:
                 for match in COLOR_REVIEW_PATTERN.finditer(line):
                     print(f"  {kt.relative_to(ROOT).as_posix()}:{lineno}: {match.group(0)}")
 
+# Motion calls are review candidates, not violations: native gestures, media, and
+# the approved Agent execution renderer can legitimately use dedicated animation.
+MOTION_REVIEW_PATTERN = re.compile(
+    r"\b(?:AnimatedVisibility|AnimatedContent|animateContentSize|animate\w+AsState|"
+    r"rememberInfiniteTransition|tween|spring|keyframes|CircularProgressIndicator|LinearProgressIndicator)\s*\("
+)
+
+def scan_motion_review() -> None:
+    print("\n=== Motion review candidates ===")
+    for mod in RETAINED_MODULES + ["core-ui-theme", "core-navigation"]:
+        for kt in sorted((ROOT / mod / "src" / "main").rglob("*.kt")):
+            text = kt.read_text(encoding="utf-8", errors="ignore")
+            matches = [
+                f"{lineno}:{match.group(0).strip()}"
+                for lineno, line in enumerate(text.splitlines(), 1)
+                if not line.strip().startswith(("//", "*", "import "))
+                for match in MOTION_REVIEW_PATTERN.finditer(line)
+            ]
+            if matches:
+                common = "AppMotion" in text
+                reduced = "reducedMotion" in text or "LocalReducedMotion" in text
+                print(f"  {kt.relative_to(ROOT).as_posix()}: shared={common}, reduced={reduced}; " + ", ".join(matches))
+
 def scan() -> int:
     total = 0
     for mod in RETAINED_MODULES:
@@ -96,6 +119,7 @@ def scan() -> int:
         total += len(hits)
     print(f"\nTOTAL remaining raw Material3 primitive calls (excluding documented exceptions): {total}")
     scan_color_review()
+    scan_motion_review()
     return 0
 
 

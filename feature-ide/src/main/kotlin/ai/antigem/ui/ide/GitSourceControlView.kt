@@ -1,5 +1,7 @@
 package ai.antigem.ui.ide
 
+import ai.antigem.ui.designsystem.DsActivityIndicator
+
 import ai.antigem.ui.components.ChatToastType
 
 import ai.antigem.ui.components.AppToastHelper
@@ -1403,7 +1405,7 @@ private fun CommitLogRow(
 
                     if (isLoadingDetails) {
                         Box(modifier = Modifier.fillMaxWidth().padding(8.dp), contentAlignment = Alignment.Center) {
-                            CircularProgressIndicator(modifier = Modifier.size(16.dp), color = AppColors.primary, strokeWidth = 2.dp)
+                            DsActivityIndicator(modifier = Modifier.size(16.dp), color = AppColors.primary, strokeWidth = 2.dp)
                         }
                     } else if (details != null) {
                         if (details.body.isNotBlank()) {

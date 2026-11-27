@@ -1,5 +1,11 @@
 package ai.antigem.ui.files
 
+import ai.antigem.ui.designsystem.DsIndeterminateTrack
+
+import ai.antigem.ui.designsystem.DsActivityIndicator
+
+import ai.antigem.theme.AppMotion
+
 import ai.antigem.ui.components.rememberStoragePermission
 
 import ai.antigem.ui.designsystem.DsRoundedIcons
@@ -18,10 +24,6 @@ import android.content.ClipboardManager
 import android.content.Context
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.expandVertically
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
@@ -821,7 +823,7 @@ fun FileExplorer(
                     if (busy != null || loading || deepLoading) {
                         val p = busyProgress
                         if (p != null) LinearProgressIndicator(progress = { p }, modifier = Modifier.fillMaxWidth().height(2.dp))
-                        else LinearProgressIndicator(Modifier.fillMaxWidth().height(2.dp))
+                        else DsIndeterminateTrack(Modifier.fillMaxWidth().height(2.dp))
                     } else {
                         DsHairlineDivider()
                     }
@@ -830,14 +832,14 @@ fun FileExplorer(
         },
         bottomBar = {
             Column(Modifier.fillMaxWidth().navigationBarsPadding().imePadding()) {
-                AnimatedVisibility(busy != null, enter = fadeIn() + expandVertically(), exit = fadeOut() + shrinkVertically()) {
+                AnimatedVisibility(busy != null, enter = AppMotion.Transitions.expand(AntiGemDesign.reducedMotion), exit = AppMotion.Transitions.collapse(AntiGemDesign.reducedMotion)) {
                     Surface(
                         shape = RoundedCornerShape(14.dp),
                         color = MaterialTheme.colorScheme.inverseSurface,
                         modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp).fillMaxWidth()
                     ) {
                         Row(Modifier.padding(horizontal = 14.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-                            CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp, color = MaterialTheme.colorScheme.inverseOnSurface)
+                            DsActivityIndicator(Modifier.size(16.dp), strokeWidth = 2.dp, color = MaterialTheme.colorScheme.inverseOnSurface)
                             Spacer(Modifier.width(12.dp))
                             Text(
                                 (busy ?: "") + (busyProgress?.let { "  ${(it * 100).toInt()}%" } ?: ""),
@@ -885,7 +887,7 @@ fun FileExplorer(
             }
         },
         floatingActionButton = {
-            AnimatedVisibility(!selecting && !searching && loaded, enter = fadeIn(), exit = fadeOut()) {
+            AnimatedVisibility(!selecting && !searching && loaded, enter = AppMotion.Transitions.selectionEnter(AntiGemDesign.reducedMotion), exit = AppMotion.Transitions.selectionExit(AntiGemDesign.reducedMotion)) {
                 FloatingActionButton(
                     onClick = { createOpen = true },
                     modifier = Modifier.size(44.dp),
@@ -1037,7 +1039,7 @@ fun FileExplorer(
                         ) {
                             Box(contentAlignment = Alignment.Center) {
                                 if (refreshing) {
-                                    CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.5.dp)
+                                    DsActivityIndicator(Modifier.size(20.dp), strokeWidth = 2.5.dp)
                                 } else {
                                     CircularProgressIndicator(
                                         progress = { pullFraction },

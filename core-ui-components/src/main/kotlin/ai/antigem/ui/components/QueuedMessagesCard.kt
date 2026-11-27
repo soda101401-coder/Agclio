@@ -1,5 +1,7 @@
 package ai.antigem.ui.components
 
+import ai.antigem.ui.designsystem.DsActivityIndicator
+
 import ai.antigem.ui.designsystem.DsRoundedIcons
 
 import ai.antigem.core.resources.R
@@ -13,7 +15,6 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -105,7 +106,7 @@ private fun QueuedRow(msg: QueuedMessage, onSendNow: (String) -> Unit, onDelete:
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             ) else {
             // sent from here, not confirmed by the agent yet
-            CircularProgressIndicator(
+            DsActivityIndicator(
                 strokeWidth = 1.5.dp,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier

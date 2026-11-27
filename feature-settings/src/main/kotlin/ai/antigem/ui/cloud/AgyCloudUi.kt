@@ -1,5 +1,7 @@
 package ai.antigem.ui.cloud
 
+import ai.antigem.ui.designsystem.DsActivityIndicator
+
 import ai.antigem.ui.designsystem.DsRoundedIcons
 import ai.antigem.ui.designsystem.DsSectionHeader
 
@@ -56,7 +58,6 @@ import androidx.compose.material.icons.outlined.PlayArrow
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Terminal
 import androidx.compose.material.icons.outlined.Visibility
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -301,8 +302,7 @@ fun CloudProjectsDialog(
                             leadingIcon = DsRoundedIcons.Add
                         )
                         Spacer(Modifier.weight(1f))
-                        if (loading) CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
-                        else DsIconButton(icon = DsRoundedIcons.Refresh, label = stringResource(R.string.agent_sheet_ui_refresh), onClick = { scope.launch { AgyCloud.refreshProjects() } })
+                        DsIconButton(icon = DsRoundedIcons.Refresh, label = stringResource(R.string.agent_sheet_ui_refresh), loading = loading, onClick = { scope.launch { AgyCloud.refreshProjects() } })
                     }
                     if (error != null) Text(error!!, fontSize = 12.sp, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(vertical = 6.dp))
                     LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(10.dp), contentPadding = androidx.compose.foundation.layout.PaddingValues(vertical = 8.dp)) {
@@ -564,7 +564,7 @@ private fun ConnectionsTab(modifier: Modifier) {
             DsIconButton(icon = DsRoundedIcons.Refresh, label = stringResource(R.string.agent_sheet_ui_refresh), onClick = { reload++ })
         }
         if (error != null) Text(error!!, fontSize = 12.5.sp, color = MaterialTheme.colorScheme.error)
-        if (plugins == null && error == null) CircularProgressIndicator(Modifier.padding(16.dp).size(22.dp), strokeWidth = 2.dp)
+        if (plugins == null && error == null) DsActivityIndicator(Modifier.padding(16.dp).size(22.dp), strokeWidth = 2.dp)
         LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp), contentPadding = androidx.compose.foundation.layout.PaddingValues(vertical = 8.dp)) {
             items(plugins.orEmpty(), key = { it.id }) { p ->
                 Surface(shape = RoundedCornerShape(14.dp), color = dsGroupedCardColor(), modifier = Modifier.fillMaxWidth()) {

@@ -1,5 +1,7 @@
 package ai.antigem.ui.components
 
+import ai.antigem.ui.designsystem.DsActivityIndicator
+
 import ai.antigem.ui.designsystem.DsIconButton
 
 import ai.antigem.ui.designsystem.DsHairlineDivider
@@ -939,7 +941,7 @@ fun LocalTerminalContent(
                     Icon(DsRoundedIcons.Refresh, contentDescription = stringResource(R.string.agent_sheet_ui_refresh),
                         tint = AppColors.terminalFg, modifier = Modifier.size(DsRoundedIcons.messageSize))
                 } else if (isSyncingTmux) {
-                    CircularProgressIndicator(
+                    DsActivityIndicator(
                         modifier = Modifier
                             .padding(horizontal = 4.dp)
                             .size(12.dp),

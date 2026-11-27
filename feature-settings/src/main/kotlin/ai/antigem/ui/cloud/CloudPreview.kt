@@ -1,5 +1,7 @@
 package ai.antigem.ui.cloud
 
+import ai.antigem.ui.designsystem.DsIndeterminateTrack
+
 import ai.antigem.ui.designsystem.DsRoundedIcons
 
 import ai.antigem.theme.AppColors
@@ -35,7 +37,6 @@ import androidx.compose.material.icons.outlined.Cloud
 import androidx.compose.material.icons.outlined.OpenInBrowser
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material3.Icon
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -239,7 +240,7 @@ fun CloudPreviewDialog(conversationId: String, suggestedPorts: List<Int>, initia
                         }
                     }
                 }
-                Box(Modifier.height(2.dp).fillMaxWidth()) { if (loading) LinearProgressIndicator(Modifier.fillMaxWidth(), color = AppColors.info) }
+                Box(Modifier.height(2.dp).fillMaxWidth()) { if (loading) DsIndeterminateTrack(Modifier.fillMaxWidth(), color = AppColors.info) }
                 AndroidView(
                     modifier = Modifier.fillMaxSize(),
                     factory = { ctx ->

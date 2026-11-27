@@ -1,5 +1,11 @@
 package ai.antigem.ui.components
 
+import ai.antigem.ui.designsystem.DsActivityIndicator
+
+import ai.antigem.theme.AntiGemDesign
+
+import ai.antigem.theme.AppMotion
+
 import ai.antigem.ui.designsystem.DsRoundedIcons
 
 import ai.antigem.core.resources.R
@@ -24,8 +30,6 @@ import android.view.TextureView
 import android.view.ViewGroup
 import android.view.WindowManager
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -426,7 +430,7 @@ private fun VideoOverlay(
                 Box(Modifier.size(big).clip(CircleShape).background(Color.Black.copy(alpha = 0.55f)), contentAlignment = Alignment.Center) {
                     val p = c.taskProgress
                     if (p != null) CircularProgressIndicator(progress = { p }, color = Color.White, strokeWidth = 2.5.dp, modifier = Modifier.size(big * 0.5f))
-                    else CircularProgressIndicator(color = Color.White, strokeWidth = 2.5.dp, modifier = Modifier.size(big * 0.5f))
+                    else DsActivityIndicator(color = Color.White, strokeWidth = 2.5.dp, modifier = Modifier.size(big * 0.5f))
                 }
                 c.task?.let { label ->
                     Spacer(Modifier.height(6.dp))
@@ -465,7 +469,7 @@ private fun VideoOverlay(
         }
 
         // ----- player controls -----
-        AnimatedVisibility(visible = ready && controlsVisible, enter = fadeIn(), exit = fadeOut(), modifier = Modifier.fillMaxSize()) {
+        AnimatedVisibility(visible = ready && controlsVisible, enter = AppMotion.Transitions.selectionEnter(AntiGemDesign.reducedMotion), exit = AppMotion.Transitions.selectionExit(AntiGemDesign.reducedMotion), modifier = Modifier.fillMaxSize()) {
             Box(
                 Modifier
                     .fillMaxSize()

@@ -1,5 +1,7 @@
 package ai.antigem.ui.designsystem
 
+import androidx.compose.animation.core.snap
+
 import ai.antigem.theme.AntiGemDesign
 import ai.antigem.theme.AppMotion
 import ai.antigem.theme.LocalReducedMotion
@@ -181,7 +183,7 @@ fun <T> DsSlidingSelector(
 
     val morphProgress by animateFloatAsState(
         targetValue = if ((isPressed || dragging) && enabled && !reducedMotion) 1f else 0f,
-        animationSpec = AppMotion.Springs.pressFeedback(reducedMotion),
+        animationSpec = if (reducedMotion) snap() else AppMotion.Springs.pressFeedback(),
         label = "sliding_selector_morph"
     )
 

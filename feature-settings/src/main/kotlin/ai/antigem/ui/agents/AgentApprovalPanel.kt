@@ -1,5 +1,7 @@
 package ai.antigem.ui.agents
 
+import ai.antigem.theme.AppMotion
+
 import ai.antigem.ui.designsystem.DsRoundedIcons
 
 import ai.antigem.theme.AppColors
@@ -7,11 +9,6 @@ import ai.antigem.core.resources.R
 import androidx.compose.ui.res.stringResource
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.spring
-import androidx.compose.animation.core.tween
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -122,13 +119,13 @@ fun AgentApprovalPanel(
             return@LaunchedEffect
         }
         pulseScale.snapTo(0.985f)
-        pulseScale.animateTo(1.015f, tween(130))
-        pulseScale.animateTo(1f, spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessMediumLow))
+        pulseScale.animateTo(1.015f, AppMotion.standardTween(AppMotion.Durations.MICRO))
+        pulseScale.animateTo(1f, AppMotion.Springs.gentle())
     }
     AnimatedContent(
         targetState = item,
         contentKey = { it.key },
-        transitionSpec = { fadeIn(tween(180)) togetherWith fadeOut(tween(140)) },
+        transitionSpec = { AppMotion.Transitions.selectionEnter(reducedMotion) togetherWith AppMotion.Transitions.selectionExit(reducedMotion) },
         modifier = modifier
             .fillMaxWidth()
             .padding(horizontal = 14.dp, vertical = 6.dp)

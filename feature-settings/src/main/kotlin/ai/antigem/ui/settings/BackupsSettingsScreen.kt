@@ -5,6 +5,10 @@
 
 package ai.antigem.ui.settings
 
+import ai.antigem.ui.designsystem.DsIndeterminateTrack
+
+import ai.antigem.ui.designsystem.DsActivityIndicator
+
 import ai.antigem.data.local.TermuxStorageSetupManager
 import ai.antigem.ui.components.AppToastHelper
 import ai.antigem.ui.components.ChatToastType
@@ -266,7 +270,7 @@ internal fun FactoryResetDialogs(show: Boolean, onShown: () -> Unit) {
                         lineHeight = 19.sp
                     )
 
-                    CircularProgressIndicator(
+                    DsActivityIndicator(
                         modifier = Modifier.size(32.dp),
                         strokeWidth = 3.dp,
                         color = MaterialTheme.colorScheme.error
@@ -1424,7 +1428,7 @@ private fun ExecutionStatusDialog(
                     textAlign = TextAlign.Center
                 )
                 if (isRunning) {
-                    LinearProgressIndicator(
+                    DsIndeterminateTrack(
                         modifier = Modifier.fillMaxWidth(),
                         color = dsHighContrastFill()
                     )

@@ -1,5 +1,18 @@
 package ai.antigem.ui.designsystem
 
+import androidx.compose.ui.semantics.semantics
+
+import androidx.compose.ui.semantics.progressBarRangeInfo
+
+import androidx.compose.ui.semantics.ProgressBarRangeInfo
+
+import androidx.compose.ui.graphics.Color
+
+import androidx.compose.foundation.shape.CircleShape
+
+import androidx.compose.foundation.border
+
+
 import ai.antigem.theme.AntiGemDesign
 import ai.antigem.theme.AppMotion
 import ai.antigem.ui.components.ChatToast
@@ -113,6 +126,39 @@ fun DsProgress(
     }
 }
 
+/** Compact unknown-duration activity with a static, non-numeric reduced-motion state. */
+@Composable
+fun DsActivityIndicator(
+    modifier: Modifier = Modifier,
+    color: Color = MaterialTheme.colorScheme.onSurfaceVariant,
+    strokeWidth: Dp = AntiGemDesign.borders.strong
+) {
+    val sized = modifier.size(AntiGemDesign.iconSizes.md)
+    if (AntiGemDesign.reducedMotion) {
+        Box(sized.border(strokeWidth, color, CircleShape).semantics {
+            progressBarRangeInfo = ProgressBarRangeInfo.Indeterminate
+        })
+    } else {
+        CircularProgressIndicator(modifier = sized, color = color, strokeWidth = strokeWidth)
+    }
+}
+
+/** Compact unknown-duration track for existing toolbars and diff previews. */
+@Composable
+fun DsIndeterminateTrack(
+    modifier: Modifier = Modifier,
+    color: Color = dsHighContrastFill()
+) {
+    val track = modifier.height(AntiGemDesign.borders.strong)
+    if (AntiGemDesign.reducedMotion) {
+        Box(track.background(dsSoftSelectedFill()).semantics {
+            progressBarRangeInfo = ProgressBarRangeInfo.Indeterminate
+        })
+    } else {
+        LinearProgressIndicator(modifier = track, color = color, trackColor = dsSoftSelectedFill())
+    }
+}
+
 /** Localized label is required; no fake percent or endless shimmer for an unknown duration. */
 @Composable
 fun DsLoadingRow(label: String, modifier: Modifier = Modifier) {
@@ -122,11 +168,7 @@ fun DsLoadingRow(label: String, modifier: Modifier = Modifier) {
         horizontalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.sm)
     ) {
         if (!AntiGemDesign.reducedMotion) {
-            CircularProgressIndicator(
-                modifier = Modifier.size(AntiGemDesign.iconSizes.sm),
-                strokeWidth = AntiGemDesign.borders.strong,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
+            DsActivityIndicator(modifier = Modifier.size(AntiGemDesign.iconSizes.sm))
         }
         Text(label, style = AntiGemDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
@@ -230,10 +272,6 @@ fun DsDisclosureHeader(
 fun DsIndeterminateProgress(label: String, modifier: Modifier = Modifier) {
     Column(modifier, verticalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.sm)) {
         Text(label, style = AntiGemDesign.typography.rowSubtitle)
-        if (AntiGemDesign.reducedMotion) {
-            Box(Modifier.fillMaxWidth().height(AntiGemDesign.borders.strong).background(dsSoftSelectedFill()))
-        } else {
-            LinearProgressIndicator(modifier = Modifier.fillMaxWidth(), color = dsHighContrastFill(), trackColor = dsSoftSelectedFill())
-        }
+        DsIndeterminateTrack(Modifier.fillMaxWidth().height(AntiGemDesign.borders.strong))
     }
 }

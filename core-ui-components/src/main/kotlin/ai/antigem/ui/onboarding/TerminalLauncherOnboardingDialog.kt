@@ -1,5 +1,7 @@
 package ai.antigem.ui.onboarding
 
+import ai.antigem.ui.designsystem.DsExpandableContent
+
 import ai.antigem.ui.designsystem.DsRoundedIcons
 
 import ai.antigem.theme.AntiGemDesign
@@ -7,13 +9,6 @@ import ai.antigem.theme.AppColors
 import ai.antigem.ui.designsystem.DsRadioButton
 import ai.antigem.ui.designsystem.DsSwitch
 import ai.antigem.ui.designsystem.dsSoftSelectedFill
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.animateContentSize
-import androidx.compose.animation.core.tween
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.slideInVertically
-import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -260,16 +255,11 @@ fun TerminalLauncherOnboardingDialog(
                 }
 
                 // Icon & Name Style Selector (Shown when enabled)
-                AnimatedVisibility(
-                    visible = isEnabled,
-                    enter = fadeIn() + slideInVertically(animationSpec = tween(200)),
-                    exit = fadeOut() + slideOutVertically(animationSpec = tween(200))
-                ) {
+                DsExpandableContent(expanded = isEnabled) {
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(top = 12.dp)
-                            .animateContentSize()
                     ) {
                         Text(
                             text = stringResource(R.string.terminal_launcher_onboarding_dialog_select_icon_app_name),

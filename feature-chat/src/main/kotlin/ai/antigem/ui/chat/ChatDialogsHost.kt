@@ -18,9 +18,6 @@ import android.view.WindowManager
 import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
 import androidx.compose.animation.*
-import androidx.compose.animation.core.FastOutLinearInEasing
-import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -613,8 +610,8 @@ internal fun BoxScope.ChatUtilityDialogsHost(
     // Right-side Artifacts Drawer Modal Overlay (Opened via topbar/message button, 0 gesture conflicts, standard LTR)
     AnimatedVisibility(
         visible = showArtifactsDrawer,
-        enter = fadeIn(animationSpec = tween(220)),
-        exit = fadeOut(animationSpec = tween(200)),
+        enter = AppMotion.Transitions.sidePanelScrimEnter(LocalReducedMotion.current),
+        exit = AppMotion.Transitions.sidePanelScrimExit(LocalReducedMotion.current),
         modifier = Modifier
             .fillMaxSize()
             .zIndex(90000f)
@@ -630,14 +627,8 @@ internal fun BoxScope.ChatUtilityDialogsHost(
         ) {
             AnimatedVisibility(
                 visible = showArtifactsDrawer,
-                enter = slideInHorizontally(
-                    initialOffsetX = { it },
-                    animationSpec = tween(260, easing = FastOutSlowInEasing)
-                ),
-                exit = slideOutHorizontally(
-                    targetOffsetX = { it },
-                    animationSpec = tween(220, easing = FastOutSlowInEasing)
-                ),
+                enter = AppMotion.Transitions.sidePanelEnter(LocalReducedMotion.current, fade = false),
+                exit = AppMotion.Transitions.sidePanelExit(LocalReducedMotion.current, fade = false),
                 modifier = Modifier
                     .align(Alignment.CenterEnd)
                     .fillMaxHeight()

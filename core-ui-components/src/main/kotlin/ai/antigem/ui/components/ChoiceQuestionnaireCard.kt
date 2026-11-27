@@ -1,5 +1,7 @@
 package ai.antigem.ui.components
 
+import ai.antigem.ui.designsystem.DsExpandableContent
+
 import ai.antigem.ui.designsystem.DsRoundedIcons
 
 import ai.antigem.theme.AntiGemDesign
@@ -437,11 +439,7 @@ private fun QuestionBlockView(
             )
 
             // Inline text field revealed when "Other" is checked
-            AnimatedVisibility(
-                visible = isOtherChecked,
-                enter = fadeIn() + expandVertically(),
-                exit = fadeOut() + shrinkVertically()
-            ) {
+            DsExpandableContent(expanded = isOtherChecked) {
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()

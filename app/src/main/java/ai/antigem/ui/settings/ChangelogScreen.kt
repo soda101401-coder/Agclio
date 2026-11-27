@@ -1,5 +1,7 @@
 package ai.antigem.ui.settings
 
+import ai.antigem.theme.AppMotion
+
 import ai.antigem.ui.designsystem.DsRoundedIcons
 
 import ai.antigem.core.resources.R
@@ -252,7 +254,7 @@ private fun VersionCard(
     val primary = MaterialTheme.colorScheme.primary
     val border = if (version.isLatest) BorderStroke(1.2.dp, Brush.linearGradient(listOf(primary.copy(alpha = 0.7f), AppColors.accentAlt.copy(alpha = 0.5f))))
     else cardBorder
-    val chevron by animateFloatAsState(if (expanded) 180f else 0f, tween(220), label = "chevron")
+    val chevron by animateFloatAsState(if (expanded) 180f else 0f, AppMotion.standardTween(AppMotion.Durations.FAST, AntiGemDesign.reducedMotion), label = "chevron")
 
     Surface(modifier = modifier, shape = RoundedCornerShape(16.dp), color = cardBg, border = border) {
         Column(Modifier.clickable(onClick = onToggle).padding(start = 14.dp, end = 10.dp, top = 12.dp, bottom = 12.dp)) {

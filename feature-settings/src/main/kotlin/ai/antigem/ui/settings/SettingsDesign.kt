@@ -1,5 +1,7 @@
 package ai.antigem.ui.settings
 
+import ai.antigem.ui.designsystem.DsActivityIndicator
+
 import ai.antigem.ui.designsystem.DsRoundedIcons
 
 import ai.antigem.ui.designsystem.DsStatusTone
@@ -31,7 +33,6 @@ import androidx.compose.material.icons.outlined.Terminal
 import ai.antigem.ui.designsystem.DsIconButton
 import ai.antigem.ui.designsystem.DsConfirmDialog
 import ai.antigem.ui.designsystem.DsExpandableContent
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.ui.text.font.FontFamily
 
@@ -372,7 +373,7 @@ internal fun SettingsGroupCard(
 internal fun AgentSettingAction(title: String, icon: ImageVector, enabled: Boolean = true,
     busy: Boolean = false, destructive: Boolean = false, onClick: () -> Unit) {
     DsSettingsRow(title = title, icon = icon,
-        trailing = if (busy) { { CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp) } } else null,
+        trailing = if (busy) { { DsActivityIndicator(Modifier.size(18.dp), strokeWidth = 2.dp) } } else null,
         showChevron = !busy, destructive = destructive, enabled = enabled && !busy, onClick = onClick)
 }
 
@@ -428,8 +429,7 @@ internal fun AgentMcpHeader(count: Int, loading: Boolean, onRefresh: () -> Unit,
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         Text(stringResource(R.string.codex_mcp_page_servers, count.toString()),
             style = AntiGemDesign.typography.rowTitle, modifier = Modifier.weight(1f))
-        if (loading) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
-        else DsIconButton(icon = DsRoundedIcons.Refresh, label = stringResource(R.string.agent_sheet_ui_refresh), onClick = onRefresh)
+        DsIconButton(icon = DsRoundedIcons.Refresh, label = stringResource(R.string.agent_sheet_ui_refresh), onClick = onRefresh, loading = loading)
         DsIconButton(icon = DsRoundedIcons.Add, label = stringResource(R.string.browser_screen_add), onClick = onAdd)
     }
 }

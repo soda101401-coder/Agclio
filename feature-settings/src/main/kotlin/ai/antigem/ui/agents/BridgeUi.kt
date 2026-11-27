@@ -33,7 +33,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Refresh
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -130,8 +129,7 @@ fun AgyCliCard(modifier: Modifier = Modifier) {
                 ai.antigem.ui.components.AgentBrandLogo(agent = ai.antigem.domain.model.AgentKind.AGY, size = 32.dp, tone = ai.antigem.ui.components.BrandLogoTone.BrandColor, contentDescription = "Antigravity")
                 Spacer(Modifier.width(12.dp))
                 Text("Antigravity CLI", style = AntiGemDesign.typography.rowTitle, modifier = Modifier.weight(1f))
-                if (checking) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
-                else DsIconButton(icon = DsRoundedIcons.Refresh, label = stringResource(R.string.agent_sheet_ui_refresh), onClick = { BridgeInfo.refreshAgyCli() })
+                DsIconButton(icon = DsRoundedIcons.Refresh, label = stringResource(R.string.agent_sheet_ui_refresh), loading = checking, onClick = { BridgeInfo.refreshAgyCli() })
             }
             val running = job?.running == true
             when {

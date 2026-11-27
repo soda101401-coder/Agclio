@@ -1,5 +1,7 @@
 package ai.antigem.ui.ide
 
+import ai.antigem.ui.designsystem.DsActivityIndicator
+
 import ai.antigem.ui.designsystem.DsRoundedIcons
 
 import ai.antigem.core.resources.R
@@ -27,7 +29,6 @@ import androidx.compose.material.icons.filled.Contrast
 import androidx.compose.material.icons.filled.Image
 import androidx.compose.material.icons.filled.ZoomIn
 import androidx.compose.material.icons.filled.ZoomOut
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -180,7 +181,7 @@ fun ImageAssetViewer(
             // Loading / Error Overlay
             when (imageState) {
                 is AsyncImagePainter.State.Loading -> {
-                    CircularProgressIndicator(
+                    DsActivityIndicator(
                         color = MaterialTheme.colorScheme.primary,
                         modifier = Modifier.size(40.dp)
                     )

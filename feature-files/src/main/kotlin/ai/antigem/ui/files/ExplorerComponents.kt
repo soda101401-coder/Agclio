@@ -1,15 +1,13 @@
 package ai.antigem.ui.files
 
+import ai.antigem.theme.AppMotion
+
 import ai.antigem.ui.designsystem.DsRoundedIcons
 
 import ai.antigem.ui.designsystem.DsSelectionCheck
 import ai.antigem.core.resources.R
 import androidx.compose.ui.res.stringResource
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.scaleIn
-import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
@@ -280,7 +278,7 @@ internal fun EntryTile(
                     modifier = Modifier.fillMaxWidth()
                 )
             }
-            AnimatedVisibility(selecting, enter = fadeIn() + scaleIn(), exit = fadeOut() + scaleOut(), modifier = Modifier.align(Alignment.TopEnd).padding(6.dp)) {
+            AnimatedVisibility(selecting, enter = AppMotion.Transitions.selectionEnter(AntiGemDesign.reducedMotion), exit = AppMotion.Transitions.selectionExit(AntiGemDesign.reducedMotion), modifier = Modifier.align(Alignment.TopEnd).padding(6.dp)) {
                 SelectionMark(selected)
             }
         }

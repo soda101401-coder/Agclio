@@ -110,6 +110,25 @@ object AppMotion {
             if (reducedMotion) ExitTransition.None
             else fadeOut(standardTween(Durations.MICRO))
 
+        /** Full-width horizontal overlays retain their edge travel with common timing. */
+        fun sidePanelScrimEnter(reducedMotion: Boolean): EnterTransition =
+            if (reducedMotion) EnterTransition.None
+            else fadeIn(standardTween(Durations.EMPHASIZED))
+
+        fun sidePanelScrimExit(reducedMotion: Boolean): ExitTransition =
+            if (reducedMotion) ExitTransition.None
+            else fadeOut(standardTween(Durations.NORMAL))
+
+        fun sidePanelEnter(reducedMotion: Boolean, fade: Boolean = true): EnterTransition =
+            if (reducedMotion) EnterTransition.None
+            else slideInHorizontally(standardTween(Durations.EMPHASIZED)) { it } +
+                (if (fade) sidePanelScrimEnter(false) else EnterTransition.None)
+
+        fun sidePanelExit(reducedMotion: Boolean, fade: Boolean = true): ExitTransition =
+            if (reducedMotion) ExitTransition.None
+            else slideOutHorizontally(standardTween(Durations.NORMAL)) { it } +
+                (if (fade) sidePanelScrimExit(false) else ExitTransition.None)
+
         fun pageSwitch(reducedMotion: Boolean = false): ContentTransform {
             if (reducedMotion) {
                 return EnterTransition.None togetherWith ExitTransition.None

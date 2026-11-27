@@ -91,7 +91,7 @@ private fun PdfArtifactContent(file: File) {
         Box(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()), contentAlignment = Alignment.Center) {
             when {
                 shown != null -> Image(shown.bitmap.asImageBitmap(), contentDescription = null, modifier = Modifier.fillMaxWidth())
-                result == null -> CircularProgressIndicator()
+                result == null -> DsActivityIndicator()
                 else -> Text(stringResource(R.string.agclio_artifact_invalid_pdf))
             }
         }

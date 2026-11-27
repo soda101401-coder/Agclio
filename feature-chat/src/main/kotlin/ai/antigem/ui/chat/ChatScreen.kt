@@ -15,9 +15,6 @@ import android.view.WindowManager
 import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
 import androidx.compose.animation.*
-import androidx.compose.animation.core.FastOutLinearInEasing
-import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.scrollBy
@@ -1618,14 +1615,8 @@ fun ChatScreen(
     // Settings Full-Screen Animated Overlay
     AnimatedVisibility(
         visible = showSettingsDialog,
-        enter = slideInHorizontally(
-            initialOffsetX = { it },
-            animationSpec = tween(320, easing = FastOutSlowInEasing)
-        ) + fadeIn(animationSpec = tween(250)),
-        exit = slideOutHorizontally(
-            targetOffsetX = { it },
-            animationSpec = tween(280, easing = FastOutLinearInEasing)
-        ) + fadeOut(animationSpec = tween(200)),
+        enter = AppMotion.Transitions.sidePanelEnter(LocalReducedMotion.current),
+        exit = AppMotion.Transitions.sidePanelExit(LocalReducedMotion.current),
         modifier = Modifier.fillMaxSize()
     ) {
         SettingsDialog(

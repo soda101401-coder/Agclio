@@ -1,15 +1,17 @@
 package ai.antigem.ui.checkpoint
 
+import ai.antigem.ui.designsystem.DsIndeterminateTrack
+
+import ai.antigem.theme.AntiGemDesign
+
+import ai.antigem.theme.AppMotion
+
 import ai.antigem.ui.designsystem.DsRoundedIcons
 
 import ai.antigem.core.resources.R
 import androidx.compose.ui.res.stringResource
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateContentSize
-import androidx.compose.animation.expandVertically
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -118,7 +120,7 @@ fun CheckpointRestoreSheet(
     ) {
         Column(
             Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 18.dp).padding(bottom = 22.dp)
-                .navigationBarsPadding().animateContentSize()
+                .navigationBarsPadding().animateContentSize(animationSpec = AppMotion.standardTween(reducedMotion = AntiGemDesign.reducedMotion))
         ) {
             SheetHeader(checkpoint, onRestoreChat != null)
             Spacer(Modifier.height(14.dp))
@@ -382,7 +384,7 @@ private fun FileRow(projectPath: String, checkpointId: String, f: CheckpointFile
                 when {
                     f.binary -> Text(stringResource(R.string.checkpoint_restore_sheet_a_binary_file_it_is_put_back), fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     diffError != null -> Text(diffError!!, fontSize = 12.sp, color = AppColors.danger)
-                    diff == null -> LinearProgressIndicator(Modifier.fillMaxWidth().height(2.dp))
+                    diff == null -> DsIndeterminateTrack(Modifier.fillMaxWidth().height(2.dp))
                     else -> DiffBlock(diff!!)
                 }
             }

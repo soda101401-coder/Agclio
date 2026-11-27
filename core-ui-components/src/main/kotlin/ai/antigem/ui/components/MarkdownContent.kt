@@ -1,5 +1,7 @@
 package ai.antigem.ui.components
 
+import ai.antigem.ui.designsystem.DsActivityIndicator
+
 import ai.antigem.theme.AppMotion
 import ai.antigem.theme.AntiGemDesign
 import ai.antigem.ui.designsystem.DsExpandableContent
@@ -1527,7 +1529,7 @@ fun MarkdownImageView(
                 )
 
                 if (isImageLoading) {
-                    CircularProgressIndicator(
+                    DsActivityIndicator(
                         modifier = Modifier.size(24.dp),
                         strokeWidth = 2.dp,
                         color = MaterialTheme.colorScheme.primary

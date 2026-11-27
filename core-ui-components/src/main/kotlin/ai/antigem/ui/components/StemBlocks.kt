@@ -1,5 +1,7 @@
 package ai.antigem.ui.components
 
+import ai.antigem.ui.designsystem.DsActivityIndicator
+
 import ai.antigem.ui.designsystem.DsIconButton
 
 import ai.antigem.ui.designsystem.DsRoundedIcons
@@ -373,7 +375,7 @@ private fun TikzBody(code: String, isDark: Boolean, onSvg: (String) -> Unit) {
 @Composable
 private fun StemStatus(text: String, modifier: Modifier = Modifier) {
     Row(modifier.padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
-        CircularProgressIndicator(Modifier.size(14.dp), strokeWidth = 2.dp, color = AppColors.primary)
+        DsActivityIndicator(Modifier.size(14.dp), strokeWidth = 2.dp, color = AppColors.primary)
         Spacer(Modifier.width(8.dp))
         Text(text, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }

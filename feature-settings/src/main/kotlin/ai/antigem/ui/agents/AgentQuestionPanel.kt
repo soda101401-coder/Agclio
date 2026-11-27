@@ -1,19 +1,15 @@
 package ai.antigem.ui.agents
 
+import ai.antigem.ui.designsystem.DsExpandableContent
+
+import ai.antigem.theme.AppMotion
+
 import ai.antigem.ui.designsystem.DsRoundedIcons
 
 import ai.antigem.theme.AppColors
 import ai.antigem.core.resources.R
 import androidx.compose.ui.res.stringResource
 import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.expandVertically
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.shrinkVertically
-import androidx.compose.animation.slideInHorizontally
-import androidx.compose.animation.slideOutHorizontally
-import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -228,12 +224,11 @@ fun AgentQuestionPanel(
             )
         }
 
+        val reducedMotion = AntiGemDesign.reducedMotion
         AnimatedContent(
             targetState = page,
             transitionSpec = {
-                val forward = targetState > initialState
-                (slideInHorizontally { if (forward) it / 3 else -it / 3 } + fadeIn()) togetherWith
-                    (slideOutHorizontally { if (forward) -it / 3 else it / 3 } + fadeOut())
+                AppMotion.Transitions.horizontalPush(forward = targetState > initialState, reducedMotion = reducedMotion)
             },
             label = "question_page"
         ) { index ->
@@ -280,7 +275,7 @@ fun AgentQuestionPanel(
                             otherOn[q.id] = !isOn
                             if (!q.isMultiSelect && !isOn) selected[q.id] = emptySet()
                         }
-                        AnimatedVisibility(isOn, enter = expandVertically() + fadeIn(), exit = shrinkVertically() + fadeOut()) {
+                        DsExpandableContent(expanded = isOn) {
                             DsTextField(
                                 value = otherTexts[q.id].orEmpty(),
                                 onValueChange = { otherTexts[q.id] = it },

@@ -1,5 +1,7 @@
 package ai.antigem.ui.agents
 
+import ai.antigem.ui.designsystem.DsActivityIndicator
+
 import ai.antigem.ui.designsystem.DsRoundedIcons
 
 import ai.antigem.ui.designsystem.DsGroupedCard
@@ -26,7 +28,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Delete
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -149,7 +150,7 @@ fun AgyAccountsCard(
             )
             DsExpandableContent(expanded = expanded) {
             Column {
-            if (busy) CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
+            if (busy) DsActivityIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
             when {
                 st == null && error != null -> {
                     Text(error.orEmpty(), fontSize = 12.5.sp, color = MaterialTheme.colorScheme.error)

@@ -1,5 +1,11 @@
 package ai.antigem.ui.components
 
+import ai.antigem.ui.designsystem.DsActivityIndicator
+
+import ai.antigem.theme.AntiGemDesign
+
+import ai.antigem.theme.AppMotion
+
 import ai.antigem.ui.designsystem.DsRoundedIcons
 
 import ai.antigem.theme.AppColors
@@ -10,8 +16,6 @@ import android.net.Uri
 import android.util.Base64
 import android.util.Log
 import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
@@ -253,15 +257,16 @@ fun ChatAudioPlayer(
             ) {
                 Box(contentAlignment = Alignment.Center) {
                     if (isBuffering) {
-                        CircularProgressIndicator(
+                        DsActivityIndicator(
                             modifier = Modifier.size(18.dp),
                             color = Color.White,
                             strokeWidth = 2.dp
                         )
                     } else {
+                        val reducedMotion = AntiGemDesign.reducedMotion
                         AnimatedContent(
                             targetState = isPlaying,
-                            transitionSpec = { fadeIn() togetherWith fadeOut() },
+                            transitionSpec = { AppMotion.Transitions.selectionEnter(reducedMotion) togetherWith AppMotion.Transitions.selectionExit(reducedMotion) },
                             label = "playPauseIcon"
                         ) { playing ->
                             Icon(
