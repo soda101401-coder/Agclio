@@ -1,10 +1,6 @@
 package ai.antigem.ui.files
 
 import ai.antigem.ui.designsystem.DsSelectionCheck
-import androidx.compose.ui.graphics.vector.PathParser
-import androidx.compose.ui.graphics.StrokeJoin
-import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.SolidColor
 import ai.antigem.core.resources.R
 import androidx.compose.ui.res.stringResource
 import androidx.compose.animation.AnimatedVisibility
@@ -92,20 +88,9 @@ internal fun entrySubtitle(e: ExplorerEntry): String = if (e.isDir) {
 
 // ---------------- icon tile / thumbnail ----------------
 
-// Approved rounded, hollow folder silhouette. Shared by list, grid and folder confirmation.
-internal val ExplorerFolderVector: ImageVector by lazy {
-    ImageVector.Builder(name = "ExplorerFolder", defaultWidth = 30.dp, defaultHeight = 28.dp,
-        viewportWidth = 30f, viewportHeight = 28f)
-        .addPath(
-            pathData = PathParser().parsePathString("M3.5 9V7.5Q3.5 4.5 6.5 4.5H10Q11.2 4.5 12.1 5.7L13.3 7.2Q13.8 7.8 15 7.8H23.5Q26.5 7.8 26.5 10.8V20.5Q26.5 23.5 23.5 23.5H6.5Q3.5 23.5 3.5 20.5Z").toNodes(),
-            fill = null, stroke = SolidColor(Color.Black), strokeLineWidth = 2f,
-            strokeLineCap = StrokeCap.Round, strokeLineJoin = StrokeJoin.Round
-        ).build()
-}
-
 @Composable
 internal fun ExplorerFolderIcon(size: Dp, modifier: Modifier = Modifier) {
-    Icon(ExplorerFolderVector, contentDescription = null,
+    Icon(DsIconKind.Folder.vector, contentDescription = null,
         tint = if (isAppInDarkTheme()) Color.White else Color.Black,
         modifier = modifier.size(size))
 }

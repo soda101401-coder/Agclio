@@ -1,5 +1,6 @@
 package ai.antigem.ui.settings
 
+import ai.antigem.ui.designsystem.DsRoundedIcons
 import ai.antigem.theme.AntiGemDesign
 import ai.antigem.theme.AppColors
 import ai.antigem.ui.components.BrandLogo
@@ -69,9 +70,11 @@ fun SettingsRowGroup(items: List<SettingsRowItem>, cardBg: Color) {
 @Composable
 private fun SettingsRow(item: SettingsRowItem) {
     val colors = MaterialTheme.colorScheme
+    val roundedIcon = DsRoundedIcons.contains(item.icon)
     val iconTint = when {
         item.destructive -> AppColors.danger
         item.useBrandTint -> item.tint
+        roundedIcon -> DsRoundedIcons.foreground()
         else -> colors.onSurface.copy(alpha = 0.86f)
     }
     DsSettingsRow(
@@ -89,7 +92,7 @@ private fun SettingsRow(item: SettingsRowItem) {
                     imageVector = item.icon,
                     contentDescription = null,
                     tint = iconTint,
-                    modifier = Modifier.size(22.dp)
+                    modifier = Modifier.size(if (roundedIcon) DsRoundedIcons.settingsSize else 22.dp)
                 )
             }
         },
