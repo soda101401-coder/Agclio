@@ -5,13 +5,10 @@ import ai.antigem.data.agent.paseo.PaseoStartupPhase
 import ai.antigem.ui.designsystem.DsRoundedIcons
 
 import androidx.compose.material3.Icon
-import androidx.compose.material.icons.outlined.Link
-import androidx.compose.material.icons.outlined.Delete
-import androidx.compose.material.icons.outlined.Edit
-import androidx.compose.material.icons.outlined.Refresh
-import androidx.compose.material.icons.outlined.Add
-import androidx.compose.material.icons.outlined.Settings
-import androidx.compose.material.icons.outlined.Hub
+import androidx.compose.foundation.layout.size
+import androidx.compose.ui.res.stringResource
+import ai.antigem.core.resources.R
+import ai.antigem.ui.designsystem.DsLoadingRow
 import ai.antigem.ui.designsystem.DsEmptyState
 import ai.antigem.ui.designsystem.DsSelectionCheck
 import ai.antigem.ui.designsystem.DsExpandableContent
@@ -47,7 +44,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.ErrorOutline
-import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.WarningAmber
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -62,16 +58,13 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import java.net.URI
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.launch
 
-private enum class PaseoSettingsPage(val label: String) {
-    CONNECTION("连接"), MODELS("默认配置"), DIAGNOSTICS("诊断")
+private enum class PaseoSettingsPage(val labelRes: Int) {
+    CONNECTION(R.string.agclio_paseo_connection), MODELS(R.string.agclio_paseo_defaults), DIAGNOSTICS(R.string.agclio_paseo_diagnostics)
 }
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -90,17 +83,17 @@ fun PaseoSettingsScreen(backend: PaseoChatBackend) {
     val providers by backend.providers.collectAsState()
     val profiles by backend.profiles.collectAsState()
     val startupLabel = when (startupPhase) {
-        PaseoStartupPhase.IDLE -> "未连接"
-        PaseoStartupPhase.STARTING -> "启动中"
-        PaseoStartupPhase.CONNECTING -> "连接中"
-        PaseoStartupPhase.INITIALIZING -> "初始化中"
+        PaseoStartupPhase.IDLE -> stringResource(R.string.agclio_paseo_idle)
+        PaseoStartupPhase.STARTING -> stringResource(R.string.agclio_paseo_starting)
+        PaseoStartupPhase.CONNECTING -> stringResource(R.string.agclio_paseo_connecting)
+        PaseoStartupPhase.INITIALIZING -> stringResource(R.string.agclio_paseo_initializing)
         PaseoStartupPhase.READY -> when {
-            providers.none { it.available } -> "无可用 Provider"
-            toolsInjected == false -> "协作工具未启用"
-            toolsInjected == null -> "工具状态未确认"
-            else -> "已就绪"
+            providers.none { it.available } -> stringResource(R.string.agclio_paseo_no_provider)
+            toolsInjected == false -> stringResource(R.string.agclio_paseo_tools_disabled)
+            toolsInjected == null -> stringResource(R.string.agclio_paseo_tools_unknown)
+            else -> stringResource(R.string.agclio_paseo_ready)
         }
-        PaseoStartupPhase.FAILED -> "初始化失败"
+        PaseoStartupPhase.FAILED -> stringResource(R.string.agclio_paseo_startup_failed)
     }
     val startupTone = when {
         startupPhase == PaseoStartupPhase.FAILED -> DsStatusTone.DANGER
@@ -155,7 +148,7 @@ fun PaseoSettingsScreen(backend: PaseoChatBackend) {
         DsSettingsGroup(PaseoSettingsPage.entries.size) { index ->
             val item = PaseoSettingsPage.entries[index]
             DsSettingsRow(
-                title = item.label,
+                title = stringResource(item.labelRes),
                 icon = when (item) {
                     PaseoSettingsPage.CONNECTION -> DsRoundedIcons.Link
                     PaseoSettingsPage.MODELS -> DsRoundedIcons.Model
@@ -165,20 +158,20 @@ fun PaseoSettingsScreen(backend: PaseoChatBackend) {
                 onClick = { page = item }
             )
         }
-        FeatureGuideRow(title = "Paseo 使用指南", subtitle = "连接、启动与工具委派", onClick = { showGuide = true })
+        FeatureGuideRow(title = stringResource(R.string.agclio_paseo_guide), subtitle = stringResource(R.string.agclio_paseo_guide_subtitle), onClick = { showGuide = true })
     }
 
     page?.let { currentPage ->
-        SettingsSubPage(title = currentPage.label, onBack = { page = null }) {
+        SettingsSubPage(title = stringResource(currentPage.labelRes), onBack = { page = null }) {
             (startupError ?: error)?.takeIf(String::isNotBlank)?.let {
                 DsHintBanner(text = it, tone = DsStatusTone.DANGER)
             }
 
             if (currentPage == PaseoSettingsPage.CONNECTION) {
-                DsSectionHeader("Daemon 连接")
+                DsSectionHeader(stringResource(R.string.agclio_paseo_daemon_connection))
                 DsGroupedCard {
                     DsSettingsRow(
-                        title = if (saved.mode == PaseoConnectionMode.AUTO) "本机自动发现" else "手动 Host",
+                        title = if (saved.mode == PaseoConnectionMode.AUTO) stringResource(R.string.agclio_paseo_auto_discovery) else stringResource(R.string.agclio_paseo_manual_host),
                         subtitle = saved.endpoint,
                         icon = DsRoundedIcons.Link,
                         trailing = {
@@ -186,7 +179,7 @@ fun PaseoSettingsScreen(backend: PaseoChatBackend) {
                         }
                     )
                     DsHairlineDivider()
-                    DsSettingsRow(title = "编辑连接", icon = DsRoundedIcons.Edit, showChevron = true, onClick = {
+                    DsSettingsRow(title = stringResource(R.string.agclio_paseo_edit_connection), icon = DsRoundedIcons.Edit, showChevron = true, onClick = {
                         mode = saved.mode
                         endpoint = saved.endpoint
                         auth = saved.authMode
@@ -196,21 +189,21 @@ fun PaseoSettingsScreen(backend: PaseoChatBackend) {
                         showLocalEditor = true
                     })
                     DsHairlineDivider()
-                    DsSettingsRow(title = "测试连接", icon = DsRoundedIcons.About, onClick = backend::testConnection)
+                    DsSettingsRow(title = stringResource(R.string.agclio_paseo_test_connection), icon = DsRoundedIcons.About, enabled = connectionTest?.success != null || connectionTest == null, onClick = backend::testConnection)
                     DsHairlineDivider()
-                    DsSettingsRow(title = "重新连接", icon = DsRoundedIcons.Refresh, onClick = backend::reconnect)
+                    DsSettingsRow(title = stringResource(R.string.agclio_paseo_reconnect), icon = DsRoundedIcons.Refresh, onClick = backend::reconnect)
                 }
                 connectionTest?.let { result ->
-                    DsHintBanner(text = result.message, tone = when (result.success) {
-                        true -> DsStatusTone.SUCCESS
-                        false -> DsStatusTone.DANGER
-                        null -> DsStatusTone.NEUTRAL
-                    })
+                    when (result.success) {
+                        null -> DsLoadingRow(label = result.message)
+                        true -> DsHintBanner(text = result.message, tone = DsStatusTone.SUCCESS)
+                        false -> DsHintBanner(text = result.message, tone = DsStatusTone.DANGER)
+                    }
                 }
 
-                DsSectionHeader("远程 Hosts")
+                DsSectionHeader(stringResource(R.string.agclio_paseo_remote_hosts))
                 if (hosts.isEmpty()) {
-                    DsEmptyState(icon = DsRoundedIcons.Hub, title = "暂无远程 Host")
+                    DsEmptyState(icon = DsRoundedIcons.Hub, title = stringResource(R.string.agclio_paseo_no_hosts))
                 } else {
                     DsGroupedCard {
                         hosts.forEachIndexed { index, host ->
@@ -223,8 +216,8 @@ fun PaseoSettingsScreen(backend: PaseoChatBackend) {
                                 onToggle = {
                                     expandedHosts = if (expanded) expandedHosts - host.registrationId else expandedHosts + host.registrationId
                                 },
-                                summary = if (isSelected) "当前 · ${host.status}" else host.status,
-                                leading = { Icon(DsRoundedIcons.Hub, contentDescription = null) }
+                                summary = if (isSelected) stringResource(R.string.agclio_paseo_selected_host_status, host.status) else host.status,
+                                leading = { Icon(DsRoundedIcons.Hub, contentDescription = null, modifier = Modifier.size(DsRoundedIcons.settingsSize), tint = DsRoundedIcons.foreground()) }
                             )
                             DsExpandableContent(expanded = expanded) {
                                 Column(Modifier.padding(horizontal = AntiGemDesign.spacing.md, vertical = AntiGemDesign.spacing.sm),
@@ -233,7 +226,7 @@ fun PaseoSettingsScreen(backend: PaseoChatBackend) {
                                     host.error?.let { DsHintBanner(text = it, tone = DsStatusTone.DANGER) }
                                 }
                                 DsSettingsRow(
-                                    title = if (isSelected) "当前 Host" else "切换 Host",
+                                    title = if (isSelected) stringResource(R.string.agclio_paseo_current_host) else stringResource(R.string.agclio_paseo_switch_host),
                                     icon = DsRoundedIcons.Hub,
                                     trailing = if (isSelected) { { DsSelectionCheck() } } else null,
                                     enabled = !isSelected,
@@ -242,14 +235,14 @@ fun PaseoSettingsScreen(backend: PaseoChatBackend) {
                                         backend.refreshHosts()
                                     }
                                 )
-                                DsSettingsRow(title = "编辑", icon = DsRoundedIcons.Edit, showChevron = true, onClick = {
+                                DsSettingsRow(title = stringResource(R.string.agclio_paseo_edit), icon = DsRoundedIcons.Edit, showChevron = true, onClick = {
                                     editingHostId = host.registrationId
                                     hostLabel = host.label.orEmpty()
                                     hostConnection = host.targetDescription
                                     hostFormError = null
                                     showHostDialog = true
                                 })
-                                DsSettingsRow(title = "删除", icon = DsRoundedIcons.Delete, destructive = true, onClick = {
+                                DsSettingsRow(title = stringResource(R.string.browser_screen_delete), icon = DsRoundedIcons.Delete, destructive = true, onClick = {
                                     hostToDelete = host.registrationId to (host.label ?: host.targetDescription)
                                 })
                             }
@@ -257,26 +250,26 @@ fun PaseoSettingsScreen(backend: PaseoChatBackend) {
                     }
                 }
                 DsSettingsGroup(2) { index ->
-                    if (index == 0) DsSettingsRow(title = "添加 Host", icon = DsRoundedIcons.Add, showChevron = true, onClick = {
+                    if (index == 0) DsSettingsRow(title = stringResource(R.string.agclio_paseo_add_host), icon = DsRoundedIcons.Add, showChevron = true, onClick = {
                         editingHostId = null
                         hostLabel = ""
                         hostConnection = ""
                         hostFormError = null
                         showHostDialog = true
                     })
-                    else DsSettingsRow(title = "刷新 Hosts", icon = DsRoundedIcons.Refresh, onClick = backend::refreshHosts)
+                    else DsSettingsRow(title = stringResource(R.string.agclio_paseo_refresh_hosts), icon = DsRoundedIcons.Refresh, onClick = backend::refreshHosts)
                 }
 
-                DsSectionHeader("启动策略")
+                DsSectionHeader(stringResource(R.string.agclio_paseo_startup_policy))
                 SettingsContentCard {
                     SettingsSegments(
-                        listOf(PaseoStartupPolicy.DISCOVERY_ONLY to "按需", PaseoStartupPolicy.MANAGED to "随应用"),
+                        listOf(PaseoStartupPolicy.DISCOVERY_ONLY to stringResource(R.string.agclio_paseo_on_demand), PaseoStartupPolicy.MANAGED to stringResource(R.string.agclio_paseo_managed)),
                         saved.startupPolicy, backend::setStartupPolicy
                     )
                     Text(
                         if (saved.startupPolicy == PaseoStartupPolicy.MANAGED)
-                            "打开应用时启动或连接 Daemon，并提前初始化 Provider 与协作工具。"
-                        else "首次使用 Paseo 时启动或连接服务；已有本机实例可直接复用。",
+                            stringResource(R.string.agclio_paseo_startup_managed)
+                        else stringResource(R.string.agclio_paseo_startup_demand),
                         style = AntiGemDesign.typography.rowSubtitle,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -287,39 +280,43 @@ fun PaseoSettingsScreen(backend: PaseoChatBackend) {
             }
 
             if (currentPage == PaseoSettingsPage.DIAGNOSTICS) {
-                DsSectionHeader("连接与能力诊断")
+                DsSectionHeader(stringResource(R.string.agclio_paseo_connection_diagnostics))
                 SettingsContentCard {
                     if (diagnostic == null) {
-                        DsEmptyState(icon = DsRoundedIcons.About, title = "暂无诊断信息")
+                        DsEmptyState(icon = DsRoundedIcons.About, title = stringResource(R.string.agclio_paseo_no_diagnostics))
                     } else {
-                    Text("模式：${diagnostic?.mode ?: mode} · 地址：${diagnostic?.endpoint ?: endpoint}", style = MaterialTheme.typography.bodyMedium)
-                    Text(
-                        "Daemon：${if (diagnostic?.daemonOnline == true) "在线" else "离线"} · 握手：${if (diagnostic?.handshakeSuccessful == true) "成功" else "未成功"} · 认证：${if (diagnostic?.authenticationSuccessful == true) "成功" else "未确认"}",
-                        style = MaterialTheme.typography.bodyMedium
-                    )
-                    Text("工作区：${diagnostic?.workspaceCount ?: 0} · Agent：${diagnostic?.agentCount ?: 0} · Provider：${diagnostic?.providerCount ?: 0}", style = MaterialTheme.typography.bodyMedium)
-                    diagnostic?.serverVersion?.let { ver ->
-                        Text("服务端版本：$ver · 协议：v${diagnostic?.protocolVersion ?: "?"}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
-                    if (!diagnostic?.serverFeatures.isNullOrEmpty()) {
-                        Text("特性：${diagnostic?.serverFeatures?.sorted()?.joinToString(", ")}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
-                    if (!diagnostic?.unsupportedOperations.isNullOrEmpty()) {
-                        DsHintBanner(
-                            text = "当前 Daemon 不支持：${diagnostic?.unsupportedOperations?.joinToString(", ")}",
-                            icon = Icons.Outlined.WarningAmber,
-                            tone = DsStatusTone.WARNING
-                        )
-                    }
-                    diagnostic?.error?.let {
-                        DsHintBanner(text = "原因：$it", icon = Icons.Outlined.ErrorOutline, tone = DsStatusTone.DANGER)
-                    }
+                        val snapshot = diagnostic
+                        Text(stringResource(R.string.agclio_paseo_diag_address,
+                            stringResource(if (snapshot?.mode == PaseoConnectionMode.AUTO) R.string.agclio_paseo_auto else R.string.agclio_paseo_manual),
+                            snapshot?.endpoint.orEmpty()), style = AntiGemDesign.typography.rowSubtitle)
+                        Text(stringResource(R.string.agclio_paseo_diag_connection,
+                            stringResource(if (snapshot?.daemonOnline == true) R.string.agclio_paseo_online else R.string.agclio_paseo_offline),
+                            stringResource(if (snapshot?.handshakeSuccessful == true) R.string.agclio_paseo_success else R.string.agclio_paseo_not_success),
+                            stringResource(if (snapshot?.authenticationSuccessful == true) R.string.agclio_paseo_success else R.string.agclio_paseo_unconfirmed)),
+                            style = AntiGemDesign.typography.rowSubtitle)
+                        Text(stringResource(R.string.agclio_paseo_diag_counts, snapshot?.workspaceCount ?: 0,
+                            snapshot?.agentCount ?: 0, snapshot?.providerCount ?: 0), style = AntiGemDesign.typography.rowSubtitle)
+                        snapshot?.serverVersion?.let { ver ->
+                            Text(stringResource(R.string.agclio_paseo_diag_version, ver, snapshot.protocolVersion?.toString() ?: "?"),
+                                style = AntiGemDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        snapshot?.serverFeatures?.takeIf { it.isNotEmpty() }?.let {
+                            Text(stringResource(R.string.agclio_paseo_diag_features, it.sorted().joinToString(", ")),
+                                style = AntiGemDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        snapshot?.unsupportedOperations?.takeIf { it.isNotEmpty() }?.let {
+                            DsHintBanner(text = stringResource(R.string.agclio_paseo_diag_unsupported, it.joinToString(", ")),
+                                icon = Icons.Outlined.WarningAmber, tone = DsStatusTone.WARNING)
+                        }
+                        snapshot?.error?.let {
+                            DsHintBanner(text = stringResource(R.string.agclio_paseo_diag_error, it), icon = Icons.Outlined.ErrorOutline, tone = DsStatusTone.DANGER)
+                        }
                     }
                 }
             }
 
             if (currentPage == PaseoSettingsPage.MODELS) {
-                DsSectionHeader("新 Agent 默认配置")
+                DsSectionHeader(stringResource(R.string.agclio_paseo_new_agent_defaults))
                 DsGroupedCard {
                     PaseoChoice("Provider", providers.filter { it.available }.map { it.id }, selectedProviderId) { value ->
                         provider = value
@@ -328,7 +325,7 @@ fun PaseoSettingsScreen(backend: PaseoChatBackend) {
                         backend.setDefaultPaseoSelection(provider, null, null)
                     }
                     DsHairlineDivider()
-                    PaseoChoice("模型", selectedProvider?.models.orEmpty().map { it.id }, model.ifBlank { profile?.model.orEmpty() }) { value ->
+                    PaseoChoice(stringResource(R.string.agclio_paseo_model), selectedProvider?.models.orEmpty().map { it.id }, model.ifBlank { profile?.model.orEmpty() }) { value ->
                         model = value
                         backend.setDefaultPaseoSelection(selectedProviderId, model, profile?.id)
                     }
@@ -347,13 +344,14 @@ fun PaseoSettingsScreen(backend: PaseoChatBackend) {
     }
 
     if (showLocalEditor) {
+        val invalidEndpointMessage = stringResource(R.string.agclio_paseo_invalid_endpoint)
         SettingsEditor(
-            title = "编辑连接",
+            title = stringResource(R.string.agclio_paseo_edit_connection),
             onBack = { showLocalEditor = false },
             canSave = mode == PaseoConnectionMode.AUTO || endpoint.isNotBlank(),
             onSave = {
                 localSaveError = if (mode == PaseoConnectionMode.MANUAL && !isValidWsEndpoint(endpoint)) {
-                    "地址必须是有效的 ws:// 或 wss:// 地址"
+                    invalidEndpointMessage
                 } else null
                 if (localSaveError == null) {
                     runCatching {
@@ -368,35 +366,36 @@ fun PaseoSettingsScreen(backend: PaseoChatBackend) {
                 }
             }
         ) {
-            DsSectionHeader("连接模式")
-            SettingsSegments(listOf(PaseoConnectionMode.AUTO to "自动", PaseoConnectionMode.MANUAL to "手动"), mode, { mode = it })
-            DsTextField(value = endpoint, onValueChange = { endpoint = it }, label = "Daemon WebSocket 地址", singleLine = true)
-            DsSectionHeader("认证方式")
+            DsSectionHeader(stringResource(R.string.agclio_paseo_connection_mode))
+            SettingsSegments(listOf(PaseoConnectionMode.AUTO to stringResource(R.string.agclio_paseo_auto), PaseoConnectionMode.MANUAL to stringResource(R.string.agclio_paseo_manual)), mode, { mode = it })
+            DsTextField(value = endpoint, onValueChange = { endpoint = it }, label = stringResource(R.string.agclio_paseo_endpoint), singleLine = true)
+            DsSectionHeader(stringResource(R.string.agclio_paseo_auth_mode))
             SettingsSegments(listOf(
-                PaseoAuthMode.LOCAL_CREDENTIAL to "本地凭据",
-                PaseoAuthMode.PASSWORD to "密码",
-                PaseoAuthMode.NONE to "无认证"
+                PaseoAuthMode.LOCAL_CREDENTIAL to stringResource(R.string.agclio_paseo_local_credential),
+                PaseoAuthMode.PASSWORD to stringResource(R.string.agclio_paseo_password),
+                PaseoAuthMode.NONE to stringResource(R.string.agclio_paseo_no_auth)
             ), auth, { auth = it })
             if (auth == PaseoAuthMode.PASSWORD) {
-                DsPasswordField(value = password, onValueChange = { password = it }, label = "Daemon 密码",
-                    showDescription = "显示密码", hideDescription = "隐藏密码")
+                DsPasswordField(value = password, onValueChange = { password = it }, label = stringResource(R.string.agclio_paseo_daemon_password),
+                    showDescription = stringResource(R.string.agclio_paseo_show_password), hideDescription = stringResource(R.string.agclio_paseo_hide_password))
             }
             if (auth == PaseoAuthMode.LOCAL_CREDENTIAL) {
-                DsTextField(value = dataDirectory, onValueChange = { dataDirectory = it }, label = "Paseo 数据目录", singleLine = true)
+                DsTextField(value = dataDirectory, onValueChange = { dataDirectory = it }, label = stringResource(R.string.agclio_paseo_data_directory), singleLine = true)
             }
             localSaveError?.let { DsHintBanner(text = it, tone = DsStatusTone.DANGER) }
         }
     }
 
     if (showHostDialog) {
+        val missingAddressMessage = stringResource(R.string.agclio_paseo_missing_address)
         SettingsEditor(
-            title = if (editingHostId == null) "添加 Paseo Host" else "编辑 Paseo Host",
+            title = if (editingHostId == null) stringResource(R.string.agclio_paseo_add_host_title) else stringResource(R.string.agclio_paseo_edit_host_title),
             onBack = { showHostDialog = false },
             canSave = hostConnection.isNotBlank(),
             onSave = {
                 val conn = hostConnection.trim()
                 if (conn.isBlank()) {
-                    hostFormError = "请输入连接地址"
+                    hostFormError = missingAddressMessage
                     return@SettingsEditor
                 }
                 val targetId = editingHostId
@@ -408,17 +407,17 @@ fun PaseoSettingsScreen(backend: PaseoChatBackend) {
                 showHostDialog = false
             }
         ) {
-            DsTextField(value = hostLabel, onValueChange = { hostLabel = it }, label = "名称（可选）", singleLine = true)
-            DsTextField(value = hostConnection, onValueChange = { hostConnection = it; hostFormError = null }, label = "连接字符串 / 地址", singleLine = true, isError = hostFormError != null, supportingText = hostFormError)
+            DsTextField(value = hostLabel, onValueChange = { hostLabel = it }, label = stringResource(R.string.agclio_paseo_host_name), singleLine = true)
+            DsTextField(value = hostConnection, onValueChange = { hostConnection = it; hostFormError = null }, label = stringResource(R.string.agclio_paseo_host_address), singleLine = true, isError = hostFormError != null, supportingText = hostFormError)
         }
     }
 
     hostToDelete?.let { (id, label) ->
         DsConfirmDialog(
-            title = "删除 Paseo Host？",
-            message = "将从本机移除「$label」。此操作不会停止远程 Daemon。",
-            confirmLabel = "删除",
-            dismissLabel = "取消",
+            title = stringResource(R.string.agclio_paseo_delete_host),
+            message = stringResource(R.string.agclio_paseo_remove_host_message, label),
+            confirmLabel = stringResource(R.string.browser_screen_delete),
+            dismissLabel = stringResource(R.string.accounts_ui_cancel),
             destructive = true,
             onConfirm = {
                 backend.removeHost(id)
@@ -429,25 +428,26 @@ fun PaseoSettingsScreen(backend: PaseoChatBackend) {
     }
 
     if (showGuide) {
-        FeatureGuideDialog(title = "Paseo 使用指南", onDismiss = { showGuide = false }) {
+        FeatureGuideDialog(title = stringResource(R.string.agclio_paseo_guide), onDismiss = { showGuide = false }) {
             DsGroupedCard {
-                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("连接与认证", fontSize = 15.sp, fontWeight = FontWeight.Bold)
-                    Hint("• 本机自动发现会读取 Paseo 数据目录中的本地凭据并连接本机 Daemon。")
-                    Hint("• 手动地址支持 ws:// 或 wss://，可配合 Daemon 密码连接远程主机，也可在 Hosts 列表中保存多个目标。")
+                Column(Modifier.padding(SettingsDesign.PageGutter), verticalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.sm)) {
+                    DsSectionHeader(stringResource(R.string.agclio_paseo_guide_connection))
+                    Hint(stringResource(R.string.agclio_paseo_guide_auto))
+                    Hint(stringResource(R.string.agclio_paseo_guide_manual))
+                    Hint(stringResource(R.string.agclio_paseo_guide_test))
                 }
             }
             DsGroupedCard {
-                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("启动策略差异", fontSize = 15.sp, fontWeight = FontWeight.Bold)
-                    Hint("• 发现 / 按需连接（默认）：只检测并连接已经运行的 Daemon，不主动拉起进程。")
-                    Hint("• 随 Agclio 启动：在终端环境启动时自动复用匹配 Daemon；若无运行实例且未被手动停止，则自动启动。")
+                Column(Modifier.padding(SettingsDesign.PageGutter), verticalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.sm)) {
+                    DsSectionHeader(stringResource(R.string.agclio_paseo_guide_startup))
+                    Hint(stringResource(R.string.agclio_paseo_guide_demand))
+                    Hint(stringResource(R.string.agclio_paseo_guide_managed))
                 }
             }
             DsGroupedCard {
-                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("Paseo 工具委派", fontSize = 15.sp, fontWeight = FontWeight.Bold)
-                    Hint("开启「注入 Paseo 工具」后，Agent 可以跨 Provider 委派任务。修改将在下次新建、恢复或重载会话时生效。")
+                Column(Modifier.padding(SettingsDesign.PageGutter), verticalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.sm)) {
+                    DsSectionHeader(stringResource(R.string.agclio_paseo_guide_tools))
+                    Hint(stringResource(R.string.agclio_paseo_guide_tools_desc))
                 }
             }
         }
@@ -461,17 +461,20 @@ private fun PaseoToolsSetting(backend: PaseoChatBackend, connected: Boolean) {
     var failure by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
 
+    val timeoutMessage = stringResource(R.string.agclio_paseo_tools_timeout)
+    val errorMessage = stringResource(R.string.agclio_paseo_tools_error)
+
     suspend fun load(next: Boolean? = null) {
         busy = true
         failure = null
         try {
             enabled = backend.orchestrationEnabled(next)
         } catch (_: TimeoutCancellationException) {
-            failure = "读取或保存 Paseo 工具设置超时。"
+            failure = timeoutMessage
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (error: Exception) {
-            failure = error.message ?: "无法读取或保存 Paseo 工具设置。"
+            failure = error.message ?: errorMessage
         } finally {
             busy = false
         }
@@ -483,8 +486,8 @@ private fun PaseoToolsSetting(backend: PaseoChatBackend, connected: Boolean) {
     }
     DsSettingsGroup(1) {
         DsSettingsRow(
-            title = "注入 Paseo 工具",
-            subtitle = if (!connected) "请先连接 Daemon" else if (busy) "正在读取或保存" else if (enabled == null) "工具状态未确认" else "跨 Provider 委派，下次创建、恢复或重载会话生效",
+            title = stringResource(R.string.agclio_paseo_inject_tools),
+            subtitle = if (!connected) stringResource(R.string.agclio_paseo_connect_first) else if (busy) stringResource(R.string.agclio_paseo_tools_busy) else if (enabled == null) stringResource(R.string.agclio_paseo_tools_unknown) else stringResource(R.string.agclio_paseo_tools_description),
             trailing = {
                 DsSwitch(checked = enabled == true, enabled = connected && enabled != null && !busy,
                     onCheckedChange = { next -> scope.launch { load(next) } })
@@ -496,7 +499,7 @@ private fun PaseoToolsSetting(backend: PaseoChatBackend, connected: Boolean) {
             text = it,
             icon = Icons.Outlined.ErrorOutline,
             tone = DsStatusTone.DANGER,
-            actionLabel = if (connected && !busy) "重新读取" else null,
+            actionLabel = if (connected && !busy) stringResource(R.string.agclio_paseo_retry_read) else null,
             onAction = if (connected && !busy) { { scope.launch { load() } } } else null
         )
     }
