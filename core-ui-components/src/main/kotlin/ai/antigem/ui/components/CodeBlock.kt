@@ -1,6 +1,7 @@
 package ai.antigem.ui.components
 
 import ai.antigem.ui.designsystem.DsRoundedIcons
+import ai.antigem.ui.designsystem.DsWorkspaceTopBar
 
 import ai.antigem.core.resources.R
 import ai.antigem.ui.designsystem.DsHairlineDivider
@@ -437,7 +438,7 @@ fun CodeBlock(
                 color = MaterialTheme.colorScheme.background
             ) {
                 Column(modifier = Modifier.fillMaxSize()) {
-                    TopAppBar(
+                    DsWorkspaceTopBar(
                         title = {
                             Column {
                                 Text(
@@ -501,9 +502,7 @@ fun CodeBlock(
                                 tint = if (modalCopied) QuotaGreen else MaterialTheme.colorScheme.onSurface
                             )
                         },
-                        colors = TopAppBarDefaults.topAppBarColors(
-                            containerColor = MaterialTheme.colorScheme.surface
-                        )
+                        containerColor = MaterialTheme.colorScheme.surface
                     )
 
                     DsHairlineDivider()
