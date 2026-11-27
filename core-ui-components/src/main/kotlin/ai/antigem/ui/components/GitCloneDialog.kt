@@ -189,18 +189,14 @@ fun GitCloneDialog(
                         horizontalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.sm)
                     ) {
                         when {
-                            !started -> Box(
-                                modifier = Modifier
-                                    .size(36.dp)
-                                    .clip(RoundedCornerShape(AntiGemDesign.radii.sm))
-                                    .background(AppColors.primary.copy(alpha = 0.14f)),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Icon(DsRoundedIcons.Download, contentDescription = null, tint = AppColors.primary, modifier = Modifier.size(20.dp))
-                            }
-                            isRunning -> Icon(DsRoundedIcons.Terminal, contentDescription = null, tint = AppColors.info, modifier = Modifier.size(22.dp))
-                            exitCode == 0 -> Icon(Icons.Default.CheckCircle, contentDescription = null, tint = AppColors.success, modifier = Modifier.size(22.dp))
-                            else -> Icon(Icons.Default.Error, contentDescription = null, tint = AppColors.danger, modifier = Modifier.size(22.dp))
+                            !started -> Icon(DsRoundedIcons.Download, contentDescription = null,
+                                tint = DsRoundedIcons.foreground(), modifier = Modifier.size(DsRoundedIcons.popoverSize))
+                            isRunning -> Icon(DsRoundedIcons.Terminal, contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(DsRoundedIcons.popoverSize))
+                            exitCode == 0 -> Icon(Icons.Default.CheckCircle, contentDescription = null,
+                                tint = AppColors.success, modifier = Modifier.size(DsRoundedIcons.popoverSize))
+                            else -> Icon(Icons.Default.Error, contentDescription = null,
+                                tint = AppColors.danger, modifier = Modifier.size(DsRoundedIcons.popoverSize))
                         }
                         Column {
                             Text(
@@ -219,7 +215,7 @@ fun GitCloneDialog(
                                 style = AntiGemDesign.typography.rowSubtitle,
                                 color = when {
                                     !started -> MaterialTheme.colorScheme.onSurfaceVariant
-                                    isRunning -> AppColors.info
+                                    isRunning -> MaterialTheme.colorScheme.onSurfaceVariant
                                     exitCode == 0 -> AppColors.success
                                     else -> AppColors.danger
                                 }

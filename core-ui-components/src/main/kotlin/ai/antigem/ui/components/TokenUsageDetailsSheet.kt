@@ -255,11 +255,11 @@ fun TokenUsageDetailsSheet(
                         CleanStatRow(label = stringResource(R.string.reply_usage_generation_rate), value = String.format(Locale.US, "%.1f tok/s", tps))
                     }
 
-                    DsHairlineDivider(modifier = Modifier.padding(vertical = AntiGemDesign.spacing.xs))
-
-                    // Group 2: Tokens & Cache details
-                    CleanStatRow(label = stringResource(R.string.reply_usage_input), value = "${grouped(usage.promptTokens)} tokens")
-                    CleanStatRow(label = stringResource(R.string.reply_usage_output), value = "${grouped(usage.outputTokens)} tokens")
+                    // Input and output totals are already displayed in the summary tiles.
+                    if (usage.reasoningTokens > 0 || usage.cachedTokens > 0 || usage.cacheCreationTokens > 0) {
+                        DsHairlineDivider(modifier = Modifier.padding(vertical = AntiGemDesign.spacing.xs))
+                    }
+                    // Group 2: Additional token and cache details
                     if (usage.reasoningTokens > 0) {
                         CleanStatRow(label = stringResource(R.string.reply_usage_reasoning), value = "${grouped(usage.reasoningTokens)} tokens")
                     }

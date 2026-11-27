@@ -6,6 +6,10 @@ import ai.antigem.ui.designsystem.DsActionPair
 import ai.antigem.ui.designsystem.dsGroupedCardColor
 import ai.antigem.theme.AntiGemDesign
 import ai.antigem.ui.designsystem.DsButtonKind
+import ai.antigem.ui.designsystem.DsProgress
+import ai.antigem.ui.designsystem.DsLoadingRow
+import ai.antigem.ui.designsystem.DsHintBanner
+import ai.antigem.ui.designsystem.DsStatusTone
 
 import ai.antigem.core.resources.R
 import androidx.compose.ui.res.stringResource
@@ -59,7 +63,7 @@ fun AppUpdateDialog(
 
     var downloadState by remember { mutableStateOf<DownloadState>(DownloadState.Idle) }
 
-    val primaryColor = MaterialTheme.colorScheme.primary
+    val primaryColor = DsRoundedIcons.foreground()
     val surfaceColor = dsGroupedCardColor()
     val onSurfaceColor = MaterialTheme.colorScheme.onSurface
     val onSurfaceVariantColor = MaterialTheme.colorScheme.onSurfaceVariant
@@ -98,23 +102,13 @@ fun AppUpdateDialog(
                     verticalAlignment = Alignment.CenterVertically,
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    Box(
-                        modifier = Modifier
-                            .size(44.dp)
-                            .clip(CircleShape)
-                            .background(primaryColor.copy(alpha = 0.15f))
-                            .border(1.dp, primaryColor.copy(alpha = 0.3f), CircleShape),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.RocketLaunch,
-                            contentDescription = stringResource(R.string.claude_settings_screen_update),
-                            tint = primaryColor,
-                            modifier = Modifier.size(22.dp)
-                        )
-                    }
-
-                    Spacer(modifier = Modifier.width(12.dp))
+                    Icon(
+                        imageVector = DsRoundedIcons.Download,
+                        contentDescription = null,
+                        tint = DsRoundedIcons.foreground(),
+                        modifier = Modifier.size(DsRoundedIcons.popoverSize)
+                    )
+                    Spacer(modifier = Modifier.width(AntiGemDesign.spacing.md))
 
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
@@ -137,7 +131,7 @@ fun AppUpdateDialog(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clip(RoundedCornerShape(10.dp))
+                        .clip(RoundedCornerShape(AntiGemDesign.radii.md))
                         .background(surfaceVariantColor.copy(alpha = 0.5f))
                         .padding(horizontal = 12.dp, vertical = 8.dp),
                     horizontalArrangement = Arrangement.SpaceBetween,
@@ -169,7 +163,7 @@ fun AppUpdateDialog(
 
                     Surface(
                         color = surfaceColor,
-                        shape = RoundedCornerShape(6.dp),
+                        shape = RoundedCornerShape(AntiGemDesign.radii.sm),
                         border = BorderStroke(1.dp, onSurfaceColor.copy(alpha = 0.1f))
                     ) {
                         Text(
@@ -205,9 +199,9 @@ fun AppUpdateDialog(
                     modifier = Modifier
                         .fillMaxWidth()
                         .heightIn(max = 160.dp)
-                        .clip(RoundedCornerShape(10.dp))
+                        .clip(RoundedCornerShape(AntiGemDesign.radii.md))
                         .background(changelogBg)
-                        .border(1.dp, onSurfaceColor.copy(alpha = 0.08f), RoundedCornerShape(10.dp))
+                        .border(1.dp, onSurfaceColor.copy(alpha = 0.08f), RoundedCornerShape(AntiGemDesign.radii.md))
                         .drawWithContent {
                             drawContent()
                             val max = changelogScroll.maxValue
@@ -240,7 +234,7 @@ fun AppUpdateDialog(
                         .padding(10.dp)
                 ) {
                     // One numbered row per version.json changelog entry
-                    val changelogItems = updateInfo.changelog.ifEmpty { listOf("性能优化", "稳定性与界面改进") }
+                    val changelogItems = updateInfo.changelog
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -275,93 +269,44 @@ fun AppUpdateDialog(
                 // Download Progress & States
                 when (val state = downloadState) {
                     is DownloadState.Downloading -> {
-                        Column(modifier = Modifier.fillMaxWidth()) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween
-                            ) {
+                        Column(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.xs)
+                        ) {
+                            if (state.totalBytes > 0L) {
+                                val progress = state.progress.coerceIn(0f, 1f)
+                                DsProgress(progress = progress, label =
+                                    stringResource(R.string.app_update_dialog_downloading) + " · " + "${(progress * 100).toInt()}%")
                                 Text(
-                                    text = stringResource(R.string.app_update_dialog_downloading),
+                                    text = "${formatSize(state.downloadedBytes)} / ${formatSize(state.totalBytes)}",
+                                    style = AntiGemDesign.typography.rowSubtitle,
                                     color = onSurfaceVariantColor,
-                                    fontSize = 12.sp
+                                    modifier = Modifier.align(Alignment.End)
                                 )
-                                Text(
-                                    text = "${(state.progress * 100).toInt()}%",
-                                    color = primaryColor,
-                                    fontSize = 12.sp,
-                                    fontWeight = FontWeight.Bold
+                            } else {
+                                DsLoadingRow(label = stringResource(R.string.app_update_dialog_downloading))
+                                if (state.downloadedBytes > 0L) Text(
+                                    text = formatSize(state.downloadedBytes),
+                                    style = AntiGemDesign.typography.rowSubtitle,
+                                    color = onSurfaceVariantColor
                                 )
                             }
-                            Spacer(modifier = Modifier.height(6.dp))
-                            LinearProgressIndicator(
-                                progress = { state.progress },
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .height(6.dp)
-                                    .clip(CircleShape),
-                                color = primaryColor,
-                                trackColor = surfaceVariantColor
-                            )
-                            Spacer(modifier = Modifier.height(4.dp))
-                            Text(
-                                text = "${formatSize(state.downloadedBytes)} / ${formatSize(state.totalBytes)}",
-                                color = onSurfaceVariantColor,
-                                fontSize = 10.5.sp,
-                                modifier = Modifier.align(Alignment.End)
-                            )
                         }
-                        Spacer(modifier = Modifier.height(10.dp))
+                        Spacer(Modifier.height(AntiGemDesign.spacing.md))
                     }
                     is DownloadState.Completed -> {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(8.dp))
-                                .background(AppColors.success.copy(alpha = 0.12f))
-                                .border(1.dp, AppColors.success.copy(alpha = 0.25f), RoundedCornerShape(8.dp))
-                                .padding(8.dp)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.CheckCircle,
-                                contentDescription = null,
-                                tint = AppColors.success,
-                                modifier = Modifier.size(16.dp)
-                            )
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text(
-                                text = stringResource(R.string.app_update_dialog_downloaded_launching_installer),
-                                color = AppColors.success,
-                                fontSize = 12.sp
-                            )
-                        }
-                        Spacer(modifier = Modifier.height(10.dp))
+                        DsHintBanner(
+                            text = stringResource(R.string.app_update_dialog_downloaded_launching_installer),
+                            tone = DsStatusTone.SUCCESS
+                        )
+                        Spacer(Modifier.height(AntiGemDesign.spacing.md))
                     }
                     is DownloadState.Error -> {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(8.dp))
-                                .background(AppColors.danger.copy(alpha = 0.12f))
-                                .border(1.dp, AppColors.danger.copy(alpha = 0.25f), RoundedCornerShape(8.dp))
-                                .padding(8.dp)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.ErrorOutline,
-                                contentDescription = null,
-                                tint = AppColors.danger,
-                                modifier = Modifier.size(16.dp)
-                            )
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text(
-                                text = stringResource(R.string.app_update_dialog_download_failed, state.message.toString()),
-                                color = AppColors.danger,
-                                fontSize = 11.5.sp,
-                                maxLines = 2
-                            )
-                        }
-                        Spacer(modifier = Modifier.height(10.dp))
+                        DsHintBanner(
+                            text = stringResource(R.string.app_update_dialog_download_failed, state.message.toString()),
+                            tone = DsStatusTone.DANGER
+                        )
+                        Spacer(Modifier.height(AntiGemDesign.spacing.md))
                     }
                     else -> {}
                 }

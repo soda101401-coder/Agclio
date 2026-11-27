@@ -638,13 +638,13 @@ fun FileTreeNodeItem(
                 ) {
                     if (node.isDir) {
                         DsActionItem(
-                            text = { Text(stringResource(R.string.project_sidebar_new_file), fontSize = 13.5.sp) },
+                            text = { Text(stringResource(R.string.project_sidebar_new_file)) },
                             leadingIcon = {
                                 Icon(
-                                    imageVector = Icons.Default.NoteAdd,
+                                    imageVector = DsRoundedIcons.Add,
                                     contentDescription = null,
-                                    tint = AppColors.primary,
-                                    modifier = Modifier.size(18.dp)
+                                    tint = DsRoundedIcons.foreground(),
+                                    modifier = Modifier.size(DsRoundedIcons.popoverSize)
                                 )
                             },
                             onClick = {
@@ -653,13 +653,13 @@ fun FileTreeNodeItem(
                             }
                         )
                         DsActionItem(
-                            text = { Text(stringResource(R.string.workspace_folder_browser_dialog_new_folder), fontSize = 13.5.sp) },
+                            text = { Text(stringResource(R.string.workspace_folder_browser_dialog_new_folder)) },
                             leadingIcon = {
                                 Icon(
                                     imageVector = DsRoundedIcons.FolderAdd,
                                     contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.secondary,
-                                    modifier = Modifier.size(18.dp)
+                                    tint = DsRoundedIcons.foreground(),
+                                    modifier = Modifier.size(DsRoundedIcons.popoverSize)
                                 )
                             },
                             onClick = {
@@ -668,13 +668,13 @@ fun FileTreeNodeItem(
                             }
                         )
                         DsActionItem(
-                            text = { Text(stringResource(R.string.floating_terminal_inspector_terminal), fontSize = 13.5.sp) },
+                            text = { Text(stringResource(R.string.floating_terminal_inspector_terminal)) },
                             leadingIcon = {
                                 Icon(
                                     imageVector = DsRoundedIcons.Terminal,
                                     contentDescription = null,
-                                    tint = ai.antigem.theme.AppColors.success,
-                                    modifier = Modifier.size(18.dp)
+                                    tint = DsRoundedIcons.foreground(),
+                                    modifier = Modifier.size(DsRoundedIcons.popoverSize)
                                 )
                             },
                             onClick = {
@@ -682,16 +682,16 @@ fun FileTreeNodeItem(
                                 onOpenTerminal(node.path)
                             }
                         )
-                        DsHairlineDivider(modifier = Modifier.padding(vertical = 4.dp))
+                        DsHairlineDivider(modifier = Modifier.padding(vertical = AntiGemDesign.spacing.xs))
                     }
                     DsActionItem(
-                        text = { Text(stringResource(R.string.agy_cloud_ui_rename), fontSize = 13.5.sp) },
+                        text = { Text(stringResource(R.string.agy_cloud_ui_rename)) },
                         leadingIcon = {
                             Icon(
-                                imageVector = Icons.Default.DriveFileRenameOutline,
+                                imageVector = DsRoundedIcons.Edit,
                                 contentDescription = null,
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.size(18.dp)
+                                tint = DsRoundedIcons.foreground(),
+                                modifier = Modifier.size(DsRoundedIcons.popoverSize)
                             )
                         },
                         onClick = {
@@ -701,13 +701,13 @@ fun FileTreeNodeItem(
                     )
                     if (!node.isDir) {
                         DsActionItem(
-                            text = { Text(stringResource(R.string.share_text), fontSize = 13.5.sp) },
+                            text = { Text(stringResource(R.string.share_text)) },
                             leadingIcon = {
                                 Icon(
                                     imageVector = DsRoundedIcons.Share,
                                     contentDescription = null,
-                                    tint = AppColors.primary,
-                                    modifier = Modifier.size(18.dp)
+                                    tint = DsRoundedIcons.foreground(),
+                                    modifier = Modifier.size(DsRoundedIcons.popoverSize)
                                 )
                             },
                             onClick = {
@@ -724,13 +724,13 @@ fun FileTreeNodeItem(
                         )
                     }
                     DsActionItem(
-                        text = { Text(stringResource(R.string.explorer_dialogs_details), fontSize = 13.5.sp) },
+                        text = { Text(stringResource(R.string.explorer_dialogs_details)) },
                         leadingIcon = {
                             Icon(
                                 imageVector = DsRoundedIcons.About,
                                 contentDescription = null,
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.size(18.dp)
+                                tint = DsRoundedIcons.foreground(),
+                                modifier = Modifier.size(DsRoundedIcons.popoverSize)
                             )
                         },
                         onClick = {
@@ -738,14 +738,14 @@ fun FileTreeNodeItem(
                             onDetailsRequested(node)
                         }
                     )
-                    DsHairlineDivider(modifier = Modifier.padding(vertical = 4.dp))
+                    DsHairlineDivider(modifier = Modifier.padding(vertical = AntiGemDesign.spacing.xs))
                     DsActionItem(
-                        text = { Text(stringResource(R.string.browser_screen_delete), fontSize = 13.5.sp) },
+                        text = { Text(stringResource(R.string.browser_screen_delete)) },
                         leadingIcon = {
                             Icon(
                                 imageVector = DsRoundedIcons.Delete,
                                 contentDescription = null,
-                                modifier = Modifier.size(18.dp)
+                                modifier = Modifier.size(DsRoundedIcons.popoverSize)
                             )
                         },
                         destructive = true,

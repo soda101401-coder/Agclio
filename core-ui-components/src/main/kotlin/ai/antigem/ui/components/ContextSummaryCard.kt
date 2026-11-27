@@ -16,8 +16,7 @@ import ai.antigem.ui.designsystem.DsHairlineDivider
 import ai.antigem.ui.designsystem.DsIconButton
 import ai.antigem.ui.designsystem.DsIconKind
 import ai.antigem.ui.designsystem.DsLoadingRow
-import ai.antigem.ui.designsystem.DsStatusPill
-import ai.antigem.ui.designsystem.DsStatusTone
+import ai.antigem.ui.designsystem.DsSettingsRow
 import ai.antigem.ui.designsystem.DsTextField
 import ai.antigem.ui.designsystem.dsGroupedCardColor
 import androidx.compose.ui.res.stringResource
@@ -31,9 +30,6 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.*
-import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -61,84 +57,36 @@ fun ActiveContextSummaryCard(
     var isExpanded by remember { mutableStateOf(false) }
     var showEditDialog by remember { mutableStateOf(false) }
 
-    val isDark = MaterialTheme.colorScheme.background.red < 0.5f
-    val bgColor = if (isDark) AppColors.thinkingBg else AppColors.thinkingBg
-
     DsGroupedCard(
         modifier = modifier
             .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 6.dp)
+            .padding(horizontal = AntiGemDesign.spacing.lg, vertical = AntiGemDesign.spacing.sm)
     ) {
         Column(modifier = Modifier.fillMaxWidth()) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clickable { isExpanded = !isExpanded }
-                    .padding(horizontal = 14.dp, vertical = 10.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Box(
-                    modifier = Modifier
-                        .size(24.dp)
-                        .clip(CircleShape)
-                        .background(AppColors.primary.copy(alpha = 0.15f)),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(
-                        imageVector = Icons.Outlined.PsychologyAlt,
-                        contentDescription = null,
-                        tint = AppColors.primary,
-                        modifier = Modifier.size(15.dp)
-                    )
-                }
-
-                Spacer(modifier = Modifier.width(10.dp))
-
-                Column(modifier = Modifier.weight(1f)) {
+            DsSettingsRow(
+                title = stringResource(R.string.context_summary_card_context_memory),
+                subtitle = stringResource(R.string.context_summary_card_active_summary),
+                icon = DsRoundedIcons.Context,
+                expanded = isExpanded,
+                onClick = { isExpanded = !isExpanded },
+                trailing = {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(
-                            text = stringResource(R.string.context_summary_card_context_memory),
-                            fontSize = 13.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            color = MaterialTheme.colorScheme.onSurface
+                        DsIconButton(
+                            icon = DsRoundedIcons.Edit,
+                            label = stringResource(R.string.context_summary_card_edit_summary),
+                            onClick = { showEditDialog = true },
+                            iconSize = DsRoundedIcons.messageSize
                         )
-                        Spacer(modifier = Modifier.width(6.dp))
-                        DsStatusPill(
-                            label = stringResource(R.string.context_summary_card_active_summary),
-                            tone = DsStatusTone.SUCCESS
+                        DsIconButton(
+                            icon = DsRoundedIcons.Delete,
+                            label = stringResource(R.string.context_summary_card_delete_summary),
+                            onClick = onDeleteSummary,
+                            tint = MaterialTheme.colorScheme.error,
+                            iconSize = DsRoundedIcons.messageSize
                         )
                     }
-                    Text(
-                        text = if (isExpanded) stringResource(R.string.context_summary_card_tap_to_collapse) else stringResource(R.string.context_summary_card_older_turns_compressed_tap_to_view_edit),
-                        fontSize = 11.sp,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
                 }
-
-                // Edit Button
-                DsIconButton(
-                    icon = DsIconKind.Edit.vector,
-                    label = stringResource(R.string.context_summary_card_edit_summary),
-                    onClick = { showEditDialog = true },
-                    iconSize = 16.dp
-                )
-
-                // Delete Button
-                DsIconButton(
-                    icon = DsIconKind.Delete.vector,
-                    label = stringResource(R.string.context_summary_card_delete_summary),
-                    onClick = onDeleteSummary,
-                    tint = MaterialTheme.colorScheme.error.copy(alpha = 0.8f),
-                    iconSize = 16.dp
-                )
-
-                Icon(
-                    imageVector = if (isExpanded) DsRoundedIcons.Up else DsRoundedIcons.Down,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.5f),
-                    modifier = Modifier.size(20.dp)
-                )
-            }
+            )
 
             DsExpandableContent(expanded = isExpanded) {
                 Column(
@@ -150,9 +98,8 @@ fun ActiveContextSummaryCard(
                     Spacer(modifier = Modifier.height(8.dp))
                     Text(
                         text = summaryText,
-                        fontSize = 12.5.sp,
-                        lineHeight = 18.sp,
-                        color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.85f)
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurface
                     )
                 }
             }
@@ -187,15 +134,15 @@ fun ContextSummarizeAlertBanner(
     DsGroupedCard(
         modifier = modifier
             .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 6.dp)
+            .padding(horizontal = AntiGemDesign.spacing.lg, vertical = AntiGemDesign.spacing.sm)
     ) {
         Column(modifier = Modifier.padding(12.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Icon(
-                    imageVector = Icons.Outlined.Compress,
+                    imageVector = DsRoundedIcons.Context,
                     contentDescription = null,
-                    tint = AppColors.primary,
-                    modifier = Modifier.size(18.dp)
+                    tint = DsRoundedIcons.foreground(),
+                    modifier = Modifier.size(DsRoundedIcons.messageSize)
                 )
                 Spacer(modifier = Modifier.width(8.dp))
                 Text(
@@ -287,7 +234,7 @@ fun LiveSummarizingCard(
     DsGroupedCard(
         modifier = modifier
             .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 6.dp)
+            .padding(horizontal = AntiGemDesign.spacing.lg, vertical = AntiGemDesign.spacing.sm)
     ) {
         Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
             DsLoadingRow(
@@ -335,7 +282,7 @@ fun EditSummaryDialog(
                     Icon(
                         imageVector = DsRoundedIcons.Edit,
                         contentDescription = null,
-                        tint = AppColors.primary,
+                        tint = DsRoundedIcons.foreground(),
                         modifier = Modifier.size(DsRoundedIcons.popoverSize)
                     )
                     Spacer(modifier = Modifier.width(AntiGemDesign.spacing.sm))
