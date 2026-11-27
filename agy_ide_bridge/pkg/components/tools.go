@@ -258,11 +258,28 @@ func unpackTool(ctx context.Context,archive,stage,prefix string)error{
  for _,l:=range links{if err=os.Symlink(l.target,l.file);err!=nil{return err}}
  return nil
 }
+// Report actual bytes for the current archive at a bounded rate. A total
+// is not guessed, since some download responses do not advertise a length.
+type toolProgress struct {
+ out io.Writer
+ bytes int64
+ last time.Time
+}
+func (p *toolProgress) Write(b []byte)(int,error){
+ p.bytes+=int64(len(b))
+ if time.Since(p.last)>=time.Second{
+  fmt.Fprintf(p.out,"AGCLIO_DOWNLOAD_BYTES %d\n",p.bytes)
+  p.last=time.Now()
+ }
+ return len(b),nil
+}
+
 // Download every archive through the same bounded checksum-verified path.
 func downloadAndExtract(ctx context.Context,s Store,rel toolRelease,log io.Writer,extract func(string)error)error{
  file,err:=os.CreateTemp(s.Root,".tool-download-");if err!=nil{return err};defer os.Remove(file.Name())
  hash:=sha256.New();fmt.Fprintf(log,"Downloading %s\n",rel.url)
- err=toolGet(ctx,rel.url,maxToolArchive,io.MultiWriter(file,hash));closeErr:=file.Close()
+ progress:=&toolProgress{out:log}
+ err=toolGet(ctx,rel.url,maxToolArchive,io.MultiWriter(file,hash,progress));closeErr:=file.Close()
  if err!=nil{return err};if closeErr!=nil{return closeErr}
  if hex.EncodeToString(hash.Sum(nil))!=rel.sha{return fmt.Errorf("official SHA-256 mismatch")}
  fmt.Fprintln(log,"Verified; extracting")

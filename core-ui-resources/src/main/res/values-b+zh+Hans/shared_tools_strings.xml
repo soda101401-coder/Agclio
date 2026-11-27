@@ -11,4 +11,16 @@
     <string name="shared_tools_build">构建工具</string>
     <string name="shared_tools_android">Android 开发</string>
     <string name="shared_tools_android_note">仅安装 ARM64 原生构建工具，尚不包含 Android SDK 平台、Java 工具、NDK 和 Gradle 适配。</string>
+    <string name="shared_tools_storage">已安装版本 · %1$s</string>
+    <string name="shared_tools_downloaded">已下载 %1$s</string>
+    <string name="shared_tools_working">处理中</string>
+    <string name="shared_tools_loading">读取中</string>
+    <string name="shared_tools_disabled">已停用</string>
+    <string name="shared_tools_not_installed">未安装</string>
+    <string name="shared_tools_versions">已安装版本 · %1$s</string>
+    <string name="shared_tools_active">当前版本</string>
+    <string name="shared_tools_activate">使用</string>
+    <string name="shared_tools_check_updates">检查更新</string>
+    <string name="shared_tools_disable">停止挂载</string>
+    <string name="shared_tools_disable_note">保留工具文件和当前运行的会话。</string>
 </resources>

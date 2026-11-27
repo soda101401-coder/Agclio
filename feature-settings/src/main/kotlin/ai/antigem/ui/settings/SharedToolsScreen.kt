@@ -18,6 +18,11 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
+import android.text.format.Formatter
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
@@ -28,9 +33,20 @@ import androidx.compose.ui.unit.dp
 internal fun SharedToolsScreen(cardBg: Color) {
     val context = LocalContext.current
     val states by SharedTools.states.collectAsState()
+    // Refresh inventory at job boundaries, not every progress line.
+    val runningTools = states.filterValues { it.running }.keys.toSet()
+    val inventory by produceState<Map<SharedTool, ai.antigem.data.local.SharedToolInventory>?>(null, runningTools) {
+        value = SharedTools.inventory(context)
+    }
+    var expanded by remember { mutableStateOf<SharedTool?>(null) }
     Column(Modifier.fillMaxSize().bouncyVerticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Text(stringResource(R.string.shared_tools_description), style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant)
+        inventory?.let { data ->
+            Text(stringResource(R.string.shared_tools_storage,
+                Formatter.formatFileSize(context, data.values.sumOf { it.bytes })),
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
         val groups = listOf(
             R.string.shared_tools_languages to listOf(SharedTool.NODE, SharedTool.PYTHON, SharedTool.BUN, SharedTool.GO, SharedTool.RUST, SharedTool.JAVA, SharedTool.UV),
             R.string.shared_tools_commands to listOf(SharedTool.GIT, SharedTool.RIPGREP, SharedTool.JQ, SharedTool.FD),
@@ -44,25 +60,57 @@ internal fun SharedToolsScreen(cardBg: Color) {
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             DsSettingsGroup(tools.size, containerColor = cardBg) { index ->
-            val tool = tools[index]
-            val state = states[tool]
-            val version = SharedTools.version(context, tool)
-            val busy = state?.running == true
-            val action = when {
-                busy -> stringResource(R.string.shared_tools_cancel)
-                version == null -> stringResource(R.string.shared_tools_install)
-                else -> stringResource(R.string.shared_tools_update, version)
+                val tool = tools[index]
+                val state = states[tool]
+                val info = inventory?.get(tool)
+                val version = info?.active
+                val busy = state?.running == true
+                val opened = expanded == tool
+                val status = when {
+                    busy && state?.downloadedBytes != null -> stringResource(R.string.shared_tools_downloaded,
+                        Formatter.formatFileSize(context, state.downloadedBytes))
+                    busy -> stringResource(R.string.shared_tools_working)
+                    inventory == null -> stringResource(R.string.shared_tools_loading)
+                    version != null -> version
+                    info?.releases?.isNotEmpty() == true -> stringResource(R.string.shared_tools_disabled)
+                    else -> stringResource(R.string.shared_tools_not_installed)
+                }
+                Column {
+                    DsSettingsRow(title = tool.title, subtitle = tool.source,
+                        trailingText = status, expanded = opened,
+                        onClick = { expanded = if (opened) null else tool })
+                    if (opened) {
+                        if (info != null && info.releases.isNotEmpty()) {
+                            DsSectionHeader(stringResource(R.string.shared_tools_versions,
+                                Formatter.formatFileSize(context, info.bytes)))
+                            info.releases.forEach { release ->
+                                DsSettingsRow(title = release.version,
+                                    subtitle = Formatter.formatFileSize(context, release.bytes),
+                                    trailingText = stringResource(if (version == release.version)
+                                        R.string.shared_tools_active else R.string.shared_tools_activate),
+                                    enabled = !busy && version != release.version,
+                                    onClick = { SharedTools.select(context, tool, release.version) })
+                            }
+                        }
+                        DsSettingsRow(title = stringResource(if (busy) R.string.shared_tools_cancel
+                            else if (info?.releases?.isNotEmpty() == true) R.string.shared_tools_check_updates
+                            else R.string.shared_tools_install),
+                            icon = if (busy) DsRoundedIcons.Stop else DsRoundedIcons.Download,
+                            enabled = busy || SharedTools.supported(context),
+                            onClick = { if (busy) SharedTools.cancel(tool) else SharedTools.install(context, tool) })
+                        if (version != null) {
+                            DsSettingsRow(title = stringResource(R.string.shared_tools_disable),
+                                subtitle = stringResource(R.string.shared_tools_disable_note),
+                                enabled = !busy, onClick = { SharedTools.select(context, tool, null) })
+                        }
+                        if (!state?.message.isNullOrBlank()) {
+                            Text(state?.message.orEmpty(), modifier = Modifier.padding(12.dp),
+                                color = if (state?.failed == true) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
+                                style = MaterialTheme.typography.bodySmall)
+                        }
+                    }
+                }
             }
-            DsSettingsRow(title = tool.title, subtitle = "${tool.source} · $action",
-                icon = DsRoundedIcons.Download, enabled = SharedTools.supported(context), showChevron = false,
-                onClick = { if (busy) SharedTools.cancel(tool) else SharedTools.install(context, tool) })
-            }
-        }
-        SharedTool.entries.forEach { tool ->
-            val state = states[tool]
-            if (!state?.message.isNullOrBlank()) Text("${tool.title}: ${state?.message}",
-                color = if (state?.failed == true) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
-                style = MaterialTheme.typography.bodySmall)
         }
         Text(stringResource(R.string.shared_tools_scope), style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant)

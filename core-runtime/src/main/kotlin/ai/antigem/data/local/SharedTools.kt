@@ -4,6 +4,12 @@ import android.content.Context
 import android.os.Build
 import java.io.File
 import java.nio.file.Files
+import java.nio.file.StandardCopyOption
+import java.nio.file.Path
+import java.nio.file.SimpleFileVisitor
+import java.nio.file.FileVisitResult
+import java.nio.file.attribute.BasicFileAttributes
+import java.io.IOException
 import java.nio.file.LinkOption.NOFOLLOW_LINKS
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -27,7 +33,13 @@ enum class SharedTool(val id: String, val title: String, val source: String, val
     ANDROID_BUILD_TOOLS("android-build-tools", "Android ARM64 build-tools", "Commit451 · AOSP rebuild", "aapt2")
 }
 
-data class SharedToolState(val running: Boolean = false, val message: String = "", val failed: Boolean = false)
+data class SharedToolState(val running: Boolean = false, val message: String = "", val failed: Boolean = false,
+    val downloadedBytes: Long? = null)
+
+data class SharedToolRelease(val version: String, val bytes: Long)
+data class SharedToolInventory(val active: String?, val releases: List<SharedToolRelease>) {
+    val bytes: Long get() = releases.sumOf { it.bytes }
+}
 
 /** Same on-disk releases and active indexes as Go components.Store. */
 object SharedTools {
@@ -43,16 +55,14 @@ object SharedTools {
     fun supported(context: Context): Boolean =
         Build.SUPPORTED_ABIS.firstOrNull() == "arm64-v8a" && AndroidHostRuntime.rustAvailable(context)
 
-    internal fun activeRelease(root: File, tool: SharedTool): File? = runCatching {
-        // Android may expose filesDir through /data/data or /data/user/0.
-        // Canonicalize the app-owned parent once; reject redirects within the store.
+    private fun target(root: File, tool: SharedTool): File? = runCatching {
         val store = File(checkNotNull(root.parentFile).canonicalFile, root.name)
         if (!Files.isDirectory(store.toPath(), NOFOLLOW_LINKS)) return@runCatching null
         val target = File(store, "${tool.id}/$TARGET")
-        if (target.canonicalFile != target.absoluteFile) return@runCatching null
-        val active = File(target, "active")
-        if (!Files.isRegularFile(active.toPath(), NOFOLLOW_LINKS) || active.length() !in 1L..129L) return@runCatching null
-        val version = active.readText().trim()
+        target.takeIf { it.canonicalFile == it.absoluteFile && Files.isDirectory(it.toPath(), NOFOLLOW_LINKS) }
+    }.getOrNull()
+
+    private fun verifiedRelease(target: File, tool: SharedTool, version: String): File? = runCatching {
         if (!segment.matches(version)) return@runCatching null
         val release = File(target, version)
         val executable = File(release, "bin/${tool.executable}")
@@ -65,29 +75,77 @@ object SharedTools {
             executable.canonicalFile != executable.absoluteFile) null else release
     }.getOrNull()
 
+    internal fun activeRelease(root: File, tool: SharedTool): File? = runCatching {
+        val target = target(root, tool) ?: return@runCatching null
+        val active = File(target, "active")
+        if (!Files.isRegularFile(active.toPath(), NOFOLLOW_LINKS) || active.length() !in 1L..129L) return@runCatching null
+        verifiedRelease(target, tool, active.readText().trim())
+    }.getOrNull()
+
     fun version(context: Context, tool: SharedTool): String? = activeRelease(root(context), tool)?.name
+
+    private fun releaseBytes(release: File): Long {
+        var bytes = 0L
+        Files.walkFileTree(release.toPath(), object : SimpleFileVisitor<Path>() {
+            override fun visitFile(file: Path, attrs: BasicFileAttributes): FileVisitResult {
+                if (attrs.isRegularFile) bytes += attrs.size()
+                return FileVisitResult.CONTINUE
+            }
+        })
+        return bytes
+    }
+
+    /** Inventory runs off the main thread; never traverses symlinks or another component. */
+    internal fun inventory(root: File, tool: SharedTool): SharedToolInventory {
+        val active = activeRelease(root, tool)?.name
+        val directory = target(root, tool) ?: return SharedToolInventory(null, emptyList())
+        val releases = directory.listFiles().orEmpty().mapNotNull { file ->
+            verifiedRelease(directory, tool, file.name)?.let {
+                runCatching { SharedToolRelease(it.name, releaseBytes(it)) }.getOrNull()
+            }
+        }.sortedByDescending { it.version }
+        return SharedToolInventory(active, releases)
+    }
+
+    suspend fun inventory(context: Context): Map<SharedTool, SharedToolInventory> = withContext(Dispatchers.IO) {
+        SharedTool.entries.associateWith { tool ->
+            currentCoroutineContext().ensureActive()
+            inventory(root(context), tool)
+        }
+    }
+
+    /**
+     * Change only the active index. In-use releases are deliberately never deleted:
+     * existing processes can keep their immutable binding while new launches select another version.
+     */
+    internal fun selectRelease(root: File, tool: SharedTool, version: String?) {
+        val directory = target(root, tool) ?: throw IOException("Component not installed")
+        val active = File(directory, "active").toPath()
+        if (version == null) {
+            Files.deleteIfExists(active)
+            return
+        }
+        require(verifiedRelease(directory, tool, version) != null) { "Invalid component release" }
+        val tmp = Files.createTempFile(directory.toPath(), ".active-", ".tmp")
+        try {
+            Files.writeString(tmp, "$version\n")
+            Files.move(tmp, active, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
+        } finally {
+            Files.deleteIfExists(tmp)
+        }
+    }
 
     private fun update(tool: SharedTool, state: SharedToolState) = synchronized(lock) {
         _states.value = _states.value + (tool to state)
     }
 
-    fun install(context: Context, tool: SharedTool) {
-        val app = context.applicationContext
+    private fun startJob(tool: SharedTool, operation: suspend () -> Unit) {
         synchronized(lock) {
             if (jobs.containsKey(tool)) return
-            if (!supported(app)) { update(tool, SharedToolState(message = "ARM64 / Rust required", failed = true)); return }
             update(tool, SharedToolState(running = true))
             val job = scope.launch(start = CoroutineStart.LAZY) {
                 try {
-                    val binary = TermuxBridgeAssets.componentCommandBinary(app)
-                    val handle = AndroidHostRuntime.startStdio(app,
-                        listOf(binary.absolutePath, "component-tool", root(app).absolutePath, tool.id),
-                        redirectErrorStream = true)
-                    val result = collectRuntimeCommand(handle, System.nanoTime(), 1800, false) {
-                        update(tool, SharedToolState(true, it.take(512)))
-                    }
-                    val ok = result.exitCode == 0 && version(app, tool) != null
-                    update(tool, SharedToolState(message = result.output.takeLast(512), failed = !ok))
+                    operation()
                 } catch (cancelled: CancellationException) {
                     update(tool, SharedToolState())
                     throw cancelled
@@ -103,6 +161,38 @@ object SharedTools {
                 }
             } }
             job.start()
+        }
+    }
+
+    fun select(context: Context, tool: SharedTool, version: String?) {
+        val app = context.applicationContext
+        startJob(tool) {
+            selectRelease(root(app), tool, version)
+            update(tool, SharedToolState())
+        }
+    }
+
+    fun install(context: Context, tool: SharedTool) {
+        val app = context.applicationContext
+        if (!supported(app)) return
+        startJob(tool) {
+            val binary = TermuxBridgeAssets.componentCommandBinary(app)
+            val handle = AndroidHostRuntime.startStdio(app,
+                listOf(binary.absolutePath, "component-tool", root(app).absolutePath, tool.id),
+                redirectErrorStream = true)
+            val result = collectRuntimeCommand(handle, System.nanoTime(), 1800, false) { line ->
+                val bytes = line.takeIf { it.startsWith("AGCLIO_DOWNLOAD_BYTES ") }
+                    ?.substringAfter(' ')?.toLongOrNull()
+                if (bytes != null) {
+                    update(tool, SharedToolState(running = true, downloadedBytes = bytes))
+                } else {
+                    update(tool, SharedToolState(running = true, message = line.take(512)))
+                }
+            }
+            val ok = result.exitCode == 0 && version(app, tool) != null
+            val message = result.output.lineSequence().filterNot { it.startsWith("AGCLIO_DOWNLOAD_BYTES ") }
+                .joinToString("\n").takeLast(512)
+            update(tool, SharedToolState(message = message, failed = !ok))
         }
     }
 

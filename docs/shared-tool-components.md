@@ -4,7 +4,7 @@ The existing Go components.Store owns publication and active indexes. OpenCode r
 
 Crest independent glibc sessions receive version-specific read-only bind arguments and PATH entries for both PTY and stdio. Interactive managed shells are non-login so system profile scripts do not replace the initial PATH. Existing sessions retain their release paths. Alpine/musl, native Android, Termux, rooted chroot and PRoot are not given these glibc bundles. PRoot read-only bind semantics are not established. This does not change Agent default runtime or guarantee an Agent running elsewhere uses managed tools. The bind policy is not an Android security boundary.
 
-Before expansion, compile the APK and verify official downloads, npm symlinks, Go GOROOT and subprocesses, cross-distribution reuse, agent PATH and real tasks on Android. SDK, NDK and Android build adaptation are not migrated yet. Manual version choice, uninstall and storage accounting remain pending reference tracking. Old releases are retained so updating does not break a running session.
+Before expansion, compile the APK and verify official downloads, npm symlinks, Go GOROOT and subprocesses, cross-distribution reuse, agent PATH and real tasks on Android. SDK, NDK and Android build adaptation are not migrated yet. Installed-version switching, deactivation and logical file size accounting are available. Physical removal remains pending session reference tracking. Old releases are retained so updating does not break a running session.
 
 ## Ownership and launch binding
 
@@ -27,3 +27,7 @@ Download the official stable rustc, cargo and host rust-std tar.gz packages from
 ## Android development (partial)
 
 The Android group adds native AOSP ARM64 rebuilds from Commit451/android-arm-build-tools. The four release assets aapt2, aidl, zipalign and split-select are checksum-verified and published atomically under one release. This is not a full Android SDK, does not accept SDK licenses, does not inject ANDROID_HOME or silently modify Gradle configuration. Full builds still require official SDK platforms, Java parts, Android Gradle Plugin aapt2 override and the NDK's compatible compiler/sysroot. Upstream rebuilds are third-party, not Google-signed binaries. Device acceptance and license review remain required.
+
+## Management
+
+The tool page shows installed releases, their logical regular-file sizes (not allocated disk blocks), the selected version, download byte counts per archive, and per-tool install/update/cancel. Inventory avoids following symlinks and runs on IO. Select an already installed verified release by atomically changing the same active index used by Go components.Store; deactivation removes only that index. Neither operation deletes files or changes an existing session. Physical uninstall requires the core runtime's session/reference tracking, so it is intentionally not exposed yet. Remote historical release downloads and percentage progress are not implemented.
