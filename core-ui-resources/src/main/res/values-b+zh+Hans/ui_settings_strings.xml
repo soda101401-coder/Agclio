@@ -750,9 +750,9 @@
     <string name="settings_dialog_ask_every_time">"✋ 每次都询问"</string>
     <string name="settings_dialog_auto_run_eager">"⚡ 自动运行（渴望）"</string>
     <string name="settings_dialog_files_outside_workspace">"工作区之外的文件："</string>
-    <string name="settings_dialog_ask">"✋ 询问"</string>
-    <string name="settings_dialog_allow">"✅ 允许"</string>
-    <string name="settings_dialog_deny">"🚫 否认"</string>
+    <string name="settings_dialog_ask">"询问"</string>
+    <string name="settings_dialog_allow">"允许"</string>
+    <string name="settings_dialog_deny">"拒绝"</string>
     <string name="settings_dialog_terminal_sandbox_isolation">"终端沙箱隔离"</string>
     <string name="settings_dialog_enabled_isolates_commands_in_sandbox_without_host">"开启后，命令会在沙箱中运行，且无法访问宿主机网络。"</string>
     <string name="settings_dialog_disabled_recommended_for_hub_commands_execute_directly">"禁用（推荐用于集线器）：命令直接在 Termux / Linux 环境中执行。"</string>
@@ -1083,4 +1083,6 @@
     <string name="agent_working_directory_unavailable">工作目录不可用，请选择可访问的目录或 Home。</string>
     <string name="agent_working_directory_busy">请等待当前轮次完成，或停止后再切换目录。</string>
     <string name="agy_acp_full_access">AGY ACP 完全访问</string>
+    <string name="permission_rule_filter_all">全部</string>
+    <string name="permission_rule_filter_count">%1$s (%2$d)</string>
 </resources>
