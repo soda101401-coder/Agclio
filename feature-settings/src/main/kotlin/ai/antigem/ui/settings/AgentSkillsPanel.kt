@@ -91,13 +91,13 @@ private fun PanelHint(text: String, modifier: Modifier = Modifier) {
 }
 
 /** What the plugin formats a repository holds mean for [agent], when it has no skills to add. */
-private fun pluginHint(agent: AgentKind, kinds: List<String>): String? {
+private fun pluginHint(agent: AgentKind?, kinds: List<String>): String? {
     if (kinds.isEmpty()) return null
     return when (agent) {
         AgentKind.CLAUDE -> if ("claude-marketplace" in kinds) "此仓库是 Claude Code 插件市场：请在「插件 → 市场」中添加。" else null
         AgentKind.CODEX -> if ("codex-plugin" in kinds || "claude-marketplace" in kinds) "此仓库是插件市场：请在「插件 → 市场」中添加。" else null
         AgentKind.AGY -> if ("agy-plugin" in kinds || "claude-plugin" in kinds || "claude-marketplace" in kinds) "此仓库是一个插件：请在「插件」标签页中（从 GitHub）安装。" else null
-        AgentKind.OPENCODE -> null
+        AgentKind.OPENCODE, null -> null
     }
 }
 
@@ -112,7 +112,7 @@ fun AgentSkillsPanel(agent: AgentKind, accent: Color, onChanged: () -> Unit = {}
 }
 
 @Composable
-private fun AgentSkillsContent(agent: AgentKind, accent: Color, showAdd: Boolean, showInstalled: Boolean, onChanged: () -> Unit = {}) {
+private fun AgentSkillsContent(agent: AgentKind?, accent: Color, showAdd: Boolean, showInstalled: Boolean, onChanged: () -> Unit = {}) {
     val scope = rememberCoroutineScope()
     var skillQuery by remember(agent) { mutableStateOf("") }
     var skills by remember { mutableStateOf<List<AgentSkillDto>?>(null) }
@@ -198,7 +198,7 @@ private fun AgentSkillsContent(agent: AgentKind, accent: Color, showAdd: Boolean
         if (inspecting) DsLoadingRow(label = "正在仓库中查找技能…")
         findError?.let {
             Text(it, fontSize = 12.sp, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(top = 6.dp))
-            SetupWithAiLink(accent) { aiSetup = source.trim() to it }
+            if (agent != null) SetupWithAiLink(accent) { aiSetup = source.trim() to it }
         }
 
         found?.let { res ->
@@ -207,7 +207,7 @@ private fun AgentSkillsContent(agent: AgentKind, accent: Color, showAdd: Boolean
                 Text("在 ${res.repo}" + (if (res.subpath.isNotBlank()) "/${res.subpath}" else "") + " 中未找到技能（没有包含 SKILL.md 的文件夹）。",
                     fontSize = 12.5.sp, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.8f))
                 pluginHint(agent, res.pluginKinds)?.let { PanelHint(it, Modifier.padding(top = 4.dp)) }
-                SetupWithAiLink(accent) { aiSetup = source.trim() to "它没有技能（没有 SKILL.md 所在文件夹）" }
+                if (agent != null) SetupWithAiLink(accent) { aiSetup = source.trim() to "它没有技能（没有 SKILL.md 所在文件夹）" }
             } else {
                 val count = picked.values.count { it }
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -349,7 +349,7 @@ private fun AgentSkillsContent(agent: AgentKind, accent: Color, showAdd: Boolean
                     Spacer(Modifier.width(6.dp))
                     Text(if (op == "update") stringResource(R.string.claude_settings_screen_updating) else stringResource(R.string.claude_settings_screen_removing), fontSize = 11.5.sp, color = accent)
                 } else {
-                    if (s.source != null) DsIconButton(
+                    if (s.source != null && !s.shared) DsIconButton(
                         icon = DsRoundedIcons.Refresh,
                         label = stringResource(R.string.agent_skills_panel_update_from_github),
                         tint = accent,
@@ -371,12 +371,35 @@ private fun AgentSkillsContent(agent: AgentKind, accent: Color, showAdd: Boolean
                     )
                 }
             }
+            if (agent == null) {
+                AgentKind.entries.forEach { target ->
+                    val enabled = AgentSkillsClient.agentId(target) in s.assigned
+                    DsSettingsRow(title = when (target) {
+                        AgentKind.CLAUDE -> "Claude Code"
+                        AgentKind.CODEX -> "Codex"
+                        AgentKind.AGY -> "Antigravity"
+                        AgentKind.OPENCODE -> "OpenCode"
+                    }, trailing = {
+                        ai.antigem.ui.designsystem.DsSwitch(checked = enabled, enabled = busy[s.id] == null, onCheckedChange = { next ->
+                            if (busy[s.id] == null) {
+                                busy[s.id] = "assign"
+                                scope.launch {
+                                    AgentSkillsClient.assignShared(target, s.id, next)
+                                        .onSuccess { reload(); onChanged() }
+                                        .onFailure { toast(it.message ?: "无法修改技能分配", ok = false) }
+                                    busy.remove(s.id)
+                                }
+                            }
+                        })
+                    })
+                }
+            }
         }
         }
         if (!list.isNullOrEmpty()) PanelHint("添加、更新或移除后，新对话生效。")
     }
 
-    aiSetup?.let { (src, why) -> SetupWithAiDialog(src, agent, why) { aiSetup = null } }
+    if (agent != null) aiSetup?.let { (src, why) -> SetupWithAiDialog(src, agent, why) { aiSetup = null } }
 
     confirmRemove?.let { s ->
         DsConfirmDialog(
@@ -407,7 +430,7 @@ fun AgentSkillsDialog(agent: AgentKind, accent: Color, title: String, onDismiss:
 }
 
 @Composable
-internal fun AgentSkillsSubPage(agent: AgentKind, accent: Color, title: String, addOnly: Boolean = false,
+internal fun AgentSkillsSubPage(agent: AgentKind?, accent: Color, title: String, addOnly: Boolean = false,
     manageOnly: Boolean = false, onDismiss: () -> Unit) {
     SettingsSubPage(title = title, onBack = onDismiss) {
         AgentSkillsContent(agent, accent, showAdd = !manageOnly, showInstalled = !addOnly)

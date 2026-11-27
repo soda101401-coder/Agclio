@@ -34,7 +34,9 @@ data class AgentSkillDto(
     val description: String = "",
     val path: String = "",
     val kind: String = "skill",
-    val source: SkillSourceDto? = null
+    val source: SkillSourceDto? = null,
+    val assigned: List<String> = emptyList(),
+    val shared: Boolean = false
 )
 
 /** One skill found in a GitHub repository; [exists]: the agent already has a folder with this id. */
@@ -97,7 +99,8 @@ object AgentSkillsClient {
         AgyBridgeService.instance.client.newBuilder().readTimeout(6, TimeUnit.MINUTES).callTimeout(7, TimeUnit.MINUTES).build()
     }
 
-    fun agentId(agent: AgentKind): String = when (agent) {
+    fun agentId(agent: AgentKind?): String = when (agent) {
+        null -> "shared"
         AgentKind.CLAUDE -> "claude"
         AgentKind.CODEX -> "codex"
         AgentKind.AGY -> "agy"
@@ -121,20 +124,20 @@ object AgentSkillsClient {
     private suspend inline fun <reified T> post(path: String, body: kotlinx.serialization.json.JsonObject, slow: Boolean = true): T =
         json.decodeFromString(send(Request.Builder().url(url(path)).post(body.toString().toRequestBody(jsonType)).build(), slow))
 
-    suspend fun list(agent: AgentKind): Result<AgentSkillsListResponse> = runCatching {
+    suspend fun list(agent: AgentKind?): Result<AgentSkillsListResponse> = runCatching {
         val res: AgentSkillsListResponse = json.decodeFromString(send(Request.Builder().url(url("/?agent=" + agentId(agent))).get().build(), slow = false))
         if (!res.success) error(res.error ?: "Could not list the skills")
         res
     }
 
-    suspend fun inspect(agent: AgentKind, source: String): Result<RepoSkillsInspectResponse> = runCatching {
+    suspend fun inspect(agent: AgentKind?, source: String): Result<RepoSkillsInspectResponse> = runCatching {
         val res: RepoSkillsInspectResponse = post("/inspect", buildJsonObject { put("source", source); put("agent", agentId(agent)) })
         if (!res.success) error(res.error ?: "无法读取仓库")
         res
     }
 
     /** [paths]: repository folders of the skills to add (empty = all); [replace]: also replace different skills of the same name. */
-    suspend fun install(agent: AgentKind, source: String, paths: List<String>, replace: Boolean): Result<AgentSkillsInstallResponse> = runCatching {
+    suspend fun install(agent: AgentKind?, source: String, paths: List<String>, replace: Boolean): Result<AgentSkillsInstallResponse> = runCatching {
         val res: AgentSkillsInstallResponse = post("/install", buildJsonObject {
             put("agent", agentId(agent))
             put("source", source)
@@ -142,19 +145,27 @@ object AgentSkillsClient {
             put("replace", replace)
         })
         if (!res.success) error(res.error ?: "Could not add the skills")
-        _changes.tryEmit(agent)
+        if (agent != null) _changes.tryEmit(agent) else AgentKind.entries.forEach { _changes.tryEmit(it) }
         res
     }
 
-    suspend fun update(agent: AgentKind, id: String): Result<Unit> = runCatching {
+    suspend fun update(agent: AgentKind?, id: String): Result<Unit> = runCatching {
         val res: SimpleReply = post("/update", buildJsonObject { put("agent", agentId(agent)); put("id", id) })
         if (!res.success) error(res.error ?: "Could not update $id")
-        _changes.tryEmit(agent)
+        if (agent != null) _changes.tryEmit(agent) else AgentKind.entries.forEach { _changes.tryEmit(it) }
     }
 
-    suspend fun remove(agent: AgentKind, id: String): Result<Unit> = runCatching {
+    suspend fun remove(agent: AgentKind?, id: String): Result<Unit> = runCatching {
         val res: SimpleReply = post("/remove", buildJsonObject { put("agent", agentId(agent)); put("id", id) }, slow = false)
         if (!res.success) error(res.error ?: "Could not remove $id")
+        if (agent != null) _changes.tryEmit(agent) else AgentKind.entries.forEach { _changes.tryEmit(it) }
+    }
+
+    suspend fun assignShared(agent: AgentKind, id: String, enabled: Boolean): Result<Unit> = runCatching {
+        val res: SimpleReply = post("/assign", buildJsonObject {
+            put("agent", agentId(agent)); put("id", id); put("enabled", enabled)
+        }, slow = false)
+        if (!res.success) error(res.error ?: "Could not change skill assignment")
         _changes.tryEmit(agent)
     }
 

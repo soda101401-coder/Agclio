@@ -322,3 +322,66 @@ func TestAgentSkillsHTTP(t *testing.T) {
 		t.Fatalf("agy-plugin without agy: %v", res)
 	}
 }
+
+func TestSharedSkillAssignment(t *testing.T) {
+	t.Setenv("AGCLIO_COMPONENTS_DIR", "")
+	a, _ := newTestSkills(t, map[string]memSnapshot{"o/r": {"skills/demo/SKILL.md": skillMD("demo", "shared")}})
+	ids, _, err := a.install("shared", "o/r", nil, false)
+	if err != nil || len(ids) != 1 {
+		t.Fatalf("install: %v %v", ids, err)
+	}
+	id := ids[0]
+	for _, agent := range sharedSkillAgents {
+		if err := a.assignShared(agent, id, true); err != nil {
+			t.Fatal(err)
+		}
+		dir, _ := a.skillsDir(agent)
+		if !a.isSharedLink(filepath.Join(dir, id), id) {
+			t.Fatal("missing native discovery link")
+		}
+	}
+	if got := a.sharedAssignments(id); !reflect.DeepEqual(got, sharedSkillAgents) {
+		t.Fatalf("assignments: %v", got)
+	}
+	if err := a.remove("shared", id); err == nil {
+		t.Fatal("removed a skill still in use")
+	}
+	if err := a.update("codex", id); err == nil {
+		t.Fatal("agent-specific update replaced a shared link")
+	}
+	for _, agent := range sharedSkillAgents {
+		if err := a.assignShared(agent, id, false); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := a.remove("shared", id); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestSharedAssignmentPreservesExistingSkill(t *testing.T) {
+	t.Setenv("AGCLIO_COMPONENTS_DIR", "")
+	a, _ := newTestSkills(t, map[string]memSnapshot{"o/r": {"demo/SKILL.md": skillMD("demo", "shared")}})
+	ids, _, err := a.install("shared", "o/r", nil, false)
+	if err != nil || len(ids) != 1 { t.Fatalf("install: %v", err) }
+	dir, _ := a.skillsDir("codex")
+	target := filepath.Join(dir, ids[0])
+	if err := os.MkdirAll(target, 0o755); err != nil { t.Fatal(err) }
+	if err := a.assignShared("codex", ids[0], true); err == nil { t.Fatal("overwrote private skill") }
+	if err := a.assignShared("codex", ids[0], false); err == nil { t.Fatal("removed private skill") }
+	if fi, err := os.Stat(target); err != nil || !fi.IsDir() { t.Fatal("private skill lost") }
+}
+
+func TestSharedAssignedSkillSourceCannotBeReplaced(t *testing.T) {
+	t.Setenv("AGCLIO_COMPONENTS_DIR", "")
+	a, _ := newTestSkills(t, map[string]memSnapshot{
+		"o/r": {"demo/SKILL.md": skillMD("demo", "original")},
+		"o/other": {"demo/SKILL.md": skillMD("demo", "different")},
+	})
+	ids, _, err := a.install("shared", "o/r", nil, false)
+	if err != nil || len(ids) != 1 { t.Fatalf("install: %v", err) }
+	if err := a.assignShared("codex", ids[0], true); err != nil { t.Fatal(err) }
+	if _, _, err := a.install("shared", "o/other", nil, true); err == nil {
+		t.Fatal("replaced assigned skill with a different source")
+	}
+}

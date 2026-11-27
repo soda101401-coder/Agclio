@@ -216,6 +216,21 @@ class ClaudeConfigManager(
         _mcpOps.value = if (op == null) _mcpOps.value - name else _mcpOps.value + (name to op)
     }
 
+    // Shared catalog uses the same native CLI configuration endpoint.
+    suspend fun nativeMcpServers(): List<ClaudeMcpServer> =
+        client.mcpServers().getOrThrow().let {
+            check(it.success) { "Claude MCP configuration unavailable" }
+            it.servers
+        }
+
+    suspend fun addNativeMcp(request: ClaudeMcpAddRequest) {
+        check(client.addMcpServer(request).getOrThrow().success) { "Claude MCP add failed" }
+    }
+
+    suspend fun removeNativeMcp(name: String) {
+        check(client.removeMcpServer(name, "user", null).getOrThrow().success) { "Claude MCP remove failed" }
+    }
+
     fun loadMcp(cwd: String?) {
         scope.launch { loadMcpNow(cwd) }
     }

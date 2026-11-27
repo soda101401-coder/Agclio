@@ -1,0 +1,319 @@
+package ai.antigem.data.agent.extensions
+
+import android.content.Context
+import android.util.AtomicFile
+import ai.antigem.data.agent.agy.AgyMcpManager
+import ai.antigem.data.agent.claude.ClaudeConfigManager
+import ai.antigem.data.agent.claude.ClaudeMcpAddRequest
+import ai.antigem.data.agent.codex.CodexChatBackend
+import ai.antigem.data.agent.opencode.OpenCodeChatBackend
+import ai.antigem.data.daemon.IdeApiClient
+import ai.antigem.data.local.RuntimeEnvironments
+import ai.antigem.data.preferences.AuthPreferences
+import ai.antigem.domain.model.AgentKind
+import java.io.File
+import java.net.URI
+import java.util.UUID
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.*
+
+@Serializable
+data class SharedMcpDefinition(
+    val name: String,
+    val url: String = "",
+    val headers: Map<String, String> = emptyMap(),
+    val command: List<String> = emptyList(),
+    val env: Map<String, String> = emptyMap(),
+    val id: String = UUID.randomUUID().toString().replace("-", ""),
+    val assignments: Set<String> = emptySet()
+) {
+    val remote: Boolean get() = url.isNotBlank()
+    val nativeName: String get() = "agclio_" + name.take(32) + "_" + id.take(12)
+
+    internal fun validate() {
+        require(name.matches(Regex("[A-Za-z0-9][A-Za-z0-9_-]{0,63}")))
+        require(id.matches(Regex("[a-f0-9]{32}")))
+        require(if (remote) {
+            val uri = URI(url)
+            uri.scheme in listOf("http", "https") && !uri.host.isNullOrBlank() && uri.userInfo == null && command.isEmpty() && env.isEmpty()
+        } else command.isNotEmpty() && command.first().isNotBlank() && headers.isEmpty())
+    }
+}
+
+enum class SharedMcpState { OFF, ASSIGNED, MISSING, CONFLICT, UNAVAILABLE }
+
+data class SharedMcpSnapshot(
+    val definitions: List<SharedMcpDefinition>,
+    val states: Map<String, Map<AgentKind, SharedMcpState>>
+)
+
+/** App-private catalog; native configuration is a projection, not the source of definitions.
+ * Assignment records are scoped to the selected local runtime and never auto-replayed.
+ */
+class SharedMcpManager(
+    context: Context,
+    private val agy: AgyMcpManager,
+    private val claude: ClaudeConfigManager?,
+    private val codex: CodexChatBackend?,
+    private val openCode: OpenCodeChatBackend?,
+    private val enabledAgents: Set<AgentKind>
+) {
+    private val app = context.applicationContext
+    private val file = AtomicFile(File(app.noBackupFilesDir, "shared-mcp.json"))
+    private val json = Json { ignoreUnknownKeys = false; encodeDefaults = true }
+
+    private data class Native(val config: JsonObject?, val writable: Boolean = true)
+
+    private fun load(): List<SharedMcpDefinition> {
+        val data = try { file.readFully() } catch (_: java.io.FileNotFoundException) {
+            if (file.baseFile.exists()) error("Cannot read shared MCP catalog")
+            return emptyList()
+        }
+        return json.decodeFromString<List<SharedMcpDefinition>>(data.toString(Charsets.UTF_8)).also { list ->
+            list.forEach { it.validate() }
+            require(list.map { it.nativeName }.distinct().size == list.size)
+        }
+    }
+
+    private fun save(list: List<SharedMcpDefinition>) {
+        val stream = file.startWrite()
+        try {
+            stream.write(json.encodeToString(list).toByteArray(Charsets.UTF_8))
+            file.finishWrite(stream)
+        } catch (failure: Exception) {
+            file.failWrite(stream)
+            throw failure
+        }
+    }
+
+    private fun scopeId(): String {
+        check(!AuthPreferences.isRemoteEndpoint()) { "Shared MCP assignment is only available for the current local runtime" }
+        return RuntimeEnvironments.current(app).id
+    }
+
+    private fun checkScope(id: String) {
+        check(scopeId() == id) { "Agent runtime changed; reopen shared MCP settings" }
+    }
+
+    private fun targetKey(scope: String, agent: AgentKind): String = scope + "|" + agent.name
+
+    private fun available(agent: AgentKind): Boolean = agent in enabledAgents && when (agent) {
+        AgentKind.AGY -> true
+        AgentKind.CLAUDE -> claude != null
+        AgentKind.CODEX -> codex != null
+        AgentKind.OPENCODE -> openCode != null
+    }
+
+    private suspend fun agyConfig(): JsonObject =
+        Json.parseToJsonElement(IdeApiClient.getMcpConfig() ?: error("AGY configuration unavailable")).jsonObject
+
+    private suspend fun read(agent: AgentKind): Map<String, Native> {
+        check(available(agent)) { "Agent unavailable" }
+        return when (agent) {
+            AgentKind.AGY -> (agyConfig()["mcpServers"] as? JsonObject).orEmpty()
+                .mapValues { Native(it.value as? JsonObject) }
+            AgentKind.CLAUDE -> checkNotNull(claude).nativeMcpServers().associate {
+                it.name to Native(it.config, it.scope.equals("user", ignoreCase = true))
+            }
+            AgentKind.CODEX -> checkNotNull(codex).configuredMcpServers().getOrThrow()
+                .mapValues { Native(it.value as? JsonObject) }
+            AgentKind.OPENCODE -> checkNotNull(openCode).client.mcpList().getOrThrow().associate {
+                it.name to Native(it.config, it.saved)
+            }
+        }
+    }
+
+    private fun expected(def: SharedMcpDefinition, agent: AgentKind): JsonObject = nativeMcpConfig(def, agent,
+        if (agent == AgentKind.AGY && !def.remote) RuntimeEnvironments.current(app).processEnvironmentDefaults() else emptyMap())
+
+    private fun matches(def: SharedMcpDefinition, agent: AgentKind, entry: Native): Boolean =
+        entry.writable && entry.config != null && matchesMcpConfig(expected(def, agent), entry.config)
+
+    private fun state(def: SharedMcpDefinition, agent: AgentKind, scope: String, entries: Map<String, Native>?): SharedMcpState {
+        if (entries == null) return SharedMcpState.UNAVAILABLE
+        val tracked = targetKey(scope, agent) in def.assignments
+        val entry = entries[def.nativeName]
+        return when {
+            entry == null -> if (tracked) SharedMcpState.MISSING else SharedMcpState.OFF
+            tracked && matches(def, agent, entry) -> SharedMcpState.ASSIGNED
+            else -> SharedMcpState.CONFLICT
+        }
+    }
+
+    suspend fun snapshot(): SharedMcpSnapshot = withContext(Dispatchers.IO) {
+        mutex.withLock {
+            val defs = load()
+            if (defs.isEmpty()) return@withLock SharedMcpSnapshot(defs, emptyMap())
+            val scope = if (!AuthPreferences.isRemoteEndpoint()) scopeId() else null
+            val configs = if (scope == null) emptyMap() else coroutineScope {
+                AgentKind.entries.associateWith { agent ->
+                    async {
+                        if (!available(agent)) null else try { read(agent) }
+                        catch (cancelled: CancellationException) { throw cancelled }
+                        catch (_: Exception) { null }
+                    }
+                }.mapValues { it.value.await() }
+            }
+            if (scope != null) checkScope(scope)
+            SharedMcpSnapshot(defs, defs.associate { def ->
+                def.id to AgentKind.entries.associateWith { agent ->
+                    if (scope == null) SharedMcpState.UNAVAILABLE else state(def, agent, scope, configs[agent])
+                }
+            })
+        }
+    }
+
+    suspend fun add(definition: SharedMcpDefinition) = withContext(Dispatchers.IO) {
+        mutex.withLock {
+            definition.validate()
+            require(definition.assignments.isEmpty())
+            val list = load()
+            check(list.none { it.name.equals(definition.name, true) || it.nativeName == definition.nativeName }) {
+                "A shared MCP with this name already exists"
+            }
+            save(list + definition)
+        }
+    }
+
+    suspend fun replace(definition: SharedMcpDefinition) = withContext(Dispatchers.IO) {
+        mutex.withLock {
+            definition.validate()
+            val list = load()
+            val old = list.single { it.id == definition.id }
+            check(old.name == definition.name && old.assignments.isEmpty() && definition.assignments.isEmpty()) {
+                "Detach this MCP from all runtimes before editing"
+            }
+            save(list.map { if (it.id == definition.id) definition else it })
+        }
+    }
+
+    suspend fun remove(id: String) = withContext(Dispatchers.IO) {
+        mutex.withLock {
+            val list = load()
+            check(list.single { it.id == id }.assignments.isEmpty()) { "Detach this MCP from all runtimes before removing it" }
+            save(list.filterNot { it.id == id })
+        }
+    }
+
+    suspend fun assign(id: String, agent: AgentKind, enable: Boolean) = withContext(Dispatchers.IO) {
+        mutex.withLock {
+            val scope = scopeId()
+            val list = load()
+            val def = list.single { it.id == id }
+            val key = targetKey(scope, agent)
+            val entry = read(agent)[def.nativeName]
+            checkScope(scope)
+            fun record(attached: Boolean) {
+                val next = if (attached) def.assignments + key else def.assignments - key
+                save(list.map { if (it.id == id) def.copy(assignments = next) else it })
+            }
+            if (enable) {
+                if (entry != null) {
+                    check(key in def.assignments && matches(def, agent, entry)) { "Native MCP name conflict; no configuration overwritten" }
+                    return@withLock
+                }
+                // Persist intent first; an interrupted write must not orphan an untracked config.
+                record(true)
+                checkScope(scope)
+                write(def, agent, true)
+                checkScope(scope)
+                val actual = read(agent)[def.nativeName]
+                check(actual != null && matches(def, agent, actual)) { "Native configuration written but could not be verified" }
+            } else {
+                if (entry != null) {
+                    check(key in def.assignments && matches(def, agent, entry)) { "Native MCP changed outside the catalog; no configuration removed" }
+                    checkScope(scope)
+                    write(def, agent, false)
+                    checkScope(scope)
+                    check(def.nativeName !in read(agent)) { "Native configuration removal could not be verified" }
+                }
+                record(false)
+            }
+        }
+    }
+
+    private suspend fun write(def: SharedMcpDefinition, agent: AgentKind, enable: Boolean) {
+        val name = def.nativeName
+        when (agent) {
+            AgentKind.CODEX -> {
+                val backend = checkNotNull(codex)
+                if (!enable) backend.removeMcp(name).getOrThrow()
+                else if (def.remote) backend.addRemoteMcp(name, def.url, def.headers).getOrThrow()
+                else backend.addLocalMcp(name, def.command, def.env).getOrThrow()
+            }
+            AgentKind.OPENCODE -> {
+                val client = checkNotNull(openCode).client
+                if (!enable) client.removeMcp(name).getOrThrow()
+                else if (def.remote) client.addRemoteMcp(name, def.url, def.headers).getOrThrow()
+                else client.addLocalMcp(name, def.command, def.env).getOrThrow()
+            }
+            AgentKind.CLAUDE -> {
+                val manager = checkNotNull(claude)
+                if (!enable) manager.removeNativeMcp(name)
+                else manager.addNativeMcp(ClaudeMcpAddRequest(name = name,
+                    transport = if (def.remote) "http" else "stdio", url = def.url, headers = def.headers,
+                    command = def.command.firstOrNull().orEmpty(), args = def.command.drop(1), env = def.env))
+            }
+            AgentKind.AGY -> {
+                val raw = agyConfig()
+                val servers = (raw["mcpServers"] as? JsonObject).orEmpty().toMutableMap()
+                if (enable) {
+                    check(name !in servers) { "Native MCP name conflict" }
+                    servers[name] = expected(def, agent)
+                } else {
+                    val current = servers[name] as? JsonObject
+                    check(current != null && matchesMcpConfig(expected(def, agent), current)) { "Native MCP configuration changed" }
+                    servers.remove(name)
+                }
+                val next = JsonObject(raw + ("mcpServers" to JsonObject(servers)))
+                check(IdeApiClient.saveMcpConfig(next.toString())) { "AGY MCP configuration write failed" }
+                agy.refreshMcpServers()
+            }
+        }
+    }
+
+    private companion object { val mutex = Mutex() }
+}
+
+/** Produce the native configuration contract without inventing a new MCP transport. */
+internal fun nativeMcpConfig(def: SharedMcpDefinition, agent: AgentKind, defaults: Map<String, String> = emptyMap()): JsonObject =
+    buildJsonObject {
+        fun strings(values: Map<String, String>) = JsonObject(values.mapValues { JsonPrimitive(it.value) })
+        if (def.remote) {
+            if (agent == AgentKind.OPENCODE) put("type", "remote")
+            if (agent == AgentKind.CLAUDE) put("type", "http")
+            put(if (agent == AgentKind.AGY) "serverUrl" else "url", def.url)
+            put(if (agent == AgentKind.CODEX) "http_headers" else "headers", strings(def.headers))
+        } else {
+            if (agent == AgentKind.OPENCODE) {
+                put("type", "local")
+                put("command", JsonArray(def.command.map { JsonPrimitive(it) }))
+            } else {
+                if (agent == AgentKind.CLAUDE) put("type", "stdio")
+                put("command", def.command.first())
+                put("args", JsonArray(def.command.drop(1).map { JsonPrimitive(it) }))
+            }
+            put(if (agent == AgentKind.OPENCODE) "environment" else "env", strings(defaults + def.env))
+        }
+    }
+
+internal fun matchesMcpConfig(expected: JsonObject, actual: JsonObject): Boolean {
+    // Optional empty arrays/maps are commonly omitted by native clients.
+    fun empty(value: JsonElement): Boolean = value == JsonObject(emptyMap()) || value == JsonArray(emptyList())
+    if (!expected.all { (key, value) ->
+        val found = actual[key]
+        found == value || ((found == null || found == JsonNull) && empty(value)) ||
+            (key == "type" && found == null && value == JsonPrimitive("stdio"))
+    }) return false
+    val remote = "url" in expected || "serverUrl" in expected
+    return if (remote) actual["command"].let { it == null || it == JsonNull }
+    else listOf("url", "serverUrl").all { actual[it] == null || actual[it] == JsonNull }
+}
