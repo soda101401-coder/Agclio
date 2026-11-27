@@ -190,7 +190,7 @@ fun MessageBubble(
                             },
                             modifier = Modifier.size(32.dp),
                             tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.5f),
-                            iconSize = 19.dp
+                            iconSize = DsRoundedIcons.messageSize
                         )
 
                         Spacer(modifier = Modifier.width(4.dp))
@@ -205,7 +205,7 @@ fun MessageBubble(
                             },
                             modifier = Modifier.size(32.dp),
                             tint = AppColors.primary,
-                            iconSize = 19.dp
+                            iconSize = DsRoundedIcons.messageSize
                         )
 
                         Spacer(modifier = Modifier.width(4.dp))
@@ -220,7 +220,7 @@ fun MessageBubble(
                             },
                             modifier = Modifier.size(32.dp),
                             tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.5f),
-                            iconSize = 19.dp
+                            iconSize = DsRoundedIcons.messageSize
                         )
 
                         val payloadToShow = message.rawContent ?: message.rawPayload
@@ -235,7 +235,7 @@ fun MessageBubble(
                                 },
                                 modifier = Modifier.size(32.dp),
                                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                iconSize = 19.dp
+                                iconSize = DsRoundedIcons.messageSize
                             )
                         }
                     }
@@ -512,7 +512,7 @@ fun UserMessageBubble(
                         showUserActions = false
                     },
                     tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.5f),
-                    iconSize = 19.dp,
+                    iconSize = DsRoundedIcons.messageSize,
                     modifier = Modifier.size(32.dp)
                 )
 
@@ -526,7 +526,7 @@ fun UserMessageBubble(
                         showUserActions = false
                     },
                     tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.5f),
-                    iconSize = 19.dp,
+                    iconSize = DsRoundedIcons.messageSize,
                     modifier = Modifier.size(32.dp)
                 )
 
@@ -540,7 +540,7 @@ fun UserMessageBubble(
                         showUserActions = false
                     },
                     tint = AppColors.primary,
-                    iconSize = 19.dp,
+                    iconSize = DsRoundedIcons.messageSize,
                     modifier = Modifier.size(32.dp)
                 )
 
@@ -555,7 +555,7 @@ fun UserMessageBubble(
                             showUserActions = false
                         },
                         tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        iconSize = 19.dp,
+                        iconSize = DsRoundedIcons.messageSize,
                         modifier = Modifier.size(32.dp)
                     )
                 }
@@ -564,14 +564,14 @@ fun UserMessageBubble(
                 if (isDevModeEnabled && !payloadToShow.isNullOrBlank()) {
                     Spacer(modifier = Modifier.width(4.dp))
                     DsIconButton(
-                        icon = Icons.Outlined.DataObject,
+                        icon = DsRoundedIcons.Code,
                         label = stringResource(R.string.message_bubble_view_raw_request_payload),
                         onClick = {
                             onViewRawPayload?.invoke(payloadToShow)
                             showUserActions = false
                         },
                         tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        iconSize = 19.dp,
+                        iconSize = DsRoundedIcons.messageSize,
                         modifier = Modifier.size(32.dp)
                     )
                 }
@@ -614,7 +614,7 @@ fun AssistantMessageFooter(
                 AppToastHelper.showToast(context.getString(R.string.message_bubble_copied_response), ChatToastType.SUCCESS)
             },
             tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.4f),
-            iconSize = 19.dp,
+            iconSize = DsRoundedIcons.messageSize,
             modifier = Modifier.size(32.dp)
         )
 
@@ -627,7 +627,7 @@ fun AssistantMessageFooter(
             label = stringResource(R.string.message_bubble_select_text),
             onClick = { showSelectText = true },
             tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.4f),
-            iconSize = 19.dp,
+            iconSize = DsRoundedIcons.messageSize,
             modifier = Modifier.size(32.dp)
         )
         if (showSelectText) {
@@ -643,7 +643,7 @@ fun AssistantMessageFooter(
             label = stringResource(R.string.message_bubble_regenerate_response),
             onClick = { confirmRetry = true },
             tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.4f),
-            iconSize = 19.dp,
+            iconSize = DsRoundedIcons.messageSize,
             modifier = Modifier.size(32.dp)
         )
         if (confirmRetry) {
@@ -663,11 +663,11 @@ fun AssistantMessageFooter(
         if (usage == null && viewPayload != null) {
             Spacer(modifier = Modifier.width(4.dp))
             DsIconButton(
-                icon = Icons.Outlined.DataObject,
+                icon = DsRoundedIcons.Code,
                 label = stringResource(R.string.message_bubble_view_raw_request_payload),
                 onClick = viewPayload,
                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                iconSize = 19.dp,
+                iconSize = DsRoundedIcons.messageSize,
                 modifier = Modifier.size(32.dp)
             )
         }
@@ -679,7 +679,7 @@ fun AssistantMessageFooter(
                 label = stringResource(R.string.message_bubble_view_artifacts, artifactsCount.toString()),
                 onClick = onShowArtifacts,
                 tint = AppColors.primary,
-                iconSize = 19.dp,
+                iconSize = DsRoundedIcons.messageSize,
                 modifier = Modifier.size(32.dp)
             )
         }
