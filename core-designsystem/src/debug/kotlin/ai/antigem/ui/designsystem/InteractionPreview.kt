@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Settings
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -26,6 +27,7 @@ import androidx.compose.ui.tooling.preview.Preview
 @Preview(name = "Interactions · Light", widthDp = 400, showBackground = true)
 @Preview(name = "Interactions · Dark", widthDp = 400, uiMode = Configuration.UI_MODE_NIGHT_YES, showBackground = true)
 @Composable
+@OptIn(ExperimentalMaterial3Api::class)
 private fun InteractionPreview() {
     val isDark = LocalConfiguration.current.uiMode and Configuration.UI_MODE_NIGHT_MASK == Configuration.UI_MODE_NIGHT_YES
     GeminiTheme(darkTheme = isDark) {
