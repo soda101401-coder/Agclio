@@ -335,8 +335,9 @@ internal fun <T> SettingsRadioGroup(
                         description = description(option),
                         icon = icon(option),
                         trailing = {
-                            if (checked) Icon(Icons.Outlined.Check, null, Modifier.size(22.dp))
-                            else Box(Modifier.size(22.dp))
+                            Box(Modifier.size(AntiGemDesign.iconSizes.md), contentAlignment = Alignment.Center) {
+                                if (checked) DsSelectionCheck(enabled)
+                            }
                         }
                     )
                 }
@@ -377,9 +378,8 @@ internal fun AgentSettingAction(title: String, icon: ImageVector, enabled: Boole
 internal fun AgentCliPath(path: String?, title: String = stringResource(R.string.agclio_agent_cli_details)) {
     if (path.isNullOrBlank()) return
     var expanded by remember(path) { mutableStateOf(false) }
-    DsSettingsRow(title = title,
-        leading = { Icon(Icons.Outlined.Terminal, null, tint = MaterialTheme.colorScheme.onSurfaceVariant) },
-        showChevron = true, onClick = { expanded = !expanded })
+    DsDisclosureHeader(title = title, expanded = expanded, onToggle = { expanded = !expanded },
+        leading = { Icon(Icons.Outlined.Terminal, null, tint = MaterialTheme.colorScheme.onSurfaceVariant) })
     DsExpandableContent(expanded = expanded) {
         androidx.compose.foundation.text.selection.SelectionContainer {
             Text(path, style = MaterialTheme.typography.bodySmall, fontFamily = FontFamily.Monospace,
@@ -404,9 +404,10 @@ internal data class AgentMcpPresetUi(val name: String, val description: String, 
 @Composable
 internal fun AgentMcpPresets(items: List<AgentMcpPresetUi>) {
     var expanded by remember { mutableStateOf(false) }
-    DsSettingsGroup(1) {
-        DsSettingsRow(title = stringResource(R.string.agclio_agent_mcp_presets),
-            icon = Icons.Outlined.Extension, showChevron = true, onClick = { expanded = !expanded })
+    DsGroupedCard {
+        DsDisclosureHeader(title = stringResource(R.string.agclio_agent_mcp_presets),
+            expanded = expanded, onToggle = { expanded = !expanded },
+            leading = { Icon(Icons.Outlined.Extension, contentDescription = null) })
     }
     DsExpandableContent(expanded = expanded) {
         DsSettingsGroup(items.size) { i ->

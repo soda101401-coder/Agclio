@@ -206,7 +206,6 @@ private fun ThemesSubScreen(
             Triple("LIGHT", stringResource(R.string.review_ui_theme_light), Icons.Outlined.LightMode),
             Triple("DARK", stringResource(R.string.review_ui_theme_dark), Icons.Outlined.DarkMode)
         )
-        val themeIcons = remember(themes) { themes.associate { it.first to it.third } }
         val themeOptions = remember(themes) {
             themes.map { (mode, label, _) ->
                 ai.antigem.ui.designsystem.DsSegmentOption(value = mode, label = label)
@@ -221,40 +220,8 @@ private fun ThemesSubScreen(
         }
 
         ai.antigem.ui.designsystem.DsGroupedCard {
-            Box(modifier = Modifier.fillMaxWidth().padding(12.dp)) {
-                ai.antigem.ui.designsystem.DsSlidingSelector(
-                    style = ai.antigem.ui.designsystem.DsSlidingSelectorStyle.HighContrast,
-                    options = themeOptions,
-                    selected = normalizedThemeMode,
-                    onSelect = onSetThemeMode,
-                    equalWidth = true,
-                    contentPadding = PaddingValues(4.dp),
-                    itemSpacing = 4.dp,
-                    itemContentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp),
-                    minItemHeight = 42.dp
-                ) { option, _, contentColor ->
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        themeIcons[option.value]?.let { icon ->
-                            Icon(
-                                imageVector = icon,
-                                contentDescription = null,
-                                tint = contentColor,
-                                modifier = Modifier.size(16.dp)
-                            )
-                        }
-                        Text(
-                            text = option.label,
-                            fontSize = 13.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            color = contentColor,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-                }
+            Box(Modifier.fillMaxWidth().padding(AntiGemDesign.spacing.md)) {
+                SettingsSegments(themeOptions.map { it.value to it.label }, normalizedThemeMode, onSetThemeMode)
             }
         }
     }
@@ -321,23 +288,7 @@ private fun AppearanceSubScreen(
                                 stringResource(R.string.agclio_ui_nav_capsule_workspace)
                             )
                         )
-                    ai.antigem.ui.designsystem.DsSlidingSelector(
-                        style = ai.antigem.ui.designsystem.DsSlidingSelectorStyle.HighContrast,
-                        options = navStyleOptions,
-                        selected = navStyle,
-                        onSelect = { style ->
-                            ai.antigem.data.preferences.ChatNavStylePrefs.setStyle(navCtx, style)
-                        },
-                        equalWidth = true,
-                        contentPadding = PaddingValues(4.dp),
-                        itemSpacing = 4.dp,
-                        itemContentPadding = PaddingValues(horizontal = 8.dp, vertical = 9.dp),
-                        minItemHeight = 40.dp,
-                        textStyle = MaterialTheme.typography.labelMedium.copy(
-                            fontSize = 12.5.sp,
-                            fontWeight = FontWeight.SemiBold
-                        )
-                    )
+                    SettingsSegments(navStyleOptions.map { it.value to it.label }, navStyle, { style -> ai.antigem.data.preferences.ChatNavStylePrefs.setStyle(navCtx, style) })
                 }
                 1 -> AppearanceInlineControl(stringResource(R.string.agclio_ui_message_display)) {
                     val displayModeOptions = listOf(
@@ -345,21 +296,7 @@ private fun AppearanceSubScreen(
                             ai.antigem.ui.designsystem.DsSegmentOption(ai.antigem.domain.model.ChatDisplayMode.STANDARD, stringResource(R.string.agclio_ui_display_standard)),
                             ai.antigem.ui.designsystem.DsSegmentOption(ai.antigem.domain.model.ChatDisplayMode.DETAILED, stringResource(R.string.agclio_ui_display_detailed))
                         )
-                    ai.antigem.ui.designsystem.DsSlidingSelector(
-                        style = ai.antigem.ui.designsystem.DsSlidingSelectorStyle.HighContrast,
-                        options = displayModeOptions,
-                        selected = displayPolicy.mode,
-                        onSelect = { mode -> ai.antigem.data.preferences.ChatDisplayPrefs.setMode(mode) },
-                        equalWidth = true,
-                        contentPadding = PaddingValues(4.dp),
-                        itemSpacing = 4.dp,
-                        itemContentPadding = PaddingValues(horizontal = 10.dp, vertical = 9.dp),
-                        minItemHeight = 40.dp,
-                        textStyle = MaterialTheme.typography.labelMedium.copy(
-                            fontSize = 13.sp,
-                            fontWeight = FontWeight.SemiBold
-                        )
-                    )
+                    SettingsSegments(displayModeOptions.map { it.value to it.label }, displayPolicy.mode, { mode -> ai.antigem.data.preferences.ChatDisplayPrefs.setMode(mode) })
                 }
                 2 -> AppearanceInlineControl(stringResource(R.string.agclio_ui_chat_font), "${(chatFontScale * 100).toInt()}%") {
                     DsSlider(
@@ -464,21 +401,7 @@ private fun AppearanceSubScreen(
                         ai.antigem.ui.designsystem.DsSegmentOption(10, "10s"),
                         ai.antigem.ui.designsystem.DsSegmentOption(15, "15s")
                     )
-                    ai.antigem.ui.designsystem.DsSlidingSelector(
-                        style = ai.antigem.ui.designsystem.DsSlidingSelectorStyle.HighContrast,
-                        options = timeouts,
-                        selected = floatingSwitcherAutoCollapseSec,
-                        onSelect = onSetFloatingSwitcherAutoCollapseSec,
-                        equalWidth = true,
-                        contentPadding = PaddingValues(3.dp),
-                        itemSpacing = 2.dp,
-                        itemContentPadding = PaddingValues(horizontal = 4.dp, vertical = 7.dp),
-                        minItemHeight = 34.dp,
-                        textStyle = MaterialTheme.typography.labelSmall.copy(
-                            fontSize = 11.5.sp,
-                            fontWeight = FontWeight.SemiBold
-                        )
-                    )
+                    SettingsSegments(timeouts.map { it.value to it.label }, floatingSwitcherAutoCollapseSec, onSetFloatingSwitcherAutoCollapseSec)
 
                 }
                 2 -> AppearanceDetailRow(stringResource(R.string.agclio_ui_icon_order), stringResource(R.string.agclio_ui_item_count, floatingSwitcherItems.size), opened == "floatingIcons", { toggle("floatingIcons") }) {

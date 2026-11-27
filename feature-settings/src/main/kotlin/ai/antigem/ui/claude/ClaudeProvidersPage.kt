@@ -589,38 +589,24 @@ private fun ProviderEditor(
         }
     }
 
-    Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-        Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
-            Column(Modifier.fillMaxSize().systemBarsPadding().imePadding()) {
-                Row(Modifier.fillMaxWidth().padding(horizontal = 6.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                    DsIconButton(icon = Icons.Outlined.Close, label = stringResource(R.string.accounts_ui_close), onClick = onDismiss)
-                    Text(if (isNew) stringResource(R.string.claude_providers_page_add_provider) else stringResource(R.string.claude_providers_page_edit, initial.name.toString()), fontWeight = FontWeight.Bold, fontSize = 17.sp, modifier = Modifier.weight(1f))
-                    DsButton(
-                        text = if (saving) stringResource(R.string.claude_providers_page_saving) else stringResource(R.string.claude_providers_page_save),
-                        kind = DsButtonKind.TEXT,
-                        enabled = !saving && name.isNotBlank() && baseUrl.isNotBlank() && (!isNew || key.isNotBlank()),
-                        loading = saving,
-                        contentColor = AppColors.primary,
-                        onClick = {
-                            val (p, err) = build()
-                            if (p == null) {
-                                error = err
-                                return@DsButton
-                            }
-                            saving = true
-                            error = null
-                            onSave(p) { e ->
-                                saving = false
-                                error = e
-                            }
-                        }
-                    )
+    ai.antigem.ui.settings.SettingsEditor(
+        title = if (isNew) stringResource(R.string.claude_providers_page_add_provider) else stringResource(R.string.claude_providers_page_edit, initial.name.toString()),
+        onBack = { if (!saving) onDismiss() },
+        canSave = !saving && name.isNotBlank() && baseUrl.isNotBlank() && (!isNew || key.isNotBlank()),
+        onSave = {
+            val (p, err) = build()
+            if (p == null) {
+                error = err
+            } else {
+                saving = true
+                error = null
+                onSave(p) { e ->
+                    saving = false
+                    error = e
                 }
-                DsHairlineDivider()
-                Column(
-                    Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 12.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
+            }
+        }
+    ) {
                     note?.let { Text(it, fontSize = 12.sp, color = muted) }
                     error?.let { Text(it, fontSize = 12.5.sp, color = QuotaRed, fontWeight = FontWeight.SemiBold) }
 
@@ -883,9 +869,6 @@ private fun ProviderEditor(
                         Text(stringResource(R.string.claude_providers_page_these_win_over_everything_above_so_they), fontSize = 11.sp, color = muted)
                     }
                     Text(stringResource(R.string.claude_providers_page_changes_apply_the_next_time_a_chat), fontSize = 11.sp, color = muted)
-                }
-            }
-        }
     }
 
     editingModel?.let { m ->

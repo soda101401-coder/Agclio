@@ -476,15 +476,10 @@ private fun MemoryEditor(
                     Spacer(Modifier.height(6.dp))
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                         knownProjects.forEach { p ->
-                            FilterChip(
+                            ai.antigem.ui.designsystem.DsPresetChip(
+                                label = p.trimEnd('/').substringAfterLast('/').ifBlank { p },
                                 selected = p == project.trim(),
-                                onClick = { project = p },
-                                label = {
-                                    Text(
-                                        p.trimEnd('/').substringAfterLast('/').ifBlank { p },
-                                        fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis
-                                    )
-                                }
+                                onClick = { project = p }
                             )
                         }
                     }

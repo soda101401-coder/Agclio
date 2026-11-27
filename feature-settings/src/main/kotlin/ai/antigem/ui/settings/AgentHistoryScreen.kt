@@ -274,11 +274,9 @@ private fun HistoryViewer(chat: MemoryBridgeClient.HistoryChat, onClose: () -> U
     val tooLarge = original.length > HISTORY_EDIT_LIMIT
     val failed = loadError
 
-    DsConfirmDialog(
+    SettingsEditor(
         title = info.title.ifBlank { "无标题聊天" },
-        confirmLabel = if (saving) stringResource(R.string.claude_providers_page_saving) else stringResource(R.string.claude_providers_page_save),
-        dismissLabel = stringResource(R.string.accounts_ui_close),
-        onConfirm = {
+        onSave = {
             saving = true
             error = null
             scope.launch {
@@ -291,11 +289,10 @@ private fun HistoryViewer(chat: MemoryBridgeClient.HistoryChat, onClose: () -> U
                 }
             }
         },
-        onDismiss = { if (!busy) onClose() },
-        confirmEnabled = !busy && !loading && failed == null && !tooLarge && text != original,
-        properties = DialogProperties(usePlatformDefaultWidth = false)
+        onBack = { if (!busy) onClose() },
+        canSave = !busy && !loading && failed == null && !tooLarge && text != original
     ) {
-        Column(Modifier.fillMaxWidth().heightIn(max = 460.dp).verticalScroll(rememberScrollState())) {
+        Column(Modifier.fillMaxWidth()) {
             val meta = listOfNotNull(
                 historyAgentLabel(info.agent).takeIf { it.isNotBlank() },
                 info.project.trim().ifBlank { stringResource(R.string.settings_history_no_folder) },
