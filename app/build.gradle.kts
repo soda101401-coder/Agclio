@@ -72,6 +72,7 @@ android {
     defaultConfig {
         applicationId = "ai.antigcn"
         minSdk = 37
+        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         targetSdk = 28
         versionCode = appVersionCode
         versionName = appVersionName
@@ -163,7 +164,7 @@ android {
       jniLibs {
         if (!isX86 || rustRuntimeJniDir != null) useLegacyPackaging = true
         keepDebugSymbols += setOf("**/libcrest_chroot.so", "**/libagclio_proot*.so")
-        if (rustRuntimeJniDir != null) keepDebugSymbols += "**/libagclio_runtime_core.so"
+        if (rustRuntimeJniDir != null) keepDebugSymbols += setOf("**/libagclio_runtime_core.so", "**/libagclio_local_bridge.so")
       }
       resources {
         excludes += "/META-INF/{AL2.0,LGPL2.1}"
