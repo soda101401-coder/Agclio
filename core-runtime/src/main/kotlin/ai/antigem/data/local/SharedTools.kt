@@ -15,7 +15,8 @@ import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
-enum class SharedTool(val id: String, val title: String, val source: String, val executable: String = id) {
+enum class SharedTool(val id: String, val title: String, val source: String, val executable: String = id,
+    val sdkData: Boolean = false) {
     NODE("node", "Node.js / npm", "nodejs.org"),
     PYTHON("python", "Python 3.12 / pip", "Astral python-build-standalone", "python3.12"),
     BUN("bun", "Bun", "oven-sh/bun"),
@@ -30,7 +31,12 @@ enum class SharedTool(val id: String, val title: String, val source: String, val
     CMAKE("cmake", "CMake", "Kitware/CMake"),
     NINJA("ninja", "Ninja", "ninja-build/ninja"),
     GRADLE("gradle", "Gradle", "Gradle"),
-    ANDROID_BUILD_TOOLS("android-build-tools", "Android ARM64 build-tools", "Commit451 · AOSP rebuild", "aapt2")
+    ANDROID_BUILD_TOOLS("android-build-tools", "Android ARM64 build-tools", "Commit451 · AOSP rebuild", "aapt2"),
+    ANDROID_PLATFORM_36("android-platform-36", "Android SDK Platform 36", "Google", "platforms/android-36/android.jar", true),
+    ANDROID_PLATFORM_37_1("android-platform-37-1", "Android SDK Platform 37.1", "Google", "platforms/android-37.1/android.jar", true),
+    ANDROID_JAVA_TOOLS("android-java-tools", "Android Build-tools 36 · D8 / apksigner", "Google", "build-tools/36.0.0/lib/d8.jar", true);
+
+    val entryPath: String get() = if (sdkData) executable else "bin/$executable"
 }
 
 data class SharedToolState(val running: Boolean = false, val message: String = "", val failed: Boolean = false,
@@ -65,10 +71,11 @@ object SharedTools {
     private fun verifiedRelease(target: File, tool: SharedTool, version: String): File? = runCatching {
         if (!segment.matches(version)) return@runCatching null
         val release = File(target, version)
-        val executable = File(release, "bin/${tool.executable}")
+        val executable = File(release, tool.entryPath)
         val marker = File(release, ".agclio-source-sha256")
         if (!Files.isDirectory(release.toPath(), NOFOLLOW_LINKS) ||
-            !Files.isRegularFile(executable.toPath(), NOFOLLOW_LINKS) || !executable.canExecute() ||
+            !Files.isRegularFile(executable.toPath(), NOFOLLOW_LINKS) ||
+            (if (tool.sdkData) executable.length() == 0L else !executable.canExecute()) ||
             !Files.isRegularFile(marker.toPath(), NOFOLLOW_LINKS) || marker.length() !in 64L..65L ||
             !Regex("[a-f0-9]{64}").matches(marker.readText().trim()) ||
             release.canonicalFile != release.absoluteFile ||
@@ -174,13 +181,14 @@ object SharedTools {
         }
     }
 
-    fun install(context: Context, tool: SharedTool) {
+    fun install(context: Context, tool: SharedTool, acceptedSdkLicense: Boolean = false) {
         val app = context.applicationContext
-        if (!supported(app)) return
+        if (!supported(app) || (tool.sdkData && !acceptedSdkLicense)) return
         startJob(tool) {
             val binary = TermuxBridgeAssets.componentCommandBinary(app)
             val handle = AndroidHostRuntime.startStdio(app,
-                listOf(binary.absolutePath, "component-tool", root(app).absolutePath, tool.id),
+                listOf(binary.absolutePath, "component-tool", root(app).absolutePath, tool.id) +
+                    if (tool.sdkData) listOf("--accept-android-sdk-license") else emptyList(),
                 redirectErrorStream = true)
             val result = collectRuntimeCommand(handle, System.nanoTime(), 1800, false) { line ->
                 val bytes = line.takeIf { it.startsWith("AGCLIO_DOWNLOAD_BYTES ") }
@@ -218,7 +226,8 @@ object SharedTools {
      */
     internal fun binding(root: File, distro: LinuxTerminalRuntime, policy: LinuxExecPolicy): Binding {
         if (distro == LinuxTerminalRuntime.ALPINE || policy != LinuxExecPolicy.DEFAULT) return Binding(emptyList())
-        return Binding(SharedTool.entries.mapNotNull { tool ->
+        // SDK data is prepared for the later SDK-root composer, not PATH injection.
+        return Binding(SharedTool.entries.filterNot { it.sdkData }.mapNotNull { tool ->
             activeRelease(root, tool)?.let {
                 require(':' !in it.path && '\n' !in it.path)
                 Mount(it.absolutePath, "/opt/agclio/tools/${tool.id}")

@@ -10,7 +10,7 @@
     <string name="shared_tools_commands">Command-line tools</string>
     <string name="shared_tools_build">Build tools</string>
     <string name="shared_tools_android">Android development</string>
-    <string name="shared_tools_android_note">ARM64 native build tools only. Android SDK platforms, Java tools, NDK and Gradle integration are not installed by this component.</string>
+    <string name="shared_tools_android_note">Native tools and official Google platform/Java files are stored separately. SDK root composition, NDK and device builds remain pending.</string>
     <string name="shared_tools_storage">Installed releases · %1$s</string>
     <string name="shared_tools_downloaded">Downloaded %1$s</string>
     <string name="shared_tools_working">Working</string>
@@ -23,4 +23,9 @@
     <string name="shared_tools_check_updates">Check for updates</string>
     <string name="shared_tools_disable">Disable for new sessions</string>
     <string name="shared_tools_disable_note">Keep files and running sessions intact.</string>
+    <string name="shared_tools_sdk_license">Android SDK license</string>
+    <string name="shared_tools_sdk_license_note">Read Google's Android SDK license agreement before downloading this official package. Accept only if you agree to its terms.</string>
+    <string name="shared_tools_sdk_terms">Read Google license agreement</string>
+    <string name="shared_tools_sdk_accept">I accept · Download</string>
+    <string name="shared_tools_sdk_cancel">Cancel</string>
 </resources>

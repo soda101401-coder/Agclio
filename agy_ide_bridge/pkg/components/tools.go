@@ -6,6 +6,8 @@ import (
  "compress/gzip"
  "context"
  "crypto/sha256"
+ "crypto/sha1"
+ "hash"
  "encoding/hex"
  "encoding/json"
  "fmt"
@@ -98,7 +100,8 @@ var githubSources = map[string]githubSource{
 }
 func knownTool(name string) bool {
  _,ok:=githubSources[name]
- return name=="node"||name=="go"||name=="rust"||name=="android-build-tools"||ok
+ _,sdk:=sdkPackages[name]
+ return name=="node"||name=="go"||name=="rust"||name=="android-build-tools"||ok||sdk
 }
 func githubTool(ctx context.Context,name string)(toolRelease,error){
  source,ok:=githubSources[name];if !ok{return toolRelease{},fmt.Errorf("unknown tool %s",name)}
@@ -277,11 +280,17 @@ func (p *toolProgress) Write(b []byte)(int,error){
 // Download every archive through the same bounded checksum-verified path.
 func downloadAndExtract(ctx context.Context,s Store,rel toolRelease,log io.Writer,extract func(string)error)error{
  file,err:=os.CreateTemp(s.Root,".tool-download-");if err!=nil{return err};defer os.Remove(file.Name())
- hash:=sha256.New();fmt.Fprintf(log,"Downloading %s\n",rel.url)
+ var digest hash.Hash = sha256.New()
+ expected:=rel.sha
+ if strings.HasPrefix(expected,"sha1:"){
+  digest=sha1.New()
+  expected=strings.TrimPrefix(expected,"sha1:")
+ }
+ fmt.Fprintf(log,"Downloading %s\n",rel.url)
  progress:=&toolProgress{out:log}
- err=toolGet(ctx,rel.url,maxToolArchive,io.MultiWriter(file,hash,progress));closeErr:=file.Close()
+ err=toolGet(ctx,rel.url,maxToolArchive,io.MultiWriter(file,digest,progress));closeErr:=file.Close()
  if err!=nil{return err};if closeErr!=nil{return closeErr}
- if hex.EncodeToString(hash.Sum(nil))!=rel.sha{return fmt.Errorf("official SHA-256 mismatch")}
+ if hex.EncodeToString(digest.Sum(nil))!=expected{return fmt.Errorf("publisher archive checksum mismatch")}
  fmt.Fprintln(log,"Verified; extracting")
  return extract(file.Name())
 }
@@ -292,6 +301,10 @@ func installTool(ctx context.Context,s Store,name string,log io.Writer)error{
   releases,err=rustReleases(ctx)
  }else if name=="android-build-tools"{
   releases,err=androidBuildReleases(ctx)
+ }else if _,ok:=sdkPackages[name];ok{
+  var rel toolRelease
+  rel,err=googleSDKRelease(ctx,name)
+  releases=[]toolRelease{rel}
  }else{
   var rel toolRelease
   rel,err=latestTool(ctx,name)
@@ -300,14 +313,14 @@ func installTool(ctx context.Context,s Store,name string,log io.Writer)error{
  if err!=nil{return err}
  if len(releases)==0{return fmt.Errorf("empty release")}
  sourceHash:=releases[0].sha
- if len(releases)>1{
+ if len(releases)>1||strings.HasPrefix(sourceHash,"sha1:"){
   hash:=sha256.New()
   for _,rel:=range releases{fmt.Fprintln(hash,rel.sha)}
   sourceHash=hex.EncodeToString(hash.Sum(nil))
  }
  key:=Key{Name:name,Target:toolTarget,Version:releases[0].version}
  dir,err:=s.releaseDir(key);if err!=nil{return err};bin,err:=s.Path(key);if err!=nil{return err}
- if marker,e:=os.ReadFile(filepath.Join(dir,".agclio-source-sha256"));e==nil&&strings.TrimSpace(string(marker))==sourceHash&&requireExecutable(bin)==nil{
+ if marker,e:=os.ReadFile(filepath.Join(dir,".agclio-source-sha256"));e==nil&&strings.TrimSpace(string(marker))==sourceHash&&requireComponent(name,bin)==nil{
   fmt.Fprintf(log,"Reusing %s %s\n",name,key.Version);return s.Activate(key)
  }
  if _,e:=os.Lstat(dir);!os.IsNotExist(e){return fmt.Errorf("existing unverified release; refusing overwrite")}
@@ -319,6 +332,7 @@ func installTool(ctx context.Context,s Store,name string,log io.Writer)error{
     f,e:=os.Open(archive);if e!=nil{return e};defer f.Close()
     return writeToolBinary(f,stage,rel.prefix)
    }
+   if spec,ok:=sdkPackages[name];ok{return extractSDK(ctx,spec,archive,stage)}
    return extractTool(ctx,name,rel,archive,stage)
   })
   if err!=nil{return err}
@@ -340,8 +354,12 @@ func installTool(ctx context.Context,s Store,name string,log io.Writer)error{
 
 // ToolMain is a local installer subcommand, never an HTTP endpoint.
 func ToolMain(args []string,stdout,stderr io.Writer)int{
- if len(args)!=2||!knownTool(args[1])||!filepath.IsAbs(args[0]){
-  fmt.Fprintln(stderr,"usage: component-tool <absolute-store> <tool>");return 2
+ if len(args)<2||len(args)>3||!knownTool(args[1])||!filepath.IsAbs(args[0]){
+  fmt.Fprintln(stderr,"usage: component-tool <absolute-store> <tool> [--accept-android-sdk-license]");return 2
+ }
+ _,sdk:=sdkPackages[args[1]]
+ if (sdk&&(len(args)!=3||args[2]!="--accept-android-sdk-license"))||(!sdk&&len(args)!=2){
+  fmt.Fprintln(stderr,"explicit Android SDK license acceptance required for Google packages");return 2
  }
  ctx,cancel:=signal.NotifyContext(context.Background(),os.Interrupt,syscall.SIGTERM);defer cancel()
  if err:=installTool(ctx,Store{Root:args[0]},args[1],stdout);err!=nil{fmt.Fprintln(stderr,err);return 1};return 0

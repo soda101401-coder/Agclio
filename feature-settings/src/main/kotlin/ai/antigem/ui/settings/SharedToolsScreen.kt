@@ -7,6 +7,9 @@ import ai.antigem.ui.designsystem.DsRoundedIcons
 import ai.antigem.ui.designsystem.DsSettingsGroup
 import ai.antigem.ui.designsystem.DsSettingsRow
 import ai.antigem.ui.designsystem.DsSectionHeader
+import ai.antigem.ui.designsystem.DsActionSheet
+import ai.antigem.ui.designsystem.DsActionItem
+import androidx.compose.ui.platform.LocalUriHandler
 import ai.antigem.ui.components.bouncyVerticalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.fillMaxSize
@@ -39,6 +42,21 @@ internal fun SharedToolsScreen(cardBg: Color) {
         value = SharedTools.inventory(context)
     }
     var expanded by remember { mutableStateOf<SharedTool?>(null) }
+    var licenseTool by remember { mutableStateOf<SharedTool?>(null) }
+    val uriHandler = LocalUriHandler.current
+    licenseTool?.let { tool ->
+        DsActionSheet(onDismiss = { licenseTool = null }) { launch ->
+            DsSectionHeader(stringResource(R.string.shared_tools_sdk_license))
+            Text(stringResource(R.string.shared_tools_sdk_license_note), modifier = Modifier.padding(16.dp),
+                style = MaterialTheme.typography.bodyMedium)
+            DsActionItem(text = { Text(stringResource(R.string.shared_tools_sdk_terms)) },
+                onClick = { uriHandler.openUri("https://developer.android.com/studio#terms-and-conditions") })
+            DsActionItem(text = { Text(stringResource(R.string.shared_tools_sdk_accept)) },
+                onClick = launch { SharedTools.install(context, tool, acceptedSdkLicense = true) })
+            DsActionItem(text = { Text(stringResource(R.string.shared_tools_sdk_cancel)) },
+                onClick = launch {})
+        }
+    }
     Column(Modifier.fillMaxSize().bouncyVerticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Text(stringResource(R.string.shared_tools_description), style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -51,7 +69,8 @@ internal fun SharedToolsScreen(cardBg: Color) {
             R.string.shared_tools_languages to listOf(SharedTool.NODE, SharedTool.PYTHON, SharedTool.BUN, SharedTool.GO, SharedTool.RUST, SharedTool.JAVA, SharedTool.UV),
             R.string.shared_tools_commands to listOf(SharedTool.GIT, SharedTool.RIPGREP, SharedTool.JQ, SharedTool.FD),
             R.string.shared_tools_build to listOf(SharedTool.GRADLE, SharedTool.CMAKE, SharedTool.NINJA),
-            R.string.shared_tools_android to listOf(SharedTool.ANDROID_BUILD_TOOLS)
+            R.string.shared_tools_android to listOf(SharedTool.ANDROID_BUILD_TOOLS, SharedTool.ANDROID_PLATFORM_36,
+                SharedTool.ANDROID_PLATFORM_37_1, SharedTool.ANDROID_JAVA_TOOLS)
         )
         groups.forEach { (label, tools) ->
             DsSectionHeader(stringResource(label))
@@ -97,7 +116,11 @@ internal fun SharedToolsScreen(cardBg: Color) {
                             else R.string.shared_tools_install),
                             icon = if (busy) DsRoundedIcons.Stop else DsRoundedIcons.Download,
                             enabled = busy || SharedTools.supported(context),
-                            onClick = { if (busy) SharedTools.cancel(tool) else SharedTools.install(context, tool) })
+                            onClick = {
+                                if (busy) SharedTools.cancel(tool)
+                                else if (tool.sdkData) licenseTool = tool
+                                else SharedTools.install(context, tool)
+                            })
                         if (version != null) {
                             DsSettingsRow(title = stringResource(R.string.shared_tools_disable),
                                 subtitle = stringResource(R.string.shared_tools_disable_note),

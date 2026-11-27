@@ -32,6 +32,7 @@ func (s Store) Path(key Key) (string, error) {
 }
 
 func entrypoint(name string) string {
+	if spec, ok := sdkPackages[name]; ok { return spec.entrypoint }
 	switch name {
 	case "node", "go", "bun", "rg", "jq", "fd", "cmake", "ninja", "gradle", "uv", "git":
 		return filepath.Join("bin", name)
@@ -74,6 +75,15 @@ func requireExecutable(path string) error {
 	return nil
 }
 
+// SDK data packages have a regular-file sentinel instead of an executable.
+func requireComponent(name, filename string) error {
+	if _, ok := sdkPackages[name]; !ok { return requireExecutable(filename) }
+	entry, err := os.Lstat(filename)
+	if err != nil { return err }
+	if !entry.Mode().IsRegular() || entry.Size() == 0 { return fmt.Errorf("invalid SDK resource: %s", filename) }
+	return nil
+}
+
 func (s Store) Active(name, target string) (string, error) {
 	parent, err := s.releaseDir(Key{Name: name, Target: target, Version: "unused"})
 	if err != nil {
@@ -87,7 +97,7 @@ func (s Store) Active(name, target string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	return path, requireExecutable(path)
+	return path, requireComponent(name, path)
 }
 
 // Activate changes the version selected for new launches. Existing paths
@@ -97,7 +107,7 @@ func (s Store) Activate(key Key) error {
 	if err != nil {
 		return err
 	}
-	if err := requireExecutable(path); err != nil {
+	if err := requireComponent(key.Name, path); err != nil {
 		return err
 	}
 	release, err := s.releaseDir(key)
@@ -125,7 +135,7 @@ func (s Store) Publish(key Key, stage string) error {
 	if filepath.Dir(stage) != s.Root || !strings.HasPrefix(filepath.Base(stage), ".stage-") {
 		return errors.New("invalid component staging directory")
 	}
-	if err := requireExecutable(filepath.Join(stage, entrypoint(key.Name))); err != nil {
+	if err := requireComponent(key.Name, filepath.Join(stage, entrypoint(key.Name))); err != nil {
 		return err
 	}
 	parent, err := s.releaseDir(key)
@@ -134,7 +144,7 @@ func (s Store) Publish(key Key, stage string) error {
 		return err
 	}
 	if err := os.Rename(stage, parent); err != nil {
-		if existing := requireExecutable(path); existing != nil {
+		if existing := requireComponent(key.Name, path); existing != nil {
 			return err
 		}
 	}

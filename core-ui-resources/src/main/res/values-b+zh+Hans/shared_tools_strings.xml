@@ -10,7 +10,7 @@
     <string name="shared_tools_commands">命令行工具</string>
     <string name="shared_tools_build">构建工具</string>
     <string name="shared_tools_android">Android 开发</string>
-    <string name="shared_tools_android_note">仅安装 ARM64 原生构建工具，尚不包含 Android SDK 平台、Java 工具、NDK 和 Gradle 适配。</string>
+    <string name="shared_tools_android_note">原生构建工具与 Google 官方平台、Java 文件独立保存。完整 SDK 路径组装、NDK 和真机构建仍待验证。</string>
     <string name="shared_tools_storage">已安装版本 · %1$s</string>
     <string name="shared_tools_downloaded">已下载 %1$s</string>
     <string name="shared_tools_working">处理中</string>
@@ -23,4 +23,9 @@
     <string name="shared_tools_check_updates">检查更新</string>
     <string name="shared_tools_disable">停止挂载</string>
     <string name="shared_tools_disable_note">保留工具文件和当前运行的会话。</string>
+    <string name="shared_tools_sdk_license">Android SDK 许可</string>
+    <string name="shared_tools_sdk_license_note">下载 Google 官方 SDK 组件前，请阅读 Android SDK 许可协议。仅在同意条款后继续。</string>
+    <string name="shared_tools_sdk_terms">查看 Google 官方许可协议</string>
+    <string name="shared_tools_sdk_accept">同意并下载</string>
+    <string name="shared_tools_sdk_cancel">取消</string>
 </resources>
