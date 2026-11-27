@@ -1,5 +1,7 @@
 package ai.antigem.ui.components
 
+import ai.antigem.ui.designsystem.DsIconButton
+
 import ai.antigem.ui.designsystem.DsRoundedIcons
 
 import ai.antigem.theme.AppColors
@@ -206,30 +208,24 @@ fun InteractiveUiView(
                     Spacer(modifier = Modifier.width(6.dp))
 
                     // Reload Button
-                    IconButton(
+                    DsIconButton(
+                        icon = DsRoundedIcons.Refresh,
+                        label = stringResource(R.string.interactive_ui_view_restart_app),
                         onClick = { reloadKey++ },
-                        modifier = Modifier.size(28.dp)
-                    ) {
-                        Icon(
-                            imageVector = DsRoundedIcons.Refresh,
-                            contentDescription = stringResource(R.string.interactive_ui_view_restart_app),
-                            tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f),
-                            modifier = Modifier.size(15.dp)
-                        )
-                    }
+                        modifier = Modifier.size(28.dp),
+                        tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f),
+                        iconSize = 15.dp
+                    )
 
                     // Fullscreen / Expand Button
-                    IconButton(
+                    DsIconButton(
+                        icon = DsRoundedIcons.Fullscreen,
+                        label = stringResource(R.string.interactive_ui_view_open_fullscreen),
                         onClick = { isFullscreen = true },
-                        modifier = Modifier.size(28.dp)
-                    ) {
-                        Icon(
-                            imageVector = DsRoundedIcons.Fullscreen,
-                            contentDescription = stringResource(R.string.interactive_ui_view_open_fullscreen),
-                            tint = AppColors.primary,
-                            modifier = Modifier.size(18.dp)
-                        )
-                    }
+                        modifier = Modifier.size(28.dp),
+                        tint = AppColors.primary,
+                        iconSize = 18.dp
+                    )
                 }
             }
 
@@ -333,20 +329,18 @@ fun InteractiveUiView(
                         }
 
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            IconButton(onClick = { reloadKey++ }) {
-                                Icon(
-                                    imageVector = DsRoundedIcons.Refresh,
-                                    contentDescription = stringResource(R.string.interactive_ui_view_restart_app),
-                                    tint = MaterialTheme.colorScheme.onSurface
-                                )
-                            }
-                            IconButton(onClick = { isFullscreen = false }) {
-                                Icon(
-                                    imageVector = DsRoundedIcons.FullscreenExit,
-                                    contentDescription = stringResource(R.string.interactive_ui_view_exit_fullscreen),
-                                    tint = AppColors.primary
-                                )
-                            }
+                            DsIconButton(
+                                icon = DsRoundedIcons.Refresh,
+                                label = stringResource(R.string.interactive_ui_view_restart_app),
+                                onClick = { reloadKey++ },
+                                tint = MaterialTheme.colorScheme.onSurface
+                            )
+                            DsIconButton(
+                                icon = DsRoundedIcons.FullscreenExit,
+                                label = stringResource(R.string.interactive_ui_view_exit_fullscreen),
+                                onClick = { isFullscreen = false },
+                                tint = AppColors.primary
+                            )
                         }
                     }
 
