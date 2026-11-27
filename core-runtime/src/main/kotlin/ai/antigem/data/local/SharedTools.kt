@@ -15,6 +15,7 @@ enum class SharedTool(val id: String, val title: String, val source: String, val
     BUN("bun", "Bun", "oven-sh/bun"),
     GO("go", "Go", "go.dev"),
     JAVA("java", "Java 21 / JDK", "Eclipse Adoptium"),
+    GIT("git", "Git / Git LFS", "GitHub Desktop · Dugite"),
     RIPGREP("rg", "ripgrep", "BurntSushi/ripgrep"),
     JQ("jq", "jq", "jqlang/jq"),
     FD("fd", "fd", "sharkdp/fd"),
@@ -111,6 +112,9 @@ object SharedTools {
     internal data class Binding(val mounts: List<Mount>) {
         fun path(base: String): String = (mounts.map { "${it.guest}/bin" } + base).joinToString(":")
         fun encodedMounts(): String = mounts.joinToString("\n") { "${it.source}:${it.guest}" }
+        fun guestRoot(tool: SharedTool): String = mounts.firstOrNull {
+            it.guest == "/opt/agclio/tools/${tool.id}"
+        }?.guest.orEmpty()
     }
 
     /**

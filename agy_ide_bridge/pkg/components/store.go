@@ -33,7 +33,7 @@ func (s Store) Path(key Key) (string, error) {
 
 func entrypoint(name string) string {
 	switch name {
-	case "node", "go", "bun", "rg", "jq", "fd", "cmake", "ninja", "gradle", "uv":
+	case "node", "go", "bun", "rg", "jq", "fd", "cmake", "ninja", "gradle", "uv", "git":
 		return filepath.Join("bin", name)
 	case "python":
 		return filepath.Join("bin", "python3.12")

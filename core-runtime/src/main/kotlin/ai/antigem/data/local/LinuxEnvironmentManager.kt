@@ -357,6 +357,11 @@ object LinuxEnvironmentManager {
         if [ -n "${'$'}{AGCLIO_GUEST_JAVA_HOME:-}" ]; then
             set -- --env "JAVA_HOME=${'$'}AGCLIO_GUEST_JAVA_HOME" "${'$'}@"
         fi
+        if [ -n "${'$'}{AGCLIO_GUEST_GIT_ROOT:-}" ]; then
+            set -- --env "GIT_EXEC_PATH=${'$'}AGCLIO_GUEST_GIT_ROOT/libexec/git-core" \
+                --env "GIT_TEMPLATE_DIR=${'$'}AGCLIO_GUEST_GIT_ROOT/share/git-core/templates" \
+                --env "GIT_SSL_CAINFO=${'$'}AGCLIO_GUEST_GIT_ROOT/ssl/cacert.pem" "${'$'}@"
+        fi
         oldifs=${'$'}IFS
         IFS='
 '
@@ -455,7 +460,8 @@ object LinuxEnvironmentManager {
         val environment = AndroidHostRuntime.environment(context) + mapOf(
             "AGCLIO_GUEST_TOOL_PATH" to guestPath,
             "AGCLIO_GUEST_TOOL_MOUNTS" to tools.encodedMounts(),
-            "AGCLIO_GUEST_JAVA_HOME" to (tools.mounts.firstOrNull { it.guest == "/opt/agclio/tools/java" }?.guest ?: "")
+            "AGCLIO_GUEST_JAVA_HOME" to tools.guestRoot(SharedTool.JAVA),
+            "AGCLIO_GUEST_GIT_ROOT" to tools.guestRoot(SharedTool.GIT)
         )
         return LocalPtyLaunch("/system/bin/sh", context.filesDir.absolutePath, args,
             environment.map { "${it.key}=${it.value}" }.toTypedArray())

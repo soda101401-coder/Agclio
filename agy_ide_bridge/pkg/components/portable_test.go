@@ -10,11 +10,11 @@ import (
 )
 
 func TestPortableCatalogAndLayout(t *testing.T) {
- for _,name:=range []string{"node","go","python","java","bun","rg","jq","fd","uv","cmake","ninja","gradle"} {
+ for _,name:=range []string{"node","go","python","java","bun","rg","jq","fd","uv","cmake","ninja","gradle","git"} {
   if !knownTool(name){t.Fatal(name)}
   if filepath.Dir(entrypoint(name))!="bin"{t.Fatal(entrypoint(name))}
  }
- if knownTool("git")||knownTool("../node"){t.Fatal("unsupported source accepted")}
+ if knownTool("unknown")||knownTool("../node"){t.Fatal("unsupported source accepted")}
 }
 func TestBunZipIgnoresUnrelatedEntries(t *testing.T){
  root:=t.TempDir()

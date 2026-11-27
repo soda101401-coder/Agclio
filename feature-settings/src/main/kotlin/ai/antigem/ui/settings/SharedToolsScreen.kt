@@ -33,7 +33,7 @@ internal fun SharedToolsScreen(cardBg: Color) {
             color = MaterialTheme.colorScheme.onSurfaceVariant)
         val groups = listOf(
             R.string.shared_tools_languages to listOf(SharedTool.NODE, SharedTool.PYTHON, SharedTool.BUN, SharedTool.GO, SharedTool.JAVA, SharedTool.UV),
-            R.string.shared_tools_commands to listOf(SharedTool.RIPGREP, SharedTool.JQ, SharedTool.FD),
+            R.string.shared_tools_commands to listOf(SharedTool.GIT, SharedTool.RIPGREP, SharedTool.JQ, SharedTool.FD),
             R.string.shared_tools_build to listOf(SharedTool.GRADLE, SharedTool.CMAKE, SharedTool.NINJA)
         )
         groups.forEach { (label, tools) ->

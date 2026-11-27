@@ -84,6 +84,7 @@ type githubSource struct {
  repo, pattern string
 }
 var githubSources = map[string]githubSource{
+ "git":{"desktop/dugite-native", "^dugite-native-v[0-9.]+-[a-f0-9]+-ubuntu-arm64\\.tar\\.gz$"},
  "cmake":{"Kitware/CMake", "^cmake-[0-9.]+-linux-aarch64\\.tar\\.gz$"},
  "ninja":{"ninja-build/ninja", "^ninja-linux-aarch64\\.zip$"},
  "gradle":{"gradle/gradle-distributions", "^gradle-[0-9.]+-bin\\.zip$"},
@@ -125,7 +126,7 @@ func githubTool(ctx context.Context,name string)(toolRelease,error){
    prefix="python"
   case "java":prefix=release.Tag
   case "bun":prefix="bun-linux-aarch64"
-  case "jq","ninja":prefix=""
+  case "jq","ninja","git":prefix=""
   case "gradle":prefix=strings.TrimSuffix(a.Name,"-bin.zip")
   }
   if !segment.MatchString(version){return toolRelease{},fmt.Errorf("invalid version")}
@@ -157,6 +158,14 @@ func extractTool(ctx context.Context,name string,rel toolRelease,archive,stage s
   return writeToolBinary(f,stage,name)
  default:
   if err:=unpackTool(ctx,archive,stage,rel.prefix);err!=nil{return err}
+  if name=="git"{
+   // Keep all Git helpers and templates. Never adopt Dugite's Desktop-specific
+   // system gitconfig (including credential helper settings) as user config.
+   for _,required:=range []string{"libexec/git-core/git-remote-https","share/git-core/templates","ssl/cacert.pem"}{
+    if _,err:=os.Stat(filepath.Join(stage,required));err!=nil{return fmt.Errorf("missing Git bundle resource %s: %w",required,err)}
+   }
+   // Do not modify the upstream file tree; runtime supplies explicit Git paths.
+  }
   if name=="rg"||name=="fd"||name=="uv"{
    bin:=filepath.Join(stage,"bin")
    if err:=os.MkdirAll(bin,0700);err!=nil{return err}
@@ -219,9 +228,15 @@ func unpackTool(ctx context.Context,archive,stage,prefix string)error{
   h,err:=tr.Next();if err==io.EOF{break};if err!=nil{return err}
   if n>=200000{return fmt.Errorf("archive entry limit")}
   name:=strings.TrimSuffix(h.Name,"/")
-  if name==prefix&&h.Typeflag==tar.TypeDir{continue}
-  if !strings.HasPrefix(name,prefix+"/")||strings.Contains(name,"\\"){return fmt.Errorf("invalid archive path %q",name)}
-  rel:=strings.TrimPrefix(name,prefix+"/")
+  // Dugite is packaged with tar -C DESTINATION ., unlike prefixed SDK bundles.
+  name=strings.TrimPrefix(name,"./")
+  if (name==prefix||name==".")&&h.Typeflag==tar.TypeDir{continue}
+  if strings.Contains(name,"\\"){return fmt.Errorf("invalid archive path %q",name)}
+  rel:=name
+  if prefix!=""{
+   if !strings.HasPrefix(name,prefix+"/"){return fmt.Errorf("invalid archive path %q",name)}
+   rel=strings.TrimPrefix(name,prefix+"/")
+  }
   if rel==""||rel=="."||path.Clean(rel)!=rel||rel==".."||strings.HasPrefix(rel,"../")||path.IsAbs(rel)||seen[rel]||rel==".agclio-source-sha256"{return fmt.Errorf("invalid archive entry %q",rel)}
   seen[rel]=true;dest:=filepath.Join(stage,filepath.FromSlash(rel))
   if err=os.MkdirAll(filepath.Dir(dest),0700);err!=nil{return err}
