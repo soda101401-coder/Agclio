@@ -636,15 +636,10 @@ fun ChatInputBar(
                             if (canSend) Spacer(Modifier.width(8.dp))
                         }
                         if (!showStop || canSend) {
-                            val sendBtnColor = when {
-                                isBackgroundActive -> ai.antigem.theme.AppColors.warning
-                                !isAuth || !isOnline || attachmentsBusy -> highContrastBg.copy(alpha = 0.45f)
-                                else -> highContrastBg
-                            }
-                            val sendIconTint = when {
-                                isBackgroundActive -> ai.antigem.theme.AppColors.onBackground
-                                else -> highContrastFg
-                            }
+                            // A background task is activity, not a warning. Its status is shown
+                            // by the shared activity row and optional composer glow, not the send color.
+                            val sendBtnColor = if (!isAuth || !isOnline || attachmentsBusy)
+                                highContrastBg.copy(alpha = 0.45f) else highContrastBg
                             Surface(
                                 onClick = {
                                     if (!canSend) return@Surface
@@ -671,7 +666,7 @@ fun ChatInputBar(
                                     Icon(
                                         DsRoundedIcons.Send,
                                         contentDescription = stringResource(R.string.chat_input_bar_send),
-                                        tint = sendIconTint,
+                                        tint = highContrastFg,
                                         modifier = Modifier.size(19.dp)
                                     )
                                 }
