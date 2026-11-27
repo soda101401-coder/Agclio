@@ -79,7 +79,6 @@ class MainActivity : ComponentActivity() {
         if (ai.antigem.ui.components.PermissionUtils.hasNotificationPermission(this)) {
             runStartupStep("AntiGemService") { ai.antigem.data.service.AntiGemService.start(this) }
             runStartupStep("LocalServerManager") { ai.antigem.data.local.LocalServerManager.autoStartOnAppLaunch(this) }
-            runStartupStep("PaseoLifecycleCoordinator") { ai.antigem.data.agent.paseo.PaseoLifecycleCoordinator.autoStartOnAppLaunch(this) }
         }
         runStartupStep("IdeDaemonManager") { ai.antigem.data.daemon.IdeDaemonManager.init(this) }
         runStartupStep("LocalTerminalBridge") { ai.antigem.data.local.LocalTerminalBridge.instance.init(this) }
@@ -255,7 +254,6 @@ class MainActivity : ComponentActivity() {
                                 showPermissionsDialog = false
                                 ai.antigem.data.service.AntiGemService.start(context)
                                 ai.antigem.data.local.LocalServerManager.autoStartOnAppLaunch(context)
-                                ai.antigem.data.agent.paseo.PaseoLifecycleCoordinator.autoStartOnAppLaunch(context)
                             }
                         )
                     } else if (showFullScreenInstaller) {
@@ -273,6 +271,7 @@ class MainActivity : ComponentActivity() {
                             onComplete = {
                                 installerPresented = false
                                 hasSkippedInstaller = true
+                                chatViewModel.paseoBackend.startOnAppLaunch()
                                 // before the first agent choice the server waits (the choice dialog starts it)
                                 if (ai.antigem.data.local.LocalServerManager.hasServerScript(context) &&
                                     ai.antigem.data.agent.AgentPreferences.hasChosenSync(context)
@@ -281,7 +280,6 @@ class MainActivity : ComponentActivity() {
                                         context,
                                         forceRestart = false
                                     )
-                                    ai.antigem.data.agent.paseo.PaseoLifecycleCoordinator.autoStartOnAppLaunch(context)
                                 }
                             }
                         )
@@ -617,7 +615,6 @@ class MainActivity : ComponentActivity() {
         if (ai.antigem.ui.components.PermissionUtils.hasNotificationPermission(this)) {
             ai.antigem.data.service.AntiGemService.start(this)
             ai.antigem.data.local.LocalServerManager.autoStartOnAppLaunch(this)
-            ai.antigem.data.agent.paseo.PaseoLifecycleCoordinator.autoStartOnAppLaunch(this)
         }
     }
 

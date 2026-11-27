@@ -47,13 +47,8 @@ internal class PaseoLocalDaemonAccess(private val context: Context) {
         }
     }
 
-    suspend fun startOnAppLaunch(): Unit = startupMutex.withLock {
-        val config = PaseoConnectionPreferences(context).load()
-        if (config.mode != PaseoConnectionMode.AUTO || config.startupPolicy != PaseoStartupPolicy.MANAGED) return@withLock
-        if (discoverRunningDaemon() != null) return@withLock
-        val home = findConfiguredHome() ?: defaultHome.takeIf { findPaseoCli() != null } ?: return@withLock
-        if (!wasExplicitlyStopped(home)) startOfficialInstallation(home)
-    }
+    /** On-demand startup may attach to an existing service, but never launch it passively. */
+    fun hasRunningDaemon(): Boolean = discoverRunningDaemon() != null
 
     private fun discoverRunningDaemon(expectedHome: File? = null): RunningDaemon? {
         val found = mutableListOf<RunningDaemon>()

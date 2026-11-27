@@ -1,5 +1,7 @@
 package ai.antigem.ui.settings
 
+import ai.antigem.data.agent.paseo.PaseoStartupPhase
+
 import ai.antigem.ui.designsystem.DsRoundedIcons
 
 import androidx.compose.material3.Icon
@@ -79,11 +81,32 @@ fun PaseoSettingsScreen(backend: PaseoChatBackend) {
     val diagnostic by backend.diagnostic.collectAsState()
     val connectionTest by backend.connectionTest.collectAsState()
     val connected by backend.connected.collectAsState()
+    val startupPhase by backend.startupPhase.collectAsState()
+    val startupError by backend.startupError.collectAsState()
+    val toolsInjected by backend.toolsInjected.collectAsState()
     val error by backend.error.collectAsState()
     val hosts by backend.hosts.collectAsState()
     val selection = saved.selection
     val providers by backend.providers.collectAsState()
     val profiles by backend.profiles.collectAsState()
+    val startupLabel = when (startupPhase) {
+        PaseoStartupPhase.IDLE -> "未连接"
+        PaseoStartupPhase.STARTING -> "启动中"
+        PaseoStartupPhase.CONNECTING -> "连接中"
+        PaseoStartupPhase.INITIALIZING -> "初始化中"
+        PaseoStartupPhase.READY -> when {
+            providers.none { it.available } -> "无可用 Provider"
+            toolsInjected == false -> "协作工具未启用"
+            toolsInjected == null -> "工具状态未确认"
+            else -> "已就绪"
+        }
+        PaseoStartupPhase.FAILED -> "初始化失败"
+    }
+    val startupTone = when {
+        startupPhase == PaseoStartupPhase.FAILED -> DsStatusTone.DANGER
+        startupPhase == PaseoStartupPhase.READY && providers.any { it.available } && toolsInjected == true -> DsStatusTone.SUCCESS
+        else -> DsStatusTone.NEUTRAL
+    }
 
     var mode by remember(saved) { mutableStateOf(saved.mode) }
     var endpoint by remember(saved) { mutableStateOf(saved.endpoint) }
@@ -122,12 +145,11 @@ fun PaseoSettingsScreen(backend: PaseoChatBackend) {
                 subtitle = saved.endpoint.takeIf { it.isNotBlank() },
                 icon = DsRoundedIcons.Hub,
                 trailing = {
-                    DsStatusPill(if (connected) "已连接" else "未连接",
-                        tone = if (connected) DsStatusTone.SUCCESS else DsStatusTone.NEUTRAL)
+                    DsStatusPill(startupLabel, tone = startupTone)
                 }
             )
         }
-        error?.takeIf(String::isNotBlank)?.let {
+        (startupError ?: error)?.takeIf(String::isNotBlank)?.let {
             DsHintBanner(text = it, tone = DsStatusTone.DANGER)
         }
         DsSettingsGroup(PaseoSettingsPage.entries.size) { index ->
@@ -148,7 +170,7 @@ fun PaseoSettingsScreen(backend: PaseoChatBackend) {
 
     page?.let { currentPage ->
         SettingsSubPage(title = currentPage.label, onBack = { page = null }) {
-            error?.takeIf(String::isNotBlank)?.let {
+            (startupError ?: error)?.takeIf(String::isNotBlank)?.let {
                 DsHintBanner(text = it, tone = DsStatusTone.DANGER)
             }
 
@@ -160,8 +182,7 @@ fun PaseoSettingsScreen(backend: PaseoChatBackend) {
                         subtitle = saved.endpoint,
                         icon = DsRoundedIcons.Link,
                         trailing = {
-                            DsStatusPill(if (connected) "已连接" else "未连接",
-                                tone = if (connected) DsStatusTone.SUCCESS else DsStatusTone.NEUTRAL)
+                            DsStatusPill(startupLabel, tone = startupTone)
                         }
                     )
                     DsHairlineDivider()
@@ -254,8 +275,8 @@ fun PaseoSettingsScreen(backend: PaseoChatBackend) {
                     )
                     Text(
                         if (saved.startupPolicy == PaseoStartupPolicy.MANAGED)
-                            "启动终端环境时复用匹配 Daemon；无运行实例且未被手动停止时自动启动。"
-                        else "按需发现并连接已有 Daemon。",
+                            "打开应用时启动或连接 Daemon，并提前初始化 Provider 与协作工具。"
+                        else "首次使用 Paseo 时启动或连接服务；已有本机实例可直接复用。",
                         style = AntiGemDesign.typography.rowSubtitle,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )

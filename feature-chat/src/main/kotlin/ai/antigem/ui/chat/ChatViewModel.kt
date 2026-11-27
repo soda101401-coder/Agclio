@@ -573,12 +573,9 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
         if (agent !in enabledAgents.value) return reject("主智能体尚未启用。")
         val providerId = ai.antigem.data.agent.paseo.teamProviderId(agent)
             ?: return reject("当前智能体不支持 Paseo 协作工具。")
-        if (!paseoBackend.connected.value) return reject("请先在 Paseo 设置中连接服务。")
         val config = paseoBackend.connectionConfig.value
-        val provider = paseoBackend.providers.value.firstOrNull { it.id == providerId && it.available }
-            ?: return reject("当前 Paseo 服务未提供此智能体，请检查 Provider。")
         val injected = try {
-            paseoBackend.orchestrationEnabled()
+            paseoBackend.prepareTeam(providerId)
         } catch (cancelled: kotlinx.coroutines.CancellationException) {
             throw cancelled
         } catch (error: Exception) {
@@ -587,7 +584,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
         if (!injected) return reject("请在 Paseo 设置中开启「注入 Paseo 工具」。")
         if (!fresh() || !paseoBackend.connected.value || paseoBackend.connectionConfig.value != config)
             return reject("会话或 Paseo 服务已切换，请重试。")
-        val liveProvider = paseoBackend.providers.value.firstOrNull { it.id == provider.id && it.available }
+        val liveProvider = paseoBackend.providers.value.firstOrNull { it.id == providerId && it.available }
             ?: return reject("Paseo Provider 已不可用。")
         // Exact IDs only. If the host has a different model catalogue, require explicit selection.
         val matchingModel = liveProvider.models.firstOrNull { it.id == modelId }?.id

@@ -41,6 +41,8 @@ import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 import java.io.File
 
+enum class PaseoStartupPhase { IDLE, STARTING, CONNECTING, INITIALIZING, READY, FAILED }
+
 /** Paseo daemon owns agent execution; this class only adapts its timeline to AntiGem chat state. */
 class PaseoChatBackend(
     private val app: Application,
@@ -155,7 +157,18 @@ class PaseoChatBackend(
     private val timelinePublications = Channel<String>(Channel.CONFLATED)
     private var reconnecting = false
     private val syncMutex = Mutex()
+    private val coreMutex = Mutex()
+    private val orchestrationMutex = Mutex()
     private val workspaceMutex = Mutex()
+    private val _startupPhase = MutableStateFlow(PaseoStartupPhase.IDLE)
+    val startupPhase = _startupPhase.asStateFlow()
+    private val _startupError = MutableStateFlow<String?>(null)
+    val startupError = _startupError.asStateFlow()
+    private val _toolsInjected = MutableStateFlow<Boolean?>(null)
+    val toolsInjected = _toolsInjected.asStateFlow()
+    private var readyServerId: String? = null
+    private var readyCwd: String? = null
+    private var startupJob: Job? = null
     private val _connectionTest = MutableStateFlow<PaseoConnectionTest?>(null)
     val connectionTest = _connectionTest.asStateFlow()
     private var connectionTestJob: Job? = null
@@ -218,6 +231,10 @@ class PaseoChatBackend(
                 replica.pending.clear()
             }
             _connected.value = false
+            _providers.value = emptyList()
+            _toolsInjected.value = null
+            _startupError.value = reason
+            _startupPhase.value = PaseoStartupPhase.FAILED
             _error.value = reason
             if (!reconnecting) {
                 reconnecting = true
@@ -256,7 +273,15 @@ class PaseoChatBackend(
             }
         }
         val config = _connectionConfig.value
-        if (config != PaseoConnectionConfig.default()) scope.launch(Dispatchers.IO) { syncAgents() }
+        if (config.startupPolicy == PaseoStartupPolicy.MANAGED) startOnAppLaunch()
+        else if (config.mode == PaseoConnectionMode.AUTO && config != PaseoConnectionConfig.default()) {
+            // Restore an already-running local service without launching one in on-demand mode.
+            scope.launch(Dispatchers.IO) {
+                if (runCatching { localDaemon.hasRunningDaemon() }.getOrDefault(false)) {
+                    syncAgents(startIfMissing = false)
+                }
+            }
+        }
     }
 
     fun startNewChat(workspace: String = "", providerId: String? = null, modelId: String? = null) {
@@ -296,6 +321,10 @@ class PaseoChatBackend(
             _usage.value = emptyMap()
             client.resetConnection()
             _connected.value = false
+            _providers.value = emptyList()
+            _toolsInjected.value = null
+            _startupError.value = null
+            _startupPhase.value = PaseoStartupPhase.IDLE
             _diagnostic.value = null
         }
         if (saved.mode != current.mode || saved.endpoint != current.endpoint || saved.dataDirectory != current.dataDirectory) {
@@ -321,7 +350,7 @@ class PaseoChatBackend(
     }
 
     fun reconnect() {
-        _error.value = "正在重新连接 Paseo Daemon…"
+        _error.value = null
         scope.launch(Dispatchers.IO) { syncAgents(reconnect = true) }
     }
 
@@ -462,6 +491,33 @@ class PaseoChatBackend(
         val config = _connectionConfig.value.copy(startupPolicy = policy)
         connectionPreferences.save(config)
         _connectionConfig.value = config
+        if (policy == PaseoStartupPolicy.MANAGED) startOnAppLaunch()
+    }
+
+    /** Managed startup prepares the same backend that Team uses; never depends on notification permission. */
+    fun startOnAppLaunch() {
+        if (_connectionConfig.value.startupPolicy == PaseoStartupPolicy.MANAGED &&
+            _startupPhase.value != PaseoStartupPhase.READY) launchInitialSync()
+    }
+
+    @Synchronized
+    private fun launchInitialSync() {
+        if (startupJob?.isActive == true) return
+        startupJob = scope.launch(Dispatchers.IO) { syncAgents() }
+    }
+
+    /** Explicit Team entry waits for authentication and the requested provider instead of reading an empty cache. */
+    suspend fun prepareTeam(providerId: String): Boolean = withContext(Dispatchers.IO) {
+        if (!client.connected || _startupPhase.value != PaseoStartupPhase.READY) launchInitialSync()
+        prepareCore(requiredProvider = providerId)
+        val provider = _providers.value.firstOrNull { it.id == providerId && it.available }
+        if (provider == null) {
+            val detail = _providers.value.firstOrNull { it.id == providerId }?.error
+            error(detail?.takeIf(String::isNotBlank) ?: "当前 Paseo 服务未提供可用的 $providerId Provider。")
+        }
+        check(provider.models.isNotEmpty()) { "$providerId 模型列表尚未就绪，请刷新后重试。" }
+        // The core prefetch is valid for this connection; writes update it and first send revalidates.
+        if (_toolsInjected.value == true) true else orchestrationEnabled()
     }
 
     fun runExecutionVerification(profileId: String? = null) {
@@ -498,7 +554,7 @@ class PaseoChatBackend(
         store.currentConversation.value = conv.copy(workspaceUri = path, paseoWorkspaceId = null)
     }
 
-    suspend fun orchestrationEnabled(enabled: Boolean? = null): Boolean = syncMutex.withLock {
+    suspend fun orchestrationEnabled(enabled: Boolean? = null): Boolean = orchestrationMutex.withLock {
         val serverId = client.serverId?.takeIf { client.connected } ?: error("请先连接 Paseo Daemon。")
         val response = if (enabled == null) client.listProfiles() else client.request(
             "set_daemon_config_request",
@@ -508,7 +564,8 @@ class PaseoChatBackend(
         check(client.connected && client.serverId == serverId) { "Paseo 连接已切换，请重新读取设置。" }
         val payload = response.optJSONObject("payload") ?: response
         val mcp = payload.optJSONObject("config")?.optJSONObject("mcp")
-        (mcp?.opt("injectIntoAgents") as? Boolean) ?: error("Paseo 未返回工具注入设置。")
+        ((mcp?.opt("injectIntoAgents") as? Boolean) ?: error("Paseo 未返回工具注入设置。"))
+            .also { _toolsInjected.value = it }
     }
 
     suspend fun createAgent(
@@ -836,19 +893,10 @@ class PaseoChatBackend(
     }
 
     fun refreshProviders() {
-        scope.launch {
-            runCatching {
-                val serverId = client.serverId?.takeIf { client.connected } ?: error("请先连接 Paseo Daemon。")
-                val cwd = providerWorkspaceCwd()
-                if (client.serverInfo?.features?.contains("providersSnapshot") == true) {
-                    client.refreshProvidersSnapshot(cwd)
-                }
-                if (!client.connected || client.serverId != serverId) return@runCatching
-                val providers = loadProvidersSnapshot(cwd)
-                if (client.connected && client.serverId == serverId && providerWorkspaceCwd() == cwd) {
-                    _providers.value = providers
-                }
-            }.onFailure { _error.value = it.message ?: "刷新 Paseo 模型失败" }
+        scope.launch(Dispatchers.IO) {
+            try { prepareCore(forceRefresh = true) }
+            catch (cancelled: CancellationException) { throw cancelled }
+            catch (error: Exception) { _error.value = error.message ?: "刷新 Paseo 模型失败" }
         }
     }
 
@@ -1026,12 +1074,12 @@ class PaseoChatBackend(
     }
 
     fun refreshIfInUse() {
-        if (client.activeConnection != null || currentId != null) refresh()
+        if (client.activeConnection != null || currentId != null) launchInitialSync()
     }
 
     fun refresh() {
         reconnecting = false
-        _error.value = "正在连接 Paseo Daemon…"
+        _error.value = null
         scope.launch(Dispatchers.IO) { syncAgents() }
     }
 
@@ -1079,18 +1127,99 @@ class PaseoChatBackend(
     private fun isFinalStoppedSnapshot(agent: JSONObject): Boolean =
         agent.optString("status") in setOf("idle", "error", "closed") && agent.isNull("activeTurn")
 
-    private suspend fun syncAgents(reconnect: Boolean = false) = syncMutex.withLock {
-        directoryDetailsJob?.cancel()
+    /** Serialize only the connection and provider catalogue, not the history/Host directory. */
+    private suspend fun prepareCore(
+        requiredProvider: String? = null,
+        forceRefresh: Boolean = false,
+        reconnect: Boolean = false,
+        startIfMissing: Boolean = true
+    ): PaseoLocalDaemonAccess.Connection = coreMutex.withLock {
+        val config = _connectionConfig.value
+        fun sameConfig() = _connectionConfig.value.sameConnectionAs(config)
         try {
-            val config = _connectionConfig.value
             if (reconnect) {
                 client.resetConnection()
                 _connected.value = false
+                _providers.value = emptyList()
+                _toolsInjected.value = null
+                _startupPhase.value = PaseoStartupPhase.IDLE
             }
-            val connection = client.activeConnection ?: localDaemon.connect(config)
+            val connection = client.activeConnection ?: run {
+                _startupError.value = null
+                _startupPhase.value = PaseoStartupPhase.STARTING
+                localDaemon.connect(config, startIfMissing = startIfMissing)
+            }
+            check(sameConfig()) { "Paseo 连接配置已切换，请重试。" }
+            if (!client.connected) {
+                _startupPhase.value = PaseoStartupPhase.CONNECTING
+                client.configure(connection)
+                client.awaitHandshake()
+            }
+            val serverId = client.serverId?.takeIf { client.connected }
+                ?: error("Paseo Daemon 尚未完成认证。")
+            fun current() = sameConfig() && client.connected && client.serverId == serverId
+            check(current()) { "Paseo 连接已切换，请重试。" }
+            if (_startupPhase.value != PaseoStartupPhase.READY) {
+                _startupPhase.value = PaseoStartupPhase.INITIALIZING
+            }
+            // An explicitly selected workspace determines the provider query context.
+            if (selection.workspaceId != null && _workspaces.value.none { it.id == selection.workspaceId }) {
+                workspaceMutex.withLock { loadWorkspaces() }
+            }
+            val cwd = providerWorkspaceCwd()
+            val cached = _startupPhase.value == PaseoStartupPhase.READY &&
+                readyServerId == serverId && readyCwd == cwd
+            val hasRequired = requiredProvider == null ||
+                _providers.value.any { it.id == requiredProvider && it.available && it.models.isNotEmpty() }
+            if (cached && hasRequired && !forceRefresh) return@withLock connection
+            _startupError.value = null
+            _startupPhase.value = PaseoStartupPhase.INITIALIZING
+            val snapshotSupported = client.serverInfo?.features?.contains("providersSnapshot") == true
+            if (snapshotSupported && (forceRefresh || cached && !hasRequired)) client.refreshProvidersSnapshot(cwd)
+            var providers = loadProvidersSnapshot(cwd)
+            if (snapshotSupported && !forceRefresh && !(cached && !hasRequired) &&
+                (providers.none { it.available } || requiredProvider != null &&
+                    providers.none { it.id == requiredProvider && it.available && it.models.isNotEmpty() })) {
+                client.refreshProvidersSnapshot(cwd)
+                providers = loadProvidersSnapshot(cwd)
+            }
+            check(current() && providerWorkspaceCwd() == cwd) { "Paseo 服务或工作区已切换，请重试。" }
+            _providers.value = providers
+            _diagnostic.update { it?.copy(providerCount = providers.count { provider -> provider.available }) }
+            // Prefetch the tool setting; unsupported configuration reads do not hide the provider catalogue.
+            try { orchestrationEnabled() }
+            catch (cancelled: CancellationException) { throw cancelled }
+            catch (_: Exception) { _toolsInjected.value = null }
+            check(current()) { "Paseo 连接已切换，请重试。" }
+            readyServerId = serverId
+            readyCwd = cwd
+            _startupPhase.value = PaseoStartupPhase.READY
+            _error.value = null
+            connection
+        } catch (timeout: TimeoutCancellationException) {
+            if (sameConfig()) {
+                _startupError.value = "Paseo 初始化超时，请重试。"
+                _startupPhase.value = PaseoStartupPhase.FAILED
+            }
+            throw IllegalStateException("Paseo 初始化超时，请重试。", timeout)
+        } catch (cancelled: CancellationException) {
+            if (sameConfig()) _startupPhase.value = PaseoStartupPhase.IDLE
+            throw cancelled
+        } catch (error: Exception) {
+            if (sameConfig()) {
+                _startupError.value = error.message ?: "Paseo 初始化失败"
+                _startupPhase.value = PaseoStartupPhase.FAILED
+            }
+            throw error
+        }
+    }
+
+    private suspend fun syncAgents(reconnect: Boolean = false, startIfMissing: Boolean = true) = syncMutex.withLock {
+        directoryDetailsJob?.cancel()
+        val config = _connectionConfig.value
+        try {
+            val connection = prepareCore(reconnect = reconnect, startIfMissing = startIfMissing)
             if (!_connectionConfig.value.sameConnectionAs(config)) return@withLock
-            client.configure(connection)
-            client.connect()
             workspaceMutex.withLock { loadWorkspaces() }
             val serverId = client.serverId
             val entries = linkedMapOf<String, Conversation>()
@@ -1168,14 +1297,8 @@ class PaseoChatBackend(
                     val profiles = loadProfiles(connection.dataDirectory.takeIf { connection.discoveredLocally }.orEmpty())
                     if (!isCurrent()) return@launch
                     _profiles.value = profiles
-                    val cwd = providerWorkspaceCwd()
-                    val providers = loadProvidersSnapshot(cwd)
                     ensureActive()
-                    if (isCurrent() && providerWorkspaceCwd() == cwd) {
-                        _providers.value = providers
-                        _diagnostic.update { it?.copy(providerCount = providers.count { provider -> provider.available }) }
-                        hosts.exceptionOrNull()?.let { _error.value = it.message ?: "读取 Paseo Host 失败。" }
-                    }
+                    if (isCurrent()) hosts.exceptionOrNull()?.let { _error.value = it.message ?: "读取 Paseo Host 失败。" }
                 } catch (timeout: TimeoutCancellationException) {
                     if (isCurrent()) _error.value = "Paseo 模型或 Host 目录加载超时。"
                 } catch (cancelled: CancellationException) {
@@ -1185,6 +1308,8 @@ class PaseoChatBackend(
                 }
             }
         } catch (t: Throwable) {
+            if (t is CancellationException && t !is TimeoutCancellationException) throw t
+            if (!_connectionConfig.value.sameConnectionAs(config)) return@withLock
             _connected.value = client.connected
             val message = if (t is TimeoutCancellationException) "Paseo WebSocket 握手或目录请求超时"
                 else t.message ?: "Paseo Daemon 连接失败"

@@ -231,7 +231,7 @@ internal fun ChatComposerArea(
     val primaryAgent = if (isPaseoChat) ai.antigem.data.agent.paseo.paseoAgentKind(currentConv?.paseoProvider)
         else currentConv?.agent ?: draftAgent
     val teamSupported = primaryAgent?.let { ai.antigem.data.agent.paseo.teamProviderId(it) } != null
-    val teamEntryAvailable = !isPaseoChat && teamSupported && paseoConnected && currentConv?.isCloud != true
+    val teamEntryAvailable = !isPaseoChat && teamSupported && currentConv?.isCloud != true
     val modelPanelAvailable = modelControlsReady || teamEntryAvailable
     val showModelEntry = modelPanelAvailable || claudeCanPickProvider
     LaunchedEffect(modelPanelAvailable, state.activeConversationKey) {
@@ -1022,7 +1022,7 @@ internal fun ChatComposerArea(
                         }
                         !isPaseoChat && teamSupported && currentConv?.isCloud != true -> {
                             val native = workModes.ifEmpty { listOf(ComposerTierOption("native-solo", "Solo", true) {}) }
-                            native + ComposerTierOption("paseo-team", "Team", false) { switchTeam(null) }
+                            native + ComposerTierOption("paseo-team", if (switchingTeam) "Team…" else "Team", false) { switchTeam(null) }
                         }
                         else -> workModes
                     }
