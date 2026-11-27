@@ -1,18 +1,13 @@
 package ai.antigem.ui.designsystem
 
-import androidx.compose.foundation.BorderStroke
+import ai.antigem.theme.AntiGemDesign
+import ai.antigem.theme.AppColors
+import ai.antigem.ui.components.bouncyVerticalScroll
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -22,46 +17,55 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
-import ai.antigem.ui.components.bouncyVerticalScroll
-import ai.antigem.theme.AntiGemDesign
 
-/**
- * One row of a settings list: an icon in a soft colored square, the title, an optional short value on the right
- * (with a status dot when [valueColor] is set) and a chevron. No description: the title says what it is.
- */
+/** Shared settings menu data. Feature modules can supply a brand mark through the leading slot. */
 class SettingsRowItem(
     val icon: ImageVector,
     val tint: Color,
     val title: String,
-    val value: String? = null,
-    val valueColor: Color? = null,
+    val value: String?,
+    val valueColor: Color?,
+    val subtitle: String?,
+    val destructive: Boolean,
+    val useBrandTint: Boolean,
+    val neutralizeUnbranded: Boolean,
+    val leading: (@Composable () -> Unit)?,
     val onClick: () -> Unit
-)
+) {
+    constructor(
+        icon: ImageVector,
+        tint: Color,
+        title: String,
+        value: String? = null,
+        valueColor: Color? = null,
+        onClick: () -> Unit
+    ) : this(icon, tint, title, value, valueColor, null, false, false, false, null, onClick)
+}
 
-/** A page of settings rows: rounded groups (no titles) like a phone's settings app; empty groups are skipped. */
+/** One scrollable page of rounded groups. Empty groups are skipped. */
 @Composable
 fun SettingsRowList(
     groups: List<List<SettingsRowItem>>,
     cardBg: Color,
     modifier: Modifier = Modifier,
-    scrollState: ScrollState = rememberScrollState()
+    scrollState: ScrollState = rememberScrollState(),
+    horizontalPadding: Dp = AntiGemDesign.spacing.lg,
+    verticalPadding: Dp = AntiGemDesign.spacing.lg,
+    groupSpacing: Dp = AntiGemDesign.spacing.xxl
 ) {
-    // iOS-style bounce, also when the page is short and cannot scroll
     Column(
         modifier.fillMaxSize()
             .bouncyVerticalScroll(scrollState)
-            .padding(horizontal = AntiGemDesign.spacing.screenHorizontal, vertical = AntiGemDesign.spacing.md),
-        verticalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.md)
+            .padding(horizontal = horizontalPadding, vertical = verticalPadding),
+        verticalArrangement = Arrangement.spacedBy(groupSpacing)
     ) {
         groups.filter { it.isNotEmpty() }.forEach { SettingsRowGroup(it, cardBg) }
     }
 }
 
-/** Rows in one rounded group delegating to V1 [DsSettingsGroup] + [DsSettingsRow]. */
 @Composable
 fun SettingsRowGroup(items: List<SettingsRowItem>, cardBg: Color) {
     DsSettingsGroup(count = items.size, containerColor = cardBg) { index ->
@@ -72,22 +76,34 @@ fun SettingsRowGroup(items: List<SettingsRowItem>, cardBg: Color) {
 @Composable
 private fun SettingsRow(item: SettingsRowItem) {
     val colors = MaterialTheme.colorScheme
+    val roundedIcon = DsRoundedIcons.contains(item.icon)
+    val iconTint = when {
+        item.destructive -> AppColors.danger
+        item.useBrandTint -> item.tint
+        roundedIcon -> DsRoundedIcons.foreground()
+        item.neutralizeUnbranded -> colors.onSurface.copy(alpha = 0.86f)
+        else -> item.tint
+    }
     DsSettingsRow(
         title = item.title,
-        leading = {
-            Icon(item.icon, contentDescription = null,
-                tint = if (DsRoundedIcons.contains(item.icon)) DsRoundedIcons.foreground() else item.tint,
-                modifier = Modifier.size(if (DsRoundedIcons.contains(item.icon)) DsRoundedIcons.settingsSize else 22.dp))
+        subtitle = item.subtitle,
+        leading = item.leading ?: {
+            Icon(
+                imageVector = item.icon,
+                contentDescription = null,
+                tint = iconTint,
+                modifier = Modifier.size(if (roundedIcon) DsRoundedIcons.settingsSize else 22.dp)
+            )
         },
         trailing = if (!item.value.isNullOrBlank()) {
             {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     if (item.valueColor != null) {
                         Box(Modifier.size(7.dp).clip(CircleShape).background(item.valueColor))
-                        Spacer(Modifier.width(5.dp))
+                        Spacer(Modifier.width(6.dp))
                     }
                     Text(
-                        item.value,
+                        text = item.value,
                         style = AntiGemDesign.typography.rowSubtitle,
                         color = colors.onSurfaceVariant,
                         maxLines = 1,
@@ -97,7 +113,8 @@ private fun SettingsRow(item: SettingsRowItem) {
                 }
             }
         } else null,
-        showChevron = true,
+        showChevron = !item.destructive,
+        destructive = item.destructive,
         onClick = item.onClick
     )
 }
