@@ -1,5 +1,7 @@
 package ai.antigem.ui.components
 
+import ai.antigem.ui.designsystem.DsRoundedIcons
+
 import ai.antigem.theme.AntiGemDesign
 import ai.antigem.theme.AppColors
 import ai.antigem.core.resources.R
@@ -342,7 +344,7 @@ private fun QuestionBlockView(
             verticalAlignment = Alignment.CenterVertically
         ) {
             Icon(
-                imageVector = Icons.Outlined.ChatBubbleOutline,
+                imageVector = DsRoundedIcons.Chat,
                 contentDescription = null,
                 tint = ai.antigem.theme.AppColors.textSecondary,
                 modifier = Modifier.size(16.dp)

@@ -1,5 +1,7 @@
 package ai.antigem.ui.components
 
+import ai.antigem.ui.designsystem.DsRoundedIcons
+
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -120,7 +122,7 @@ fun ChatDisplayPolicySheet(
                     )
                     DsHairlineDivider()
                     PolicyToggleRow(
-                        icon = Icons.Outlined.Terminal,
+                        icon = DsRoundedIcons.Terminal,
                         title = "工具结果",
                         checked = policy.showToolResults,
                         onCheckedChange = { onPolicyChange(policy.copy(showToolResults = it)) }
