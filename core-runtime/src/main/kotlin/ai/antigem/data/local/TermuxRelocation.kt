@@ -147,7 +147,7 @@ object TermuxRelocation {
      * with [pathsOnly], those not right after a "/". With [releasePaths] (and [newPackage] not the release one), every
      * "ai.antigem" right after a "/" too.
      */
-    internal fun rewrite(bytes: ByteArray, newPackage: String, pathsOnly: Boolean = false, releasePaths: Boolean = false): ByteArray {
+    fun rewrite(bytes: ByteArray, newPackage: String, pathsOnly: Boolean = false, releasePaths: Boolean = false): ByteArray {
         val old = TERMUX_PACKAGE.toByteArray(Charsets.US_ASCII)
         val new = newPackage.toByteArray(Charsets.US_ASCII)
         val release = if (releasePaths && newPackage != RELEASE_PACKAGE) RELEASE_PACKAGE.toByteArray(Charsets.US_ASCII) else null
@@ -180,7 +180,7 @@ object TermuxRelocation {
      * chunks; "com.termux" cannot overlap itself, so matches never do. [pathPattern] (as long as [pattern], and not
      * overlapping it either: "ai.antigem"), when given, is found in the same pass, only right after a "/".
      */
-    internal fun findAll(file: File, pattern: ByteArray, pathsOnly: Boolean = false, pathPattern: ByteArray? = null): List<Long> {
+    fun findAll(file: File, pattern: ByteArray, pathsOnly: Boolean = false, pathPattern: ByteArray? = null): List<Long> {
         val result = ArrayList<Long>()
         val n = pattern.size
         val first = pattern[0]
@@ -375,7 +375,7 @@ object TermuxRelocation {
     }
 
     /** relocate-debs: rewrites the .debs whose paths it reads on stdin, in place (used by the apt hook and the dpkg wrapper). */
-    internal fun relocateScript(prefix: String, pkg: String): String {
+    fun relocateScript(prefix: String, pkg: String): String {
         val skipped = SKIPPED_EXTENSIONS.joinToString("|") { "*.$it" }
         val fastKeep = KEPT_SUFFIXES.joinToString(" ") { "--keep '${String(it, Charsets.US_ASCII)}'" }
         val fastSkip = SKIPPED_EXTENSIONS.joinToString(",")
@@ -468,7 +468,7 @@ object TermuxRelocation {
     }
 
     /** Installed as bin/dpkg (the real one is bin/dpkg.distrib): adapts .debs given by hand before dpkg installs them. */
-    internal fun dpkgWrapper(prefix: String, relocator: String): String = """
+    fun dpkgWrapper(prefix: String, relocator: String): String = """
         |#!$prefix/bin/sh
         |# Written by AntiGem (edits are overwritten). The real dpkg is dpkg.distrib (moved there with dpkg-divert, so
         |# dpkg upgrades keep it there). Termux .debs are built for /data/data/$TERMUX_PACKAGE: when dpkg installs .deb

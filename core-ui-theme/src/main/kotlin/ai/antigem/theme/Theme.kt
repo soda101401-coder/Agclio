@@ -103,7 +103,7 @@ fun GeminiTheme(
     val view = LocalView.current
     if (!view.isInEditMode) {
         val activity = view.context as? Activity
-        if (activity != null && activity.javaClass.name != "ai.antigem.ui.bubble.FloatingChatActivity") {
+        if (activity != null) {
             SideEffect {
                 val window = activity.window
                 val barSurface = when {

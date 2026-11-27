@@ -109,8 +109,8 @@ object LocalEnvironmentManager {
     // Minimum 10 MB required for a real Termux bootstrap archive
     private const val MIN_BOOTSTRAP_SIZE_BYTES = 10 * 1024 * 1024L
 
-    private const val FORK_REPO = "Soda14615/antigem"
-    const val RUNTIME_MANIFEST_URL = "https://raw.githubusercontent.com/$FORK_REPO/zh-cn/runtime.json"
+    private const val FORK_REPO = "Soda14615/Agclio"
+    const val RUNTIME_MANIFEST_URL = "https://raw.githubusercontent.com/$FORK_REPO/main/runtime.json"
     private const val FORK_DOWNLOAD_PREFIX = "https://github.com/$FORK_REPO/releases/download/"
 
     const val HARDCODED_ROOTFS_TAG = "runtime-2026.11.22-arm64"
@@ -145,9 +145,9 @@ object LocalEnvironmentManager {
 
     /**
      * Parses `runtime.json` and returns the matching artifact for [targetAbi] only if it is compatible with
-     * [apkVersionCode] and [deviceSdk] and points to our own `Soda14615/antigem` release channel.
+     * [apkVersionCode] and [deviceSdk] and points to our own `Soda14615/Agclio` release channel.
      */
-    internal fun parseRuntimeArtifact(
+    fun parseRuntimeArtifact(
         rawJson: String,
         targetAbi: String = ai.antigem.data.preferences.AppBuildConfig.targetAbi,
         apkVersionCode: Int = ai.antigem.data.preferences.AppBuildConfig.versionCode,
@@ -201,7 +201,7 @@ object LocalEnvironmentManager {
 
     /**
      * Resolves the current Android 17 ARM64 runtime metadata from our `runtime.json` manifest, falling back strictly
-     * to our built-in `Soda14615/antigem` Android 17 ARM64 release when offline or unreachable.
+     * to our built-in `Soda14615/Agclio` Android 17 ARM64 release when offline or unreachable.
      */
     internal fun resolveRuntimeArtifact(): RuntimeArtifact? {
         return runCatching {
@@ -226,7 +226,7 @@ object LocalEnvironmentManager {
         }
     }
 
-    internal fun computeFileSha256(file: File): String {
+    fun computeFileSha256(file: File): String {
         val digest = MessageDigest.getInstance("SHA-256")
         FileInputStream(file).use { input ->
             val buf = ByteArray(64 * 1024)
@@ -239,7 +239,7 @@ object LocalEnvironmentManager {
         return digest.digest().joinToString("") { "%02x".format(it) }
     }
 
-    internal fun verifyFileSha256(file: File, expectedSha256: String): Boolean {
+    fun verifyFileSha256(file: File, expectedSha256: String): Boolean {
         if (expectedSha256.isBlank()) return false
         return runCatching { computeFileSha256(file).equals(expectedSha256.trim(), ignoreCase = true) }.getOrDefault(false)
     }
@@ -248,14 +248,14 @@ object LocalEnvironmentManager {
      * In [InstallMode.REPAIR_KEEP_HOME], existing files or symlinks under `home/` (projects, CLI logins, dotfiles)
      * are never overwritten when unpacking a runtime archive.
      */
-    internal fun shouldSkipExistingHomeEntry(installMode: InstallMode, targetFile: File, homeDir: File): Boolean {
+    fun shouldSkipExistingHomeEntry(installMode: InstallMode, targetFile: File, homeDir: File): Boolean {
         if (installMode != InstallMode.REPAIR_KEEP_HOME) return false
         val homePrefix = homeDir.absolutePath.trimEnd('/') + "/"
         if (!targetFile.absolutePath.startsWith(homePrefix)) return false
         return targetFile.exists() || isSymlink(targetFile)
     }
 
-    internal fun hasUsableShellBinary(prefixDir: File): Boolean {
+    fun hasUsableShellBinary(prefixDir: File): Boolean {
         val binDir = File(prefixDir, "bin")
         if (!binDir.isDirectory) return false
         return listOf("sh", "dash", "bash", "busybox").any { File(binDir, it).exists() }
@@ -279,7 +279,7 @@ object LocalEnvironmentManager {
      * Safely swaps a prepared & validated [stagingDir] into [prefixDir], parking the previous [prefixDir] at
      * [backupDir] so callers can roll back if post-swap shell verification fails.
      */
-    internal fun swapStagedPrefixIntoPlace(prefixDir: File, stagingDir: File, backupDir: File): Boolean {
+    fun swapStagedPrefixIntoPlace(prefixDir: File, stagingDir: File, backupDir: File): Boolean {
         if (!stagingDir.isDirectory) return false
         if (backupDir.exists() && !backupDir.deleteRecursively()) return false
         val movedExisting = if (prefixDir.exists()) {
@@ -300,7 +300,7 @@ object LocalEnvironmentManager {
     /**
      * Restores [backupDir] back to [prefixDir] when a staged repair/upgrade fails verification.
      */
-    internal fun rollbackPrefixSwap(prefixDir: File, backupDir: File): Boolean {
+    fun rollbackPrefixSwap(prefixDir: File, backupDir: File): Boolean {
         if (!backupDir.exists()) return false
         if (prefixDir.exists()) {
             val failedDir = File(prefixDir.parentFile ?: backupDir.parentFile, "usr.failed.${System.nanoTime()}")
@@ -641,7 +641,7 @@ object LocalEnvironmentManager {
      * The dispatcher (see [ensureTermuxApiDispatcher]): every call goes to the one handler of the chosen mode.
      * [external]: AntiGem's Termux:API app ([appInstalled]: whether it is installed now); else AntiGem's receiver.
      */
-    internal fun termuxApiDispatcherScript(pkg: String, external: Boolean, appInstalled: Boolean): String {
+    fun termuxApiDispatcherScript(pkg: String, external: Boolean, appInstalled: Boolean): String {
         val prefix = "/data/data/$pkg/files/usr"
         val apiApp = "$pkg.api" // termuxApiAppPackage
         val builtin = RuntimeBridgeHooks.termuxApiBuiltInMethods().joinToString("|")
@@ -1955,7 +1955,7 @@ object LocalEnvironmentManager {
      * relative to usr (bin/…, lib/…). A leading ".../files/" before usr/ or home/ (data/data/<pkg>/files/usr/…) is
      * dropped; a "files/" deeper in a path (a package's own files/ folder) is part of the path. Null: nothing to make.
      */
-    internal fun rootfsTarget(entryPath: String, prefixDir: File, homeDir: File): File? {
+    fun rootfsTarget(entryPath: String, prefixDir: File, homeDir: File): File? {
         var p = entryPath.removePrefix("./").trimStart('/')
         if (!p.startsWith("usr/") && !p.startsWith("home/") && p != "usr" && p != "home") {
             p = p.replaceFirst(ROOTFS_FILES_PREFIX, "")

@@ -102,6 +102,7 @@ fun AgentMemoryScreen(onOpenHistory: (() -> Unit)? = null) {
     val agents by AgentMemory.agents.collectAsState()
     val listLimit by AgentMemory.listLimit.collectAsState()
     val saveHistory by AgentMemory.saveHistory.collectAsState()
+    val allowRemoteSync by AgentMemory.allowRemoteSync.collectAsState()
     val changes by AgentMemory.changes.collectAsState()
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
 
@@ -148,56 +149,17 @@ fun AgentMemoryScreen(onOpenHistory: (() -> Unit)? = null) {
     }
 
     Column(Modifier.fillMaxSize().bouncyVerticalScroll(rememberScrollState()).padding(AntiGemDesign.spacing.screenHorizontal)) {
-        DsSettingsGroup(1) {
-            DsSettingsRow(
-                title = stringResource(R.string.agent_memory_screen_agent_memory),
-                subtitle = stringResource(R.string.agclio_chat_memory_scope),
-                trailing = { DsSwitch(enabled, { AgentMemory.setEnabled(it) }) }
-            )
-        }
-
-        if (enabled) {
-            Spacer(Modifier.height(AntiGemDesign.spacing.lg))
-            DsSectionHeader(stringResource(R.string.agclio_chat_memory_agents))
-            Spacer(Modifier.height(AntiGemDesign.spacing.sm))
-            DsSettingsGroup(AgentKind.entries.size) { index ->
-                val agent = AgentKind.entries[index]
-                DsSettingsRow(
-                    title = agent.label(),
-                    leading = { AgentBrandLogo(agent = agent, size = 22.dp, tone = BrandLogoTone.BrandColor) },
-                    trailing = { DsSwitch(agent in agents, { AgentMemory.setAgent(agent, it) }) }
-                )
-            }
-            Spacer(Modifier.height(AntiGemDesign.spacing.lg))
+        ai.antigem.ui.designsystem.DsHintBanner(
+            text = "旧版记忆自动注入与自动同步已停用（新 Memory Core 将独立开发）。原有记忆文件与历史记录已完整保留，仍可在此查看、编辑、删除及用于后续迁移。",
+            tone = ai.antigem.ui.designsystem.DsStatusTone.NEUTRAL
+        )
+        Spacer(Modifier.height(AntiGemDesign.spacing.md))
+        if (onOpenHistory != null) {
             DsSettingsGroup(1) {
-                Column(Modifier.fillMaxWidth().padding(AntiGemDesign.spacing.lg),
-                    verticalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.sm)) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(stringResource(R.string.agclio_chat_memory_limit), style = AntiGemDesign.typography.rowTitle,
-                            modifier = Modifier.weight(1f))
-                        Text(listLimit.toString(), style = AntiGemDesign.typography.rowSubtitle, color = muted)
-                    }
-                    DsSlider(value = listLimit.toFloat(),
-                        onValueChange = { AgentMemory.setListLimit(kotlin.math.round(it).toInt()) },
-                        valueRange = 0f..AgentMemory.MAX_LIST_LIMIT.toFloat(), modifier = Modifier.fillMaxWidth())
-                    Text(stringResource(R.string.agent_memory_screen_memories_set_to_always_are_always_included),
-                        style = AntiGemDesign.typography.rowSubtitle, color = muted)
-                }
-            }
-            Spacer(Modifier.height(AntiGemDesign.spacing.lg))
-            DsSettingsGroup(if (onOpenHistory != null) 2 else 1) { index ->
-                if (index == 0) {
-                    DsSettingsRow(
-                        title = stringResource(R.string.agent_memory_screen_save_chat_history),
-                        subtitle = stringResource(R.string.agclio_chat_saved_scope),
-                        trailing = { DsSwitch(saveHistory, { AgentMemory.setSaveHistory(it) }) }
-                    )
-                } else {
-                    DsSettingsRow(
-                        title = stringResource(R.string.agent_memory_screen_saved_chats),
-                        icon = DsRoundedIcons.History, showChevron = true, onClick = onOpenHistory
-                    )
-                }
+                DsSettingsRow(
+                    title = stringResource(R.string.agent_memory_screen_saved_chats),
+                    icon = DsRoundedIcons.History, showChevron = true, onClick = onOpenHistory
+                )
             }
         }
 

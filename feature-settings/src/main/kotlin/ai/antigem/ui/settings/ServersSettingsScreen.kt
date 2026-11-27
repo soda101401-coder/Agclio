@@ -1189,7 +1189,6 @@ internal fun ServersSubScreen(
                     AuthPreferences.normalizeServerUrl(bridgeText, ai.antigem.data.preferences.AppBuildConfig.bridgePort)?.let { runCatching { java.net.URI(it).port }.getOrNull() }?.takeIf { it > 0 }?.let(::add)
                     AuthPreferences.normalizeServerUrl(hubText, ai.antigem.data.preferences.AppBuildConfig.hubPort)?.let { runCatching { java.net.URI(it).port }.getOrNull() }?.takeIf { it > 0 }?.let(::add)
                 }
-                add(ai.antigem.ui.browser.BrowserExtensionManager.instance.hostPort())
                 add(ai.antigem.data.remote.AndroidLocalBridgeServer.instance.boundPort)
             }
             PortForwardsCard(cardBg, subtle, reservedPorts)

@@ -1,9 +1,0 @@
-ai.antigem.feature.miniapps.feature-miniapps-pngs-0 /data/user/0/ai.antigem/files/home/agclio-ui-v1-migration/feature-miniapps/build/generated/res/pngs/release
-ai.antigem.feature.miniapps.feature-miniapps-updated_navigation_xml-1 /data/user/0/ai.antigem/files/home/agclio-ui-v1-migration/feature-miniapps/build/generated/updated_navigation_xml/release
-ai.antigem.feature.miniapps.feature-miniapps-mergeReleaseResources-2 /data/user/0/ai.antigem/files/home/agclio-ui-v1-migration/feature-miniapps/build/intermediates/incremental/release/mergeReleaseResources/merged.dir
-ai.antigem.feature.miniapps.feature-miniapps-mergeReleaseResources-3 /data/user/0/ai.antigem/files/home/agclio-ui-v1-migration/feature-miniapps/build/intermediates/incremental/release/mergeReleaseResources/stripped.dir
-ai.antigem.feature.miniapps.feature-miniapps-release-4 /data/user/0/ai.antigem/files/home/agclio-ui-v1-migration/feature-miniapps/build/intermediates/merged_res/release/mergeReleaseResources
-ai.antigem.feature.miniapps.feature-miniapps-release-5 /data/user/0/ai.antigem/files/home/agclio-ui-v1-migration/feature-miniapps/build/intermediates/packaged_res/release/packageReleaseResources
-ai.antigem.feature.miniapps.feature-miniapps-main-6 /data/user/0/ai.antigem/files/home/agclio-ui-v1-migration/feature-miniapps/src/main/res
-ai.antigem.feature.miniapps.feature-miniapps-release-7 /data/user/0/ai.antigem/files/home/agclio-ui-v1-migration/feature-miniapps/src/release/res
-gradleHome-0 /data/data/ai.antigem/files/home/.gradle

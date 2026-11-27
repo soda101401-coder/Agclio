@@ -137,7 +137,7 @@ private data class BouncyOverscrollFactory(
  * the finger's direction (positive = moved down / right). They are plain state, changed in the same frame as the
  * drag, so the content never lags or jumps.
  */
-class BouncyOverscrollEffect internal constructor(
+class BouncyOverscrollEffect constructor(
     private val scope: CoroutineScope,
     private val reducedMotion: Boolean
 ) : OverscrollEffect {

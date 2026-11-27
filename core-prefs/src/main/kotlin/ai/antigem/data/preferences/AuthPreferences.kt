@@ -80,15 +80,7 @@ class AuthPreferences(context: Context) {
         val GROUP_CHATS_BY_WORKSPACE = androidx.datastore.preferences.core.booleanPreferencesKey("group_chats_by_workspace")
         val SHOW_MODEL_QUOTA = androidx.datastore.preferences.core.booleanPreferencesKey("show_model_quota")
         val SHOW_CONTEXT_USAGE = androidx.datastore.preferences.core.booleanPreferencesKey("show_context_usage")
-        val IS_FLOATING_BUBBLE_ENABLED = androidx.datastore.preferences.core.booleanPreferencesKey("is_floating_bubble_enabled")
-        val AUTO_SHOW_FLOATING_BUBBLE_ON_MINIMIZE = androidx.datastore.preferences.core.booleanPreferencesKey("auto_show_floating_bubble_on_minimize")
-        val IS_FLOATING_SWITCHER_ENABLED = androidx.datastore.preferences.core.booleanPreferencesKey("is_floating_switcher_enabled")
-        val FLOATING_SWITCHER_ORIENTATION = stringPreferencesKey("floating_switcher_orientation")
-        val FLOATING_SWITCHER_ITEMS = stringPreferencesKey("floating_switcher_items")
         val CHAT_HEADER_ITEMS = stringPreferencesKey("chat_header_items")
-        val FLOATING_SWITCHER_AUTO_COLLAPSE_SEC = androidx.datastore.preferences.core.intPreferencesKey("floating_switcher_auto_collapse_sec")
-        val FLOATING_SWITCHER_POS_X = androidx.datastore.preferences.core.floatPreferencesKey("floating_switcher_pos_x")
-        val FLOATING_SWITCHER_POS_Y = androidx.datastore.preferences.core.floatPreferencesKey("floating_switcher_pos_y")
         val SECURITY_TOKEN = stringPreferencesKey("security_token")
         val AGY_BRIDGE_BINARY_PATH = stringPreferencesKey("agy_bridge_binary_path")
         val AGY_BINARY_PATH = stringPreferencesKey("agy_binary_path")
@@ -988,70 +980,6 @@ class AuthPreferences(context: Context) {
         }
     }
 
-    val isFloatingBubbleEnabled: Flow<Boolean> = context.dataStore.data
-        .map { it[IS_FLOATING_BUBBLE_ENABLED] ?: true }
-
-    fun getFloatingBubbleEnabledSync(): Boolean = syncPrefs.getBoolean("is_floating_bubble_enabled", true)
-
-    suspend fun saveFloatingBubbleEnabled(enabled: Boolean) {
-        syncPrefs.edit().putBoolean("is_floating_bubble_enabled", enabled).apply()
-        context.dataStore.edit { it[IS_FLOATING_BUBBLE_ENABLED] = enabled }
-    }
-
-    val autoShowFloatingBubbleOnMinimize: Flow<Boolean> = context.dataStore.data
-        .map { it[AUTO_SHOW_FLOATING_BUBBLE_ON_MINIMIZE] ?: true }
-
-    fun getAutoShowFloatingBubbleOnMinimizeSync(): Boolean = syncPrefs.getBoolean("auto_show_floating_bubble_on_minimize", true)
-
-    suspend fun saveAutoShowFloatingBubbleOnMinimize(enabled: Boolean) {
-        syncPrefs.edit().putBoolean("auto_show_floating_bubble_on_minimize", enabled).apply()
-        context.dataStore.edit { it[AUTO_SHOW_FLOATING_BUBBLE_ON_MINIMIZE] = enabled }
-    }
-
-    val isFloatingSwitcherEnabled: Flow<Boolean> = context.dataStore.data
-        .map { it[IS_FLOATING_SWITCHER_ENABLED] ?: true }
-
-    fun getFloatingSwitcherEnabledSync(): Boolean = syncPrefs.getBoolean("is_floating_switcher_enabled", true)
-
-    suspend fun saveFloatingSwitcherEnabled(enabled: Boolean) {
-        syncPrefs.edit().putBoolean("is_floating_switcher_enabled", enabled).apply()
-        context.dataStore.edit { it[IS_FLOATING_SWITCHER_ENABLED] = enabled }
-    }
-
-    val floatingSwitcherOrientation: Flow<String> = context.dataStore.data
-        .map { it[FLOATING_SWITCHER_ORIENTATION] ?: "VERTICAL" }
-
-    fun getFloatingSwitcherOrientationSync(): String = syncPrefs.getString("floating_switcher_orientation", "VERTICAL") ?: "VERTICAL"
-
-    suspend fun saveFloatingSwitcherOrientation(orientation: String) {
-        syncPrefs.edit().putString("floating_switcher_orientation", orientation).apply()
-        context.dataStore.edit { it[FLOATING_SWITCHER_ORIENTATION] = orientation }
-    }
-
-    val floatingSwitcherItems: Flow<List<String>> = context.dataStore.data
-        .map {
-            val raw = it[FLOATING_SWITCHER_ITEMS] ?: "chat,ide,terminal,notes,files"
-            withNotesSwitcherItem(parseNavigationItems(raw))
-        }
-
-    fun getFloatingSwitcherItemsSync(): List<String> {
-        val raw = syncPrefs.getString("floating_switcher_items", "chat,ide,terminal,notes,files") ?: "chat,ide,terminal,notes,files"
-        return withNotesSwitcherItem(parseNavigationItems(raw))
-    }
-
-    /** Lists saved before Notes / Files existed get them at the end, until the user customizes the switcher items themselves. */
-    private fun withNotesSwitcherItem(items: List<String>): List<String> {
-        val withNotes = if ("notes" in items || syncPrefs.getBoolean("floating_switcher_items_has_notes", false)) items else items + "notes"
-        return if ("files" in withNotes || syncPrefs.getBoolean("floating_switcher_items_has_files", false)) withNotes else withNotes + "files"
-    }
-
-    suspend fun saveFloatingSwitcherItems(items: List<String>) {
-        val raw = items.joinToString(",")
-        syncPrefs.edit().putString("floating_switcher_items", raw)
-            .putBoolean("floating_switcher_items_has_notes", true).putBoolean("floating_switcher_items_has_files", true).apply()
-        context.dataStore.edit { it[FLOATING_SWITCHER_ITEMS] = raw }
-    }
-
     /** Shortcut icons in the chat's top bar, in order ("newchat", "ide", "terminal", "notes", "files"); may be empty. */
     val chatHeaderItems: Flow<List<String>> = context.dataStore.data
         .map { parseNavigationItems(it[CHAT_HEADER_ITEMS] ?: syncPrefs.getString("chat_header_items", "newchat") ?: "newchat") }
@@ -1066,43 +994,6 @@ class AuthPreferences(context: Context) {
         val raw = items.joinToString(",")
         syncPrefs.edit().putString("chat_header_items", raw).apply()
         context.dataStore.edit { it[CHAT_HEADER_ITEMS] = raw }
-    }
-
-    val floatingSwitcherAutoCollapseSec: Flow<Int> = context.dataStore.data
-        .map { it[FLOATING_SWITCHER_AUTO_COLLAPSE_SEC] ?: 0 }
-
-    fun getFloatingSwitcherAutoCollapseSecSync(): Int = syncPrefs.getInt("floating_switcher_auto_collapse_sec", 0)
-
-    suspend fun saveFloatingSwitcherAutoCollapseSec(sec: Int) {
-        syncPrefs.edit().putInt("floating_switcher_auto_collapse_sec", sec).apply()
-        context.dataStore.edit { it[FLOATING_SWITCHER_AUTO_COLLAPSE_SEC] = sec }
-    }
-
-    val floatingSwitcherPosX: Flow<Float> = context.dataStore.data
-        .map { it[FLOATING_SWITCHER_POS_X] ?: 0.95f }
-
-    val floatingSwitcherPosY: Flow<Float> = context.dataStore.data
-        .map { it[FLOATING_SWITCHER_POS_Y] ?: 0.50f }
-
-    fun getFloatingSwitcherPositionSync(): Pair<Float, Float> {
-        val x = syncPrefs.getFloat("floating_switcher_pos_x", 0.95f)
-        val y = syncPrefs.getFloat("floating_switcher_pos_y", 0.50f)
-        return Pair(x, y)
-    }
-
-    fun saveFloatingSwitcherPositionSync(x: Float, y: Float) {
-        syncPrefs.edit()
-            .putFloat("floating_switcher_pos_x", x)
-            .putFloat("floating_switcher_pos_y", y)
-            .apply()
-    }
-
-    suspend fun saveFloatingSwitcherPosition(x: Float, y: Float) {
-        saveFloatingSwitcherPositionSync(x, y)
-        context.dataStore.edit {
-            it[FLOATING_SWITCHER_POS_X] = x
-            it[FLOATING_SWITCHER_POS_Y] = y
-        }
     }
 
     val securityToken: Flow<String> = context.dataStore.data.map {

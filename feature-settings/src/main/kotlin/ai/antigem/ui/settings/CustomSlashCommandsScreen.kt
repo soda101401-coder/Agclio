@@ -36,7 +36,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import ai.antigem.data.remote.CustomSlashCommand
 import ai.antigem.data.remote.CustomSlashCommands
-import ai.antigem.ui.browser.BrowserExtensionManager
 
 @Composable
 fun CustomSlashCommandsScreen() {
@@ -100,20 +99,15 @@ private fun CustomSlashCommandEditor(initial: CustomSlashCommand?, onDismiss: ()
     var name by remember { mutableStateOf(initial?.name.orEmpty()) }
     var description by remember { mutableStateOf(initial?.description.orEmpty()) }
     var expansion by remember { mutableStateOf(initial?.expansion.orEmpty()) }
-    var pluginId by remember { mutableStateOf(initial?.pluginId.orEmpty()) }
-    var skill by remember { mutableStateOf(initial?.skill.orEmpty()) }
     var error by remember { mutableStateOf<String?>(null) }
     var confirmDelete by remember { mutableStateOf(false) }
-    val plugins = BrowserExtensionManager.instance.extensions.filter { it.isEnabled || it.id == pluginId }
-    val plugin = plugins.firstOrNull { it.id == pluginId }
-    val skills = plugin?.skills.orEmpty()
 
     SettingsEditor(
         title = if (initial == null) stringResource(R.string.custom_slash_commands_screen_new_slash_command)
             else stringResource(R.string.custom_slash_commands_screen_edit, initial.name),
         onBack = onDismiss,
         onSave = {
-            runCatching { CustomSlashCommands.save(CustomSlashCommand(name, description.trim(), expansion.trim(), pluginId, skill), initial?.name) }
+            runCatching { CustomSlashCommands.save(CustomSlashCommand(name, description.trim(), expansion.trim()), initial?.name) }
                 .onSuccess { onDismiss() }.onFailure { error = it.message }
         }
     ) {
@@ -142,22 +136,6 @@ private fun CustomSlashCommandEditor(initial: CustomSlashCommand?, onDismiss: ()
             minLines = 4,
             maxLines = 10
         )
-        DsGroupedCard(Modifier.fillMaxWidth()) {
-            DsAnchoredChoiceRow(
-                title = "插件",
-                options = listOf(DsSegmentOption("", "无")) + plugins.map { DsSegmentOption(it.id, "${it.folderName} (${it.name})") },
-                selected = pluginId,
-                onSelect = { pluginId = it; skill = "" }
-            )
-            if (plugin != null && skills.isNotEmpty()) {
-                DsAnchoredChoiceRow(
-                    title = "技能",
-                    options = listOf(DsSegmentOption("", "无（整个插件）")) + skills.map { DsSegmentOption(it.name, it.name) },
-                    selected = skill,
-                    onSelect = { skill = it }
-                )
-            }
-        }
         error?.let { DsHintBanner(text = it, tone = DsStatusTone.DANGER) }
         if (initial != null) {
             DsButton(text = stringResource(R.string.browser_screen_delete),

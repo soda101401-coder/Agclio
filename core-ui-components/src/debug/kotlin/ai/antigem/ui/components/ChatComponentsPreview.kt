@@ -3,7 +3,6 @@ package ai.antigem.ui.components
 import ai.antigem.domain.model.AiModel
 import ai.antigem.domain.model.ChatMessage
 import ai.antigem.domain.model.MessageRole
-import ai.antigem.domain.model.ThinkingPreference
 import ai.antigem.domain.model.TokenUsage
 import ai.antigem.domain.model.ToolCall
 import ai.antigem.theme.AntiGemDesign
@@ -56,10 +55,8 @@ private fun ChatComponentsPreview() {
                 ChatInputBar(
                     selectedModel = AiModel("preview-model", "Demo model"),
                     quota = null,
-                    thinkingPreference = ThinkingPreference(),
                     textFieldState = remember { TextFieldState("Describe the next change") },
                     onOpenModelSelector = {},
-                    onOpenThinkingSelector = {},
                     isStreaming = false,
                     onSendMessage = {},
                     onStopStreaming = {}

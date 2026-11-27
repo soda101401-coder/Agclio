@@ -78,8 +78,7 @@ enum class SettingsSection(
     NOTIFICATIONS("Notifications & Feedback", "Completion haptics and notification permissions", R.string.settings_section_notifications_title, R.string.settings_section_notifications_subtitle),
     STEM_RENDERING("STEM & diagrams", "Chemistry, graphs, geometry, simulations, circuits and offline Mermaid in chats", R.string.settings_section_stem_rendering_title, R.string.settings_section_stem_rendering_subtitle),
     SERVERS("Where agents run", "This phone (built-in environment or Ubuntu chroot) or your server, and how the app reaches it", R.string.settings_section_servers_title, R.string.settings_section_servers_subtitle),
-    EXTENSIONS("Extensions", "Global plugins, MCP servers & skills", R.string.settings_section_extensions_title, R.string.settings_section_extensions_subtitle),
-    WEBVIEW_EXTENSIONS("Custom Agclio Plugins", "Install and manage plugins: MCP tools and skills", R.string.settings_section_webview_extensions_title, R.string.settings_section_webview_extensions_subtitle),
+    EXTENSIONS("Extensions", "MCP servers & skills", R.string.settings_section_extensions_title, R.string.settings_section_extensions_subtitle),
     SLASH_COMMANDS("Slash Commands", "Your own / commands and what they expand to", R.string.settings_section_slash_commands_title, R.string.settings_section_slash_commands_subtitle),
     MCP("MCP Servers", "Model Context Protocol tools & integrations", R.string.settings_section_mcp_title, R.string.settings_section_mcp_subtitle),
     SKILLS_PLUGINS("Skills & Plugins", "Agent capabilities, Google plugins, and extensions", R.string.settings_section_skills_plugins_title, R.string.settings_section_skills_plugins_subtitle),
@@ -111,13 +110,10 @@ enum class SettingsSection(
     GLOBAL_CONTEXT("Global context", "What every chat is told about this app, and your own instructions", R.string.settings_section_global_context_title, R.string.settings_section_global_context_subtitle),
     AGENT_MEMORY("Agent memory & history", "Memories every agent keeps across chats, and past chats they can look up", R.string.settings_section_agent_memory_title, R.string.settings_section_agent_memory_subtitle),
     AGENT_HISTORY("Saved chats", "The chat history the agents can look up: read, edit or remove it", R.string.settings_section_agent_history_title, R.string.settings_section_agent_history_subtitle),
-    DEV_TOOLS("Developer Tools", "GitHub, ADB, automation, REA, Android dev & Termux:API", R.string.settings_section_dev_tools_title, R.string.settings_section_dev_tools_subtitle),
+    DEV_TOOLS("Developer Tools", "GitHub, ADB, automation & Termux:API", R.string.settings_section_dev_tools_title, R.string.settings_section_dev_tools_subtitle),
     GITHUB("GitHub", "Sign in with the GitHub CLI, your repositories and git credentials", R.string.settings_section_github_title, R.string.settings_section_github_subtitle),
     ADB_CONNECT("ADB Connect", "Connect the terminal's adb to this phone over Wireless debugging", R.string.settings_section_adb_connect_title, R.string.settings_section_adb_connect_subtitle),
     ANDROID_AUTOMATION("Android Automation", "Let AI agents see and control this phone", R.string.settings_section_android_automation_title, R.string.settings_section_android_automation_subtitle),
-    REA("REA · Reverse Engineering", "Let agents analyze APKs, Flutter, React Native and native code", R.string.settings_section_rea_title, R.string.settings_section_rea_subtitle),
-    REA_GROUPS("REA Tool Groups", "Which REA tools each REA MCP server shows", R.string.settings_section_rea_groups_title, R.string.settings_section_rea_groups_subtitle),
-    ANDROID_DEV("Android Development", "Build Kotlin / Compose, Flutter and React Native apps on this phone", R.string.settings_section_android_dev_title, R.string.settings_section_android_dev_subtitle),
     TERMUX_API("Termux:API", "How termux-api commands are handled", R.string.settings_section_termux_api_title, R.string.settings_section_termux_api_subtitle),
     CHANGELOG("What's new", "Every Agclio version and what changed", R.string.settings_section_changelog_title, R.string.settings_section_changelog_subtitle),
     ABOUT("About", "App version, updates & repository", R.string.settings_section_about_title, R.string.settings_section_about_subtitle);
@@ -128,13 +124,12 @@ enum class SettingsSection(
         AGENT_HISTORY -> AGENT_MEMORY
         ANTIGRAVITY, CLAUDE, OPENCODE, CODEX, PASEO, AGENTS_ENABLE, AGENTS_ACP -> AGENTS
         AGY_CLI, AGY_CLOUD, COMMANDS -> ANTIGRAVITY
-        MCP, SKILLS_PLUGINS, WEBVIEW_EXTENSIONS -> EXTENSIONS
+        MCP, SKILLS_PLUGINS -> EXTENSIONS
         CLAUDE_PAGE -> CLAUDE
         OPENCODE_PAGE -> OPENCODE
         CODEX_PAGE -> CODEX
-        REA_GROUPS -> REA
         UBUNTU_CHROOT -> SERVERS
-        GITHUB, ADB_CONNECT, ANDROID_AUTOMATION, REA, ANDROID_DEV, TERMUX_API -> DEV_TOOLS
+        GITHUB, ADB_CONNECT, ANDROID_AUTOMATION, TERMUX_API -> DEV_TOOLS
         BACKUPS, PROJECT_CHECKPOINTS, DATA_SECURITY -> MAIN
         DATA_PROTECTION -> DATA_SECURITY
         CHANGELOG -> ABOUT
@@ -201,7 +196,6 @@ fun SettingsDialog(
     isActive: Boolean = true
 ) {
     val context = androidx.compose.ui.platform.LocalContext.current
-    ai.antigem.ui.components.SuppressFloatingSwitcher(active = true)
     val entrySection = when {
         initialSection != null -> initialSection
         initialCodexPage != null && codex != null -> SettingsSection.CODEX_PAGE
@@ -401,10 +395,6 @@ fun SettingsDialog(
                             }
                         )
 
-                        SettingsSection.WEBVIEW_EXTENSIONS -> WebViewExtensionsScreen(
-                            onChanged = { mcpManager.refreshMcpServers() }
-                        )
-
                         SettingsSection.SLASH_COMMANDS -> CustomSlashCommandsScreen()
 
                         SettingsSection.PROJECT_CHECKPOINTS -> ai.antigem.ui.checkpoint.ProjectCheckpointsScreen(
@@ -414,9 +404,7 @@ fun SettingsDialog(
                         SettingsSection.MCP -> McpSettingsScreen(
                             mcpManager = mcpManager,
                             cardBg = cardBg,
-                            cardBorder = cardBorder,
-                            onOpenRea = { currentSection = SettingsSection.REA },
-                            onOpenReaGroups = { currentSection = SettingsSection.REA_GROUPS }
+                            cardBorder = cardBorder
                         )
 
                         SettingsSection.SKILLS_PLUGINS -> SkillsAndPluginsSettingsScreen(
@@ -545,30 +533,15 @@ fun SettingsDialog(
                         }
 
                         SettingsSection.CODEX_PAGE -> if (codex != null) {
-                            ai.antigem.ui.codex.CodexSettingsScreen(
-                                codex,
-                                codexPage,
-                                onOpenRea = { currentSection = SettingsSection.REA },
-                                onOpenReaGroups = { currentSection = SettingsSection.REA_GROUPS }
-                            )
+                            ai.antigem.ui.codex.CodexSettingsScreen(codex, codexPage)
                         }
 
                         SettingsSection.OPENCODE_PAGE -> if (openCode != null) {
-                            ai.antigem.ui.opencode.OpenCodeSettingsScreen(
-                                openCode,
-                                openCodePage,
-                                onOpenRea = { currentSection = SettingsSection.REA },
-                                onOpenReaGroups = { currentSection = SettingsSection.REA_GROUPS }
-                            )
+                            ai.antigem.ui.opencode.OpenCodeSettingsScreen(openCode, openCodePage)
                         }
 
                         SettingsSection.CLAUDE_PAGE -> if (claude != null) {
-                            ai.antigem.ui.claude.ClaudeSettingsScreen(
-                                claude,
-                                claudePage,
-                                onOpenRea = { currentSection = SettingsSection.REA },
-                                onOpenReaGroups = { currentSection = SettingsSection.REA_GROUPS }
-                            ) { currentSection = SettingsSection.CLAUDE }
+                            ai.antigem.ui.claude.ClaudeSettingsScreen(claude, claudePage) { currentSection = SettingsSection.CLAUDE }
                         }
 
                         SettingsSection.GITHUB -> GitHubScreen(
@@ -595,27 +568,6 @@ fun SettingsDialog(
                         SettingsSection.TERMUX_API -> TermuxApiSubScreen(
                             cardBg = cardBg,
                             cardBorder = cardBorder
-                        )
-
-                        SettingsSection.REA -> ReaScreen(
-                            cardBg = cardBg,
-                            cardBorder = cardBorder,
-                            onOpenGroups = { currentSection = SettingsSection.REA_GROUPS },
-                            onOpenAdbConnect = { currentSection = SettingsSection.ADB_CONNECT },
-                            onOpenPlugins = { currentSection = SettingsSection.WEBVIEW_EXTENSIONS }
-                        )
-
-                        SettingsSection.ANDROID_DEV -> AndroidDevScreen(
-                            cardBg = cardBg,
-                            cardBorder = cardBorder,
-                            onOpenAdbConnect = { currentSection = SettingsSection.ADB_CONNECT },
-                            onOpenPlugins = { currentSection = SettingsSection.WEBVIEW_EXTENSIONS }
-                        )
-
-                        SettingsSection.REA_GROUPS -> ReaGroupsScreen(
-                            cardBg = cardBg,
-                            cardBorder = cardBorder,
-                            onOpenRea = { currentSection = SettingsSection.REA }
                         )
 
                         SettingsSection.ABOUT -> AboutSubScreen(

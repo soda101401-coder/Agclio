@@ -28,20 +28,6 @@ object CustomSlashCommands {
     /** Built-in commands, added once and then edited or deleted like the user's own. */
     val DEFAULTS = listOf(
         CustomSlashCommand(
-            name = "custom_plugin",
-            description = "使用插件开发者 MCP 创建一个自定义 AntiGem 插件",
-            expansion = """
-                The user wants to create a custom AntiGem plugin: a package that gives you MCP tools and/or skills inside the AntiGem app (tools can automate websites in the app's browser). What it should do: ${'$'}ARGUMENTS
-                If that is empty or unclear, first ask what the plugin should do and on which website, then continue.
-
-                1. Check that you have the Custom AntiGem Plugin Developer MCP for this agent: its tools start with webview_extension_ (server custom_plugin_developer_mcp, or webview_extension_developer_mcp in older setups). If you don't have them, stop and tell the user to open MCP settings, add the "Custom AntiGem Plugin Developer" preset, then reload tools or start a new chat and send this command again. Don't build the plugin without it: the SDK docs, installer, tests and logs come from that server.
-                2. Read the SDK before writing code: webview_extension_docs for README.md, developer-mcp.md, lifecycle.md and skills.md, plus chrome-api.md / antigem-api.md for the APIs you use. Use only documented APIs.
-                3. Create a draft with webview_extension_create and write files with webview_extension_write_files: a manifest with a version and an icon (an SVG written as text), narrow host permissions, tools that validate their arguments, and skills/<name>.md guides that explain how to use the tools for real tasks.
-                4. Install with webview_extension_install, list its tools with webview_extension_test, then really exercise the main tools. On errors read webview_extension_logs, fix the draft, raise the version and install again until it works.
-                5. Finish by telling the user the plugin ID, its tools and skills, what you tested, and that they can add it under MCP settings → Custom AntiGem Plugin MCP and point you at it in chat with /plu:<plugin id>.
-            """.trimIndent()
-        ),
-        CustomSlashCommand(
             name = "automation",
             description = "使用安卓自动化 MCP 控制此手机（读取屏幕、点击、输入、打开应用）",
             expansion = """

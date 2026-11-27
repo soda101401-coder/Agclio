@@ -792,18 +792,17 @@ object ChrootManager {
     }
 
     /**
-     * A clean image for the "AntiGem Ubuntu (prebuilt)" source: [ChrootInstaller.prebuiltAsset] plus its .sha256,
+     * A clean image export: [ChrootInstaller.cleanImageAsset] plus its .sha256,
      * created in the folder [treeUri] the user picked.
      */
     suspend fun exportCleanImage(context: Context, install: ChrootInstall, treeUri: Uri, totalKbHint: Long?, onLine: (String) -> Unit): SuResult {
         val resolver = context.contentResolver
-        val name = ChrootInstaller.prebuiltAsset()
+        val name = ChrootInstaller.cleanImageAsset()
         val dir = android.provider.DocumentsContract.buildDocumentUriUsingTree(treeUri, android.provider.DocumentsContract.getTreeDocumentId(treeUri))
         val archive = runCatching { android.provider.DocumentsContract.createDocument(resolver, dir, "application/octet-stream", name) }.getOrNull()
             ?: return SuResult(-1, emptyList(), "无法在该文件夹中创建 $name")
         val sha = runCatching { android.provider.DocumentsContract.createDocument(resolver, dir, "application/octet-stream", "$name.sha256") }.getOrNull()
-        onLine("正在写入 $name 和 $name.sha256（请将两者都上传到 GitHub 发布 ${ChrootInstaller.PREBUILT_TAG}）")
-        if (!install.os.contains("24.04")) onLine("⚠️ 预构建源是按 Ubuntu 24.04 命名的；此安装是 ${install.os}。")
+        onLine("正在写入 $name 和 $name.sha256")
         val r = backup(context, install, archive, BackupFormat.XZ, clean = true, totalKbHint = totalKbHint, shaDest = sha, shaName = name, onLine = onLine)
         if (!r.ok) sha?.let { runCatching { android.provider.DocumentsContract.deleteDocument(resolver, it) } }
         return r

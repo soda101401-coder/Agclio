@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="browser_screen_add">"添加"</string>
+    <string name="browser_screen_clear_all_2">"全部清除"</string>
+    <string name="browser_screen_close_tab">"关闭标签页"</string>
+    <string name="browser_screen_delete">"删除"</string>
+    <string name="browser_screen_delete_all">"全部删除"</string>
+    <string name="browser_screen_dismiss">"关闭"</string>
+    <string name="browser_screen_done">"完成"</string>
+    <string name="browser_screen_name">"名称"</string>
+    <string name="browser_screen_new_tab">"新标签页"</string>
+    <string name="browser_screen_new_tab_2">"新标签页"</string>
+    <string name="browser_screen_reload">"重新加载"</string>
+    <string name="browser_screen_remove">"移除"</string>
+    <string name="browser_screen_search">"搜索"</string>
+    <string name="browser_screen_undo">"撤销"</string>
+</resources>

@@ -77,7 +77,7 @@
 - **核心层**：`:core-domain`、`:core-prefs`、`:core-network`、`:core-runtime`、`:core-device`、`:core-engine`、`:core-bridge-api`、`:core-bridge`
 - **协议与 Agent 层**：`:protocol-acp`、`:protocol-paseo`、`:protocol-agy-proto`、`:core-agent-api`、`:agent-paseo`、`:agent-providers`
 - **UI 基础层**：`:core-ui-resources`、`:core-ui-theme`、`:core-designsystem`、`:core-navigation`、`:core-ui-components`、`:core-terminal-view`
-- **功能模块层**：`:feature-chat`、`:feature-settings`、`:feature-ide`、`:feature-files`、`:feature-run`、`:feature-browser`、`:feature-notes`、`:feature-web`
+- **功能模块层**：`:feature-chat`、`:feature-settings`、`:feature-ide`、`:feature-files`、`:feature-run`、`:feature-notes`、`:feature-web`
 - **宿主壳工程**：`:app`
 
 ---

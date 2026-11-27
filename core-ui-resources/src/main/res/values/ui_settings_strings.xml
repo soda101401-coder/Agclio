@@ -898,7 +898,6 @@
     <string name="git_hub_screen_this_phone">"This phone"</string>
     <string name="agclio_ui_general">General</string>
     <string name="agclio_ui_chat">Chat</string>
-    <string name="agclio_ui_floating_navigation">Floating navigation</string>
     <string name="agclio_ui_terminal">Terminal</string>
     <string name="agclio_ui_top_navigation">Top navigation</string>
     <string name="agclio_ui_nav_single">Floating bar</string>
@@ -924,7 +923,6 @@
     <string name="agclio_ui_icon_order">Icons and order</string>
     <string name="agclio_ui_auto_collapse">Auto collapse</string>
     <string name="agclio_ui_seconds">%1$d s</string>
-    <string name="agclio_ui_reset_floating_position">Reset floating position</string>
     <string name="agclio_ui_icon_style">Icon style</string>
     <string name="agclio_ui_files">Files</string>
     <string name="agclio_ui_run">Run</string>

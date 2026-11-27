@@ -41,7 +41,7 @@ class BouncyOverscrollEffectTest {
         }
     }
 
-    private fun TestScope.effect() = BouncyOverscrollEffect(CoroutineScope(coroutineContext + TestClock(this)))
+    private fun TestScope.effect() = BouncyOverscrollEffect(CoroutineScope(coroutineContext + TestClock(this)), reducedMotion = false)
 
     private fun BouncyOverscrollEffect.drag(dy: Float, list: FakeList): Offset =
         applyToScroll(Offset(0f, dy), NestedScrollSource.UserInput, list.scroll)

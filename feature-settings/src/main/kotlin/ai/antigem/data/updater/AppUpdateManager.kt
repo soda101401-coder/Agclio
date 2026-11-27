@@ -198,13 +198,13 @@ class AppUpdateManager(private val context: Context) {
             val downloadUrl: String
         )
 
-        internal fun expectedApkAssetName(versionName: String, suffix: String): String = when (suffix) {
+        fun expectedApkAssetName(versionName: String, suffix: String): String = when (suffix) {
             "-chroot" -> "AntiGem-v$versionName-zh-CN-arm64-chroot.apk"
             "-x86_64" -> "AntiGem-v$versionName-zh-CN-x86_64.apk"
             else -> "AntiGem-v$versionName-zh-CN-arm64.apk"
         }
 
-        internal fun parseApkReleaseRevision(tagName: String, versionName: String): Int? {
+        fun parseApkReleaseRevision(tagName: String, versionName: String): Int? {
             if (versionName.isBlank()) return null
             val prefix = "v$versionName-zh-cn."
             if (!tagName.startsWith(prefix)) return null
@@ -213,13 +213,13 @@ class AppUpdateManager(private val context: Context) {
             return revStr.toIntOrNull()?.takeIf { it > 0 }
         }
 
-        internal fun isValidApkReleaseTag(tagName: String, versionName: String): Boolean =
+        fun isValidApkReleaseTag(tagName: String, versionName: String): Boolean =
             parseApkReleaseRevision(tagName, versionName) != null
 
-        internal fun extractDeclaredVersionCode(releaseBody: String): Int? =
+        fun extractDeclaredVersionCode(releaseBody: String): Int? =
             VERSION_CODE_PATTERN.find(releaseBody)?.groupValues?.getOrNull(1)?.toIntOrNull()
 
-        internal fun selectApkDownloadUrlFromReleaseJson(
+        fun selectApkDownloadUrlFromReleaseJson(
             rawReleaseJson: String,
             versionName: String,
             suffix: String,
@@ -229,7 +229,7 @@ class AppUpdateManager(private val context: Context) {
             toApkCandidate(release, versionName, suffix, expectedVersionCode)?.downloadUrl.orEmpty()
         }.getOrDefault("")
 
-        internal fun selectApkDownloadUrlFromReleasesJson(
+        fun selectApkDownloadUrlFromReleasesJson(
             rawReleasesJson: String,
             versionName: String,
             suffix: String,
@@ -240,7 +240,7 @@ class AppUpdateManager(private val context: Context) {
                 ?.downloadUrl.orEmpty()
         }.getOrDefault("")
 
-        internal fun selectApkDownloadUrlFromReleasePages(
+        fun selectApkDownloadUrlFromReleasePages(
             rawReleasePages: List<String>,
             versionName: String,
             suffix: String,

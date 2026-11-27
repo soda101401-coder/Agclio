@@ -194,18 +194,6 @@ open class AntiGemService : Service(), LifecycleOwner, ViewModelStoreOwner, Save
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
 
-        // Float Window Action
-        val floatIntent = Intent().setClassName(packageName, "ai.antigem.ui.bubble.FloatingChatActivity").apply {
-            flags = Intent.FLAG_ACTIVITY_NEW_TASK or
-                    Intent.FLAG_ACTIVITY_SINGLE_TOP or
-                    Intent.FLAG_ACTIVITY_CLEAR_TOP or
-                    Intent.FLAG_ACTIVITY_EXCLUDE_FROM_RECENTS
-        }
-        val floatPendingIntent = PendingIntent.getActivity(
-            this, 3, floatIntent,
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-        )
-
         // Exit action
         val exitIntent = Intent().setClassName(packageName, "${packageName}.app.TermuxService").setAction(ACTION_STOP_SERVICE)
         val exitPendingIntent = PendingIntent.getService(
@@ -235,7 +223,6 @@ open class AntiGemService : Service(), LifecycleOwner, ViewModelStoreOwner, Save
             .setPriority(priority)
             .addAction(android.R.drawable.ic_menu_close_clear_cancel, getString(R.string.notification_terminal_exit), exitPendingIntent)
             .addAction(wakeActionIcon, wakeActionTitle, wakePendingIntent)
-            .addAction(android.R.drawable.ic_menu_view, getString(R.string.notification_terminal_float), floatPendingIntent)
             .build()
     }
 

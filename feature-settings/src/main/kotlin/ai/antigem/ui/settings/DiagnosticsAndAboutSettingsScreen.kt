@@ -158,10 +158,8 @@ internal fun AboutSubScreen(
             }
         }
         DsSectionHeader(stringResource(R.string.agclio_about_third_party))
-        DsSettingsGroup(2, containerColor = cardBg) { index ->
-            val name = if (index == 0) "Lobe Icons" else "Chrome extension API"
-            val path = if (index == 0) "third_party/lobe-icons/LICENSE" else "docs/chrome_extension_api/chrome/LICENSE"
-            DsSettingsRow(name, icon = Icons.Outlined.Description, showChevron = true, onClick = { openUrl("$PROJECT_URL/blob/main/$path") })
+        DsSettingsGroup(1, containerColor = cardBg) {
+            DsSettingsRow("Lobe Icons", icon = Icons.Outlined.Description, showChevron = true, onClick = { openUrl("$PROJECT_URL/blob/main/third_party/lobe-icons/LICENSE") })
         }
     }
 }

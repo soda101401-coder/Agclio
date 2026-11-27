@@ -390,55 +390,6 @@ internal fun rememberGitHubRow(onNavigate: (SettingsSection) -> Unit): SettingsR
     }
 }
 
-/** The REA row of the main settings page, with the setup state. */
-@Composable
-internal fun rememberReaRow(onNavigate: (SettingsSection) -> Unit): SettingsRowItem? {
-    val context = LocalContext.current
-    LaunchedEffect(Unit) {
-        ai.antigem.data.rea.ReaManager.init(context)
-        ai.antigem.data.rea.ReaManager.refresh()
-    }
-    val rea by ai.antigem.data.rea.ReaManager.state.collectAsState()
-    val c = ai.antigem.theme.AppColors
-    val (value, color) = when {
-        rea.busy -> stringResource(R.string.claude_settings_screen_installing) to c.info
-        rea.usable && rea.requiredDone -> (rea.reaVersion?.let { "v$it" } ?: stringResource(R.string.android_dev_screen_ready)) to QuotaGreen
-        rea.installed.isNotEmpty() -> stringResource(R.string.android_dev_screen_partly_set_up) to c.warning
-        else -> null to null
-    }
-    return SettingsRowItem(Icons.Outlined.BugReport, c.accentPink, stringResource(SettingsSection.REA.titleRes), value, color) {
-        onNavigate(SettingsSection.REA)
-    }
-}
-
-/** The Android Development row of the main settings page, with the setup state. */
-@Composable
-internal fun rememberAndroidDevRow(onNavigate: (SettingsSection) -> Unit): SettingsRowItem? {
-    // its setup (arm64 aapt2, rebuilt NDK, qemu for x86-only tools) is for arm64 phones only: hidden in the x86_64 build
-    if (ai.antigem.data.preferences.AppBuildConfig.targetAbi == "x86_64") return null
-    val context = LocalContext.current
-    LaunchedEffect(Unit) {
-        ai.antigem.data.androiddev.AndroidDevManager.init(context)
-        ai.antigem.data.androiddev.AndroidDevManager.refresh()
-    }
-    val dev by ai.antigem.data.androiddev.AndroidDevManager.state.collectAsState()
-    val c = ai.antigem.theme.AppColors
-    val (value, color) = when {
-        dev.busy -> stringResource(R.string.claude_settings_screen_working) to c.info
-        dev.anyReady -> ai.antigem.data.androiddev.AndroidDevManager.Framework.entries.filter { dev.ready(it) }
-            .joinToString(" · ") { when (it) {
-                ai.antigem.data.androiddev.AndroidDevManager.Framework.KOTLIN -> "Kotlin"
-                ai.antigem.data.androiddev.AndroidDevManager.Framework.FLUTTER -> "Flutter"
-                ai.antigem.data.androiddev.AndroidDevManager.Framework.REACT_NATIVE -> "RN"
-            } } to QuotaGreen
-        dev.installed.any { it == ai.antigem.data.androiddev.AndroidDevManager.Component.SDK || it == ai.antigem.data.androiddev.AndroidDevManager.Component.LAUNCHER } -> stringResource(R.string.android_dev_screen_partly_set_up) to c.warning
-        else -> null to null
-    }
-    return SettingsRowItem(Icons.Outlined.Android, c.success, stringResource(SettingsSection.ANDROID_DEV.titleRes), value, color) {
-        onNavigate(SettingsSection.ANDROID_DEV)
-    }
-}
-
 /** The ADB Connect and Android Automation rows of the main settings page, with their live state. */
 internal class DeviceToolRows(val adb: SettingsRowItem, val automation: SettingsRowItem)
 
@@ -538,7 +489,7 @@ internal fun TermuxApiSubScreen(cardBg: Color, cardBorder: BorderStroke) {
             },
             DevToolEntry("Termux:API 独立应用", Icons.Outlined.PhoneAndroid, if (appInstalled) "已安装" else "未安装",
                 appInstalled, statusOnly = appInstalled) {
-                try { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/santoshkurmi/termux-api/releases"))) }
+                try { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/Soda14615/Agclio/releases"))) }
                 catch (_: Exception) {}
             }
         ), cardBg)
