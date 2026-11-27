@@ -1,0 +1,108 @@
+use axum::{
+    extract::{Request, State},
+    http::{header::RETRY_AFTER, HeaderMap, HeaderName, StatusCode},
+    middleware::Next,
+    response::{IntoResponse, Response},
+    Json,
+};
+use serde_json::json;
+use std::{
+    fs::File,
+    io::{self, Read},
+    path::Path,
+    sync::{Arc, Mutex},
+    time::{Duration, Instant},
+};
+
+const WINDOW: Duration = Duration::from_secs(300);
+const MAX_FAILURES: u32 = 30;
+
+struct Failures {
+    first: Instant,
+    count: u32,
+    blocked_until: Option<Instant>,
+}
+
+#[derive(Clone)]
+pub(crate) struct Auth {
+    header: HeaderName,
+    failures: Arc<Mutex<Failures>>,
+}
+
+impl Auth {
+    pub(crate) fn from_file(path: &Path) -> io::Result<Self> {
+        // The secret is read from a file; HeaderName validates HTTP field-name syntax.
+        let mut value = String::new();
+        File::open(path)?.take(65).read_to_string(&mut value)?;
+        let token = value.trim();
+        if value.len() > 64 || token.len() != 12 {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidData,
+                "invalid bridge token",
+            ));
+        }
+        Ok(Self {
+            header: HeaderName::from_bytes(format!("x-ag{token}_9qx").as_bytes())
+                .map_err(|_| io::Error::new(io::ErrorKind::InvalidData, "invalid bridge header"))?,
+            failures: Arc::new(Mutex::new(Failures {
+                first: Instant::now(),
+                count: 0,
+                blocked_until: None,
+            })),
+        })
+    }
+
+    fn accepts(&self, headers: &HeaderMap) -> bool {
+        headers
+            .get(&self.header)
+            .is_some_and(|value| !value.as_bytes().is_empty())
+    }
+
+    fn record_failure(&self, now: Instant) -> bool {
+        // This bridge is loopback-only. Forwarded addresses are not trusted as limiter identities.
+        let mut failures = self.failures.lock().unwrap_or_else(|e| e.into_inner());
+        if failures.blocked_until.is_some_and(|until| now < until) {
+            return true;
+        }
+        if now.duration_since(failures.first) > WINDOW {
+            failures.first = now;
+            failures.count = 0;
+        }
+        failures.count += 1;
+        if failures.count == MAX_FAILURES {
+            failures.first = now;
+            failures.count = 0;
+            failures.blocked_until = Some(now + WINDOW);
+        }
+        false
+    }
+}
+
+pub(crate) async fn require_auth(
+    State(auth): State<Auth>,
+    request: Request,
+    next: Next,
+) -> Response {
+    if auth.accepts(request.headers()) {
+        return next.run(request).await;
+    }
+    if auth.record_failure(Instant::now()) {
+        return (
+            StatusCode::TOO_MANY_REQUESTS,
+            [(RETRY_AFTER, "300")],
+            Json(json!({
+                "error": "too_many_attempts",
+                "message": "Too many unauthorized requests. Try again later."
+            })),
+        )
+            .into_response();
+    }
+    (
+        StatusCode::UNAUTHORIZED,
+        Json(json!({
+            "error": "unauthorized",
+            "message": "Missing or invalid AntiGem security token header"
+        })),
+    )
+        .into_response()
+}

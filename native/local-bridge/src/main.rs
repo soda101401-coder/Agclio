@@ -1,4 +1,6 @@
-use axum::{extract::State, routing::any, Json, Router};
+mod auth;
+
+use axum::{extract::State, middleware, routing::any, Json, Router};
 use chrono::{SecondsFormat, Utc};
 use serde::Serialize;
 use std::{
@@ -6,6 +8,8 @@ use std::{
     error::Error,
     io::{self, Write},
     net::{Ipv4Addr, SocketAddrV4},
+    path::Path,
+    time::Instant,
 };
 use tokio::{net::TcpListener, sync::oneshot};
 
@@ -28,12 +32,41 @@ fn version() -> String {
         .to_owned()
 }
 
-async fn health(State(version): State<String>) -> Json<Health> {
+#[derive(Clone)]
+struct BridgeState {
+    version: String,
+    started: Instant,
+}
+
+fn timestamp() -> String {
+    Utc::now().to_rfc3339_opts(SecondsFormat::Secs, true)
+}
+
+async fn health(State(state): State<BridgeState>) -> Json<Health> {
     Json(Health {
         status: "ok",
-        timestamp: Utc::now().to_rfc3339_opts(SecondsFormat::Secs, true),
-        version,
+        timestamp: timestamp(),
+        version: state.version,
     })
+}
+
+async fn status(State(state): State<BridgeState>) -> Json<serde_json::Value> {
+    Json(serde_json::json!({
+        "status": "ok",
+        "uptime": state.started.elapsed().as_secs_f64(),
+        "timestamp": timestamp(),
+        "version": state.version,
+        "hub": {
+            "active": false,
+            "status": "stopped",
+            "port": "1235",
+            "csrf_token": "",
+            "address": "http://127.0.0.1:1235",
+            "error": "",
+            "logs": null
+        },
+        "pool": {"activeSessions": 0, "instances": []}
+    }))
 }
 
 #[derive(Serialize)]
@@ -46,17 +79,28 @@ struct Ready {
 #[tokio::main(flavor = "current_thread")]
 async fn main() -> Result<(), Box<dyn Error>> {
     let args: Vec<_> = env::args().skip(1).collect();
-    let [flag, port] = args.as_slice() else {
-        return Err("usage: agclio-local-bridge --port PORT".into());
+    let (port, auth) = match args.as_slice() {
+        [flag, port] if flag == "--port" => (port, None),
+        [flag, port, token_flag, token_file]
+            if flag == "--port" && token_flag == "--token-file" =>
+        {
+            (port, Some(auth::Auth::from_file(Path::new(token_file))?))
+        }
+        _ => return Err("usage: agclio-local-bridge --port PORT [--token-file PATH]".into()),
     };
-    if flag != "--port" {
-        return Err("usage: agclio-local-bridge --port PORT".into());
-    }
 
     let listener = TcpListener::bind(SocketAddrV4::new(Ipv4Addr::LOCALHOST, port.parse()?)).await?;
-    let app = Router::new()
-        .route("/api/health", any(health))
-        .with_state(version());
+    let mut app = Router::new().route("/api/health", any(health));
+    if let Some(auth) = auth {
+        let protected = Router::new()
+            .route("/api/status", any(status))
+            .route_layer(middleware::from_fn_with_state(auth, auth::require_auth));
+        app = app.merge(protected);
+    }
+    let app = app.with_state(BridgeState {
+        version: version(),
+        started: Instant::now(),
+    });
     let (parent_closed, shutdown) = oneshot::channel();
     std::thread::Builder::new()
         .name("parent-pipe".to_owned())
