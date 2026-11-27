@@ -62,13 +62,12 @@ import androidx.compose.material.icons.outlined.Link
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import ai.antigem.ui.designsystem.DsButton
+import ai.antigem.ui.designsystem.DsPresetChip
 import ai.antigem.ui.designsystem.DsButtonKind
 import ai.antigem.ui.designsystem.DsCheckbox
 import ai.antigem.ui.designsystem.DsHairlineDivider
@@ -621,7 +620,7 @@ private fun CustomProviderDialog(backend: OpenCodeChatBackend, initial: OpenCode
                                         ModelFilter.IMAGES -> rows.count { (models[it.id] ?: it).images }
                                         ModelFilter.REASONING -> rows.count { (models[it.id] ?: it).reasoning }
                                     }
-                                    FilterChip(selected = filter == f, onClick = { filter = f }, label = { Text("${f.label} · $n", fontSize = 12.sp) })
+                                    DsPresetChip(selected = filter == f, onClick = { filter = f }, label = "${f.label} · $n")
                                 }
                             }
                             val allShownAdded = shown.isNotEmpty() && shown.all { models.containsKey(it.id) }
@@ -702,14 +701,10 @@ private fun ModelCapabilityChips(model: OpenCodeCustomModel, onChange: (OpenCode
 
 @Composable
 private fun CapabilityChip(label: String, icon: ImageVector, on: Boolean, onToggle: (Boolean) -> Unit) {
-    FilterChip(
+    DsPresetChip(
+        label = label,
         selected = on,
         onClick = { onToggle(!on) },
-        label = { Text(label, fontSize = 11.5.sp) },
-        leadingIcon = { Icon(icon, null, Modifier.size(14.dp)) },
-        colors = FilterChipDefaults.filterChipColors(
-            selectedContainerColor = AppColors.primary.copy(alpha = 0.16f),
-            selectedLeadingIconColor = AppColors.primary
-        )
+        leadingIcon = icon
     )
 }
