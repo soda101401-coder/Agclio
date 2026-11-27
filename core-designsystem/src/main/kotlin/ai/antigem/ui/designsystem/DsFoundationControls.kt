@@ -4,6 +4,19 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.Alignment
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.Box
 import ai.antigem.theme.AntiGemDesign
@@ -194,6 +207,70 @@ fun DsSearchField(
         shape = CircleShape,
         colors = dsTextFieldColors(surface)
     )
+}
+
+/** A dense toolbar search field. Focus modifiers attach to the actual editable node. */
+@Composable
+fun DsCompactSearchField(
+    value: String,
+    onValueChange: (String) -> Unit,
+    placeholder: String,
+    clearDescription: String,
+    modifier: Modifier = Modifier,
+    inputModifier: Modifier = Modifier,
+    onRequestFocus: () -> Unit,
+    onClear: () -> Unit = { onValueChange("") },
+    containerColor: Color = dsGroupedCanvasColor(),
+    textColor: Color = MaterialTheme.colorScheme.onSurface,
+    mutedColor: Color = MaterialTheme.colorScheme.onSurfaceVariant,
+    cursorColor: Color = MaterialTheme.colorScheme.primary,
+    textStyle: TextStyle = MaterialTheme.typography.bodySmall
+) {
+    Row(
+        modifier = modifier
+            .height(34.dp)
+            .clip(RoundedCornerShape(AntiGemDesign.radii.sm))
+            .background(containerColor)
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+                onClick = onRequestFocus
+            )
+            .padding(horizontal = 8.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Icon(
+            DsRoundedIcons.Search, contentDescription = null,
+            tint = mutedColor, modifier = Modifier.size(16.dp)
+        )
+        Spacer(Modifier.width(6.dp))
+        BasicTextField(
+            value = value,
+            onValueChange = onValueChange,
+            textStyle = textStyle.copy(color = textColor),
+            singleLine = true,
+            cursorBrush = SolidColor(cursorColor),
+            modifier = Modifier.weight(1f).then(inputModifier),
+            decorationBox = { innerTextField ->
+                Box {
+                    if (value.isEmpty()) {
+                        Text(placeholder, style = textStyle, color = mutedColor, maxLines = 1)
+                    }
+                    innerTextField()
+                }
+            }
+        )
+        if (value.isNotEmpty()) {
+            DsIconButton(
+                icon = DsRoundedIcons.Close,
+                label = clearDescription,
+                onClick = onClear,
+                modifier = Modifier.size(24.dp),
+                tint = mutedColor,
+                iconSize = 14.dp
+            )
+        }
+    }
 }
 
 /** Secret values are hidden initially; visibility is local UI state and is never persisted. */
