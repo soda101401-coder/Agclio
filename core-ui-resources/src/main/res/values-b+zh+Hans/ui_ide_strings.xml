@@ -87,8 +87,8 @@
     <string name="ide_screen_ai_chat">"AI 聊天"</string>
     <string name="ide_screen_read_only">"只读"</string>
     <string name="ide_screen_find_in_file_2">"在文件中查找…"</string>
-    <string name="ide_screen_previous_match">"上一场比赛"</string>
-    <string name="ide_screen_next_match">"下一场比赛"</string>
+    <string name="ide_screen_previous_match">"上一个匹配项"</string>
+    <string name="ide_screen_next_match">"下一个匹配项"</string>
     <string name="ide_screen_close_find">"关闭查找"</string>
     <string name="ide_screen_historical_revision_read_only">"历史修订 • 只读"</string>
     <string name="ide_screen_file_modified_on_disk_externally">"磁盘上的文件被外部修改"</string>
@@ -190,4 +190,8 @@
     <string name="git_sc_pull_success">"Git 拉取成功"</string>
     <string name="git_sc_push_success">"Git 推送成功"</string>
     <string name="git_sc_committed_success">"提交成功！"</string>
+    <string name="ide_screen_match_case">区分大小写</string>
+    <string name="ide_screen_no_matches">无匹配项</string>
+    <string name="unified_diff_viewer_staged">已暂存</string>
+    <string name="unified_diff_viewer_commit">提交 %1$s</string>
 </resources>
