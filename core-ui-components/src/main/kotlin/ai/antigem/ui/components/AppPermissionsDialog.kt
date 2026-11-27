@@ -29,7 +29,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.outlined.Folder
 import androidx.compose.material.icons.outlined.Mic
-import androidx.compose.material.icons.outlined.NotificationsActive
 import androidx.compose.material.icons.outlined.Shield
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -267,7 +266,7 @@ fun AppPermissionsDialog(
 
                 DsGroupedCard(modifier = Modifier.fillMaxWidth()) {
                     PermissionRow(
-                        icon = Icons.Outlined.NotificationsActive,
+                        icon = DsRoundedIcons.Notifications,
                         accent = AppColors.primary,
                         title = stringResource(R.string.app_permissions_notifications_title),
                         subtitle = stringResource(R.string.app_permissions_notifications_subtitle),
