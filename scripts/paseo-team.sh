@@ -11,7 +11,7 @@ set -euo pipefail
 umask 077
 
 root="${PASEO_TEAM_ROOT:-$HOME/.local/share/antigem-paseo-team}"
-team_home="$root/state"
+team_home="${PASEO_TEAM_HOME:-$root/state}"
 manual_stop_file="$team_home/antigem-manual-stop"
 version="${PASEO_TEAM_VERSION:-0.17.0-beta.1}"
 pty_version="${PASEO_TEAM_PTY_VERSION:-1.1.2}"
@@ -295,11 +295,11 @@ activate_runtime() {
   local target="$1" old link
   old="$(resolve_runtime)"
   if [[ ! -L "$root/current" || "$old" != "$target" ]]; then
-    link="$root/.current-$"
+    link="$root/.current-$$"
     ln -s "$target" "$link"
     mv -Tf "$link" "$root/current" || fail "切换运行时失败"
     if [[ "$old" != "$target" && -f "$old/.verified-install" ]]; then
-      link="$root/.previous-$"
+      link="$root/.previous-$$"
       ln -s "$old" "$link"
       mv -Tf "$link" "$root/previous" || fail "保存回滚目标失败"
     fi
