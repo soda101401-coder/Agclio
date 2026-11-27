@@ -1,5 +1,7 @@
 package ai.antigem.ui.components
 
+import ai.antigem.ui.designsystem.DsIconButton
+
 import ai.antigem.ui.designsystem.DsRoundedIcons
 
 import ai.antigem.theme.AppColors
@@ -27,7 +29,6 @@ import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.OpenInFull
-import androidx.compose.material.icons.outlined.RestartAlt
 import androidx.compose.material.icons.outlined.Science
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -131,7 +132,7 @@ fun StemBlockView(kind: StemKind, code: String, modifier: Modifier = Modifier) {
                 StemTabs(selectedTab) { selectedTab = it }
                 Spacer(Modifier.width(4.dp))
                 if (kind == StemKind.MATTER && selectedTab == 0) {
-                    StemIconButton(Icons.Outlined.RestartAlt, "重新开始") { restartKey++ }
+                    StemIconButton(DsRoundedIcons.Refresh, "重新开始") { restartKey++ }
                 }
                 StemIconButton(if (isCopied) DsRoundedIcons.Check else DsRoundedIcons.Copy, "复制", if (isCopied) QuotaGreen else null) { copy() }
                 StemIconButton(DsRoundedIcons.Fullscreen, "展开") { isFullscreen = true }
@@ -186,9 +187,8 @@ private fun StemTabs(selected: Int, onSelect: (Int) -> Unit) {
 
 @Composable
 private fun StemIconButton(icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, tint: Color? = null, onClick: () -> Unit) {
-    IconButton(onClick = onClick, modifier = Modifier.size(28.dp)) {
-        Icon(icon, label, tint = tint ?: MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f), modifier = Modifier.size(15.dp))
-    }
+    DsIconButton(icon = icon, label = label, onClick = onClick, modifier = Modifier.size(28.dp),
+        tint = tint ?: MaterialTheme.colorScheme.onSurfaceVariant, iconSize = 15.dp)
 }
 
 // ---------------------------------------------------------------------------------------------- WebView
@@ -621,12 +621,12 @@ private fun StemFullscreenDialog(kind: StemKind, code: String, html: String?, on
                     Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface).padding(horizontal = 12.dp, vertical = 8.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    IconButton(onClick = onDismiss, modifier = Modifier.size(36.dp)) { Icon(DsRoundedIcons.Close, stringResource(R.string.accounts_ui_close)) }
+                    DsIconButton(icon = DsRoundedIcons.Close, label = stringResource(R.string.accounts_ui_close), onClick = onDismiss, modifier = Modifier.size(36.dp))
                     Spacer(Modifier.width(6.dp))
                     Text(kind.component.title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
                     StemTabs(selectedTab) { selectedTab = it }
                     Spacer(Modifier.width(4.dp))
-                    if (selectedTab == 0) StemIconButton(Icons.Outlined.RestartAlt, "重新加载") { restartKey++ }
+                    if (selectedTab == 0) StemIconButton(DsRoundedIcons.Refresh, "重新加载") { restartKey++ }
                     StemIconButton(DsRoundedIcons.Copy, "复制") { onCopy() }
                 }
                 HorizontalDivider(thickness = 0.5.dp, color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.3f))
