@@ -10,24 +10,19 @@ import ai.antigem.ui.designsystem.DsEmptyState
 
 import ai.antigem.core.resources.R
 import androidx.compose.ui.res.stringResource
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -40,25 +35,21 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.text.font.FontFamily
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
 import ai.antigem.data.skills.AgentSkillDto
 import ai.antigem.data.skills.AgentSkillsClient
 import ai.antigem.data.skills.RepoSkillsInspectResponse
 import ai.antigem.domain.model.AgentKind
-import ai.antigem.theme.QuotaAmber
-import ai.antigem.theme.QuotaRed
 import ai.antigem.ui.claude.ClaudeCard
 import ai.antigem.ui.components.AppToastHelper
 import ai.antigem.ui.components.ChatToastType
 import ai.antigem.ui.designsystem.DsButton
+import ai.antigem.ui.designsystem.DsActionPair
+import ai.antigem.ui.designsystem.DsGroupedCard
+import ai.antigem.ui.designsystem.dsStatusContentColor
 import ai.antigem.ui.designsystem.DsButtonKind
 import ai.antigem.ui.designsystem.DsCheckbox
 import ai.antigem.ui.designsystem.DsConfirmDialog
@@ -67,10 +58,8 @@ import ai.antigem.ui.designsystem.DsIconButton
 import ai.antigem.ui.designsystem.DsLoadingRow
 import ai.antigem.ui.designsystem.DsHintBanner
 import ai.antigem.ui.designsystem.DsSectionHeader
-import ai.antigem.ui.designsystem.DsStatusPill
 import ai.antigem.ui.designsystem.DsStatusTone
 import ai.antigem.ui.designsystem.DsTextField
-import ai.antigem.ui.designsystem.dsGroupedCardColor
 import kotlinx.coroutines.launch
 
 private fun toast(msg: String, ok: Boolean = true) =
@@ -170,7 +159,7 @@ private fun AgentSkillsContent(agent: AgentKind, accent: Color, showAdd: Boolean
     DsExpandableContent(expanded = showAdd && (!showInstalled || addExpanded)) {
     ClaudeCard {
         PanelHint("输入仓库地址，选择包含 SKILL.md 的技能。")
-        Spacer(Modifier.height(8.dp))
+        Spacer(Modifier.height(AntiGemDesign.spacing.sm))
         Row(verticalAlignment = Alignment.CenterVertically) {
             DsTextField(
                 value = source,
@@ -182,7 +171,7 @@ private fun AgentSkillsContent(agent: AgentKind, accent: Color, showAdd: Boolean
                 modifier = Modifier.weight(1f),
                 enabled = !installing
             )
-            Spacer(Modifier.width(8.dp))
+            Spacer(Modifier.width(AntiGemDesign.spacing.sm))
             DsButton(
                 text = stringResource(R.string.agent_skills_panel_find),
                 onClick = { find() },
@@ -198,16 +187,16 @@ private fun AgentSkillsContent(agent: AgentKind, accent: Color, showAdd: Boolean
         }
 
         found?.let { res ->
-            Spacer(Modifier.height(10.dp))
+            Spacer(Modifier.height(AntiGemDesign.spacing.md))
             if (res.skills.isEmpty()) {
                 Text("在 ${res.repo}" + (if (res.subpath.isNotBlank()) "/${res.subpath}" else "") + " 中未找到技能（没有包含 SKILL.md 的文件夹）。",
-                    fontSize = 12.5.sp, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.8f))
-                pluginHint(agent, res.pluginKinds)?.let { PanelHint(it, Modifier.padding(top = 4.dp)) }
+                    style = AntiGemDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.onSurface)
+                pluginHint(agent, res.pluginKinds)?.let { PanelHint(it, Modifier.padding(top = AntiGemDesign.spacing.xs)) }
                 SetupWithAiLink(accent) { aiSetup = source.trim() to "它没有技能（没有 SKILL.md 所在文件夹）" }
             } else {
                 val count = picked.values.count { it }
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(stringResource(R.string.agent_skills_panel_skill_in, res.skills.size.toString(), (if (res.skills.size == 1) "" else "s").toString(), res.repo.toString()), fontWeight = FontWeight.SemiBold, fontSize = 13.sp, modifier = Modifier.weight(1f))
+                    Text(stringResource(R.string.agent_skills_panel_skill_in, res.skills.size.toString(), (if (res.skills.size == 1) "" else "s").toString(), res.repo.toString()), style = AntiGemDesign.typography.sectionTitle, modifier = Modifier.weight(1f))
                     if (res.skills.size > 1) DsButton(
                         text = if (count < res.skills.size) stringResource(R.string.claude_providers_page_select_all) else stringResource(R.string.open_code_settings_screen_select_none),
                         onClick = {
@@ -220,33 +209,35 @@ private fun AgentSkillsContent(agent: AgentKind, accent: Color, showAdd: Boolean
                     )
                 }
                 res.skills.forEach { s ->
-                    DsHairlineDivider(Modifier.padding(vertical = 4.dp))
+                    DsHairlineDivider(Modifier.padding(vertical = AntiGemDesign.spacing.xs))
                     Row(verticalAlignment = Alignment.Top) {
                         DsCheckbox(
                             checked = picked[s.path] == true,
                             onCheckedChange = { picked[s.path] = it },
                             enabled = !installing
                         )
-                        Column(Modifier.weight(1f).padding(top = 10.dp)) {
-                            Text(s.name, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
-                            if (s.description.isNotBlank()) Text(s.description, fontSize = 11.5.sp, maxLines = 3, overflow = TextOverflow.Ellipsis,
-                                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.65f))
+                        Column(Modifier.weight(1f).padding(top = AntiGemDesign.spacing.md)) {
+                            Text(s.name, style = AntiGemDesign.typography.rowTitle)
+                            if (s.description.isNotBlank()) Text(s.description, style = AntiGemDesign.typography.rowSubtitle, maxLines = 3, overflow = TextOverflow.Ellipsis,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant)
                             Text(s.path.ifBlank { "（整个仓库）" } + if (s.id != s.path.substringAfterLast('/')) "  →  ${s.id}" else "",
-                                fontSize = 10.5.sp, fontFamily = FontFamily.Monospace, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.45f))
+                                style = AntiGemDesign.typography.codeInline, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             when {
-                                s.sameSource -> Text(stringResource(R.string.agent_skills_panel_already_added_adding_it_again_updates_it), fontSize = 11.sp, color = accent)
-                                s.exists -> Text(stringResource(R.string.agent_skills_panel_a_different_skill_named_is_installed_and, s.id.toString()), fontSize = 11.sp, color = QuotaAmber)
+                                s.sameSource -> Text(stringResource(R.string.agent_skills_panel_already_added_adding_it_again_updates_it), style = AntiGemDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                s.exists -> Text(stringResource(R.string.agent_skills_panel_a_different_skill_named_is_installed_and, s.id.toString()), style = AntiGemDesign.typography.rowSubtitle, color = dsStatusContentColor(DsStatusTone.WARNING))
                             }
                         }
                     }
                 }
-                Spacer(Modifier.height(8.dp))
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    DsButton(
-                        text = if (installing) stringResource(R.string.agent_skills_panel_adding)
+                Spacer(Modifier.height(AntiGemDesign.spacing.sm))
+                DsActionPair(
+                        secondaryLabel = stringResource(R.string.accounts_ui_cancel),
+                        onSecondary = { found = null },
+                        secondaryEnabled = !installing,
+                        primaryLabel = if (installing) stringResource(R.string.agent_skills_panel_adding)
                             else if (count == 1) stringResource(R.string.agent_skills_panel_add_1_skill)
                             else stringResource(R.string.agent_skills_panel_add_skills, count.toString()),
-                        onClick = {
+                        onPrimary = {
                             val paths = res.skills.filter { picked[it.path] == true }.map { it.path }
                             installing = true
                             scope.launch {
@@ -270,17 +261,9 @@ private fun AgentSkillsContent(agent: AgentKind, accent: Color, showAdd: Boolean
                                 installing = false
                             }
                         },
-                        kind = DsButtonKind.PRIMARY,
-                        enabled = count > 0 && !installing,
-                        loading = installing
-                    )
-                    DsButton(
-                        text = stringResource(R.string.accounts_ui_cancel),
-                        onClick = { found = null },
-                        kind = DsButtonKind.TEXT,
-                        enabled = !installing
-                    )
-                }
+                        primaryEnabled = count > 0 && !installing,
+                        primaryLoading = installing
+                )
             }
         }
     }
@@ -317,10 +300,10 @@ private fun AgentSkillsContent(agent: AgentKind, accent: Color, showAdd: Boolean
                 query = skillQuery,
                 onQueryChange = { skillQuery = it },
                 hint = stringResource(R.string.settings_search_installed_skills),
-                modifier = Modifier.padding(top = 8.dp)
+                modifier = Modifier.padding(top = AntiGemDesign.spacing.sm)
             )
             if (visibleSkills.isEmpty()) {
-                PanelHint(stringResource(R.string.settings_search_no_skills), Modifier.padding(top = 8.dp))
+                PanelHint(stringResource(R.string.settings_search_no_skills), Modifier.padding(top = AntiGemDesign.spacing.sm))
             }
         }
         visibleSkills.forEachIndexed { index, s ->
@@ -334,12 +317,12 @@ private fun AgentSkillsContent(agent: AgentKind, accent: Color, showAdd: Boolean
             DsExpandableContent(expanded = s.id in expandedSkills) {
             Row(Modifier.padding(horizontal = AntiGemDesign.spacing.md, vertical = AntiGemDesign.spacing.sm), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
-                    if (s.description.isNotBlank()) Text(s.description, fontSize = 11.5.sp, maxLines = 2, overflow = TextOverflow.Ellipsis,
-                        color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.65f))
+                    if (s.description.isNotBlank()) Text(s.description, style = AntiGemDesign.typography.rowSubtitle, maxLines = 2, overflow = TextOverflow.Ellipsis,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant)
                     Text(
                         s.source?.let { src -> "github.com/${src.repo}" + (if (src.path.isNotBlank()) " · ${src.path}" else "") + (if (src.ref.isNotBlank()) " @${src.ref}" else "") }
                             ?: stringResource(R.string.agent_skills_panel_added_by_hand),
-                        fontSize = 10.5.sp, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.45f), maxLines = 1, overflow = TextOverflow.Ellipsis
+                        style = AntiGemDesign.typography.codeInline, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis
                     )
                 }
                 if (op != null) {
@@ -351,7 +334,6 @@ private fun AgentSkillsContent(agent: AgentKind, accent: Color, showAdd: Boolean
                     if (s.source != null) DsIconButton(
                         icon = DsRoundedIcons.Refresh,
                         label = stringResource(R.string.agent_skills_panel_update_from_github),
-                        tint = accent,
                         onClick = {
                             busy[s.id] = "update"
                             scope.launch {
@@ -365,7 +347,7 @@ private fun AgentSkillsContent(agent: AgentKind, accent: Color, showAdd: Boolean
                     DsIconButton(
                         icon = DsRoundedIcons.Delete,
                         label = stringResource(R.string.browser_screen_remove),
-                        tint = QuotaRed.copy(alpha = 0.85f),
+                        tint = dsStatusContentColor(DsStatusTone.DANGER),
                         onClick = { confirmRemove = s }
                     )
                 }
@@ -458,7 +440,7 @@ fun AgyGitHubPluginDialog(accent: Color, onInstalled: () -> Unit, onDismiss: () 
     ) {
         Column(Modifier.verticalScroll(rememberScrollState())) {
             PanelHint("Antigravity 或 Claude Code 插件（或 Claude Code 市场，会安装其中全部插件）：owner/repo 或 github.com 链接。由 agy 自带的安装器添加，等同于 `agy plugin install`。")
-            Spacer(Modifier.height(10.dp))
+            Spacer(Modifier.height(AntiGemDesign.spacing.md))
             DsTextField(
                 value = source,
                 onValueChange = { source = it },
@@ -472,11 +454,11 @@ fun AgyGitHubPluginDialog(accent: Color, onInstalled: () -> Unit, onDismiss: () 
             if (installing) DsLoadingRow(label = stringResource(R.string.agclio_skills_installing))
             if (failed) SetupWithAiLink(accent) { aiSetup = source.trim() to output?.lines()?.firstOrNull() }
             output?.let {
-                Spacer(Modifier.height(10.dp))
-                Surface(shape = RoundedCornerShape(8.dp), color = (if (failed) MaterialTheme.colorScheme.error else accent).copy(alpha = 0.08f)) {
-                    Text(it, fontSize = 11.sp, fontFamily = FontFamily.Monospace, lineHeight = 14.sp,
-                        color = if (failed) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.8f),
-                        modifier = Modifier.padding(8.dp).fillMaxWidth())
+                Spacer(Modifier.height(AntiGemDesign.spacing.md))
+                DsGroupedCard {
+                    Text(it, style = AntiGemDesign.typography.codeBlock,
+                        color = if (failed) dsStatusContentColor(DsStatusTone.DANGER) else MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier.padding(AntiGemDesign.spacing.sm).fillMaxWidth())
                 }
             }
         }
@@ -487,19 +469,17 @@ fun AgyGitHubPluginDialog(accent: Color, onInstalled: () -> Unit, onDismiss: () 
 /** A slim row at the top of a list: what it adds, and a button that opens the GitHub dialog. */
 @Composable
 fun GitHubActionRow(title: String, subtitle: String, button: String, accent: Color, onClick: () -> Unit) {
-    Surface(shape = RoundedCornerShape(12.dp), color = accent.copy(alpha = 0.08f), modifier = Modifier.fillMaxWidth()) {
-        Row(Modifier.padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+    DsGroupedCard {
+        Row(Modifier.padding(horizontal = AntiGemDesign.spacing.md, vertical = AntiGemDesign.spacing.sm), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
-                Text(title, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
-                Text(subtitle, fontSize = 11.sp, lineHeight = 14.sp, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f))
+                Text(title, style = AntiGemDesign.typography.rowTitle)
+                Text(subtitle, style = AntiGemDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
-            Spacer(Modifier.width(8.dp))
+            Spacer(Modifier.width(AntiGemDesign.spacing.sm))
             DsButton(
                 text = button,
                 onClick = onClick,
-                kind = DsButtonKind.OUTLINE,
-                contentColor = accent,
-                minHeight = 36.dp
+                kind = DsButtonKind.OUTLINE
             )
         }
     }
