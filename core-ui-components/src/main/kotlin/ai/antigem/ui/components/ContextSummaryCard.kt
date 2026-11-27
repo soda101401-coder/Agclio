@@ -324,37 +324,36 @@ fun EditSummaryDialog(
             modifier = Modifier
                 .fillMaxWidth(0.95f)
                 .fillMaxHeight(0.75f)
-                .padding(16.dp)
+                .padding(AntiGemDesign.spacing.lg)
         ) {
             Column(
                 modifier = Modifier
                     .fillMaxSize()
-                    .padding(16.dp)
+                    .padding(AntiGemDesign.spacing.lg)
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Icon(
-                        imageVector = Icons.Outlined.EditNote,
+                        imageVector = DsRoundedIcons.Edit,
                         contentDescription = null,
                         tint = AppColors.primary,
-                        modifier = Modifier.size(22.dp)
+                        modifier = Modifier.size(DsRoundedIcons.popoverSize)
                     )
-                    Spacer(modifier = Modifier.width(8.dp))
+                    Spacer(modifier = Modifier.width(AntiGemDesign.spacing.sm))
                     Text(
                         text = stringResource(R.string.context_summary_card_edit_context_memory),
-                        fontSize = 16.sp,
-                        fontWeight = FontWeight.Bold,
+                        style = MaterialTheme.typography.titleLarge,
                         color = MaterialTheme.colorScheme.onSurface
                     )
                 }
 
-                Spacer(modifier = Modifier.height(10.dp))
+                Spacer(modifier = Modifier.height(AntiGemDesign.spacing.sm))
                 Text(
                     text = stringResource(R.string.context_summary_card_modify_or_add_custom_notes_to_this),
-                    fontSize = 11.5.sp,
+                    style = AntiGemDesign.typography.rowSubtitle,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
 
-                Spacer(modifier = Modifier.height(12.dp))
+                Spacer(modifier = Modifier.height(AntiGemDesign.spacing.md))
 
                 DsTextField(
                     value = editedText,
@@ -367,7 +366,7 @@ fun EditSummaryDialog(
                         .weight(1f)
                 )
 
-                Spacer(modifier = Modifier.height(14.dp))
+                Spacer(modifier = Modifier.height(AntiGemDesign.spacing.md))
 
                 DsActionPair(
                     secondaryLabel = stringResource(R.string.accounts_ui_cancel),
