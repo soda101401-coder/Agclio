@@ -47,6 +47,47 @@ internal fun SharedToolsScreen(cardBg: Color) {
     }
     var expanded by remember { mutableStateOf<SharedTool?>(null) }
     var licenseTool by remember { mutableStateOf<SharedTool?>(null) }
+    var versionTool by remember { mutableStateOf<SharedTool?>(null) }
+    versionTool?.let { tool ->
+        val choices by produceState<Result<List<String>>?>(null, tool) {
+            value = null
+            try {
+                value = Result.success(SharedTools.onlineVersions(context, tool))
+            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                value = Result.failure(failure)
+            }
+        }
+        val installed = inventory?.get(tool)
+        DsActionSheet(onDismiss = { versionTool = null }) { launch ->
+            DsSectionHeader(stringResource(R.string.shared_tools_online_versions, tool.title))
+            Text(stringResource(R.string.shared_tools_online_note), modifier = Modifier.padding(16.dp),
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            val result = choices
+            when {
+                result == null -> Text(stringResource(R.string.shared_tools_loading),
+                    modifier = Modifier.padding(16.dp))
+                result.isFailure -> Text(result.exceptionOrNull()?.message.orEmpty(),
+                    modifier = Modifier.padding(16.dp), color = MaterialTheme.colorScheme.error)
+                else -> result.getOrThrow().forEach { release ->
+                    val local = installed?.releases?.any { it.version == release } == true
+                    DsActionItem(text = {
+                        Column {
+                            Text(release)
+                            if (local) Text(stringResource(R.string.shared_tools_online_installed),
+                                style = MaterialTheme.typography.bodySmall)
+                        }
+                    }, selected = installed?.active == release,
+                        enabled = states[tool]?.running != true && installed?.active != release,
+                        onClick = launch {
+                            if (local) SharedTools.select(context, tool, release)
+                            else SharedTools.install(context, tool, requestedVersion = release)
+                        })
+                }
+            }
+        }
+    }
     val uriHandler = LocalUriHandler.current
     licenseTool?.let { tool ->
         DsActionSheet(onDismiss = { licenseTool = null }) { launch ->
@@ -146,6 +187,11 @@ internal fun SharedToolsScreen(cardBg: Color) {
                                 else if (tool.sdkData) licenseTool = tool
                                 else SharedTools.install(context, tool)
                             })
+                        if (tool.onlineVersions) {
+                            DsSettingsRow(title = stringResource(R.string.shared_tools_choose_version),
+                                enabled = !busy && SharedTools.supported(context),
+                                onClick = { versionTool = tool })
+                        }
                         val cacheBytes = info?.cacheBytes ?: 0L
                         if (cacheBytes > 0L) {
                             DsSettingsRow(title = stringResource(R.string.shared_tools_clear_cache),

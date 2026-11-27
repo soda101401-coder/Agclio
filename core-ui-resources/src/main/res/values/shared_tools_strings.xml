@@ -34,4 +34,8 @@
     <string name="shared_tools_sdk_pending">Incomplete</string>
     <string name="shared_tools_cached_downloads">Download cache · %1$s</string>
     <string name="shared_tools_clear_cache">Clear download cache</string>
+    <string name="shared_tools_choose_version">Choose version</string>
+    <string name="shared_tools_online_versions">%1$s versions</string>
+    <string name="shared_tools_online_note">Recent compatible publisher releases. Older releases may no longer receive security updates.</string>
+    <string name="shared_tools_online_installed">Installed</string>
 </resources>

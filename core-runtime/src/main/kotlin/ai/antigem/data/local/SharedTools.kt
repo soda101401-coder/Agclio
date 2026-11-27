@@ -38,6 +38,7 @@ enum class SharedTool(val id: String, val title: String, val source: String, val
     ANDROID_NDK_28("android-ndk-28", "Android NDK 28.2 · C/C++", "Google + ARM64 rebuild", "ndk/28.2.13676358/source.properties", true);
 
     val entryPath: String get() = if (sdkData) executable else "bin/$executable"
+    val onlineVersions: Boolean get() = this == NODE || this == GO
 }
 
 data class SharedToolState(val running: Boolean = false, val message: String = "", val failed: Boolean = false,
@@ -193,14 +194,35 @@ object SharedTools {
         }
     }
 
-    fun install(context: Context, tool: SharedTool, acceptedSdkLicense: Boolean = false) {
+    suspend fun onlineVersions(context: Context, tool: SharedTool): List<String> = withContext(Dispatchers.IO) {
+        require(tool.onlineVersions && supported(context))
+        val app = context.applicationContext
+        val binary = TermuxBridgeAssets.componentCommandBinary(app)
+        val handle = AndroidHostRuntime.startStdio(app,
+            listOf(binary.absolutePath, "component-tool", root(app).absolutePath, tool.id, "--list-versions"),
+            redirectErrorStream = true)
+        val result = collectRuntimeCommand(handle, System.nanoTime(), 120, false) { }
+        if (result.exitCode != 0) throw IOException(result.output.takeLast(512))
+        val choices = result.output.lineSequence().filter { it.startsWith("AGCLIO_TOOL_VERSION ") }
+            .map { it.substringAfter(' ').trim() }.filter { segment.matches(it) }.distinct().take(20).toList()
+        if (choices.isEmpty()) throw IOException("No compatible releases")
+        choices
+    }
+
+    fun install(context: Context, tool: SharedTool, acceptedSdkLicense: Boolean = false,
+        requestedVersion: String? = null) {
         val app = context.applicationContext
         if (!supported(app) || (tool.sdkData && !acceptedSdkLicense)) return
+        if (requestedVersion != null && (!tool.onlineVersions || !segment.matches(requestedVersion))) return
         startJob(tool) {
             val binary = TermuxBridgeAssets.componentCommandBinary(app)
             val handle = AndroidHostRuntime.startStdio(app,
                 listOf(binary.absolutePath, "component-tool", root(app).absolutePath, tool.id) +
-                    if (tool.sdkData) listOf("--accept-android-sdk-license") else emptyList(),
+                    when {
+                        tool.sdkData -> listOf("--accept-android-sdk-license")
+                        requestedVersion != null -> listOf("--version=$requestedVersion")
+                        else -> emptyList()
+                    },
                 redirectErrorStream = true)
             val result = collectRuntimeCommand(handle, System.nanoTime(), 1800, false) { line ->
                 val bytes = line.takeIf { it.startsWith("AGCLIO_DOWNLOAD_BYTES ") }
@@ -211,7 +233,9 @@ object SharedTools {
                     update(tool, SharedToolState(running = true, message = line.take(512)))
                 }
             }
-            val ok = result.exitCode == 0 && version(app, tool) != null
+            val selected = version(app, tool)
+            val ok = result.exitCode == 0 && selected != null &&
+                (requestedVersion == null || selected == requestedVersion)
             val message = result.output.lineSequence().filterNot { it.startsWith("AGCLIO_DOWNLOAD_BYTES ") }
                 .joinToString("\n").takeLast(512)
             update(tool, SharedToolState(message = message, failed = !ok))
