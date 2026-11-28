@@ -102,7 +102,7 @@
     <string name="context_summary_card_never_for_this_session">"Never for this session"</string>
     <string name="context_summary_card_summarize">"Summarize"</string>
     <string name="context_summary_card_summarizing_context_with">"Summarizing context with %1$s..."</string>
-    <string name="context_summary_card_queued_will_send_immediately_after_summary">"⏳ Queued: \"%1$s\"%2$s (will send immediately after summary)"</string>
+    <string name="context_summary_card_queued_will_send_immediately_after_summary">"Queued: \"%1$s\"%2$s (will send immediately after summary)"</string>
     <string name="context_summary_card_edit_context_memory">"Edit Context Memory"</string>
     <string name="context_summary_card_modify_or_add_custom_notes_to_this">"Modify or add custom notes to this executive summary. The AI will use this as its permanent context."</string>
     <string name="context_summary_card_save_summary">"Save Summary"</string>
@@ -112,8 +112,8 @@
     <string name="conversation_loading_skeleton_you_seem_to_be_offline">"You seem to be offline"</string>
     <string name="conversation_loading_skeleton_no_internet_connection_detected_you_can_still">"No internet connection detected. You can still type your prompt below."</string>
     <string name="custom_system_prompt_dialog_copy_prompt">"Copy Prompt"</string>
-    <string name="custom_system_prompt_dialog_active_prompt">"🧠 Active Prompt"</string>
-    <string name="custom_system_prompt_dialog_custom_override">"✍️ Custom Override"</string>
+    <string name="custom_system_prompt_dialog_active_prompt">"Active Prompt"</string>
+    <string name="custom_system_prompt_dialog_custom_override">"Custom Override"</string>
     <string name="custom_system_prompt_dialog_e_g_you_are_an_expert_android">"e.g. You are an expert Android Kotlin engineer. Write clean Compose code with 0 bugs..."</string>
     <string name="custom_system_prompt_dialog_clear">"Clear"</string>
     <string name="custom_system_prompt_dialog_save_prompt">"Save Prompt"</string>
@@ -217,7 +217,7 @@
     <string name="message_bubble_select_text">"Select text"</string>
     <string name="message_bubble_regenerate_response_2">"Regenerate response?"</string>
     <string name="message_bubble_the_same_message_is_sent_again_and">"The same message is sent again and this reply is replaced by a new one."</string>
-    <string name="message_bubble_context_compacted_history_summarized">"🧠 Context Compacted (History Summarized)"</string>
+    <string name="message_bubble_context_compacted_history_summarized">"Context Compacted (History Summarized)"</string>
     <string name="message_bubble_hide">"Hide ▲"</string>
     <string name="message_bubble_show_details">"Show Details ▼"</string>
     <string name="connection_status_connected">"Connected"</string>
@@ -254,7 +254,7 @@
     <string name="summary_model_picker_dialog_failed">"Failed: %1$s"</string>
     <string name="summary_model_picker_dialog_start_summarize">"Start Summarize"</string>
     <string name="thinking_accordion_thinking">"Thinking..."</string>
-    <string name="thinking_accordion_thought_for">"⏱️ Thought for %1$s"</string>
+    <string name="thinking_accordion_thought_for">"Thought for %1$s"</string>
     <string name="token_usage_details_sheet_reply_details">"Reply details"</string>
     <string name="token_usage_details_sheet_token_counts_are_estimates">"Token counts are estimates"</string>
     <string name="token_usage_details_sheet_what_this_reply_used">"What this reply used"</string>

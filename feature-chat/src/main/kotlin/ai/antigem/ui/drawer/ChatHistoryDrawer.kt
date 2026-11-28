@@ -16,7 +16,6 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.outlined.Person
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.foundation.ExperimentalFoundationApi
-import androidx.compose.material.icons.outlined.AccountTree
 import androidx.compose.material.icons.outlined.Create
 import androidx.compose.material.icons.outlined.CopyAll
 import androidx.compose.foundation.selection.selectable
@@ -43,7 +42,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.FolderOpen
 import androidx.compose.material.icons.outlined.AddComment
-import androidx.compose.material.icons.automirrored.filled.CallSplit
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.outlined.Delete
@@ -815,19 +813,18 @@ fun ChatHistoryDrawer(
                                         },
                                         contentDescription = null,
                                         tint = colors.onSurfaceVariant,
-                                        modifier = Modifier.size(15.dp)
+                                        modifier = Modifier.size(20.dp)
                                     )
-                                    Spacer(modifier = Modifier.width(7.dp))
+                                    Spacer(modifier = Modifier.width(8.dp))
                                     Text(
                                         text = when (groupName) {
                                             PINNED_GROUP -> stringResource(R.string.upgrade_201_chat_pinned)
                                             NO_WORKSPACE_GROUP -> stringResource(R.string.chat_history_drawer_no_workspace)
                                             else -> groupName
                                         },
-                                        fontSize = 13.sp,
+                                        style = MaterialTheme.typography.titleMedium,
                                         fontWeight = FontWeight.SemiBold,
-                                        color = colors.onSurfaceVariant,
-                                        letterSpacing = 0.2.sp,
+                                        color = colors.onSurface,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis,
                                         modifier = Modifier.weight(1f, fill = false)
@@ -835,7 +832,7 @@ fun ChatHistoryDrawer(
                                     Spacer(modifier = Modifier.width(6.dp))
                                     Text(
                                         text = "${chats.size}",
-                                        style = MaterialTheme.typography.labelSmall,
+                                        style = MaterialTheme.typography.bodySmall,
                                         color = colors.onSurfaceVariant
                                     )
                                     if (chats.size > 5) {
@@ -1206,7 +1203,7 @@ private fun ChatHistoryItemRow(
                 DsRoundedIcons.Branch,
                 stringResource(R.string.chat_history_drawer_subagent),
                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.size(15.dp)
+                modifier = Modifier.size(18.dp)
             )
             Spacer(Modifier.width(8.dp))
         } else if (conv.isCloud || showAgentLogo) {
@@ -1252,34 +1249,28 @@ private fun ChatHistoryItemRow(
             ) {
                 if (subagents.isNotEmpty()) {
                     Surface(
-                        shape = RoundedCornerShape(12.dp),
-                        color = if (isSubagentsExpanded) AppColors.primary.copy(alpha = 0.15f) else MaterialTheme.colorScheme.surfaceVariant.copy(
-                            alpha = 0.7f
-                        ),
-                        border = BorderStroke(
-                            1.dp,
-                            if (isSubagentsExpanded) AppColors.primary.copy(alpha = 0.4f) else Color.Transparent
-                        ),
+                        shape = CircleShape,
+                        color = if (isSubagentsExpanded) dsSoftSelectedFill() else MaterialTheme.colorScheme.surfaceVariant,
                         modifier = Modifier
-                            .clip(RoundedCornerShape(12.dp))
+                            .clip(CircleShape)
                             .clickable { onToggleSubagents?.invoke() }
                     ) {
                         Row(
-                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                            modifier = Modifier.heightIn(min = 32.dp).padding(horizontal = 8.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Text(
                                 text = "${subagents.size}",
-                                fontSize = 10.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                color = if (isSubagentsExpanded) AppColors.primary else MaterialTheme.colorScheme.onSurfaceVariant
+                                style = MaterialTheme.typography.bodySmall,
+                                fontWeight = FontWeight.Medium,
+                                color = MaterialTheme.colorScheme.onSurface
                             )
                             Spacer(modifier = Modifier.width(2.dp))
                             Icon(
                                 imageVector = if (isSubagentsExpanded) DsRoundedIcons.Up else DsRoundedIcons.Down,
                                 contentDescription = if (isSubagentsExpanded) stringResource(R.string.chat_history_drawer_collapse_subagents) else stringResource(R.string.chat_history_drawer_expand_subagents),
-                                tint = if (isSubagentsExpanded) AppColors.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.size(13.dp)
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(16.dp)
                             )
                         }
                     }

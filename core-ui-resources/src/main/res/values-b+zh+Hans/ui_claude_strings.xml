@@ -29,7 +29,7 @@
     <string name="claude_chat_controls_plan_usage_is_not_available_right_now">"目前无法使用计划。"</string>
     <string name="claude_chat_controls_this_chat">"这次聊天"</string>
     <string name="claude_chat_controls_cost_is_what_this_chat_would_cost">"成本是指以 API 价格进行此聊天的成本；对于订阅，它计入上述限制。"</string>
-    <string name="claude_chat_controls_switch_provider_in_this_chat">"⚠️ 在此聊天中切换提供商？"</string>
+    <string name="claude_chat_controls_switch_provider_in_this_chat">"在此聊天中切换提供商？"</string>
     <string name="claude_chat_controls_this_chat_runs_on_moving_it_to">"此聊天在 %1$s 上运行。将其移至 %2$s 并不是一个好主意："</string>
     <string name="claude_chat_controls_claude_code_is_stopped_and_started_again">"• Claude Code 已停止并再次启动此聊天。"</string>
     <string name="claude_chat_controls_thinking_effort_and_auto_mode_may_not">"• 思考、努力和自动模式可能不会延续，新的提供者可能会拒绝或误读之前的回复。"</string>

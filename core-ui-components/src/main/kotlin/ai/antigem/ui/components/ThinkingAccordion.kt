@@ -5,7 +5,6 @@ import ai.antigem.theme.AntiGemDesign
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
@@ -28,10 +27,9 @@ fun ThinkingAccordion(
     }
     AgentThinkingDisclosure(title, expanded, { expanded = !expanded }, modifier) {
         SelectionContainer {
-            Text(
+            FormattedInlineText(
                 text = thoughtText,
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                style = MaterialTheme.typography.bodyMedium.copy(color = MaterialTheme.colorScheme.onSurfaceVariant),
                 modifier = Modifier.fillMaxWidth()
             )
         }

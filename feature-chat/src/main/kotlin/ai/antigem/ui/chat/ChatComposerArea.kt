@@ -495,10 +495,10 @@ internal fun ChatComposerArea(
                                         horizontalArrangement = Arrangement.spacedBy(4.dp),
                                         verticalAlignment = Alignment.CenterVertically
                                     ) {
-                                        Icon(DsRoundedIcons.Folder, bottomWorkspaceName, Modifier.size(16.dp),
+                                        Icon(DsRoundedIcons.Folder, bottomWorkspaceName, Modifier.size(18.dp),
                                             tint = MaterialTheme.colorScheme.onSurface)
                                         if (showLabel) {
-                                            Text(bottomWorkspaceName, fontSize = 12.sp, fontWeight = FontWeight.Medium,
+                                            Text(bottomWorkspaceName, fontSize = 14.sp, fontWeight = FontWeight.Medium,
                                                 color = MaterialTheme.colorScheme.onSurface, maxLines = 1,
                                                 overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
                                             Icon(if (workspaceExpanded) DsRoundedIcons.Up else DsRoundedIcons.Down,

@@ -29,7 +29,7 @@
     <string name="claude_chat_controls_plan_usage_is_not_available_right_now">"Plan usage is not available right now."</string>
     <string name="claude_chat_controls_this_chat">"This chat"</string>
     <string name="claude_chat_controls_cost_is_what_this_chat_would_cost">"Cost is what this chat would cost at API prices; on a subscription it counts toward the limits above."</string>
-    <string name="claude_chat_controls_switch_provider_in_this_chat">"⚠️ Switch provider in this chat?"</string>
+    <string name="claude_chat_controls_switch_provider_in_this_chat">"Switch provider in this chat?"</string>
     <string name="claude_chat_controls_this_chat_runs_on_moving_it_to">"This chat runs on %1$s. Moving it to %2$s is not a good idea:"</string>
     <string name="claude_chat_controls_claude_code_is_stopped_and_started_again">"• Claude Code is stopped and started again for this chat."</string>
     <string name="claude_chat_controls_thinking_effort_and_auto_mode_may_not">"• Thinking, effort and Auto mode may not carry over, and the new provider may reject or misread earlier replies."</string>

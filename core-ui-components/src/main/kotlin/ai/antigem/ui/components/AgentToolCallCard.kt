@@ -476,7 +476,7 @@ fun AgentToolCallCard(
                         val headerDurationMs = toolCall.durationMs
                         if (headerDurationMs != null && headerDurationMs > 0) {
                             Text(
-                                text = "⏱️ ${formatDuration(headerDurationMs)}",
+                                text = formatDuration(headerDurationMs),
                                 fontSize = 11.sp,
                                 fontFamily = FontFamily.Monospace,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
@@ -532,6 +532,9 @@ fun AgentToolCallCard(
                             trailing = { Icon(DsRoundedIcons.Right, null, modifier = Modifier.size(DsRoundedIcons.popoverSize)) }
                         )
                     }
+                    Spacer(Modifier.height(AntiGemDesign.spacing.sm))
+                    ai.antigem.ui.designsystem.DsHairlineDivider()
+                    Spacer(Modifier.height(AntiGemDesign.spacing.sm))
                     Text(stringResource(R.string.agclio_execution_tool_output), style = MaterialTheme.typography.labelMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant)
                     if (toolCall.output.isEmpty()) {

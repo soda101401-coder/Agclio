@@ -102,7 +102,7 @@
     <string name="context_summary_card_never_for_this_session">"从来没有参加过这次会议"</string>
     <string name="context_summary_card_summarize">"总结"</string>
     <string name="context_summary_card_summarizing_context_with">"用 %1$s 总结上下文…"</string>
-    <string name="context_summary_card_queued_will_send_immediately_after_summary">"⏳ 已排队：“%1$s” %2$s （摘要后立即发送）"</string>
+    <string name="context_summary_card_queued_will_send_immediately_after_summary">"已排队：“%1$s” %2$s （摘要后立即发送）"</string>
     <string name="context_summary_card_edit_context_memory">"编辑上下文记忆"</string>
     <string name="context_summary_card_modify_or_add_custom_notes_to_this">"在此执行摘要中修改或添加自定义备注。AI 将使用它作为其永久上下文。"</string>
     <string name="context_summary_card_save_summary">"保存摘要"</string>
@@ -112,8 +112,8 @@
     <string name="conversation_loading_skeleton_you_seem_to_be_offline">"你似乎已离线"</string>
     <string name="conversation_loading_skeleton_no_internet_connection_detected_you_can_still">"未检测到互联网连接。你仍然可以在下面输入提示。"</string>
     <string name="custom_system_prompt_dialog_copy_prompt">"复制提示"</string>
-    <string name="custom_system_prompt_dialog_active_prompt">"🧠 主动提示"</string>
-    <string name="custom_system_prompt_dialog_custom_override">"✍️ 自定义覆盖"</string>
+    <string name="custom_system_prompt_dialog_active_prompt">"主动提示"</string>
+    <string name="custom_system_prompt_dialog_custom_override">"自定义覆盖"</string>
     <string name="custom_system_prompt_dialog_e_g_you_are_an_expert_android">"例如你是一位专家 Android Kotlin 工程师。编写干净的 Compose 代码，错误为零…"</string>
     <string name="custom_system_prompt_dialog_clear">"清除"</string>
     <string name="custom_system_prompt_dialog_save_prompt">"保存提示"</string>
@@ -217,7 +217,7 @@
     <string name="message_bubble_select_text">"选择文本"</string>
     <string name="message_bubble_regenerate_response_2">"重新产生响应？"</string>
     <string name="message_bubble_the_same_message_is_sent_again_and">再次发送相同的消息，这条回复将被新回复替换。</string>
-    <string name="message_bubble_context_compacted_history_summarized">"🧠 上下文压缩（历史总结）"</string>
+    <string name="message_bubble_context_compacted_history_summarized">"上下文压缩（历史总结）"</string>
     <string name="message_bubble_hide">"隐藏▲"</string>
     <string name="message_bubble_show_details">"显示详情 ▼"</string>
     <string name="connection_status_connected">"已连接"</string>
@@ -253,8 +253,8 @@
     <string name="summary_model_picker_dialog_select_model_for_summarization">"选择模型进行汇总："</string>
     <string name="summary_model_picker_dialog_failed">"失败：%1$s"</string>
     <string name="summary_model_picker_dialog_start_summarize">"开始总结"</string>
-    <string name="thinking_accordion_thinking">"想着……"</string>
-    <string name="thinking_accordion_thought_for">"⏱️对 %1$s 的思考"</string>
+    <string name="thinking_accordion_thinking">"思考中…"</string>
+    <string name="thinking_accordion_thought_for">"思考 %1$s"</string>
     <string name="token_usage_details_sheet_reply_details">"回复详情"</string>
     <string name="token_usage_details_sheet_token_counts_are_estimates">"令牌数量为估计值"</string>
     <string name="token_usage_details_sheet_what_this_reply_used">"这个回复用了什么"</string>
