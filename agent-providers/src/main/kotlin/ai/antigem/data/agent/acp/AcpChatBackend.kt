@@ -285,7 +285,8 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
 
     private fun cliRuntime(runtime: RuntimeEnvironment, provider: AcpProvider, selection: String): RuntimeEnvironment {
         val distro = RuntimeEnvironments.independentDistro(runtime) ?: return runtime
-        val workspace = hostWorkspace(selection)
+        val translated = RuntimeEnvironments.projectPathForRuntime(app, runtime, selection)
+        val workspace = if (translated != selection) null else hostWorkspace(selection)
         if (provider.id != "opencode" && workspace == null) return runtime
         // OpenCode ACP starts a private copy of itself. That self-exec requires PRoot.
         val policy = if (provider.id == "opencode") LinuxExecPolicy.KERNEL_EXEC else LinuxExecPolicy.DEFAULT
@@ -680,6 +681,8 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
 
     private fun resolveDirectory(selection: String, runtime: RuntimeEnvironment = RuntimeEnvironments.current(app)): String {
         val path = selection.ifEmpty { runtime.homePath }
+        val translated = RuntimeEnvironments.projectPathForRuntime(app, runtime, path)
+        if (translated != path) return translated
         if (runtime.identity.type == RuntimeEnvironmentType.INDEPENDENT_LINUX && hostWorkspace(selection) != null) {
             return runtime.projectsPath
         }
