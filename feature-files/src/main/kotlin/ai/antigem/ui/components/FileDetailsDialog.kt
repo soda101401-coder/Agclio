@@ -189,7 +189,7 @@ fun FileDetailsDialog(
                         }
                     }
                     DetailRow(
-                        icon = Icons.Outlined.DataUsage,
+                        icon = DsRoundedIcons.Usage,
                         label = stringResource(R.string.file_details_dialog_size),
                         value = sizeText
                     )
@@ -207,7 +207,7 @@ fun FileDetailsDialog(
                         DsHairlineDivider()
                         val dateFormat = remember { java.text.DateFormat.getDateTimeInstance(java.text.DateFormat.MEDIUM, java.text.DateFormat.MEDIUM) }
                         DetailRow(
-                            icon = Icons.Outlined.Schedule,
+                            icon = DsRoundedIcons.Clock,
                             label = stringResource(R.string.file_details_dialog_last_modified),
                             value = dateFormat.format(Date(resolvedModTime))
                         )

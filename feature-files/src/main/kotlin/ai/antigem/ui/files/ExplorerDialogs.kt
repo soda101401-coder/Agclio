@@ -21,7 +21,6 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.outlined.DriveFileMove
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -227,9 +226,9 @@ internal fun EntryActionsSheet(
                 SheetRow(DsRoundedIcons.Unarchive, stringResource(R.string.explorer_dialogs_extract_here), "解压到旁边的同名新文件夹", onClick = onExtractHere)
                 SheetRow(DsRoundedIcons.FolderOpen, stringResource(R.string.explorer_dialogs_extract_to), onClick = onExtractTo)
             }
-            SheetRow(Icons.Outlined.FolderZip, stringResource(R.string.explorer_dialogs_compress_to_zip), onClick = onCompress)
+            SheetRow(DsRoundedIcons.FolderArchive, stringResource(R.string.explorer_dialogs_compress_to_zip), onClick = onCompress)
             SheetRow(DsRoundedIcons.Copy, stringResource(R.string.explorer_dialogs_copy_to), onClick = onCopyTo)
-            SheetRow(Icons.AutoMirrored.Outlined.DriveFileMove, stringResource(R.string.explorer_dialogs_move_to), onClick = onMoveTo)
+            SheetRow(DsRoundedIcons.FolderMove, stringResource(R.string.explorer_dialogs_move_to), onClick = onMoveTo)
             SheetRow(DsRoundedIcons.Copy, stringResource(R.string.explorer_dialogs_duplicate), onClick = onDuplicate)
             SheetRow(DsRoundedIcons.Link, stringResource(R.string.explorer_dialogs_copy_path), entry.path, onClick = onCopyPath)
             SheetRow(DsRoundedIcons.About, stringResource(R.string.explorer_dialogs_details), onClick = onDetails)
@@ -470,7 +469,7 @@ internal fun CreateSheet(allowProject: Boolean, onFolder: () -> Unit, onFile: ()
             Text(stringResource(R.string.workspace_folder_browser_dialog_create), fontSize = 20.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(start = 10.dp, bottom = 8.dp))
             SheetRow(DsRoundedIcons.FolderAdd, stringResource(R.string.explorer_dialogs_folder), tint = MaterialTheme.colorScheme.primary, onClick = onFolder)
             SheetRow(DsRoundedIcons.File, stringResource(R.string.explorer_dialogs_file), "空文件，任意扩展名", tint = MaterialTheme.colorScheme.primary, onClick = onFile)
-            if (allowProject) SheetRow(Icons.Outlined.RocketLaunch, stringResource(R.string.explorer_dialogs_project_from_template), "Python、Node.js、Web、Kotlin、C++…", tint = MaterialTheme.colorScheme.primary, onClick = onProject)
+            if (allowProject) SheetRow(DsRoundedIcons.Rocket, stringResource(R.string.explorer_dialogs_project_from_template), "Python、Node.js、Web、Kotlin、C++…", tint = MaterialTheme.colorScheme.primary, onClick = onProject)
         }
     }
 }
@@ -598,8 +597,8 @@ internal fun ConflictDialog(names: List<String>, move: Boolean, onChoose: (Confl
                 Text(stringResource(if (move) R.string.workspace_file_conflict_move else R.string.workspace_file_conflict_copy), fontSize = 14.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     ChoiceButton(DsRoundedIcons.Copy, stringResource(R.string.workspace_file_keep_both), stringResource(R.string.workspace_file_rename_conflict)) { onChoose(ConflictPolicy.RENAME) }
-                    ChoiceButton(Icons.Outlined.SkipNext, stringResource(R.string.workspace_file_skip), stringResource(R.string.workspace_file_skip_conflict)) { onChoose(ConflictPolicy.SKIP) }
-                    ChoiceButton(Icons.Outlined.SwapHoriz, stringResource(R.string.workspace_file_replace), stringResource(R.string.workspace_file_replace_conflict), danger = true) { onChoose(ConflictPolicy.OVERWRITE) }
+                    ChoiceButton(DsRoundedIcons.Skip, stringResource(R.string.workspace_file_skip), stringResource(R.string.workspace_file_skip_conflict)) { onChoose(ConflictPolicy.SKIP) }
+                    ChoiceButton(DsRoundedIcons.Replace, stringResource(R.string.workspace_file_replace), stringResource(R.string.workspace_file_replace_conflict), danger = true) { onChoose(ConflictPolicy.OVERWRITE) }
                 }
                 DsButton(
                     text = stringResource(R.string.accounts_ui_cancel),
@@ -718,7 +717,7 @@ internal fun ViewOptionsContent(
                 })) },
                 leadingIcon = { Icon(when (sort) {
                     SortBy.NAME -> DsRoundedIcons.Sort
-                    SortBy.DATE -> Icons.Outlined.Schedule
+                    SortBy.DATE -> DsRoundedIcons.Clock
                     SortBy.SIZE -> DsRoundedIcons.Sort
                     SortBy.TYPE -> DsRoundedIcons.File
                 }, contentDescription = null) },

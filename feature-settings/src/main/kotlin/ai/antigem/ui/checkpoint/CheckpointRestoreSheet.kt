@@ -20,8 +20,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.FolderCopy
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -149,7 +147,7 @@ fun CheckpointRestoreSheet(
                                     selected = m == mode,
                                     icon = when (m) {
                                         RestoreMode.CHAT_AND_FILES -> DsRoundedIcons.History
-                                        RestoreMode.FILES -> Icons.Outlined.FolderCopy
+                                        RestoreMode.FILES -> DsRoundedIcons.FolderRestore
                                         RestoreMode.CHAT -> DsRoundedIcons.Chat
                                     },
                                     onClick = { mode = m }
