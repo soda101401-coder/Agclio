@@ -696,7 +696,9 @@ fun DsStatusPill(
     label: String,
     tone: DsStatusTone = DsStatusTone.NEUTRAL,
     icon: ImageVector? = null,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    lifecycleDot: Boolean = false,
+    numeric: Boolean = false
 ) {
     val bgColor = dsTonalActionFill(dsGroupedCardColor(), MaterialTheme.colorScheme.onSurface, lightweight = true)
     val contentColor = dsReadableForeground(bgColor, MaterialTheme.colorScheme.onSurface)
@@ -712,7 +714,9 @@ fun DsStatusPill(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(5.dp)
         ) {
-            if (statusIcon != null) {
+            if (lifecycleDot && tone in listOf(DsStatusTone.NEUTRAL, DsStatusTone.SUCCESS)) {
+                Box(Modifier.size(7.dp).background(iconColor, CircleShape))
+            } else if (statusIcon != null) {
                 Icon(
                     imageVector = statusIcon,
                     contentDescription = null,
@@ -722,7 +726,7 @@ fun DsStatusPill(
             }
             Text(
                 text = label,
-                style = MaterialTheme.typography.labelMedium,
+                style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = if (numeric) "tnum" else null),
                 fontWeight = FontWeight.Medium,
                 color = contentColor
             )
@@ -742,7 +746,7 @@ fun DsStatusPill(
         AppColors.success -> DsStatusTone.SUCCESS
         else -> DsStatusTone.NEUTRAL
     }
-    DsStatusPill(label = label, tone = tone, modifier = modifier)
+    DsStatusPill(label = label, tone = tone, modifier = modifier, lifecycleDot = true)
 }
 
 @Composable
@@ -882,6 +886,8 @@ fun ApplyPopoverWindowBlur(
     }
 }
 
+enum class DsEmptyStateKind { PAGE, SEARCH, INLINE }
+
 /**
  * Grok-inspired monochrome empty state: clean line icon + bold near-black title + muted gray subtitle
  * + optional solid high-contrast pill CTA button. No colored background blobs.
@@ -893,12 +899,26 @@ fun DsEmptyState(
     subtitle: String? = null,
     actionLabel: String? = null,
     onAction: (() -> Unit)? = null,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    kind: DsEmptyStateKind = DsEmptyStateKind.PAGE
 ) {
+    if (kind == DsEmptyStateKind.INLINE) {
+        Row(modifier.fillMaxWidth().padding(vertical = 8.dp, horizontal = 12.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+            Icon(icon, null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+            Column(Modifier.weight(1f)) {
+                Text(title, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                if (!subtitle.isNullOrBlank()) Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            if (!actionLabel.isNullOrBlank() && onAction != null) DsButton(actionLabel, onAction)
+        }
+        return
+    }
+    val search = kind == DsEmptyStateKind.SEARCH
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .padding(horizontal = 32.dp, vertical = 36.dp),
+            .padding(horizontal = if (search) 20.dp else 32.dp, vertical = if (search) 16.dp else 36.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center
     ) {
@@ -906,12 +926,12 @@ fun DsEmptyState(
             imageVector = icon,
             contentDescription = null,
             tint = MaterialTheme.colorScheme.onSurface,
-            modifier = Modifier.size(32.dp)
+            modifier = Modifier.size(if (search) 24.dp else 32.dp)
         )
-        Spacer(Modifier.height(14.dp))
+        Spacer(Modifier.height(if (search) 8.dp else 14.dp))
         Text(
             text = title,
-            fontSize = 17.sp,
+            fontSize = if (search) 14.sp else 17.sp,
             fontWeight = FontWeight.Bold,
             color = MaterialTheme.colorScheme.onSurface,
             textAlign = androidx.compose.ui.text.style.TextAlign.Center
@@ -1046,12 +1066,8 @@ fun DsIconButton(
         enabled = canClick,
         interactionSource = interactionSource
     ) {
-        if (loading && !AntiGemDesign.reducedMotion) {
-            androidx.compose.material3.CircularProgressIndicator(
-                modifier = Modifier.size(loadingIndicatorSize),
-                strokeWidth = AntiGemDesign.borders.strong,
-                color = tint
-            )
+        if (loading) {
+            DsActivityIndicator(modifier = Modifier.size(loadingIndicatorSize), color = tint)
         } else {
             Icon(icon, contentDescription = null, tint = if (canClick || loading) tint else tint.copy(alpha = minOf(tint.alpha, AntiGemDesign.alpha.disabled)), modifier = Modifier.size(iconSize))
         }

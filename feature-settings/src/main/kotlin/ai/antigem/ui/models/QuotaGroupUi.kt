@@ -1,5 +1,6 @@
 package ai.antigem.ui.models
 
+import ai.antigem.ui.designsystem.DsProgress
 import ai.antigem.ui.designsystem.DsRoundedIcons
 import ai.antigem.theme.AntiGemDesign
 import ai.antigem.theme.AppMotion
@@ -69,11 +70,6 @@ import ai.antigem.ui.designsystem.DsSegmentedSelector
 fun QuotaMeter(window: QuotaWindowUi, modifier: Modifier = Modifier) {
     val pctText = quotaPercentText(window.remaining, window.oneDecimal)
     val color = quotaLeftColor(window.remaining)
-    val fill by animateFloatAsState(
-        window.remaining.coerceIn(0f, 1f),
-        animationSpec = AppMotion.standardTween(AppMotion.Durations.FAST, AntiGemDesign.reducedMotion),
-        label = "quota_meter"
-    )
     val time = formatCleanCountdown(window.resetIso, window.countdown)
     val onSurface = MaterialTheme.colorScheme.onSurface
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
@@ -90,21 +86,7 @@ fun QuotaMeter(window: QuotaWindowUi, modifier: Modifier = Modifier) {
             modifier = Modifier.widthIn(min = 26.dp),
             softWrap = false
         )
-        Box(
-            Modifier
-                .weight(1f)
-                .height(5.dp)
-                .clip(RoundedCornerShape(3.dp))
-                .background(onSurface.copy(alpha = 0.10f))
-        ) {
-            Box(
-                Modifier
-                    .fillMaxWidth(fill)
-                    .fillMaxHeight()
-                    .clip(RoundedCornerShape(3.dp))
-                    .background(color)
-            )
-        }
+        DsProgress(progress = window.remaining, modifier = Modifier.weight(1f), trackHeight = 3.dp, color = color)
         Text(
             text = pctText,
             fontSize = 13.sp,
