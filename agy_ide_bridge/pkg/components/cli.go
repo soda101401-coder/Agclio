@@ -4,6 +4,7 @@ import (
 	"archive/tar"
 	"compress/gzip"
 	"context"
+	"crypto/sha256"
 	"crypto/sha512"
 	"debug/elf"
 	"encoding/base64"
@@ -143,4 +144,24 @@ func validateCliELF(path string)error{
 		}
 	}
 	return nil
+}
+
+func archiveDigest(value string) string {
+	return strings.TrimPrefix(strings.TrimPrefix(value,"sha1:"),"sha512:")
+}
+
+func validHex(value string) bool {
+	_,err:=hex.DecodeString(value)
+	return err==nil&&value==strings.ToLower(value)
+}
+
+func sameCliPayload(ctx context.Context,a,b string)(bool,error){
+	sum:=func(path string)(string,error){
+		f,err:=os.Open(path);if err!=nil{return "",err};defer f.Close()
+		h:=sha256.New()
+		if _,err=io.Copy(h,contextReader{ctx,f});err!=nil{return "",err}
+		return hex.EncodeToString(h.Sum(nil)),nil
+	}
+	x,err:=sum(a);if err!=nil{return false,err}
+	y,err:=sum(b);return x==y,err
 }
