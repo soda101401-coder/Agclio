@@ -29,21 +29,25 @@ pub(crate) struct Auth {
     failures: Arc<Mutex<Failures>>,
 }
 
+pub(crate) fn read_framed_header(path: &Path) -> io::Result<HeaderName> {
+    // The secret is read from a file; HeaderName validates HTTP field-name syntax.
+    let mut value = String::new();
+    File::open(path)?.take(65).read_to_string(&mut value)?;
+    let token = value.trim();
+    if value.len() > 64 || token.len() != 12 {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidData,
+            "invalid bridge token",
+        ));
+    }
+    HeaderName::from_bytes(format!("x-ag{token}_9qx").as_bytes())
+        .map_err(|_| io::Error::new(io::ErrorKind::InvalidData, "invalid bridge header"))
+}
+
 impl Auth {
     pub(crate) fn from_file(path: &Path) -> io::Result<Self> {
-        // The secret is read from a file; HeaderName validates HTTP field-name syntax.
-        let mut value = String::new();
-        File::open(path)?.take(65).read_to_string(&mut value)?;
-        let token = value.trim();
-        if value.len() > 64 || token.len() != 12 {
-            return Err(io::Error::new(
-                io::ErrorKind::InvalidData,
-                "invalid bridge token",
-            ));
-        }
         Ok(Self {
-            header: HeaderName::from_bytes(format!("x-ag{token}_9qx").as_bytes())
-                .map_err(|_| io::Error::new(io::ErrorKind::InvalidData, "invalid bridge header"))?,
+            header: read_framed_header(path)?,
             failures: Arc::new(Mutex::new(Failures {
                 first: Instant::now(),
                 count: 0,

@@ -1,5 +1,7 @@
 package ai.antigem.data.remote
 
+import ai.antigem.data.local.RustBridgeRelay
+
 import android.util.Log
 import ai.antigem.data.preferences.AuthPreferences
 import ai.antigem.data.remote.core.AgyCsrfManager
@@ -112,6 +114,7 @@ class AgyBridgeService(
         .writeTimeout(if (AuthPreferences.isRemoteEndpoint()) 60 else 30, TimeUnit.SECONDS)
         .retryOnConnectionFailure(true)
         .addInterceptor { chain ->
+            RustBridgeRelay.route(chain.request())?.let { return@addInterceptor chain.proceed(it) }
             val b = chain.request().newBuilder()
                 .header(AuthPreferences.currentFramedHeader, "true")
             AuthPreferences.edgeHeader()?.let { (n, v) -> b.header(n, v) }
@@ -132,6 +135,7 @@ class AgyBridgeService(
         .writeTimeout(if (AuthPreferences.isRemoteEndpoint()) 10000 else 1000, TimeUnit.MILLISECONDS)
         .retryOnConnectionFailure(false)
         .addInterceptor { chain ->
+            RustBridgeRelay.route(chain.request())?.let { return@addInterceptor chain.proceed(it) }
             val b = chain.request().newBuilder()
                 .header(AuthPreferences.currentFramedHeader, "true")
             AuthPreferences.edgeHeader()?.let { (n, v) -> b.header(n, v) }
@@ -148,6 +152,7 @@ class AgyBridgeService(
         .pingInterval(if (AuthPreferences.isRemoteEndpoint()) 15 else 1, TimeUnit.SECONDS)
         .retryOnConnectionFailure(false)
         .addInterceptor { chain ->
+            RustBridgeRelay.route(chain.request())?.let { return@addInterceptor chain.proceed(it) }
             val b = chain.request().newBuilder()
                 .header(AuthPreferences.currentFramedHeader, "true")
             AuthPreferences.edgeHeader()?.let { (n, v) -> b.header(n, v) }

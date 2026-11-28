@@ -167,7 +167,8 @@ class LocalPtySession(
                 is RuntimeEnvironment.Native -> activeRuntime.plan(RuntimeLaunchRequest(
                     listOf("/system/bin/sh", "-i"), workingDirectory))
                 is RuntimeEnvironment.IndependentLinux -> activeRuntime.plan(RuntimeLaunchRequest(
-                    activeRuntime.terminalArgv(), workingDirectory))
+                    initialCommand?.let { listOf("/bin/sh", "-c", it) } ?: activeRuntime.terminalArgv(),
+                    workingDirectory))
                 else -> activeRuntime.ptyLaunch(
                     initialWorkingDir, initialCommand, execShellAfterCommand, forceShell, safeCols, safeRows, bridgeLog
                 )

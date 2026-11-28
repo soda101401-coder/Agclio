@@ -137,6 +137,7 @@ class AntiGemApplication : Application(), coil.ImageLoaderFactory {
         runStartupStep("AdbConnectManager") { AdbConnectManager.init(this) }
         // the rooted Ubuntu chroot runtime: its installs and which one is in use (no root call here)
         runStartupStep("RuntimeEnvironments") { ai.antigem.data.local.RuntimeEnvironments.initialize(this) }
+        ai.antigem.data.local.RustBridgeRelay.configurePreview(BuildConfig.RUST_BRIDGE_RELAY_PREVIEW)
         runStartupStep("SshSessionFactory") { ai.antigem.data.ssh.SshSessionFactory.init(this) }
         // the cloud project new Antigravity chats start in (Remote Agents), before the first chat is created
         runStartupStep("AgyCloud") { ai.antigem.data.agent.agy.AgyCloud.init(this) }

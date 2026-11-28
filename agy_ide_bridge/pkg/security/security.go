@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"bytes"
 	"crypto/rand"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"math/big"
@@ -317,6 +318,29 @@ func UnpatchAgyHeader(binaryPath string) (string, time.Duration, error) {
 	return DefaultHeader, time.Since(t0), nil
 }
 
+const BridgeGenerationHeader = "X-Agclio-Bridge-Generation"
+
+var bridgeGeneration = func() string {
+	var random [16]byte
+	if _, err := rand.Read(random[:]); err != nil {
+		return ""
+	}
+	return hex.EncodeToString(random[:])
+}()
+
+func BridgeGeneration() string { return bridgeGeneration }
+
+func verifyBridgeGeneration(w http.ResponseWriter, r *http.Request, next http.Handler) {
+	expected := r.Header.Get(BridgeGenerationHeader)
+	if expected != "" && expected != bridgeGeneration {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusConflict)
+		_, _ = w.Write([]byte(`{"success":false,"error":"Go Bridge process changed","code":"bridge_generation_changed"}`))
+		return
+	}
+	next.ServeHTTP(w, r)
+}
+
 // AuthMiddleware enforces the 20-byte framed token header on API endpoints.
 func AuthMiddleware(token string, next http.Handler) http.Handler {
 	expectedHeaderName := http.CanonicalHeaderKey(BuildFramedHeader(token))
@@ -332,14 +356,14 @@ func AuthMiddleware(token string, next http.Handler) http.Handler {
 
 		// 1. Check framed header presence (canonical or raw)
 		if r.Header.Get(expectedHeaderName) != "" || r.Header.Get(rawHeaderName) != "" {
-			next.ServeHTTP(w, r)
+			verifyBridgeGeneration(w, r, next)
 			return
 		}
 
 		// 2. Case-insensitive header loop fallback
 		for k, v := range r.Header {
 			if strings.EqualFold(k, rawHeaderName) && len(v) > 0 && v[0] != "" {
-				next.ServeHTTP(w, r)
+				verifyBridgeGeneration(w, r, next)
 				return
 			}
 		}

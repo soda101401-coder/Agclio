@@ -1,4 +1,7 @@
 mod auth;
+mod legacy_go;
+mod legacy_ws;
+mod loopback_proxy;
 mod opencode_proxy;
 mod server_info;
 
@@ -14,10 +17,7 @@ use std::{
     sync::Arc,
     time::{Duration, Instant},
 };
-use tokio::{
-    net::TcpListener,
-    sync::{oneshot, Notify},
-};
+use tokio::{net::TcpListener, sync::watch};
 
 #[derive(Serialize)]
 struct Health {
@@ -43,7 +43,7 @@ struct BridgeState {
     version: String,
     started: Instant,
     info: Arc<server_info::ServerInfo>,
-    shutdown_requested: Arc<Notify>,
+    shutdown_requested: watch::Sender<bool>,
 }
 
 fn timestamp() -> String {
@@ -78,7 +78,7 @@ async fn status(State(state): State<BridgeState>) -> Json<serde_json::Value> {
 }
 
 async fn request_shutdown(State(state): State<BridgeState>) -> Json<serde_json::Value> {
-    state.shutdown_requested.notify_one();
+    state.shutdown_requested.send_replace(true);
     Json(serde_json::json!({
         "success": true,
         "message": "antiGem Go server is shutting down..."
@@ -90,18 +90,33 @@ struct Ready {
     protocol: &'static str,
     port: u16,
     pid: u32,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    nonce: Option<String>,
+    #[serde(rename = "upstreamPid", skip_serializing_if = "Option::is_none")]
+    upstream_pid: Option<u32>,
 }
 
 #[tokio::main(flavor = "current_thread")]
 async fn main() -> Result<(), Box<dyn Error>> {
     let args: Vec<_> = env::args().skip(1).collect();
-    let (port, auth, opencode) = match args.as_slice() {
-        [flag, port] if flag == "--port" => (port, None, None),
+    let (port, auth, mut opencode, mut legacy_go) = match args.as_slice() {
+        [flag, port] if flag == "--port" => (port, None, None, None),
         [flag, port, token_flag, token_file, rest @ ..]
             if flag == "--port" && token_flag == "--token-file" =>
         {
+            let (legacy, rest) = match rest {
+                [rest @ .., port_flag, go_port, token_flag, go_token]
+                    if port_flag == "--legacy-go-port" && token_flag == "--legacy-go-token-file" =>
+                {
+                    (Some(legacy_go::LegacyGo::new(go_port.parse()?, Path::new(go_token))?), rest)
+                }
+                _ => (None, rest),
+            };
             let upstream = match rest {
                 [] => None,
+                [flag, file] if flag == "--opencode-endpoint-file" => {
+                    Some(opencode_proxy::OpenCodeProxy::published(file.into())?)
+                }
                 [port_flag, upstream_port, credential_flag, credential_file]
                     if port_flag == "--opencode-port" && credential_flag == "--opencode-password-file" =>
                 {
@@ -109,28 +124,45 @@ async fn main() -> Result<(), Box<dyn Error>> {
                 }
                 _ => return Err("invalid OpenCode upstream arguments".into()),
             };
-            (port, Some(auth::Auth::from_file(Path::new(token_file))?), upstream)
+            (port, Some(auth::Auth::from_file(Path::new(token_file))?), upstream, legacy)
         }
-        _ => return Err("usage: agclio-local-bridge --port PORT [--token-file PATH [--opencode-port PORT --opencode-password-file PATH]]".into()),
+        _ => return Err("usage: agclio-local-bridge --port PORT [--token-file PATH [--opencode-endpoint-file PATH | --opencode-port PORT --opencode-password-file PATH] [--legacy-go-port PORT --legacy-go-token-file PATH]]".into()),
     };
 
     let listener = TcpListener::bind(SocketAddrV4::new(Ipv4Addr::LOCALHOST, port.parse()?)).await?;
     let address = listener.local_addr()?;
-    if opencode
-        .as_ref()
-        .is_some_and(|upstream| upstream.port() == address.port())
-    {
-        return Err("OpenCode upstream cannot be the bridge itself".into());
+    if let Some(upstream) = &mut opencode {
+        upstream.bind_listener(address.port())?;
     }
-    let shutdown_requested = Arc::new(Notify::new());
+    if legacy_go
+        .as_ref()
+        .is_some_and(|go| go.port() == address.port())
+    {
+        return Err("Go upstream cannot be the Rust bridge itself".into());
+    }
+    let upstream_pid = if let Some(go) = &mut legacy_go {
+        Some(go.bind_owner().await?)
+    } else {
+        None
+    };
+    let nonce = env::var("AGCLIO_BRIDGE_READY_NONCE")
+        .ok()
+        .filter(|value| value.len() == 32 && value.bytes().all(|byte| byte.is_ascii_hexdigit()));
+    let (shutdown_requested, shutdown) = watch::channel(false);
+    let mut terminate = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())?;
+    let mut interrupt = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::interrupt())?;
     let mut app = Router::new().route("/api/health", any(health));
     if let Some(auth) = auth {
-        let mut protected = Router::new()
-            .route("/api/status", any(status))
-            .route("/api/server/info", any(server_info::info))
-            .route("/api/shutdown", any(request_shutdown));
+        let mut protected = Router::new().route("/api/shutdown", any(request_shutdown));
         if let Some(upstream) = opencode {
             protected = protected.merge(opencode_proxy::routes(upstream));
+        }
+        if let Some(go) = legacy_go {
+            protected = protected.merge(go.routes());
+        } else {
+            protected = protected
+                .route("/api/server/info", any(server_info::info))
+                .route("/api/status", any(status));
         }
         app = app
             .merge(protected.route_layer(middleware::from_fn_with_state(auth, auth::require_auth)));
@@ -141,17 +173,26 @@ async fn main() -> Result<(), Box<dyn Error>> {
         info: Arc::new(server_info::ServerInfo::new(address)),
         shutdown_requested: shutdown_requested.clone(),
     });
-    let (parent_closed, shutdown) = oneshot::channel();
+    let parent_closed = shutdown_requested.clone();
     std::thread::Builder::new()
         .name("parent-pipe".to_owned())
         .spawn(move || {
             let _ = io::copy(&mut io::stdin().lock(), &mut io::sink());
-            let _ = parent_closed.send(());
+            parent_closed.send_replace(true);
         })?;
+    tokio::spawn(async move {
+        tokio::select! {
+            _ = terminate.recv() => {},
+            _ = interrupt.recv() => {},
+        }
+        shutdown_requested.send_replace(true);
+    });
     let ready = Ready {
         protocol: "agclio-bridge-v1",
         port: address.port(),
         pid: std::process::id(),
+        nonce,
+        upstream_pid,
     };
     {
         let mut stdout = io::stdout().lock();
@@ -159,15 +200,22 @@ async fn main() -> Result<(), Box<dyn Error>> {
         writeln!(stdout)?;
         stdout.flush()?;
     }
-    // Dropping the server on EOF also ends incomplete HTTP connections.
+    let server = async {
+        axum::serve(listener, app)
+            .with_graceful_shutdown(wait_for_shutdown(shutdown.clone()))
+            .await
+    };
     tokio::select! {
-        result = async { axum::serve(listener, app).await } => result?,
-        _ = shutdown => {},
+        result = server => result?,
         _ = async {
-            shutdown_requested.notified().await;
-            // Match the Go bridge's response window before ending the listener.
-            tokio::time::sleep(Duration::from_millis(100)).await;
+            wait_for_shutdown(shutdown.clone()).await;
+            // Long-lived HTTP/SSE connections cannot keep the process past App teardown.
+            tokio::time::sleep(Duration::from_millis(750)).await;
         } => {},
     }
     Ok(())
+}
+
+async fn wait_for_shutdown(mut shutdown: watch::Receiver<bool>) {
+    let _ = shutdown.wait_for(|requested| *requested).await;
 }

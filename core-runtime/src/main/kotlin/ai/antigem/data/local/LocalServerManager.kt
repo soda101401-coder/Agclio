@@ -235,6 +235,10 @@ object LocalServerManager {
         }
 
         val runtime = environment.bridgeRuntime() ?: return
+        if (environment.identity.type == RuntimeEnvironmentType.INDEPENDENT_LINUX && !runtime.isAvailable()) {
+            _status.value = LocalServerStatus.Error("独立 Linux 执行器或 Linux Go Bridge 不可用。")
+            return
+        }
         val previousDetached = detachedRuntime
         val previousEnvironment = previousDetached?.environment ?: existingSession?.runtime
         if (previousEnvironment != null && previousEnvironment.identity != environment.identity) {
@@ -283,32 +287,57 @@ object LocalServerManager {
                 withTimeoutOrNull(5_000L) { while (bridgeStillUp(healthUrl)) delay(250) }
             }
         }
-        foreground.prepare()
+        try {
+            foreground.prepare()
+        } catch (error: java.io.IOException) {
+            _status.value = LocalServerStatus.Error(error.message ?: "无法准备本地 Bridge。")
+            return
+        }
         val command = resolveServerCommand(appContext, runtime.executables, bridgeUrl)
-        val launchEnvironment = foreground.launchEnvironment.entries.joinToString(" ", prefix = "env ", postfix = " ") {
+        val openCodeEndpoint = if (environment is RuntimeEnvironment.Termux ||
+            environment is RuntimeEnvironment.IndependentLinux
+        ) {
+            RustBridgeRelay.newOpenCodeEndpoint(appContext)
+        } else null
+        val launchRuntime = foreground.environment
+        val endpointPath = openCodeEndpoint?.let {
+            if (launchRuntime is RuntimeEnvironment.IndependentLinux) LinuxEnvironmentManager.GUEST_OPENCODE_ENDPOINT
+            else it.absolutePath
+        }
+        val sessionRuntime = if (launchRuntime is RuntimeEnvironment.IndependentLinux && openCodeEndpoint != null) {
+            launchRuntime.withBridgeHandoff(checkNotNull(openCodeEndpoint.parentFile))
+        } else launchRuntime
+        val bridgeEnvironment = foreground.launchEnvironment +
+            (endpointPath?.let { mapOf("AGCLIO_OPENCODE_ENDPOINT_FILE" to it) } ?: emptyMap())
+        val launchEnvironment = bridgeEnvironment.entries.joinToString(" ", prefix = "env ", postfix = " ") {
             "${it.key}='${it.value.replace("'", "'\"'\"'")}'"
         }
 
         _status.value = LocalServerStatus.Starting
 
-        val session = withContext(Dispatchers.Main) {
-            LocalPtySession(
-                id = "server-runner-pty",
-                initialTitle = "服务器运行器",
-                context = appContext,
-                isSsh = false,
-                initialCommand = "exec $launchEnvironment$command",
-                execShellAfterCommand = false,
-                showExitNotice = false,
-                runtime = environment,
-                initialCols = 80,
-                initialRows = 24
-            )
+        val session = try {
+            withContext(Dispatchers.Main) {
+                LocalPtySession(
+                    id = "server-runner-pty",
+                    initialTitle = "服务器运行器",
+                    context = appContext,
+                    isSsh = false,
+                    initialCommand = "exec $launchEnvironment$command",
+                    execShellAfterCommand = false,
+                    showExitNotice = false,
+                    runtime = sessionRuntime,
+                    initialCols = 80,
+                    initialRows = 24
+                )
+            }
+        } catch (failure: Exception) {
+            openCodeEndpoint?.let(RustBridgeRelay::removeOpenCodeEndpoint)
+            throw failure
         }
 
         activeBridgeUrl = bridgeUrl
         _serverSession.value = session
-        observeBridge(session, "$bridgeUrl/api/health")
+        observeBridge(appContext, session, "$bridgeUrl/api/health", openCodeEndpoint = openCodeEndpoint)
     }
 
     /** A detached bridge outlives its terminal log session. */
@@ -375,10 +404,13 @@ object LocalServerManager {
             )
         }
         _serverSession.value = session
-        observeBridge(session, healthUrl, detached = true)
+        observeBridge(context, session, healthUrl, detached = true)
     }
 
-    private fun observeBridge(session: LocalPtySession, healthUrl: String, detached: Boolean = false) {
+    private fun observeBridge(
+        context: Context, session: LocalPtySession, healthUrl: String,
+        detached: Boolean = false, openCodeEndpoint: java.io.File? = null
+    ) {
         exitObserverJob?.cancel()
         exitObserverJob = managerScope.launch {
             val started = withTimeoutOrNull(30_000L) {
@@ -399,19 +431,26 @@ object LocalServerManager {
                 }
                 return@launch
             }
-            _status.value = LocalServerStatus.Running()
-            if (!detached) {
-                session.isExited.first { it }
-                _status.value = LocalServerStatus.Stopped(exitCode = session.terminalSession.exitStatus)
-                return@launch
+            val relay = launch {
+                RustBridgeRelay.monitorPreview(context, healthUrl.removeSuffix("/api/health"), openCodeEndpoint)
             }
-            var misses = 0
-            while (misses < 3) {
-                delay(10_000)
-                misses = if (bridgeStillUp(healthUrl)) 0 else misses + 1
+            try {
+                _status.value = LocalServerStatus.Running()
+                if (!detached) {
+                    session.isExited.first { it }
+                    _status.value = LocalServerStatus.Stopped(exitCode = session.terminalSession.exitStatus)
+                    return@launch
+                }
+                var misses = 0
+                while (misses < 3) {
+                    delay(10_000)
+                    misses = if (bridgeStillUp(healthUrl)) 0 else misses + 1
+                }
+                _status.value = LocalServerStatus.Stopped()
+            } finally {
+                relay.cancel()
             }
-            _status.value = LocalServerStatus.Stopped()
-        }
+        }.also { job -> job.invokeOnCompletion { openCodeEndpoint?.let(RustBridgeRelay::removeOpenCodeEndpoint) } }
     }
 
     /** The underlying environment stopped and took its detached bridge with it. */

@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"gemini-server/pkg/buildinfo"
+	"gemini-server/pkg/security"
 	"io"
 	"net"
 	"net/http"
@@ -61,6 +62,7 @@ func (h *Handler) ServerInfoHandler(w http.ResponseWriter, r *http.Request) {
 		"arch":         runtime.GOARCH,
 		"hostname":     hostname,
 		"pid":          os.Getpid(),
+		"generation":   security.BridgeGeneration(),
 		"home":         h.Cfg.HomeDir,
 		"workspaceDir": h.Cfg.WorkspaceDir,
 		"bind":         h.Cfg.Bind,
