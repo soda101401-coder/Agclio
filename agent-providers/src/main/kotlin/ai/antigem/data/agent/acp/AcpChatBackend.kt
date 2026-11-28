@@ -262,14 +262,16 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
 
     private fun launch(runtime: RuntimeEnvironment, provider: AcpProvider, selection: String): RuntimeStdioProcess {
         val independent = RuntimeEnvironments.independentDistro(runtime) != null
-        val workspace = if (independent) hostWorkspace(selection) else null
-        val selected = cliRuntime(runtime, provider)
-        val directory = resolveDirectory(selection, runtime)
-        val lookupDir = if (workspace == null) directory else selected.homePath
-        val config = launchConfig(selected, provider, lookupDir, applyPermissionMode = true)
+        val selected = cliRuntime(runtime, provider, selection)
+        val directory = resolveDirectory(selection, selected)
+        if (independent && !selected.supportsStdio) {
+            val backend = if (provider.id == "opencode") "PRoot" else "Crest"
+            throw java.io.IOException("所选独立 Linux 环境无法使用 $backend 启动 ACP。")
+        }
+        val config = launchConfig(selected, provider, directory, applyPermissionMode = true)
         val command = if (!independent) config.command else {
             val executable = try {
-                selected.resolveExecutable(config.command.first(), lookupDir, config.environment)
+                selected.resolveExecutable(config.command.first(), directory, config.environment)
             } catch (failure: java.io.IOException) {
                 if (provider.id == "opencode") {
                     throw java.io.IOException("OpenCode ACP requires an executable installed inside the selected Linux environment for PRoot.", failure)
@@ -278,14 +280,16 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
             }
             listOf(executable) + config.command.drop(1)
         }
-        return selected.start(RuntimeLaunchRequest(command, directory, config.environment, workspace))
+        return selected.start(RuntimeLaunchRequest(command, directory, config.environment))
     }
 
-    private fun cliRuntime(runtime: RuntimeEnvironment, provider: AcpProvider): RuntimeEnvironment {
+    private fun cliRuntime(runtime: RuntimeEnvironment, provider: AcpProvider, selection: String): RuntimeEnvironment {
         val distro = RuntimeEnvironments.independentDistro(runtime) ?: return runtime
+        val workspace = hostWorkspace(selection)
+        if (provider.id != "opencode" && workspace == null) return runtime
         // OpenCode ACP starts a private copy of itself. That self-exec requires PRoot.
-        return if (provider.id == "opencode") RuntimeEnvironments.independentLinux(app, distro, LinuxExecPolicy.KERNEL_EXEC)
-        else runtime
+        val policy = if (provider.id == "opencode") LinuxExecPolicy.KERNEL_EXEC else LinuxExecPolicy.DEFAULT
+        return RuntimeEnvironments.independentLinux(app, distro, policy, workspace)
     }
 
     private fun hostWorkspace(selection: String): File? = File(selection).takeIf {
@@ -301,14 +305,13 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
         val known = AgentKind.entries.mapNotNull { AcpPreferences.builtIn(it) }
         val found = (known + registry.orEmpty()).mapNotNull { provider ->
             currentCoroutineContext().ensureActive()
-            val selected = cliRuntime(runtime, provider)
-            val directory = runCatching { resolveDirectory(provider.directory, runtime) }
+            val selected = cliRuntime(runtime, provider, provider.directory)
+            if (!selected.supportsStdio) return@mapNotNull null
+            val directory = runCatching { resolveDirectory(provider.directory, selected) }
                 .getOrNull() ?: return@mapNotNull null
-            val lookupDir = if (RuntimeEnvironments.independentDistro(runtime) != null && hostWorkspace(provider.directory) != null)
-                selected.homePath else directory
-            val config = launchConfig(selected, provider, lookupDir)
+            val config = launchConfig(selected, provider, directory)
             val executable = runCatching {
-                selected.resolveExecutable(config.command.first(), lookupDir, config.environment)
+                selected.resolveExecutable(config.command.first(), directory, config.environment)
             }.getOrNull() ?: return@mapNotNull null
             provider.copy(
                 command = listOf(executable) + config.command.drop(1),
