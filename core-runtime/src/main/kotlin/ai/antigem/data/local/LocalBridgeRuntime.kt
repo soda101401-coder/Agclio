@@ -80,11 +80,12 @@ private class IndependentLinuxBridgeRuntime(
 ) : LocalBridgeRuntime.Foreground {
     override var environment: RuntimeEnvironment.IndependentLinux = selected
         private set
+    private var managedAgy: String? = null
 
     override val executables: BridgeExecutables
         get() = BridgeExecutables(
             bridge = LinuxEnvironmentManager.GUEST_BRIDGE,
-            agy = "${environment.homePath}/.local/bin/agy",
+            agy = managedAgy ?: "${environment.homePath}/.local/bin/agy",
             claude = environment.sharedCliPath("claude") ?: RuntimeBridgeHooks.DEFAULT_CLAUDE_BIN,
             openCode = environment.sharedCliPath("opencode") ?: RuntimeBridgeHooks.DEFAULT_OPENCODE_BIN,
             codex = environment.sharedCliPath("codex") ?: RuntimeBridgeHooks.DEFAULT_CODEX_BIN
@@ -93,7 +94,10 @@ private class IndependentLinuxBridgeRuntime(
     override val launchEnvironment: Map<String, String>
         get() {
             val path = environment.processEnvironmentDefaults().getValue("PATH")
-            return mapOf("PATH" to path)
+            return buildMap {
+                put("PATH", path)
+                if (managedAgy != null) put("AGY_CLI_DISABLE_AUTO_UPDATE", "true")
+            }
         }
 
     override fun isAvailable(): Boolean =
@@ -105,6 +109,7 @@ private class IndependentLinuxBridgeRuntime(
     override suspend fun prepare() {
         val executable = ChrootManager.linuxBridgeFile(selected.context)?.takeIf { it.canExecute() }
             ?: throw java.io.IOException("此 APK 没有可用的 Linux Go Bridge。")
+        managedAgy = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { selected.prepareManagedAgy() }
         environment = selected.withBridge(executable)
     }
 }
