@@ -178,7 +178,7 @@ sealed class RuntimeEnvironment {
         internal fun withBridgeHandoff(directory: File) =
             IndependentLinux(context, distro, policy, workspace, checkNotNull(bridge), directory, tools)
 
-        internal fun terminalArgv(): List<String> = listOf(shell, if (tools.mounts.isEmpty()) "-l" else "-i")
+        internal fun terminalArgv(): List<String> = listOf(shell, if (tools.mounts.isEmpty() && tools.privateCliPaths.isEmpty()) "-l" else "-i")
         override val capabilities get(): RuntimeCapabilities {
             val available = isInstalled && LinuxEnvironmentManager.canExecute(context, policy)
             val packageManager = when (distro) {
