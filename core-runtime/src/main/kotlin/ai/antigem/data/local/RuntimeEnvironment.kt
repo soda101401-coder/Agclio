@@ -160,8 +160,11 @@ sealed class RuntimeEnvironment {
         context: Context, val distro: LinuxTerminalRuntime, private val policy: LinuxExecPolicy,
         private val workspace: File? = null, private val bridge: File? = null,
         private val bridgeHandoff: File? = null,
-        private val tools: SharedTools.Binding = SharedTools.binding(context, distro, policy)
+        tools: SharedTools.Binding? = null
     ) : Owned(context) {
+        // PRoot projections may require disk IO. Resolve at first execution,
+        // not while rendering settings or querying the runtime identity.
+        private val tools: SharedTools.Binding by lazy { tools ?: SharedTools.binding(context, distro, policy) }
         override val identity = RuntimeEnvironmentIdentity("app:linux:${distro.container}", RuntimeEnvironmentType.INDEPENDENT_LINUX)
         override val isInstalled get() = LinuxEnvironmentManager.installed(context, distro)
         override val homePath = "/root"
@@ -178,7 +181,7 @@ sealed class RuntimeEnvironment {
         internal fun withBridgeHandoff(directory: File) =
             IndependentLinux(context, distro, policy, workspace, checkNotNull(bridge), directory, tools)
 
-        internal fun terminalArgv(): List<String> = listOf(shell, if (tools.mounts.isEmpty() && tools.privateCliPaths.isEmpty()) "-l" else "-i")
+        internal fun terminalArgv(): List<String> = listOf(shell, if (tools.mounts.isEmpty() && tools.privateCliPaths.isEmpty() && tools.privateTools.isEmpty()) "-l" else "-i")
         override val capabilities get(): RuntimeCapabilities {
             val available = isInstalled && LinuxEnvironmentManager.canExecute(context, policy)
             val packageManager = when (distro) {
