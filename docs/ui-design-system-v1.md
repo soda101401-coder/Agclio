@@ -8,6 +8,54 @@
 - [第三批：反馈、加载、折叠、执行过程](ui-feedback-and-execution.md)
 - [第四、五批：专用交互、内容与应用容器](ui-specialized-and-app-containers.md)
 
+## 公共组件引用索引
+
+开发时先按场景定位公共入口，读取对应子规范与实际 Kotlin 签名，再传入真实业务状态、内容及回调。索引仅负责查找，视觉和交互定义以对应子规范为准；标为待补齐的能力须先在所属公共层完善，不能当作已存在的 API 或在业务页面复制实现。
+
+| 场景 | 现有公共入口 / 待补齐能力 | 规范 |
+| --- | --- | --- |
+| 主题、布局、颜色、字体、动效 | AntiGemDesign、ThemeTokens、AppMotion（core-ui-theme） | 本文全局令牌 |
+| 卡片、设置、标题 | DsCard、DsGroupedCard、DsSettingsGroup、DsSettingsRow、DsSectionHeader | [基础控件](ui-foundation-controls.md) |
+| 按钮与确认 | DsButton、DsActionPair、DsConfirmDialog、DsContentDialog | [基础控件](ui-foundation-controls.md) |
+| 输入、搜索、密码 | DsTextField、DsStateTextField、DsSearchField、DsPasswordField | [基础控件](ui-foundation-controls.md) |
+| 开关、选择、滑块 | DsSwitch、DsCheckbox、DsRadioButton、DsSlider、DsSlidingSelector | [基础控件](ui-foundation-controls.md) |
+| 锚点菜单、底部浮层、材质 | DsAnchoredPopup、DsActionItem、DsAnchoredChoiceRow、DsActionSheet、DsBottomSheet、DsFloatingPopover | [操作浮层](ui-action-surfaces.md) |
+| 图标、顶栏与列表 | DsIcon、DsRoundedIcons、DsIconButton、DsCircleIconButton、DsTopBar、DsObjectRow、DsCompactRow、DsSelectionToolbar | [列表与图标](ui-list-controls.md) |
+| 分割线 | DsInsetDivider、DsHairlineDivider、DsLabeledDivider | [列表与图标](ui-list-controls.md) |
+| 对象标签、工具栏、滚动条、拖拽 | 复用现有图标、菜单、AppMotion、dsObjectItemMotion；公共组合与通用滚动能力待核对补齐 | [列表与图标](ui-list-controls.md) |
+| Tooltip、触觉与按压 | 现有 AppMotion、平台触觉、公共浮层；Tooltip 契约待补齐 | [操作浮层](ui-action-surfaces.md) |
+| 通知、异常及连接 | AppToastHelper、DsToastNotice、DsHintBanner、DsConnectionNotice | [反馈与执行](ui-feedback-and-execution.md) |
+| 状态、空状态及数字角标 | DsStatusPill、DsEmptyState；按已确认规格完善变体 | [反馈与执行](ui-feedback-and-execution.md) |
+| 进度、加载、骨架屏 | DsProgress、DsIndeterminateTrack、DsActivityIndicator、DsLoadingRow、dsSkeletonBrush、DsSkeletonLine、DsPullToRefresh；确定圆环待补齐 | [反馈与执行](ui-feedback-and-execution.md) |
+| 折叠与执行 | DsDisclosureHeader、DsExpandableContent、AgentExecutionGroup、AgentRequestFrame、TurnStatusPill | [反馈与执行](ui-feedback-and-execution.md)、[专用交互](ui-specialized-and-app-containers.md) |
+| 品牌、正文与指标 | AgentBrandLogo、ModelBrandLogo、ProviderBrandLogo、MarkdownContent、CodeBlock、AssistantMessageFooter、DsMetricTile、DsMetricBar | [专用交互](ui-specialized-and-app-containers.md) |
+| 附件、文件引用、链接、搜索高亮 | 复用现有文件路由与渲染，按公共组合契约补齐 | [专用交互](ui-specialized-and-app-containers.md) |
+| 页面、安装更新、服务账号、权限引导、日志 | DsPageFrame、DsTopBar、DsGroupedCard、DsSettingsRow、公共反馈与操作组件；公共复合能力按现有实现核对后收口 | [应用级容器](ui-specialized-and-app-containers.md) |
+
+基础视觉与状态控件归 core-designsystem，Agent、文件内容和跨业务复合展示按职责归 core-ui-components，导航归 core-navigation，业务与协议状态归各原有模块。公共组件先有可用实现，再迁移调用方；组件变更同步维护索引和对应规范。参数以实际公共 API 为准，不在索引复制全部签名。
+
+## 全局设计令牌与布局
+
+现有 core-ui-theme 的 DesignTokens.kt（AntiGemDesign）、MaterialTheme 及 AppMotion 是全局令牌的实现入口。下表为已确认的默认值与使用范围；各子规范中已明确的专用规格保留，不另建平行令牌体系。
+
+| 范围 | 现有令牌 / 默认值 |
+| --- | --- |
+| 页面水平边距、卡片内距 | spacing.screenHorizontal、spacing.cardPadding：16dp |
+| 常规控件间距 | spacing.sm / md：8 / 12dp |
+| 独立区域间距 | spacing.xxl / sectionGap：24 / 28dp |
+| 输入框 | radii.md：14dp |
+| 大卡片及设置分组外侧 | radii.cardGroup：22dp |
+| 锚点浮层 | radii.popover：24dp |
+| 底部面板及确认弹窗 | radii.sheet：26dp |
+| 聊天输入区 | radii.composer：28dp |
+| 最小有效触控区域 | sizes.touchTarget：48dp；视觉尺寸可依组件契约更紧凑 |
+| 边框 | borders.hairline / thin / focus / strong：0.75 / 1 / 1.5 / 2dp |
+| 阴影层级 | elevation.flat / card / raised / floating / modal：0 / 1 / 3 / 6 / 12dp |
+| 文字 | typography.pageTitle / sectionTitle / rowTitle / rowSubtitle：22 / 13.5 / 16 / 13sp；正文使用 MaterialTheme 排版 |
+| 等宽文本 | typography.codeBlock / codeInline / monoBadge；保留原生终端与编辑器字体配置 |
+
+页面按标题、正文、辅助信息和操作建立清晰层级；字重、行高与字体缩放从已有 typography 读取，正文与辅助文字使用适配实际背景的主题前景，不以降低可读性换取紧凑。颜色、材质、阴影、边框及交互状态统一消费现有主题及语义令牌，特殊规格在所属公共组件内集中定义。布局按可用空间与内容实测宽度响应，窄屏、大字体及横屏优先自然换行、调整排列与滚动，保留必要操作和触控范围；系统 Insets 由唯一宿主管理。动画统一消费 AppMotion 与减少动效设置，保留原生交互契约。
+
 ## UI 文案与功能指南（全量迁移统一规则）
 
 页面服务于用户的实际操作。文案依据功能、当前状态和决策所需信息组织，统一视觉与文案在同一次业务模块迁移中完成。
