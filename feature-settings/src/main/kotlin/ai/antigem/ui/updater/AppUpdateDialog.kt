@@ -42,7 +42,6 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import ai.antigem.data.updater.AppUpdateInfo
 import ai.antigem.data.updater.AppUpdateManager
@@ -69,8 +68,8 @@ fun AppUpdateDialog(
     val onSurfaceVariantColor = MaterialTheme.colorScheme.onSurfaceVariant
     val surfaceVariantColor = MaterialTheme.colorScheme.surfaceVariant
 
-    Dialog(
-        onDismissRequest = {
+    ai.antigem.ui.designsystem.DsContentDialog(
+        onDismiss = {
             if (!updateInfo.isCritical && downloadState !is DownloadState.Downloading) {
                 onDismiss()
             }
@@ -78,20 +77,9 @@ fun AppUpdateDialog(
         properties = DialogProperties(
             dismissOnBackPress = !updateInfo.isCritical && downloadState !is DownloadState.Downloading,
             dismissOnClickOutside = !updateInfo.isCritical && downloadState !is DownloadState.Downloading
-        )
+        ),
+        modifier = Modifier.padding(horizontal = 4.dp)
     ) {
-        Surface(
-            shape = RoundedCornerShape(AntiGemDesign.radii.sheet),
-            color = surfaceColor,
-            tonalElevation = AntiGemDesign.elevation.flat,
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 4.dp)
-                .border(
-                    BorderStroke(AntiGemDesign.borders.hairline, MaterialTheme.colorScheme.outlineVariant),
-                    shape = RoundedCornerShape(AntiGemDesign.radii.sheet)
-                )
-        ) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -371,7 +359,6 @@ fun AppUpdateDialog(
                     )
                 }
             }
-        }
     }
 }
 

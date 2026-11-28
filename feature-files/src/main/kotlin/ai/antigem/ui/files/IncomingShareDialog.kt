@@ -16,6 +16,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
@@ -24,7 +25,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import coil.compose.SubcomposeAsyncImage
 import ai.antigem.data.files.*
@@ -139,12 +139,10 @@ fun IncomingShareDialog(
             )
         }
 
-        is ShareStep.Saving -> Dialog(onDismissRequest = {}, properties = DialogProperties(dismissOnClickOutside = false, dismissOnBackPress = false)) {
-            Surface(
-                shape = RoundedCornerShape(AntiGemDesign.radii.sheet),
-                color = dsGroupedCardColor(),
-                modifier = Modifier.fillMaxWidth()
-            ) {
+        is ShareStep.Saving -> ai.antigem.ui.designsystem.DsContentDialog(
+            onDismiss = {},
+            properties = DialogProperties(dismissOnClickOutside = false, dismissOnBackPress = false)
+        ) {
                 Column(Modifier.padding(22.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     Text(
                         if (s.total > 1) stringResource(R.string.incoming_share_dialog_saving_of, (s.index + 1).toString(), s.total.toString()) else stringResource(R.string.incoming_share_dialog_saving),
@@ -158,7 +156,6 @@ fun IncomingShareDialog(
                         DsLoadingRow(label = s.name)
                     }
                 }
-            }
         }
 
         is ShareStep.Saved -> {
@@ -206,12 +203,11 @@ fun IncomingShareDialog(
             }
         }
 
-        ShareStep.Choose -> Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-            Surface(
-                shape = RoundedCornerShape(AntiGemDesign.radii.sheet),
-                color = dsGroupedCardColor(),
-                modifier = Modifier.fillMaxWidth(0.92f).widthIn(max = 520.dp)
-            ) {
+        ShareStep.Choose -> ai.antigem.ui.designsystem.DsContentDialog(
+            onDismiss = onDismiss,
+            modifier = Modifier.widthIn(max = 520.dp).fillMaxWidth(0.92f),
+            properties = DialogProperties(usePlatformDefaultWidth = false)
+        ) {
                 Column(Modifier.padding(20.dp)) {
                     Text(
                         if (single != null) stringResource(R.string.incoming_share_dialog_file_received) else stringResource(R.string.incoming_share_dialog_files_received, items.size.toString()),
@@ -246,7 +242,7 @@ fun IncomingShareDialog(
                         }
                     }
                     ShareOption(
-                        Icons.Outlined.DriveFolderUpload,
+                        DsRoundedIcons.FolderOpen,
                         if (single != null) "保存到文件夹…" else "全部保存到文件夹…",
                         "可选择任意文件夹，例如某个项目或「下载」",
                         recommended = single == null || !single.kind.isTextual
@@ -259,7 +255,6 @@ fun IncomingShareDialog(
                         modifier = Modifier.align(Alignment.End)
                     )
                 }
-            }
         }
     }
 }
@@ -292,24 +287,16 @@ private fun IncomingPreview(item: IncomingItem) {
 
 @Composable
 private fun ShareOption(icon: ImageVector, title: String, subtitle: String, recommended: Boolean = false, warn: Boolean = false, enabled: Boolean = true, onClick: () -> Unit) {
-    val tint = if (warn) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary
-    Surface(
-        onClick = onClick,
+    ai.antigem.ui.designsystem.DsSettingsRow(
+        title = title,
+        subtitle = subtitle,
+        icon = icon,
         enabled = enabled,
-        shape = RoundedCornerShape(16.dp),
-        color = if (recommended) MaterialTheme.colorScheme.primary.copy(alpha = 0.10f) else MaterialTheme.colorScheme.surfaceContainerLow,
-        border = if (recommended) BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)) else null,
-        modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp)
-    ) {
-        Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.size(40.dp).clip(RoundedCornerShape(12.dp)).background(tint.copy(alpha = 0.12f)), contentAlignment = Alignment.Center) {
-                Icon(icon, null, tint = tint.copy(alpha = if (enabled) 1f else 0.4f), modifier = Modifier.size(21.dp))
-            }
-            Spacer(Modifier.width(14.dp))
-            Column(Modifier.weight(1f)) {
-                Text(title, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface.copy(alpha = if (enabled) 1f else 0.45f))
-                Text(subtitle, fontSize = 12.5.sp, color = if (warn) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-        }
-    }
+        destructive = warn,
+        showChevron = true,
+        modifier = Modifier
+            .clip(RoundedCornerShape(AntiGemDesign.radii.md))
+            .background(if (recommended) ai.antigem.ui.designsystem.dsSoftSelectedFill() else Color.Transparent),
+        onClick = onClick
+    )
 }

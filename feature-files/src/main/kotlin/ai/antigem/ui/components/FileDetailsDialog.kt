@@ -29,7 +29,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.Dialog
 import java.io.File
 import java.text.DecimalFormat
 import java.text.NumberFormat
@@ -115,14 +114,10 @@ fun FileDetailsDialog(
         }
     }
 
-    Dialog(onDismissRequest = onDismiss) {
-        Surface(
-            shape = RoundedCornerShape(AntiGemDesign.radii.sheet),
-            color = dsGroupedCardColor(),
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = AntiGemDesign.spacing.sm)
-        ) {
+    ai.antigem.ui.designsystem.DsContentDialog(
+        onDismiss = onDismiss,
+        modifier = Modifier.padding(horizontal = AntiGemDesign.spacing.sm)
+    ) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -176,7 +171,7 @@ fun FileDetailsDialog(
 
                     val parentPath = remember(path) { File(path).parent ?: "/" }
                     DetailRow(
-                        icon = Icons.Outlined.DriveFileMove,
+                        icon = DsRoundedIcons.Folder,
                         label = stringResource(R.string.file_details_dialog_parent_directory),
                         value = parentPath,
                         isMonospace = true
@@ -226,7 +221,6 @@ fun FileDetailsDialog(
                     modifier = Modifier.fillMaxWidth()
                 )
             }
-        }
     }
 }
 

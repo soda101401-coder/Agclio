@@ -62,7 +62,6 @@ import ai.antigem.ui.designsystem.DsTextField
 import ai.antigem.ui.designsystem.dsGroupedCardColor
 import ai.antigem.ui.designsystem.dsSoftSelectedFill
 import ai.antigem.ui.designsystem.dsTextFieldColors
-import androidx.compose.ui.window.Dialog
 import kotlinx.coroutines.launch
 
 // ---------------- places ----------------
@@ -227,7 +226,7 @@ internal fun EntryActionsSheet(
             if (!entry.isDir && FileKinds.isBrowsableArchive(entry.name)) SheetRow(Icons.Outlined.Inventory2, stringResource(R.string.explorer_dialogs_view_contents), onClick = onViewArchive)
             if (!entry.isDir && FileKinds.isExtractable(entry.name)) {
                 SheetRow(DsRoundedIcons.Unarchive, stringResource(R.string.explorer_dialogs_extract_here), "解压到旁边的同名新文件夹", onClick = onExtractHere)
-                SheetRow(Icons.Outlined.DriveFolderUpload, stringResource(R.string.explorer_dialogs_extract_to), onClick = onExtractTo)
+                SheetRow(DsRoundedIcons.FolderOpen, stringResource(R.string.explorer_dialogs_extract_to), onClick = onExtractTo)
             }
             SheetRow(Icons.Outlined.FolderZip, stringResource(R.string.explorer_dialogs_compress_to_zip), onClick = onCompress)
             SheetRow(DsRoundedIcons.Copy, stringResource(R.string.explorer_dialogs_copy_to), onClick = onCopyTo)
@@ -471,7 +470,7 @@ internal fun CreateSheet(allowProject: Boolean, onFolder: () -> Unit, onFile: ()
         Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp).padding(bottom = 28.dp)) {
             Text(stringResource(R.string.workspace_folder_browser_dialog_create), fontSize = 20.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(start = 10.dp, bottom = 8.dp))
             SheetRow(DsRoundedIcons.FolderAdd, stringResource(R.string.explorer_dialogs_folder), tint = MaterialTheme.colorScheme.primary, onClick = onFolder)
-            SheetRow(Icons.Outlined.NoteAdd, stringResource(R.string.explorer_dialogs_file), "空文件，任意扩展名", tint = MaterialTheme.colorScheme.primary, onClick = onFile)
+            SheetRow(DsRoundedIcons.File, stringResource(R.string.explorer_dialogs_file), "空文件，任意扩展名", tint = MaterialTheme.colorScheme.primary, onClick = onFile)
             if (allowProject) SheetRow(Icons.Outlined.RocketLaunch, stringResource(R.string.explorer_dialogs_project_from_template), "Python、Node.js、Web、Kotlin、C++…", tint = MaterialTheme.colorScheme.primary, onClick = onProject)
         }
     }
@@ -589,12 +588,7 @@ private fun DetailRow(label: String, value: String, mono: Boolean = false, onCop
 
 @Composable
 internal fun ConflictDialog(names: List<String>, move: Boolean, onChoose: (ConflictPolicy) -> Unit, onDismiss: () -> Unit) {
-    Dialog(onDismissRequest = onDismiss) {
-        Surface(
-            shape = RoundedCornerShape(AntiGemDesign.radii.sheet),
-            color = dsGroupedCardColor(),
-            modifier = Modifier.fillMaxWidth()
-        ) {
+    ai.antigem.ui.designsystem.DsContentDialog(onDismiss = onDismiss) {
             Column(Modifier.padding(22.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text(
                     if (names.size == 1) stringResource(R.string.explorer_dialogs_already_exists, (names.first()).toString()) else stringResource(R.string.explorer_dialogs_items_already_exist_here, names.size.toString()),
@@ -615,23 +609,15 @@ internal fun ConflictDialog(names: List<String>, move: Boolean, onChoose: (Confl
                     modifier = Modifier.align(Alignment.End)
                 )
             }
-        }
     }
 }
 
 @Composable
 private fun ChoiceButton(icon: ImageVector, title: String, subtitle: String, danger: Boolean = false, onClick: () -> Unit) {
-    val tint = if (danger) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary
-    Surface(onClick = onClick, shape = RoundedCornerShape(12.dp), color = tint.copy(alpha = 0.08f), modifier = Modifier.fillMaxWidth()) {
-        Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
-            Icon(icon, null, tint = tint, modifier = Modifier.size(20.dp))
-            Spacer(Modifier.width(12.dp))
-            Column {
-                Text(title, fontWeight = FontWeight.SemiBold, fontSize = 14.sp, color = if (danger) tint else MaterialTheme.colorScheme.onSurface)
-                Text(subtitle, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-        }
-    }
+    ai.antigem.ui.designsystem.DsSettingsRow(
+        title = title, subtitle = subtitle, icon = icon,
+        destructive = danger, onClick = onClick
+    )
 }
 
 // ---------------- archive contents ----------------
@@ -732,7 +718,7 @@ internal fun ViewOptionsContent(
                     SortBy.TYPE -> R.string.file_details_dialog_type
                 })) },
                 leadingIcon = { Icon(when (sort) {
-                    SortBy.NAME -> Icons.Outlined.SortByAlpha
+                    SortBy.NAME -> DsRoundedIcons.Sort
                     SortBy.DATE -> Icons.Outlined.Schedule
                     SortBy.SIZE -> DsRoundedIcons.Sort
                     SortBy.TYPE -> DsRoundedIcons.File
