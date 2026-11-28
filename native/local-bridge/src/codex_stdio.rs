@@ -46,6 +46,41 @@ struct Session {
 }
 
 #[derive(Deserialize)]
+pub(crate) struct LaunchPlan {
+    argv: Vec<String>,
+    cwd: String,
+    env: BTreeMap<String, String>,
+    label: String,
+}
+
+impl LaunchPlan {
+    pub(crate) fn direct(binary: &str) -> io::Result<Self> {
+        Ok(Self {
+            argv: vec![binary.into(), "app-server".into()],
+            cwd: std::env::current_dir()?.to_string_lossy().into_owned(),
+            env: std::env::vars_os()
+                .filter_map(|(key, value)| {
+                    Some((key.into_string().ok()?, value.into_string().ok()?))
+                })
+                .collect(),
+            label: binary.into(),
+        })
+    }
+
+    pub(crate) fn read(path: &str) -> io::Result<Self> {
+        use std::io::Read;
+        let mut bytes = Vec::new();
+        std::fs::File::open(path)?
+            .take(256 * 1024 + 1)
+            .read_to_end(&mut bytes)?;
+        if bytes.len() > 256 * 1024 {
+            return Err(io::Error::other("Codex launch plan is too large"));
+        }
+        Ok(serde_json::from_slice(&bytes)?)
+    }
+}
+
+#[derive(Deserialize)]
 struct Rpc {
     method: String,
     #[serde(default)]
@@ -60,10 +95,15 @@ fn failed(message: &str) -> Value {
 impl Codex {
     pub(crate) async fn start(
         core: &str,
-        binary: &str,
+        plan: LaunchPlan,
         shutdown: watch::Receiver<bool>,
     ) -> io::Result<Self> {
-        if !std::path::Path::new(core).is_absolute() || !std::path::Path::new(binary).is_absolute()
+        if !std::path::Path::new(core).is_absolute()
+            || !plan
+                .argv
+                .first()
+                .is_some_and(|exe| std::path::Path::new(exe).is_absolute())
+            || !std::path::Path::new(&plan.cwd).is_absolute()
         {
             return Err(io::Error::other(
                 "runtime core and Codex paths must be absolute",
@@ -74,6 +114,8 @@ impl Codex {
         let nonce = format!("{parent:032x}");
         let mut child = Command::new(core)
             .args(["stdio-v1", &nonce, &parent.to_string()])
+            .current_dir(&plan.cwd)
+            .env_clear()
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::inherit())
@@ -86,12 +128,12 @@ impl Codex {
         if handshake != expected.as_bytes() {
             return Err(io::Error::other("invalid runtime core handshake"));
         }
-        let env: BTreeMap<_, _> = std::env::vars_os()
-            .filter_map(|(key, value)| Some((key.into_string().ok()?, value.into_string().ok()?)))
-            .collect();
         let launch = serde_json::to_vec(&json!({
-            "argv": [binary, "app-server"], "env": env, "owned_tree": true,
+            "argv": plan.argv, "env": plan.env, "owned_tree": true,
         }))?;
+        if launch.len() > 256 * 1024 {
+            return Err(io::Error::other("Codex launch request is too large"));
+        }
         writer
             .write_all(&(launch.len() as u32).to_be_bytes())
             .await?;
@@ -105,7 +147,7 @@ impl Codex {
             })),
             writer: Arc::new(Mutex::new(Some(writer))),
             events,
-            binary: binary.into(),
+            binary: plan.label.into(),
         };
         let receiver = server.clone();
         tokio::spawn(async move {

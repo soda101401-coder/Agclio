@@ -530,8 +530,13 @@ def direct_codex(binary, core, cli):
         token = Path(work) / "token"
         token.write_text("Abcd01234567\n")
         auth = {"X-AgABCD01234567_9QX": "1"}
-        args = ("--token-file", str(token), "--codex-stdio", core, cli)
-        with start(binary, *args, env={**os.environ, "CODEX_HOME": work}) as (port, _):
+        plan = Path(work) / "launch.json"
+        plan.write_text(json.dumps({
+            "argv": [cli, "app-server"], "cwd": work, "label": cli,
+            "env": {**os.environ, "CODEX_HOME": work},
+        }))
+        args = ("--token-file", str(token), "--codex-launch-plan", core, str(plan))
+        with start(binary, *args) as (port, _):
             assert request(port, "/api/codex/status")[0] == 401
             assert json.loads(request(port, "/api/codex/status", auth)[2])["running"]
 

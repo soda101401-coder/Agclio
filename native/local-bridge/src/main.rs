@@ -102,9 +102,14 @@ struct Ready {
 async fn main() -> Result<(), Box<dyn Error>> {
     let args: Vec<_> = env::args().skip(1).collect();
     let (base_args, direct_codex) = match args.as_slice() {
-        [base @ .., flag, core, executable] if flag == "--codex-stdio" => {
-            (base, Some((core.as_str(), executable.as_str())))
-        }
+        [base @ .., flag, core, executable] if flag == "--codex-stdio" => (
+            base,
+            Some((core.as_str(), codex_stdio::LaunchPlan::direct(executable)?)),
+        ),
+        [base @ .., flag, core, plan] if flag == "--codex-launch-plan" => (
+            base,
+            Some((core.as_str(), codex_stdio::LaunchPlan::read(plan)?)),
+        ),
         _ => (args.as_slice(), None),
     };
     let (port, auth, mut opencode, mut legacy_go) = match base_args {
@@ -134,7 +139,7 @@ async fn main() -> Result<(), Box<dyn Error>> {
             };
             (port, Some(auth::Auth::from_file(Path::new(token_file))?), upstream, legacy)
         }
-        _ => return Err("usage: agclio-local-bridge --port PORT [--token-file PATH [--opencode-endpoint-file PATH | --opencode-port PORT --opencode-password-file PATH] [--legacy-go-port PORT --legacy-go-token-file PATH] [--codex-stdio RUNTIME_CORE CODEX]]".into()),
+        _ => return Err("usage: agclio-local-bridge --port PORT [--token-file PATH [--opencode-endpoint-file PATH | --opencode-port PORT --opencode-password-file PATH] [--legacy-go-port PORT --legacy-go-token-file PATH] [--codex-stdio RUNTIME_CORE CODEX | --codex-launch-plan RUNTIME_CORE FILE]]".into()),
     };
 
     if direct_codex.is_some() && (auth.is_none() || legacy_go.is_some()) {
@@ -178,9 +183,9 @@ async fn main() -> Result<(), Box<dyn Error>> {
                 .route("/api/server/info", any(server_info::info))
                 .route("/api/status", any(status));
         }
-        if let Some((core, executable)) = direct_codex {
+        if let Some((core, plan)) = direct_codex {
             protected = protected.merge(
-                codex_stdio::Codex::start(core, executable, shutdown.clone())
+                codex_stdio::Codex::start(core, plan, shutdown.clone())
                     .await?
                     .routes(),
             );

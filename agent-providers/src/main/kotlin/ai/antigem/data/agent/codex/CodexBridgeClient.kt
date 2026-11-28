@@ -1,6 +1,9 @@
 package ai.antigem.data.agent.codex
 
 import ai.antigem.data.local.RustBridgeRelay
+import ai.antigem.data.local.RustCodexRuntime
+import ai.antigem.data.local.RustLocalBridge
+import android.content.Context
 
 import ai.antigem.data.agent.opencode.bool
 import ai.antigem.data.agent.opencode.long
@@ -24,6 +27,8 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
+import okhttp3.HttpUrl.Companion.toHttpUrl
+import okhttp3.OkHttpClient
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
@@ -91,7 +96,10 @@ sealed class CodexSocketEvent {
  * the one the VSCode extension speaks) for every Codex chat: [rpc] calls one of its methods, [events] follows every
  * notification and request it sends, and [reply] answers a request (approval, question).
  */
-class CodexBridgeClient(private val bridge: AgyBridgeService = AgyBridgeService.instance) {
+class CodexBridgeClient(
+    private val bridge: AgyBridgeService = AgyBridgeService.instance,
+    private val context: Context? = null,
+) {
     private val jsonType = "application/json".toMediaType()
 
     private fun url(path: String) = AuthPreferences.currentBridgeHttpUrl.trimEnd('/') + "/api/codex" + path
@@ -99,8 +107,29 @@ class CodexBridgeClient(private val bridge: AgyBridgeService = AgyBridgeService.
     /** A cold app-server start can take a while on a phone (the bridge waits up to 45 s). */
     private val client by lazy { bridge.client.newBuilder().readTimeout(150, TimeUnit.SECONDS).build() }
 
-    private suspend fun execute(request: Request, http: okhttp3.OkHttpClient = client): String = withContext(Dispatchers.IO) {
-        http.newCall(request).execute().use { resp ->
+    private val directClient by lazy {
+        OkHttpClient.Builder().proxy(java.net.Proxy.NO_PROXY)
+            .retryOnConnectionFailure(false).readTimeout(150, TimeUnit.SECONDS)
+            .pingInterval(15, TimeUnit.SECONDS).build()
+    }
+
+    private suspend fun direct(restart: Boolean = false) =
+        context?.let { RustCodexRuntime.session(it, restart) }
+
+    private fun directRequest(request: Request, session: RustLocalBridge.Session): Request {
+        val target = session.baseUrl.toHttpUrl()
+        return request.newBuilder()
+            .url(request.url.newBuilder().scheme(target.scheme).host(target.host).port(target.port).build())
+            .header(session.authHeaderName, "1")
+            .build()
+    }
+
+    private suspend fun execute(request: Request, http: OkHttpClient = client): String = withContext(Dispatchers.IO) {
+        val path = request.url.encodedPath
+        val local = if (path in setOf("/api/codex/status", "/api/codex/rpc", "/api/codex/requests") ||
+            (path.startsWith("/api/codex/requests/") && path.endsWith("/reply"))) direct() else null
+        val call = if (local == null) http.newCall(request) else directClient.newCall(directRequest(request, local))
+        call.execute().use { resp ->
             val text = resp.body?.string().orEmpty()
             val isJson = text.trimStart().let { it.startsWith("{") || it.startsWith("[") }
             if (resp.code == 404 && !isJson) throw CodexUnavailableException("这个服务器还不支持 Codex，请更新并重启服务器。", outdated = true)
@@ -196,7 +225,18 @@ class CodexBridgeClient(private val bridge: AgyBridgeService = AgyBridgeService.
                 close()
             }
         }
-        val ws = bridge.wsClient.newWebSocket(Request.Builder().url(wsUrl).build(), listener)
+        val request = Request.Builder().url(wsUrl).build()
+        val local = try {
+            direct()
+        } catch (cancelled: kotlinx.coroutines.CancellationException) {
+            throw cancelled
+        } catch (failure: Exception) {
+            trySend(CodexSocketEvent.Closed(failure.message))
+            close()
+            return@callbackFlow
+        }
+        val ws = if (local == null) bridge.wsClient.newWebSocket(request, listener)
+        else directClient.newWebSocket(directRequest(request, local), listener)
         awaitClose { ws.close(1000, null) }
         // never drop a frame: a lost turn/completed would leave the chat running forever
     }.buffer(Channel.UNLIMITED)
@@ -243,6 +283,7 @@ class CodexBridgeClient(private val bridge: AgyBridgeService = AgyBridgeService.
     }
 
     suspend fun restart(): Result<Unit> = runCatching {
+        if (direct(restart = true) != null) return@runCatching
         val r = CodexJson.decodeFromString<SimpleResponse>(execute(post("/restart", JsonObject(emptyMap()))))
         if (!r.success) error(r.error ?: "无法重启 Codex")
     }

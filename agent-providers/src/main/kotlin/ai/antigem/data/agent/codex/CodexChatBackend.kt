@@ -99,7 +99,7 @@ class CodexChatBackend(
     private val backendScope: CoroutineScope,
     private val store: ChatSessionStore,
     val prefs: CodexPreferences,
-    val client: CodexBridgeClient = CodexBridgeClient(),
+    val client: CodexBridgeClient = CodexBridgeClient(context = application),
 ) : AgentChatBackend {
 
     override val kind = AgentKind.CODEX
@@ -271,7 +271,10 @@ class CodexChatBackend(
         eventsJob?.cancel(); eventsJob = null
         detach()
         _conversations.value = emptyList()
-        backendScope.launch(worker) { localConversations.clear() }
+        backendScope.launch(worker) {
+            localConversations.clear()
+            runCatching { ai.antigem.data.local.RustCodexRuntime.stop() }
+        }
     }
 
     /** Leaves the chat on screen (another agent's chat opens). */
