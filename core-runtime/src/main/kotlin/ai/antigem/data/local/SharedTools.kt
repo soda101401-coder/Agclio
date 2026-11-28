@@ -113,8 +113,10 @@ object SharedTools {
         Mount(release.absolutePath, guest, if (id == "codex") "$guest/bin" else guest)
     }.getOrNull()
 
-    internal fun hasPortableCli(context: Context, id: String): Boolean =
-        bindCli(root(context), id, RuntimeLibc.GLIBC) != null
+    internal fun portableCliVersion(context: Context, id: String): String? =
+        bindCli(root(context), id, RuntimeLibc.GLIBC)?.let { File(it.source).name }
+
+    internal fun hasPortableCli(context: Context, id: String): Boolean = portableCliVersion(context, id) != null
 
     fun version(context: Context, tool: SharedTool): String? = activeRelease(root(context), tool)?.name
 
