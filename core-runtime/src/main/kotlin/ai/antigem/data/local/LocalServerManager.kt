@@ -235,6 +235,10 @@ object LocalServerManager {
         }
 
         val runtime = environment.bridgeRuntime() ?: return
+        if (environment.identity.type == RuntimeEnvironmentType.INDEPENDENT_LINUX && !runtime.isAvailable()) {
+            _status.value = LocalServerStatus.Error("独立 Linux 执行器或 Linux Go Bridge 不可用。")
+            return
+        }
         val previousDetached = detachedRuntime
         val previousEnvironment = previousDetached?.environment ?: existingSession?.runtime
         if (previousEnvironment != null && previousEnvironment.identity != environment.identity) {
@@ -283,7 +287,12 @@ object LocalServerManager {
                 withTimeoutOrNull(5_000L) { while (bridgeStillUp(healthUrl)) delay(250) }
             }
         }
-        foreground.prepare()
+        try {
+            foreground.prepare()
+        } catch (error: java.io.IOException) {
+            _status.value = LocalServerStatus.Error(error.message ?: "无法准备本地 Bridge。")
+            return
+        }
         val command = resolveServerCommand(appContext, runtime.executables, bridgeUrl)
         val launchEnvironment = foreground.launchEnvironment.entries.joinToString(" ", prefix = "env ", postfix = " ") {
             "${it.key}='${it.value.replace("'", "'\"'\"'")}'"
@@ -300,7 +309,7 @@ object LocalServerManager {
                 initialCommand = "exec $launchEnvironment$command",
                 execShellAfterCommand = false,
                 showExitNotice = false,
-                runtime = environment,
+                runtime = foreground.environment,
                 initialCols = 80,
                 initialRows = 24
             )
