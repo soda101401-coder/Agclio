@@ -1,5 +1,6 @@
 package ai.antigem.ui.settings
 
+import ai.antigem.ui.designsystem.DsLogPanel
 import ai.antigem.ui.designsystem.DsRoundedIcons
 
 import ai.antigem.core.resources.R
@@ -341,7 +342,7 @@ private fun StatusCard(state: AdbConnectManager.State, cardBg: Color) {
         DsSettingsRow(title = "ADB", subtitle = subtitle, icon = DsRoundedIcons.Device,
             trailing = {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(title, style = AntiGemDesign.typography.rowSubtitle, color = tint)
+                    DsStatusPill(label = title, dotColor = tint)
                     DsIconButton(icon = DsRoundedIcons.Refresh, label = stringResource(R.string.agent_sheet_ui_refresh),
                         onClick = { AdbConnectManager.refreshAndConnect() }, enabled = !state.refreshing, loading = state.refreshing)
                 }
@@ -363,7 +364,7 @@ internal fun StepCard(
         Column(Modifier.fillMaxWidth().padding(SettingsDesign.PageGutter), verticalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.md)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(title, style = AntiGemDesign.typography.rowTitle, modifier = Modifier.weight(1f))
-                badge?.let { Text(it, style = AntiGemDesign.typography.rowSubtitle, color = badgeColor) }
+                badge?.let { DsStatusPill(label = it, dotColor = badgeColor) }
             }
             content()
         }
@@ -378,10 +379,8 @@ private fun PairingSteps() {
             "点「使用配对码配对设备」。",
             "下拉通知栏，把 6 位配对码填进 Agclio 的通知里。",
         ).forEachIndexed { i, text -> Hint("${i + 1}. $text") }
-        Text(
-            stringResource(R.string.adb_connect_screen_stay_in_settings_while_you_do_this),
-            style = AntiGemDesign.typography.rowSubtitle, color = Amber
-        )
+        DsHintBanner(text = stringResource(R.string.adb_connect_screen_stay_in_settings_while_you_do_this),
+            tone = DsStatusTone.WARNING)
     }
 }
 
@@ -468,17 +467,7 @@ internal fun Mono(text: String) = Surface(shape = RoundedCornerShape(AntiGemDesi
 
 @Composable
 internal fun LogBox(lines: List<String>) {
-    val scroll = rememberScrollState()
-    val reducedMotion = AntiGemDesign.reducedMotion
-    LaunchedEffect(lines.size, reducedMotion) {
-        if (reducedMotion) scroll.scrollTo(scroll.maxValue) else scroll.animateScrollTo(scroll.maxValue)
-    }
-    Box(
-        Modifier.fillMaxWidth().heightIn(max = 180.dp).clip(RoundedCornerShape(AntiGemDesign.radii.sm))
-            .background(AppColors.terminalBg).verticalScroll(scroll).padding(AntiGemDesign.spacing.sm)
-    ) {
-        Text(lines.joinToString("\n"), style = AntiGemDesign.typography.codeBlock, color = AppColors.terminalFg)
-    }
+    DsLogPanel(lines = lines, maxHeight = 180.dp)
 }
 
 /** Shared entry row for complex feature guides (per V1 copy & feature guide governance). */

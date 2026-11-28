@@ -3,6 +3,11 @@ package ai.antigem.ui.designsystem
 import ai.antigem.core.resources.R
 import ai.antigem.theme.AntiGemDesign
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.scrollBy
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -52,7 +57,8 @@ fun DsLogPanel(
     }
     LaunchedEffect(lines.size, lines.lastOrNull(), following) {
         if (following && lines.isNotEmpty() && !state.isScrollInProgress) {
-            state.scrollToItem(lines.lastIndex, scrollOffset = Int.MAX_VALUE)
+            state.scrollToItem(lines.lastIndex)
+            state.layoutInfo.visibleItemsInfo.lastOrNull()?.let { state.scrollBy(it.size.toFloat()) }
         }
     }
     Column(modifier.fillMaxWidth(), horizontalAlignment = Alignment.End) {
@@ -65,6 +71,57 @@ fun DsLogPanel(
             contentPadding = PaddingValues(AntiGemDesign.spacing.sm)
         ) {
             items(lines) { line -> lineContent(line) }
+        }
+        if (!following) {
+            DsButton(stringResource(R.string.chat_screen_jump_to_bottom), onClick = { following = true },
+                kind = DsButtonKind.TEXT)
+        }
+    }
+}
+
+/** Selectable text logs preserve full-text copying and optional horizontal reading. */
+@Composable
+fun DsTextLogPanel(
+    text: String,
+    modifier: Modifier = Modifier,
+    maxHeight: Dp = 240.dp,
+    horizontal: Boolean = false
+) {
+    val state = rememberScrollState()
+    val horizontalState = rememberScrollState()
+    var following by remember { mutableStateOf(true) }
+    val connection = remember(state) {
+        object : NestedScrollConnection {
+            override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
+                if (source == NestedScrollSource.UserInput && available.y > 0f && state.canScrollBackward) {
+                    following = false
+                }
+                return Offset.Zero
+            }
+        }
+    }
+    LaunchedEffect(state) {
+        snapshotFlow { state.isScrollInProgress to state.canScrollForward }.collect { (scrolling, canForward) ->
+            if (!scrolling && !canForward) following = true
+        }
+    }
+    LaunchedEffect(text, state.maxValue, following) {
+        if (following && state.maxValue != Int.MAX_VALUE && !state.isScrollInProgress) {
+            state.scrollTo(state.maxValue)
+        }
+    }
+    Column(modifier.fillMaxWidth(), horizontalAlignment = Alignment.End) {
+        Box(Modifier.fillMaxWidth().heightIn(max = maxHeight)
+            .clip(RoundedCornerShape(AntiGemDesign.radii.md))
+            .background(dsGroupedCanvasColor())
+            .nestedScroll(connection)
+            .verticalScroll(state)
+            .then(if (horizontal) Modifier.horizontalScroll(horizontalState) else Modifier)
+            .padding(AntiGemDesign.spacing.sm)) {
+            SelectionContainer {
+                Text(text, style = AntiGemDesign.typography.codeBlock,
+                    color = MaterialTheme.colorScheme.onSurface, softWrap = !horizontal)
+            }
         }
         if (!following) {
             DsButton(stringResource(R.string.chat_screen_jump_to_bottom), onClick = { following = true },

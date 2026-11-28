@@ -1,5 +1,6 @@
 package ai.antigem.ui.settings
 
+import ai.antigem.ui.designsystem.DsTextLogPanel
 import ai.antigem.ui.designsystem.DsStatusPill
 import ai.antigem.data.local.TermuxStorageSetupManager
 import ai.antigem.ui.components.rememberStoragePermission
@@ -1433,11 +1434,8 @@ private fun PortForwardsCard(cardBg: Color, subtle: Color, reservedPorts: Set<In
 
 @Composable
 private fun StatusLine(online: Boolean, label: String, address: String) {
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        Surface(Modifier.size(8.dp), shape = CircleShape, color = if (online) QuotaGreen else AppColors.danger) {}
-        Spacer(Modifier.width(6.dp))
-        Text("$label: " + if (online) "已连接" else if (address == "地址无效") address else "未连接", style = AntiGemDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.onSurfaceVariant)
-    }
+    DsStatusPill(label = "$label: " + if (online) "已连接" else if (address == "地址无效") address else "未连接",
+        tone = if (online) DsStatusTone.SUCCESS else DsStatusTone.NEUTRAL, lifecycleDot = true)
 }
 
 @Composable
@@ -1491,12 +1489,6 @@ private fun ServerLogDialog(context: Context, onDismiss: () -> Unit) {
         onConfirm = { RemoteServerManager.refreshLog(context) },
         onDismiss = onDismiss
     ) {
-        Column(Modifier.height(340.dp).verticalScroll(rememberScrollState(), reverseScrolling = true)) {
-            Text(
-                log.ifBlank { "（空：桥接还没有输出，或 SSH 未连接）" },
-                style = AntiGemDesign.typography.codeBlock,
-                color = MaterialTheme.colorScheme.onSurface
-            )
-        }
+        DsTextLogPanel(text = log.ifBlank { "（空：桥接还没有输出，或 SSH 未连接）" }, maxHeight = 340.dp)
     }
 }

@@ -30,8 +30,8 @@ internal fun DevToolMenu(entries: List<DevToolEntry>, cardBg: Color) {
         DsSettingsRow(title = entry.title, icon = entry.icon, enabled = entry.enabled,
             trailing = entry.status?.let { status ->
                 @Composable {
-                    Text(status, style = AntiGemDesign.typography.rowSubtitle,
-                        color = if (entry.ready) QuotaGreen else MaterialTheme.colorScheme.onSurfaceVariant)
+                    DsStatusPill(label = status, tone = if (entry.ready) DsStatusTone.SUCCESS else DsStatusTone.NEUTRAL,
+                        lifecycleDot = true)
                 }
             },
             showChevron = !entry.statusOnly, onClick = if (entry.statusOnly) null else entry.onClick)
@@ -77,8 +77,7 @@ internal fun DevToolSetupFiles(cardBg: Color, version: String?, update: String?,
         Column(Modifier.padding(SettingsDesign.PageGutter), verticalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.md)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text("安装文件", style = AntiGemDesign.typography.rowTitle, modifier = Modifier.weight(1f))
-                Text(version?.let { "v$it" } ?: "未下载", style = AntiGemDesign.typography.rowSubtitle,
-                    color = if (version != null) QuotaGreen else MaterialTheme.colorScheme.onSurfaceVariant)
+                DsStatusPill(label = version?.let { "v$it" } ?: "未下载")
             }
             Hint(description)
             DevToolSource(source, defaultSource, !busy, onSource)

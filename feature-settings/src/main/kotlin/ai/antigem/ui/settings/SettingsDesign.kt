@@ -1,5 +1,6 @@
 package ai.antigem.ui.settings
 
+import ai.antigem.ui.designsystem.DsTextLogPanel
 import ai.antigem.ui.designsystem.DsSlidingSelectorSize
 import ai.antigem.ui.designsystem.DsActivityIndicator
 
@@ -455,10 +456,7 @@ internal fun AgentCliJobFeedback(kind: String, running: Boolean, exitCode: Int?,
         if (log.isNotBlank()) {
             DsDisclosureHeader(stringResource(R.string.agclio_cli_log), expanded, { expanded = !expanded }, compact = true)
             DsExpandableContent(expanded) {
-                SelectionContainer {
-                    Text(log, style = MaterialTheme.typography.bodySmall, fontFamily = FontFamily.Monospace,
-                        modifier = Modifier.fillMaxWidth().heightIn(max = 240.dp).verticalScroll(rememberScrollState()).padding(AntiGemDesign.spacing.sm))
-                }
+                DsTextLogPanel(text = log)
             }
         }
     }

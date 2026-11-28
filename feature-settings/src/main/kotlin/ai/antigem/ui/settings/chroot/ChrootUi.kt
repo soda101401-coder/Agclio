@@ -1,5 +1,6 @@
 package ai.antigem.ui.settings.chroot
 
+import ai.antigem.ui.designsystem.DsTextLogPanel
 import ai.antigem.ui.designsystem.dsGroupedCanvasColor
 import androidx.compose.ui.semantics.Role
 
@@ -149,16 +150,8 @@ internal fun ChrootNote(text: String, color: Color = MaterialTheme.colorScheme.o
 /** A scrolling log (monospace), following its end. */
 @Composable
 internal fun ChrootLog(lines: List<String>, maxHeight: Int = 260) {
-    val scroll = rememberScrollState()
-    LaunchedEffect(lines.size) { scroll.scrollTo(scroll.maxValue) }
-    Surface(shape = RoundedCornerShape(AntiGemDesign.radii.sm), color = dsGroupedCanvasColor(), modifier = Modifier.fillMaxWidth()) {
-        Box(Modifier.heightIn(max = maxHeight.dp).verticalScroll(scroll).horizontalScroll(rememberScrollState()).padding(10.dp)) {
-            Text(
-                lines.takeLast(400).joinToString("\n").ifEmpty { "…" },
-                style = AntiGemDesign.typography.codeBlock, color = MaterialTheme.colorScheme.onSurface
-            )
-        }
-    }
+    DsTextLogPanel(text = lines.takeLast(400).joinToString("\n").ifEmpty { "…" },
+        maxHeight = maxHeight.dp, horizontal = true)
 }
 
 internal fun formatKb(kb: Long): String = when {
