@@ -208,7 +208,8 @@ fun ChatInputBar(
                                 start = 12.dp,
                                 end = 12.dp,
                                 top = if (contextState != null && contextAtTop) 0.dp else 8.dp,
-                                bottom = if (showContextProgress) 0.dp else 8.dp
+                                // Without a bottom context track, keep only the normal control-to-edge inset.
+                                bottom = if (showContextProgress) 0.dp else 4.dp
                             )
                     ) {
                         if (contextState != null && contextAtTop) {
@@ -569,7 +570,7 @@ fun ChatInputBar(
                                 start = 2.dp,
                                 end = 2.dp,
                                 top = 4.dp,
-                                bottom = if (showContextProgress) 2.dp else 4.dp
+                                bottom = 2.dp
                             ),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
@@ -666,7 +667,7 @@ fun ChatInputBar(
                     }
 
                     // Bottom position retains the original 2dp progress line.
-                    if (contextState != null && !contextAtTop) {
+                    if (showContextProgress && contextState != null) {
                         EmbeddedContextProgressLine(
                             contextState = contextState,
                             isDark = isDark,
