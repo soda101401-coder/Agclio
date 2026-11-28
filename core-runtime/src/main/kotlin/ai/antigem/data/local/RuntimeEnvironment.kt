@@ -158,15 +158,21 @@ sealed class RuntimeEnvironment {
 
     internal class IndependentLinux(
         context: Context, val distro: LinuxTerminalRuntime, private val policy: LinuxExecPolicy,
-        private val workspace: File? = null
+        private val workspace: File? = null, private val bridge: File? = null,
+        private val bridgeHandoff: File? = null,
+        private val tools: SharedTools.Binding = SharedTools.binding(context, distro, policy)
     ) : Owned(context) {
-        private val tools = SharedTools.binding(context, distro, policy)
         override val identity = RuntimeEnvironmentIdentity("app:linux:${distro.container}", RuntimeEnvironmentType.INDEPENDENT_LINUX)
         override val isInstalled get() = LinuxEnvironmentManager.installed(context, distro)
         override val homePath = "/root"
         override val temporaryPath = "/tmp"
         override val projectsPath = "/workspace"
         override val shell = "/bin/sh"
+        internal fun withBridge(executable: File) = IndependentLinux(context, distro, policy, workspace, executable, tools = tools)
+
+        internal fun withBridgeHandoff(directory: File) =
+            IndependentLinux(context, distro, policy, workspace, checkNotNull(bridge), directory, tools)
+
         internal fun terminalArgv(): List<String> = listOf(shell, if (tools.mounts.isEmpty()) "-l" else "-i")
         override val capabilities get(): RuntimeCapabilities {
             val available = isInstalled && LinuxEnvironmentManager.canExecute(context, policy)
@@ -187,7 +193,7 @@ sealed class RuntimeEnvironment {
                 "This runtime is bound to another workspace"
             }
             return LinuxEnvironmentManager.launchPlan(context, distro,
-                request.copy(workspace = request.workspace ?: workspace), policy, tools)
+                request.copy(workspace = request.workspace ?: workspace), policy, tools, bridge, bridgeHandoff)
         }
     }
 

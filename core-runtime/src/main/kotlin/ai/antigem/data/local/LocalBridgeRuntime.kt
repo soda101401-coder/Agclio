@@ -38,6 +38,7 @@ internal data class DetachedBridgePreparation(
 internal fun RuntimeEnvironment.bridgeRuntime(): LocalBridgeRuntime? = when (this) {
     is RuntimeEnvironment.Termux -> TermuxBridgeRuntime(this)
     is RuntimeEnvironment.Ubuntu -> UbuntuBridgeRuntime(this)
+    is RuntimeEnvironment.IndependentLinux -> IndependentLinuxBridgeRuntime(this)
     else -> null
 }
 
@@ -71,6 +72,40 @@ private class TermuxBridgeRuntime(
         TermuxRelocation.ensurePackageHooks(context)
         LocalEnvironmentManager.ensureTermuxApiDispatcher(context)
         LocalEnvironmentManager.ensureTermuxApiPackage(context)
+    }
+}
+
+private class IndependentLinuxBridgeRuntime(
+    private val selected: RuntimeEnvironment.IndependentLinux
+) : LocalBridgeRuntime.Foreground {
+    override var environment: RuntimeEnvironment.IndependentLinux = selected
+        private set
+
+    override val executables = BridgeExecutables(
+        bridge = LinuxEnvironmentManager.GUEST_BRIDGE,
+        agy = RuntimeBridgeHooks.DEFAULT_AGY_BIN,
+        claude = RuntimeBridgeHooks.DEFAULT_CLAUDE_BIN,
+        openCode = RuntimeBridgeHooks.DEFAULT_OPENCODE_BIN,
+        codex = RuntimeBridgeHooks.DEFAULT_CODEX_BIN
+    )
+
+    override val launchEnvironment: Map<String, String>
+        get() {
+            val path = environment.processEnvironmentDefaults().getValue("PATH")
+            val home = environment.homePath
+            return mapOf("PATH" to "$path:$home/.local/bin:$home/.opencode/bin")
+        }
+
+    override fun isAvailable(): Boolean =
+        selected.supportsStdio && ChrootManager.hasLinuxBridgeAsset(selected.context)
+
+    // The APK bundle is fixed for the lifetime of the app process.
+    override fun syncExecutable() = false
+
+    override suspend fun prepare() {
+        val executable = ChrootManager.linuxBridgeFile(selected.context)?.takeIf { it.canExecute() }
+            ?: throw java.io.IOException("此 APK 没有可用的 Linux Go Bridge。")
+        environment = selected.withBridge(executable)
     }
 }
 

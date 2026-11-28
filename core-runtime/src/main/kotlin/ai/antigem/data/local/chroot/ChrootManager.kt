@@ -637,6 +637,10 @@ object ChrootManager {
 
     /** This app's Linux build of the bridge (a static binary; the Termux one needs Android's linker), unpacked once per app version. */
     @Synchronized
+    internal fun hasLinuxBridgeAsset(context: Context): Boolean =
+        runCatching { context.assets.open(LINUX_BRIDGE_ASSET).use { true } }.getOrDefault(false)
+
+    @Synchronized
     fun linuxBridgeFile(context: Context): File? {
         val dir = File(context.applicationContext.filesDir, "chroot").apply { mkdirs() }
         val file = File(dir, "agy_ide_bridge_linux")

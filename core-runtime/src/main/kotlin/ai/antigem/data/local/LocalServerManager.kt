@@ -235,6 +235,10 @@ object LocalServerManager {
         }
 
         val runtime = environment.bridgeRuntime() ?: return
+        if (environment.identity.type == RuntimeEnvironmentType.INDEPENDENT_LINUX && !runtime.isAvailable()) {
+            _status.value = LocalServerStatus.Error("独立 Linux 执行器或 Linux Go Bridge 不可用。")
+            return
+        }
         val previousDetached = detachedRuntime
         val previousEnvironment = previousDetached?.environment ?: existingSession?.runtime
         if (previousEnvironment != null && previousEnvironment.identity != environment.identity) {
@@ -283,14 +287,28 @@ object LocalServerManager {
                 withTimeoutOrNull(5_000L) { while (bridgeStillUp(healthUrl)) delay(250) }
             }
         }
-        foreground.prepare()
+        try {
+            foreground.prepare()
+        } catch (error: java.io.IOException) {
+            _status.value = LocalServerStatus.Error(error.message ?: "无法准备本地 Bridge。")
+            return
+        }
         val command = resolveServerCommand(appContext, runtime.executables, bridgeUrl)
-        val openCodeEndpoint = if (environment is RuntimeEnvironment.Termux) {
+        val openCodeEndpoint = if (environment is RuntimeEnvironment.Termux ||
+            environment is RuntimeEnvironment.IndependentLinux
+        ) {
             RustBridgeRelay.newOpenCodeEndpoint(appContext)
         } else null
+        val launchRuntime = foreground.environment
+        val endpointPath = openCodeEndpoint?.let {
+            if (launchRuntime is RuntimeEnvironment.IndependentLinux) LinuxEnvironmentManager.GUEST_OPENCODE_ENDPOINT
+            else it.absolutePath
+        }
+        val sessionRuntime = if (launchRuntime is RuntimeEnvironment.IndependentLinux && openCodeEndpoint != null) {
+            launchRuntime.withBridgeHandoff(checkNotNull(openCodeEndpoint.parentFile))
+        } else launchRuntime
         val bridgeEnvironment = foreground.launchEnvironment +
-            if (openCodeEndpoint != null) mapOf("AGCLIO_OPENCODE_ENDPOINT_FILE" to openCodeEndpoint.absolutePath)
-            else emptyMap()
+            (endpointPath?.let { mapOf("AGCLIO_OPENCODE_ENDPOINT_FILE" to it) } ?: emptyMap())
         val launchEnvironment = bridgeEnvironment.entries.joinToString(" ", prefix = "env ", postfix = " ") {
             "${it.key}='${it.value.replace("'", "'\"'\"'")}'"
         }
@@ -307,13 +325,13 @@ object LocalServerManager {
                     initialCommand = "exec $launchEnvironment$command",
                     execShellAfterCommand = false,
                     showExitNotice = false,
-                    runtime = environment,
+                    runtime = sessionRuntime,
                     initialCols = 80,
                     initialRows = 24
                 )
             }
         } catch (failure: Exception) {
-            openCodeEndpoint?.delete()
+            openCodeEndpoint?.let(RustBridgeRelay::removeOpenCodeEndpoint)
             throw failure
         }
 
@@ -432,7 +450,7 @@ object LocalServerManager {
             } finally {
                 relay.cancel()
             }
-        }.also { job -> job.invokeOnCompletion { openCodeEndpoint?.delete() } }
+        }.also { job -> job.invokeOnCompletion { openCodeEndpoint?.let(RustBridgeRelay::removeOpenCodeEndpoint) } }
     }
 
     /** The underlying environment stopped and took its detached bridge with it. */

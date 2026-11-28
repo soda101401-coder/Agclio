@@ -445,9 +445,13 @@ object LinuxEnvironmentManager {
         }
     }
 
+    internal const val GUEST_BRIDGE = "/opt/agclio/bridge/agy_ide_bridge"
+    private const val GUEST_BRIDGE_HANDOFF = "/run/agclio-bridge"
+    internal const val GUEST_OPENCODE_ENDPOINT = "$GUEST_BRIDGE_HANDOFF/endpoint.json"
+
     internal fun launchPlan(
         context: Context, distro: LinuxTerminalRuntime, request: RuntimeLaunchRequest,
-        policy: LinuxExecPolicy, tools: SharedTools.Binding
+        policy: LinuxExecPolicy, tools: SharedTools.Binding, bridge: File? = null, bridgeHandoff: File? = null
     ): LocalPtyLaunch {
         require(installed(context, distro) && RustProcessRuntime.packaged(context)) {
             "Linux environment or host supervisor unavailable"
@@ -478,7 +482,7 @@ object LinuxEnvironmentManager {
         }
         val command = guestArgv(request.argv)
         if (policy == LinuxExecPolicy.KERNEL_EXEC) {
-            require(tools.mounts.isEmpty() && tools.sdk == null) { "PRoot does not provide read-only shared mounts" }
+            require(bridge == null && bridgeHandoff == null && tools.mounts.isEmpty() && tools.sdk == null) { "PRoot does not provide read-only shared mounts" }
             val executor = checkNotNull(prootExecutable(context)) { "The packaged PRoot executor is unavailable" }
             val loader = File(executor.parentFile, "libagclio_proot_loader.so")
             val compatibility = LinuxCompatibility.prootMode(context, root, executor, loader) { mode, probe ->
@@ -497,6 +501,14 @@ object LinuxEnvironmentManager {
                 if (mappedWorkspace.isNotEmpty()) addAll(listOf("--bind", "$mappedWorkspace:/workspace"))
                 if (resolver.isNotEmpty()) addAll(listOf("--bind", "$resolver:/etc/resolv.conf:ro"))
                 (tools.mounts + tools.sdk?.mounts.orEmpty()).forEach { addAll(listOf("--bind", "${it.source}:${it.guest}:ro")) }
+                bridge?.let {
+                    require(it.isAbsolute && it.canExecute() && ':' !in it.path && '\n' !in it.path)
+                    addAll(listOf("--bind", "${it.absolutePath}:$GUEST_BRIDGE:ro"))
+                }
+                bridgeHandoff?.let {
+                    require(bridge != null && it.isAbsolute && it.isDirectory && ':' !in it.path && '\n' !in it.path)
+                    addAll(listOf("--bind", "${it.absolutePath}:$GUEST_BRIDGE_HANDOFF"))
+                }
                 add(root.absolutePath)
                 addAll(argv)
             }

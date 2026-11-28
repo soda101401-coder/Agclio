@@ -9,6 +9,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import java.io.File
 import java.net.Proxy
+import java.nio.file.Files
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicReference
 import okhttp3.HttpUrl
@@ -41,11 +42,17 @@ object RustBridgeRelay {
     internal fun newOpenCodeEndpoint(context: Context): File? {
         if (!enabled(context)) return null
         return try {
-            File.createTempFile("opencode-upstream-", ".json", context.cacheDir)
+            Files.createTempDirectory(context.cacheDir.toPath(), "opencode-upstream-")
+                .resolve("endpoint.json").toFile()
         } catch (failure: java.io.IOException) {
             Log.w("RustBridgeRelay", "Could not prepare the OpenCode endpoint handoff", failure)
             null
         }
+    }
+
+    internal fun removeOpenCodeEndpoint(file: File) {
+        file.delete()
+        file.parentFile?.delete()
     }
 
     internal suspend fun monitorPreview(context: Context, goUrl: String, endpoint: File?) {

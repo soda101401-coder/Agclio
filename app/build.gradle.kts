@@ -456,7 +456,7 @@ abstract class TermuxAmAssetTask : DefaultTask() {
 
 /**
  * The Linux build of the bridge for the Ubuntu chroot, xz-compressed into <outputDir>/bin/agy_ide_bridge_linux.xz (the
- * app unpacks it in ChrootManager.linuxBridgeFile). Only the variants with the chroot get it (hasChroot).
+ * app unpacks it in ChrootManager.linuxBridgeFile). Used by independent ARM64 Linux and rooted chroot.
  */
 abstract class LinuxBridgeAssetTask : DefaultTask() {
     @get:InputFile
@@ -631,13 +631,11 @@ androidComponents {
         }
         variant.sources.assets?.addGeneratedSourceDirectory(termuxAm, TermuxAmAssetTask::outputDir)
 
-        // the Ubuntu chroot's Linux bridge: only in the builds with the chroot (the -chroot and x86_64 APKs, debug)
-        if (hasChroot(variant.buildType ?: "release")) {
-            val linuxBridge = tasks.register<LinuxBridgeAssetTask>("linuxBridgeAsset${variant.name.replaceFirstChar { it.uppercase() }}") {
-                dependsOn(buildAgyIdeBridgeLinux)
-                rawBridge.set(agyIdeBridgeLinuxRaw)
-            }
-            variant.sources.assets?.addGeneratedSourceDirectory(linuxBridge, LinuxBridgeAssetTask::outputDir)
+        // ARM64 independent Linux and the rooted chroot use the same Linux bridge asset.
+        val linuxBridge = tasks.register<LinuxBridgeAssetTask>("linuxBridgeAsset${variant.name.replaceFirstChar { it.uppercase() }}") {
+            dependsOn(buildAgyIdeBridgeLinux)
+            rawBridge.set(agyIdeBridgeLinuxRaw)
         }
+        variant.sources.assets?.addGeneratedSourceDirectory(linuxBridge, LinuxBridgeAssetTask::outputDir)
     }
 }
