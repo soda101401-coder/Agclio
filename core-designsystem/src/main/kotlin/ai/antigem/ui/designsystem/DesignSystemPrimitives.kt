@@ -980,7 +980,8 @@ fun DsHintBanner(
         contentColor = readableText
     ) {
         BoxWithConstraints(Modifier.padding(horizontal = 14.dp, vertical = 12.dp)) {
-            val stackAction = maxWidth < 240.dp ||
+            val bannerMaxWidth = maxWidth
+            val stackAction = bannerMaxWidth < 240.dp ||
                 androidx.compose.ui.platform.LocalDensity.current.fontScale > 1.3f
             val message: @Composable RowScope.() -> Unit = {
                 Icon(
@@ -1007,7 +1008,7 @@ fun DsHintBanner(
                     horizontalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.sm)) {
                     message()
                     if (hasAction) {
-                        DsButton(actionLabel!!, onAction!!, modifier = Modifier.widthIn(max = maxWidth * 0.44f),
+                        DsButton(actionLabel!!, onAction!!, modifier = Modifier.widthIn(max = bannerMaxWidth * 0.44f),
                             kind = DsButtonKind.SECONDARY, minHeight = 36.dp)
                     }
                 }

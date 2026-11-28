@@ -357,7 +357,7 @@ fun <T> DsSlidingSelector(
                 val orderedBounds = currentOptions.mapNotNull { bounds[it.value] }
                 val position = if (dragX.isNaN()) indicator.value else segmentIndicatorAt(dragX, orderedBounds)
                 val rect = slidingIndicatorRect(
-                    size.width, size.height, position, startInset.toPx(), endInset.toPx(),
+                    this@drawBehind.size.width, this@drawBehind.size.height, position, startInset.toPx(), endInset.toPx(),
                     topInset.toPx(), bottomInset.toPx(), 2.dp.toPx() * morphProgress,
                     1.dp.toPx() * morphProgress
                 )
