@@ -37,7 +37,9 @@ object DsRoundedIcons {
         height: Float = 24f,
         stroke: Float = 1.9f,
         dot: String? = null,
-        mirror: Boolean = false
+        mirror: Boolean = false,
+        extraPath: String? = null,
+        extraStroke: Float = 1.9f
     ): ImageVector {
         val builder = ImageVector.Builder(name = "Agclio." + name,
             defaultWidth = width.dp, defaultHeight = height.dp,
@@ -45,6 +47,11 @@ object DsRoundedIcons {
         if (path.isNotEmpty()) builder.addPath(
             pathData = PathParser().parsePathString(path).toNodes(),
             fill = null, stroke = SolidColor(Color.Black), strokeLineWidth = stroke,
+            strokeLineCap = StrokeCap.Round, strokeLineJoin = StrokeJoin.Round
+        )
+        if (extraPath != null) builder.addPath(
+            pathData = PathParser().parsePathString(extraPath).toNodes(),
+            fill = null, stroke = SolidColor(Color.Black), strokeLineWidth = extraStroke,
             strokeLineCap = StrokeCap.Round, strokeLineJoin = StrokeJoin.Round
         )
         if (dot != null) builder.addPath(
@@ -82,12 +89,12 @@ object DsRoundedIcons {
     val Add by lazy { outline("Add", "M12 5V19M5 12H19") }
     val Remove by lazy { outline("Remove", "M5 12H19") }
     val Success by lazy { outline("Success", "M21 12A9 9 0 1 1 3 12A9 9 0 1 1 21 12ZM7.5 12L10.5 15L16.5 9", stroke = 1.8f) }
-    val Warning by lazy { outline("Warning", "M9.8 4.5Q12 1 14.2 4.5L21 17Q23 20.5 19 20.5H5Q1 20.5 3 17ZM12 8.5V13M12 16.5H12.01", stroke = 1.8f) }
+    val Warning by lazy { outline("Warning", "M8.8 5.8Q12 0.8 15.2 5.8L20.4 15.8Q23 20.5 17.7 20.5H6.3Q1 20.5 3.6 15.8ZM12 9V13.5", dot = "M13 17A1 1 0 1 1 11 17A1 1 0 1 1 13 17Z") }
     val Error by lazy { outline("Error", "M21 12A9 9 0 1 1 3 12A9 9 0 1 1 21 12ZM12 6.5V13M12 17H12.01", stroke = 1.8f) }
     val Check by lazy { outline("Check", "M5 12L10 17L19 7") }
     val Down by lazy { outline("Down", "M5.5 9L12 15.5L18.5 9") }
     val Up by lazy { outline("Up", "M5.5 15L12 8.5L18.5 15") }
-    val ArrowUp by lazy { outline("ArrowUp", "M12 20V4M5.5 10.5L12 4L18.5 10.5", stroke = 2f) }
+    val ArrowUp: ImageVector get() = Send
     val ArrowDown by lazy { outline("ArrowDown", "M12 4V20M5.5 13.5L12 20L18.5 13.5", stroke = 2f) }
     val Right by lazy { outline("Right", "M9 5.5L15.5 12L9 18.5", mirror = true) }
     val Left by lazy { outline("Left", "M15 5.5L8.5 12L15 18.5", mirror = true) }
@@ -126,7 +133,7 @@ object DsRoundedIcons {
     val Branch by lazy { outline("Branch", "M6 7A2.5 2.5 0 1 1 6 2A2.5 2.5 0 1 1 6 7ZM6 22A2.5 2.5 0 1 1 6 17A2.5 2.5 0 1 1 6 22ZM18 9A2.5 2.5 0 1 1 18 4A2.5 2.5 0 1 1 18 9ZM6 7V17M18 9Q18 14 6 14") }
     val FolderOpen by lazy { outline("FolderOpen", "M3.5 17V7Q3.5 4.5 6 4.5H9.5L13 8H18Q20.5 8 20.5 10M3.5 17L6 11H21Q22 11 21.5 13L19 19H5.5Q3.5 19 3.5 17Z") }
     val FolderAdd by lazy { outline("FolderAdd", "M3 8V6.5Q3 4 5.5 4H9Q10.2 4 11.2 5.3L12.3 6.5Q13 7 14 7H18.5Q21 7 21 9.5V17.5Q21 20 18.5 20H5.5Q3 20 3 17.5ZM12 10V17M8.5 13.5H15.5") }
-    val Menu by lazy { outline("Menu", "M4 6H20M4 12H20M4 18H20") }
+    val Menu: ImageVector get() = List
     val Home by lazy { outline("Home", "M3.5 11L12 3.5L20.5 11V19Q20.5 21 18.5 21H15V14H9V21H5.5Q3.5 21 3.5 19Z") }
     val External by lazy { outline("External", "M13 4H20V11M20 4L10 14M10 4H6Q4 4 4 6V18Q4 20 6 20H18Q20 20 20 18V14") }
     val Cut by lazy { outline("Cut", "M9 7A3 3 0 1 1 3 7A3 3 0 1 1 9 7ZM9 17A3 3 0 1 1 3 17A3 3 0 1 1 9 17ZM8.5 9L20 20M8.5 15L20 4") }
@@ -141,6 +148,39 @@ object DsRoundedIcons {
     val Unarchive by lazy { outline("Unarchive", "M5 4H19Q21 4 21 6V8H3V6Q3 4 5 4ZM5 8V18Q5 20 7 20H17Q19 20 19 18V8M12 16V10M9 13L12 10L15 13") }
     val More by lazy { outline("More", "", dot = "M13.65 5.5A1.65 1.65 0 1 1 10.35 5.5A1.65 1.65 0 1 1 13.65 5.5Z M13.65 12A1.65 1.65 0 1 1 10.35 12A1.65 1.65 0 1 1 13.65 12Z M13.65 18.5A1.65 1.65 0 1 1 10.35 18.5A1.65 1.65 0 1 1 13.65 18.5Z") }
     val MoreHorizontal by lazy { outline("MoreHorizontal", "", dot = "M7.15 12A1.65 1.65 0 1 1 3.85 12A1.65 1.65 0 1 1 7.15 12Z M13.65 12A1.65 1.65 0 1 1 10.35 12A1.65 1.65 0 1 1 13.65 12Z M20.15 12A1.65 1.65 0 1 1 16.85 12A1.65 1.65 0 1 1 20.15 12Z") }
+
+    // V2 supplemental icons — approved geometry in docs/ui-list-controls.md.
+    val Storage by lazy { outline("Storage", "M7 4H17Q18.5 4 19.2 5.6L21.2 12Q21.5 13 21.5 14V17.5Q21.5 20 19 20H5Q2.5 20 2.5 17.5V14Q2.5 13 2.8 12L4.8 5.6Q5.5 4 7 4ZM3 13H21", dot = "M18.55 16.5A1.05 1.05 0 1 1 16.45 16.5A1.05 1.05 0 1 1 18.55 16.5Z") }
+    val SdCard by lazy { outline("SdCard", "M11 3H18Q20 3 20 5V19Q20 21 18 21H6Q4 21 4 19V11ZM12 6V9M16 6V9") }
+    val Package by lazy { outline("Package", "M7 3H17Q20 3 20 6V18Q20 21 17 21H7Q4 21 4 18V6Q4 3 7 3ZM12 3V13M9.5 13H14.5") }
+    val Attachment by lazy { outline("Attachment", "M18.4663 13.7853L13.7823 18.9874A6 6 0 0 1 4.8646 10.9578L10.8868 4.2695A4 4 0 0 1 16.8319 9.6225L10.8098 16.3108A2 2 0 0 1 7.8372 13.6343L12.6549 8.2837") }
+    val FolderOff by lazy { outline("FolderOff", "M8 4H9L12 7H19Q21 7 21 9V14M3 9V18Q3 20 5 20H16M3 3L21 21") }
+    val ImageOff by lazy { outline("ImageOff", "M9 3H18Q21 3 21 6V15M3 9V18Q3 21 6 21H16M3 17L7.5 12.5M15 9L17 7L21 11M3 3L21 21") }
+    val WrapText by lazy { outline("WrapText", "M4 5H20M20 10V14Q20 17 17 17H4M8 13L4 17L8 21") }
+    val AutoFix by lazy { outline("AutoFix", "M4.5 19.5L12.5 11.5M18 3.5V9.5M15 6.5H21") }
+    val Bolt by lazy { outline("Bolt", "M13.5 3Q14 2.5 13.8 4L12.5 10H18.5Q20 10 19 11.5L10.5 21Q9.5 22 10 20.5L11.5 14H5.5Q4 14 5 12.5Z") }
+    val RouteSwitch by lazy { outline("RouteSwitch", "M4 6H7C11 6 13 18 17 18H20M17 15L20 18L17 21M4 18H7Q8.5 18 9.5 15.5M14.5 8.5Q15.5 6 17 6H20M17 3L20 6L17 9") }
+    val Ethernet by lazy { outline("Ethernet", "M9 4H15A4 4 0 0 1 19 8V11A4 4 0 0 1 15 15H9A4 4 0 0 1 5 11V8A4 4 0 0 1 9 4ZM9 9.5H15M12 15V21") }
+    val DragHandle by lazy { outline("DragHandle", "", dot = "M10.65 6A1.65 1.65 0 1 1 7.35 6A1.65 1.65 0 1 1 10.65 6Z M10.65 12A1.65 1.65 0 1 1 7.35 12A1.65 1.65 0 1 1 10.65 12Z M10.65 18A1.65 1.65 0 1 1 7.35 18A1.65 1.65 0 1 1 10.65 18Z M16.65 6A1.65 1.65 0 1 1 13.35 6A1.65 1.65 0 1 1 16.65 6Z M16.65 12A1.65 1.65 0 1 1 13.35 12A1.65 1.65 0 1 1 16.65 12Z M16.65 18A1.65 1.65 0 1 1 13.35 18A1.65 1.65 0 1 1 16.65 18Z") }
+    val Pause by lazy { outline("Pause", "", dot = "M8 4.5H8A1.5 1.5 0 0 1 9.5 6V18A1.5 1.5 0 0 1 8 19.5H8A1.5 1.5 0 0 1 6.5 18V6A1.5 1.5 0 0 1 8 4.5ZM16 4.5H16A1.5 1.5 0 0 1 17.5 6V18A1.5 1.5 0 0 1 16 19.5H16A1.5 1.5 0 0 1 14.5 18V6A1.5 1.5 0 0 1 16 4.5Z") }
+    val FastForward by lazy { outline("FastForward", "", dot = "M3.5 7Q3.5 5.5 5 6.5L11 11Q12.5 12 11 13L5 17.5Q3.5 18.5 3.5 17ZM13 7Q13 5.5 14.5 6.5L20.5 11Q22 12 20.5 13L14.5 17.5Q13 18.5 13 17Z") }
+    val FastRewind by lazy { outline("FastRewind", "", dot = "M20.5 7Q20.5 5.5 19 6.5L13 11Q11.5 12 13 13L19 17.5Q20.5 18.5 20.5 17ZM11 7Q11 5.5 9.5 6.5L3.5 11Q2 12 3.5 13L9.5 17.5Q11 18.5 11 17Z") }
+    val VolumeUp by lazy { outline("VolumeUp", "M4 9H7L12 5Q13 4.3 13 6V18Q13 19.7 12 19L7 15H4Q3 15 3 14V10Q3 9 4 9ZM16.5 8Q21 12 16.5 16") }
+    val VolumeOff by lazy { outline("VolumeOff", "M4 9H7L12 5Q13 4.3 13 6V18Q13 19.7 12 19L7 15H4Q3 15 3 14V10Q3 9 4 9ZM17 9.5L22 14.5M22 9.5L17 14.5") }
+    val PlaybackSpeed by lazy { outline("PlaybackSpeed", "M4.5 18A9 9 0 1 1 19.5 18M12 13L17 7") }
+    val Replay by lazy { outline("Replay", "M5 7A8.5 8.5 0 1 1 3.8 15M5 2.5V7H9.5M10 9L15 12L10 15Z") }
+    val Replay10 by lazy { outline("Replay10", "M6 5.5A9 9 0 1 1 3 13M6 1.8V5.5H9.7", extraPath = "M8.3 10.1L10 9V15M14 9Q16.2 9 16.2 12Q16.2 15 14 15Q11.8 15 11.8 12Q11.8 9 14 9Z", extraStroke = 1.1f) }
+    val Forward10 by lazy { outline("Forward10", "M18 5.5A9 9 0 1 0 21 13M18 1.8V5.5H14.3", extraPath = "M8.3 10.1L10 9V15M14 9Q16.2 9 16.2 12Q16.2 15 14 15Q11.8 15 11.8 12Q11.8 9 14 9Z", extraStroke = 1.1f) }
+    val AudioWave by lazy { outline("AudioWave", "M6 8V16M12 3V21M18 8V16") }
+    val Headset by lazy { outline("Headset", "M4 13V11A8 8 0 0 1 20 11V16Q20 20 16 20H13", extraPath = "M4 12.5V17M20 12.5V17", extraStroke = 3.8f) }
+    val ScreenRotation by lazy { outline("ScreenRotation", "M10.8 6.75H13.2A1.8 1.8 0 0 1 15 8.55V15.45A1.8 1.8 0 0 1 13.2 17.25H10.8A1.8 1.8 0 0 1 9 15.45V8.55A1.8 1.8 0 0 1 10.8 6.75ZM3 12A9 9 0 0 1 12 3M8.5 1.5L12 3L9.5 4.2M21 12A9 9 0 0 1 12 21M15.5 22.5L12 21L14.5 19.8") }
+    val BackupRestore by lazy { outline("BackupRestore", "M20 7A8 4 0 1 1 4 7A8 4 0 1 1 20 7ZM4 7V17A8 4 0 0 0 20 17V7M4 12A8 4 0 0 0 20 12") }
+    val Workspace by lazy { outline("Workspace", "M3.5 10V7Q3.5 3.5 7 3.5H17Q20.5 3.5 20.5 7V10M3.5 14V17Q3.5 20.5 7 20.5H17Q20.5 20.5 20.5 17V14M8 12H16") }
+    val Login by lazy { outline("Login", "M15 4H18Q21 4 21 7V17Q21 20 18 20H15M4 12H12M8 8L12 12L8 16") }
+    val Logout by lazy { outline("Logout", "M15 4H18Q21 4 21 7V17Q21 20 18 20H15M4 12H12M8 8L4 12L8 16") }
+    val Filter by lazy { outline("Filter", "M3.5 6H20.5M7 12H17M10.5 18H13.5") }
+    val SidebarCollapsed by lazy { outline("SidebarCollapsed", "M6.5 4H17.5A3.5 3.5 0 0 1 21 7.5V16.5A3.5 3.5 0 0 1 17.5 20H6.5A3.5 3.5 0 0 1 3 16.5V7.5A3.5 3.5 0 0 1 6.5 4Z", dot = "M6.95 7H6.95A0.95 0.95 0 0 1 7.9 7.95V16.05A0.95 0.95 0 0 1 6.95 17H6.95A0.95 0.95 0 0 1 6 16.05V7.95A0.95 0.95 0 0 1 6.95 7Z") }
+    val SidebarExpanded by lazy { outline("SidebarExpanded", "M6.5 4H17.5A3.5 3.5 0 0 1 21 7.5V16.5A3.5 3.5 0 0 1 17.5 20H6.5A3.5 3.5 0 0 1 3 16.5V7.5A3.5 3.5 0 0 1 6.5 4Z", dot = "M7.6 7H9.4A1.6 1.6 0 0 1 11 8.6V15.4A1.6 1.6 0 0 1 9.4 17H7.6A1.6 1.6 0 0 1 6 15.4V8.6A1.6 1.6 0 0 1 7.6 7Z") }
 }
 
 /** Semantic action-to-vector mapping; approved shapes override Material fallbacks.
@@ -229,7 +269,43 @@ enum class DsIconKind(private val provider: () -> ImageVector) {
     Undo({ DsRoundedIcons.Undo }),
     Redo({ DsRoundedIcons.Redo }),
     Unarchive({ DsRoundedIcons.Unarchive }),
-    MoreHorizontal({ DsRoundedIcons.MoreHorizontal });
+    MoreHorizontal({ DsRoundedIcons.MoreHorizontal }),
+    Camera({ DsRoundedIcons.Camera }),
+    CaseSensitive({ DsRoundedIcons.CaseSensitive }),
+    Diff({ DsRoundedIcons.Diff }),
+    ArrowUp({ DsRoundedIcons.ArrowUp }),
+    ArrowDown({ DsRoundedIcons.ArrowDown }),
+    Storage({ DsRoundedIcons.Storage }),
+    SdCard({ DsRoundedIcons.SdCard }),
+    Package({ DsRoundedIcons.Package }),
+    Attachment({ DsRoundedIcons.Attachment }),
+    FolderOff({ DsRoundedIcons.FolderOff }),
+    ImageOff({ DsRoundedIcons.ImageOff }),
+    WrapText({ DsRoundedIcons.WrapText }),
+    AutoFix({ DsRoundedIcons.AutoFix }),
+    Bolt({ DsRoundedIcons.Bolt }),
+    RouteSwitch({ DsRoundedIcons.RouteSwitch }),
+    Ethernet({ DsRoundedIcons.Ethernet }),
+    DragHandle({ DsRoundedIcons.DragHandle }),
+    Pause({ DsRoundedIcons.Pause }),
+    FastForward({ DsRoundedIcons.FastForward }),
+    FastRewind({ DsRoundedIcons.FastRewind }),
+    VolumeUp({ DsRoundedIcons.VolumeUp }),
+    VolumeOff({ DsRoundedIcons.VolumeOff }),
+    PlaybackSpeed({ DsRoundedIcons.PlaybackSpeed }),
+    Replay({ DsRoundedIcons.Replay }),
+    Replay10({ DsRoundedIcons.Replay10 }),
+    Forward10({ DsRoundedIcons.Forward10 }),
+    AudioWave({ DsRoundedIcons.AudioWave }),
+    Headset({ DsRoundedIcons.Headset }),
+    ScreenRotation({ DsRoundedIcons.ScreenRotation }),
+    BackupRestore({ DsRoundedIcons.BackupRestore }),
+    Workspace({ DsRoundedIcons.Workspace }),
+    Login({ DsRoundedIcons.Login }),
+    Logout({ DsRoundedIcons.Logout }),
+    Filter({ DsRoundedIcons.Filter }),
+    SidebarCollapsed({ DsRoundedIcons.SidebarCollapsed }),
+    SidebarExpanded({ DsRoundedIcons.SidebarExpanded });
 
     val vector: ImageVector get() = provider()
 }
