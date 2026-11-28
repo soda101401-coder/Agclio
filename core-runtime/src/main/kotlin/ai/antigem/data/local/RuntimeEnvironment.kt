@@ -366,7 +366,8 @@ object RuntimeEnvironments {
     /** Resolve relative to an explicit local consumer, not a mutable global selection. */
     fun projectPathForRuntime(context: Context, runtime: RuntimeEnvironment, path: String): String {
         val root = LocalEnvironmentManager.getProjectsDir(context)
-        val canonical = runCatching { root.canonicalPath }.getOrDefault(root.absolutePath)
+        val canonical = runCatching { File(context.filesDir.canonicalFile, "home/projects").absolutePath }
+            .getOrDefault(root.absolutePath)
         return when (runtime.identity.type) {
             RuntimeEnvironmentType.INDEPENDENT_LINUX ->
                 RuntimeProjectPaths.translate(path, root.absolutePath, toGuest = true, canonicalHostRoot = canonical)
