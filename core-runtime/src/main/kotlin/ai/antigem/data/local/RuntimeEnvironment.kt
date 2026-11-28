@@ -168,6 +168,8 @@ sealed class RuntimeEnvironment {
         override val temporaryPath = "/tmp"
         override val projectsPath = "/workspace"
         override val shell = "/bin/sh"
+        internal fun sharedCliPath(id: String): String? = tools.cliPath(id)
+
         internal fun withBridge(executable: File) = IndependentLinux(context, distro, policy, workspace, executable, tools = tools)
 
         internal fun withBridgeHandoff(directory: File) =
