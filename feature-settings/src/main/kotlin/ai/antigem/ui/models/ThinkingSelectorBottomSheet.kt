@@ -1,5 +1,6 @@
 package ai.antigem.ui.models
 
+import ai.antigem.ui.designsystem.DsSlidingSelectorSize
 import ai.antigem.ui.designsystem.DsRoundedIcons
 
 import ai.antigem.theme.AppColors
@@ -102,14 +103,8 @@ fun ThinkingSelectorBottomSheet(
                     }
                 },
                 equalWidth = true,
-                contentPadding = PaddingValues(4.dp),
-                itemSpacing = 2.dp,
-                itemContentPadding = PaddingValues(horizontal = 6.dp, vertical = 10.dp),
-                minItemHeight = 40.dp,
-                textStyle = MaterialTheme.typography.labelMedium.copy(
-                    fontSize = 13.sp,
-                    fontWeight = FontWeight.SemiBold
-                )
+                size = DsSlidingSelectorSize.Compact,
+                itemContentPadding = PaddingValues(horizontal = 6.dp, vertical = DsSlidingSelectorSize.Compact.verticalPadding)
             )
 
             Spacer(modifier = Modifier.height(12.dp))

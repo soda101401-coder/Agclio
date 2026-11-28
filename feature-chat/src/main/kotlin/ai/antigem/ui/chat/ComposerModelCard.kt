@@ -1,5 +1,6 @@
 package ai.antigem.ui.chat
 
+import ai.antigem.ui.designsystem.DsSlidingSelectorSize
 import ai.antigem.ui.designsystem.DsRoundedIcons
 
 import ai.antigem.core.resources.R
@@ -345,7 +346,7 @@ private fun ControlSelector(
     val textMeasurer = rememberTextMeasurer()
     val density = LocalDensity.current
     BoxWithConstraints(modifier) {
-        val inset = 3.dp
+        val inset = DsSlidingSelectorSize.Compact.inset
         val spacing = 1.dp
         val textWidths = labels.map { label ->
             textMeasurer.measure(
@@ -385,10 +386,9 @@ private fun ControlSelector(
             style = DsSlidingSelectorStyle.HighContrast,
             containerColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f),
             equalWidth = false,
-            contentPadding = PaddingValues(inset),
+            size = DsSlidingSelectorSize.Compact,
             itemSpacing = spacing,
-            itemContentPadding = PaddingValues(vertical = 6.dp),
-            minItemHeight = 36.dp,
+            itemContentPadding = PaddingValues(vertical = DsSlidingSelectorSize.Compact.verticalPadding),
             textStyle = textStyle
         ) { option, _, contentColor ->
             Box(

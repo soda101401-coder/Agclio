@@ -1,5 +1,6 @@
 package ai.antigem.ui.drawer
 
+import ai.antigem.ui.designsystem.DsSlidingSelectorSize
 import ai.antigem.ui.designsystem.DsRoundedIcons
 
 import ai.antigem.theme.AppColors
@@ -565,10 +566,8 @@ fun ChatHistoryDrawer(
                             style = ai.antigem.ui.designsystem.DsSlidingSelectorStyle.HighContrast,
                             containerColor = card,
                             equalWidth = true,
-                            contentPadding = PaddingValues(3.dp),
-                            itemSpacing = 2.dp,
-                            itemContentPadding = PaddingValues(horizontal = 2.dp, vertical = 6.dp),
-                            minItemHeight = 36.dp
+                            size = DsSlidingSelectorSize.Compact,
+                            itemContentPadding = PaddingValues(horizontal = 2.dp, vertical = DsSlidingSelectorSize.Compact.verticalPadding)
                         ) { option, _, contentColor ->
                             val agent = filterAgents.getOrNull(option.value)
                             if (agent == null) {

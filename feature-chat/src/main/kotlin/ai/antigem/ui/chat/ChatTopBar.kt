@@ -5,6 +5,7 @@
 
 package ai.antigem.ui.chat
 
+import ai.antigem.ui.designsystem.DsSlidingSelectorSize
 import ai.antigem.ui.designsystem.DsRoundedIcons
 import ai.antigem.ui.designsystem.DsWorkspaceTopBar
 
@@ -352,7 +353,7 @@ internal fun ChatTopBar(
                     ) {
                         // Measure each enabled label, rather than allocating four fixed-size cells.
                         // Shrink padding first; only very narrow floating windows use brand marks.
-                        val inset = 4.dp
+                        val inset = DsSlidingSelectorSize.Compact.inset
                         val itemGap = 2.dp
                         val count = agentOptions.size
                         val available = with(capsuleDensity) {
@@ -402,10 +403,9 @@ internal fun ChatTopBar(
                                         style = DsSlidingSelectorStyle.HighContrast,
                                         containerColor = Color.Transparent,
                                         unselectedContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        contentPadding = PaddingValues(horizontal = 4.dp, vertical = 4.dp),
+                                        size = DsSlidingSelectorSize.Compact,
                                         itemSpacing = 2.dp,
-                                        itemContentPadding = PaddingValues(vertical = 6.dp),
-                                        minItemHeight = 32.dp,
+                                        itemContentPadding = PaddingValues(vertical = DsSlidingSelectorSize.Compact.verticalPadding),
                                         textStyle = capsuleTextStyle
                                     ) { option, _, contentColor ->
                                         Box(

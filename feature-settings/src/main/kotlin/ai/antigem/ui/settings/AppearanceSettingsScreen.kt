@@ -6,6 +6,7 @@
 package ai.antigem.ui.settings
 
 
+import ai.antigem.ui.designsystem.DsSlidingSelectorSize
 import ai.antigem.data.preferences.ChatInlineAccent
 import ai.antigem.data.preferences.ChatDisplayPrefs
 import androidx.annotation.StringRes
@@ -460,11 +461,8 @@ private fun ComposerGlowSettingsSection(config: ai.antigem.data.preferences.Comp
                 onSelect = prefs::selectPreset,
                 style = ai.antigem.ui.designsystem.DsSlidingSelectorStyle.HighContrast,
                 equalWidth = true,
-                contentPadding = PaddingValues(AntiGemDesign.spacing.xs),
-                itemSpacing = AntiGemDesign.spacing.xxs,
-                itemContentPadding = PaddingValues(horizontal = 2.dp, vertical = 7.dp),
-                minItemHeight = AntiGemDesign.sizes.touchTarget,
-                textStyle = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                size = DsSlidingSelectorSize.Standard,
+                itemContentPadding = PaddingValues(horizontal = 2.dp, vertical = DsSlidingSelectorSize.Standard.verticalPadding),
                 onPreviewChange = { previewPreset = it }
             )
         }

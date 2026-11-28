@@ -61,6 +61,23 @@ private fun DsSlidingSelectorCatalogPreview() {
                     )
                 }
 
+                PreviewBlock("紧凑 36dp / 标准 44dp") {
+                    DsSlidingSelector(
+                        options = listOf(DsSegmentOption("5h", "5 小时"), DsSegmentOption("7d", "7 天")),
+                        selected = twoSelected,
+                        onSelect = { twoSelected = it },
+                        size = DsSlidingSelectorSize.Compact,
+                        equalWidth = true
+                    )
+                    DsSlidingSelector(
+                        options = listOf(DsSegmentOption("5h", "5 小时"), DsSegmentOption("7d", "7 天")),
+                        selected = twoSelected,
+                        onSelect = { twoSelected = it },
+                        size = DsSlidingSelectorSize.Standard,
+                        equalWidth = true
+                    )
+                }
+
                 // 2. Three options (variable width)
                 var threeSelected by rememberSaveable { mutableStateOf("auto") }
                 PreviewBlock("3 项 · 不等宽") {

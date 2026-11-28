@@ -88,6 +88,12 @@ data class DsSegmentOption<T>(
     val contentDescription: String? = null
 )
 
+/** Visual size presets; minimums grow with text and custom item content. */
+enum class DsSlidingSelectorSize(val indicatorMinHeight: Dp, val inset: Dp, val verticalPadding: Dp) {
+    Compact(32.dp, 2.dp, 4.dp),
+    Standard(38.dp, 3.dp, 5.dp)
+}
+
 enum class DsSlidingSelectorStyle {
     /** Standard subtle track with elevated card indicator pill. */
     Surface,
@@ -142,11 +148,12 @@ fun <T> DsSlidingSelector(
     },
     unselectedContentColor: Color = MaterialTheme.colorScheme.onSurfaceVariant,
     border: BorderStroke? = null,
-    contentPadding: PaddingValues = PaddingValues(AntiGemDesign.spacing.xs),
-    itemSpacing: Dp = AntiGemDesign.spacing.xs,
-    itemContentPadding: PaddingValues = PaddingValues(horizontal = 12.dp, vertical = 7.dp),
-    minItemHeight: Dp = 0.dp,
-    textStyle: TextStyle = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+    size: DsSlidingSelectorSize = DsSlidingSelectorSize.Standard,
+    contentPadding: PaddingValues = PaddingValues(size.inset),
+    itemSpacing: Dp = AntiGemDesign.spacing.xxs,
+    itemContentPadding: PaddingValues = PaddingValues(horizontal = 12.dp, vertical = size.verticalPadding),
+    minItemHeight: Dp = size.indicatorMinHeight,
+    textStyle: TextStyle = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
     onSelectionSettled: ((T) -> Unit)? = null,
     onPreviewChange: ((T?) -> Unit)? = null,
     itemContent: (@Composable (option: DsSegmentOption<T>, isHighlighted: Boolean, contentColor: Color) -> Unit)? = null
@@ -508,11 +515,8 @@ fun <T> DsSegmentedSelector(
         indicatorBorderColor = Color.Transparent,
         selectedContentColor = onAccent,
         unselectedContentColor = MaterialTheme.colorScheme.onSurface,
-        contentPadding = PaddingValues(spacing.xs),
-        itemSpacing = spacing.xs,
-        itemContentPadding = PaddingValues(horizontal = spacing.sm, vertical = spacing.sm),
-        minItemHeight = AntiGemDesign.sizes.touchTarget,
-        textStyle = MaterialTheme.typography.labelMedium
+        size = DsSlidingSelectorSize.Standard,
+        itemContentPadding = PaddingValues(horizontal = spacing.sm, vertical = DsSlidingSelectorSize.Standard.verticalPadding)
     )
 }
 

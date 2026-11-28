@@ -1,5 +1,6 @@
 package ai.antigem.ui.settings
 
+import ai.antigem.ui.designsystem.DsSlidingSelectorSize
 import ai.antigem.ui.designsystem.DsActivityIndicator
 
 import ai.antigem.ui.designsystem.DsRoundedIcons
@@ -234,8 +235,7 @@ internal fun <T> SettingsSegments(
     val selectedIndex = remember(options, selected) {
         options.indexOfFirst { it.first == selected }
     }
-    val textStyle = MaterialTheme.typography.labelMedium.copy(
-        fontSize = if (options.size >= 5) 12.sp else 13.sp, fontWeight = FontWeight.SemiBold)
+    val textStyle = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium)
     val measurer = rememberTextMeasurer()
     val density = LocalDensity.current
     BoxWithConstraints(Modifier.fillMaxWidth()) {
@@ -243,7 +243,7 @@ internal fun <T> SettingsSegments(
             measurer.measure(AnnotatedString(option.label), style = textStyle, maxLines = 1, softWrap = false).size.width
         } ?: 0
         val minCell = with(density) { longest.toDp() } + 16.dp
-        val equalWidth = minCell * options.size + 8.dp + 2.dp * (options.size - 1).coerceAtLeast(0) <= maxWidth
+        val equalWidth = minCell * options.size + DsSlidingSelectorSize.Standard.inset * 2 + 2.dp * (options.size - 1).coerceAtLeast(0) <= maxWidth
         DsSlidingSelector(
             options = segmentOptions,
             selected = selectedIndex,
@@ -251,10 +251,8 @@ internal fun <T> SettingsSegments(
             modifier = if (equalWidth) Modifier.fillMaxWidth() else Modifier.horizontalScroll(rememberScrollState()),
             style = DsSlidingSelectorStyle.HighContrast,
             equalWidth = equalWidth,
-            contentPadding = PaddingValues(4.dp),
-            itemSpacing = 2.dp,
-            itemContentPadding = PaddingValues(horizontal = if (equalWidth) 8.dp else 12.dp, vertical = 8.dp),
-            minItemHeight = 38.dp,
+            size = DsSlidingSelectorSize.Standard,
+            itemContentPadding = PaddingValues(horizontal = if (equalWidth) 8.dp else 12.dp, vertical = DsSlidingSelectorSize.Standard.verticalPadding),
             textStyle = textStyle
         )
     }
