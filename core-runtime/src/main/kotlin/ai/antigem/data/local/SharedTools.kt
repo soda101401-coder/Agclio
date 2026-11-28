@@ -101,7 +101,8 @@ object SharedTools {
         val target = target(root, id) ?: return@runCatching null
         val version = activeVersion(target) ?: return@runCatching null
         val release = File(target, version)
-        val entry = File(release, id)
+        val relative = if (id == "codex") "bin/codex" else id
+        val entry = File(release, relative)
         if (!Files.isDirectory(release.toPath(), NOFOLLOW_LINKS) ||
             !Files.isRegularFile(entry.toPath(), NOFOLLOW_LINKS) || !entry.canExecute() ||
             release.canonicalFile != release.absoluteFile || entry.canonicalFile != entry.absoluteFile ||
@@ -109,8 +110,11 @@ object SharedTools {
         val elf = RuntimeElf.read(entry) ?: return@runCatching null
         if (elf.abi != "arm64-v8a" || (elf.interpreter != null && elf.libc != libc)) return@runCatching null
         val guest = "/opt/agclio/cli/$id"
-        Mount(release.absolutePath, guest, guest)
+        Mount(release.absolutePath, guest, if (id == "codex") "$guest/bin" else guest)
     }.getOrNull()
+
+    internal fun hasPortableCli(context: Context, id: String): Boolean =
+        bindCli(root(context), id, RuntimeLibc.GLIBC) != null
 
     fun version(context: Context, tool: SharedTool): String? = activeRelease(root(context), tool)?.name
 
@@ -284,6 +288,8 @@ object SharedTools {
     internal data class Binding(val mounts: List<Mount>, val sdk: SharedAndroidSdk.Layout? = null) {
         fun path(base: String): String = (mounts.map(Mount::pathEntry) + listOfNotNull(sdk?.let { "${it.guestRoot}/build-tools/36.0.0" }) + base).joinToString(":")
         fun encodedMounts(): String = (mounts + sdk?.mounts.orEmpty()).joinToString("\n") { "${it.source}:${it.guest}" }
+        fun cliPath(id: String): String? = mounts.firstOrNull { it.guest == "/opt/agclio/cli/$id" }
+            ?.let { "${it.pathEntry}/$id" }
         fun guestRoot(tool: SharedTool): String = mounts.firstOrNull {
             it.guest == "/opt/agclio/tools/${tool.id}"
         }?.guest.orEmpty()
@@ -304,7 +310,7 @@ object SharedTools {
             require(':' !in release.path && '\n' !in release.path)
             Mount(release.absolutePath, "/opt/agclio/tools/${tool.id}")
         }
-        val cli = listOf("codex", "claude", "opencode", "agy").mapNotNull { id ->
+        val cli = listOf("codex", "claude", "opencode").mapNotNull { id ->
             bindCli(root, id, distro.libc)
         }
         return Binding(cli + mounts, SharedAndroidSdk.layout(root, active))
