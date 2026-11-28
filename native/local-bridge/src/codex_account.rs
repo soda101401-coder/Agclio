@@ -40,13 +40,22 @@ fn error(status: StatusCode, message: &str) -> Response {
     (status, Json(json!({"success": false, "error": message}))).into_response()
 }
 
-fn sign_in_url(value: &Value) -> bool {
-    ["verificationUrl", "authUrl"]
-        .iter()
-        .filter_map(|key| value[key].as_str())
-        .find(|value| !value.trim().is_empty())
-        .and_then(|value| Url::parse(value).ok())
-        .is_some_and(|url| url.scheme() == "https" && url.host().is_some())
+fn nonblank(value: &Value) -> bool {
+    value.as_str().is_some_and(|text| !text.trim().is_empty())
+}
+
+fn valid_sign_in(method: &SignInMethod, result: &Value) -> bool {
+    let (kind, url_key) = match method {
+        SignInMethod::Chatgpt => ("chatgpt", "authUrl"),
+        SignInMethod::ChatgptDeviceCode => ("chatgptDeviceCode", "verificationUrl"),
+    };
+    result["type"].as_str() == Some(kind)
+        && nonblank(&result["loginId"])
+        && (!matches!(method, SignInMethod::ChatgptDeviceCode) || nonblank(&result["userCode"]))
+        && result[url_key]
+            .as_str()
+            .and_then(|value| Url::parse(value).ok())
+            .is_some_and(|url| url.scheme() == "https" && url.host().is_some())
 }
 
 pub(crate) async fn rpc(State(go): State<LegacyGo>, request: Request) -> Response {
@@ -106,16 +115,11 @@ pub(crate) async fn rpc(State(go): State<LegacyGo>, request: Request) -> Respons
     match envelope["success"].as_bool() {
         Some(false) => {}
         Some(true) => {
-            if matches!(operation, AccountOperation::Start { .. }) {
-                let result = &envelope["result"];
-                if !result["loginId"]
-                    .as_str()
-                    .is_some_and(|id| !id.trim().is_empty())
-                    || !sign_in_url(result)
-                {
+            if let AccountOperation::Start { r#type } = &operation {
+                if !valid_sign_in(r#type, &envelope["result"]) {
                     return error(
                         StatusCode::BAD_GATEWAY,
-                        "Codex did not return a complete sign-in link",
+                        "Codex did not return complete sign-in information",
                     );
                 }
             }

@@ -459,17 +459,25 @@ def codex_account(binary, token):
             assert self.headers.get("X-AgGo0000000001_9QX") == "1"
             envelope = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
             seen.append(envelope)
-            if envelope["method"] == "account/login/start":
+            if len(seen) == 8:
+                self.respond({"success": False, "error": "login failed", "code": -32602})
+            elif envelope["method"] == "account/login/start":
                 if envelope["params"]["type"] == "chatgpt":
                     pending.set()
                     release.wait(3)
-                    data = {"loginId": "browser-id", "authUrl": "https://auth.example.invalid/signin"}
+                    data = {"type": "chatgpt", "loginId": "browser-id", "authUrl": "https://auth.example.invalid/signin"}
                 else:
-                    data = {"loginId": "device-id", "verificationUrl": "https://auth.example.invalid/device",
+                    data = {"type": "chatgptDeviceCode", "loginId": "device-id", "verificationUrl": "https://auth.example.invalid/device",
                             "userCode": "FIXTURE"}
                 if len(seen) == 5:
-                    data["verificationUrl"] = "http://unsafe.example.invalid"
+                    data["authUrl"] = "http://unsafe.example.invalid"
+                if len(seen) == 6:
+                    data.pop("userCode")
+                if len(seen) == 7:
+                    data["type"] = "chatgpt"
                 self.respond({"success": True, "result": data})
+            elif envelope["method"] == "account/login/cancel":
+                self.respond({"success": True, "result": {"status": "canceled"}})
             else:
                 self.respond({"success": True, "result": {}})
 
@@ -501,10 +509,17 @@ def codex_account(binary, token):
                 assert status == 200 and json.loads(body)["result"]["loginId"] == "browser-id"
                 status, _, body = call(port, "account/login/start", {"type": "chatgptDeviceCode"})
                 assert status == 200 and json.loads(body)["result"]["userCode"] == "FIXTURE"
-                assert call(port, "account/login/cancel", {"loginId": "device-id"})[0] == 200
+                status, _, body = call(port, "account/login/cancel", {"loginId": "device-id"})
+                assert status == 200 and json.loads(body)["result"]["status"] == "canceled"
                 assert call(port, "account/logout", {})[0] == 200
                 assert call(port, "account/login/start", {"type": "chatgpt"})[0] == 502
-                assert len(seen) == 5 and seen[0]["params"]["type"] == "chatgpt"
+                assert call(port, "account/login/start", {"type": "chatgptDeviceCode"})[0] == 502
+                assert call(port, "account/login/start", {"type": "chatgptDeviceCode"})[0] == 502
+                status, _, body = call(port, "account/login/start", {"type": "chatgpt"})
+                assert status == 200 and json.loads(body) == {
+                    "success": False, "error": "login failed", "code": -32602,
+                }
+                assert len(seen) == 8 and seen[0]["params"]["type"] == "chatgpt"
         finally:
             upstream.shutdown()
             worker.join(timeout=3)

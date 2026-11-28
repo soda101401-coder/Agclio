@@ -423,33 +423,73 @@ class CodexChatBackend(
 
     // ------------------------------------------------------------------ account
 
+    // Accessed on worker together with the Codex event stream.
+    private var startingLogin = false
+    private val earlyLoginCompletions = mutableMapOf<String, JsonObject>()
+
     /**
      * Starts a ChatGPT sign-in. [deviceCode]: a code to type on any device (works with a remote server too);
      * otherwise a browser sign-in that comes back to Codex on this device (local server only).
      */
     fun startLogin(deviceCode: Boolean) {
-        backendScope.launch {
-            val params = buildJsonObject { put("type", if (deviceCode) "chatgptDeviceCode" else "chatgpt") }
-            client.rpc("account/login/start", params)
-                .onSuccess { res ->
-                    val o = res.obj()
-                    val id = o.str("loginId")?.takeIf(String::isNotBlank)
-                    val url = listOfNotNull(o.str("verificationUrl"), o.str("authUrl"))
-                        .firstOrNull(String::isNotBlank)
-                    if (id == null || url == null) {
-                        _toasts.tryEmit("无法启动登录：Codex 未返回完整的浏览器授权信息。")
-                        return@onSuccess
+        backendScope.launch(worker) {
+            if (startingLogin) return@launch
+            startingLogin = true
+            try {
+                val type = if (deviceCode) "chatgptDeviceCode" else "chatgpt"
+                client.rpc("account/login/start", buildJsonObject { put("type", type) })
+                    .onSuccess { res ->
+                        val o = res.obj()
+                        val id = o.str("loginId")?.takeIf(String::isNotBlank)
+                        val url = o.str(if (deviceCode) "verificationUrl" else "authUrl")
+                            ?.takeIf(String::isNotBlank)
+                        val code = if (deviceCode) o.str("userCode")?.takeIf(String::isNotBlank) else null
+                        if (id == null || url == null || (deviceCode && code == null)) {
+                            _toasts.tryEmit("无法启动登录：Codex 未返回完整的授权信息。")
+                            return@onSuccess
+                        }
+                        _login.value = CodexLogin(id, url, code)
+                        earlyLoginCompletions.remove(id)?.let { completeLogin(id, it) }
                     }
-                    _login.value = CodexLogin(id, url, o.str("userCode"))
-                }
-                .onFailure { _toasts.tryEmit("无法启动登录：${it.message}") }
+                    .onFailure { _toasts.tryEmit("无法启动登录：${it.message}") }
+            } finally {
+                startingLogin = false
+                earlyLoginCompletions.clear()
+            }
         }
     }
 
     fun cancelLogin() {
-        val l = _login.value ?: return
+        val login = _login.value ?: return
+        backendScope.launch(worker) {
+            if (_login.value?.loginId != login.loginId) return@launch
+            client.rpc("account/login/cancel", buildJsonObject { put("loginId", login.loginId) })
+                .onSuccess { result ->
+                    if (_login.value?.loginId != login.loginId) return@onSuccess
+                    when (result.obj().str("status")) {
+                        "canceled", "notFound" -> _login.value = null
+                        else -> _toasts.tryEmit("无法确认 Codex 登录已取消。")
+                    }
+                }
+                .onFailure {
+                    if (_login.value?.loginId == login.loginId) _toasts.tryEmit("无法取消登录：${it.message}")
+                }
+        }
+    }
+
+    private fun completeLogin(id: String, params: JsonObject) {
+        if (_login.value?.loginId != id) {
+            if (startingLogin && earlyLoginCompletions.size < 16) earlyLoginCompletions[id] = params
+            return
+        }
         _login.value = null
-        backendScope.launch { client.rpc("account/login/cancel", buildJsonObject { put("loginId", l.loginId) }) }
+        if (params.str("success") == "true") {
+            _toasts.tryEmit("已登录 Codex")
+            backendScope.launch { refreshAccount(); refreshModels(); refreshThreads() }
+        } else {
+            params.str("error")?.takeIf { it != "Login was not completed" }
+                ?.let { _toasts.tryEmit("Codex 登录失败：$it") }
+        }
     }
 
     fun logout() {
@@ -1512,13 +1552,7 @@ class CodexChatBackend(
             "thread/name/updated" -> if (tid != null) p.str("threadName")?.let { applyTitle(tid, it) }
             "account/rateLimits/updated" -> limitsOf(p.o("rateLimits"))?.let { _rateLimits.value = it }
             "account/updated" -> backendScope.launch { refreshAccount() }
-            "account/login/completed" -> {
-                if (_login.value?.loginId == p.str("loginId")) _login.value = null
-                if (p.str("success") == "true") {
-                    _toasts.tryEmit("已登录 Codex")
-                    backendScope.launch { refreshAccount(); refreshModels(); refreshThreads() }
-                } else p.str("error")?.takeIf { it != "Login was not completed" }?.let { _toasts.tryEmit("Codex 登录失败：$it") }
-            }
+            "account/login/completed" -> p.str("loginId")?.let { completeLogin(it, p) }
             "thread/queue/changed" -> if (tid != null && tid == attachedId) refreshQueue(tid)
             "model/rerouted" -> if (tid == attachedId) _toasts.tryEmit("Codex 已从 ${p.str("fromModel")} 切换到 ${p.str("toModel")}")
         }
