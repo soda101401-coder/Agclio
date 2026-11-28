@@ -108,6 +108,7 @@ object DsRoundedIcons {
     val List by lazy { outline("List", "M4 5.5H20M4 12H20M4 18.5H20") }
     val Grid by lazy { outline("Grid", "M6 3.5H8.5Q11 3.5 11 6V8.5Q11 11 8.5 11H6Q3.5 11 3.5 8.5V6Q3.5 3.5 6 3.5ZM15.5 3.5H18Q20.5 3.5 20.5 6V8.5Q20.5 11 18 11H15.5Q13 11 13 8.5V6Q13 3.5 15.5 3.5ZM6 13H8.5Q11 13 11 15.5V18Q11 20.5 8.5 20.5H6Q3.5 20.5 3.5 18V15.5Q3.5 13 6 13ZM15.5 13H18Q20.5 13 20.5 15.5V18Q20.5 20.5 18 20.5H15.5Q13 20.5 13 18V15.5Q13 13 15.5 13Z") }
     val Link by lazy { outline("Link", "M10 8L13 5A4 4 0 0 1 19 11L16 14M8 10L5 13A4 4 0 0 0 11 19L14 16M8.5 15.5L15.5 8.5") }
+    val Disconnected by lazy { outline("Disconnected", "M9 7L7 5A3.8 3.8 0 0 0 2 10.7L5 13.7A4 4 0 0 0 10 14M15 17L17 19A3.8 3.8 0 0 0 22 13.3L19 10.3A4 4 0 0 0 14 10M13 2.5V5M21 4L19 6M3 20L5 18M11 19V21.5", stroke = 1.8f) }
     val Eye by lazy { outline("Eye", "M2.5 12Q12-1 21.5 12Q12 25 2.5 12ZM15 12A3 3 0 1 1 9 12A3 3 0 1 1 15 12Z") }
     val EyeOff by lazy { outline("EyeOff", "M3 3L21 21M6.5 7Q14 1 21.5 12Q20 14 18.5 15.2M15.5 17.2Q8 21 2.5 12Q4 10 5.1 8.8M9.3 9.3A3.8 3.8 0 0 0 14.7 14.7") }
     val Network by lazy { outline("Network", "M3.5 8Q12 1 20.5 8M6.5 12Q12 7 17.5 12M9.5 15.5Q12 13 14.5 15.5M12 19H12.1") }
@@ -162,6 +163,7 @@ enum class DsIconKind(private val provider: () -> ImageVector) {
     About({ DsRoundedIcons.About }),
     Server({ DsRoundedIcons.Server }),
     Connection({ DsRoundedIcons.Hub }),
+    Disconnected({ DsRoundedIcons.Disconnected }),
     Pin({ DsRoundedIcons.Pin }),
     Archive({ DsRoundedIcons.Archive }),
     Edit({ DsRoundedIcons.Edit }),

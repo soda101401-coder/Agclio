@@ -107,6 +107,62 @@ fun DsNotificationCard(
     }
 }
 
+/** Recoverable service disconnect: one row, pill without detail; card with a real reason. */
+@Composable
+fun DsConnectionNotice(
+    title: String,
+    actionLabel: String,
+    onAction: () -> Unit,
+    modifier: Modifier = Modifier,
+    detail: String? = null,
+    detailActionLabel: String? = null,
+    onDetailAction: (() -> Unit)? = null
+) {
+    val reason = detail?.trim()?.takeIf { it.isNotEmpty() }
+    val expanded = reason != null || (detailActionLabel != null && onDetailAction != null)
+    val colors = MaterialTheme.colorScheme
+    val fill = dsGroupedCardColor()
+    val foreground = dsReadableForeground(fill, colors.onSurface)
+    val muted = dsReadableForeground(fill, colors.onSurfaceVariant)
+    Surface(
+        modifier = modifier.fillMaxWidth(),
+        shape = if (expanded) RoundedCornerShape(AntiGemDesign.radii.cardGroup) else CircleShape,
+        color = fill,
+        contentColor = foreground,
+        border = androidx.compose.foundation.BorderStroke(
+            AntiGemDesign.borders.hairline, colors.outlineVariant.copy(alpha = 0.55f)
+        ),
+        tonalElevation = AntiGemDesign.elevation.flat
+    ) {
+        Row(
+            Modifier.padding(horizontal = AntiGemDesign.spacing.md, vertical = AntiGemDesign.spacing.xs),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.sm)
+        ) {
+            Icon(DsRoundedIcons.Disconnected, null,
+                modifier = Modifier.size(if (expanded) DsRoundedIcons.settingsSize else DsRoundedIcons.popoverSize),
+                tint = muted)
+            Column(
+                Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.xxs)
+            ) {
+                Text(title, style = MaterialTheme.typography.bodyMedium,
+                    fontWeight = androidx.compose.ui.text.font.FontWeight.Medium, color = foreground)
+                if (reason != null) {
+                    Text(reason, style = MaterialTheme.typography.bodySmall, color = muted,
+                        modifier = Modifier.heightIn(max = 112.dp).verticalScroll(rememberScrollState()))
+                }
+                if (detailActionLabel != null && onDetailAction != null) {
+                    Text(detailActionLabel, style = MaterialTheme.typography.labelMedium,
+                        color = foreground, modifier = Modifier.clickable(onClick = onDetailAction)
+                            .heightIn(min = 40.dp).wrapContentHeight(Alignment.CenterVertically))
+                }
+            }
+            DsButton(text = actionLabel, onClick = onAction, minHeight = 40.dp)
+        }
+    }
+}
+
 /** Determinate progress only when the business layer knows the actual fraction. */
 @Composable
 fun DsProgress(

@@ -125,4 +125,9 @@
     <string name="agclio_team_no_match">No matching teams</string>
     <string name="agclio_team_empty_hint">Start a new Codex, Claude Code or OpenCode chat, select Team in the model card and delegate a task to another agent.</string>
     <string name="agclio_team_new_chat">Start a chat</string>
+    <string name="agclio_connection_disconnected">Disconnected</string>
+    <string name="agclio_connection_retry">Retry</string>
+    <string name="agclio_connection_missing_service">Service not found: %1$s</string>
+    <string name="agclio_connection_install_guide">Installation</string>
+    <string name="agclio_connection_connecting">Connecting…</string>
 </resources>
