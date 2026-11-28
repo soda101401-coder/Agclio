@@ -21,7 +21,8 @@ data class ProjectItem(
 fun mergeProjects(
     conversations: List<ai.antigem.domain.model.Conversation> = emptyList(),
     daemonProjects: List<ProjectItem> = emptyList(),
-    activeProject: ProjectItem? = null
+    activeProject: ProjectItem? = null,
+    normalizePath: (String) -> String = { it }
 ): List<ProjectItem> {
     val list = mutableListOf<ProjectItem>()
     val seenPaths = mutableSetOf<String>()
@@ -29,7 +30,7 @@ fun mergeProjects(
     // 1. Add conversations workspace paths (from AGY)
     conversations.forEach { conv ->
         if (conv.workspaceUri.isNotBlank()) {
-            val path = conv.workspaceUri.removePrefix("file://").trimEnd('/')
+            val path = normalizePath(conv.workspaceUri.removePrefix("file://").trimEnd('/'))
             if (path.isNotBlank() && seenPaths.add(path)) {
                 val name = java.io.File(path).name.ifBlank { "Workspace" }
                 list.add(ProjectItem(name = name, path = path, isCustom = false))
@@ -39,15 +40,17 @@ fun mergeProjects(
 
     // 2. Add daemon & saved projects
     daemonProjects.forEach { proj ->
-        if (proj.path.isNotBlank() && seenPaths.add(proj.path)) {
-            list.add(proj)
+        val path = normalizePath(proj.path)
+        if (path.isNotBlank() && seenPaths.add(path)) {
+            list.add(proj.copy(path = path))
         }
     }
 
     // 3. Add active project if not already present
     activeProject?.let {
-        if (it.path.isNotBlank() && seenPaths.add(it.path)) {
-            list.add(it)
+        val path = normalizePath(it.path)
+        if (path.isNotBlank() && seenPaths.add(path)) {
+            list.add(it.copy(path = path))
         }
     }
 
