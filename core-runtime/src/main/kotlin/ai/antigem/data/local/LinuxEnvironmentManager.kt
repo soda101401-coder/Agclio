@@ -60,6 +60,9 @@ object LinuxEnvironmentManager {
     private fun location(context: Context, distro: LinuxTerminalRuntime) = File(base(context), distro.container)
     internal fun rootfs(context: Context, distro: LinuxTerminalRuntime) = File(location(context, distro), "rootfs")
 
+    suspend fun prepareCliReuse(context: Context, distro: LinuxTerminalRuntime) =
+        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { SharedCliReuse.prepare(context, distro) }
+
     // Installation is independent of the currently packaged compatibility executor.
     fun canInstall(): Boolean = Build.SUPPORTED_ABIS.contains("arm64-v8a")
 
@@ -348,7 +351,7 @@ object LinuxEnvironmentManager {
         exec "${'$'}crest" "${'$'}@"
     """.trimIndent()
 
-    internal const val GUEST_PATH = "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+    internal const val GUEST_PATH = "/root/.local/bin:/root/.opencode/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
 
     internal fun guestArgv(argv: List<String>): List<String> =
         if (argv.first().startsWith("/")) argv
@@ -456,6 +459,7 @@ object LinuxEnvironmentManager {
         require(installed(context, distro) && RustProcessRuntime.packaged(context)) {
             "Linux environment or host supervisor unavailable"
         }
+        if (policy == LinuxExecPolicy.KERNEL_EXEC) SharedCliReuse.prepare(context, distro, kernelExec = true)
         val root = rootfs(context, distro)
         val workspace = request.workspace?.canonicalFile?.also {
             require(it.parentFile != null && it.isDirectory && it.canExecute() &&
