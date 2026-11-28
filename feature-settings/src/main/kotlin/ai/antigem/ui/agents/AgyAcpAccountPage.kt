@@ -3,9 +3,10 @@ package ai.antigem.ui.agents
 import android.app.Application
 import ai.antigem.data.agent.acp.AcpChatBackend
 import ai.antigem.data.local.LocalPtySession
-import ai.antigem.data.local.RuntimeEnvironment
+import ai.antigem.data.local.RuntimeEnvironmentType
 import ai.antigem.data.local.RuntimeEnvironments
 import ai.antigem.data.preferences.AuthPreferences
+import ai.antigem.ui.components.openAgentSignInBrowser
 import ai.antigem.ui.components.LocalTerminalContent
 import ai.antigem.ui.components.NativeCliTuiLauncher
 import ai.antigem.ui.designsystem.*
@@ -47,6 +48,8 @@ private fun AgyAcpAccountPage(onBack: () -> Unit) {
     var signingIn by remember { mutableStateOf(false) }
     var failure by remember { mutableStateOf<String?>(null) }
     var terminal by remember { mutableStateOf<LocalPtySession?>(null) }
+    var terminalOperation by remember { mutableStateOf<String?>(null) }
+    val loginUrl by backend.agyLoginUrl.collectAsState()
     var confirmLogout by remember { mutableStateOf(false) }
 
     fun run(login: Boolean = false, action: suspend () -> Unit) {
@@ -65,6 +68,7 @@ private fun AgyAcpAccountPage(onBack: () -> Unit) {
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (_: Exception) {
+                account = null
                 failure = if (login) "登录未完成。可以重试，或使用终端验证码登录。"
                     else "无法确认 AGY 状态，请检查当前运行环境、CLI 版本和网络。"
             } finally {
@@ -83,10 +87,16 @@ private fun AgyAcpAccountPage(onBack: () -> Unit) {
         operation?.join()
         terminal?.close()
         terminal = null
+        terminalOperation?.let(backend::finishAgyTerminalLogin)
+        terminalOperation = null
         refresh()
     }
     DisposableEffect(Unit) {
-        onDispose { operation?.cancel(); terminal?.close() }
+        onDispose {
+            operation?.cancel()
+            terminal?.close()
+            terminalOperation?.let(backend::finishAgyTerminalLogin)
+        }
     }
 
     SettingsSubPage(title = "AGY 账号", onBack = onBack) {
@@ -104,6 +114,11 @@ private fun AgyAcpAccountPage(onBack: () -> Unit) {
         }
         if (busy) {
             DsLoadingRow(label = if (signingIn) "请在浏览器中完成 Google 授权" else "正在检查 AGY")
+            if (signingIn && loginUrl != null) {
+                DsButton(text = "打开 Google 授权页面", onClick = {
+                    loginUrl?.let { openAgentSignInBrowser(context, it) }
+                }, kind = DsButtonKind.SECONDARY)
+            }
             DsButton(text = "取消", kind = DsButtonKind.TEXT, onClick = { operation?.cancel() })
         }
         failure?.let { DsHintBanner(text = it, tone = DsStatusTone.DANGER) }
@@ -111,25 +126,37 @@ private fun AgyAcpAccountPage(onBack: () -> Unit) {
             when (index) {
             0 -> DsSettingsRow(title = "使用 Google 登录", icon = DsRoundedIcons.Login,
                 enabled = !busy && account?.offersGoogleLogin == true, showChevron = true,
-                onClick = { run(login = true) { account = backend.signInAgy() } })
+                onClick = { run(login = true) {
+                    account = backend.signInAgy()
+                    if (account?.verifiedSession != true) failure = "授权尚未通过连接验证，请重试。"
+                } })
             1 -> DsSettingsRow(title = "终端验证码登录", icon = DsRoundedIcons.Terminal,
-                enabled = !busy && terminal == null, showChevron = true,
+                enabled = !busy && terminal == null && runtime.isInstalled && runtime.supportsStdio &&
+                    runtime.capabilities.supportsPty && !AuthPreferences.currentRemoteMode &&
+                    runtime.identity.type in setOf(RuntimeEnvironmentType.TERMUX, RuntimeEnvironmentType.INDEPENDENT_LINUX), showChevron = true,
                 onClick = {
                     run {
                         check(!AuthPreferences.currentRemoteMode)
-                        check(runtime is RuntimeEnvironment.Termux || runtime is RuntimeEnvironment.IndependentLinux)
-                        backend.prepareAgyTerminalLogin()
+                        check(runtime.identity.type in setOf(RuntimeEnvironmentType.TERMUX, RuntimeEnvironmentType.INDEPENDENT_LINUX))
                         val selected = runtime
                         val bin = withContext(Dispatchers.IO) {
                             selected.resolveExecutable("agy", selected.homePath)
                         }
                         check(RuntimeEnvironments.current(context).id == selected.id)
-                        terminal = LocalPtySession(
-                            id = "agy-login-" + UUID.randomUUID(), initialTitle = "AGY 登录",
-                            context = context.applicationContext, initialWorkingDir = selected.homePath,
-                            initialCommand = "exec " + NativeCliTuiLauncher.shellQuote(bin) + " acp --login",
-                            execShellAfterCommand = false, runtime = selected, superviseOwnedTerminal = true,
-                        )
+                        val token = backend.prepareAgyTerminalLogin()
+                        try {
+                            account = null
+                            terminal = LocalPtySession(
+                                id = "agy-login-" + UUID.randomUUID(), initialTitle = "AGY 登录",
+                                context = context.applicationContext, initialWorkingDir = selected.homePath,
+                                initialCommand = "exec " + NativeCliTuiLauncher.shellQuote(bin) + " acp --login",
+                                execShellAfterCommand = false, runtime = selected, superviseOwnedTerminal = true,
+                            )
+                            terminalOperation = token
+                        } catch (failure: Exception) {
+                            backend.finishAgyTerminalLogin(token)
+                            throw failure
+                        }
                     }
                 })
             else -> DsSettingsRow(title = "验证 ACP 连接", icon = DsRoundedIcons.Refresh,
@@ -155,11 +182,19 @@ private fun AgyAcpAccountPage(onBack: () -> Unit) {
         fun closeTerminal() {
             session.close()
             terminal = null
+            terminalOperation?.let(backend::finishAgyTerminalLogin)
+            terminalOperation = null
             refresh(verify = true)
         }
         Dialog(onDismissRequest = { closeTerminal() }, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-            LocalTerminalContent(onClose = { closeTerminal() }, customSession = session,
-                showFloatingPill = false, focusScreenMode = null)
+            Column(Modifier.fillMaxSize()) {
+                Box(Modifier.weight(1f).fillMaxWidth()) {
+                    LocalTerminalContent(onClose = { closeTerminal() }, customSession = session,
+                        showFloatingPill = false, focusScreenMode = null)
+                }
+                DsButton(text = "返回并验证登录", onClick = { closeTerminal() },
+                    modifier = Modifier.fillMaxWidth().padding(12.dp), kind = DsButtonKind.PRIMARY)
+            }
         }
     }
 }
