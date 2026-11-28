@@ -31,7 +31,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.outlined.Psychology
-import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.Shield
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -169,8 +168,8 @@ internal fun ComposerModelCardPopover(
                     }
                     if (sections.isNotEmpty() || quotaLoading || !quotaError.isNullOrBlank()) {
                         Column(
-                            Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 6.dp),
-                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                            Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 10.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
                             if (sections.isNotEmpty()) {
                                 ComposerQuotaRows(sections)
@@ -276,7 +275,7 @@ private fun ControlOptions(
     val density = LocalDensity.current
     val textMeasurer = rememberTextMeasurer()
     val optionStyle = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium)
-    BoxWithConstraints(Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
+    BoxWithConstraints(Modifier.fillMaxWidth().padding(vertical = 8.dp)) {
         val compactWidth = if (track && options.size <= 3) {
             val textWidth = options.sumOf { option ->
                 textMeasurer.measure(
@@ -305,7 +304,7 @@ private fun ControlOptions(
                 ControlSelector(options, Modifier.weight(1f), compactPermissionLabels)
             }
         } else {
-            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Box(Modifier.padding(horizontal = 8.dp)) { label() }
                 ControlSelector(options, Modifier.fillMaxWidth().padding(horizontal = 4.dp), compactPermissionLabels)
             }
@@ -412,7 +411,6 @@ private data class ComposerQuotaRow(
 
 @Composable
 private fun ComposerQuotaRows(sections: List<Pair<String, List<QuotaWindowUi>>>) {
-    var showHelp by remember { mutableStateOf(false) }
     val colors = MaterialTheme.colorScheme
     val labelStyle = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Medium)
     val valueStyle = MaterialTheme.typography.bodySmall.copy(
@@ -429,22 +427,6 @@ private fun ComposerQuotaRows(sections: List<Pair<String, List<QuotaWindowUi>>>)
     }
     val allRows = rows.flatMap { it.second }
     if (allRows.isEmpty()) return
-    val helpLabel = stringResource(R.string.agclio_composer_quota_help)
-    Row(
-        modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(AntiGemDesign.radii.sm))
-            .clickable(role = Role.Button, onClickLabel = helpLabel) { showHelp = !showHelp }
-            .heightIn(min = 28.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.SpaceBetween
-    ) {
-        Text(stringResource(R.string.agclio_composer_quota_remaining),
-            style = labelStyle, color = colors.onSurfaceVariant)
-        Icon(Icons.Outlined.Info, contentDescription = null,
-            tint = colors.onSurfaceVariant, modifier = Modifier.size(16.dp))
-    }
-    if (showHelp) {
-        Text(helpLabel, style = resetStyle, color = colors.onSurfaceVariant)
-    }
     fun measuredWidth(values: List<String>, style: androidx.compose.ui.text.TextStyle): Dp =
         with(density) {
             (values.maxOfOrNull { value ->
@@ -459,7 +441,7 @@ private fun ComposerQuotaRows(sections: List<Pair<String, List<QuotaWindowUi>>>)
         val hasReset = allRows.any { it.reset.isNotBlank() }
         val horizontal = maxWidth >= labelWidth + percentWidth + resetWidth +
             gap * (if (hasReset) 3 else 2) + 48.dp
-        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             rows.forEach { (title, entries) ->
                 if (title.isNotBlank()) {
                     Text(title, style = resetStyle, color = colors.onSurfaceVariant)

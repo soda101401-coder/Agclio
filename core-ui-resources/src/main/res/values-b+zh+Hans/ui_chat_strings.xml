@@ -111,6 +111,4 @@
     <string name="paseo_composer_context_percent">上下文 %1$d%%</string>
     <string name="paseo_composer_steer">补充当前任务</string>
     <string name="paseo_composer_interrupt">中断后发送</string>
-    <string name="agclio_composer_quota_remaining">剩余额度</string>
-    <string name="agclio_composer_quota_help">百分比表示剩余可用额度，右侧为距离额度重置的时间。</string>
 </resources>
