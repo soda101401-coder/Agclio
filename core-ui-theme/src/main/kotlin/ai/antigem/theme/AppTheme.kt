@@ -402,10 +402,34 @@ object BuiltInThemes {
         )
     }
 
+    /** Blue accent variant; neutral surfaces and semantic status colors stay unchanged. */
+    private fun blueAccent(dark: Boolean): AppTheme {
+        val neutral = pureNeutral(dark)
+        val accent = if (dark) 0xFF6485FF else 0xFF4166E8
+        val m = neutral.colors.toMutableMap()
+        val overrides = mapOf(
+            "primary" to accent,
+            "on_primary" to 0xFFFFFFFF,
+            "primary_container" to if (dark) 0xFF263251 else 0xFFE7ECFC,
+            "on_primary_container" to if (dark) 0xFFFDFDFD else 0xFF111111,
+            "inverse_primary" to accent,
+            "user_bubble" to if (dark) 0xFF263251 else 0xFFE7ECFC
+        )
+        m.putAll(overrides)
+        return neutral.copy(
+            id = if (dark) "blue_accent_dark" else "blue_accent_light",
+            name = if (dark) "靛蓝 · 深色" else "靛蓝 · 浅色",
+            about = "中性界面与明亮靛蓝强调色",
+            colors = m
+        )
+    }
+
     val all: List<AppTheme> by lazy {
         listOf(
             pureNeutral(false),
-            pureNeutral(true)
+            pureNeutral(true),
+            blueAccent(false),
+            blueAccent(true)
         )
     }
 
