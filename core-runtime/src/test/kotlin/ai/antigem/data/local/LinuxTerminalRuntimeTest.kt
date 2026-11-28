@@ -11,8 +11,9 @@ class LinuxTerminalRuntimeTest {
         runtimes.forEach { runtime ->
             assertTrue(runtime.image.matches(Regex("(ubuntu|debian|alpine|fedora|rockylinux):[a-z0-9.-]+@sha256:[0-9a-f]{64}")))
             val command = runtime.launchCommand()
-            assertTrue(command.contains("--architecture aarch64"))
-            assertTrue(command.contains(runtime.image))
+            assertTrue(command.contains("/containers/${runtime.container}/rootfs"))
+            assertFalse(command.contains("install --name"))
+            assertFalse(command.contains("pkg install"))
             assertTrue(command.contains("login --isolated"))
             assertFalse(command.contains("apt install"))
             assertFalse(command.contains(" reset "))
