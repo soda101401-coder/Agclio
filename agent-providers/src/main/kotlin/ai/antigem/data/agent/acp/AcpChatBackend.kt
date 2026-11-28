@@ -127,7 +127,7 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
     private val mutableAgyLoginUrl = MutableStateFlow<String?>(null)
     val agyLoginUrl = mutableAgyLoginUrl.asStateFlow()
     // All credential mutations are serialized on Main, including the interactive PTY.
-    private var agyAuthOperation: String? = null
+    @Volatile private var agyAuthOperation: String? = null
     data class QuotaState(val loading: Boolean = false, val data: JsonObject? = null, val error: String? = null)
 
     private val mutableQuota = MutableStateFlow(QuotaState())
@@ -388,7 +388,16 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
             }
         }
         accountSnapshot(client, runtimeId, auth, state, verified)
-    }.also { mutableAgyAcpAccount.value = it }
+    }.also { publishAgyAccount(it) }
+
+    private fun publishAgyAccount(next: AgyAcpAccount) {
+        val previous = mutableAgyAcpAccount.value
+        if (previous?.runtimeId != next.runtimeId || previous?.email != next.email || previous?.state != next.state) {
+            quotaJob?.cancel()
+            mutableQuota.value = QuotaState()
+        }
+        mutableAgyAcpAccount.value = next
+    }
 
     private fun rpcCode(failure: AcpRpcException): Int? =
         ((failure.error as? JsonObject)?.get("code") as? JsonPrimitive)?.intOrNull
@@ -437,7 +446,13 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
             withAgyAuthClient(onDiagnostic = { line ->
                 // Browser launch is owned by AGY; expose its Google URL only if it prints one.
                 // Never log or persist the OAuth URL or the callback.
-                googleSignInUrl(line)?.let { mutableAgyLoginUrl.value = it }
+                googleSignInUrl(line)?.let { url ->
+                    scope.launch {
+                        if (agyAuthOperation == operation && RuntimeEnvironments.current(app).id == runtimeId) {
+                            mutableAgyLoginUrl.value = url
+                        }
+                    }
+                }
             }) { client, _, _ -> client.authenticate("oauth-personal") }
             check(RuntimeEnvironments.current(app).id == runtimeId && !AuthPreferences.currentRemoteMode)
             probeAgyAccount(verifySession = true)
@@ -1039,8 +1054,8 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
             require(!sessionId.isNullOrBlank()) { "ACP Agent 未返回会话标识" }
             setup = restoreMode(client, record, sessionId, setup)
             if (record.provider.id == "agy") {
-                mutableAgyAcpAccount.value = accountSnapshot(client, runtime.id,
-                    state(id).transcript.authentication, "authenticated", verified = true)
+                publishAgyAccount(accountSnapshot(client, runtime.id,
+                    state(id).transcript.authentication, "authenticated", verified = true))
             }
             change(id, persist = true) {
                 val transcript = it.transcript
@@ -1231,12 +1246,25 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
         }
     }
 
-    private fun updateAuth(id: String, auth: JsonObject) = change(id) { state ->
-        val transcript = state.transcript
-        state.copy(transcript = transcript.copy(
-            authentication = auth,
-            accountIdentity = transcript.accountIdentity ?: accountIdentity(auth, transcript.provider.id == "agy"),
-        ))
+    private fun updateAuth(id: String, auth: JsonObject) {
+        val record = stateOrNull(id)?.transcript ?: return
+        if (record.provider.id == "agy") {
+            val runtimeId = RuntimeEnvironments.current(app).id
+            val previous = mutableAgyAcpAccount.value?.takeIf { it.runtimeId == runtimeId }
+            if (previous != null && agyAuthOperation == null && record.runtimeId == runtimeId) {
+                val authState = auth.str("state")
+                val email = accountIdentity(auth, legacyEmail = true)
+                publishAgyAccount(previous.copy(state = authState, email = email,
+                    verifiedSession = previous.verifiedSession && authState == "authenticated" && previous.email == email))
+            }
+        }
+        change(id) { state ->
+            val transcript = state.transcript
+            state.copy(transcript = transcript.copy(
+                authentication = auth,
+                accountIdentity = transcript.accountIdentity ?: accountIdentity(auth, transcript.provider.id == "agy"),
+            ))
+        }
     }
 
     private suspend fun checkAccount(id: String, refreshAgy: Boolean = false) {
