@@ -118,8 +118,8 @@ private fun acpInstallGuide(agent: AgentKind, missingBinary: String?): AcpInstal
         bin.contains("codex") || agent == AgentKind.CODEX -> AcpInstallGuide(
             binary = "codex-acp",
             title = "下载 / 安装 Codex ACP 适配器",
-            description = "打开官方仓库获取 codex-acp 安装方式（https://github.com/zed-industries/codex-acp）",
-            url = "https://github.com/zed-industries/codex-acp",
+            description = "打开官方仓库获取 codex-acp 安装方式（https://github.com/agentclientprotocol/codex-acp）",
+            url = "https://github.com/agentclientprotocol/codex-acp",
         )
         bin.contains("opencode") || agent == AgentKind.OPENCODE -> AcpInstallGuide(
             binary = "opencode",
