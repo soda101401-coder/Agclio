@@ -5,6 +5,7 @@
 
 package ai.antigem.ui.settings
 
+import ai.antigem.ui.designsystem.DsLogPanel
 import ai.antigem.ui.designsystem.DsStatusPill
 import ai.antigem.ui.designsystem.DsStatusTone
 import ai.antigem.ui.designsystem.DsHintBanner
@@ -227,17 +228,11 @@ internal fun FactoryResetDialogs(show: Boolean, onShown: () -> Unit) {
             LocalEnvironmentManager.clearAppDataAndReset(context)
         }
 
-        Dialog(
-            onDismissRequest = {},
-            properties = DialogProperties(dismissOnBackPress = false, dismissOnClickOutside = false)
+        DsContentDialog(
+            onDismiss = {},
+            properties = DialogProperties(dismissOnBackPress = false, dismissOnClickOutside = false),
+            modifier = Modifier.fillMaxWidth(0.92f)
         ) {
-            Surface(
-                shape = RoundedCornerShape(ai.antigem.theme.AntiGemDesign.radii.sheet),
-                color = MaterialTheme.colorScheme.surface,
-                tonalElevation = 0.dp,
-                border = BorderStroke(ai.antigem.theme.AntiGemDesign.borders.hairline, MaterialTheme.colorScheme.outlineVariant),
-                modifier = Modifier.fillMaxWidth(0.92f)
-            ) {
                 Column(
                     modifier = Modifier.padding(24.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
@@ -275,12 +270,10 @@ internal fun FactoryResetDialogs(show: Boolean, onShown: () -> Unit) {
                     )
 
                     DsActivityIndicator(
-                        modifier = Modifier.size(32.dp),
-                        strokeWidth = 3.dp,
+                        diameter = 28.dp,
                         color = MaterialTheme.colorScheme.error
                     )
                 }
-            }
         }
     }
 }
@@ -1377,13 +1370,6 @@ private fun ExecutionStatusDialog(
     onStop: () -> Unit
 ) {
     var logsExpanded by remember { mutableStateOf(false) }
-    val listState = rememberLazyListState()
-    LaunchedEffect(logsExpanded, logs.size, logs.lastOrNull()) {
-        if (logsExpanded && logs.isNotEmpty()) {
-            listState.scrollToItem(logs.lastIndex)
-        }
-    }
-
     DsContentDialog(
         onDismiss = { if (!isRunning) onDismiss() },
         properties = DialogProperties(
@@ -1423,17 +1409,7 @@ private fun ExecutionStatusDialog(
                     onClick = { logsExpanded = !logsExpanded }
                 )
                 if (logsExpanded) {
-                    Surface(
-                        shape = RoundedCornerShape(AntiGemDesign.radii.md),
-                        color = dsGroupedCanvasColor(),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        LazyColumn(
-                            state = listState,
-                            modifier = Modifier.fillMaxWidth().heightIn(max = 240.dp)
-                                .padding(AntiGemDesign.spacing.sm)
-                        ) {
-                            items(logs) { line ->
+                    DsLogPanel(lines = logs) { line ->
                                 val cleanLine = line.replace(Regex("\u001B\\[[;?0-9]*[a-zA-Z]"), "")
                                 val lineColor = when {
                                     cleanLine.startsWith("❌") || cleanLine.contains("error", ignoreCase = true) ||
@@ -1450,8 +1426,6 @@ private fun ExecutionStatusDialog(
                                     color = lineColor,
                                     lineHeight = 15.sp
                                 )
-                            }
-                        }
                     }
                 }
                 DsButton(

@@ -1,5 +1,6 @@
 package ai.antigem.ui.settings
 
+import ai.antigem.ui.designsystem.DsStatusPill
 import ai.antigem.data.local.TermuxStorageSetupManager
 import ai.antigem.ui.components.rememberStoragePermission
 import ai.antigem.ui.components.ChatToastType
@@ -1460,10 +1461,8 @@ private fun RemoteServerCard(cardBg: Color, subtle: Color, onShowLog: () -> Unit
         Column(Modifier.padding(AntiGemDesign.spacing.lg), verticalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.sm)) {
             Text(stringResource(R.string.servers_settings_screen_server_control), style = AntiGemDesign.typography.rowTitle)
             Row(verticalAlignment = Alignment.Top) {
-                Surface(Modifier.padding(top = 4.dp).size(8.dp), shape = CircleShape, color = color) {}
-                Spacer(Modifier.width(8.dp))
                 Column {
-                    Text(label, style = AntiGemDesign.typography.rowTitle, color = color)
+                    DsStatusPill(label = label, dotColor = color)
                     if (detail.isNotBlank()) Text(detail, style = AntiGemDesign.typography.rowSubtitle, color = subtle)
                 }
             }
@@ -1477,7 +1476,7 @@ private fun RemoteServerCard(cardBg: Color, subtle: Color, onShowLog: () -> Unit
                 DsButton(text = stringResource(R.string.codex_settings_screen_restart), kind = DsButtonKind.OUTLINE, modifier = Modifier.weight(1f), minHeight = AntiGemDesign.sizes.touchTarget, onClick = { LocalServerManager.restartServer(context) })
                 DsButton(text = stringResource(R.string.chat_input_bar_stop), kind = DsButtonKind.OUTLINE, modifier = Modifier.weight(1f), minHeight = AntiGemDesign.sizes.touchTarget, onClick = { LocalServerManager.stopServer() })
             }
-            DsButton(text = stringResource(R.string.servers_settings_screen_server_log), kind = DsButtonKind.SECONDARY, modifier = Modifier.fillMaxWidth(), minHeight = AntiGemDesign.sizes.touchTarget, onClick = onShowLog)
+            DsButton(text = stringResource(R.string.servers_settings_screen_server_log), kind = DsButtonKind.TEXT, modifier = Modifier.fillMaxWidth(), minHeight = AntiGemDesign.sizes.touchTarget, onClick = onShowLog)
         }
     }
 }

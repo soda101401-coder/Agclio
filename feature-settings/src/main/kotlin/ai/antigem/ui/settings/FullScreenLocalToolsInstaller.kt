@@ -1,5 +1,6 @@
 package ai.antigem.ui.settings
 
+import ai.antigem.ui.designsystem.DsLogPanel
 import ai.antigem.ui.designsystem.dsGroupedCanvasColor
 import ai.antigem.ui.designsystem.DsRoundedIcons
 
@@ -607,13 +608,6 @@ internal fun InstallerHardwareInfo() {
 
 @Composable
 internal fun InstallerLog(lines: List<String>, expanded: Boolean, onToggle: () -> Unit) {
-    val listState = rememberLazyListState()
-    val reducedMotion = AntiGemDesign.reducedMotion
-    LaunchedEffect(lines.size, expanded, reducedMotion) {
-        if (expanded && lines.isNotEmpty()) {
-            if (reducedMotion) listState.scrollToItem(lines.size - 1) else listState.animateScrollToItem(lines.size - 1)
-        }
-    }
     Column(modifier = Modifier.fillMaxWidth()) {
         DsDisclosureHeader(
             title = stringResource(R.string.local_tools_install_dialog_installation_logs, lines.size.toString()),
@@ -623,16 +617,7 @@ internal fun InstallerLog(lines: List<String>, expanded: Boolean, onToggle: () -
             if (lines.isEmpty()) {
                 Hint(stringResource(R.string.local_tools_install_dialog_logs_will_appear_here_once_installation_begins))
             } else {
-                LazyColumn(
-                    state = listState,
-                    modifier = Modifier.fillMaxWidth().heightIn(min = 60.dp, max = 180.dp)
-                        .clip(RoundedCornerShape(AntiGemDesign.radii.md))
-                        .background(dsGroupedCanvasColor()).padding(AntiGemDesign.spacing.sm)
-                ) {
-                    items(lines) { line ->
-                        Text(line, style = AntiGemDesign.typography.codeBlock, color = MaterialTheme.colorScheme.onSurface)
-                    }
-                }
+                DsLogPanel(lines = lines, maxHeight = 180.dp)
             }
         }
     }

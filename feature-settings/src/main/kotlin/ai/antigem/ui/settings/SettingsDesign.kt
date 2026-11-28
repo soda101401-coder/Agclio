@@ -435,7 +435,7 @@ internal fun AgentMcpHeader(count: Int, loading: Boolean, onRefresh: () -> Unit,
 /** CLI presentation only; native jobs own execution and log state. */
 @Composable
 internal fun AgentCliJobFeedback(kind: String, running: Boolean, exitCode: Int?, log: String) {
-    var expanded by remember(kind, running, exitCode) { mutableStateOf(false) }
+    var expanded by remember(kind) { mutableStateOf(false) }
     val title = stringResource(if (kind == "update") R.string.agclio_cli_update else R.string.agclio_cli_install)
     Column(Modifier.fillMaxWidth().padding(vertical = AntiGemDesign.spacing.sm)) {
         if (running) {
