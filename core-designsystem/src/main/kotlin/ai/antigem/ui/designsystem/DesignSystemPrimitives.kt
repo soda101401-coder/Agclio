@@ -698,12 +698,14 @@ fun DsStatusPill(
     icon: ImageVector? = null,
     modifier: Modifier = Modifier,
     lifecycleDot: Boolean = false,
-    numeric: Boolean = false
+    numeric: Boolean = false,
+    preserveIcon: Boolean = false
 ) {
     val bgColor = dsTonalActionFill(dsGroupedCardColor(), MaterialTheme.colorScheme.onSurface, lightweight = true)
     val contentColor = dsReadableForeground(bgColor, MaterialTheme.colorScheme.onSurface)
     val iconColor = dsReadableForeground(bgColor, dsStatusContentColor(tone), 3f)
-    val statusIcon = if (tone != DsStatusTone.NEUTRAL || icon != null) dsFeedbackIcon(tone, icon) else null
+    val statusIcon = if (preserveIcon && icon != null) icon
+        else if (tone != DsStatusTone.NEUTRAL || icon != null) dsFeedbackIcon(tone, icon) else null
     Surface(
         modifier = modifier,
         shape = RoundedCornerShape(AntiGemDesign.radii.pill),
@@ -726,7 +728,7 @@ fun DsStatusPill(
             }
             Text(
                 text = label,
-                style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = if (numeric) "tnum" else null),
+                style = if (numeric) MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum") else MaterialTheme.typography.labelMedium,
                 fontWeight = FontWeight.Medium,
                 color = contentColor
             )
@@ -964,7 +966,8 @@ fun DsHintBanner(
     modifier: Modifier = Modifier,
     tone: DsStatusTone = DsStatusTone.NEUTRAL,
     actionLabel: String? = null,
-    onAction: (() -> Unit)? = null
+    onAction: (() -> Unit)? = null,
+    preserveIcon: Boolean = false
 ) {
     val fill = dsGroupedCardColor()
     val readableTone = dsReadableForeground(fill, dsStatusContentColor(tone), 3f)
@@ -981,7 +984,7 @@ fun DsHintBanner(
                 androidx.compose.ui.platform.LocalDensity.current.fontScale > 1.3f
             val message: @Composable RowScope.() -> Unit = {
                 Icon(
-                    imageVector = dsFeedbackIcon(tone, icon),
+                    imageVector = if (preserveIcon && icon != null) icon else dsFeedbackIcon(tone, icon),
                     contentDescription = null,
                     tint = readableTone,
                     modifier = Modifier.size(22.dp)

@@ -57,6 +57,17 @@ private fun FeedbackControlsPreview() {
                     }
                 }
                 DsGroupedCard {
+                    Column(Modifier.padding(AntiGemDesign.spacing.lg), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            DsStatusPill("本地")
+                            DsStatusPill("运行中", tone = DsStatusTone.SUCCESS, lifecycleDot = true)
+                            DsStatusPill("12", numeric = true)
+                        }
+                        DsEmptyState(DsRoundedIcons.Folder, "暂无文件", kind = DsEmptyStateKind.SEARCH)
+                        DsEmptyState(DsRoundedIcons.Folder, "暂无记录", kind = DsEmptyStateKind.INLINE)
+                    }
+                }
+                DsGroupedCard {
                     DsDisclosureHeader("加载占位", expanded, { expanded = !expanded })
                     DsExpandableContent(expanded) {
                         Column(Modifier.padding(AntiGemDesign.spacing.lg),
