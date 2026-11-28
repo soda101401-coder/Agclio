@@ -1781,20 +1781,34 @@ class PaseoChatBackend(
         check(_connectionConfig.value.mode == PaseoConnectionMode.AUTO && client.connected && client.discoveredLocally) {
             "请先连接自动发现的本机 Paseo，或选择当前 Daemon 已登记的工作区。"
         }
-        val runtime = RuntimeEnvironments.appRuntime(app)
-        val directory = if (cwd.isBlank()) {
-            File(runtime.projectsPath).also { it.mkdirs() }
-        } else File(RuntimeEnvironments.projectPathForRuntime(app, runtime, cwd))
-        require(directory.isAbsolute && directory.isDirectory) { "AntiGem 项目目录不存在，请选择 Paseo 工作区。" }
-        val path = directory.canonicalPath
+        val distro = client.activeConnection?.linuxRuntime?.let(RuntimeEnvironments::independentDistro)
+        val hostRuntime = RuntimeEnvironments.appRuntime(app)
+        val path: String
+        if (distro != null) {
+            val runtime = RuntimeEnvironments.independentLinux(app, distro)
+            path = if (cwd.isBlank()) runtime.projectsPath else RuntimeEnvironments.projectPathForRuntime(app, runtime, cwd)
+            require(path.startsWith("/") && path == File(path).toPath().normalize().toString()) { "Linux 工作区路径无效。" }
+            // Validate using the guest's filesystem rather than Android's.
+            // No new host directory is exposed by this operation.
+            val quoted = "'" + path.replace("'", "'\\''") + "'"
+            val result = runtime.executeCommand("test -d $quoted && test -x $quoted", timeoutSeconds = 20)
+            require(result.exitCode == 0) { "该工作区在 Paseo 所在 Linux 环境中不可用。" }
+        } else {
+            val directory = if (cwd.isBlank()) {
+                File(hostRuntime.projectsPath).also { it.mkdirs() }
+            } else File(RuntimeEnvironments.projectPathForRuntime(app, hostRuntime, cwd))
+            require(directory.isAbsolute && directory.isDirectory) { "Agclio 项目目录不存在，请选择 Paseo 工作区。" }
+            path = directory.canonicalPath
+        }
         val matches = loadWorkspaces().filter {
             val workspacePath = it.workspaceDirectory.ifBlank { it.projectRootPath }
-            workspacePath.isNotBlank() && File(workspacePath).canonicalPath == path
+            workspacePath.isNotBlank() && if (distro != null) File(workspacePath).toPath().normalize().toString() == path
+                else File(workspacePath).canonicalPath == path
         }
         check(matches.size <= 1) { "该目录对应多个 Paseo 工作区，请明确选择。" }
         return matches.singleOrNull() ?: registerWorkspace(PaseoWorkspaceCreate(
             source = PaseoWorkspaceSource.Directory(path = path),
-            title = directory.name
+            title = File(path).name.ifBlank { "Workspace" }
         ))
     }
 
