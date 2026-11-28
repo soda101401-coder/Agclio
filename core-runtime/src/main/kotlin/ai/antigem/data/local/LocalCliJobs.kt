@@ -27,7 +27,7 @@ object LocalCliJobs {
     private val lock = Any()
     @Volatile private var app: Context? = null
     private val jobs = mutableMapOf<String, JobState>()
-    private val supportedAgents = setOf("claude", "codex", "opencode")
+    private val supportedAgents = setOf("claude", "codex", "opencode", "agy")
 
     private data class JobState(
         val kind: String,
@@ -46,7 +46,7 @@ object LocalCliJobs {
         if (runtime is RuntimeEnvironment.IndependentLinux) {
             return runtime.distro.libc == RuntimeLibc.GLIBC && runtime.supportsStdio
         }
-        if (runtime !is RuntimeEnvironment.Termux || agent == "codex") return false
+        if (runtime !is RuntimeEnvironment.Termux || agent !in setOf("claude", "opencode")) return false
         val prefs = AuthPreferences.getInstance(context)
         return when (agent) {
             "claude" -> prefs.getClaudeBinaryPathSync().trim().let { it.isEmpty() || it == prefs.getDefaultClaudeBinaryPath() }
@@ -83,7 +83,7 @@ object LocalCliJobs {
             else JobState(action).also { jobs[agent] = it }
         } ?: return response(request, JSONObject().put("success", false).put("error", "CLI install/update already running"))
         scope.launch { runJob(context, runtime.identity, agent, action) }
-        return response(request, JSONObject().put("success", true).put("job", initial.json()))
+        return response(request, JSONObject().put("success", true).put("managed_by", "app").put("job", initial.json()))
     }
 
     private fun append(agent: String, text: String) = synchronized(lock) {
