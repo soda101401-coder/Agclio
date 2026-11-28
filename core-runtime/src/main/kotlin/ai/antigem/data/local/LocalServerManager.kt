@@ -285,30 +285,41 @@ object LocalServerManager {
         }
         foreground.prepare()
         val command = resolveServerCommand(appContext, runtime.executables, bridgeUrl)
-        val launchEnvironment = foreground.launchEnvironment.entries.joinToString(" ", prefix = "env ", postfix = " ") {
+        val openCodeEndpoint = if (environment is RuntimeEnvironment.Termux) {
+            RustBridgeRelay.newOpenCodeEndpoint(appContext)
+        } else null
+        val bridgeEnvironment = foreground.launchEnvironment +
+            if (openCodeEndpoint != null) mapOf("AGCLIO_OPENCODE_ENDPOINT_FILE" to openCodeEndpoint.absolutePath)
+            else emptyMap()
+        val launchEnvironment = bridgeEnvironment.entries.joinToString(" ", prefix = "env ", postfix = " ") {
             "${it.key}='${it.value.replace("'", "'\"'\"'")}'"
         }
 
         _status.value = LocalServerStatus.Starting
 
-        val session = withContext(Dispatchers.Main) {
-            LocalPtySession(
-                id = "server-runner-pty",
-                initialTitle = "服务器运行器",
-                context = appContext,
-                isSsh = false,
-                initialCommand = "exec $launchEnvironment$command",
-                execShellAfterCommand = false,
-                showExitNotice = false,
-                runtime = environment,
-                initialCols = 80,
-                initialRows = 24
-            )
+        val session = try {
+            withContext(Dispatchers.Main) {
+                LocalPtySession(
+                    id = "server-runner-pty",
+                    initialTitle = "服务器运行器",
+                    context = appContext,
+                    isSsh = false,
+                    initialCommand = "exec $launchEnvironment$command",
+                    execShellAfterCommand = false,
+                    showExitNotice = false,
+                    runtime = environment,
+                    initialCols = 80,
+                    initialRows = 24
+                )
+            }
+        } catch (failure: Exception) {
+            openCodeEndpoint?.delete()
+            throw failure
         }
 
         activeBridgeUrl = bridgeUrl
         _serverSession.value = session
-        observeBridge(appContext, session, "$bridgeUrl/api/health")
+        observeBridge(appContext, session, "$bridgeUrl/api/health", openCodeEndpoint = openCodeEndpoint)
     }
 
     /** A detached bridge outlives its terminal log session. */
@@ -378,7 +389,10 @@ object LocalServerManager {
         observeBridge(context, session, healthUrl, detached = true)
     }
 
-    private fun observeBridge(context: Context, session: LocalPtySession, healthUrl: String, detached: Boolean = false) {
+    private fun observeBridge(
+        context: Context, session: LocalPtySession, healthUrl: String,
+        detached: Boolean = false, openCodeEndpoint: java.io.File? = null
+    ) {
         exitObserverJob?.cancel()
         exitObserverJob = managerScope.launch {
             val started = withTimeoutOrNull(30_000L) {
@@ -399,16 +413,10 @@ object LocalServerManager {
                 }
                 return@launch
             }
-            val relay = try {
-                RustBridgeRelay.openPreview(context, healthUrl.removeSuffix("/api/health"))
-            } catch (cancelled: CancellationException) {
-                throw cancelled
-            } catch (failure: Exception) {
-                Log.w(TAG, "[ServerManager] Rust bridge preview could not start", failure)
-                null
+            val relay = launch {
+                RustBridgeRelay.monitorPreview(context, healthUrl.removeSuffix("/api/health"), openCodeEndpoint)
             }
             try {
-                ensureActive()
                 _status.value = LocalServerStatus.Running()
                 if (!detached) {
                     session.isExited.first { it }
@@ -422,9 +430,9 @@ object LocalServerManager {
                 }
                 _status.value = LocalServerStatus.Stopped()
             } finally {
-                relay?.close()
+                relay.cancel()
             }
-        }
+        }.also { job -> job.invokeOnCompletion { openCodeEndpoint?.delete() } }
     }
 
     /** The underlying environment stopped and took its detached bridge with it. */
