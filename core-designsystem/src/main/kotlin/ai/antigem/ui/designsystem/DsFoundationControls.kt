@@ -66,6 +66,27 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.window.DialogProperties
 
+/** Shared dialog shell for progress, custom forms and multi-action content.
+ * Window policy remains with the caller (e.g. non-dismissible installation).
+ */
+@Composable
+fun DsContentDialog(
+    onDismiss: () -> Unit,
+    modifier: Modifier = Modifier,
+    properties: DialogProperties = DialogProperties(),
+    content: @Composable () -> Unit
+) {
+    androidx.compose.ui.window.Dialog(onDismissRequest = onDismiss, properties = properties) {
+        DsCard(
+            modifier = modifier,
+            cornerRadius = AntiGemDesign.radii.sheet,
+            contentPadding = androidx.compose.foundation.layout.PaddingValues(0.dp)
+        ) {
+            content()
+        }
+    }
+}
+
 /** Standard confirmation and compact form dialog. The caller owns business state and callbacks. */
 @Composable
 fun DsConfirmDialog(

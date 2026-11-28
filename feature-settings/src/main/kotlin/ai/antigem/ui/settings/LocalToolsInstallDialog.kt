@@ -49,7 +49,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import kotlinx.coroutines.launch
 
@@ -109,8 +108,8 @@ fun LocalToolsInstallDialog(
         }
     }
 
-    Dialog(
-        onDismissRequest = {
+    ai.antigem.ui.designsystem.DsContentDialog(
+        onDismiss = {
             if (installerState !is LocalInstallerState.Downloading && installerState !is LocalInstallerState.Extracting) {
                 onDismiss()
             }
@@ -119,17 +118,9 @@ fun LocalToolsInstallDialog(
             dismissOnBackPress = installerState !is LocalInstallerState.Downloading && installerState !is LocalInstallerState.Extracting,
             dismissOnClickOutside = false,
             usePlatformDefaultWidth = false
-        )
+        ),
+        modifier = Modifier.fillMaxWidth(0.92f).wrapContentHeight().padding(vertical = 16.dp)
     ) {
-        Surface(
-            shape = RoundedCornerShape(AntiGemDesign.radii.sheet),
-            color = dsGroupedCardColor(),
-            tonalElevation = AntiGemDesign.elevation.flat,
-            modifier = Modifier
-                .fillMaxWidth(0.92f)
-                .wrapContentHeight()
-                .padding(vertical = 16.dp)
-        ) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -417,6 +408,5 @@ fun LocalToolsInstallDialog(
                     }
                 }
             }
-        }
     }
 }

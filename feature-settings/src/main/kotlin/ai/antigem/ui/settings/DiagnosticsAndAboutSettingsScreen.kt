@@ -94,7 +94,7 @@ internal fun AboutSubScreen(
             when (index) {
                 0 -> DsSettingsRow(
                     title = stringResource(R.string.settings_dialog_check_for_updates),
-                    icon = Icons.Outlined.Refresh, enabled = !checking,
+                    icon = DsRoundedIcons.Refresh, enabled = !checking,
                     trailing = {
                         if (checking) DsLoadingRow(stringResource(R.string.settings_dialog_checking_github))
                         else updateStatus?.let { Text(it, style = AntiGemDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.onSurfaceVariant) }
@@ -125,10 +125,10 @@ internal fun AboutSubScreen(
         DsSectionHeader(stringResource(R.string.agclio_about_project))
         DsSettingsGroup(4, containerColor = cardBg) { index ->
             when (index) {
-                0 -> DsSettingsRow(buildTitle, icon = Icons.Outlined.Info, showChevron = true, onClick = { showBuild = true })
-                1 -> DsSettingsRow(stringResource(R.string.settings_dialog_github_repository), icon = Icons.Outlined.Code, showChevron = true, onClick = { openUrl(PROJECT_URL) })
+                0 -> DsSettingsRow(buildTitle, icon = DsRoundedIcons.About, showChevron = true, onClick = { showBuild = true })
+                1 -> DsSettingsRow(stringResource(R.string.settings_dialog_github_repository), icon = DsRoundedIcons.Code, showChevron = true, onClick = { openUrl(PROJECT_URL) })
                 2 -> DsSettingsRow(stringResource(R.string.settings_dialog_release_changelogs), icon = DsRoundedIcons.History, showChevron = true, onClick = { openUrl("$PROJECT_URL/releases") })
-                else -> DsSettingsRow(licenseTitle, icon = Icons.Outlined.Description, showChevron = true, onClick = { showLicense = true })
+                else -> DsSettingsRow(licenseTitle, icon = DsRoundedIcons.File, showChevron = true, onClick = { showLicense = true })
             }
         }
         DsSectionHeader("隐私与诊断")
@@ -194,14 +194,14 @@ internal fun AboutSubScreen(
     if (showLicense) SettingsSubPage(title = licenseTitle, onBack = { showLicense = false }) {
         DsSettingsGroup(2, containerColor = cardBg) { index ->
             when (index) {
-                0 -> DsSettingsRow("GNU GPL v3", subtitle = "GNU General Public License, version 3", icon = Icons.Outlined.Description, showChevron = true,
+                0 -> DsSettingsRow("GNU GPL v3", subtitle = "GNU General Public License, version 3", icon = DsRoundedIcons.File, showChevron = true,
                     onClick = { openUrl("https://www.gnu.org/licenses/gpl-3.0.html") })
-                else -> DsSettingsRow("AntiGem", subtitle = "santoshkurmi/antigem", icon = Icons.Outlined.Code, showChevron = true, onClick = { openUrl(UPSTREAM_URL) })
+                else -> DsSettingsRow("AntiGem", subtitle = "santoshkurmi/antigem", icon = DsRoundedIcons.Code, showChevron = true, onClick = { openUrl(UPSTREAM_URL) })
             }
         }
         DsSectionHeader(stringResource(R.string.agclio_about_third_party))
         DsSettingsGroup(1, containerColor = cardBg) {
-            DsSettingsRow("Lobe Icons", icon = Icons.Outlined.Description, showChevron = true, onClick = { openUrl("$PROJECT_URL/blob/main/third_party/lobe-icons/LICENSE") })
+            DsSettingsRow("Lobe Icons", icon = DsRoundedIcons.File, showChevron = true, onClick = { openUrl("$PROJECT_URL/blob/main/third_party/lobe-icons/LICENSE") })
         }
     }
 }
@@ -241,7 +241,7 @@ internal fun BridgeExportContent(cardBg: Color) {
     }
     DsSettingsGroup(if (exists) 2 else 1, containerColor = cardBg) { index ->
         when (index) {
-            0 -> DsSettingsRow(stringResource(R.string.settings_dialog_export_to_downloads), icon = Icons.Outlined.Download,
+            0 -> DsSettingsRow(stringResource(R.string.settings_dialog_export_to_downloads), icon = DsRoundedIcons.Download,
                 enabled = !exporting,
                 trailing = { if (exporting) DsLoadingRow(stringResource(R.string.agclio_about_exporting)) },
                 onClick = {
@@ -259,7 +259,7 @@ internal fun BridgeExportContent(cardBg: Color) {
                         finally { exporting = false }
                     }
                 })
-            else -> DsSettingsRow(stringResource(R.string.settings_dialog_view_file), icon = Icons.Outlined.FolderOpen, showChevron = true,
+            else -> DsSettingsRow(stringResource(R.string.settings_dialog_view_file), icon = DsRoundedIcons.FolderOpen, showChevron = true,
                 onClick = {
                     try { context.startActivity(Intent(DownloadManager.ACTION_VIEW_DOWNLOADS)) }
                     catch (e: Exception) { AppToastHelper.showToast(context.getString(R.string.settings_bridge_download_path, file.absolutePath), longDuration = true) }
