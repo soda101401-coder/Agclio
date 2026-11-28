@@ -7,7 +7,8 @@ import java.io.File
 /** Explicit native terminal selection; does not change the global Agent runtime. */
 sealed interface HostTerminalTarget {
     data object Android : HostTerminalTarget
-    data class Linux(val distro: LinuxTerminalRuntime, val workspace: File? = null) : HostTerminalTarget
+    data class Linux(val distro: LinuxTerminalRuntime, val workspace: File? = null,
+        val policy: LinuxExecPolicy = LinuxExecPolicy.DEFAULT) : HostTerminalTarget
 }
 
 /** Android app-UID execution, without Termux initialization or inherited CLI credentials. */
