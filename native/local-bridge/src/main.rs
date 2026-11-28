@@ -93,12 +93,16 @@ struct Ready {
     protocol: &'static str,
     port: u16,
     pid: u32,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    nonce: Option<String>,
+    #[serde(rename = "upstreamPid", skip_serializing_if = "Option::is_none")]
+    upstream_pid: Option<u32>,
 }
 
 #[tokio::main(flavor = "current_thread")]
 async fn main() -> Result<(), Box<dyn Error>> {
     let args: Vec<_> = env::args().skip(1).collect();
-    let (port, auth, mut opencode, legacy_go) = match args.as_slice() {
+    let (port, auth, mut opencode, mut legacy_go) = match args.as_slice() {
         [flag, port] if flag == "--port" => (port, None, None, None),
         [flag, port, token_flag, token_file, rest @ ..]
             if flag == "--port" && token_flag == "--token-file" =>
@@ -139,6 +143,14 @@ async fn main() -> Result<(), Box<dyn Error>> {
     {
         return Err("Go upstream cannot be the Rust bridge itself".into());
     }
+    let upstream_pid = if let Some(go) = &mut legacy_go {
+        Some(go.bind_owner().await?)
+    } else {
+        None
+    };
+    let nonce = env::var("AGCLIO_BRIDGE_READY_NONCE")
+        .ok()
+        .filter(|value| value.len() == 32 && value.bytes().all(|byte| byte.is_ascii_hexdigit()));
     let shutdown_requested = Arc::new(Notify::new());
     let mut app = Router::new().route("/api/health", any(health));
     if let Some(auth) = auth {
@@ -172,6 +184,8 @@ async fn main() -> Result<(), Box<dyn Error>> {
         protocol: "agclio-bridge-v1",
         port: address.port(),
         pid: std::process::id(),
+        nonce,
+        upstream_pid,
     };
     {
         let mut stdout = io::stdout().lock();

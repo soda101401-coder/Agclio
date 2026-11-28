@@ -24,6 +24,10 @@ def start(binary, *args, env=None):
         ready = json.loads(process.stdout.readline())
         assert ready["protocol"] == "agclio-bridge-v1"
         assert ready["pid"] == process.pid
+        if env and "AGCLIO_BRIDGE_READY_NONCE" in env:
+            assert ready["nonce"] == env["AGCLIO_BRIDGE_READY_NONCE"]
+        if "--legacy-go-port" in args:
+            assert ready["upstreamPid"] > 1
         yield ready["port"], process
         process.stdin.close()
         assert process.wait(timeout=3) == 0
@@ -166,13 +170,24 @@ def legacy_go_transport(binary, token):
     go_token.write_text("go0000000001")
     rust_header = {"X-AgABCD01234567_9QX": "1"}
     seen = []
+    upstream_pid = [401]
 
     class GoFixture(BaseHTTPRequestHandler):
         def log_message(self, *_):
             pass
 
         def do_GET(self):
+            if self.path == "/api/server/info":
+                self.send_identity()
+                return
             self.reply()
+
+        def send_identity(self):
+            authenticated = self.headers.get("X-AgGo0000000001_9QX") == "1"
+            self.send_response(200 if authenticated else 401)
+            self.send_header("Content-Type", "application/json")
+            self.end_headers()
+            self.wfile.write(json.dumps({"pid": upstream_pid[0], "port": str(self.server.server_port)}).encode())
 
         def do_POST(self):
             self.reply()
@@ -191,8 +206,15 @@ def legacy_go_transport(binary, token):
         worker = Thread(target=upstream.serve_forever)
         worker.start()
         try:
-            with start(binary, "--token-file", str(token), "--legacy-go-port", str(upstream.server_port),
-                       "--legacy-go-token-file", str(go_token)) as (port, _):
+            args = ["--token-file", str(token), "--legacy-go-port", str(upstream.server_port),
+                    "--legacy-go-token-file", str(go_token)]
+            bad_token = token.with_name("wrong-go-token")
+            bad_token.write_text("bad000000001")
+            bad = subprocess.run([binary, "--port", "0", *args[:-1], str(bad_token)],
+                                 input=b"", capture_output=True, timeout=4)
+            assert bad.returncode != 0 and not bad.stdout
+            env = dict(os.environ, AGCLIO_BRIDGE_READY_NONCE="0123456789abcdef0123456789abcdef")
+            with start(binary, *args, env=env) as (port, _):
                 cases = [
                     ("GET", "/api/agy/accounts", None),
                     ("POST", "/api/auth/start-login", b'{}'),
@@ -205,6 +227,12 @@ def legacy_go_transport(binary, token):
                     assert request(port, path, method=method, body=body)[0] == 401
                     assert request(port, path, rust_header, method=method, body=body)[0] == 200
                 assert seen == [(method, path, body or b"") for method, path, body in cases]
+                assert request(port, "/api/bridge/upstream")[0] == 401
+                status, _, payload = request(port, "/api/bridge/upstream", rust_header)
+                assert status == 200 and json.loads(payload)["state"] == "ready"
+                upstream_pid[0] += 1
+                status, _, payload = request(port, "/api/bridge/upstream", rust_header)
+                assert status == 503 and json.loads(payload)["state"] == "changed"
                 assert request(port, "/api/agy/accounts/%2e%2e%2fcli", rust_header)[0] == 400
                 assert request(port, "/api/codex/cli/install", rust_header, "POST")[0] == 404
                 assert request(port, "/api/claude/session?id=fixture", rust_header)[0] == 400
@@ -236,6 +264,13 @@ def legacy_websockets(binary, token):
             pass
 
         def do_GET(self):
+            if self.path == "/api/server/info":
+                reply = json.dumps({"pid": 410, "port": str(self.server.server_port)}).encode()
+                self.send_response(200)
+                self.send_header("Content-Length", str(len(reply)))
+                self.end_headers()
+                self.wfile.write(reply)
+                return
             observed.append(self.path)
             if (self.headers.get("X-AgGo0000000001_9QX") != "1"
                     or self.headers.get("X-AgABCD01234567_9QX") is not None

@@ -7,14 +7,25 @@ use axum::{
     Json, Router,
 };
 use reqwest::{Client, Url};
+use serde::Deserialize;
 use serde_json::json;
-use std::{error::Error, path::Path};
+use std::{error::Error, path::Path, time::Duration};
+
+#[derive(Deserialize)]
+struct ServerIdentity {
+    pid: u32,
+    port: String,
+}
+
+const PROBE_TIMEOUT: Duration = Duration::from_secs(2);
+const MAX_INFO: usize = 16 * 1024;
 
 #[derive(Clone)]
 pub(crate) struct LegacyGo {
     pub(crate) client: Client,
     pub(crate) header: HeaderName,
     port: u16,
+    owner_pid: Option<u32>,
 }
 
 impl LegacyGo {
@@ -26,6 +37,7 @@ impl LegacyGo {
             client: loopback_proxy::loopback_client()?,
             header: auth::read_framed_header(token)?,
             port,
+            owner_pid: None,
         })
     }
 
@@ -33,11 +45,49 @@ impl LegacyGo {
         self.port
     }
 
+    async fn probe(&self) -> Option<u32> {
+        tokio::time::timeout(PROBE_TIMEOUT, async {
+            let mut response = self
+                .client
+                .get(format!("http://127.0.0.1:{}/api/server/info", self.port))
+                .header(self.header.clone(), "1")
+                .send()
+                .await
+                .ok()?;
+            if response.status() != StatusCode::OK {
+                return None;
+            }
+            let mut data = Vec::new();
+            while let Some(chunk) = response.chunk().await.ok()? {
+                if chunk.len() > MAX_INFO - data.len() {
+                    return None;
+                }
+                data.extend_from_slice(&chunk);
+            }
+            let identity: ServerIdentity = serde_json::from_slice(&data).ok()?;
+            (identity.pid > 1 && identity.port.parse::<u16>().ok() == Some(self.port))
+                .then_some(identity.pid)
+        })
+        .await
+        .ok()
+        .flatten()
+    }
+
+    pub(crate) async fn bind_owner(&mut self) -> Result<u32, &'static str> {
+        let pid = self
+            .probe()
+            .await
+            .ok_or("Go Bridge capability probe failed")?;
+        self.owner_pid = Some(pid);
+        Ok(pid)
+    }
+
     pub(crate) fn routes<S>(self) -> Router<S>
     where
         S: Clone + Send + Sync + 'static,
     {
         Router::new()
+            .route("/api/bridge/upstream", axum::routing::get(upstream_status))
             .route("/ws", any(legacy_ws::forward))
             .route("/api/codex/ws", any(legacy_ws::forward))
             .route("/api/claude/session", any(legacy_ws::forward))
@@ -76,6 +126,27 @@ impl LegacyGo {
         .ok()?;
         (target.path() == path).then_some(target)
     }
+}
+
+async fn upstream_status(State(go): State<LegacyGo>) -> Response {
+    let current = go.probe().await;
+    let ready = current.is_some() && current == go.owner_pid;
+    let state = if ready {
+        "ready"
+    } else if current.is_some() {
+        "changed"
+    } else {
+        "unavailable"
+    };
+    (
+        if ready {
+            StatusCode::OK
+        } else {
+            StatusCode::SERVICE_UNAVAILABLE
+        },
+        Json(json!({"state": state, "pid": current, "expectedPid": go.owner_pid})),
+    )
+        .into_response()
 }
 
 async fn forward(State(go): State<LegacyGo>, request: Request) -> Response {
