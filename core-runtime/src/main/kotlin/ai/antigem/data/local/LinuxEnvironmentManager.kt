@@ -466,6 +466,7 @@ object LinuxEnvironmentManager {
         val guestEnv = buildMap {
             put("HOME", "/root")
             put("PATH", tools.path(GUEST_PATH))
+            if (tools.cliPath("agy") != null) put("AGY_CLI_DISABLE_AUTO_UPDATE", "true")
             put("TERM", "xterm-256color")
             put("TMPDIR", "/tmp")
             tools.guestRoot(SharedTool.JAVA).takeIf(String::isNotEmpty)?.let { put("JAVA_HOME", it) }
