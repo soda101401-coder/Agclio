@@ -16,14 +16,65 @@ MODE="debug"
 ABI="arm64"
 CHROOT=""
 WATCH_FS=""
+RUST_JNI_DIR="${AGCLIO_RUST_JNI_DIR:-}"
 for arg in "$@"; do
     case "$arg" in
         --release|-r) MODE="release" ;;
         --x86_64) ABI="x86_64" ;;
         --chroot) CHROOT="true" ;;
         --watch-fs|--no-watch-fs) WATCH_FS="$arg" ;;
+        --rust-jni-dir=*) RUST_JNI_DIR="${arg#*=}" ;;
     esac
 done
+if [[ "$ABI" == arm64 ]]; then
+    if [[ -z "$RUST_JNI_DIR" ]]; then
+        echo "ARM64 builds require --rust-jni-dir=/absolute/path/to/jniLibs or AGCLIO_RUST_JNI_DIR." >&2
+        exit 1
+    fi
+    if [[ "$RUST_JNI_DIR" != /* ]]; then
+        echo "The ARM64 Rust JNI directory must be an absolute path." >&2
+        exit 1
+    fi
+    RUNTIME_LIBRARIES=(
+        "$RUST_JNI_DIR/arm64-v8a/libagclio_runtime_core.so"
+        "$RUST_JNI_DIR/arm64-v8a/libagclio_local_bridge.so"
+        "$ROOT_DIR/app/build/crest/jniLibs/arm64-v8a/libcrest_chroot.so"
+        "$ROOT_DIR/app/build/proot/jniLibs/arm64-v8a/libagclio_proot.so"
+        "$ROOT_DIR/app/build/proot/jniLibs/arm64-v8a/libagclio_proot_loader.so"
+        "$ROOT_DIR/app/build/proot/jniLibs/arm64-v8a/libagclio_proot_shmem.so"
+        "$ROOT_DIR/app/build/proot/jniLibs/arm64-v8a/libagclio_proot_talloc.so"
+    )
+    missing=0
+    for library in "${RUNTIME_LIBRARIES[@]}"; do
+        if [[ ! -s "$library" || ! -r "$library" ]]; then
+            printf 'Missing ARM64 runtime input: %s\n' "$library" >&2
+            missing=1
+        fi
+    done
+    if (( missing )); then
+        echo "Stage the native build outputs for this checkout before running Gradle. See docs/build-zh-cn.md." >&2
+        exit 1
+    fi
+    python3 "$ROOT_DIR/native/runtime-core/verify_elf.py" "${RUNTIME_LIBRARIES[0]}"
+    python3 "$ROOT_DIR/native/runtime-core/verify_elf.py" "${RUNTIME_LIBRARIES[1]}"
+fi
+
+verify_runtime_apk() {
+    local library entry
+    if [[ "$ABI" != arm64 ]]; then
+        return
+    fi
+    for library in "${RUNTIME_LIBRARIES[@]}"; do
+        entry="lib/arm64-v8a/${library##*/}"
+        if ! unzip -p "$1" "$entry" | cmp -s "$library" -; then
+            printf 'APK is missing the staged ARM64 runtime payload: %s\n' "$entry" >&2
+            return 1
+        fi
+    done
+    python3 "$ROOT_DIR/native/runtime-core/verify_elf.py" "${RUNTIME_LIBRARIES[0]}" "$1"
+    python3 "$ROOT_DIR/native/runtime-core/verify_elf.py" "${RUNTIME_LIBRARIES[1]}" "$1"
+}
+
 if [[ "$MODE" == release ]]; then
     export ANTIGEM_KEYSTORE="${ANTIGEM_KEYSTORE:-${ROOT_DIR}/app/release.jks}"
     export RELEASE_KEY_ALIAS="${RELEASE_KEY_ALIAS:-antigem}"
@@ -53,6 +104,9 @@ SUFFIX=""
 ARCHIVE="antiGem"
 BRIDGE_ARCH="arm64"
 GRADLE_ARGS=(-Pabi="${ABI}")
+if [[ "$ABI" == arm64 ]]; then
+    GRADLE_ARGS+=("-PrustRuntimeJniDir=$RUST_JNI_DIR")
+fi
 # The phone's adev setup disables file watching. On local F2FS, retaining
 # Gradle's file snapshots avoids rescanning app inputs in the same daemon.
 if [[ -z "$WATCH_FS" && "$(stat -f -c %T "$ROOT_DIR" 2>/dev/null)" == f2fs ]]; then
@@ -91,6 +145,7 @@ if [[ "${MODE}" == "release" ]]; then
     echo "🔨 Compiling Release (:app:assembleRelease)..."
     "${ROOT_DIR}/gradlew" -p "${ROOT_DIR}" :app:assembleRelease "${GRADLE_ARGS[@]}"
     RELEASE_APK="${APKS_SRC}/release/${ARCHIVE}-release.apk"
+    verify_runtime_apk "$RELEASE_APK"
     CERT_INFO=$("$APKSIGNER" verify --print-certs "$RELEASE_APK")
     ACTUAL_CERT=$(sed -n 's/^Signer #1 certificate SHA-256 digest: //p' <<< "$CERT_INFO")
     if [[ "${ACTUAL_CERT,,}" != "$EXPECTED_CERT" ]]; then
@@ -102,7 +157,9 @@ if [[ "${MODE}" == "release" ]]; then
 else
     echo "🔨 Compiling Debug (:app:assembleDebug)..."
     "${ROOT_DIR}/gradlew" -p "${ROOT_DIR}" :app:assembleDebug "${GRADLE_ARGS[@]}"
-    cp "${APKS_SRC}/debug/${ARCHIVE}-debug.apk" "${OUTPUT_DIR}/AntiGem-v${VERSION_NAME}${SUFFIX}-debug.apk"
+    DEBUG_APK="${APKS_SRC}/debug/${ARCHIVE}-debug.apk"
+    verify_runtime_apk "$DEBUG_APK"
+    cp "$DEBUG_APK" "${OUTPUT_DIR}/AntiGem-v${VERSION_NAME}${SUFFIX}-debug.apk"
 
     # the APK ships the bridge xz-compressed; the uncompressed build is kept under app/build
     if [[ -f "${ROOT_DIR}/app/build/intermediates/agyIdeBridge/agy_ide_bridge" ]]; then

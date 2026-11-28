@@ -35,6 +35,14 @@ git fetch upstream --tags
 ./gradlew :app:testDebugUnitTest --watch-fs
 ```
 
+ARM64 本地打包前，先准备与当前提交一致的两个 Rust 原生产物，并将其放在同一个 `jniLibs/arm64-v8a/` 下。将 Crest、PRoot 的产物分别放到 `app/build/crest`、`app/build/proot` 的对应输出目录。可以用云端工作流的原生编译步骤准备这些输入，然后在本地运行：
+
+```bash
+bash scripts/build_all_apks.sh --rust-jni-dir=/absolute/path/to/jniLibs
+```
+
+正式包加 `--release`。脚本也接受 `AGCLIO_RUST_JNI_DIR`，在 `adev` 会话内设置即可。脚本启动 Gradle 前检查原生输入，复制产物前校验 APK 内的原生文件。
+
 本机正式打包也在 `adev` 会话内执行。启动器使用环境变量白名单，因此要在进入会话后加载仓库外的私有签名配置。私有配置应导出本页列出的签名变量，并由密钥持有人提供。签名配置路径须能从容器内读取。
 
 ```sh
