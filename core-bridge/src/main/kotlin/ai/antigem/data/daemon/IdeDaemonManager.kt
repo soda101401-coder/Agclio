@@ -3,6 +3,7 @@ package ai.antigem.data.daemon
 import android.content.Context
 import android.util.Log
 import ai.antigem.data.preferences.AuthPreferences
+import ai.antigem.data.local.RuntimeEnvironments
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -83,7 +84,11 @@ object IdeDaemonManager {
                 daemonList = res.getOrThrow().map { ProjectItem(it.name, it.path) }
             }
         }
-        val merged = mergeProjects(conversations, daemonList, _activeProject.value)
+        val context = appContext
+        val runtime = context?.takeUnless { AuthPreferences.currentRemoteMode }?.let(RuntimeEnvironments::current)
+        val merged = mergeProjects(conversations, daemonList, _activeProject.value) { path ->
+            if (context != null && runtime != null) RuntimeEnvironments.projectPathForRuntime(context, runtime, path) else path
+        }
         _projects.value = merged
         if (_activeProject.value == null && merged.isNotEmpty()) {
             _activeProject.value = merged.first()
@@ -98,8 +103,10 @@ object IdeDaemonManager {
     val serverReconnectedEvent: SharedFlow<Unit> = _serverReconnectedEvent.asSharedFlow()
 
     private var prefs: android.content.SharedPreferences? = null
+    @Volatile private var appContext: Context? = null
 
     fun init(context: Context) {
+        appContext = context.applicationContext
         prefs = context.applicationContext.getSharedPreferences("termux_ide_prefs", Context.MODE_PRIVATE)
         val savedName = prefs?.getString("active_proj_name", null)
         val savedPath = prefs?.getString("active_proj_path", null)
@@ -128,7 +135,11 @@ object IdeDaemonManager {
         }
     }
 
-    fun setActiveProject(project: ProjectItem?) {
+    fun setActiveProject(selected: ProjectItem?) {
+        val project = selected?.let { item ->
+            val path = appContext?.let { RuntimeEnvironments.projectPathForCurrent(it, item.path) } ?: item.path
+            item.copy(path = path)
+        }
         _activeProject.value = project
         if (project != null) {
             prefs?.edit()
