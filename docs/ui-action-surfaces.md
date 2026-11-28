@@ -29,11 +29,11 @@
 
 ## 公共动效覆盖
 
-AppMotion 统一按钮按压、选中颜色与勾选反馈、折叠与展开、锚点菜单、紧凑底部浮层、通知入场、胶囊内容切换、页面和预测返回的动效参数。业务组件仅传入真实状态、锚点、布局裁切与回调；减少动态效果时禁用自定义过渡。普通 Switch、Slider、RadioButton、输入焦点、ModalBottomSheet、AlertDialog 和 SnackbarHost 的生命周期保留 Material/平台原生交互与动画，不为曲线一致性替换其手势及无障碍机制。拖动悬浮导航和回弹属于手势物理，按其专用契约处理。通知退出和顶栏对话框的关闭生命周期仍需真机验证。
+全局动效的分类、参数、公共引用、原生边界及验收统一见 [Agclio Motion System V1](ui-motion-system-v1.md)。本节只保留浮层宿主及导航的专项执行约束。通知退出和顶栏对话框的关闭生命周期仍需真机验证。
 
 ### 动效执行口径
 
-全屏右侧覆盖层与产物侧栏使用 AppMotion 的 sidePanelEnter/Exit；覆盖层淡入与淡出分别与侧栏进入和退出等时，避免外层先卸载造成动画截断。普通内容折叠使用 DsExpandableContent，提问翻页使用 horizontalPush，选择出现与消失使用 selectionEnter/Exit。未知时长的紧凑加载使用 DsActivityIndicator / DsIndeterminateTrack（减少动效时保留静态且不带百分比的状态），有文字的状态使用 DsLoadingRow。系统关闭动画时，自定义选择器的按压形变直接 snap。
+全屏右侧覆盖层与产物侧栏使用 AppMotion 的 sidePanelEnter/Exit；覆盖层淡入与淡出分别与侧栏进入和退出等时，避免外层先卸载造成动画截断。其他场景按全局动效索引引用公共组件。
 
 SettingsSubPage 仍是独立全屏 Dialog，沿用平台窗口与返回生命周期；其与 AppPageNavDisplay 的预测返回整合需要单独验证导航栈、保存、取消、IME 和长任务，不能仅替换动画曲线视作完成。SnackbarHost 的原生退出生命周期继续保留。专用媒体手势、文件刷新跟手进度、终端和 Agent 执行动画仍属各自渲染契约。
 
