@@ -6,7 +6,6 @@ import ai.antigem.ui.designsystem.DsGroupedCard
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -16,7 +15,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.TextStyle
@@ -62,14 +60,14 @@ private const val WORD_DELAY_MS = 5_000L
  * on fixed baselines, so nothing moves up and down when a glyph or character comes from another font.
  */
 @Composable
-fun AgentWorkingSpinner(color: Color, modifier: Modifier = Modifier, compacting: Boolean = false) {
+fun AgentWorkingSpinner(modifier: Modifier = Modifier, compacting: Boolean = false) {
     val measurer = rememberTextMeasurer(cacheSize = 64)
     val verbs = androidx.compose.ui.res.stringArrayResource(ai.antigem.core.resources.R.array.agent_working_spinner_verbs).toList().ifEmpty { VERBS }
     val compactingWord = androidx.compose.ui.res.stringResource(ai.antigem.core.resources.R.string.agent_working_spinner_compacting)
     val textWidth = remember(verbs, compactingWord) { (verbs + compactingWord).maxOf { it.length } + 3 }
-    // a quiet status line (like VS Code's softened foreground); the accent-colored star is what draws the eye
-    val textColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.85f)
-    val glyphStyle = remember(color) { TextStyle(color = color, fontSize = 21.sp, fontFamily = FontFamily.Monospace) }
+    // The glyph and word share the same quiet neutral foreground.
+    val textColor = agentThinkingForeground()
+    val glyphStyle = remember(textColor) { TextStyle(color = textColor, fontSize = 21.sp, fontFamily = FontFamily.Monospace) }
     val wordStyle = remember(textColor) { TextStyle(color = textColor, fontSize = 14.sp, fontWeight = FontWeight.Medium) }
     val density = LocalDensity.current
 
