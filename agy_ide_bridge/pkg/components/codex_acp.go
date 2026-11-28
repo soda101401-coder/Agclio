@@ -64,7 +64,7 @@ func extractCodexACP(ctx context.Context, rel toolRelease, archive, stage string
 	for {
 		if err = ctx.Err(); err != nil { return err }
 		h,e := r.Next(); if e == io.EOF { break }; if e != nil { return e }
-		if h.Name!="package/dist/index.js" && h.Name!="package/package.json" { continue }
+		if h.Name!="package/dist/index.js" && h.Name!="package/package.json" && h.Name!="package/LICENSE" { continue }
 		if seen[h.Name] || h.Typeflag!=tar.TypeReg || h.Size<=0 || h.Size>64<<20 {
 			return fmt.Errorf("invalid Codex ACP entry")
 		}
@@ -75,7 +75,9 @@ func extractCodexACP(ctx context.Context, rel toolRelease, archive, stage string
 			if e=json.Unmarshal(b,&manifest); e!=nil{return e}
 			continue
 		}
-		out,e:=os.OpenFile(filepath.Join(stage,"lib","index.mjs"),os.O_CREATE|os.O_EXCL|os.O_WRONLY,0600)
+		dest:=filepath.Join(stage,"lib","index.mjs")
+		if h.Name=="package/LICENSE" { dest=filepath.Join(stage,"LICENSE") }
+		out,e:=os.OpenFile(dest,os.O_CREATE|os.O_EXCL|os.O_WRONLY,0600)
 		if e!=nil{return e}
 		n,e:=io.Copy(out,contextReader{ctx,r})
 		closeErr:=out.Close()
