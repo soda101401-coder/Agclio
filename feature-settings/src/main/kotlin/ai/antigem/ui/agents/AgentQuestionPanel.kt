@@ -27,8 +27,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.outlined.HelpOutline
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -134,7 +132,7 @@ fun AgentQuestionPanel(
             if (questions.size > 1) stringResource(R.string.main_ui_question_count, questions.size) else stringResource(R.string.main_ui_single_question)
         ),
         counter = if (questions.size > 1) stringResource(R.string.agent_question_panel_of, (page + 1).toString(), questions.size.toString()) else null,
-        icon = Icons.AutoMirrored.Outlined.HelpOutline,
+        icon = DsRoundedIcons.Help,
         tone = DsStatusTone.NEUTRAL,
         modifier = modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 6.dp),
         actions = {
