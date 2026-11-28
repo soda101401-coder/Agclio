@@ -348,7 +348,7 @@ object LinuxEnvironmentManager {
         exec "${'$'}crest" "${'$'}@"
     """.trimIndent()
 
-    internal const val GUEST_PATH = "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+    internal const val GUEST_PATH = "/root/.local/bin:/root/.opencode/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
 
     internal fun guestArgv(argv: List<String>): List<String> =
         if (argv.first().startsWith("/")) argv
