@@ -684,9 +684,9 @@ internal fun ChatTimeline(
                                 modifier = Modifier.fillMaxSize()
                             ) {
                                 Icon(
-                                    imageVector = if (showUpArrow) DsRoundedIcons.Up else DsRoundedIcons.Down,
+                                    imageVector = if (showUpArrow) DsRoundedIcons.ArrowUp else DsRoundedIcons.ArrowDown,
                                     contentDescription = if (showUpArrow) stringResource(R.string.chat_screen_jump_to_top) else stringResource(R.string.chat_screen_jump_to_bottom),
-                                    tint = AppColors.primary,
+                                    tint = MaterialTheme.colorScheme.onSurface,
                                     modifier = Modifier.size(22.dp)
                                 )
                             }

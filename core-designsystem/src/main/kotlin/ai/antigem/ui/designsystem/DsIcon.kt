@@ -84,6 +84,8 @@ object DsRoundedIcons {
     val Check by lazy { outline("Check", "M5 12L10 17L19 7") }
     val Down by lazy { outline("Down", "M5.5 9L12 15.5L18.5 9") }
     val Up by lazy { outline("Up", "M5.5 15L12 8.5L18.5 15") }
+    val ArrowUp by lazy { outline("ArrowUp", "M12 20V4M5.5 10.5L12 4L18.5 10.5", stroke = 2f) }
+    val ArrowDown by lazy { outline("ArrowDown", "M12 4V20M5.5 13.5L12 20L18.5 13.5", stroke = 2f) }
     val Right by lazy { outline("Right", "M9 5.5L15.5 12L9 18.5", mirror = true) }
     val Left by lazy { outline("Left", "M15 5.5L8.5 12L15 18.5", mirror = true) }
     val Copy by lazy { outline("Copy", "M10 8H18Q21 8 21 11V18Q21 21 18 21H11Q8 21 8 18V10Q8 8 10 8ZM4 15V6Q4 3 7 3H15") }
