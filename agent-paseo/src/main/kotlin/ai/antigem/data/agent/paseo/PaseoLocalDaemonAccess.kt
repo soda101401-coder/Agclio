@@ -185,6 +185,11 @@ internal class PaseoLocalDaemonAccess(private val context: Context) {
 
     private suspend fun startGuestInstallation(guest: PaseoGuestService.Location): RunningDaemon {
         if (wasExplicitlyStopped(guest.home)) error("Paseo Daemon 已由用户停止；请在原 Linux 环境手动重新启动。")
+        val config = File(guest.home, "config.json")
+        if (config.exists()) {
+            require(config.canonicalFile == config.absoluteFile && config.isFile) { "Linux Paseo 配置路径异常。" }
+            configuredTarget(readConfig(guest.home))
+        }
         val handle = guestService.start(guest)
         var started = false
         try {
@@ -285,6 +290,7 @@ internal class PaseoLocalDaemonAccess(private val context: Context) {
     private fun readLiveLock(paseoHome: File, expectedPid: Int, guest: PaseoGuestService.Location? = null): JSONObject? = runCatching {
         if (!AppRuntimeProcesses.hasPrivatePermissions(paseoHome)) return null
         val lockFile = File(paseoHome, "paseo.pid")
+        if (guest != null && (paseoHome.canonicalFile != paseoHome.absoluteFile || lockFile.canonicalFile != lockFile.absoluteFile)) return null
         if (!AppRuntimeProcesses.hasPrivatePermissions(lockFile)) return null
 
         val lock = JSONObject(lockFile.readText())
