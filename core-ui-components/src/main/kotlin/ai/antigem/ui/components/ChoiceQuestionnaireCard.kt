@@ -488,7 +488,7 @@ private fun OptionRow(
             // Number Box [ 1 ], [ 2 ], etc.
             Surface(
                 shape = RoundedCornerShape(4.dp),
-                color = if (isSelected) AppColors.primary else ai.antigem.theme.AppColors.fill,
+                color = if (isSelected) ai.antigem.ui.designsystem.dsHighContrastFill() else ai.antigem.ui.designsystem.dsSoftSelectedFill(),
                 modifier = Modifier.size(20.dp)
             ) {
                 Box(contentAlignment = Alignment.Center) {
@@ -497,7 +497,7 @@ private fun OptionRow(
                         fontFamily = FontFamily.Monospace,
                         fontSize = 11.sp,
                         fontWeight = FontWeight.Bold,
-                        color = if (isSelected) Color.White else ai.antigem.theme.AppColors.onBackground
+                        color = if (isSelected) ai.antigem.ui.designsystem.dsOnHighContrastFill() else MaterialTheme.colorScheme.onSurface
                     )
                 }
             }

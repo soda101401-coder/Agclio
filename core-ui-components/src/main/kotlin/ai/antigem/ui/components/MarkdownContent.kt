@@ -2362,7 +2362,7 @@ private fun buildRichAnnotatedString(
                         textDecoration = if (inlineAccent != null) TextDecoration.Underline else null
                     )
                 )
-                builder.append(" 💬 $displayLabel ")
+                builder.append(" $displayLabel ")
                 builder.pop()
                 builder.pop()
             } else if (isFile) {
@@ -2441,7 +2441,7 @@ private fun buildRichAnnotatedString(
                         textDecoration = if (inlineAccent != null) TextDecoration.Underline else null
                     )
                 )
-                builder.append(" 💬 $displayLabel ")
+                builder.append(" $displayLabel ")
                 builder.pop()
                 builder.pop()
             } else if (isFile) {
@@ -2504,7 +2504,7 @@ private fun buildRichAnnotatedString(
                         textDecoration = if (inlineAccent != null) TextDecoration.Underline else null
                 )
             )
-            builder.append(" 💬 $displayLabel ")
+            builder.append(" $displayLabel ")
             builder.pop()
             builder.pop()
         } else if (fullMatch.startsWith("file:///", ignoreCase = true) || ABSOLUTE_ARTIFACT_PATH.matches(fullMatch)) {

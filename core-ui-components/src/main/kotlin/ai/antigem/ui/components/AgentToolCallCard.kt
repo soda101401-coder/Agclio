@@ -15,7 +15,6 @@ import android.content.Intent
 import android.net.Uri
 import androidx.compose.animation.*
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -195,22 +194,9 @@ fun AgentToolCallCard(
         else -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.55f)
     }
 
-    Column(
-        modifier = modifier
-            .fillMaxWidth()
-            .padding(vertical = AntiGemDesign.spacing.xxs)
+    ai.antigem.ui.designsystem.DsGroupedCard(
+        modifier = modifier.padding(vertical = AntiGemDesign.spacing.xxs)
     ) {
-        // Lightweight execution record using shared theme geometry.
-        Surface(
-            shape = RoundedCornerShape(AntiGemDesign.radii.md),
-            color = dsGroupedCardColor(),
-            border = BorderStroke(
-                AntiGemDesign.borders.hairline,
-                MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)
-            ),
-            tonalElevation = 0.dp,
-            modifier = Modifier.fillMaxWidth()
-        ) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -298,7 +284,6 @@ fun AgentToolCallCard(
                         .rotate(rotation)
                 )
             }
-        }
 
         // Always-visible Image Preview for Generate Image tool (once generated)
         if (isImageOutput && !isRunning && (toolCall.output.isNotBlank() || isSuccess)) {
@@ -425,22 +410,11 @@ fun AgentToolCallCard(
             }
 
         // Expanded Terminal / Tool Output
-        AnimatedVisibility(
-            visible = isExpanded,
-            enter = AppMotion.Transitions.expand(reducedMotion),
-            exit = AppMotion.Transitions.collapse(reducedMotion)
-        ) {
-            Surface(
-                shape = RoundedCornerShape(AntiGemDesign.radii.md),
-                color = dsGroupedCanvasColor(),
-                border = BorderStroke(
-                    AntiGemDesign.borders.hairline,
-                    MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)
-                ),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(top = AntiGemDesign.spacing.xs, bottom = AntiGemDesign.spacing.xxs)
-            ) {
+        ai.antigem.ui.designsystem.DsExpandableContent(isExpanded) {
+            Column {
+                ai.antigem.ui.designsystem.DsHairlineDivider(
+                    modifier = Modifier.padding(horizontal = AntiGemDesign.spacing.md)
+                )
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
