@@ -135,19 +135,19 @@ object IdeDaemonManager {
         }
     }
 
-    fun setActiveProject(selected: ProjectItem?) {
-        val project = selected?.let { item ->
+    fun setActiveProject(project: ProjectItem?) {
+        val normalized = project?.let { item ->
             val path = appContext?.let { RuntimeEnvironments.projectPathForCurrent(it, item.path) } ?: item.path
             item.copy(path = path)
         }
-        _activeProject.value = project
-        if (project != null) {
+        _activeProject.value = normalized
+        if (normalized != null) {
             prefs?.edit()
-                ?.putString("active_proj_name", project.name)
-                ?.putString("active_proj_path", project.path)
+                ?.putString("active_proj_name", normalized.name)
+                ?.putString("active_proj_path", normalized.path)
                 ?.apply()
             scope.launch {
-                IdeApiClient.addSavedProject(project.path, project.name)
+                IdeApiClient.addSavedProject(normalized.path, normalized.name)
             }
         } else {
             prefs?.edit()
