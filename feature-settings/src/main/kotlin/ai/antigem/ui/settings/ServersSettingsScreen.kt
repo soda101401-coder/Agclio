@@ -22,6 +22,7 @@ import ai.antigem.data.local.LocalEnvironmentManager
 import ai.antigem.data.local.LinuxEnvironmentManager
 import ai.antigem.data.local.LinuxTerminalRuntime
 import ai.antigem.data.local.RuntimeEnvironments
+import ai.antigem.data.local.RuntimeEnvironmentHealth
 import ai.antigem.data.local.LocalServerStatus
 import ai.antigem.data.preferences.AuthPreferences
 import ai.antigem.data.remote.RemoteServerManager
@@ -721,6 +722,16 @@ internal fun ServersSubScreen(
                 applying = true
                 coroutineScope.launch {
                     try {
+                    val switchingLocalRuntime = !AuthPreferences.currentRemoteMode && runtime != activeRuntime
+                    if (!remote && phoneLinux != null && runtime != activeRuntime) {
+                        val target = RuntimeEnvironments.independentLinux(context, checkNotNull(phoneLinux))
+                        when (val health = target.health()) {
+                            RuntimeEnvironmentHealth.Available -> Unit
+                            RuntimeEnvironmentHealth.Missing -> error("所选独立 Linux 环境尚未安装。")
+                            is RuntimeEnvironmentHealth.Unavailable -> error(health.reason)
+                        }
+                    }
+                    suspend fun applySettings() {
                     onSaveServerUrls(hub, bridge)
                     authPrefs.saveSecurityToken(tokenToSave)
                     val wasChroot = authPrefs.isChrootModeSync()
@@ -731,6 +742,7 @@ internal fun ServersSubScreen(
                         if (independent != null) {
                             check(RuntimeEnvironments.independentLinux(context, independent).supportsStdio)
                             authPrefs.setEnvironmentType(RuntimeEnvironments.independentSelection(independent))
+                            authPrefs.applyLocalRuntimeUrls(chroot = false)
                         } else if (phoneChroot) ai.antigem.data.local.chroot.ChrootManager.activeInstall(context)?.let {
                             ai.antigem.data.local.chroot.ChrootManager.activate(context, it)
                         } else ai.antigem.data.local.chroot.ChrootManager.useTermux(context)
@@ -751,14 +763,19 @@ internal fun ServersSubScreen(
                         authPrefs.saveCodexBinaryPath(codexBinPath.trim().ifBlank { authPrefs.getDefaultCodexBinaryPath() })
                         authPrefs.saveChrootBinariesSync(chrootBridgeBin, chrootAgyBin, chrootClaudeBin, chrootOpenCodeBin, chrootCodexBin)
                     }
+                    }
+                    if (switchingLocalRuntime) {
+                        LocalServerManager.applyLocalRuntimeSelection { applySettings() }
+                    } else applySettings()
                     savedSnapshot = snapshot()
-                    saveFeedback = "服务器、连接和安全设置已保存。"
+                    saveFeedback = if (switchingLocalRuntime) "运行环境已保存，旧服务已停止。重新打开应用以连接新环境。"
+                        else "服务器、连接和安全设置已保存。"
                     saveIsError = false
                     showRestartDialog = true
                     } catch (cancelled: kotlinx.coroutines.CancellationException) {
                         throw cancelled
                     } catch (error: Exception) {
-                        saveFeedback = "保存失败，请重试。"
+                        saveFeedback = error.message?.take(512)?.ifBlank { null } ?: "保存失败，请重试。"
                         saveIsError = true
                     } finally {
                         applying = false
