@@ -21,19 +21,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.outlined.Undo
-import androidx.compose.material.icons.outlined.AddCircleOutline
-import androidx.compose.material.icons.outlined.ChatBubbleOutline
-import androidx.compose.material.icons.outlined.CheckCircle
-import androidx.compose.material.icons.outlined.Edit
-import androidx.compose.material.icons.outlined.ErrorOutline
-import androidx.compose.material.icons.outlined.ExpandLess
-import androidx.compose.material.icons.outlined.ExpandMore
 import androidx.compose.material.icons.outlined.FolderCopy
-import androidx.compose.material.icons.outlined.History
-import androidx.compose.material.icons.outlined.Info
-import androidx.compose.material.icons.outlined.RemoveCircleOutline
-import androidx.compose.material.icons.outlined.WarningAmber
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -283,8 +271,8 @@ private fun PreviewBody(projectPath: String, cp: CheckpointSummary, pv: Checkpoi
     } else {
         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             if (pv.modified > 0) CountChip(DsRoundedIcons.Edit, AppColors.warning, "${pv.modified} 个已修改")
-            if (pv.recreated > 0) CountChip(Icons.Outlined.AddCircleOutline, AppColors.success, "${pv.recreated} 个将恢复")
-            if (pv.deleted > 0) CountChip(Icons.Outlined.RemoveCircleOutline, AppColors.danger, "${pv.deleted} 个被删除")
+            if (pv.recreated > 0) CountChip(DsRoundedIcons.Add, AppColors.success, "${pv.recreated} 个将恢复")
+            if (pv.deleted > 0) CountChip(DsRoundedIcons.Remove, AppColors.danger, "${pv.deleted} 个被删除")
         }
         Spacer(Modifier.height(10.dp))
         Surface(shape = RoundedCornerShape(14.dp), color = MaterialTheme.colorScheme.surfaceContainerLow, modifier = Modifier.fillMaxWidth()) {
@@ -346,8 +334,8 @@ private fun FileRow(projectPath: String, checkpointId: String, f: CheckpointFile
     var diff by remember { mutableStateOf<String?>(null) }
     var diffError by remember { mutableStateOf<String?>(null) }
     val (icon, color, label) = when (f.change) {
-        "deleted" -> Triple(Icons.Outlined.RemoveCircleOutline, AppColors.danger, "已删除")
-        "recreated" -> Triple(Icons.Outlined.AddCircleOutline, AppColors.success, "将恢复")
+        "deleted" -> Triple(DsRoundedIcons.Remove, AppColors.danger, "已删除")
+        "recreated" -> Triple(DsRoundedIcons.Add, AppColors.success, "将恢复")
         else -> Triple(DsRoundedIcons.Edit, AppColors.warning, "已修改")
     }
     LaunchedEffect(open) {

@@ -22,7 +22,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
@@ -965,7 +964,7 @@ private fun StatusDot(status: RunStatus, modifier: Modifier = Modifier) {
         }
         RunStatus.SUCCEEDED -> Icon(DsRoundedIcons.Success, stringResource(R.string.browser_screen_done), tint = AppColors.success, modifier = modifier)
         RunStatus.FAILED -> Icon(DsRoundedIcons.Error, stringResource(R.string.agent_tool_call_card_failed), tint = AppColors.danger, modifier = modifier)
-        RunStatus.STOPPED -> Icon(Icons.Filled.StopCircle, stringResource(R.string.run_screen_stopped), tint = AppColors.editorMuted, modifier = modifier)
+        RunStatus.STOPPED -> Icon(DsRoundedIcons.Stop, stringResource(R.string.run_screen_stopped), tint = AppColors.editorMuted, modifier = modifier)
     }
 }
 

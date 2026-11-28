@@ -332,7 +332,7 @@ fun ProjectSidebar(
 
                 Row {
                     DsIconButton(
-                        icon = Icons.Default.NoteAdd,
+                        icon = DsRoundedIcons.Add,
                         label = stringResource(R.string.project_sidebar_new_file),
                         onClick = {
                             val rootPath = activeProject?.path ?: ""

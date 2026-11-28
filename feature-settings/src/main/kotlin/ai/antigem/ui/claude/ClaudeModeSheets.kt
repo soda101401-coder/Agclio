@@ -24,12 +24,8 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.AutoMode
 import androidx.compose.material.icons.outlined.DoNotDisturbOn
-import androidx.compose.material.icons.outlined.EditNote
-import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.Map
 import androidx.compose.material.icons.outlined.PanTool
-import androidx.compose.material.icons.outlined.WarningAmber
-import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -65,7 +61,7 @@ fun permissionModeColor(mode: String): Color = when (mode) {
 
 fun permissionModeIcon(mode: String): ImageVector = when (mode) {
     "plan" -> Icons.Outlined.Map
-    "acceptEdits" -> Icons.Outlined.EditNote
+    "acceptEdits" -> DsRoundedIcons.Edit
     "auto" -> Icons.Outlined.AutoMode
     "bypassPermissions" -> DsRoundedIcons.Warning
     "dontAsk" -> Icons.Outlined.DoNotDisturbOn

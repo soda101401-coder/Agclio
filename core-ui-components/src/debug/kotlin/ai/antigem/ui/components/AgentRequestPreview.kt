@@ -7,8 +7,6 @@ import android.content.res.Configuration
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Security
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
@@ -41,7 +39,7 @@ private fun AgentRequestPreview() {
                     DsHintBanner(resolved, actionLabel = "重置", onAction = { decision = null })
                 } else if (!question) {
                     AgentRequestFrame("执行权限请求", subtitle = "Codex 请求执行终端命令。",
-                        counter = "1 / 1", icon = Icons.Outlined.Security, tone = DsStatusTone.WARNING,
+                        counter = "1 / 1", icon = DsRoundedIcons.Security, tone = DsStatusTone.WARNING,
                         actions = {
                             DsActionPair("拒绝", "允许本次", { decision = "已拒绝" }, { decision = "已允许本次" })
                             DsButton("始终允许此类操作（示例）", { decision = "已选择长期授权（演示）" },

@@ -4,15 +4,8 @@ import ai.antigem.ui.designsystem.DsRoundedIcons
 
 import android.content.Context
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.outlined.NoteAdd
 import androidx.compose.material.icons.outlined.Checklist
-import androidx.compose.material.icons.outlined.EditNote
-import androidx.compose.material.icons.outlined.Extension
-import androidx.compose.material.icons.outlined.FolderOpen
 import androidx.compose.material.icons.outlined.Language
-import androidx.compose.material.icons.outlined.Shield
-import androidx.compose.material.icons.outlined.Terminal
-import androidx.compose.material.icons.outlined.TravelExplore
 import androidx.compose.ui.graphics.vector.ImageVector
 import ai.antigem.core.resources.R
 import ai.antigem.data.agent.claude.ClaudeChatBackend
@@ -70,7 +63,7 @@ fun claudeApprovalItems(context: Context, pending: List<ClaudeTranscript.Pending
 
 private fun toolTitle(context: Context, name: String): Pair<ImageVector, String> = when {
     name == "Bash" -> DsRoundedIcons.Terminal to context.getString(R.string.claude_permission_panel_run_command)
-    name == "Write" -> Icons.AutoMirrored.Outlined.NoteAdd to context.getString(R.string.claude_permission_panel_create_file)
+    name == "Write" -> DsRoundedIcons.Add to context.getString(R.string.claude_permission_panel_create_file)
     name == "Edit" || name == "MultiEdit" -> DsRoundedIcons.Edit to context.getString(R.string.claude_permission_panel_edit_file)
     name == "NotebookEdit" -> DsRoundedIcons.Edit to context.getString(R.string.claude_permission_panel_edit_notebook)
     name == "WebFetch" -> Icons.Outlined.Language to context.getString(R.string.claude_permission_panel_fetch_web_page)

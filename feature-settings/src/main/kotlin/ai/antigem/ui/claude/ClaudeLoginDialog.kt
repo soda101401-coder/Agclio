@@ -1,5 +1,7 @@
 package ai.antigem.ui.claude
 
+import ai.antigem.ui.designsystem.DsRoundedIcons
+
 import ai.antigem.ui.components.openAgentSignInBrowser
 import ai.antigem.ui.settings.AutoOpenAgentSignIn
 
@@ -20,8 +22,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Key
-import androidx.compose.material.icons.outlined.OpenInBrowser
-import androidx.compose.material.icons.outlined.WorkspacePremium
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import ai.antigem.ui.designsystem.DsButton
@@ -139,7 +139,7 @@ fun ClaudeLoginDialog(account: ClaudeAccountManager, onDismiss: () -> Unit) {
                         text = stringResource(R.string.claude_login_dialog_open_code_page),
                         onClick = { open(l.manual_url) },
                         kind = DsButtonKind.OUTLINE,
-                        leadingIcon = Icons.Outlined.OpenInBrowser,
+                        leadingIcon = DsRoundedIcons.External,
                         modifier = Modifier.fillMaxWidth()
                     )
                 }

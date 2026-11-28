@@ -1,5 +1,9 @@
 package ai.antigem.ui.settings
 
+import androidx.compose.material.icons.automirrored.outlined.MenuBook
+
+import androidx.compose.material.icons.Icons
+
 import ai.antigem.ui.designsystem.DsRoundedIcons
 
 import ai.antigem.ui.designsystem.DsSettingsGroup
@@ -161,7 +165,7 @@ fun StemRenderingScreen() {
         DsSettingsGroup(1) {
             DsSettingsRow(
                 title = stringResource(R.string.stem_rendering_screen_guide_syntax_and_live_examples),
-                icon = DsRoundedIcons.Skills, showChevron = true,
+                icon = Icons.AutoMirrored.Outlined.MenuBook, showChevron = true,
                 onClick = { showGuide = true }
             )
         }

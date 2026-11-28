@@ -14,16 +14,8 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.EditNote
-import androidx.compose.material.icons.outlined.Extension
 import androidx.compose.material.icons.outlined.Language
-import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.PanTool
-import androidx.compose.material.icons.outlined.Settings
-import androidx.compose.material.icons.outlined.Shield
-import androidx.compose.material.icons.outlined.Terminal
-import androidx.compose.material.icons.outlined.VerifiedUser
-import androidx.compose.material.icons.outlined.WarningAmber
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -85,7 +77,7 @@ fun codexApprovalItems(context: android.content.Context, pending: List<CodexPend
             "item/fileChange/requestApproval", "applyPatchApproval" -> ApprovalItem(
                 key = p.key,
                 agent = AgentKind.CODEX,
-                icon = Icons.Outlined.EditNote,
+                icon = DsRoundedIcons.Edit,
                 title = context.getString(R.string.codex_chat_ui_change_files),
                 subtitle = tool?.command,
                 target = prm.str("grantRoot")?.let { context.getString(R.string.codex_chat_ui_write_access_to, it) },
@@ -166,7 +158,7 @@ fun codexModeIcon(mode: String): ImageVector = when (mode) {
     CodexPreferences.MODE_READ_ONLY -> DsRoundedIcons.Lock
     CodexPreferences.MODE_ASK -> Icons.Outlined.PanTool
     CodexPreferences.MODE_FULL -> DsRoundedIcons.Warning
-    else -> Icons.Outlined.VerifiedUser
+    else -> DsRoundedIcons.Security
 }
 
 fun codexQuotaWindows(limits: ai.antigem.data.agent.codex.CodexRateLimits?): List<ai.antigem.domain.model.QuotaWindowUi> =
