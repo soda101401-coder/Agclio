@@ -1,5 +1,6 @@
 mod auth;
 mod codex_account;
+mod codex_attachment;
 mod codex_stdio;
 mod codex_turn_meta;
 mod legacy_go;

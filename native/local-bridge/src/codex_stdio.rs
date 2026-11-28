@@ -1,10 +1,12 @@
 //! Standalone Codex transport. The runtime core owns the CLI process tree.
 use crate::codex_turn_meta::RolloutPaths;
 use axum::{
+    body::Bytes,
     extract::{
         ws::{Message, WebSocketUpgrade},
-        Path, Query, State,
+        DefaultBodyLimit, Path, Query, State,
     },
+    http::StatusCode,
     routing::{get, post},
     Json, Router,
 };
@@ -344,6 +346,10 @@ impl Codex {
             .route("/api/codex/rpc", post(rpc))
             .route("/api/codex/account/rpc", post(rpc))
             .route("/api/codex/turns-meta", get(turns_meta))
+            .route(
+                "/api/codex/attachment",
+                post(save_attachment).layer(DefaultBodyLimit::max(24 * 1024 * 1024)),
+            )
             .route("/api/codex/requests", get(requests))
             .route("/api/codex/requests/{key}/reply", post(reply))
             .route("/api/codex/ws", get(websocket))
@@ -356,6 +362,39 @@ async fn status(State(codex): State<Codex>) -> Json<Value> {
     Json(
         json!({"success": true, "installed": true, "running": session.running, "binary": codex.binary.as_ref()}),
     )
+}
+
+#[derive(Deserialize)]
+struct AttachmentQuery {
+    filename: String,
+}
+
+async fn save_attachment(
+    State(codex): State<Codex>,
+    Query(query): Query<AttachmentQuery>,
+    bytes: Bytes,
+) -> (StatusCode, Json<Value>) {
+    let Some(home) = codex.rollout else {
+        return (
+            StatusCode::SERVICE_UNAVAILABLE,
+            Json(json!({"error": "Codex home is unavailable"})),
+        );
+    };
+    match tokio::task::spawn_blocking(move || {
+        crate::codex_attachment::save(&home, &query.filename, &bytes)
+    })
+    .await
+    {
+        Ok(Ok(path)) => (StatusCode::OK, Json(json!({"path": path}))),
+        Ok(Err(error)) if error.kind() == io::ErrorKind::InvalidInput => (
+            StatusCode::BAD_REQUEST,
+            Json(json!({"error": "Missing attachment filename or content"})),
+        ),
+        _ => (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            Json(json!({"error": "Could not save attachment in Codex home"})),
+        ),
+    }
 }
 
 #[derive(Deserialize)]

@@ -299,8 +299,18 @@ class CodexBridgeClient(
         CodexJson.decodeFromString<CliJobResponse>(execute(Request.Builder().url(url("/cli/job")).get().build())).job
     }
 
-    /** Saves a file on the server (the bridge's `/api/upload`: `<project>/.gemini/attachments`); its path there. */
+    /** Stores the attachment in the active Codex runtime and returns its CLI-visible path. */
     suspend fun upload(fileName: String, base64: String, projectPath: String): Result<String> = runCatching {
+        val local = direct()
+        if (local != null) {
+            val target = local.baseUrl.toHttpUrl().newBuilder()
+                .encodedPath("/api/codex/attachment").addQueryParameter("filename", fileName).build()
+            val request = Request.Builder().url(target).header(local.authHeaderName, "1")
+                .post(android.util.Base64.decode(base64, android.util.Base64.DEFAULT)
+                    .toRequestBody("application/octet-stream".toMediaType())).build()
+            val json = CodexJson.parseToJsonElement(execute(request, directClient)).obj()
+            return@runCatching json.str("path") ?: error(json.str("error") ?: "无法保存 Codex 附件")
+        }
         val body = buildJsonObject {
             put("filename", JsonPrimitive(fileName))
             put("base64Data", JsonPrimitive(base64))

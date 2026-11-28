@@ -534,6 +534,7 @@ def direct_codex(binary, core, cli):
         plan.write_text(json.dumps({
             "argv": [cli, "app-server"], "cwd": work, "label": cli,
             "env": {**os.environ, "CODEX_HOME": work},
+            "rollout": {"guest": work, "host": work},
         }))
         args = ("--token-file", str(token), "--codex-launch-plan", core, str(plan))
         with start(binary, *args) as (port, _):
@@ -549,6 +550,15 @@ def direct_codex(binary, core, cli):
                 assert status == 200 and result["success"], (method, result.get("code"))
                 return result["result"]
 
+            attachment = "/api/codex/attachment?filename=sample.txt"
+            data = b"Agclio attachment fixture"
+            assert request(port, attachment, method="POST", body=data)[0] == 401
+            status, _, payload = request(port, attachment, auth, "POST", data)
+            assert status == 200
+            saved = json.loads(payload)["path"]
+            assert Path(saved).parent == Path(work) / "agclio-attachments"
+            assert base64.b64decode(rpc("fs/readFile", {"path": saved})["dataBase64"]) == data
+            assert request(port, attachment, auth, "POST", b"")[0] == 400
             assert rpc("account/read", {"refreshToken": False})["account"] is None
             assert isinstance(rpc("model/list", {"limit": 1})["data"], list)
             thread = rpc("thread/start", {"cwd": work, "approvalPolicy": "never", "sandbox": "read-only"})
@@ -633,6 +643,12 @@ for line in sys.stdin:
             assert turns("fixture") == {"t1": {"model": "codex"}}
             assert turns("link") == {}
             assert turns("..%2Fprivate") == {}
+            path = "/api/codex/attachment?filename=..%2Ffixture.bin"
+            status, _, body = request(port, path, auth, "POST", b"guest mapping")
+            assert status == 200
+            mapped = Path(json.loads(body)["path"])
+            assert mapped.parent == Path("/root/.codex/agclio-attachments")
+            assert (Path(work) / "agclio-attachments" / mapped.name).read_bytes() == b"guest mapping"
             status, _, body = request(port, "/api/codex/rpc", auth, "POST", b'{"method":"fixture/exit"}')
             assert status == 200 and json.loads(body)["codex_unavailable"]
             assert not process.stdin.closed
