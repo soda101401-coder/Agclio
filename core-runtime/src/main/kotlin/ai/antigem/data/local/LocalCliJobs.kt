@@ -79,7 +79,7 @@ object LocalCliJobs {
         if (request.method != "POST" || action !in setOf("install", "update")) return null
 
         val initial = synchronized(lock) {
-            if (jobs[agent]?.running == true) null
+            if (jobs.values.any { it.running }) null
             else JobState(action).also { jobs[agent] = it }
         } ?: return response(request, JSONObject().put("success", false).put("error", "CLI install/update already running"))
         scope.launch { runJob(context, runtime.identity, agent, action) }
@@ -98,7 +98,8 @@ object LocalCliJobs {
     private suspend fun runJob(context: Context, origin: RuntimeEnvironmentIdentity, agent: String, action: String) {
         var code = 1
         try {
-            if (action == "install" && SharedTools.hasPortableCli(context, agent)) {
+            val previous = SharedTools.portableCliVersion(context, agent)
+            if (action == "install" && previous != null) {
                 append(agent, "Reusing the app's existing compatible CLI release.")
             } else {
                 val binary = TermuxBridgeAssets.componentCommandBinary(context)
@@ -114,7 +115,8 @@ object LocalCliJobs {
             }
             // A Crest mount is a per-launch snapshot. Rebind only the same
             // local runtime; never restart a remote or newly selected runtime.
-            if (!AuthPreferences.isRemoteEndpoint() && RuntimeEnvironments.current(context).identity == origin) {
+            val changed = previous != SharedTools.portableCliVersion(context, agent)
+            if ((changed || action == "install") && !AuthPreferences.isRemoteEndpoint() && RuntimeEnvironments.current(context).identity == origin) {
                 append(agent, "Refreshing local bridge binding.")
                 LocalServerManager.restartServerAndWait(context)
                 val state = withTimeoutOrNull(60_000L) {
