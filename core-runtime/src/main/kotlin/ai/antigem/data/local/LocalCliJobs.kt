@@ -71,11 +71,12 @@ object LocalCliJobs {
         val agent = path[1]
         val action = path[3]
         val runtime = RuntimeEnvironments.current(context)
-        if (!supported(context, runtime, agent)) return null
         if (request.method == "GET" && action == "job") {
             val job = synchronized(lock) { jobs[agent] }
+            if (job?.running != true && !supported(context, runtime, agent)) return null
             return response(request, JSONObject().put("success", true).put("job", job?.json() ?: JSONObject.NULL))
         }
+        if (!supported(context, runtime, agent)) return null
         if (request.method != "POST" || action !in setOf("install", "update")) return null
 
         val initial = synchronized(lock) {
@@ -118,15 +119,18 @@ object LocalCliJobs {
             val changed = previous != SharedTools.portableCliVersion(context, agent)
             if ((changed || action == "install") && !AuthPreferences.isRemoteEndpoint() && RuntimeEnvironments.current(context).identity == origin) {
                 append(agent, "Refreshing local bridge binding.")
-                LocalServerManager.restartServerAndWait(context)
-                val state = withTimeoutOrNull(60_000L) {
-                    LocalServerManager.status.first {
-                        it is LocalServerStatus.Running || it is LocalServerStatus.Error || it is LocalServerStatus.Stopped
+                val rebound = LocalServerManager.rebindManagedCli(context, origin)
+                if (rebound) {
+                    val state = withTimeoutOrNull(60_000L) {
+                        LocalServerManager.status.first {
+                            it is LocalServerStatus.Running || it is LocalServerStatus.Error || it is LocalServerStatus.Stopped
+                        }
                     }
-                }
-                if (state !is LocalServerStatus.Running) {
-                    error("CLI saved in app component store; local bridge could not be rebound")
-                }
+                    if (state !is LocalServerStatus.Running &&
+                        !AuthPreferences.isRemoteEndpoint() && RuntimeEnvironments.current(context).identity == origin) {
+                        error("CLI saved in app component store; local bridge could not be rebound")
+                    }
+                } else append(agent, "Release saved; the next local bridge launch will bind it.")
             }
             code = 0
         } catch (cancelled: CancellationException) {
