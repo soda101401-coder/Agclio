@@ -1,5 +1,7 @@
 package ai.antigem.ui.settings
 
+import ai.antigem.ui.designsystem.DsActionGroup
+import ai.antigem.ui.designsystem.DsAction
 import ai.antigem.ui.designsystem.DsRoundedIcons
 
 import ai.antigem.core.resources.R
@@ -354,11 +356,15 @@ fun LocalToolsInstallDialog(
 
                     is LocalInstallerState.Error -> {
                         Column(modifier = Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.sm)) {
-                            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.md)) {
-                                DsButton(
-                                    text = stringResource(R.string.chat_screen_retry),
+                            DsActionGroup(actions = listOf(
+                                DsAction(
+                                    label = stringResource(R.string.local_tools_install_dialog_change_source),
+                                    onClick = { LocalEnvironmentManager.resetState() }
+                                ),
+                                DsAction(
+                                    label = stringResource(R.string.chat_screen_retry),
+                                    kind = DsButtonKind.PRIMARY,
                                     leadingIcon = DsRoundedIcons.Refresh,
-                                    modifier = Modifier.weight(1f),
                                     onClick = {
                                         when (selectedSourceType) {
                                             0 -> LocalEnvironmentManager.launchInstall(context, authPreferences, BootstrapSource.Auto)
@@ -371,30 +377,23 @@ fun LocalToolsInstallDialog(
                                         }
                                     }
                                 )
-                                DsButton(
-                                    text = stringResource(R.string.local_tools_install_dialog_change_source),
-                                    kind = DsButtonKind.OUTLINE,
-                                    modifier = Modifier.weight(1f),
-                                    onClick = { LocalEnvironmentManager.resetState() }
-                                )
-                            }
-                            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.md)) {
-                                DsButton(
-                                    text = stringResource(R.string.browser_screen_clear_all_2),
+                            ))
+                            DsActionGroup(actions = listOf(
+                                DsAction(
+                                    label = stringResource(R.string.accounts_ui_close),
+                                    onClick = onDismiss,
+                                    kind = DsButtonKind.TEXT
+                                ),
+                                DsAction(
+                                    label = stringResource(R.string.browser_screen_clear_all_2),
                                     kind = DsButtonKind.DANGER,
                                     leadingIcon = DsRoundedIcons.Delete,
-                                    modifier = Modifier.weight(1f),
                                     onClick = {
                                         LocalEnvironmentManager.launchReset(context)
                                         onDismiss()
                                     }
                                 )
-                                DsButton(
-                                    text = stringResource(R.string.accounts_ui_close),
-                                    kind = DsButtonKind.OUTLINE,
-                                    onClick = onDismiss
-                                )
-                            }
+                            ))
                         }
                     }
 

@@ -1,5 +1,6 @@
 package ai.antigem.ui.agents
 
+import ai.antigem.ui.designsystem.DsActionPair
 import ai.antigem.ui.designsystem.DsLoadingRow
 import ai.antigem.ui.designsystem.DsStatusTone
 import ai.antigem.ui.designsystem.DsStatusPill
@@ -232,22 +233,15 @@ fun AgyAccountCard(
                 entry.pending && entry.action != null -> {
                     entry.detail?.let { Text(it, fontSize = 12.5.sp, color = subtle) }
                     Spacer(Modifier.height(8.dp))
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        var checking by remember(entry.label) { mutableStateOf(false) }
-                        DsButton(
-                            text = if (checking) stringResource(R.string.bridge_ui_checking) else entry.action.label,
-                            enabled = !checking,
-                            loading = checking,
-                            kind = DsButtonKind.PRIMARY,
-                            onClick = { checking = true; entry.action.onClick() }
-                        )
-                        Spacer(Modifier.width(8.dp))
-                        DsButton(
-                            text = stringResource(R.string.accounts_ui_cancel),
-                            onClick = onCancelSignIn,
-                            kind = DsButtonKind.TEXT
-                        )
-                    }
+                    var checking by remember(entry.label) { mutableStateOf(false) }
+                    DsActionPair(
+                        secondaryLabel = stringResource(R.string.accounts_ui_cancel),
+                        primaryLabel = if (checking) stringResource(R.string.bridge_ui_checking) else entry.action.label,
+                        onSecondary = onCancelSignIn,
+                        onPrimary = { checking = true; entry.action.onClick() },
+                        primaryEnabled = !checking,
+                        primaryLoading = checking
+                    )
                 }
                 else -> {
                     DsStatusPill(label = entry.label, dotColor = entry.color)

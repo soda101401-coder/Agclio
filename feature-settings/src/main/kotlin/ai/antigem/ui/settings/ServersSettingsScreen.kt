@@ -1,5 +1,7 @@
 package ai.antigem.ui.settings
 
+import ai.antigem.ui.designsystem.DsActionGroup
+import ai.antigem.ui.designsystem.DsAction
 import ai.antigem.ui.designsystem.DsTextLogPanel
 import ai.antigem.ui.designsystem.DsStatusPill
 import ai.antigem.data.local.TermuxStorageSetupManager
@@ -1469,11 +1471,18 @@ private fun RemoteServerCard(cardBg: Color, subtle: Color, onShowLog: () -> Unit
                 Text(stringResource(R.string.servers_settings_screen_ssh_tunnels), style = AntiGemDesign.typography.rowSubtitle, color = subtle)
                 tunnels.forEach { Text("• $it", style = AntiGemDesign.typography.codeInline, color = subtle) }
             }
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.sm)) {
-                DsButton(text = stringResource(R.string.servers_settings_screen_start), kind = DsButtonKind.OUTLINE, modifier = Modifier.weight(1f), minHeight = AntiGemDesign.sizes.touchTarget, onClick = { LocalServerManager.startServer(context, forceRestart = false) })
-                DsButton(text = stringResource(R.string.codex_settings_screen_restart), kind = DsButtonKind.OUTLINE, modifier = Modifier.weight(1f), minHeight = AntiGemDesign.sizes.touchTarget, onClick = { LocalServerManager.restartServer(context) })
-                DsButton(text = stringResource(R.string.chat_input_bar_stop), kind = DsButtonKind.OUTLINE, modifier = Modifier.weight(1f), minHeight = AntiGemDesign.sizes.touchTarget, onClick = { LocalServerManager.stopServer() })
-            }
+            val running = status is LocalServerStatus.Running
+            val busy = status is LocalServerStatus.Starting || status is LocalServerStatus.Stopping
+            DsActionGroup(actions = listOf(
+                DsAction(stringResource(R.string.servers_settings_screen_start),
+                    onClick = { LocalServerManager.startServer(context, forceRestart = false) },
+                    kind = if (running) DsButtonKind.SECONDARY else DsButtonKind.PRIMARY, enabled = !busy),
+                DsAction(stringResource(R.string.codex_settings_screen_restart),
+                    onClick = { LocalServerManager.restartServer(context) },
+                    kind = if (running) DsButtonKind.PRIMARY else DsButtonKind.SECONDARY, enabled = !busy),
+                DsAction(stringResource(R.string.chat_input_bar_stop),
+                    onClick = { LocalServerManager.stopServer() }, enabled = status !is LocalServerStatus.Stopping)
+            ))
             DsButton(text = stringResource(R.string.servers_settings_screen_server_log), kind = DsButtonKind.TEXT, modifier = Modifier.fillMaxWidth(), minHeight = AntiGemDesign.sizes.touchTarget, onClick = onShowLog)
         }
     }
