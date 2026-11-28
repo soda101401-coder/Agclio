@@ -52,7 +52,13 @@ object RustCodexRuntime {
                 val plan = runtime.plan(RuntimeLaunchRequest(
                     argv = listOf(executable, "app-server"), workingDirectory = home, environment = environment
                 ))
-                RustLocalBridge.startCodex(context, plan, executable).also { active = it }
+                val codexHome = "$home/.codex"
+                val hostCodexHome = when (runtime) {
+                    is RuntimeEnvironment.IndependentLinux ->
+                        java.io.File(LinuxEnvironmentManager.rootfs(context, runtime.distro), codexHome.removePrefix("/"))
+                    is RuntimeEnvironment.Native -> java.io.File(codexHome)
+                }
+                RustLocalBridge.startCodex(context, plan, executable, codexHome, hostCodexHome).also { active = it }
             }
         }
 }

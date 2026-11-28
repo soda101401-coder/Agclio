@@ -601,7 +601,11 @@ for line in sys.stdin:
     if request["method"] == "fixture/exit":
         sys.exit(1)
     if "id" in request:
-        print(json.dumps({"id": request["id"], "result": {}}), flush=True)
+        result = {}
+        if request["method"] == "thread/read":
+            name = request["params"]["threadId"]
+            result = {"thread": {"path": "/root/.codex/sessions/" + name + ".jsonl"}}
+        print(json.dumps({"id": request["id"], "result": result}), flush=True)
 """
     with tempfile.TemporaryDirectory() as work:
         token = Path(work) / "token"
@@ -610,9 +614,25 @@ for line in sys.stdin:
         plan.write_text(json.dumps({
             "argv": [sys.executable, "-u", "-c", cli], "cwd": work,
             "label": "exit fixture", "env": dict(os.environ),
+            "rollout": {"guest": "/root/.codex", "host": work},
         }))
+        sessions = Path(work) / "sessions"
+        sessions.mkdir()
+        (sessions / "fixture.jsonl").write_text(json.dumps({
+            "type": "turn_context", "payload": {"turn_id": "t1", "model": "codex"},
+        }))
+        (Path(work) / "private.jsonl").write_text((sessions / "fixture.jsonl").read_text())
+        (sessions / "link.jsonl").symlink_to(Path(work) / "private.jsonl")
         auth = {"X-AgABCD01234567_9QX": "1", "Content-Type": "application/json"}
         with start(binary, "--token-file", str(token), "--codex-launch-plan", core, str(plan)) as (port, process):
+            def turns(name):
+                status, _, body = request(port, "/api/codex/turns-meta?thread=" + name, auth)
+                assert status == 200
+                return json.loads(body)["turns"]
+
+            assert turns("fixture") == {"t1": {"model": "codex"}}
+            assert turns("link") == {}
+            assert turns("..%2Fprivate") == {}
             status, _, body = request(port, "/api/codex/rpc", auth, "POST", b'{"method":"fixture/exit"}')
             assert status == 200 and json.loads(body)["codex_unavailable"]
             assert not process.stdin.closed

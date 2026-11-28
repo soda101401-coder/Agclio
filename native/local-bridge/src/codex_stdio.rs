@@ -1,4 +1,5 @@
 //! Standalone Codex transport. The runtime core owns the CLI process tree.
+use crate::codex_turn_meta::RolloutPaths;
 use axum::{
     extract::{
         ws::{Message, WebSocketUpgrade},
@@ -32,6 +33,7 @@ pub(crate) struct Codex {
     writer: Arc<Mutex<Option<ChildStdin>>>,
     events: broadcast::Sender<Arc<str>>,
     binary: Arc<str>,
+    rollout: Option<RolloutPaths>,
 }
 
 #[derive(Default)]
@@ -51,6 +53,7 @@ pub(crate) struct LaunchPlan {
     cwd: String,
     env: BTreeMap<String, String>,
     label: String,
+    rollout: Option<RolloutPaths>,
 }
 
 impl LaunchPlan {
@@ -64,6 +67,18 @@ impl LaunchPlan {
                 })
                 .collect(),
             label: binary.into(),
+            rollout: std::env::var_os("CODEX_HOME")
+                .filter(|home| !home.is_empty())
+                .map(std::path::PathBuf::from)
+                .or_else(|| {
+                    std::env::var_os("HOME")
+                        .map(|home| std::path::PathBuf::from(home).join(".codex"))
+                })
+                .filter(|home| home.is_absolute())
+                .map(|home| RolloutPaths {
+                    guest: home.clone(),
+                    host: home,
+                }),
         })
     }
 
@@ -148,6 +163,7 @@ impl Codex {
             writer: Arc::new(Mutex::new(Some(writer))),
             events,
             binary: plan.label.into(),
+            rollout: plan.rollout,
         };
         let receiver = server.clone();
         let stopping = shutdown.subscribe();
@@ -327,6 +343,7 @@ impl Codex {
             .route("/api/codex/status", get(status))
             .route("/api/codex/rpc", post(rpc))
             .route("/api/codex/account/rpc", post(rpc))
+            .route("/api/codex/turns-meta", get(turns_meta))
             .route("/api/codex/requests", get(requests))
             .route("/api/codex/requests/{key}/reply", post(reply))
             .route("/api/codex/ws", get(websocket))
@@ -338,6 +355,50 @@ async fn status(State(codex): State<Codex>) -> Json<Value> {
     let session = codex.inner.lock().await;
     Json(
         json!({"success": true, "installed": true, "running": session.running, "binary": codex.binary.as_ref()}),
+    )
+}
+
+#[derive(Deserialize)]
+struct ThreadMetaQuery {
+    thread: Option<String>,
+}
+
+async fn turns_meta(
+    State(codex): State<Codex>,
+    Query(query): Query<ThreadMetaQuery>,
+) -> (axum::http::StatusCode, Json<Value>) {
+    use axum::http::StatusCode;
+    let Some(thread) = query.thread.filter(|id| !id.is_empty()) else {
+        return (
+            StatusCode::BAD_REQUEST,
+            Json(json!({"success": false, "error": "thread is required"})),
+        );
+    };
+    let reply = codex
+        .call(
+            "thread/read",
+            json!({"threadId": thread}),
+            Duration::from_secs(30),
+        )
+        .await;
+    if reply["success"] != true {
+        return (StatusCode::OK, Json(reply));
+    }
+    let path = reply["result"]["thread"]["path"]
+        .as_str()
+        .map(std::path::PathBuf::from);
+    let turns = if let (Some(rollout), Some(path)) = (codex.rollout, path) {
+        tokio::task::spawn_blocking(move || rollout.read(&path))
+            .await
+            .ok()
+            .and_then(Result::ok)
+            .unwrap_or_default()
+    } else {
+        BTreeMap::new()
+    };
+    (
+        StatusCode::OK,
+        Json(json!({"success": true, "turns": turns})),
     )
 }
 

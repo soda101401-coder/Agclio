@@ -126,7 +126,7 @@ class CodexBridgeClient(
 
     private suspend fun execute(request: Request, http: OkHttpClient = client): String = withContext(Dispatchers.IO) {
         val path = request.url.encodedPath
-        val local = if (path in setOf("/api/codex/status", "/api/codex/rpc", "/api/codex/requests") ||
+        val local = if (path in setOf("/api/codex/status", "/api/codex/rpc", "/api/codex/requests", "/api/codex/turns-meta") ||
             (path.startsWith("/api/codex/requests/") && path.endsWith("/reply"))) direct() else null
         val call = if (local == null) http.newCall(request) else directClient.newCall(directRequest(request, local))
         call.execute().use { resp ->

@@ -62,7 +62,9 @@ object RustLocalBridge {
         legacyGo: LegacyGoUpstream? = null
     ): Session = startBridge(context, workspace, opencode, opencodeEndpointFile, legacyGo, null)
 
-    internal fun startCodex(context: Context, plan: LocalPtyLaunch, executable: String): Session {
+    internal fun startCodex(
+        context: Context, plan: LocalPtyLaunch, executable: String, guestCodexHome: String, hostCodexHome: File,
+    ): Session {
         val file = File.createTempFile("codex-launch-", ".json", context.cacheDir)
         try {
             file.writeText(JSONObject()
@@ -71,7 +73,9 @@ object RustLocalBridge {
                 .put("env", JSONObject(plan.environment.associate {
                     it.substringBefore('=') to it.substringAfter('=')
                 }))
-                .put("label", executable).toString())
+                .put("label", executable)
+                .put("rollout", JSONObject().put("guest", guestCodexHome).put("host", hostCodexHome.absolutePath))
+                .toString())
             return startBridge(context, codexLaunch = file)
         } finally {
             file.delete()
