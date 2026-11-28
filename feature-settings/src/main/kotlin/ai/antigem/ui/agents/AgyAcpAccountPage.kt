@@ -132,13 +132,14 @@ private fun AgyAcpAccountPage(onBack: () -> Unit) {
                 } })
             1 -> DsSettingsRow(title = "终端验证码登录", icon = DsRoundedIcons.Terminal,
                 enabled = !busy && terminal == null && runtime.isInstalled && runtime.supportsStdio &&
-                    runtime.capabilities.supportsPty && !AuthPreferences.currentRemoteMode &&
+                    runtime.capabilities.supportsPty && RuntimeEnvironments.requireRustStdio(runtime).supportsStdio &&
+                    !AuthPreferences.currentRemoteMode &&
                     runtime.identity.type in setOf(RuntimeEnvironmentType.TERMUX, RuntimeEnvironmentType.INDEPENDENT_LINUX), showChevron = true,
                 onClick = {
                     run {
                         check(!AuthPreferences.currentRemoteMode)
                         check(runtime.identity.type in setOf(RuntimeEnvironmentType.TERMUX, RuntimeEnvironmentType.INDEPENDENT_LINUX))
-                        val selected = runtime
+                        val selected = RuntimeEnvironments.requireRustStdio(runtime)
                         val bin = withContext(Dispatchers.IO) {
                             selected.resolveExecutable("agy", selected.homePath)
                         }

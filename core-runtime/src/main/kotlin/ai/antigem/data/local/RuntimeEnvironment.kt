@@ -79,6 +79,16 @@ sealed class RuntimeEnvironment {
             request.environment, request.redirectErrorStream)
     }
 
+    /** One-shot argv execution through the same supervised stdio entry as protocol processes. */
+    suspend fun executeArgv(argv: List<String>, timeoutSeconds: Long = 60,
+        workingDir: String = homePath, environment: Map<String, String> = emptyMap()): LocalCommandResult =
+        withContext(Dispatchers.IO) {
+            require(timeoutSeconds > 0)
+            val started = System.nanoTime()
+            val execution = start(RuntimeLaunchRequest(argv, workingDir, environment, redirectErrorStream = true))
+            collectRuntimeCommand(execution, started, timeoutSeconds, trimOutput = true) {}
+        }
+
     open suspend fun executeCommand(
         command: String,
         timeoutSeconds: Long = 60,
@@ -197,8 +207,10 @@ sealed class RuntimeEnvironment {
         }
     }
 
-    internal class Termux(val context: Context) : RuntimeEnvironment() {
-        private val rust = TermuxStdioBackends.rustSelected(context)
+    internal class Termux(
+        val context: Context,
+        private val rust: Boolean = TermuxStdioBackends.rustSelected(context)
+    ) : RuntimeEnvironment() {
         private val stdio = TermuxStdioBackends.selected(rust)
         override val identity = RuntimeEnvironmentIdentity("app:termux", RuntimeEnvironmentType.TERMUX)
         override val isInstalled get() = LocalEnvironmentManager.isTermuxInstalled(context)
@@ -333,6 +345,12 @@ object RuntimeEnvironments {
     private fun selected(app: Context, type: String, chroot: () -> ChrootInstall?): RuntimeEnvironment =
         if (type == "UBUNTU_CHROOT") RuntimeEnvironment.Ubuntu(app, chroot())
         else independentDistro(type)?.let { independentLinux(app, it) } ?: appRuntime(app)
+
+    /** Explicit Rust-only stdio binding for a caller; preserves the selected environment and HOME.
+     * No change to the global engine preference and no fallback to the legacy Termux launcher.
+     */
+    fun requireRustStdio(runtime: RuntimeEnvironment): RuntimeEnvironment =
+        if (runtime is RuntimeEnvironment.Termux) RuntimeEnvironment.Termux(runtime.context, rust = true) else runtime
 
     /** App-owned environment for sidecars and persisted files that remain associated with the app UID. */
     fun appRuntime(context: Context): RuntimeEnvironment = RuntimeEnvironment.Termux(context.applicationContext)

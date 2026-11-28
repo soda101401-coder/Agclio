@@ -135,20 +135,22 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
     val quota = mutableQuota.asStateFlow()
 
     fun refreshAgyQuota() {
-        val runtime = RuntimeEnvironments.current(app)
+        val runtime = RuntimeEnvironments.requireRustStdio(RuntimeEnvironments.current(app))
         executionUnavailable(runtime)?.let { message -> mutableQuota.value = QuotaState(error = message); return }
-        if (mutableQuota.value.loading) return
+        if (mutableQuota.value.loading || agyAuthOperation != null) return
         mutableQuota.value = QuotaState(loading = true)
         quotaJob = scope.launch {
             try {
-                val account = localAgyAccount()
-                val result = runtime.executeCommand("agy -p /usage --output-format json", timeoutSeconds = 20)
+                val account = mutableAgyAcpAccount.value?.takeIf { it.runtimeId == runtime.id }?.email
+                val result = runtime.executeArgv(listOf("agy", "-p", "/usage", "--output-format", "json"), timeoutSeconds = 20)
                 val response = result.output.lineSequence().mapNotNull { line ->
                     runCatching { Json.parseToJsonElement(line) as? JsonObject }.getOrNull()
                 }.firstOrNull { it.obj("command")?.str("name") == "usage" }
                 val data = response?.obj("command")?.obj("data")
                 require(result.exitCode == 0 && data != null) { "未收到 AGY 结构化额度数据" }
-                if (account == localAgyAccount() && runtime.id == RuntimeEnvironments.current(app).id) {
+                if (agyAuthOperation == null && !AuthPreferences.currentRemoteMode &&
+                    account == mutableAgyAcpAccount.value?.takeIf { it.runtimeId == runtime.id }?.email &&
+                    runtime.id == RuntimeEnvironments.current(app).id) {
                     mutableQuota.value = QuotaState(data = data)
                 } else mutableQuota.value = QuotaState()
             } catch (cancelled: CancellationException) {
@@ -224,7 +226,9 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
     private fun executionUnavailable(runtime: RuntimeEnvironment, record: Transcript? = null): String? = when {
         AuthPreferences.currentRemoteMode -> "当前远程连接无法提供 ACP 所需的独立标准输入输出及进程清理。"
         !runtime.isInstalled -> "当前运行环境尚未安装。"
-        !runtime.supportsStdio -> "当前运行环境不支持 ACP 所需的独立标准输入输出及进程清理。"
+        record?.provider?.id == "agy" && !RuntimeEnvironments.requireRustStdio(runtime).supportsStdio ->
+            "AGY ACP 需要当前运行环境支持 Rust 执行引擎，请检查 Rust 组件和 CLI 安装。"
+        record?.provider?.id != "agy" && !runtime.supportsStdio -> "当前运行环境不支持 ACP 所需的独立标准输入输出及进程清理。"
         record != null && (record.runtimeId ?: RuntimeEnvironments.appRuntime(app).id) != runtime.id ->
             "此 ACP 会话属于其他运行环境，请切换回原环境后重试。"
         else -> null
@@ -271,8 +275,12 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
 
     private fun launch(runtime: RuntimeEnvironment, provider: AcpProvider, selection: String, applyPermissionMode: Boolean = true): RuntimeStdioProcess {
         val independent = RuntimeEnvironments.independentDistro(runtime) != null
-        val selected = cliRuntime(runtime, provider, selection)
+        val providerRuntime = cliRuntime(runtime, provider, selection)
+        val selected = if (provider.id == "agy") RuntimeEnvironments.requireRustStdio(providerRuntime) else providerRuntime
         val directory = resolveDirectory(selection, selected)
+        if (provider.id == "agy" && !selected.supportsStdio) {
+            throw java.io.IOException("AGY ACP 需要当前运行环境支持 Rust 执行引擎；不会回退到旧执行器。")
+        }
         if (independent && !selected.supportsStdio) {
             val backend = if (provider.id == "opencode") "PRoot" else "Crest"
             throw java.io.IOException("所选独立 Linux 环境无法使用 $backend 启动 ACP。")
@@ -351,7 +359,7 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
         onDiagnostic: (String) -> Unit = {},
         block: suspend (AcpClient, String, String) -> T,
     ): T = withContext(Dispatchers.IO) {
-        val runtime = RuntimeEnvironments.current(app)
+        val runtime = RuntimeEnvironments.requireRustStdio(RuntimeEnvironments.current(app))
         executionUnavailable(runtime)?.let { error(it) }
         val provider = checkNotNull(AcpPreferences.builtIn(AgentKind.AGY))
         val directory = resolveDirectory(provider.directory, runtime)
@@ -511,7 +519,8 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
     }
 
     fun create(agent: AgentKind, provider: AcpProvider, workspace: String): Conversation {
-        val runtime = RuntimeEnvironments.current(app)
+        val current = RuntimeEnvironments.current(app)
+        val runtime = if (provider.id == "agy") RuntimeEnvironments.requireRustStdio(current) else current
         executionUnavailable(runtime)?.let { error(it) }
         val project = workspace.removePrefix("file://").takeIf { it.startsWith("/") }.orEmpty()
         val conversation = Conversation(
