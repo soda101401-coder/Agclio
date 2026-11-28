@@ -149,6 +149,9 @@ class CodexBridgeClient(
         .callTimeout(110, TimeUnit.SECONDS).build() }
 
     suspend fun cloud(body: JsonObject): CodexCloudResult {
+        context?.let { RustCodexRuntime.binding(it) }?.let { binding ->
+            return LocalCodexCloud.execute(binding, body)
+        }
         val reply = CodexJson.parseToJsonElement(execute(post("/cloud", body), cloudHttp)).obj()
             ?: error("Invalid Codex Cloud response")
         if (reply.bool("success") != true) error(reply.str("error") ?: "Codex Cloud unavailable")

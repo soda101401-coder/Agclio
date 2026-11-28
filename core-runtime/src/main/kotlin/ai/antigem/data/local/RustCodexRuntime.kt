@@ -10,7 +10,14 @@ import kotlinx.coroutines.withContext
 /** The Codex sidecar starts independently of LocalServerManager and owns one runtime binding. */
 object RustCodexRuntime {
     private val lock = Mutex()
-    private var active: RustLocalBridge.Session? = null
+    class Binding internal constructor(
+        val session: RustLocalBridge.Session,
+        val runtime: RuntimeEnvironment,
+        val executable: String,
+        val environment: Map<String, String>,
+    )
+
+    private var active: Binding? = null
     @Volatile private var enabled = false
 
     fun configurePreview(enabled: Boolean) {
@@ -21,21 +28,24 @@ object RustCodexRuntime {
         lock.withLock {
             val session = active
             active = null
-            session?.close()
+            session?.session?.close()
             Unit
         }
     }
 
     suspend fun session(context: Context, restart: Boolean = false): RustLocalBridge.Session? =
+        binding(context, restart)?.session
+
+    suspend fun binding(context: Context, restart: Boolean = false): Binding? =
         withContext(Dispatchers.IO) {
             lock.withLock {
                 if (!enabled || AuthPreferences.currentRemoteMode || !RustLocalBridge.packaged(context)) {
                     return@withLock null
                 }
-                active?.let { session ->
-                    if (session.isAlive && !restart) return@withLock session
+                active?.let { binding ->
+                    if (binding.session.isAlive && !restart) return@withLock binding
                     active = null
-                    session.close()
+                    binding.session.close()
                 }
                 val runtime = RuntimeEnvironments.current(context) as? RuntimeEnvironment.Owned
                     ?: return@withLock null
@@ -58,7 +68,8 @@ object RustCodexRuntime {
                         java.io.File(LinuxEnvironmentManager.rootfs(context, runtime.distro), codexHome.removePrefix("/"))
                     is RuntimeEnvironment.Native -> java.io.File(codexHome)
                 }
-                RustLocalBridge.startCodex(context, plan, executable, codexHome, hostCodexHome).also { active = it }
+                val session = RustLocalBridge.startCodex(context, plan, executable, codexHome, hostCodexHome)
+                Binding(session, runtime, executable, environment).also { active = it }
             }
         }
 }
