@@ -112,6 +112,9 @@ object SharedTools {
         Mount(release.absolutePath, guest, guest)
     }.getOrNull()
 
+    internal fun managedCliFile(context: Context, id: String, libc: RuntimeLibc): File? =
+        bindCli(root(context), id, libc)?.let { File(it.source, id) }
+
     fun version(context: Context, tool: SharedTool): String? = activeRelease(root(context), tool)?.name
 
     private fun releaseBytes(release: File): Long {
