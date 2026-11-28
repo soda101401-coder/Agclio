@@ -4,7 +4,6 @@ import ai.antigem.theme.AntiGemDesign
 import ai.antigem.theme.ThemeTokens
 import androidx.compose.ui.graphics.compositeOver
 import ai.antigem.theme.pressScaleFeedback
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
@@ -23,7 +22,12 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
+// OUTLINE retains its existing call-site contract as a secondary filled action.
 enum class DsButtonKind { PRIMARY, SECONDARY, OUTLINE, TEXT, DANGER }
+
+/** Neutral opaque tonal fills, independent of the selected accent color. */
+internal fun dsTonalActionFill(surface: Color, foreground: Color, lightweight: Boolean): Color =
+    foreground.copy(alpha = if (lightweight) 0.07f else 0.14f).compositeOver(surface)
 
 /** Contrast against a known, opaque painted surface. Transparent surfaces require their actual host. */
 internal fun dsReadableForeground(fill: Color, preferred: Color, minimum: Float = 4.5f): Color {
@@ -50,38 +54,38 @@ fun DsButton(
     leadingIcon: ImageVector? = null,
     containerColor: Color? = null,
     contentColor: Color? = null,
-    minHeight: Dp = AntiGemDesign.sizes.touchTarget
+    minHeight: Dp = if (kind == DsButtonKind.TEXT) 36.dp else AntiGemDesign.sizes.touchTarget
 ) {
     val scheme = MaterialTheme.colorScheme
+    val lightweight = kind == DsButtonKind.TEXT
     val base = containerColor ?: when (kind) {
         DsButtonKind.PRIMARY -> dsHighContrastFill()
-        DsButtonKind.SECONDARY -> dsSoftSelectedFill()
+        DsButtonKind.SECONDARY, DsButtonKind.OUTLINE ->
+            dsTonalActionFill(dsGroupedCardColor(), scheme.onSurface, lightweight = false)
+        DsButtonKind.TEXT ->
+            dsTonalActionFill(dsGroupedCardColor(), scheme.onSurface, lightweight = true)
         DsButtonKind.DANGER -> scheme.error
-        DsButtonKind.OUTLINE, DsButtonKind.TEXT -> Color.Transparent
     }
     val preferredForeground = contentColor ?: when (kind) {
         DsButtonKind.PRIMARY -> dsOnHighContrastFill()
         DsButtonKind.DANGER -> scheme.onError
+        DsButtonKind.TEXT -> scheme.onSurfaceVariant
         else -> scheme.onSurface
     }
     val paintedFill = if (enabled) base else dsDisabledActionFill(base, scheme.surface, AntiGemDesign.alpha.disabled)
     val tint = if (enabled) dsReadableForeground(paintedFill, preferredForeground)
         else dsReadableForeground(paintedFill, scheme.onSurfaceVariant.copy(alpha = AntiGemDesign.alpha.disabled), minimum = 3f)
     val interaction = remember { MutableInteractionSource() }
-    val padding = AntiGemDesign.spacing.lg + AntiGemDesign.spacing.xxs
+    val padding = if (lightweight) AntiGemDesign.spacing.md else AntiGemDesign.spacing.lg + AntiGemDesign.spacing.xxs
     Surface(
         onClick = onClick, enabled = enabled && !loading, interactionSource = interaction,
         modifier = modifier.heightIn(min = minHeight).pressScaleFeedback(interaction),
         shape = CircleShape,
         color = paintedFill,
-        contentColor = tint,
-        border = if (kind == DsButtonKind.OUTLINE) BorderStroke(
-            AntiGemDesign.borders.thin,
-            scheme.outline.copy(alpha = if (enabled) 1f else AntiGemDesign.alpha.disabled)
-        ) else null
+        contentColor = tint
     ) {
         Row(
-            Modifier.padding(horizontal = padding, vertical = AntiGemDesign.spacing.sm),
+            Modifier.padding(horizontal = padding, vertical = if (lightweight) AntiGemDesign.spacing.xs else AntiGemDesign.spacing.sm),
             horizontalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.xs, Alignment.CenterHorizontally),
             verticalAlignment = Alignment.CenterVertically
         ) {
@@ -91,7 +95,7 @@ fun DsButton(
             } else if (!loading && leadingIcon != null) {
                 Icon(leadingIcon, null, Modifier.size(AntiGemDesign.iconSizes.sm), tint)
             }
-            Text(text, style = MaterialTheme.typography.labelLarge.copy(fontSize = 14.sp, fontWeight = FontWeight.SemiBold),
+            Text(text, style = MaterialTheme.typography.labelLarge.copy(fontSize = if (lightweight) 13.sp else 14.sp, fontWeight = if (lightweight) FontWeight.Medium else FontWeight.SemiBold),
                 color = tint, textAlign = TextAlign.Center)
         }
     }

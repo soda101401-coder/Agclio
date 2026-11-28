@@ -75,6 +75,14 @@ private fun FoundationControlsPreview() {
                     if (index == 0) DsSettingsRow("保留对话历史", trailing = { DsCheckbox(keepHistory, { keepHistory = it }) })
                     else DsSettingsRow("同时导出日志", trailing = { DsCheckbox(exportLogs, { exportLogs = it }) })
                 }
+                DsSectionHeader("操作按钮")
+                DsButton("保存配置", onClick = {}, kind = DsButtonKind.PRIMARY)
+                Row(horizontalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.sm)) {
+                    DsButton("随机化", onClick = {}, kind = DsButtonKind.SECONDARY, modifier = Modifier.weight(1f))
+                    DsButton("复制标题", onClick = {}, kind = DsButtonKind.OUTLINE, leadingIcon = DsRoundedIcons.Copy, modifier = Modifier.weight(1f))
+                }
+                DsButton("复制", onClick = {}, kind = DsButtonKind.TEXT, leadingIcon = DsRoundedIcons.Copy)
+                DsButton("不可用", onClick = {}, kind = DsButtonKind.SECONDARY, enabled = false)
                 DsSectionHeader("弹窗")
                 DsPrimaryPillButton("重命名对话", onClick = { dialog = "rename" })
                 DsPrimaryPillButton("删除对话", onClick = { dialog = "delete" })

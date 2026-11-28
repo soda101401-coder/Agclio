@@ -46,6 +46,24 @@ class DesignSystemTest {
     }
 
     @Test
+    fun tonalButtons_distinguishSecondaryAndLightweightInBothThemes() {
+        for ((surface, foreground) in listOf(
+            Color(0xFFFFFFFF) to Color(0xFF191919),
+            Color(0xFF242424) to Color(0xFFF2F2F2)
+        )) {
+            val secondary = dsTonalActionFill(surface, foreground, lightweight = false)
+            val light = dsTonalActionFill(surface, foreground, lightweight = true)
+            assertEquals(1f, secondary.alpha, 0.001f)
+            assertEquals(1f, light.alpha, 0.001f)
+            assertTrue(ThemeTokens.contrast(surface, secondary) > ThemeTokens.contrast(surface, light))
+            assertTrue(ThemeTokens.contrast(surface, light) > 1f)
+            for (fill in listOf(secondary, light)) {
+                assertTrue(ThemeTokens.contrast(fill, dsReadableForeground(fill, foreground)) >= 4.5f)
+            }
+        }
+    }
+
+    @Test
     fun segmentIndicator_interpolatesMeasuredWidthsInPhysicalOrder() {
         val first = Rect(left = 0f, top = 0f, right = 40f, bottom = 48f)
         val second = Rect(left = 44f, top = 0f, right = 124f, bottom = 48f)
