@@ -66,7 +66,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
-import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material.icons.outlined.*
@@ -237,7 +236,7 @@ internal fun DataProtectionSubScreen(
                         color = if (isAdminActive) QuotaGreen else MaterialTheme.colorScheme.onSurfaceVariant) },
                     showChevron = true, onClick = { showAdmin = true })
                 1 -> DsSettingsRow(stringResource(R.string.settings_dialog_app_info_clear_data_shield),
-                    icon = Icons.Outlined.CleaningServices, subtitle = stringResource(R.string.agclio_protection_clear_summary),
+                    icon = DsRoundedIcons.Brush, subtitle = stringResource(R.string.agclio_protection_clear_summary),
                     trailing = { DsSwitch(checked = isShieldEnabled, onCheckedChange = { enabled ->
                         ManageSpaceActivity.setShieldEnabled(context, enabled)
                         isShieldEnabled = ManageSpaceActivity.isShieldEnabled(context)
@@ -249,7 +248,7 @@ internal fun DataProtectionSubScreen(
                 showChevron = true, onClick = { showSpace = true })
         }
         DsSettingsGroup(1, containerColor = cardBg) {
-            DsSettingsRow(guideTitle, icon = Icons.Outlined.MenuBook, showChevron = true, onClick = { showGuide = true })
+            DsSettingsRow(guideTitle, icon = DsRoundedIcons.Skills, showChevron = true, onClick = { showGuide = true })
         }
     }
     if (showAdmin) SettingsSubPage(title = adminTitle, onBack = { showAdmin = false; showHelp = false; activationError = null }) {

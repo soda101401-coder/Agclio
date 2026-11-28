@@ -27,7 +27,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -88,7 +87,7 @@ fun AndroidAutomationScreen(cardBg: Color, cardBorder: BorderStroke, onOpenAdbCo
         DsSettingsGroup(3, containerColor = cardBg) { index ->
             when (index) {
                 0 -> DsSettingsRow(stringResource(R.string.android_automation_screen_accessibility_service),
-                    icon = Icons.Outlined.TouchApp, trailing = { Text(title, color = tint, style = AntiGemDesign.typography.rowSubtitle) },
+                    icon = DsRoundedIcons.Touch, trailing = { Text(title, color = tint, style = AntiGemDesign.typography.rowSubtitle) },
                     showChevron = true, onClick = { showAuthorization = true })
                 1 -> DsSettingsRow(stringResource(R.string.android_automation_screen_screenshots),
                     icon = DsRoundedIcons.Camera,

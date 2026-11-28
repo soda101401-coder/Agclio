@@ -4,8 +4,6 @@ import ai.antigem.ui.designsystem.DsRoundedIcons
 
 import ai.antigem.core.resources.R
 import androidx.compose.ui.res.stringResource
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Language
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
@@ -52,7 +50,7 @@ private fun permissionTitle(action: String): Pair<ImageVector, String> = when (a
     "shell", "bash" -> DsRoundedIcons.Terminal to "要执行命令吗？"
     "edit" -> DsRoundedIcons.Edit to "要修改文件吗？"
     "write" -> DsRoundedIcons.Add to "要创建文件吗？"
-    "webfetch" -> Icons.Outlined.Language to "要抓取网页吗？"
+    "webfetch" -> DsRoundedIcons.Globe to "要抓取网页吗？"
     "websearch" -> DsRoundedIcons.Search to "要搜索网页吗？"
     "read", "list", "glob", "grep" -> DsRoundedIcons.FolderOpen to "要读取吗？"
     "external_directory" -> DsRoundedIcons.FolderOpen to "要在项目外操作吗？"

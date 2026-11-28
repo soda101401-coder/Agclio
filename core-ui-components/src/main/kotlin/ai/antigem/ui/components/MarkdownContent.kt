@@ -58,11 +58,8 @@ import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.Download
 import androidx.compose.material.icons.outlined.ErrorOutline
 import androidx.compose.material.icons.outlined.Info
-import androidx.compose.material.icons.outlined.Lightbulb
 import androidx.compose.material.icons.outlined.OpenInFull
 import androidx.compose.material.icons.outlined.OpenInNew
-import androidx.compose.material.icons.outlined.PriorityHigh
-import androidx.compose.material.icons.outlined.Report
 import androidx.compose.material.icons.outlined.RestartAlt
 import androidx.compose.material.icons.outlined.Warning
 import androidx.compose.material.icons.outlined.ZoomIn
@@ -422,14 +419,14 @@ fun MarkdownAlertView(
             lightBg = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f),
             darkBg = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f),
             defaultTitle = "提示",
-            icon = Icons.Outlined.Lightbulb
+            icon = DsRoundedIcons.Lightbulb
         )
         AlertType.IMPORTANT -> AlertStyle(
             accentColor = MaterialTheme.colorScheme.onSurfaceVariant,
             lightBg = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f),
             darkBg = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f),
             defaultTitle = "重要",
-            icon = Icons.Outlined.PriorityHigh
+            icon = DsRoundedIcons.Warning
         )
         AlertType.WARNING -> AlertStyle(
             accentColor = ai.antigem.theme.AppColors.warning,
@@ -443,7 +440,7 @@ fun MarkdownAlertView(
             lightBg = ai.antigem.theme.AppColors.dangerContainer,
             darkBg = ai.antigem.theme.AppColors.danger.copy(alpha = 0.13f),
             defaultTitle = "注意",
-            icon = Icons.Outlined.Report
+            icon = DsRoundedIcons.Error
         )
     }
 

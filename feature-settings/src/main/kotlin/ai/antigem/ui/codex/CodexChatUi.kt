@@ -13,9 +13,6 @@ import ai.antigem.ui.models.ModelChoiceAction
 import androidx.compose.ui.res.stringResource
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Language
-import androidx.compose.material.icons.outlined.PanTool
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -60,7 +57,7 @@ fun codexApprovalItems(context: android.content.Context, pending: List<CodexPend
                 ApprovalItem(
                     key = p.key,
                     agent = AgentKind.CODEX,
-                    icon = if (network != null) Icons.Outlined.Language else DsRoundedIcons.Terminal,
+                    icon = if (network != null) DsRoundedIcons.Globe else DsRoundedIcons.Terminal,
                     title = if (network != null) context.getString(R.string.codex_chat_ui_allow_network_access) else context.getString(R.string.codex_chat_ui_run_command),
                     subtitle = network?.let { "${it.str("protocol").orEmpty()} ${it.str("host").orEmpty()}".trim() } ?: prm.str("cwd"),
                     preview = command.takeIf { it.isNotBlank() }?.let { "$ $it" },
@@ -156,7 +153,7 @@ fun codexModeColor(mode: String): androidx.compose.ui.graphics.Color = when (mod
 
 fun codexModeIcon(mode: String): ImageVector = when (mode) {
     CodexPreferences.MODE_READ_ONLY -> DsRoundedIcons.Lock
-    CodexPreferences.MODE_ASK -> Icons.Outlined.PanTool
+    CodexPreferences.MODE_ASK -> DsRoundedIcons.Hand
     CodexPreferences.MODE_FULL -> DsRoundedIcons.Warning
     else -> DsRoundedIcons.Security
 }

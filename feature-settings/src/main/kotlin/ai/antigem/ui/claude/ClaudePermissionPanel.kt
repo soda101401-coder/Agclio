@@ -5,7 +5,6 @@ import ai.antigem.ui.designsystem.DsRoundedIcons
 import android.content.Context
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Checklist
-import androidx.compose.material.icons.outlined.Language
 import androidx.compose.ui.graphics.vector.ImageVector
 import ai.antigem.core.resources.R
 import ai.antigem.data.agent.claude.ClaudeChatBackend
@@ -66,7 +65,7 @@ private fun toolTitle(context: Context, name: String): Pair<ImageVector, String>
     name == "Write" -> DsRoundedIcons.Add to context.getString(R.string.claude_permission_panel_create_file)
     name == "Edit" || name == "MultiEdit" -> DsRoundedIcons.Edit to context.getString(R.string.claude_permission_panel_edit_file)
     name == "NotebookEdit" -> DsRoundedIcons.Edit to context.getString(R.string.claude_permission_panel_edit_notebook)
-    name == "WebFetch" -> Icons.Outlined.Language to context.getString(R.string.claude_permission_panel_fetch_web_page)
+    name == "WebFetch" -> DsRoundedIcons.Globe to context.getString(R.string.claude_permission_panel_fetch_web_page)
     name == "WebSearch" -> DsRoundedIcons.Search to context.getString(R.string.claude_permission_panel_search_web)
     name == "Read" || name == "Glob" || name == "Grep" || name == "LS" -> DsRoundedIcons.FolderOpen to context.getString(R.string.claude_permission_panel_read_outside_project)
     name.startsWith("mcp__") -> DsRoundedIcons.Extensions to context.getString(R.string.claude_permission_panel_use_tool, name.substringAfterLast("__"))
