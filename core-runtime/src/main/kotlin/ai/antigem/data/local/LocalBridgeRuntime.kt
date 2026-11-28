@@ -81,19 +81,19 @@ private class IndependentLinuxBridgeRuntime(
     override var environment: RuntimeEnvironment.IndependentLinux = selected
         private set
 
-    override val executables = BridgeExecutables(
-        bridge = LinuxEnvironmentManager.GUEST_BRIDGE,
-        agy = RuntimeBridgeHooks.DEFAULT_AGY_BIN,
-        claude = RuntimeBridgeHooks.DEFAULT_CLAUDE_BIN,
-        openCode = RuntimeBridgeHooks.DEFAULT_OPENCODE_BIN,
-        codex = RuntimeBridgeHooks.DEFAULT_CODEX_BIN
-    )
+    override val executables: BridgeExecutables
+        get() = BridgeExecutables(
+            bridge = LinuxEnvironmentManager.GUEST_BRIDGE,
+            agy = "${environment.homePath}/.local/bin/agy",
+            claude = environment.sharedCliPath("claude") ?: RuntimeBridgeHooks.DEFAULT_CLAUDE_BIN,
+            openCode = environment.sharedCliPath("opencode") ?: RuntimeBridgeHooks.DEFAULT_OPENCODE_BIN,
+            codex = environment.sharedCliPath("codex") ?: RuntimeBridgeHooks.DEFAULT_CODEX_BIN
+        )
 
     override val launchEnvironment: Map<String, String>
         get() {
             val path = environment.processEnvironmentDefaults().getValue("PATH")
-            val home = environment.homePath
-            return mapOf("PATH" to "$path:$home/.local/bin:$home/.opencode/bin")
+            return mapOf("PATH" to path)
         }
 
     override fun isAvailable(): Boolean =
