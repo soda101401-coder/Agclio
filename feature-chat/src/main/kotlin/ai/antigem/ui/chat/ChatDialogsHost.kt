@@ -702,37 +702,19 @@ internal fun ChatWorkspacePicker(
     val createCloud = onOpenCloudCreate.takeIf { cloudAvailable }
     val manageCloud = onOpenCloudProjects.takeIf { cloudAvailable }
     val refresh: () -> Unit = { scope.launch { IdeDaemonManager.loadProjects(conversations) }; Unit }
-    var showWorkingDirectory by remember(currentConv?.id) { mutableStateOf(false) }
-    val canChangeWorkingDirectory = viewModel.canChangeWorkingDirectory(currentConv)
-    if (showWorkingDirectory && canChangeWorkingDirectory && currentConv != null) {
-        var path by remember { mutableStateOf(currentConv.workingDirectory ?: currentConv.workspaceUri.removePrefix("file://")) }
-        var error by remember { mutableStateOf<String?>(null) }
-        DsConfirmDialog(
-            title = stringResource(R.string.agent_working_directory),
-            confirmLabel = stringResource(android.R.string.ok),
-            dismissLabel = stringResource(android.R.string.cancel),
-            onConfirm = {
-                error = viewModel.changeWorkingDirectory(currentConv.id, path.trim())
-                if (error == null) showWorkingDirectory = false
-            },
-            onDismiss = { showWorkingDirectory = false }
+    // Keep editor state inside the picker so opening it never dismisses its owner.
+    val directoryConversation = acpSession?.transcript?.conversation ?: currentConv
+    val workingDirectoryContent: (@Composable () -> Unit)? =
+        if (directoryConversation != null && viewModel.canChangeWorkingDirectory(directoryConversation) &&
+            (!isAcp || acpSession != null)
         ) {
-            DsTextField(
-                value = path,
-                onValueChange = { path = it; error = null },
-                label = stringResource(R.string.agent_working_directory_path),
-                singleLine = true,
-                isError = error != null,
-                supportingText = error
-            )
-        }
-    }
-    val onChangeWorkingDirectory: (() -> Unit)? = if (canChangeWorkingDirectory) {
-        {
-            onDismissProjectPicker()
-            showWorkingDirectory = true
-        }
-    } else null
+            {
+                WorkingDirectoryEditor(
+                    conversation = directoryConversation,
+                    onSave = { path -> viewModel.changeWorkingDirectory(directoryConversation.id, path) }
+                )
+            }
+        } else null
     if (inline) {
         ai.antigem.ui.components.ProjectPickerContent(
             projects = usedProjects, activeProject = if (chatCloudId != null) null else activeProj,
@@ -740,7 +722,7 @@ internal fun ChatWorkspacePicker(
             onCloneRepo = onOpenGitClone, onCreateCloud = createCloud, onManageWorkspaces = manageCloud,
             onRefresh = refresh, cloudSection = cloudPickerSection, cloudSelected = chatCloudId != null,
             editable = editable, allowNoWorkspace = !isAcp,
-            onChangeWorkingDirectory = onChangeWorkingDirectory,
+            workingDirectoryContent = workingDirectoryContent,
             onDismiss = onDismissProjectPicker, inline = true
         )
     } else {
@@ -750,9 +732,86 @@ internal fun ChatWorkspacePicker(
             onCloneRepo = onOpenGitClone, onCreateCloud = createCloud, onManageWorkspaces = manageCloud,
             onRefresh = refresh, cloudSection = cloudPickerSection, cloudSelected = chatCloudId != null,
             editable = editable, allowNoWorkspace = !isAcp,
-            onChangeWorkingDirectory = onChangeWorkingDirectory,
+            workingDirectoryContent = workingDirectoryContent,
             onDismiss = onDismissProjectPicker
         )
     }
 
+}
+
+/** Inline session CWD editor shared by the anchored and modal workspace pickers. */
+@Composable
+private fun WorkingDirectoryEditor(
+    conversation: Conversation,
+    onSave: (String) -> String?
+) {
+    val context = LocalContext.current
+    val focus = LocalFocusManager.current
+    val keyboard = LocalSoftwareKeyboardController.current
+    val configuredPath = conversation.workingDirectory ?: conversation.workspaceUri.removePrefix("file://")
+    val defaultPath = if (conversation.acpProvider != null) {
+        ai.antigem.data.local.RuntimeEnvironments.current(context).homePath
+    } else {
+        ai.antigem.data.local.LocalEnvironmentManager.getHomeDir(context).absolutePath
+    }
+    val displayedPath = configuredPath.ifBlank { defaultPath }
+    var editing by remember(conversation.id) { mutableStateOf(false) }
+    var path by remember(conversation.id) { mutableStateOf("") }
+    var error by remember(conversation.id) { mutableStateOf<String?>(null) }
+
+    fun finishEditing() {
+        focus.clearFocus(force = true)
+        keyboard?.hide()
+        editing = false
+        error = null
+    }
+
+    if (!editing) {
+        ai.antigem.ui.designsystem.DsActionItem(
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.xxs)) {
+                    Text(stringResource(R.string.agent_working_directory))
+                    Text(
+                        displayedPath,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            },
+            leadingIcon = { Icon(ai.antigem.ui.designsystem.DsRoundedIcons.Folder, null) },
+            trailingIcon = { Icon(ai.antigem.ui.designsystem.DsRoundedIcons.Edit, null) },
+            onClick = {
+                path = displayedPath
+                error = null
+                editing = true
+            }
+        )
+    } else {
+        Column(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.sm)
+        ) {
+            Text(stringResource(R.string.agent_working_directory), style = MaterialTheme.typography.titleSmall)
+            DsTextField(
+                value = path,
+                onValueChange = { path = it; error = null },
+                modifier = Modifier.fillMaxWidth(),
+                label = stringResource(R.string.agent_working_directory_path),
+                singleLine = true,
+                isError = error != null,
+                supportingText = error
+            )
+            ai.antigem.ui.designsystem.DsActionPair(
+                secondaryLabel = stringResource(android.R.string.cancel),
+                primaryLabel = stringResource(android.R.string.ok),
+                onSecondary = { finishEditing() },
+                onPrimary = {
+                    error = onSave(path.trim())
+                    if (error == null) finishEditing()
+                }
+            )
+        }
+    }
 }

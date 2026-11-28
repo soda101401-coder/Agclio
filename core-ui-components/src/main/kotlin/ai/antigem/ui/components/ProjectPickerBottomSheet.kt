@@ -54,7 +54,7 @@ fun ProjectPickerDialog(
     cloudSelected: Boolean = false,
     editable: Boolean = true,
     allowNoWorkspace: Boolean = true,
-    onChangeWorkingDirectory: (() -> Unit)? = null,
+    workingDirectoryContent: (@Composable () -> Unit)? = null,
     onDismiss: () -> Unit
 ) {
     Dialog(
@@ -78,7 +78,7 @@ fun ProjectPickerDialog(
                     onBrowseFolder = onBrowseFolder, onCloneRepo = onCloneRepo, onCreateCloud = onCreateCloud,
                     onManageWorkspaces = onManageWorkspaces, onRefresh = onRefresh, cloudSection = cloudSection,
                     cloudSelected = cloudSelected, editable = editable,
-                    allowNoWorkspace = allowNoWorkspace, onChangeWorkingDirectory = onChangeWorkingDirectory,
+                    allowNoWorkspace = allowNoWorkspace, workingDirectoryContent = workingDirectoryContent,
                     onDismiss = onDismiss
                 )
             }
@@ -102,7 +102,7 @@ fun ProjectPickerContent(
     cloudSelected: Boolean = false,
     editable: Boolean = true,
     allowNoWorkspace: Boolean = true,
-    onChangeWorkingDirectory: (() -> Unit)? = null,
+    workingDirectoryContent: (@Composable () -> Unit)? = null,
     onDismiss: () -> Unit,
     inline: Boolean = false
 ) {
@@ -124,13 +124,6 @@ fun ProjectPickerContent(
                 fontWeight = FontWeight.SemiBold, color = colors.onSurface,
                 modifier = Modifier.weight(1f)
             )
-            if (onChangeWorkingDirectory != null) {
-                DsButton(
-                    text = stringResource(R.string.agent_working_directory),
-                    onClick = onChangeWorkingDirectory,
-                    kind = DsButtonKind.TEXT
-                )
-            }
             if (onRefresh != null) {
                 DsIconButton(
                     icon = DsRoundedIcons.Refresh,
@@ -156,6 +149,10 @@ fun ProjectPickerContent(
             modifier = Modifier.weight(1f, fill = false).fillMaxWidth().selectableGroup(),
             contentPadding = PaddingValues(bottom = 4.dp)
         ) {
+            if (workingDirectoryContent != null) item(key = "working_directory") {
+                workingDirectoryContent()
+                DsHairlineDivider(Modifier.padding(vertical = 6.dp))
+            }
             if (allowNoWorkspace) item(key = "local_none") {
                 WorkspacePickerRow(
                     title = stringResource(R.string.workspace_picker_none),
