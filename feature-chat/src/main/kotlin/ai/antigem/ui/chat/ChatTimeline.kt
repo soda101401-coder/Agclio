@@ -656,8 +656,8 @@ internal fun ChatTimeline(
                         enter = AppMotion.Transitions.modalEnter(reducedMotion),
                         exit = AppMotion.Transitions.modalExit(reducedMotion),
                         modifier = Modifier
-                            .align(Alignment.BottomEnd)
-                            .padding(end = 16.dp, bottom = 12.dp)
+                            .align(Alignment.BottomCenter)
+                            .padding(bottom = 12.dp)
                     ) {
                         Surface(
                             modifier = Modifier
