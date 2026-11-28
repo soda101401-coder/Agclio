@@ -103,6 +103,7 @@ private class IndependentLinuxBridgeRuntime(
     override fun syncExecutable() = false
 
     override suspend fun prepare() {
+        LinuxEnvironmentManager.prepareCliReuse(selected.context, selected.distro)
         val executable = ChrootManager.linuxBridgeFile(selected.context)?.takeIf { it.canExecute() }
             ?: throw java.io.IOException("此 APK 没有可用的 Linux Go Bridge。")
         environment = selected.withBridge(executable)
