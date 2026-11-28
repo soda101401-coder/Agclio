@@ -96,6 +96,8 @@ private class IndependentLinuxBridgeRuntime(
             val path = environment.processEnvironmentDefaults().getValue("PATH")
             return buildMap {
                 put("PATH", path)
+                put("WORKSPACE_DIR", environment.projectsPath)
+                put("AGCLIO_PROJECTS_DIR", environment.projectsPath)
                 if (managedAgy != null) put("AGY_CLI_DISABLE_AUTO_UPDATE", "true")
             }
         }
