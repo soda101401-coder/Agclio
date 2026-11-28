@@ -2,7 +2,10 @@ package ai.antigem.data.local
 
 import ai.antigem.data.preferences.AuthPreferences
 import android.content.Context
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -17,11 +20,70 @@ object RustCodexRuntime {
         val environment: Map<String, String>,
     )
 
-    private var active: Binding? = null
+    @Volatile private var active: Binding? = null
     @Volatile private var enabled = false
 
-    fun configurePreview(enabled: Boolean) {
+    fun configure(enabled: Boolean) {
         this.enabled = enabled
+    }
+
+    data class InstallJob(val kind: String, val running: Boolean, val exitCode: Int?, val log: String)
+
+    private val installScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val installLock = Any()
+    @Volatile private var installJob: InstallJob? = null
+
+    private fun selectedRuntime(context: Context): RuntimeEnvironment.Owned? {
+        if (!enabled || AuthPreferences.currentRemoteMode || !RustLocalBridge.packaged(context)) return null
+        val runtime = RuntimeEnvironments.current(context) as? RuntimeEnvironment.Owned ?: return null
+        return runtime.takeIf { it.isInstalled && it.supportsStdio }
+    }
+
+    fun canRun(context: Context): Boolean = selectedRuntime(context) != null
+
+    fun runtimeForPaths(context: Context): RuntimeEnvironment? {
+        if (!enabled || AuthPreferences.currentRemoteMode) return null
+        return active?.takeIf { it.session.isAlive }?.runtime ?: selectedRuntime(context)
+    }
+
+    fun workingDirectory(context: Context, runtime: RuntimeEnvironment, requested: String?): String {
+        if (requested.isNullOrBlank()) return runtime.homePath
+        val path = java.io.File(requested)
+        require(path.isAbsolute) { "Absolute Codex working directory required" }
+        if (runtime !is RuntimeEnvironment.IndependentLinux) {
+            require(path.isDirectory && path.canExecute()) { "Codex directory is unavailable: $requested" }
+            return path.canonicalPath
+        }
+        val root = LinuxEnvironmentManager.rootfs(context, runtime.distro).canonicalFile
+        val hostSelection = path.canonicalFile
+        val host = if (hostSelection.toPath().startsWith(root.toPath())) hostSelection
+            else java.io.File(root, requested.removePrefix("/")).canonicalFile
+        require(host.toPath().startsWith(root.toPath()) && host.isDirectory && host.canExecute()) {
+            "Directory is not visible inside the selected Codex Linux environment: $requested"
+        }
+        return "/" + root.toPath().relativize(host.toPath()).toString()
+    }
+
+    fun installStatus(context: Context): InstallJob? = installJob.takeIf { canRun(context) }
+
+    fun startInstall(context: Context, kind: String): InstallJob? {
+        if (!canRun(context)) return null
+        require(kind == "install" || kind == "update")
+        val app = context.applicationContext
+        return synchronized(installLock) {
+            installJob?.takeIf { it.running }?.let { return@synchronized it }
+            val initial = InstallJob(kind, true, null, "Checking official Codex releases")
+            installJob = initial
+            installScope.launch {
+                installJob = try {
+                    val version = CodexComponentInstaller.install(app) { log -> installJob = initial.copy(log = log) }
+                    InstallJob(kind, false, 0, "Codex $version · restart Codex to use the selected release")
+                } catch (failure: Exception) {
+                    InstallJob(kind, false, 1, failure.message ?: "Codex installation failed")
+                }
+            }
+            initial
+        }
     }
 
     suspend fun stop() = withContext(Dispatchers.IO) {
@@ -47,15 +109,15 @@ object RustCodexRuntime {
                     active = null
                     binding.session.close()
                 }
-                val runtime = RuntimeEnvironments.current(context) as? RuntimeEnvironment.Owned
-                    ?: return@withLock null
-                if (!runtime.isInstalled || !runtime.supportsStdio) return@withLock null
+                val runtime = selectedRuntime(context) ?: return@withLock null
 
                 val defaults = runtime.processEnvironmentDefaults()
                 val path = defaults["PATH"].orEmpty()
                 val home = runtime.homePath
                 val environment = mapOf("PATH" to "$path:$home/.local/bin:$home/.npm-global/bin")
-                val executable = sequenceOf("codex", "$home/.codex/packages/standalone/current/bin/codex")
+                val nativeCodex = if (runtime is RuntimeEnvironment.Native) CodexComponentInstaller.activeBinary(context) else null
+                val executable = sequenceOf(nativeCodex?.absolutePath, "codex", "$home/.codex/packages/standalone/current/bin/codex")
+                    .filterNotNull()
                     .firstNotNullOfOrNull { candidate ->
                         runCatching { runtime.resolveExecutable(candidate, home, environment) }.getOrNull()
                     } ?: return@withLock null

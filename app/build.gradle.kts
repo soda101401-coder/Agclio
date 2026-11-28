@@ -41,6 +41,8 @@ val rustRuntimeJniDir = providers.gradleProperty("rustRuntimeJniDir").orNull?.le
     }
 }
 
+val rustCodexPackaged = rustRuntimeJniDir?.resolve("arm64-v8a/libagclio_local_bridge.so")?.isFile == true
+
 // One shared release keystore for CI and every local/agent checkout: an APK can only upgrade over the one
 // already installed when both the applicationId and the signing certificate match. Resolution order:
 // $ANTIGEM_KEYSTORE (absolute path, see docs/SIGNING.md), then app/release.jks.
@@ -118,6 +120,7 @@ android {
             buildConfigField("int", "BROWSER_MCP_PORT", if (isolatedRuntimePreview) "25382" else "8768")
             // the Linux bridge for the Ubuntu chroot is packed (see hasChroot)
             buildConfigField("boolean", "HAS_CHROOT", "${hasChroot("debug")}")
+            buildConfigField("boolean", "RUST_CODEX_PACKAGED", rustCodexPackaged.toString())
             buildConfigField("boolean", "RUST_BRIDGE_RELAY_PREVIEW", isolatedRuntimePreview.toString())
         }
         release {
@@ -125,6 +128,7 @@ android {
             buildConfigField("int", "HUB_PORT", "1241")
             buildConfigField("int", "BROWSER_MCP_PORT", "8769")
             buildConfigField("boolean", "HAS_CHROOT", "${hasChroot("release")}")
+            buildConfigField("boolean", "RUST_CODEX_PACKAGED", rustCodexPackaged.toString())
             buildConfigField("boolean", "RUST_BRIDGE_RELAY_PREVIEW", "false")
             isMinifyEnabled = true
             isShrinkResources = true

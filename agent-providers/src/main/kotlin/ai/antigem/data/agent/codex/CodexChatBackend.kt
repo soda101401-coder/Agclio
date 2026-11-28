@@ -1,5 +1,7 @@
 package ai.antigem.data.agent.codex
 
+import ai.antigem.data.local.RuntimeEnvironmentType
+import ai.antigem.data.local.RustCodexRuntime
 import ai.antigem.core.resources.R
 import ai.antigem.data.local.LocalEnvironmentManager
 import ai.antigem.data.local.chroot.ChrootManager
@@ -273,7 +275,7 @@ class CodexChatBackend(
         _conversations.value = emptyList()
         backendScope.launch(worker) {
             localConversations.clear()
-            runCatching { ai.antigem.data.local.RustCodexRuntime.stop() }
+            runCatching { RustCodexRuntime.stop() }
         }
     }
 
@@ -730,6 +732,11 @@ class CodexChatBackend(
 
     private fun executionDirectory(conversation: Conversation): String? {
         val project = workspacePath(conversation)
+        val runtime = RustCodexRuntime.runtimeForPaths(application)
+        if (runtime != null) {
+            return RustCodexRuntime.workingDirectory(application, runtime,
+                conversation.workingDirectory ?: project)
+        }
         if (!canChangeWorkingDirectory()) return project
         return (conversation.workingDirectory ?: project).orEmpty()
             .ifEmpty { LocalEnvironmentManager.getHomeDir(application).absolutePath }
@@ -737,6 +744,10 @@ class CodexChatBackend(
 
     private fun validateExecutionDirectory(conversation: Conversation): String? {
         if (!canChangeWorkingDirectory()) return null
+        val runtime = RustCodexRuntime.runtimeForPaths(application)
+        if (runtime != null) {
+            return runCatching { executionDirectory(conversation) }.exceptionOrNull()?.message
+        }
         val path = executionDirectory(conversation) ?: return null
         val directory = java.io.File(path)
         return if (directory.isAbsolute && directory.isDirectory && directory.canExecute()) null
@@ -1791,6 +1802,8 @@ class CodexChatBackend(
     }
 
     private fun defaultWorkspaceUri(): String {
+        if (RustCodexRuntime.runtimeForPaths(application)?.identity?.type ==
+            RuntimeEnvironmentType.INDEPENDENT_LINUX) return ""
         val path = ai.antigem.data.daemon.IdeDaemonManager.activeProject.value?.path.orEmpty()
         return if (path.isBlank()) "" else if (path.startsWith("file://")) path else "file://$path"
     }

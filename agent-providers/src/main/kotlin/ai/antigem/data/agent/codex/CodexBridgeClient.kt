@@ -113,8 +113,15 @@ class CodexBridgeClient(
             .pingInterval(15, TimeUnit.SECONDS).build()
     }
 
+    private suspend fun directEligible(): Boolean = withContext(Dispatchers.IO) {
+        context?.let(RustCodexRuntime::canRun) == true
+    }
+
     private suspend fun direct(restart: Boolean = false) =
         context?.let { RustCodexRuntime.session(it, restart) }
+
+    private suspend fun directOrRequireInstalled(restart: Boolean = false): RustLocalBridge.Session? =
+        direct(restart).also { if (it == null && directEligible()) error("请先安装 Codex CLI") }
 
     private fun directRequest(request: Request, session: RustLocalBridge.Session): Request {
         val target = session.baseUrl.toHttpUrl()
@@ -127,7 +134,7 @@ class CodexBridgeClient(
     private suspend fun execute(request: Request, http: OkHttpClient = client): String = withContext(Dispatchers.IO) {
         val path = request.url.encodedPath
         val local = if (path in setOf("/api/codex/status", "/api/codex/rpc", "/api/codex/requests", "/api/codex/turns-meta") ||
-            (path.startsWith("/api/codex/requests/") && path.endsWith("/reply"))) direct() else null
+            (path.startsWith("/api/codex/requests/") && path.endsWith("/reply"))) directOrRequireInstalled() else null
         val call = if (local == null) http.newCall(request) else directClient.newCall(directRequest(request, local))
         call.execute().use { resp ->
             val text = resp.body?.string().orEmpty()
@@ -152,6 +159,7 @@ class CodexBridgeClient(
         context?.let { RustCodexRuntime.binding(it) }?.let { binding ->
             return LocalCodexCloud.execute(binding, body)
         }
+        check(!directEligible()) { "请先安装 Codex CLI" }
         val reply = CodexJson.parseToJsonElement(execute(post("/cloud", body), cloudHttp)).obj()
             ?: error("Invalid Codex Cloud response")
         if (reply.bool("success") != true) error(reply.str("error") ?: "Codex Cloud unavailable")
@@ -230,7 +238,7 @@ class CodexBridgeClient(
         }
         val request = Request.Builder().url(wsUrl).build()
         val local = try {
-            direct()
+            directOrRequireInstalled()
         } catch (cancelled: kotlinx.coroutines.CancellationException) {
             throw cancelled
         } catch (failure: Exception) {
@@ -282,29 +290,40 @@ class CodexBridgeClient(
     // ---- bridge endpoints
 
     suspend fun status(): Result<CodexStatus> = runCatching {
+        if (directEligible() && direct() == null) {
+            return@runCatching CodexStatus(success = true, installed = false)
+        }
         CodexJson.decodeFromString<CodexStatus>(execute(Request.Builder().url(url("/status")).get().build()))
     }
 
     suspend fun restart(): Result<Unit> = runCatching {
-        if (direct(restart = true) != null) return@runCatching
+        if (directOrRequireInstalled(restart = true) != null) return@runCatching
         val r = CodexJson.decodeFromString<SimpleResponse>(execute(post("/restart", JsonObject(emptyMap()))))
         if (!r.success) error(r.error ?: "无法重启 Codex")
     }
 
     /** Starts installing ("install") or updating ("update") Codex on the server. */
     suspend fun startCliJob(action: String): Result<CodexCliJob> = runCatching {
+        withContext(Dispatchers.IO) { context?.let { RustCodexRuntime.startInstall(it, action) } }?.let { job ->
+            return@runCatching CodexCliJob(job.kind, job.running, job.exitCode, job.log)
+        }
         val r = CodexJson.decodeFromString<CliJobResponse>(execute(post("/cli/$action", JsonObject(emptyMap()))))
         if (!r.success) error(r.error ?: "无法开始 $action")
         r.job ?: CodexCliJob(kind = action, running = true)
     }
 
     suspend fun cliJob(): Result<CodexCliJob?> = runCatching {
+        if (directEligible()) {
+            return@runCatching context?.let(RustCodexRuntime::installStatus)?.let {
+                CodexCliJob(it.kind, it.running, it.exitCode, it.log)
+            }
+        }
         CodexJson.decodeFromString<CliJobResponse>(execute(Request.Builder().url(url("/cli/job")).get().build())).job
     }
 
     /** Stores the attachment in the active Codex runtime and returns its CLI-visible path. */
     suspend fun upload(fileName: String, base64: String, projectPath: String): Result<String> = runCatching {
-        val local = direct()
+        val local = directOrRequireInstalled()
         if (local != null) {
             val target = local.baseUrl.toHttpUrl().newBuilder()
                 .encodedPath("/api/codex/attachment").addQueryParameter("filename", fileName).build()
