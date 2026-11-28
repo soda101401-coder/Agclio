@@ -161,7 +161,8 @@ fun AccountsDialog(
     /** Plan, version, usage. */
     codexFacts: List<String> = emptyList(),
     onCodexSignOut: () -> Unit = {},
-    onCodexSettings: () -> Unit = {}
+    onCodexSettings: () -> Unit = {},
+    agyAcpMode: Boolean = false,
 ) {
     val context = LocalContext.current
     // `agy --version`, asked from the bridge (this phone's or the server's) each time the dialog opens
@@ -190,7 +191,16 @@ fun AccountsDialog(
                 Spacer(Modifier.height(16.dp))
 
                 agy?.let { entry ->
-                    AccountSection(
+                    if (agyAcpMode) {
+                        AccountSection(entry = entry,
+                            avatar = { AgentMark(AgentKind.AGY, size = 44.dp) },
+                            title = AgentKind.AGY.label(), subtitle = entry.detail, facts = listOf("ACP")) {
+                            SectionButton("AGY 账号", DsRoundedIcons.Account, primary = true) {
+                                onAgySettings()
+                                onDismiss()
+                            }
+                        }
+                    } else AccountSection(
                         entry = entry,
                         avatar = { AccountAvatar(AgentKind.AGY, entry, agyAuth.displayName.firstOrNull(), agyAuth.profilePictureUrl?.takeIf { it.isNotBlank() }, size = 44.dp) },
                         title = if (entry.isReady) agyAuth.displayName.ifBlank { AgentKind.AGY.label() } else AgentKind.AGY.label(),

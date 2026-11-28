@@ -90,14 +90,14 @@ private fun AgyAcpAccountPage(onBack: () -> Unit) {
     }
 
     SettingsSubPage(title = "AGY 账号", onBack = onBack) {
-        DsSettingsGroup(2) {
-            DsSettingsRow(title = "登录状态", trailingText = when {
+        DsSettingsGroup(2) { index ->
+            if (index == 0) DsSettingsRow(title = "登录状态", trailingText = when {
                 account?.verifiedSession == true -> "已验证连接"
                 account?.state == "authenticated" -> "已登录"
                 account?.state == "unauthenticated" -> "未登录"
                 else -> "待验证"
             })
-            DsSettingsRow(title = "CLI", trailingText = account?.version ?: "AGY")
+            else DsSettingsRow(title = "CLI", trailingText = account?.version ?: "AGY")
         }
         account?.email?.let { email ->
             DsSettingsGroup(1) { DsSettingsRow(title = "当前账户", trailingText = email) }
@@ -107,11 +107,12 @@ private fun AgyAcpAccountPage(onBack: () -> Unit) {
             DsButton(text = "取消", kind = DsButtonKind.TEXT, onClick = { operation?.cancel() })
         }
         failure?.let { DsHintBanner(text = it, tone = DsStatusTone.DANGER) }
-        DsSettingsGroup(3) {
-            DsSettingsRow(title = "使用 Google 登录", icon = DsRoundedIcons.Login,
+        DsSettingsGroup(3) { index ->
+            when (index) {
+            0 -> DsSettingsRow(title = "使用 Google 登录", icon = DsRoundedIcons.Login,
                 enabled = !busy && account?.offersGoogleLogin == true, showChevron = true,
                 onClick = { run(login = true) { account = backend.signInAgy() } })
-            DsSettingsRow(title = "终端验证码登录", icon = DsRoundedIcons.Terminal,
+            1 -> DsSettingsRow(title = "终端验证码登录", icon = DsRoundedIcons.Terminal,
                 enabled = !busy && terminal == null, showChevron = true,
                 onClick = {
                     run {
@@ -131,20 +132,21 @@ private fun AgyAcpAccountPage(onBack: () -> Unit) {
                         )
                     }
                 })
-            DsSettingsRow(title = "验证 ACP 连接", icon = DsRoundedIcons.Refresh,
+            else -> DsSettingsRow(title = "验证 ACP 连接", icon = DsRoundedIcons.Refresh,
                 enabled = !busy, showChevron = true, onClick = { refresh(verify = true) })
+            }
         }
         if (account?.canLogout == true && account?.state != "unauthenticated") {
             DsSettingsGroup(1) {
                 DsSettingsRow(title = "退出登录", icon = DsRoundedIcons.Logout,
-                    enabled = !busy, onClick = { confirmLogout = true })
+                    enabled = !busy, destructive = true, onClick = { confirmLogout = true })
             }
         }
         DsHintBanner(text = "使用官方 AGY CLI 认证，凭据由 AGY 管理。连接验证仅建立空会话，不发送模型请求。")
     }
     if (confirmLogout) {
         DsConfirmDialog(title = "退出 AGY 登录", message = "退出当前运行环境中的 AGY 账户。",
-            confirmLabel = "退出登录", onConfirm = {
+            confirmLabel = "退出登录", dismissLabel = "取消", destructive = true, onConfirm = {
                 confirmLogout = false
                 run { account = backend.signOutAgy() }
             }, onDismiss = { confirmLogout = false })

@@ -194,6 +194,9 @@ internal fun AgyCliSettingsRoute(
     agyStatus: ai.antigem.ui.agents.AgentStatusEntry?
 ) {
     val agyAuth by agyBackend.agyAuthInfo.collectAsState()
+    val context = LocalContext.current
+    val acpMode = !ai.antigem.data.preferences.AuthPreferences.currentRemoteMode &&
+        ai.antigem.data.agent.acp.AcpPreferences.get(context).selection(ai.antigem.domain.model.AgentKind.AGY) == "acp"
     var showNativeTools by remember { mutableStateOf(false) }
     Column(
         Modifier.fillMaxSize().bouncyVerticalScroll(rememberScrollState()).padding(16.dp),
@@ -208,13 +211,17 @@ internal fun AgyCliSettingsRoute(
                 onClick = { showNativeTools = true }
             )
         }
-        ai.antigem.ui.agents.AgyAccountCard(
-            agyStatus,
-            agyAuth,
-            onSignOut = { agyBackend.logoutFromAgyHub() },
-            onCancelSignIn = { agyBackend.cancelAgyLogin() }
-        )
-        ai.antigem.ui.agents.AgyAccountsCard(agyStatus, agyAuth)
+        if (acpMode) {
+            ai.antigem.ui.agents.AgyAcpAccountEntry()
+        } else {
+            ai.antigem.ui.agents.AgyAccountCard(
+                agyStatus,
+                agyAuth,
+                onSignOut = { agyBackend.logoutFromAgyHub() },
+                onCancelSignIn = { agyBackend.cancelAgyLogin() }
+            )
+            ai.antigem.ui.agents.AgyAccountsCard(agyStatus, agyAuth)
+        }
     }
     if (showNativeTools) AgyNativeToolsPage { showNativeTools = false }
 }

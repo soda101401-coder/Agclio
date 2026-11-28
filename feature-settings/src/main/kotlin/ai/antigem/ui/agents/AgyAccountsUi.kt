@@ -72,10 +72,6 @@ fun AgyAccountsCard(
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
-    if (ai.antigem.data.agent.acp.AcpPreferences.get(context).selection(ai.antigem.domain.model.AgentKind.AGY) == "acp") {
-        AgyAcpAccountEntry()
-        return
-    }
     val state by AgyAccounts.state.collectAsState()
     val error by AgyAccounts.error.collectAsState()
     val busy by AgyAccounts.busy.collectAsState()

@@ -324,6 +324,7 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
 
     /** Authenticates the official CLI in the selected runtime, independently of Hub and Go. */
     data class AgyAcpAccount(
+        val runtimeId: String,
         val state: String?,
         val email: String?,
         val offersGoogleLogin: Boolean,
@@ -332,7 +333,10 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
         val verifiedSession: Boolean = false,
     )
 
-    private suspend fun <T> withAgyAuthClient(block: suspend (AcpClient, String) -> T): T = withContext(Dispatchers.IO) {
+    private val mutableAgyAcpAccount = MutableStateFlow<AgyAcpAccount?>(null)
+    val agyAcpAccount = mutableAgyAcpAccount.asStateFlow()
+
+    private suspend fun <T> withAgyAuthClient(block: suspend (AcpClient, String, String) -> T): T = withContext(Dispatchers.IO) {
         val runtime = RuntimeEnvironments.current(app)
         executionUnavailable(runtime)?.let { error(it) }
         val provider = checkNotNull(AcpPreferences.builtIn(AgentKind.AGY))
@@ -343,7 +347,7 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
             onDiagnostic = {}, terminateTree = process::terminateTree,
         ).use { connection ->
             val client = AcpClient.initialize(connection)
-            val result = block(client, directory)
+            val result = block(client, directory, runtime.id)
             check(RuntimeEnvironments.current(app).id == runtime.id && !AuthPreferences.currentRemoteMode) {
                 "运行环境已切换，请重新检查 AGY 账号"
             }
@@ -351,7 +355,7 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
         }
     }
 
-    suspend fun probeAgyAccount(verifySession: Boolean = false): AgyAcpAccount = withAgyAuthClient { client, directory ->
+    suspend fun probeAgyAccount(verifySession: Boolean = false): AgyAcpAccount = withAgyAuthClient { client, directory, runtimeId ->
         val auth = try { client.authenticationStatus() } catch (failure: AcpRpcException) {
             val code = (failure.error as? JsonObject)?.get("code") as? JsonPrimitive
             if (code?.intOrNull != -32601 && code?.intOrNull != -32000) throw failure
@@ -373,29 +377,34 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
         }
         val email = (auth?.get("accounts") as? JsonArray)?.filterIsInstance<JsonObject>()
             ?.firstOrNull { it["active"] == JsonPrimitive(true) }?.str("email")
-        AgyAcpAccount(state, email, client.supportsAuthentication("oauth-personal"), client.canLogout,
+        AgyAcpAccount(runtimeId, state, email, client.supportsAuthentication("oauth-personal"), client.canLogout,
             client.initialization.obj("agentInfo")?.str("version"), verified)
-    }
+    }.also { mutableAgyAcpAccount.value = it }
 
     private fun prepareAgyAuthentication() {
         check(sessions.value.values.none { it.transcript.provider.id == "agy" && it.busy }) {
             "请先结束正在运行的 AGY 任务"
         }
         disconnectProvider("agy")
+        mutableAgyAcpAccount.value = null
         quotaJob?.cancel()
         mutableQuota.value = QuotaState()
     }
 
     suspend fun signInAgy(): AgyAcpAccount {
+        val runtimeId = RuntimeEnvironments.current(app).id
         prepareAgyAuthentication()
-        withAgyAuthClient { client, _ -> client.authenticate("oauth-personal") }
+        withAgyAuthClient { client, _, _ -> client.authenticate("oauth-personal") }
         // A fresh process verifies that the official CLI persisted the login.
+        check(RuntimeEnvironments.current(app).id == runtimeId && !AuthPreferences.currentRemoteMode)
         return probeAgyAccount(verifySession = true)
     }
 
     suspend fun signOutAgy(): AgyAcpAccount {
+        val runtimeId = RuntimeEnvironments.current(app).id
         prepareAgyAuthentication()
-        withAgyAuthClient { client, _ -> client.logout() }
+        withAgyAuthClient { client, _, _ -> client.logout() }
+        check(RuntimeEnvironments.current(app).id == runtimeId && !AuthPreferences.currentRemoteMode)
         return probeAgyAccount(verifySession = true)
     }
 

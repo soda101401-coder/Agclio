@@ -396,8 +396,29 @@ fun ChatScreen(
         requestedSettingsSection = ai.antigem.ui.settings.SettingsSection.AGY_CLI
         showSettingsDialog = true
     }
+    val agyAcpMode = !AuthPreferences.currentRemoteMode &&
+        (currentConv?.acpProvider == "agy" ||
+            ai.antigem.data.agent.acp.AcpPreferences.get(context).selection(ai.antigem.domain.model.AgentKind.AGY) == "acp")
+    val agyAcpRuntime by remember(context) { ai.antigem.data.local.RuntimeEnvironments.observeCurrent(context) }
+        .collectAsState(initial = ai.antigem.data.local.RuntimeEnvironments.current(context))
+    val observedAgyAcpAccount by viewModel.acpBackend.agyAcpAccount.collectAsState()
+    val agyAcpAccount = observedAgyAcpAccount?.takeIf { it.runtimeId == agyAcpRuntime.id }
     val agyEntry = if (isAgyChat || ai.antigem.domain.model.AgentKind.AGY in enabledAgents) {
-        ai.antigem.ui.agents.agyStatusEntry(
+        if (agyAcpMode && !(isAgyChat && currentConv?.sessionId?.isNotBlank() == true)) {
+            val ready = agyAcpAccount?.verifiedSession == true || agyAcpAccount?.state == "authenticated"
+            val signedOut = agyAcpAccount?.state == "unauthenticated"
+            ai.antigem.ui.agents.AgentStatusEntry(
+                agent = ai.antigem.domain.model.AgentKind.AGY,
+                label = if (ready) "ACP 已登录" else if (signedOut) "需要登录" else "ACP 待验证",
+                color = if (ready) ai.antigem.theme.AppColors.success else androidx.compose.material3.MaterialTheme.colorScheme.onSurfaceVariant,
+                detail = agyAcpAccount?.email ?: "官方 AGY ACP",
+                action = ai.antigem.ui.agents.AgentStatusAction("AGY 账号") {
+                    requestedSettingsSection = ai.antigem.ui.settings.SettingsSection.AGY_CLI
+                    showSettingsDialog = true
+                },
+                isReady = ready, isSignedOut = signedOut,
+            )
+        } else ai.antigem.ui.agents.agyStatusEntry(
             state = systemConnectionState,
             authInfo = agyAuthInfo,
             isAuthBusy = isAuthBusy,
@@ -1699,12 +1720,14 @@ fun ChatScreen(
             agy = agyEntry?.takeIf { it.agent in enabledAgents },
             claude = claudeEntry?.takeIf { it.agent in enabledAgents },
             agyAuth = agyAuthInfo,
+            agyAcpMode = agyAcpMode && !(isAgyChat && currentConv?.sessionId?.isNotBlank() == true),
             claudeStatus = claudeStatus,
             onAgySignOut = { viewModel.logoutFromAgyHub() },
             onAgyCancelSignIn = { viewModel.cancelAgyLogin() },
             onAgySettings = {
                 scope.launch { drawerState.close() }
-                requestedSettingsSection = ai.antigem.ui.settings.SettingsSection.ANTIGRAVITY
+                requestedSettingsSection = if (agyAcpMode) ai.antigem.ui.settings.SettingsSection.AGY_CLI
+                    else ai.antigem.ui.settings.SettingsSection.ANTIGRAVITY
                 showSettingsDialog = true
             },
             onClaudeSignOut = { viewModel.claudeAccount.logout() },
