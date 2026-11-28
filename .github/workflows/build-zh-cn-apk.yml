@@ -58,6 +58,9 @@ jobs:
           bash native/runtime-core/build-android.sh "$RUNNER_TEMP/agclio-rust-jni"
           cargo build --locked --manifest-path native/local-bridge/Cargo.toml
           python3 native/local-bridge/smoke.py native/local-bridge/target/debug/agclio-local-bridge
+          cp version.json agy_ide_bridge/pkg/buildinfo/version.json
+          (cd agy_ide_bridge && CGO_ENABLED=0 go build -o "$RUNNER_TEMP/agclio-go-bridge-parity" main.go)
+          python3 native/local-bridge/go_parity.py native/local-bridge/target/debug/agclio-local-bridge "$RUNNER_TEMP/agclio-go-bridge-parity"
           bash native/local-bridge/build-android.sh "$RUNNER_TEMP/agclio-rust-jni"
 
       - name: Setup Gradle
