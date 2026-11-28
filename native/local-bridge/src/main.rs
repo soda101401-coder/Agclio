@@ -1,5 +1,6 @@
 mod auth;
 mod legacy_go;
+mod legacy_ws;
 mod loopback_proxy;
 mod opencode_proxy;
 mod server_info;

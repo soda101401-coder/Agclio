@@ -1,4 +1,4 @@
-use crate::{auth, loopback_proxy};
+use crate::{auth, legacy_ws, loopback_proxy};
 use axum::{
     extract::{Request, State},
     http::{HeaderName, StatusCode},
@@ -12,8 +12,8 @@ use std::{error::Error, path::Path};
 
 #[derive(Clone)]
 pub(crate) struct LegacyGo {
-    client: Client,
-    header: HeaderName,
+    pub(crate) client: Client,
+    pub(crate) header: HeaderName,
     port: u16,
 }
 
@@ -38,6 +38,10 @@ impl LegacyGo {
         S: Clone + Send + Sync + 'static,
     {
         Router::new()
+            .route("/ws", any(legacy_ws::forward))
+            .route("/api/codex/ws", any(legacy_ws::forward))
+            .route("/api/claude/session", any(legacy_ws::forward))
+            .route("/api/claude/voice", any(legacy_ws::forward))
             .route("/api/agy/accounts", any(forward))
             .route("/api/agy/accounts/{*rest}", any(forward))
             .route("/api/agy/hub/diag", any(forward))
@@ -56,22 +60,28 @@ impl LegacyGo {
     }
 }
 
+impl LegacyGo {
+    pub(crate) fn target(&self, request: &Request) -> Option<Url> {
+        let uri = request.uri();
+        let path = uri.path();
+        let lower = path.to_ascii_lowercase();
+        if lower.contains("%2f") || lower.contains("%5c") {
+            return None;
+        }
+        let target = Url::parse(&format!(
+            "http://127.0.0.1:{}{}",
+            self.port,
+            uri.path_and_query()?
+        ))
+        .ok()?;
+        (target.path() == path).then_some(target)
+    }
+}
+
 async fn forward(State(go): State<LegacyGo>, request: Request) -> Response {
-    let uri = request.uri();
-    let path = uri.path();
-    let lower = path.to_ascii_lowercase();
-    if lower.contains("%2f") || lower.contains("%5c") {
-        return StatusCode::BAD_REQUEST.into_response();
-    }
-    let Some(path_query) = uri.path_and_query() else {
+    let Some(target) = go.target(&request) else {
         return StatusCode::BAD_REQUEST.into_response();
     };
-    let Ok(target) = Url::parse(&format!("http://127.0.0.1:{}{}", go.port, path_query)) else {
-        return StatusCode::BAD_REQUEST.into_response();
-    };
-    if target.path() != path {
-        return StatusCode::BAD_REQUEST.into_response();
-    }
     loopback_proxy::relay(&go.client, request, target, |outbound| {
         outbound.header(go.header, "1")
     })

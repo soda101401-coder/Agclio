@@ -79,12 +79,15 @@ pub(crate) async fn relay(
     } else {
         outbound.body(reqwest::Body::wrap_stream(body.into_data_stream()))
     };
-    let response = outbound.send().await?;
+    Ok(stream_response(outbound.send().await?))
+}
+
+pub(crate) fn stream_response(response: reqwest::Response) -> Response {
     let status = response.status();
     let mut headers = response.headers().clone();
     strip_hop_headers(&mut headers);
     let mut downstream = Response::new(Body::from_stream(response.bytes_stream()));
     *downstream.status_mut() = status;
     *downstream.headers_mut() = headers;
-    Ok(downstream)
+    downstream
 }
