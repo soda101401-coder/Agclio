@@ -1,0 +1,19 @@
+[package]
+name = "agclio-codex-cloud"
+version = "0.1.0"
+edition = "2024"
+publish = false
+license = "Apache-2.0"
+
+# Keep the provider independent from native/runtime-core and the Android ABI.
+# Both crates come from the same exact official source revision.
+[dependencies]
+codex-cloud-client = { git = "https://github.com/openai/codex.git", rev = "8cae463a69aced7705440acaaa9c9cba2d36e056" }
+codex-http-client = { git = "https://github.com/openai/codex.git", rev = "8cae463a69aced7705440acaaa9c9cba2d36e056" }
+futures = "0.3"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tokio = { version = "1", features = ["macros", "rt-multi-thread"] }
+
+[profile.release]
+strip = true

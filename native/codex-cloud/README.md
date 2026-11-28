@@ -1,0 +1,73 @@
+# Native Codex Cloud Thread provider
+
+This is the official Cloud Thread transport, not the legacy `codex cloud` task CLI.
+The Rust binary depends directly on OpenAI's Apache-2.0 `codex-cloud-client`
+and `codex-http-client` at revision
+[8cae463a69ac](https://github.com/openai/codex/commit/8cae463a69aced7705440acaaa9c9cba2d36e056).
+No copied wire protocol, web redirects, browser cookies, or new login storage.
+
+## Ownership and integration
+
+- `native/runtime-core` remains the process supervisor. This crate owns only the provider transport.
+- Android's `NativeCodexCloudClient` launches an explicitly provisioned binary through
+  `RuntimeEnvironment`. Use `RuntimeEnvironments.native(context)` for an Android-native build.
+- The existing account owner supplies a valid native Codex bearer token and selected account ID.
+  SIWC inference authorization alone is not proof of Cloud authorization. Credentials are supplied
+  through a private inherited stdin pipe, never argv, environment, files, logs or a listening server.
+- The environment/installer owner supplies the absolute path to the executable. This change does not
+  package an Android binary or modify the existing login, Termux/Ubuntu installation, legacy Cloud
+  settings page or local Codex app-server.
+
+## Private protocol v1
+
+One UTF-8 JSON request per invocation; close stdin to begin. Output is newline-delimited JSON.
+Offline health probe (no credentials or network):
+
+```sh
+cd native/codex-cloud
+cargo test
+printf '%s' '{"operation":{"type":"health"}}' | cargo run --quiet
+```
+
+Authenticated envelope: `{"credentials":{"bearer_token":"<provided by account owner>","account_id":"<selected account>"},"operation":{"type":"environments"}}`.
+Do not put this envelope into a shell command, logs, or a persisted record.
+
+Operations:
+
+| Type | Parameters |
+| --- | --- |
+| health | none |
+| environments | none |
+| models | optional cursor |
+| threads | optional cursor, archived |
+| start | optional environment_id, model |
+| activate | thread_id |
+| turns | thread_id, optional cursor |
+| items | thread_id, optional turn_id, cursor |
+| send | thread_id, message_id, text, optional model, effort |
+| interrupt | thread_id, turn_id |
+| attach | thread_id |
+
+Unary operations produce one result or error frame. Attach produces an attached frame,
+then live event frames, followed by a result (detached) or error. EOF/disconnect does
+not mean a turn has completed. The caller must reconcile history on reattach. No automatic
+mutation retry: persist the client-generated message ID with its logical message before
+send. An unknown outcome requires reconciliation; do not create a new message ID and retry.
+Start prepares a thread, which may only become discoverable after first message admission.
+
+The native source exposes account environment selection, model listing, paginated thread and
+item history, prewarm, activation, text submissions, interruption and Attach events. This
+initial adapter projects selected typed events and item summaries; unrecognized notifications
+and server requests are explicit unsupported markers, not approvals or success. Image input,
+full tool/approval mapping, shared thread access and the app's unified chat routing are not
+implemented. Remote cwd and file paths are display data, not local file paths.
+
+## Build gate
+
+The crate uses the upstream toolchain rather than changing the runtime-core toolchain.
+The upstream revision is fixed; generate and commit the Cargo.lock after the initial dependency
+resolution succeeds. Host compilation, tests and an offline health invocation are the first gate.
+Android ARM64 cross-compilation (including native TLS dependencies), APK packaging, authenticated
+Cloud connection and unified chat UI mapping are separate gates. Keep legacy Cloud functional
+until the new path is verified on-device. Do not auto-fallback from a failed mutation into the
+legacy task API.
