@@ -189,9 +189,7 @@ internal fun ChatTopBar(
     contextState: ContextWindowState = ContextWindowState.EMPTY,
     sessionUsage: SessionUsageSummary = SessionUsageSummary.EMPTY,
     reportedUsage: ai.antigem.domain.model.ReportedTokenUsage? = null,
-    canOpenNativeCli: Boolean = false,
     onOpenLocalServerOutput: () -> Unit,
-    onOpenNativeCliTui: () -> Unit = {},
     enabledAgents: Set<ai.antigem.domain.model.AgentKind> = emptySet(),
     newChatAgent: ai.antigem.domain.model.AgentKind = ai.antigem.domain.model.AgentKind.AGY,
     onPickAgent: (ai.antigem.domain.model.AgentKind) -> Unit = {}
@@ -443,7 +441,7 @@ internal fun ChatTopBar(
                                                         onOpenChatTelemetry()
                                                     }
                                                 },
-                                                onDoubleClick = if (showTopContext && longPressOpensModel) onOpenChatTelemetry else null,
+                                                onDoubleClick = if (longPressOpensModel) onOpenChatTelemetry else null,
                                                 onClick = {
                                                     if (orderedAgents.size > 1) {
                                                         capsuleExpanded = true
@@ -495,16 +493,35 @@ internal fun ChatTopBar(
                             Row(
                                 modifier = Modifier
                                     .clip(RoundedCornerShape(10.dp))
-                                    .clickable {
-                                        if (orderedAgents.isNotEmpty()) {
-                                            showAgentDropdown = true
-                                        } else if (showStatusDot) {
-                                            statusMenuOpen = true
+                                    .combinedClickable(
+                                        role = Role.Button,
+                                        onLongClickLabel = stringResource(if (longPressOpensModel) R.string.agclio_capsule_action_model else R.string.agclio_context_long_press),
+                                        onLongClick = {
+                                            if (longPressOpensModel) {
+                                                onDismissSessionStats()
+                                                onOpenModelPicker()
+                                            } else onOpenChatTelemetry()
+                                        },
+                                        onDoubleClick = if (longPressOpensModel) onOpenChatTelemetry else null,
+                                        onClick = {
+                                            if (orderedAgents.isNotEmpty()) {
+                                                showAgentDropdown = true
+                                            } else if (showStatusDot) {
+                                                statusMenuOpen = true
+                                            }
                                         }
-                                    }
+                                    )
                                     .padding(horizontal = 8.dp, vertical = 1.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
+                                if (!isPaseoChat || ai.antigem.data.agent.paseo.paseoAgentKind(currentConv?.paseoProvider) != null) {
+                                    ai.antigem.ui.components.AgentBrandLogo(
+                                        agent = activeAgent,
+                                        size = 18.dp,
+                                        tone = ai.antigem.ui.components.BrandLogoTone.AdaptiveMonochrome
+                                    )
+                                    Spacer(Modifier.width(6.dp))
+                                }
                                 Text(
                                     text = activeAgentLabel,
                                     fontSize = 18.sp,
@@ -669,41 +686,7 @@ internal fun ChatTopBar(
                         iconSize = 19.dp,
                         contentColor = MaterialTheme.colorScheme.onSurface
                     )
-                    var sessionActionsOpen by remember { mutableStateOf(false) }
-                    var openStatsAfterMenu by remember(currentConv?.id) { mutableStateOf(false) }
-                    Box {
-                        DsCircleIconButton(
-                            icon = DsRoundedIcons.More,
-                            contentDescription = stringResource(R.string.agclio_session_actions),
-                            onClick = { sessionActionsOpen = true },
-                            size = 40.dp,
-                            iconSize = 19.dp,
-                            contentColor = MaterialTheme.colorScheme.onSurface
-                        )
-                        DsAnchoredPopup(
-                            expanded = sessionActionsOpen,
-                            onDismissRequest = { sessionActionsOpen = false },
-                            onClosed = {
-                                if (openStatsAfterMenu) {
-                                    openStatsAfterMenu = false
-                                    onOpenChatTelemetry()
-                                }
-                            }
-                        ) {
-                            DsActionItem(
-                                text = { Text(stringResource(R.string.agclio_session_context)) },
-                                leadingIcon = { Icon(DsRoundedIcons.Context, null) },
-                                onClick = { openStatsAfterMenu = true; sessionActionsOpen = false }
-                            )
-                            if (canOpenNativeCli) {
-                                DsActionItem(
-                                    text = { Text(stringResource(R.string.agclio_session_native_cli)) },
-                                    leadingIcon = { Icon(DsRoundedIcons.Terminal, null) },
-                                    onClick = { sessionActionsOpen = false; onOpenNativeCliTui() }
-                                )
-                            }
-                        }
-                    }
+
                 }
             },
             containerColor = MaterialTheme.colorScheme.background

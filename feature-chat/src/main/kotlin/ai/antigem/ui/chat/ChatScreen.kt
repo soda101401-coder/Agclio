@@ -1289,9 +1289,7 @@ fun ChatScreen(
             contextState = activeContextState,
             sessionUsage = activeSessionUsage,
             reportedUsage = activeReportedUsage,
-            canOpenNativeCli = !isReadOnlyChat && !isPaseoChat && currentConv?.acpProvider == null && currentConv?.isCloud != true && !AuthPreferences.currentRemoteMode,
             onOpenLocalServerOutput = { showLocalServerOutputDialog = true },
-            onOpenNativeCliTui = { showNativeCliTerminal = true },
             enabledAgents = enabledAgents,
             newChatAgent = newChatAgent,
             onPickAgent = pickAgent
@@ -1863,6 +1861,10 @@ fun ChatScreen(
             runCatching { chatInputFocusRequester.requestFocus() }
         },
         onOpenMcp = { showSettingsDialog = true },
+        onOpenNativeCli = if (!isReadOnlyChat && !isPaseoChat && currentConv?.acpProvider == null &&
+            currentConv?.isCloud != true && !AuthPreferences.currentRemoteMode) {
+            { showNativeCliTerminal = true }
+        } else null,
         showAttachFromFiles = showAttachFromFiles,
         onOpenAttachFromFiles = { showAttachFromFiles = true },
         onDismissAttachFromFiles = { showAttachFromFiles = false },
