@@ -357,6 +357,18 @@ object RuntimeEnvironments {
         if (type == "UBUNTU_CHROOT") RuntimeEnvironment.Ubuntu(app, chroot())
         else independentDistro(type)?.let { independentLinux(app, it) } ?: appRuntime(app)
 
+    /** Translate only the app-owned project tree; remote and guest-private paths stay unchanged. */
+    fun projectPathForCurrent(context: Context, path: String): String {
+        if (AuthPreferences.currentRemoteMode) return path
+        val selected = current(context)
+        val root = LocalEnvironmentManager.getProjectsDir(context).absolutePath
+        return when (selected.identity.type) {
+            RuntimeEnvironmentType.INDEPENDENT_LINUX -> RuntimeProjectPaths.translate(path, root, toGuest = true)
+            RuntimeEnvironmentType.TERMUX -> RuntimeProjectPaths.translate(path, root, toGuest = false)
+            else -> path
+        }
+    }
+
     /** App-owned environment for sidecars and persisted files that remain associated with the app UID. */
     fun appRuntime(context: Context): RuntimeEnvironment = RuntimeEnvironment.Termux(context.applicationContext)
 
