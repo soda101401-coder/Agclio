@@ -1,4 +1,4 @@
-use crate::{auth, legacy_ws, loopback_proxy, server_info};
+use crate::{auth, codex_account, legacy_ws, loopback_proxy, server_info};
 use axum::{
     extract::{Request, State},
     http::{HeaderMap, HeaderName, StatusCode},
@@ -52,6 +52,7 @@ const MAX_INFO: usize = 16 * 1024;
 pub(crate) struct LegacyGo {
     pub(crate) client: Client,
     header: HeaderName,
+    pub(crate) login: Arc<tokio::sync::Mutex<()>>,
     port: u16,
     owner: Option<Arc<VerifiedRuntime>>,
 }
@@ -64,6 +65,7 @@ impl LegacyGo {
         Ok(Self {
             client: loopback_proxy::loopback_client()?,
             header: auth::read_framed_header(token)?,
+            login: Arc::new(tokio::sync::Mutex::new(())),
             port,
             owner: None,
         })
@@ -74,8 +76,11 @@ impl LegacyGo {
     }
 
     fn get(&self, path: &str) -> reqwest::RequestBuilder {
-        self.client
-            .get(format!("http://127.0.0.1:{}{path}", self.port))
+        self.client.get(self.url(path))
+    }
+
+    pub(crate) fn url(&self, path: &str) -> String {
+        format!("http://127.0.0.1:{}{path}", self.port)
     }
 
     async fn probe(&self) -> Option<ServerIdentity> {
@@ -141,6 +146,10 @@ impl LegacyGo {
             .route("/api/auth/{*rest}", any(forward))
             .route("/api/codex/status", any(forward))
             .route("/api/codex/rpc", any(forward))
+            .route(
+                "/api/codex/account/rpc",
+                axum::routing::post(codex_account::rpc),
+            )
             .route("/api/codex/requests", any(forward))
             .route("/api/codex/requests/{*rest}", any(forward))
             .route("/api/codex/turns-meta", any(forward))

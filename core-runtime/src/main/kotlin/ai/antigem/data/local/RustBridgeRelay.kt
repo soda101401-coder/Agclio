@@ -20,6 +20,7 @@ import okhttp3.Request
 
 /** Routes the supported Agent paths in isolated previews. The Go process remains the upstream. */
 object RustBridgeRelay {
+    object CodexAccountRequest
     private class Relay(val go: HttpUrl, val session: RustLocalBridge.Session, val openCodeEndpoint: File?) {
         val target = session.baseUrl.toHttpUrl()
     }
@@ -124,8 +125,13 @@ object RustBridgeRelay {
         if (!relay.session.isAlive || url.scheme != relay.go.scheme ||
             url.host != relay.go.host || url.port != relay.go.port || !supportedPath(url.encodedPath, relay.openCodeEndpoint)
         ) return null
-        val target = url.newBuilder().host(relay.target.host).port(relay.target.port).build()
-        val rewritten = request.newBuilder().url(target)
+        val target = url.newBuilder().host(relay.target.host).port(relay.target.port)
+        if (url.encodedPath == "/api/codex/rpc" &&
+            request.tag(CodexAccountRequest::class.java) != null
+        ) {
+            target.encodedPath("/api/codex/account/rpc")
+        }
+        val rewritten = request.newBuilder().url(target.build())
         if (url.encodedPath == "/api/server/info") {
             rewritten.header("Host", "${relay.go.host}:${relay.go.port}")
         } else {

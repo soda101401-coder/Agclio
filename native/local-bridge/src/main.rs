@@ -1,4 +1,5 @@
 mod auth;
+mod codex_account;
 mod legacy_go;
 mod legacy_ws;
 mod loopback_proxy;

@@ -1,5 +1,7 @@
 package ai.antigem.data.agent.codex
 
+import ai.antigem.data.local.RustBridgeRelay
+
 import ai.antigem.data.agent.opencode.bool
 import ai.antigem.data.agent.opencode.long
 import ai.antigem.data.agent.opencode.o
@@ -126,6 +128,8 @@ class CodexBridgeClient(private val bridge: AgyBridgeService = AgyBridgeService.
 
     // ---- Codex protocol (relayed)
 
+    private val accountHttp by lazy { client.newBuilder().retryOnConnectionFailure(false).build() }
+
     /** Calls one app-server method; its result (JsonNull when it has none). */
     suspend fun rpc(method: String, params: JsonElement? = null, timeoutMs: Long? = null): Result<JsonElement> = runCatching {
         val body = buildJsonObject {
@@ -133,7 +137,17 @@ class CodexBridgeClient(private val bridge: AgyBridgeService = AgyBridgeService.
             put("params", params ?: JsonObject(emptyMap()))
             timeoutMs?.let { put("timeout_ms", it) }
         }
-        val o = CodexJson.parseToJsonElement(execute(post("/rpc", body))).obj() ?: error("bad answer from the server")
+        val request = post("/rpc", body)
+        val account = method == "account/login/start" || method == "account/login/cancel" || method == "account/logout"
+        val reply = if (account) {
+            val marked = request.newBuilder().tag(
+                RustBridgeRelay.CodexAccountRequest::class.java, RustBridgeRelay.CodexAccountRequest
+            ).build()
+            execute(marked, accountHttp)
+        } else {
+            execute(request)
+        }
+        val o = CodexJson.parseToJsonElement(reply).obj() ?: error("bad answer from the server")
         if (o.bool("success") != true) {
             throw CodexRpcException(
                 o.str("error")?.take(400) ?: "Codex 没有响应",

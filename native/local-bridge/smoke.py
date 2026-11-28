@@ -430,6 +430,85 @@ def shutdown_during_stream(binary, token):
         process.terminate()
         assert process.wait(timeout=2) == 0
 
+
+def codex_account(binary, token):
+    go_token = token.with_name("account-go-token")
+    go_token.write_text("go0000000001")
+    auth = {"X-AgABCD01234567_9QX": "1"}
+    seen = []
+    pending = Event()
+    release = Event()
+    result = {}
+
+    class CodexFixture(BaseHTTPRequestHandler):
+        def log_message(self, *_):
+            pass
+
+        def respond(self, body, status=200):
+            self.send_response(status)
+            self.send_header("Content-Type", "application/json")
+            self.end_headers()
+            self.wfile.write(json.dumps(body).encode())
+
+        def do_GET(self):
+            assert self.path == "/api/server/info"
+            self.respond({"pid": 413, "port": str(self.server.server_port)})
+
+        def do_POST(self):
+            assert self.path == "/api/codex/rpc"
+            assert self.headers.get("X-AgGo0000000001_9QX") == "1"
+            envelope = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+            seen.append(envelope)
+            if envelope["method"] == "account/login/start":
+                if envelope["params"]["type"] == "chatgpt":
+                    pending.set()
+                    release.wait(3)
+                    data = {"loginId": "browser-id", "authUrl": "https://auth.example.invalid/signin"}
+                else:
+                    data = {"loginId": "device-id", "verificationUrl": "https://auth.example.invalid/device",
+                            "userCode": "FIXTURE"}
+                if len(seen) == 5:
+                    data["verificationUrl"] = "http://unsafe.example.invalid"
+                self.respond({"success": True, "result": data})
+            else:
+                self.respond({"success": True, "result": {}})
+
+    def call(port, method, params, headers=auth):
+        return request(port, "/api/codex/account/rpc", headers, "POST",
+                       json.dumps({"method": method, "params": params}).encode())
+
+    with ThreadingHTTPServer(("127.0.0.1", 0), CodexFixture) as upstream:
+        worker = Thread(target=upstream.serve_forever)
+        worker.start()
+        try:
+            with start(binary, "--token-file", str(token), "--legacy-go-port", str(upstream.server_port),
+                       "--legacy-go-token-file", str(go_token)) as (port, _):
+                assert call(port, "account/login/start", {"type": "chatgpt"}, {})[0] == 401
+                assert call(port, "account/login/start", {"type": "apiKey"})[0] == 400
+                assert call(port, "account/login/cancel", {"loginId": " "})[0] == 400
+                assert not seen
+                browser = Thread(target=lambda: result.update(answer=call(
+                    port, "account/login/start", {"type": "chatgpt"}
+                )))
+                browser.start()
+                try:
+                    assert pending.wait(2)
+                    assert call(port, "account/login/start", {"type": "chatgpt"})[0] == 409
+                finally:
+                    release.set()
+                    browser.join(timeout=3)
+                status, _, body = result["answer"]
+                assert status == 200 and json.loads(body)["result"]["loginId"] == "browser-id"
+                status, _, body = call(port, "account/login/start", {"type": "chatgptDeviceCode"})
+                assert status == 200 and json.loads(body)["result"]["userCode"] == "FIXTURE"
+                assert call(port, "account/login/cancel", {"loginId": "device-id"})[0] == 200
+                assert call(port, "account/logout", {})[0] == 200
+                assert call(port, "account/login/start", {"type": "chatgpt"})[0] == 502
+                assert len(seen) == 5 and seen[0]["params"]["type"] == "chatgpt"
+        finally:
+            upstream.shutdown()
+            worker.join(timeout=3)
+
 def main(binary):
     with start(binary) as (port, _):
         for path in ("/api/status", "/api/server/info", "/api/shutdown"):
@@ -501,6 +580,7 @@ def main(binary):
         legacy_go_transport(binary, token)
         legacy_websockets(binary, token)
         shutdown_during_stream(binary, token)
+        codex_account(binary, token)
     print("Rust bridge smoke checks passed")
 
 
