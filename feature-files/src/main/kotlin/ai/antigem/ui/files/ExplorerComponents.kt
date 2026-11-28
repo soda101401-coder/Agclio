@@ -1,5 +1,6 @@
 package ai.antigem.ui.files
 
+import ai.antigem.ui.designsystem.DsEmptyStateKind
 import ai.antigem.theme.AppMotion
 
 import ai.antigem.ui.designsystem.DsRoundedIcons
@@ -394,7 +395,7 @@ internal fun SectionLabel(text: String) {
 }
 
 @Composable
-internal fun EmptyState(icon: ImageVector, title: String, body: String, action: (@Composable () -> Unit)? = null) {
+internal fun EmptyState(icon: ImageVector, title: String, body: String, kind: DsEmptyStateKind = DsEmptyStateKind.PAGE, action: (@Composable () -> Unit)? = null) {
     Column(
         Modifier.fillMaxSize(),
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -403,7 +404,8 @@ internal fun EmptyState(icon: ImageVector, title: String, body: String, action: 
         DsEmptyState(
             icon = icon,
             title = title,
-            subtitle = body
+            subtitle = body,
+            kind = kind
         )
         if (action != null) {
             action()

@@ -121,7 +121,7 @@ fun ConnectionStatusBadge(
                                     text = inst.model,
                                     fontWeight = FontWeight.Medium,
                                     fontSize = 12.5.sp,
-                                    color = AppColors.primary
+                                    color = MaterialTheme.colorScheme.onSurface
                                 )
                                 Text(
                                     text = stringResource(R.string.connection_status_badge_pid, inst.pid.toString()),

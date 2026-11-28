@@ -1,5 +1,6 @@
 package ai.antigem.ui.agents
 
+import ai.antigem.ui.designsystem.DsContentDialog
 import ai.antigem.ui.designsystem.DsRoundedIcons
 
 import ai.antigem.core.resources.R
@@ -169,13 +170,7 @@ fun AccountsDialog(
     val agyVersion = agyCli?.takeIf { it.installed }?.version?.let { v ->
         Regex("\\d+(\\.\\d+)+\\S*").find(v)?.value ?: v.takeIf { it.isNotBlank() }
     }
-    Dialog(onDismissRequest = onDismiss) {
-        Card(
-            shape = RoundedCornerShape(AntiGemDesign.radii.sheet),
-            colors = CardDefaults.cardColors(containerColor = dsGroupedCanvasColor()),
-            elevation = CardDefaults.cardElevation(defaultElevation = 8.dp),
-            modifier = Modifier.fillMaxWidth()
-        ) {
+    DsContentDialog(onDismiss = onDismiss, modifier = Modifier.fillMaxWidth()) {
             Column(Modifier.verticalScroll(rememberScrollState()).padding(20.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(stringResource(R.string.accounts_ui_accounts), style = AntiGemDesign.typography.pageTitle, modifier = Modifier.weight(1f))
@@ -277,7 +272,6 @@ fun AccountsDialog(
                     CodexAccountSection(entry, codexEmail, codexFacts, onCodexSignOut, onCodexSettings, onDismiss)
                 }
             }
-        }
     }
 }
 
@@ -371,16 +365,7 @@ private fun AccountSection(
                 Spacer(Modifier.height(10.dp))
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     facts.forEach { fact ->
-                        Text(
-                            fact,
-                            fontSize = 11.5.sp,
-                            fontWeight = FontWeight.Medium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(AntiGemDesign.radii.pill))
-                                .background(dsSoftSelectedFill())
-                                .padding(horizontal = 10.dp, vertical = 4.dp)
-                        )
+                        DsStatusPill(label = fact)
                     }
                 }
             }

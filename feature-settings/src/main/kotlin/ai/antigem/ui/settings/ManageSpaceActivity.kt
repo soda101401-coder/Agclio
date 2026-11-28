@@ -337,7 +337,7 @@ internal fun ManageSpaceScreen(
                     text = "iknowwhatiamdoing",
                     fontFamily = FontFamily.Monospace,
                     fontWeight = FontWeight.Bold,
-                    color = AppColors.primary,
+                    color = MaterialTheme.colorScheme.onSurface,
                     fontSize = 13.sp,
                     modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
                 )

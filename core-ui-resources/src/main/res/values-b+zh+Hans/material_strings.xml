@@ -3,5 +3,7 @@
     <string name="agclio_material_title">界面材质</string>
     <string name="agclio_material_standard">标准</string>
     <string name="agclio_material_frosted">磨砂玻璃</string>
-    <string name="agclio_material_strength">模糊半径：%1$d dp</string>
+    <string name="agclio_material_strength">%1$d dp</string>
+    <string name="agclio_material_blur">磨砂玻璃模糊</string>
+    <string name="agclio_material_transparency">卡片透明度</string>
 </resources>

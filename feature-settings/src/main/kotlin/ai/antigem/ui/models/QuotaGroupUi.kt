@@ -1,5 +1,9 @@
 package ai.antigem.ui.models
 
+import ai.antigem.ui.designsystem.DsSlidingSelector
+import ai.antigem.ui.designsystem.DsSlidingSelectorSize
+import ai.antigem.ui.designsystem.DsSegmentOption
+import ai.antigem.ui.designsystem.DsProgress
 import ai.antigem.ui.designsystem.DsRoundedIcons
 import ai.antigem.theme.AntiGemDesign
 import ai.antigem.theme.AppMotion
@@ -63,11 +67,6 @@ import ai.antigem.ui.designsystem.DsSegmentedSelector
 fun QuotaMeter(window: QuotaWindowUi, modifier: Modifier = Modifier) {
     val pctText = quotaPercentText(window.remaining, window.oneDecimal)
     val color = quotaLeftColor(window.remaining)
-    val fill by animateFloatAsState(
-        window.remaining.coerceIn(0f, 1f),
-        animationSpec = AppMotion.standardTween(AppMotion.Durations.FAST, AntiGemDesign.reducedMotion),
-        label = "quota_meter"
-    )
     val time = formatCleanCountdown(window.resetIso, window.countdown)
     val onSurface = MaterialTheme.colorScheme.onSurface
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
@@ -84,27 +83,13 @@ fun QuotaMeter(window: QuotaWindowUi, modifier: Modifier = Modifier) {
             modifier = Modifier.widthIn(min = 26.dp),
             softWrap = false
         )
-        Box(
-            Modifier
-                .weight(1f)
-                .height(5.dp)
-                .clip(RoundedCornerShape(3.dp))
-                .background(onSurface.copy(alpha = 0.10f))
-        ) {
-            Box(
-                Modifier
-                    .fillMaxWidth(fill)
-                    .fillMaxHeight()
-                    .clip(RoundedCornerShape(3.dp))
-                    .background(color)
-            )
-        }
+        DsProgress(progress = window.remaining, modifier = Modifier.weight(1f), trackHeight = 3.dp, color = color)
         Text(
             text = pctText,
             fontSize = 13.sp,
             fontFamily = FontFamily.Monospace,
             fontWeight = FontWeight.SemiBold,
-            color = color,
+            color = onSurface,
             softWrap = false
         )
         if (time.isNotBlank()) {
@@ -180,24 +165,13 @@ fun PillWindowRow(selected: QuotaPillWindow, accent: Color, modifier: Modifier =
             color = muted,
             modifier = Modifier.weight(1f)
         )
-        Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-            listOf(QuotaPillWindow.FIVE_HOUR to "5h", QuotaPillWindow.WEEKLY to "7d").forEach { (win, label) ->
-                val isSelected = selected == win
-                Surface(
-                    onClick = { onSelect(win) },
-                    shape = CircleShape,
-                    color = if (isSelected) ai.antigem.ui.designsystem.dsSoftSelectedFill() else Color.Transparent
-                ) {
-                    Text(
-                        text = label,
-                        fontSize = 12.5.sp,
-                        fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
-                        color = if (isSelected) onSurface else muted,
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp)
-                    )
-                }
-            }
-        }
+        DsSlidingSelector(
+            options = listOf(DsSegmentOption(QuotaPillWindow.FIVE_HOUR, "5h"),
+                DsSegmentOption(QuotaPillWindow.WEEKLY, "7d")),
+            selected = selected,
+            onSelect = onSelect,
+            size = DsSlidingSelectorSize.Compact
+        )
     }
 }
 

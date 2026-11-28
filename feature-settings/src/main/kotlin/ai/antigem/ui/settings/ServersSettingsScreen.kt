@@ -1,5 +1,9 @@
 package ai.antigem.ui.settings
 
+import ai.antigem.ui.designsystem.DsActionGroup
+import ai.antigem.ui.designsystem.DsAction
+import ai.antigem.ui.designsystem.DsTextLogPanel
+import ai.antigem.ui.designsystem.DsStatusPill
 import ai.antigem.data.local.TermuxStorageSetupManager
 import ai.antigem.ui.components.rememberStoragePermission
 import ai.antigem.ui.components.ChatToastType
@@ -1416,11 +1420,8 @@ private fun PortForwardsCard(cardBg: Color, subtle: Color, reservedPorts: Set<In
 
 @Composable
 private fun StatusLine(online: Boolean, label: String, address: String) {
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        Surface(Modifier.size(8.dp), shape = CircleShape, color = if (online) QuotaGreen else AppColors.danger) {}
-        Spacer(Modifier.width(6.dp))
-        Text("$label: " + if (online) "已连接" else if (address == "地址无效") address else "未连接", style = AntiGemDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.onSurfaceVariant)
-    }
+    DsStatusPill(label = "$label: " + if (online) "已连接" else if (address == "地址无效") address else "未连接",
+        tone = if (online) DsStatusTone.SUCCESS else DsStatusTone.NEUTRAL, lifecycleDot = true)
 }
 
 @Composable
@@ -1444,10 +1445,8 @@ private fun RemoteServerCard(cardBg: Color, subtle: Color, onShowLog: () -> Unit
         Column(Modifier.padding(AntiGemDesign.spacing.lg), verticalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.sm)) {
             Text(stringResource(R.string.servers_settings_screen_server_control), style = AntiGemDesign.typography.rowTitle)
             Row(verticalAlignment = Alignment.Top) {
-                Surface(Modifier.padding(top = 4.dp).size(8.dp), shape = CircleShape, color = color) {}
-                Spacer(Modifier.width(8.dp))
                 Column {
-                    Text(label, style = AntiGemDesign.typography.rowTitle, color = color)
+                    DsStatusPill(label = label, dotColor = color)
                     if (detail.isNotBlank()) Text(detail, style = AntiGemDesign.typography.rowSubtitle, color = subtle)
                 }
             }
@@ -1456,12 +1455,19 @@ private fun RemoteServerCard(cardBg: Color, subtle: Color, onShowLog: () -> Unit
                 Text(stringResource(R.string.servers_settings_screen_ssh_tunnels), style = AntiGemDesign.typography.rowSubtitle, color = subtle)
                 tunnels.forEach { Text("• $it", style = AntiGemDesign.typography.codeInline, color = subtle) }
             }
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.sm)) {
-                DsButton(text = stringResource(R.string.servers_settings_screen_start), kind = DsButtonKind.OUTLINE, modifier = Modifier.weight(1f), minHeight = AntiGemDesign.sizes.touchTarget, onClick = { LocalServerManager.startServer(context, forceRestart = false) })
-                DsButton(text = stringResource(R.string.codex_settings_screen_restart), kind = DsButtonKind.OUTLINE, modifier = Modifier.weight(1f), minHeight = AntiGemDesign.sizes.touchTarget, onClick = { LocalServerManager.restartServer(context) })
-                DsButton(text = stringResource(R.string.chat_input_bar_stop), kind = DsButtonKind.OUTLINE, modifier = Modifier.weight(1f), minHeight = AntiGemDesign.sizes.touchTarget, onClick = { LocalServerManager.stopServer() })
-            }
-            DsButton(text = stringResource(R.string.servers_settings_screen_server_log), kind = DsButtonKind.SECONDARY, modifier = Modifier.fillMaxWidth(), minHeight = AntiGemDesign.sizes.touchTarget, onClick = onShowLog)
+            val running = status is LocalServerStatus.Running
+            val busy = status is LocalServerStatus.Starting || status is LocalServerStatus.Stopping
+            DsActionGroup(actions = listOf(
+                DsAction(stringResource(R.string.servers_settings_screen_start),
+                    onClick = { LocalServerManager.startServer(context, forceRestart = false) },
+                    kind = if (running) DsButtonKind.SECONDARY else DsButtonKind.PRIMARY, enabled = !busy),
+                DsAction(stringResource(R.string.codex_settings_screen_restart),
+                    onClick = { LocalServerManager.restartServer(context) },
+                    kind = if (running) DsButtonKind.PRIMARY else DsButtonKind.SECONDARY, enabled = !busy),
+                DsAction(stringResource(R.string.chat_input_bar_stop),
+                    onClick = { LocalServerManager.stopServer() }, enabled = status !is LocalServerStatus.Stopping)
+            ))
+            DsButton(text = stringResource(R.string.servers_settings_screen_server_log), kind = DsButtonKind.TEXT, modifier = Modifier.fillMaxWidth(), minHeight = AntiGemDesign.sizes.touchTarget, onClick = onShowLog)
         }
     }
 }
@@ -1476,12 +1482,6 @@ private fun ServerLogDialog(context: Context, onDismiss: () -> Unit) {
         onConfirm = { RemoteServerManager.refreshLog(context) },
         onDismiss = onDismiss
     ) {
-        Column(Modifier.height(340.dp).verticalScroll(rememberScrollState(), reverseScrolling = true)) {
-            Text(
-                log.ifBlank { "（空：桥接还没有输出，或 SSH 未连接）" },
-                style = AntiGemDesign.typography.codeBlock,
-                color = MaterialTheme.colorScheme.onSurface
-            )
-        }
+        DsTextLogPanel(text = log.ifBlank { "（空：桥接还没有输出，或 SSH 未连接）" }, maxHeight = 340.dp)
     }
 }

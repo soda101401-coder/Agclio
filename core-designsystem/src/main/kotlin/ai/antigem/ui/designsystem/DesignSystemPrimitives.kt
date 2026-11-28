@@ -116,7 +116,7 @@ fun DsCard(
     Surface(
         modifier = modifier.fillMaxWidth(),
         shape = RoundedCornerShape(cornerRadius),
-        color = containerColor,
+        color = dsMaterialCardColor(containerColor),
         contentColor = dsReadableForeground(containerColor, MaterialTheme.colorScheme.onSurface),
         border = BorderStroke(AntiGemDesign.borders.hairline, borderColor),
         tonalElevation = AntiGemDesign.elevation.flat,
@@ -143,7 +143,7 @@ fun DsGroupedCard(
     Surface(
         modifier = modifier.fillMaxWidth(),
         shape = RoundedCornerShape(AntiGemDesign.radii.cardGroup),
-        color = containerColor,
+        color = dsMaterialCardColor(containerColor),
         contentColor = dsReadableForeground(containerColor, MaterialTheme.colorScheme.onSurface),
         border = if (isDark) BorderStroke(AntiGemDesign.borders.hairline, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)) else null,
         tonalElevation = 0.dp,
@@ -175,7 +175,7 @@ fun DsSettingsGroup(
             Box(
                 Modifier.fillMaxWidth()
                     .clip(dsGroupedRowShape(index, count, outside = outer, inside = inner))
-                    .background(containerColor)
+                    .background(dsMaterialCardColor(containerColor))
             ) { item(index) }
         }
     }
@@ -510,7 +510,7 @@ fun DsFloatingPopover(
     Surface(
         modifier = if (glass) modifier.dsMaterialBackdrop(shape, base) else modifier,
         shape = shape,
-        color = if (glass) Color.Transparent else base,
+        color = if (glass) Color.Transparent else dsMaterialCardColor(base),
         contentColor = MaterialTheme.colorScheme.onSurface,
         border = BorderStroke(
             AntiGemDesign.borders.hairline,
@@ -696,12 +696,16 @@ fun DsStatusPill(
     label: String,
     tone: DsStatusTone = DsStatusTone.NEUTRAL,
     icon: ImageVector? = null,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    lifecycleDot: Boolean = false,
+    numeric: Boolean = false,
+    preserveIcon: Boolean = false
 ) {
     val bgColor = dsTonalActionFill(dsGroupedCardColor(), MaterialTheme.colorScheme.onSurface, lightweight = true)
     val contentColor = dsReadableForeground(bgColor, MaterialTheme.colorScheme.onSurface)
     val iconColor = dsReadableForeground(bgColor, dsStatusContentColor(tone), 3f)
-    val statusIcon = if (tone != DsStatusTone.NEUTRAL || icon != null) dsFeedbackIcon(tone, icon) else null
+    val statusIcon = if (preserveIcon && icon != null) icon
+        else if (tone != DsStatusTone.NEUTRAL || icon != null) dsFeedbackIcon(tone, icon) else null
     Surface(
         modifier = modifier,
         shape = RoundedCornerShape(AntiGemDesign.radii.pill),
@@ -712,7 +716,9 @@ fun DsStatusPill(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(5.dp)
         ) {
-            if (statusIcon != null) {
+            if (lifecycleDot && tone in listOf(DsStatusTone.NEUTRAL, DsStatusTone.SUCCESS)) {
+                Box(Modifier.size(7.dp).background(iconColor, CircleShape))
+            } else if (statusIcon != null) {
                 Icon(
                     imageVector = statusIcon,
                     contentDescription = null,
@@ -722,7 +728,7 @@ fun DsStatusPill(
             }
             Text(
                 text = label,
-                style = MaterialTheme.typography.labelMedium,
+                style = if (numeric) MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum") else MaterialTheme.typography.labelMedium,
                 fontWeight = FontWeight.Medium,
                 color = contentColor
             )
@@ -742,7 +748,7 @@ fun DsStatusPill(
         AppColors.success -> DsStatusTone.SUCCESS
         else -> DsStatusTone.NEUTRAL
     }
-    DsStatusPill(label = label, tone = tone, modifier = modifier)
+    DsStatusPill(label = label, tone = tone, modifier = modifier, lifecycleDot = true)
 }
 
 @Composable
@@ -882,6 +888,8 @@ fun ApplyPopoverWindowBlur(
     }
 }
 
+enum class DsEmptyStateKind { PAGE, SEARCH, INLINE }
+
 /**
  * Grok-inspired monochrome empty state: clean line icon + bold near-black title + muted gray subtitle
  * + optional solid high-contrast pill CTA button. No colored background blobs.
@@ -893,12 +901,26 @@ fun DsEmptyState(
     subtitle: String? = null,
     actionLabel: String? = null,
     onAction: (() -> Unit)? = null,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    kind: DsEmptyStateKind = DsEmptyStateKind.PAGE
 ) {
+    if (kind == DsEmptyStateKind.INLINE) {
+        Row(modifier.fillMaxWidth().padding(vertical = 8.dp, horizontal = 12.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+            Icon(icon, null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+            Column(Modifier.weight(1f)) {
+                Text(title, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                if (!subtitle.isNullOrBlank()) Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            if (!actionLabel.isNullOrBlank() && onAction != null) DsButton(actionLabel, onAction)
+        }
+        return
+    }
+    val search = kind == DsEmptyStateKind.SEARCH
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .padding(horizontal = 32.dp, vertical = 36.dp),
+            .padding(horizontal = if (search) 20.dp else 32.dp, vertical = if (search) 16.dp else 36.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center
     ) {
@@ -906,12 +928,12 @@ fun DsEmptyState(
             imageVector = icon,
             contentDescription = null,
             tint = MaterialTheme.colorScheme.onSurface,
-            modifier = Modifier.size(32.dp)
+            modifier = Modifier.size(if (search) 24.dp else 32.dp)
         )
-        Spacer(Modifier.height(14.dp))
+        Spacer(Modifier.height(if (search) 8.dp else 14.dp))
         Text(
             text = title,
-            fontSize = 17.sp,
+            fontSize = if (search) 14.sp else 17.sp,
             fontWeight = FontWeight.Bold,
             color = MaterialTheme.colorScheme.onSurface,
             textAlign = androidx.compose.ui.text.style.TextAlign.Center
@@ -944,7 +966,8 @@ fun DsHintBanner(
     modifier: Modifier = Modifier,
     tone: DsStatusTone = DsStatusTone.NEUTRAL,
     actionLabel: String? = null,
-    onAction: (() -> Unit)? = null
+    onAction: (() -> Unit)? = null,
+    preserveIcon: Boolean = false
 ) {
     val fill = dsGroupedCardColor()
     val readableTone = dsReadableForeground(fill, dsStatusContentColor(tone), 3f)
@@ -961,7 +984,7 @@ fun DsHintBanner(
                 androidx.compose.ui.platform.LocalDensity.current.fontScale > 1.3f
             val message: @Composable RowScope.() -> Unit = {
                 Icon(
-                    imageVector = dsFeedbackIcon(tone, icon),
+                    imageVector = if (preserveIcon && icon != null) icon else dsFeedbackIcon(tone, icon),
                     contentDescription = null,
                     tint = readableTone,
                     modifier = Modifier.size(22.dp)
@@ -1046,12 +1069,8 @@ fun DsIconButton(
         enabled = canClick,
         interactionSource = interactionSource
     ) {
-        if (loading && !AntiGemDesign.reducedMotion) {
-            androidx.compose.material3.CircularProgressIndicator(
-                modifier = Modifier.size(loadingIndicatorSize),
-                strokeWidth = AntiGemDesign.borders.strong,
-                color = tint
-            )
+        if (loading) {
+            DsActivityIndicator(modifier = Modifier.size(loadingIndicatorSize), color = tint)
         } else {
             Icon(icon, contentDescription = null, tint = if (canClick || loading) tint else tint.copy(alpha = minOf(tint.alpha, AntiGemDesign.alpha.disabled)), modifier = Modifier.size(iconSize))
         }

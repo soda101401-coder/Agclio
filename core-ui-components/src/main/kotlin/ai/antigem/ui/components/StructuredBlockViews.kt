@@ -1,5 +1,6 @@
 package ai.antigem.ui.components
 
+import ai.antigem.ui.designsystem.DsActivityIndicator
 import ai.antigem.ui.designsystem.DsRoundedIcons
 
 import androidx.compose.animation.AnimatedVisibility
@@ -692,7 +693,7 @@ fun TurnExecutionSummaryCard(
         modifier = modifier, compact = true,
         leading = {
             if (isRunning && !AntiGemDesign.reducedMotion) {
-                CircularProgressIndicator(modifier = Modifier.size(14.dp), strokeWidth = 1.8.dp)
+                DsActivityIndicator(diameter = 14.dp)
             } else {
                 Icon(
                     imageVector = if (!isRunning && stepCount > 0) DsRoundedIcons.Success else DsRoundedIcons.Agent,

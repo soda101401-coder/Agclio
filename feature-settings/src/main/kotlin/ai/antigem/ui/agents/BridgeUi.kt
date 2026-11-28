@@ -1,5 +1,10 @@
 package ai.antigem.ui.agents
 
+import ai.antigem.ui.designsystem.DsActionPair
+import ai.antigem.ui.designsystem.DsLoadingRow
+import ai.antigem.ui.designsystem.DsStatusTone
+import ai.antigem.ui.designsystem.DsStatusPill
+import ai.antigem.ui.designsystem.DsHintBanner
 import ai.antigem.ui.designsystem.DsRoundedIcons
 
 import ai.antigem.ui.settings.AgentSettingAction
@@ -133,15 +138,15 @@ fun AgyCliCard(modifier: Modifier = Modifier) {
             }
             val running = job?.running == true
             when {
-                error != null -> Text(error!!, fontSize = 12.sp, color = Color.Red)
-                cli == null -> Text(stringResource(R.string.bridge_ui_checking), fontSize = 12.5.sp, color = subtle)
+                error != null -> DsHintBanner(text = error!!, tone = DsStatusTone.DANGER)
+                cli == null -> DsLoadingRow(stringResource(R.string.bridge_ui_checking))
                 cli!!.installed -> {
-                    Text(cli!!.version.ifBlank { stringResource(R.string.main_ui_installed_version_unknown) }, style = AntiGemDesign.typography.rowSubtitle, color = Ok)
+                    Text(cli!!.version.ifBlank { stringResource(R.string.main_ui_installed_version_unknown) }, style = AntiGemDesign.typography.rowSubtitle, color = subtle)
                 }
                 else -> {
                     Text(
                         stringResource(R.string.bridge_ui_agy_is_not_installed_on, (if (remote) stringResource(R.string.main_ui_the_server) else stringResource(R.string.main_ui_this_device)).toString()),
-                        fontSize = 12.5.sp, color = Warn
+                        fontSize = 12.5.sp, color = subtle
                     )
                 }
             }
@@ -164,7 +169,7 @@ fun AgyCliCard(modifier: Modifier = Modifier) {
                 // a newer agy was installed: the server was restarted so the hub runs it
                 updatedTo?.let {
                     Spacer(Modifier.height(6.dp))
-                    Text(stringResource(R.string.bridge_ui_updated_to_agy_the_server_restarted_to, it.toString()), fontSize = 12.sp, color = Ok)
+                    DsHintBanner(text = stringResource(R.string.bridge_ui_updated_to_agy_the_server_restarted_to, it.toString()), tone = DsStatusTone.SUCCESS)
                 }
             }
             job?.let { j ->
@@ -228,25 +233,18 @@ fun AgyAccountCard(
                 entry.pending && entry.action != null -> {
                     entry.detail?.let { Text(it, fontSize = 12.5.sp, color = subtle) }
                     Spacer(Modifier.height(8.dp))
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        var checking by remember(entry.label) { mutableStateOf(false) }
-                        DsButton(
-                            text = if (checking) stringResource(R.string.bridge_ui_checking) else entry.action.label,
-                            enabled = !checking,
-                            loading = checking,
-                            kind = DsButtonKind.PRIMARY,
-                            onClick = { checking = true; entry.action.onClick() }
-                        )
-                        Spacer(Modifier.width(8.dp))
-                        DsButton(
-                            text = stringResource(R.string.accounts_ui_cancel),
-                            onClick = onCancelSignIn,
-                            kind = DsButtonKind.TEXT
-                        )
-                    }
+                    var checking by remember(entry.label) { mutableStateOf(false) }
+                    DsActionPair(
+                        secondaryLabel = stringResource(R.string.accounts_ui_cancel),
+                        primaryLabel = if (checking) stringResource(R.string.bridge_ui_checking) else entry.action.label,
+                        onSecondary = onCancelSignIn,
+                        onPrimary = { checking = true; entry.action.onClick() },
+                        primaryEnabled = !checking,
+                        primaryLoading = checking
+                    )
                 }
                 else -> {
-                    Text(entry.label, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold, color = entry.color)
+                    DsStatusPill(label = entry.label, dotColor = entry.color)
                     entry.detail?.let { Text(it, fontSize = 12.sp, color = subtle, maxLines = 4) }
                     Text(stringResource(R.string.upgrade_201_signin_when_antigravity_running), fontSize = 11.5.sp, color = subtle, modifier = Modifier.padding(top = 4.dp))
                 }

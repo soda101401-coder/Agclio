@@ -43,11 +43,28 @@ private fun FeedbackControlsPreview() {
                         DsLoadingRow("正在读取文件")
                         Row(horizontalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.md),
                             verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-                            DsActivityIndicator(Modifier.size(16.dp))
-                            DsActivityIndicator(Modifier.size(22.dp))
-                            DsActivityIndicator(Modifier.size(36.dp))
+                            DsActivityIndicator(diameter = 14.dp)
+                            DsActivityIndicator(diameter = 20.dp)
+                            DsActivityIndicator(diameter = 28.dp)
+                            DsActivityIndicator(diameter = 36.dp)
+                        }
+                        DsIndeterminateTrack()
+                        Row(horizontalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.md)) {
+                            DsProgressRing(progress)
+                            DsProgressRing(progress, diameter = 68.dp, strokeWidth = 5.dp, showPercent = true)
                         }
                         DsButton("处理中", onClick = {}, loading = true)
+                    }
+                }
+                DsGroupedCard {
+                    Column(Modifier.padding(AntiGemDesign.spacing.lg), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            DsStatusPill("本地")
+                            DsStatusPill("运行中", tone = DsStatusTone.SUCCESS, lifecycleDot = true)
+                            DsStatusPill("12", numeric = true)
+                        }
+                        DsEmptyState(DsRoundedIcons.Folder, "暂无文件", kind = DsEmptyStateKind.SEARCH)
+                        DsEmptyState(DsRoundedIcons.Folder, "暂无记录", kind = DsEmptyStateKind.INLINE)
                     }
                 }
                 DsGroupedCard {

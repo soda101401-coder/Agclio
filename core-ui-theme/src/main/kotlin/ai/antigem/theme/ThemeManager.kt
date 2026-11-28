@@ -47,6 +47,27 @@ object ThemeManager {
         private set
     var glassBlurRadius by mutableStateOf(20)
         private set
+    var cardTransparency by mutableStateOf(0)
+        private set
+
+    /** Percentage of the underlying surface visible through the card, not content opacity. */
+    fun updateCardTransparency(percent: Int) {
+        val value = percent.coerceIn(0, 60)
+        if (cardTransparency == value) return
+        cardTransparency = value
+        prefs?.edit()?.putInt("card_transparency", value)?.apply()
+    }
+
+    /** Zero disables backdrop capture; transparency remains independent. */
+    fun updateMaterialBlur(radius: Int) {
+        val value = radius.coerceIn(0, 32)
+        if (value == 0) {
+            if (frostedGlassEnabled) selectFrostedGlass(false)
+        } else {
+            if (glassBlurRadius != value) updateGlassRadius(value)
+            if (!frostedGlassEnabled) selectFrostedGlass(true)
+        }
+    }
 
     fun selectFrostedGlass(enabled: Boolean) {
         frostedGlassEnabled = enabled
@@ -54,7 +75,7 @@ object ThemeManager {
     }
 
     fun updateGlassRadius(radius: Int) {
-        glassBlurRadius = radius.coerceIn(12, 32)
+        glassBlurRadius = radius.coerceIn(1, 32)
         prefs?.edit()?.putInt("glass_blur_radius", glassBlurRadius)?.apply()
     }
 
@@ -69,7 +90,9 @@ object ThemeManager {
         val p = context.applicationContext.getSharedPreferences("app_themes", Context.MODE_PRIVATE)
         prefs = p
         frostedGlassEnabled = p.getBoolean("frosted_glass", false)
-        glassBlurRadius = p.getInt("glass_blur_radius", 20).coerceIn(12, 32)
+        glassBlurRadius = p.getInt("glass_blur_radius", 20).coerceIn(1, 32)
+        cardTransparency = p.getInt("card_transparency", if (frostedGlassEnabled) 12 else 0).coerceIn(0, 60)
+        if (!p.contains("card_transparency")) p.edit().putInt("card_transparency", cardTransparency).apply()
         customThemes = runCatching { parseList(p.getString("custom", null)) }.getOrDefault(emptyList())
         lightId = p.getString("light_id", null) ?: BuiltInThemes.LIGHT_DEFAULT
         darkId = p.getString("dark_id", null) ?: BuiltInThemes.DARK_DEFAULT

@@ -1,5 +1,7 @@
 package ai.antigem.ui.files
 
+import ai.antigem.ui.designsystem.DsEmptyStateKind
+import ai.antigem.ui.designsystem.DsProgress
 import ai.antigem.ui.designsystem.DsIndeterminateTrack
 
 import ai.antigem.ui.designsystem.DsActivityIndicator
@@ -820,8 +822,8 @@ fun FileExplorer(
                     }
                     if (busy != null || loading || deepLoading) {
                         val p = busyProgress
-                        if (p != null) LinearProgressIndicator(progress = { p }, modifier = Modifier.fillMaxWidth().height(2.dp))
-                        else DsIndeterminateTrack(Modifier.fillMaxWidth().height(2.dp))
+                        if (p != null) DsProgress(progress = p, modifier = Modifier.fillMaxWidth(), trackHeight = 3.dp)
+                        else DsIndeterminateTrack(Modifier.fillMaxWidth())
                     } else {
                         DsHairlineDivider()
                     }
@@ -936,7 +938,8 @@ fun FileExplorer(
                 }
                 searching && visible.isEmpty() && query.isNotBlank() -> EmptyState(
                     DsRoundedIcons.SearchOff, "没有匹配项",
-                    if (deep) "在 $folderName 下面没有名为「$query」的内容。" else "这个文件夹里没有内容。按键盘上的搜索键可以在所有子文件夹里查找。"
+                    if (deep) "在 $folderName 下面没有名为「$query」的内容。" else "这个文件夹里没有内容。按键盘上的搜索键可以在所有子文件夹里查找。",
+                    kind = DsEmptyStateKind.SEARCH
                 )
                 visible.isEmpty() && !searching -> EmptyState(
                     DsRoundedIcons.FolderOpen,

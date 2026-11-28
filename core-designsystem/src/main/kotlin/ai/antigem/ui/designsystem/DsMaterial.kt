@@ -1,7 +1,6 @@
 package ai.antigem.ui.designsystem
 
 import ai.antigem.theme.ThemeManager
-import ai.antigem.theme.AntiGemDesign
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.compositionLocalOf
@@ -40,13 +39,18 @@ fun Modifier.dsMaterialSource(visible: Boolean = true): Modifier {
 fun dsMaterialHasBackdrop(): Boolean =
     ThemeManager.frostedGlassEnabled && LocalMaterialBackdrop.current != null
 
+/** In-route cards only tint their own background; do not sample a source containing themselves. */
+@Composable
+fun dsMaterialCardColor(base: Color): Color =
+    base.copy(alpha = base.alpha * (1f - ThemeManager.cardTransparency / 100f))
+
 /** Call on an overlay outside the captured layout, not on the text or its background source. */
 @Composable
 fun Modifier.dsMaterialBackdrop(shape: Shape, base: Color): Modifier {
     val state = LocalMaterialBackdrop.current
     if (!ThemeManager.frostedGlassEnabled || state == null) return this
     val radius = ThemeManager.glassBlurRadius.dp
-    val tintAlpha = AntiGemDesign.alpha.glassSurface
+    val tintAlpha = dsMaterialCardColor(base).alpha
     val style = remember(base, radius, tintAlpha) {
         HazeBlurStyle {
             backgroundColor(base.copy(alpha = 1f))
