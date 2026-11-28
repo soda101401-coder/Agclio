@@ -61,9 +61,6 @@ import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.boundsInParent
 import androidx.compose.ui.layout.onGloballyPositioned
-import androidx.compose.ui.layout.layout
-import androidx.compose.ui.unit.Constraints
-import kotlin.math.roundToInt
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.Role
@@ -239,43 +236,13 @@ fun <T> DsSlidingSelector(
     val bottomInset = contentPadding.calculateBottomPadding()
     val hairlineWidth = AntiGemDesign.borders.hairline
 
-    val glassIndicator = dsMaterialHasBackdrop() && indicatorColor.alpha > 0f
-    val indicatorShape = RoundedCornerShape(indicatorCornerRadius)
-    Box(
+    // Selection is a control, not a glass card: always draw its indicator.
+    Row(
         modifier = modifier
             .then(if (equalWidth) Modifier.fillMaxWidth() else Modifier)
             .clip(shape)
             .background(containerColor)
             .then(if (border != null) Modifier.border(border, shape) else Modifier)
-    ) {
-        if (glassIndicator) {
-            // This layer is behind the option labels, so neither labels nor icons are blurred.
-            Box(Modifier.matchParentSize()) {
-                Box(
-                    Modifier.layout { measurable, constraints ->
-                        val position = if (dragX.isNaN()) indicator.value
-                            else segmentIndicatorAt(dragX, currentOptions.mapNotNull { bounds[it.value] })
-                        val rect = slidingIndicatorRect(
-                            constraints.maxWidth.toFloat(), constraints.maxHeight.toFloat(), position,
-                            startInset.toPx(), endInset.toPx(), topInset.toPx(), bottomInset.toPx(),
-                            2.dp.toPx() * morphProgress, 1.dp.toPx() * morphProgress
-                        )
-                        val width = rect?.width?.roundToInt()?.coerceAtLeast(0) ?: 0
-                        val height = rect?.height?.roundToInt()?.coerceAtLeast(0) ?: 0
-                        val child = measurable.measure(Constraints.fixed(width, height))
-                        layout(constraints.maxWidth, constraints.maxHeight) {
-                            if (rect != null) child.place(rect.left.roundToInt(), rect.top.roundToInt())
-                        }
-                    }
-                    .dsMaterialBackdrop(indicatorShape, indicatorColor)
-                    .then(if (indicatorBorderColor.alpha > 0f)
-                        Modifier.border(hairlineWidth, indicatorBorderColor, indicatorShape) else Modifier)
-                )
-            }
-        }
-        Row(
-        modifier = Modifier
-            .then(if (equalWidth) Modifier.fillMaxWidth() else Modifier)
             .selectableGroup()
             .pointerInput(enabled, optionKeys, startInset) {
                 if (!enabled || optionKeys.isEmpty()) return@pointerInput
@@ -353,7 +320,6 @@ fun <T> DsSlidingSelector(
                 }
             }
             .drawBehind {
-                if (glassIndicator) return@drawBehind
                 val orderedBounds = currentOptions.mapNotNull { bounds[it.value] }
                 val position = if (dragX.isNaN()) indicator.value else segmentIndicatorAt(dragX, orderedBounds)
                 val rect = slidingIndicatorRect(
@@ -462,10 +428,9 @@ fun <T> DsSlidingSelector(
             }
         }
     }
-    }
 }
 
-/** Shared geometry for the solid and frosted moving indicator. */
+/** Geometry for the solid moving indicator. */
 private fun slidingIndicatorRect(
     width: Float, height: Float, position: Offset,
     start: Float, end: Float, top: Float, bottom: Float,

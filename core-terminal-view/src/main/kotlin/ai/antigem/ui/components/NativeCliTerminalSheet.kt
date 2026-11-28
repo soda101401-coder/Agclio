@@ -80,7 +80,7 @@ fun NativeCliTerminalDialog(
     onStopFrontendTurn: () -> Unit,
     onDismissAndRefresh: () -> Unit,
     binaryOverride: String? = null
-) {
+) = ai.antigem.theme.DarkWorkspaceTheme {
     val context = LocalContext.current
     val capability = remember(agent) { NativeCliTuiLauncher.capabilityFor(agent) }
     val canResumeSameSession = remember(conversationId, capability) {
@@ -164,7 +164,7 @@ fun NativeCliTerminalDialog(
                 modifier = Modifier.fillMaxWidth()
             )
         }
-        return
+        return@DarkWorkspaceTheme
     }
 
     Dialog(

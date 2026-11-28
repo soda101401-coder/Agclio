@@ -67,6 +67,7 @@ import ai.antigem.theme.AntiGemDesign
 import ai.antigem.theme.AppColors
 import ai.antigem.theme.GeminiTheme
 import ai.antigem.theme.isAppInDarkTheme
+import ai.antigem.theme.LocalDarkWorkspaceUi
 
 /**
  * 公共设计系统纯视觉基础原语（0 业务依赖）。
@@ -79,7 +80,7 @@ fun dsGroupedCanvasColor(): Color = MaterialTheme.colorScheme.surfaceContainerLo
 
 /** 分组卡片使用当前主题的前景表面色。 */
 @Composable
-fun dsGroupedCardColor(): Color = AppColors.card
+fun dsGroupedCardColor(): Color = if (LocalDarkWorkspaceUi.current) MaterialTheme.colorScheme.surfaceContainer else AppColors.card
 
 /** 主操作使用当前主题的配对语义色；内置主题保持黑白高对比度。 */
 @Composable
@@ -91,7 +92,7 @@ fun dsOnHighContrastFill(): Color = MaterialTheme.colorScheme.onPrimary
 
 /** 柔和选中高亮底色。 */
 @Composable
-fun dsSoftSelectedFill(): Color = AppColors.selectedSurface
+fun dsSoftSelectedFill(): Color = if (LocalDarkWorkspaceUi.current) MaterialTheme.colorScheme.surfaceContainerHighest else AppColors.selectedSurface
 
 fun dsGroupedRowShape(
     index: Int,
@@ -113,14 +114,15 @@ fun DsCard(
     contentPadding: PaddingValues = PaddingValues(AntiGemDesign.spacing.cardPadding),
     content: @Composable ColumnScope.() -> Unit
 ) {
+    val materialColor = dsMaterialCardColor(containerColor)
     Surface(
         modifier = modifier.fillMaxWidth(),
         shape = RoundedCornerShape(cornerRadius),
-        color = dsMaterialCardColor(containerColor),
+        color = materialColor,
         contentColor = dsReadableForeground(containerColor, MaterialTheme.colorScheme.onSurface),
         border = BorderStroke(AntiGemDesign.borders.hairline, borderColor),
         tonalElevation = AntiGemDesign.elevation.flat,
-        shadowElevation = if (isAppInDarkTheme()) 0.dp else 1.dp
+        shadowElevation = if (isAppInDarkTheme() || materialColor.alpha < 1f) 0.dp else 1.dp
     ) {
         Column(
             modifier = Modifier.padding(contentPadding),
@@ -140,14 +142,15 @@ fun DsGroupedCard(
     content: @Composable ColumnScope.() -> Unit
 ) {
     val isDark = isAppInDarkTheme()
+    val materialColor = dsMaterialCardColor(containerColor)
     Surface(
         modifier = modifier.fillMaxWidth(),
         shape = RoundedCornerShape(AntiGemDesign.radii.cardGroup),
-        color = dsMaterialCardColor(containerColor),
+        color = materialColor,
         contentColor = dsReadableForeground(containerColor, MaterialTheme.colorScheme.onSurface),
         border = if (isDark) BorderStroke(AntiGemDesign.borders.hairline, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)) else null,
         tonalElevation = 0.dp,
-        shadowElevation = if (isDark) 0.dp else 0.5.dp
+        shadowElevation = if (isDark || materialColor.alpha < 1f) 0.dp else 0.5.dp
     ) {
         Column(modifier = Modifier.fillMaxWidth(), content = content)
     }
@@ -506,17 +509,19 @@ fun DsFloatingPopover(
     val isDark = isAppInDarkTheme()
     val shape = RoundedCornerShape(cornerRadius)
     val base = containerColor ?: dsGroupedCanvasColor()
-    val glass = backdrop && dsMaterialHasBackdrop() && base.alpha > 0f
+    val fixedDark = LocalDarkWorkspaceUi.current
+    val glass = !fixedDark && backdrop && dsMaterialHasBackdrop() && base.alpha > 0f
+    val materialColor = if (fixedDark) base.copy(alpha = 1f) else dsMaterialCardColor(base)
     Surface(
-        modifier = if (glass) modifier.dsMaterialBackdrop(shape, base) else modifier,
+        modifier = if (glass) modifier.clip(shape).background(base.copy(alpha = 1f)).dsMaterialBackdrop(shape, base) else modifier,
         shape = shape,
-        color = if (glass) Color.Transparent else dsMaterialCardColor(base),
+        color = if (glass) Color.Transparent else materialColor,
         contentColor = MaterialTheme.colorScheme.onSurface,
         border = BorderStroke(
             AntiGemDesign.borders.hairline,
             MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)
         ),
-        shadowElevation = if (glass) 0.dp else shadowElevation ?: if (isDark) 0.dp else 2.dp,
+        shadowElevation = if (glass || materialColor.alpha < 1f) 0.dp else shadowElevation ?: if (isDark) 0.dp else 2.dp,
         tonalElevation = 0.dp
     ) {
         Column(

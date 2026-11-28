@@ -115,7 +115,7 @@ fun LocalTerminalContent(
     showKeyboardOnOpen: Boolean = true,
     /** Whether this terminal container is currently the visible active screen (releases native TerminalView focus when false). */
     isVisible: Boolean = true
-) {
+) = ai.antigem.theme.DarkWorkspaceTheme {
     val context = LocalContext.current
 
     val sessions by LocalTerminalManager.sessions.collectAsState()
@@ -158,7 +158,7 @@ fun LocalTerminalContent(
                 label = stringResource(R.string.local_terminal_dialog_restoring_active_terminal_sessions)
             )
         }
-        return
+        return@DarkWorkspaceTheme
     }
 
     val view = androidx.compose.ui.platform.LocalView.current

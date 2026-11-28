@@ -346,8 +346,10 @@ fun IdeScreen(
         drawerState = drawerState,
         gesturesEnabled = isVisible && (drawerState.isOpen || runnerSession == null),
         drawerContent = {
+            ai.antigem.theme.DarkWorkspaceTheme {
             ModalDrawerSheet(
                 drawerContainerColor = ai.antigem.theme.AppColors.editorPanel,
+                drawerContentColor = ai.antigem.theme.AppColors.editorText,
                 modifier = Modifier.width(300.dp)
             ) {
                 // One shared file explorer; Git is loaded only when explicitly requested.
@@ -403,6 +405,7 @@ fun IdeScreen(
                         }
                     }
                 }
+            }
             }
         }
     ) {
@@ -883,6 +886,7 @@ fun IdeScreen(
             ) {
                 // Open File Tabs Bar
                 if (openTabs.isNotEmpty()) {
+                    ai.antigem.theme.DarkWorkspaceTheme {
                     LazyRow(
                         state = tabListState,
                         contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
@@ -951,6 +955,7 @@ fun IdeScreen(
                                 }
                             }
                         }
+                    }
                     }
                 }
 

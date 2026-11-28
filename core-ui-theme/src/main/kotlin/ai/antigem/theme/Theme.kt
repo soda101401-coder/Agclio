@@ -30,6 +30,20 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 val LocalIsDarkTheme = staticCompositionLocalOf { false }
 
+/** Fixed dark workspace chrome, without changing global theme state or system bars. */
+val LocalDarkWorkspaceUi = staticCompositionLocalOf { false }
+
+@Composable
+fun DarkWorkspaceTheme(content: @Composable () -> Unit) {
+    val scheme = ThemeManager.schemeOf(ThemeManager.themeFor(true))
+    CompositionLocalProvider(
+        LocalIsDarkTheme provides true,
+        LocalDarkWorkspaceUi provides true
+    ) {
+        MaterialTheme(colorScheme = scheme, content = content)
+    }
+}
+
 @Composable
 fun isAppInDarkTheme(): Boolean = LocalIsDarkTheme.current
 
