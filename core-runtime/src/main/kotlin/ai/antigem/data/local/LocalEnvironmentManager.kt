@@ -438,6 +438,8 @@ object LocalEnvironmentManager {
     }
     fun localProjectsBrowsePath(context: Context): String? {
         if (AuthPreferences.currentRemoteMode || AuthPreferences.getInstance(context).isChrootModeSync()) return null
+        val selected = RuntimeEnvironments.current(context)
+        if (selected.identity.type == RuntimeEnvironmentType.INDEPENDENT_LINUX) return selected.projectsPath
         return getProjectsDir(context).takeIf { it.isDirectory }?.absolutePath
     }
 
