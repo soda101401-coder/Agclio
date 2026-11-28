@@ -76,6 +76,11 @@ object SharedTools {
         val release = File(target, version)
         val executable = File(release, tool.entryPath)
         val marker = File(release, ".agclio-source-sha256")
+        if (tool == SharedTool.CODEX_ACP && listOf("lib/index.mjs", "lib/codex-version").any { path ->
+                val file = File(release, path)
+                !Files.isRegularFile(file.toPath(), NOFOLLOW_LINKS) || file.length() == 0L ||
+                    file.canonicalFile != file.absoluteFile
+            }) return@runCatching null
         if (!Files.isDirectory(release.toPath(), NOFOLLOW_LINKS) ||
             !Files.isRegularFile(executable.toPath(), NOFOLLOW_LINKS) ||
             (if (tool.sdkData) executable.length() == 0L else !executable.canExecute()) ||
