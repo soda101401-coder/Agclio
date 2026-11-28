@@ -121,17 +121,19 @@ private fun AgyAcpAccountPage(onBack: () -> Unit) {
             }
             DsButton(text = "取消", kind = DsButtonKind.TEXT, onClick = { operation?.cancel() })
         }
-        failure?.let { DsHintBanner(text = it, tone = DsStatusTone.DANGER) }
+        (failure ?: account?.verificationError)?.let { DsHintBanner(text = it, tone = DsStatusTone.DANGER) }
         DsSettingsGroup(3) { index ->
             when (index) {
             0 -> DsSettingsRow(title = "使用 Google 登录", icon = DsRoundedIcons.Login,
-                enabled = !busy && account?.offersGoogleLogin == true, showChevron = true,
+                enabled = !busy && terminal == null && account?.offersGoogleLogin != false &&
+                    !AuthPreferences.currentRemoteMode && RuntimeEnvironments.requireRustStdio(runtime).supportsStdio,
+                showChevron = true,
                 onClick = { run(login = true) {
                     account = backend.signInAgy()
-                    if (account?.verifiedSession != true) failure = "授权尚未通过连接验证，请重试。"
+                    if (account?.verifiedSession != true) failure = account?.verificationError ?: "授权尚未通过连接验证，请重试。"
                 } })
             1 -> DsSettingsRow(title = "终端验证码登录", icon = DsRoundedIcons.Terminal,
-                enabled = !busy && terminal == null && runtime.isInstalled && runtime.supportsStdio &&
+                enabled = !busy && terminal == null && runtime.isInstalled &&
                     runtime.capabilities.supportsPty && RuntimeEnvironments.requireRustStdio(runtime).supportsStdio &&
                     !AuthPreferences.currentRemoteMode &&
                     runtime.identity.type in setOf(RuntimeEnvironmentType.TERMUX, RuntimeEnvironmentType.INDEPENDENT_LINUX), showChevron = true,

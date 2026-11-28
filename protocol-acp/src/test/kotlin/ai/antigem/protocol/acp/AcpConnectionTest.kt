@@ -188,5 +188,25 @@ class AcpConnectionTest {
         }
     }
 
+    @Test
+    fun failedGoogleAuthenticationDoesNotReturnSuccess() = runBlocking {
+        val process = shell("""
+            read -r init
+            printf '%s\n' '{"jsonrpc":"2.0","id":1,"result":{"protocolVersion":1,"authMethods":[{"id":"oauth-personal","name":"Google"}]}}'
+            read -r request
+            case "${'$'}request" in
+                *'"method":"authenticate"'*'"methodId":"oauth-personal"'*) ;;
+                *) exit 11 ;;
+            esac
+            printf '%s\n' '{"jsonrpc":"2.0","id":2,"error":{"code":-32000,"message":"Authentication required"}}'
+        """)
+        AcpConnection(process, {}, { error("Unexpected permission request") }, {}).use { connection ->
+            val client = AcpClient.initialize(connection)
+            val failure = runCatching { client.authenticate("oauth-personal") }.exceptionOrNull()
+            assertTrue(failure is AcpRpcException)
+            assertEquals(JsonPrimitive(-32000), ((failure as AcpRpcException).error as JsonObject)["code"])
+        }
+    }
+
     private fun shell(script: String): Process = ProcessBuilder("sh", "-c", script.trimIndent()).start()
 }

@@ -403,6 +403,13 @@ fun ChatScreen(
         .collectAsState(initial = ai.antigem.data.local.RuntimeEnvironments.current(context))
     val observedAgyAcpAccount by viewModel.acpBackend.agyAcpAccount.collectAsState()
     val agyAcpAccount = observedAgyAcpAccount?.takeIf { it.runtimeId == agyAcpRuntime.id }
+    val isAgyAcpChat = currentConv?.acpProvider == "agy"
+    LaunchedEffect(currentConv?.id, isAgyAcpChat, agyAcpAccount?.verifiedSession, agyAcpAccount?.runtimeId) {
+        // A successful login starts a fresh ACP connection to the same conversation.
+        if (isAgyAcpChat && agyAcpAccount?.verifiedSession == true) {
+            currentConv?.id?.let(viewModel.acpBackend::ensureConnected)
+        }
+    }
     val agyEntry = if (isAgyChat || ai.antigem.domain.model.AgentKind.AGY in enabledAgents) {
         if (agyAcpMode && !(isAgyChat && currentConv?.sessionId?.isNotBlank() == true)) {
             val ready = agyAcpAccount?.verifiedSession == true || agyAcpAccount?.state == "authenticated"
@@ -1344,6 +1351,7 @@ fun ChatScreen(
         connectingAcp = isAcpChat && backendControls?.conversationId == currentConv?.id &&
             backendControls?.connection == ai.antigem.data.agent.AgentConnection.CONNECTING,
         engineStatus = when {
+            isAgyAcpChat && agyAcpAccount?.state == "unauthenticated" -> agyEntry
             isAgyChat -> agyEntry
             isClaudeChat -> claudeEntry?.takeUnless {
                 claudeChatState != claudeState && !serverRestarting
@@ -1422,8 +1430,8 @@ fun ChatScreen(
         isActivelyRunning = isActivelyRunning,
         isBackgroundActive = isBackgroundActive,
         isAtBottom = isAtBottom,
-        serverRestarting = serverRestarting,
-        agyNotInstalled = agyNotInstalled,
+        serverRestarting = serverRestarting && !isAgyAcpChat,
+        agyNotInstalled = agyNotInstalled && !isAgyAcpChat,
         activeRunState = activeRunState,
         activeContextState = activeContextState,
         activeSessionUsage = activeSessionUsage,

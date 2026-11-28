@@ -353,6 +353,7 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
         val canLogout: Boolean,
         val version: String?,
         val verifiedSession: Boolean = false,
+        val verificationError: String? = null,
     )
 
     private suspend fun <T> withAgyAuthClient(
@@ -378,24 +379,44 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
     }
 
     suspend fun probeAgyAccount(verifySession: Boolean = false): AgyAcpAccount = withAgyAuthClient { client, directory, runtimeId ->
-        val auth = readAgyAuthStatus(client)
+        var verificationError: String? = null
+        val auth = try { readAgyAuthStatus(client) } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            verificationError = "无法查询 AGY 账号状态，可以重试登录或连接验证。"
+            null
+        }
         var state = auth?.str("state")
         var verified = false
-        if (verifySession || state == null) {
-            val session = try { client.newSession(directory) } catch (failure: AcpRpcException) {
-                if (rpcCode(failure) != -32000) throw failure
-                state = "unauthenticated"
+        if ((verifySession || state == null) && client.isOpen) {
+            val session = try { client.newSession(directory) } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failure: AcpRpcException) {
+                if (rpcCode(failure) == -32000) {
+                    state = "unauthenticated"
+                    verificationError = null
+                } else verificationError = "AGY 会话连接失败，请检查网络与 CLI 版本。"
+                null
+            } catch (_: Exception) {
+                verificationError = "AGY 会话连接失败，请检查运行环境与网络。"
                 null
             }
             if (session != null) {
-                val sessionId = session.str("sessionId")?.takeIf { it.isNotBlank() } ?: error("AGY 未返回会话标识")
-                verified = true
-                state = "authenticated"
-                // Session creation, not cleanup, is the authentication evidence.
-                try { client.closeSessionIfSupported(sessionId) } catch (_: AcpRpcException) { }
+                val sessionId = session.str("sessionId")?.takeIf { it.isNotBlank() }
+                if (sessionId == null) {
+                    verificationError = "AGY 未返回会话标识。"
+                } else {
+                    verified = true
+                    state = "authenticated"
+                    verificationError = null
+                    // Session creation, not cleanup, is the authentication evidence.
+                    try { client.closeSessionIfSupported(sessionId) }
+                    catch (cancelled: CancellationException) { throw cancelled }
+                    catch (_: java.io.IOException) { }
+                }
             }
         }
-        accountSnapshot(client, runtimeId, auth, state, verified)
+        accountSnapshot(client, runtimeId, auth, state, verified).copy(verificationError = verificationError)
     }.also { publishAgyAccount(it) }
 
     private fun publishAgyAccount(next: AgyAcpAccount) {
@@ -583,6 +604,7 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
     override fun sendPrompt(conversationId: String, content: String, attachments: List<ChatAttachment>): Boolean {
         val session = stateOrNull(conversationId) ?: return false
         if (executionUnavailable(conversationId) != null || (content.isBlank() && attachments.isEmpty())) return false
+        if (session.transcript.provider.usesManagedAgyAccount && agyAuthOperation != null) return false
         val executor = executors[conversationId]
         if (session.busy) {
             if (!session.canSteer || attachments.isNotEmpty()) return false
@@ -1015,7 +1037,8 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
                     if (executors[id] === executor) update(id, executor, envelope)
                 } },
                 onPermission = { request -> requestApproval(id, executor, request) },
-                onDiagnostic = { android.util.Log.d("AcpProcess", it) },
+                // AGY writes its own diagnostics; do not copy possible OAuth URLs into logcat.
+                onDiagnostic = { line -> if (record.provider.id != "agy") android.util.Log.d("AcpProcess", line) },
                 terminateTree = launch::terminateTree,
                 onClosed = { scope.launch {
                     if (executors[id] === executor && executor.connectionRevision == revision) {
@@ -1090,6 +1113,13 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
             executor.client = client
             return client
         } catch (failure: Exception) {
+            if (record.provider.id == "agy" && RuntimeEnvironments.current(app).id == runtime.id &&
+                !AuthPreferences.currentRemoteMode && failure !is CancellationException) {
+                val auth = stateOrNull(id)?.transcript?.authentication
+                val needsLogin = auth?.str("state") == "unauthenticated" ||
+                    (failure is AcpRpcException && rpcCode(failure) == -32000)
+                if (needsLogin) publishAgyAccount(accountSnapshot(client, runtime.id, null, "unauthenticated"))
+            }
             client.close()
             throw failure
         } finally {
