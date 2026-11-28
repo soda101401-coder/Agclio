@@ -118,12 +118,14 @@ android {
             buildConfigField("int", "BROWSER_MCP_PORT", if (isolatedRuntimePreview) "25382" else "8768")
             // the Linux bridge for the Ubuntu chroot is packed (see hasChroot)
             buildConfigField("boolean", "HAS_CHROOT", "${hasChroot("debug")}")
+            buildConfigField("boolean", "RUST_BRIDGE_RELAY_PREVIEW", isolatedRuntimePreview.toString())
         }
         release {
             buildConfigField("int", "BRIDGE_PORT", "1240")
             buildConfigField("int", "HUB_PORT", "1241")
             buildConfigField("int", "BROWSER_MCP_PORT", "8769")
             buildConfigField("boolean", "HAS_CHROOT", "${hasChroot("release")}")
+            buildConfigField("boolean", "RUST_BRIDGE_RELAY_PREVIEW", "false")
             isMinifyEnabled = true
             isShrinkResources = true
             signingConfig = signingConfigs.getByName("release")

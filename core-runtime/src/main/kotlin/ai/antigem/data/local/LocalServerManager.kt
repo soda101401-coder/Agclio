@@ -308,7 +308,7 @@ object LocalServerManager {
 
         activeBridgeUrl = bridgeUrl
         _serverSession.value = session
-        observeBridge(session, "$bridgeUrl/api/health")
+        observeBridge(appContext, session, "$bridgeUrl/api/health")
     }
 
     /** A detached bridge outlives its terminal log session. */
@@ -375,10 +375,10 @@ object LocalServerManager {
             )
         }
         _serverSession.value = session
-        observeBridge(session, healthUrl, detached = true)
+        observeBridge(context, session, healthUrl, detached = true)
     }
 
-    private fun observeBridge(session: LocalPtySession, healthUrl: String, detached: Boolean = false) {
+    private fun observeBridge(context: Context, session: LocalPtySession, healthUrl: String, detached: Boolean = false) {
         exitObserverJob?.cancel()
         exitObserverJob = managerScope.launch {
             val started = withTimeoutOrNull(30_000L) {
@@ -399,18 +399,31 @@ object LocalServerManager {
                 }
                 return@launch
             }
-            _status.value = LocalServerStatus.Running()
-            if (!detached) {
-                session.isExited.first { it }
-                _status.value = LocalServerStatus.Stopped(exitCode = session.terminalSession.exitStatus)
-                return@launch
+            val relay = try {
+                RustBridgeRelay.openPreview(context, healthUrl.removeSuffix("/api/health"))
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                Log.w(TAG, "[ServerManager] Rust bridge preview could not start", failure)
+                null
             }
-            var misses = 0
-            while (misses < 3) {
-                delay(10_000)
-                misses = if (bridgeStillUp(healthUrl)) 0 else misses + 1
+            try {
+                ensureActive()
+                _status.value = LocalServerStatus.Running()
+                if (!detached) {
+                    session.isExited.first { it }
+                    _status.value = LocalServerStatus.Stopped(exitCode = session.terminalSession.exitStatus)
+                    return@launch
+                }
+                var misses = 0
+                while (misses < 3) {
+                    delay(10_000)
+                    misses = if (bridgeStillUp(healthUrl)) 0 else misses + 1
+                }
+                _status.value = LocalServerStatus.Stopped()
+            } finally {
+                relay?.close()
             }
-            _status.value = LocalServerStatus.Stopped()
         }
     }
 

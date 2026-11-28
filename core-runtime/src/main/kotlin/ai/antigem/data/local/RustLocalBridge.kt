@@ -7,6 +7,7 @@ import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.IOException
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
 import org.json.JSONObject
 
 /** Explicit local probe for the Rust bridge before switching any existing server routes. */
@@ -20,9 +21,11 @@ object RustLocalBridge {
         val authHeaderName: String,
         private val handle: RuntimeExecutionHandle
     ) : AutoCloseable {
-        val isAlive: Boolean get() = handle.process.isAlive
+        private val closing = AtomicBoolean()
+        val isAlive: Boolean get() = !closing.get() && handle.process.isAlive
 
         override fun close() {
+            if (!closing.compareAndSet(false, true)) return
             try {
                 handle.process.outputStream.close()
                 if (handle.process.waitFor(2, TimeUnit.SECONDS)) return
