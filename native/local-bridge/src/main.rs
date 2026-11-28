@@ -170,6 +170,21 @@ async fn main() -> Result<(), Box<dyn Error>> {
     let (shutdown_requested, shutdown) = watch::channel(false);
     let mut terminate = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())?;
     let mut interrupt = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::interrupt())?;
+    let parent_closed = shutdown_requested.clone();
+    std::thread::Builder::new()
+        .name("parent-pipe".to_owned())
+        .spawn(move || {
+            let _ = io::copy(&mut io::stdin().lock(), &mut io::sink());
+            parent_closed.send_replace(true);
+        })?;
+    let signals = shutdown_requested.clone();
+    tokio::spawn(async move {
+        tokio::select! {
+            _ = terminate.recv() => {},
+            _ = interrupt.recv() => {},
+        }
+        signals.send_replace(true);
+    });
     let mut app = Router::new().route("/api/health", any(health));
     if let Some(auth) = auth {
         let mut protected = Router::new().route("/api/shutdown", any(request_shutdown));
@@ -185,7 +200,7 @@ async fn main() -> Result<(), Box<dyn Error>> {
         }
         if let Some((core, plan)) = direct_codex {
             protected = protected.merge(
-                codex_stdio::Codex::start(core, plan, shutdown.clone())
+                codex_stdio::Codex::start(core, plan, shutdown_requested.clone())
                     .await?
                     .routes(),
             );
@@ -198,20 +213,6 @@ async fn main() -> Result<(), Box<dyn Error>> {
         started: Instant::now(),
         info: Arc::new(server_info::ServerInfo::new(address)),
         shutdown_requested: shutdown_requested.clone(),
-    });
-    let parent_closed = shutdown_requested.clone();
-    std::thread::Builder::new()
-        .name("parent-pipe".to_owned())
-        .spawn(move || {
-            let _ = io::copy(&mut io::stdin().lock(), &mut io::sink());
-            parent_closed.send_replace(true);
-        })?;
-    tokio::spawn(async move {
-        tokio::select! {
-            _ = terminate.recv() => {},
-            _ = interrupt.recv() => {},
-        }
-        shutdown_requested.send_replace(true);
     });
     let ready = Ready {
         protocol: "agclio-bridge-v1",

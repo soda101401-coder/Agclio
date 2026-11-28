@@ -96,7 +96,7 @@ impl Codex {
     pub(crate) async fn start(
         core: &str,
         plan: LaunchPlan,
-        shutdown: watch::Receiver<bool>,
+        shutdown: watch::Sender<bool>,
     ) -> io::Result<Self> {
         if !std::path::Path::new(core).is_absolute()
             || !plan
@@ -150,13 +150,14 @@ impl Codex {
             binary: plan.label.into(),
         };
         let receiver = server.clone();
+        let stopping = shutdown.subscribe();
         tokio::spawn(async move {
             let mut line = Vec::new();
             loop {
                 line.clear();
                 let mut bounded = (&mut reader).take(MAX_LINE as u64 + 1);
                 let read = tokio::select! {
-                    _ = crate::wait_for_shutdown(shutdown.clone()) => break,
+                    _ = crate::wait_for_shutdown(stopping.clone()) => break,
                     result = bounded.read_until(b'\n', &mut line) => result,
                 };
                 match read {
@@ -181,6 +182,8 @@ impl Codex {
                 unsafe { libc::kill(pid as libc::pid_t, libc::SIGTERM) };
             }
             drop(reader);
+            // The Android owner can now detect that this sidecar generation is gone.
+            shutdown.send_replace(true);
             let _ = child.wait().await;
         });
         let init = server.call("initialize", json!({

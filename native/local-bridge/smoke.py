@@ -592,6 +592,34 @@ def direct_codex(binary, core, cli):
     print("Standalone bridge checks passed with real Codex and no Go upstream")
 
 
+def direct_codex_exit(binary, core):
+    cli = """
+import json
+import sys
+for line in sys.stdin:
+    request = json.loads(line)
+    if request["method"] == "fixture/exit":
+        sys.exit(1)
+    if "id" in request:
+        print(json.dumps({"id": request["id"], "result": {}}), flush=True)
+"""
+    with tempfile.TemporaryDirectory() as work:
+        token = Path(work) / "token"
+        token.write_text("Abcd01234567\n")
+        plan = Path(work) / "launch.json"
+        plan.write_text(json.dumps({
+            "argv": [sys.executable, "-u", "-c", cli], "cwd": work,
+            "label": "exit fixture", "env": dict(os.environ),
+        }))
+        auth = {"X-AgABCD01234567_9QX": "1", "Content-Type": "application/json"}
+        with start(binary, "--token-file", str(token), "--codex-launch-plan", core, str(plan)) as (port, process):
+            status, _, body = request(port, "/api/codex/rpc", auth, "POST", b'{"method":"fixture/exit"}')
+            assert status == 200 and json.loads(body)["codex_unavailable"]
+            assert not process.stdin.closed
+            assert process.wait(timeout=3) == 0
+    print("Standalone bridge retires its generation after Codex exits")
+
+
 def main(binary):
     with start(binary) as (port, _):
         for path in ("/api/status", "/api/server/info", "/api/shutdown"):
@@ -671,3 +699,4 @@ if __name__ == "__main__":
     main(sys.argv[1])
     if len(sys.argv) == 4:
         direct_codex(sys.argv[1], sys.argv[2], sys.argv[3])
+        direct_codex_exit(sys.argv[1], sys.argv[2])
