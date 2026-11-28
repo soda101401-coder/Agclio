@@ -49,8 +49,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.BugReport
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -225,7 +223,7 @@ private fun CrashScreen(
             text = stringResource(R.string.crash_screen_report_on_github),
             onClick = onReport,
             kind = DsButtonKind.PRIMARY,
-            leadingIcon = Icons.Outlined.BugReport,
+            leadingIcon = DsRoundedIcons.Bug,
             modifier = Modifier.fillMaxWidth()
         )
         Spacer(Modifier.height(8.dp))

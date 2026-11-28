@@ -74,7 +74,7 @@ private fun ChangeKind.color(): Color = when (this) {
 
 private fun ChangeKind.icon(): ImageVector = when (this) {
     ChangeKind.NEW -> DsRoundedIcons.Agent
-    ChangeKind.FIXED -> Icons.Outlined.Build
+    ChangeKind.FIXED -> DsRoundedIcons.Wrench
     ChangeKind.IMPROVED -> DsRoundedIcons.Bolt
     ChangeKind.REMOVED -> DsRoundedIcons.Remove
 }
