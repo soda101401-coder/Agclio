@@ -279,7 +279,7 @@ fun AdbConnectScreen(cardBg: Color, cardBorder: BorderStroke) {
             if (!notificationsOn) {
                 DsHintBanner(
                     text = stringResource(R.string.adb_connect_screen_notifications_are_off_for_antigem_the_pairing),
-                    icon = Icons.Outlined.NotificationsOff,
+                    icon = DsRoundedIcons.NotificationsOff,
                     tone = DsStatusTone.WARNING,
                     actionLabel = stringResource(R.string.adb_connect_screen_allow_notifications),
                     onAction = {
@@ -492,7 +492,7 @@ internal fun FeatureGuideRow(
         DsSettingsRow(
             title = title,
             subtitle = subtitle,
-            icon = Icons.Outlined.MenuBook,
+            icon = DsRoundedIcons.Skills,
             showChevron = true,
             onClick = onClick
         )

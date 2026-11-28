@@ -43,9 +43,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.CleaningServices
-import androidx.compose.material.icons.filled.CleaningServices
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
@@ -254,7 +251,7 @@ internal fun ManageSpaceScreen(
                     )
                     else -> DsSettingsRow(
                         title = stringResource(R.string.manage_space_activity_temporary_cache),
-                        icon = Icons.Outlined.CleaningServices,
+                        icon = DsRoundedIcons.Brush,
                         trailingText = if (isCalculating) null else Formatter.formatFileSize(context, cacheBytes)
                     )
                 }
@@ -262,7 +259,7 @@ internal fun ManageSpaceScreen(
             DsSettingsGroup(1) {
                 DsSettingsRow(
                     title = stringResource(R.string.manage_space_activity_clear_temporary_cache),
-                    icon = Icons.Outlined.CleaningServices,
+                    icon = DsRoundedIcons.Brush,
                     enabled = !isCalculating,
                     onClick = {
                         isCalculating = true

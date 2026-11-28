@@ -41,7 +41,6 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
@@ -468,7 +467,7 @@ private fun McpSubScreen(
 
             DsSettingsGroup(2, containerColor = cardBg) { index ->
                 if (index == 0) DsSettingsRow(title = stringResource(R.string.agclio_agent_mcp_market),
-                    icon = Icons.Outlined.Storefront, showChevron = true, onClick = { showCascadeCatalogDialog = true })
+                    icon = DsRoundedIcons.Store, showChevron = true, onClick = { showCascadeCatalogDialog = true })
                 else DsSettingsRow(title = stringResource(R.string.agclio_agent_mcp_presets),
                     icon = DsRoundedIcons.Extensions, showChevron = true, onClick = { showPresets = true })
             }
@@ -491,8 +490,8 @@ private fun McpSubScreen(
                     McpPreset("终端", "在终端中运行命令", DsRoundedIcons.Terminal, QuotaGreen, localSpec("terminal_mcp", "/terminal")),
                     McpPreset("Android", "点击、输入并读取这台手机", DsRoundedIcons.Device, AppColors.accentTeal,
                         localSpec(bridge.ANDROID_AUTOMATION_MCP_NAME, "/android")),
-                    McpPreset("主题", "创建并切换应用主题", Icons.Outlined.Palette, AppColors.accentAlt, localSpec(bridge.THEME_MCP_NAME, "/theme")),
-                    McpPreset("Stitch", "Google Stitch UI 设计 · API key", Icons.Outlined.Palette, AppColors.accentPink,
+                    McpPreset("主题", "创建并切换应用主题", DsRoundedIcons.Palette, AppColors.accentAlt, localSpec(bridge.THEME_MCP_NAME, "/theme")),
+                    McpPreset("Stitch", "Google Stitch UI 设计 · API key", DsRoundedIcons.Palette, AppColors.accentPink,
                         ai.antigem.domain.model.McpServerSpec(serverName = "stitch", serverUrl = "https://stitch.googleapis.com/mcp", headers = mapOf("X-Goog-Api-Key" to "")))
                 )
                 if (showPresets) {
