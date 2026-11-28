@@ -101,6 +101,14 @@ def check(go_port, rust_port):
     identity_status, _, body = request(go_port, "/api/server/info", GO_AUTH)
     assert identity_status == 200
     identity = json.loads(body)
+    assert request(rust_port, "/api/server/info")[0] == 401
+    rust_status, _, reported = request(rust_port, "/api/server/info", {
+        **RUST_AUTH, "Host": f"127.0.0.1:{go_port}",
+    })
+    assert rust_status == 200
+    snapshot = json.loads(reported)
+    assert abs(snapshot.pop("uptime") - identity.pop("uptime")) < 3
+    assert snapshot == identity, (snapshot, identity)
     generation = identity.get("generation")
     if generation:
         assert len(generation) == 32

@@ -188,7 +188,13 @@ def legacy_go_transport(binary, token):
             self.send_response(200 if authenticated else 401)
             self.send_header("Content-Type", "application/json")
             self.end_headers()
-            self.wfile.write(json.dumps({"pid": upstream_pid[0], "port": str(self.server.server_port), "generation": generation[0]}).encode())
+            self.wfile.write(json.dumps({
+                "pid": upstream_pid[0], "port": str(self.server.server_port),
+                "generation": generation[0], "version": "go-fixture", "os": "linux",
+                "arch": "arm64", "hostname": "guest", "home": "/root",
+                "workspaceDir": "/workspace", "bind": "127.0.0.1", "hubPort": "",
+                "uptime": 10.5
+            }).encode())
 
         def do_POST(self):
             self.reply()
@@ -253,6 +259,14 @@ def legacy_go_transport(binary, token):
                 upstream.shutdown()
                 upstream.server_close()
                 assert request(port, "/api/codex/status", rust_header)[0] == 502
+                status, _, body = request(port, "/api/server/info", {
+                    **rust_header, "Host": f"127.0.0.1:{upstream.server_port}"
+                })
+                snapshot = json.loads(body)
+                assert status == 200 and snapshot["workspaceDir"] == "/workspace"
+                assert snapshot["pid"] == upstream_pid[0] and snapshot["uptime"] >= 10.5
+                assert snapshot["generation"] == "a" * 32
+                assert snapshot["publicBase"] == f"http://127.0.0.1:{upstream.server_port}"
         finally:
             if worker.is_alive():
                 upstream.shutdown()

@@ -125,12 +125,16 @@ object RustBridgeRelay {
             url.host != relay.go.host || url.port != relay.go.port || !supportedPath(url.encodedPath, relay.openCodeEndpoint)
         ) return null
         val target = url.newBuilder().host(relay.target.host).port(relay.target.port).build()
-        return request.newBuilder()
-            .url(target)
+        val rewritten = request.newBuilder().url(target)
+        if (url.encodedPath == "/api/server/info") {
+            rewritten.header("Host", "${relay.go.host}:${relay.go.port}")
+        } else {
+            rewritten.removeHeader("Host")
+        }
+        return rewritten
             .removeHeader(AuthPreferences.currentFramedHeader)
             .removeHeader("Authorization")
             .removeHeader("Cookie")
-            .removeHeader("Host")
             .header(relay.session.authHeaderName, "1")
             .build()
     }
@@ -141,7 +145,7 @@ object RustBridgeRelay {
             return openCodeEndpoint?.let { it.isFile && it.length() > 0 } == true
         }
         return when (path) {
-            "/ws", "/api/agy/accounts", "/api/agy/hub/diag",
+            "/ws", "/api/server/info", "/api/agy/accounts", "/api/agy/hub/diag",
             "/api/codex/status", "/api/codex/rpc", "/api/codex/requests",
             "/api/codex/turns-meta", "/api/codex/ws",
             "/api/claude/status", "/api/claude/usage", "/api/claude/sessions",

@@ -1,7 +1,7 @@
-use crate::{auth, legacy_ws, loopback_proxy};
+use crate::{auth, legacy_ws, loopback_proxy, server_info};
 use axum::{
     extract::{Request, State},
-    http::{HeaderName, StatusCode},
+    http::{HeaderMap, HeaderName, StatusCode},
     response::{IntoResponse, Response},
     routing::any,
     Json, Router,
@@ -9,13 +9,39 @@ use axum::{
 use reqwest::{Client, Url};
 use serde::Deserialize;
 use serde_json::json;
-use std::{error::Error, path::Path, time::Duration};
+use std::{
+    error::Error,
+    path::Path,
+    sync::Arc,
+    time::{Duration, Instant},
+};
 
 #[derive(Deserialize)]
 struct ServerIdentity {
     pid: u32,
     port: String,
     generation: Option<String>,
+    #[serde(flatten)]
+    metadata: Option<RuntimeMetadata>,
+}
+
+#[derive(Deserialize, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+struct RuntimeMetadata {
+    version: String,
+    os: String,
+    arch: String,
+    hostname: String,
+    home: String,
+    workspace_dir: String,
+    bind: String,
+    hub_port: String,
+    uptime: f64,
+}
+
+struct VerifiedRuntime {
+    identity: ServerIdentity,
+    observed: Instant,
 }
 
 const GENERATION_HEADER: &str = "x-agclio-bridge-generation";
@@ -27,8 +53,7 @@ pub(crate) struct LegacyGo {
     pub(crate) client: Client,
     header: HeaderName,
     port: u16,
-    owner_pid: Option<u32>,
-    generation: Option<String>,
+    owner: Option<Arc<VerifiedRuntime>>,
 }
 
 impl LegacyGo {
@@ -40,8 +65,7 @@ impl LegacyGo {
             client: loopback_proxy::loopback_client()?,
             header: auth::read_framed_header(token)?,
             port,
-            owner_pid: None,
-            generation: None,
+            owner: None,
         })
     }
 
@@ -91,14 +115,21 @@ impl LegacyGo {
             .probe()
             .await
             .ok_or("Go Bridge capability probe failed")?;
-        self.owner_pid = Some(owner.pid);
-        self.generation = owner.generation;
-        Ok(owner.pid)
+        let pid = owner.pid;
+        self.owner = Some(Arc::new(VerifiedRuntime {
+            identity: owner,
+            observed: Instant::now(),
+        }));
+        Ok(pid)
     }
 
     pub(crate) fn authorize(&self, request: reqwest::RequestBuilder) -> reqwest::RequestBuilder {
         let request = request.header(self.header.clone(), "1");
-        match &self.generation {
+        match self
+            .owner
+            .as_ref()
+            .and_then(|owner| owner.identity.generation.as_ref())
+        {
             Some(generation) => request.header(GENERATION_HEADER, generation),
             None => request,
         }
@@ -110,6 +141,7 @@ impl LegacyGo {
     {
         Router::new()
             .route("/api/bridge/upstream", axum::routing::get(upstream_status))
+            .route("/api/server/info", any(runtime_info))
             .route("/ws", any(legacy_ws::forward))
             .route("/api/codex/ws", any(legacy_ws::forward))
             .route("/api/claude/session", any(legacy_ws::forward))
@@ -153,9 +185,14 @@ impl LegacyGo {
 async fn upstream_status(State(go): State<LegacyGo>) -> Response {
     let current = go.probe().await;
     let current_pid = current.as_ref().map(|owner| owner.pid);
+    let expected_pid = go.owner.as_ref().map(|owner| owner.identity.pid);
     let ready = current
         .as_ref()
-        .is_some_and(|owner| Some(owner.pid) == go.owner_pid && owner.generation == go.generation);
+        .zip(go.owner.as_ref())
+        .is_some_and(|(current, expected)| {
+            current.pid == expected.identity.pid
+                && current.generation == expected.identity.generation
+        });
     let state = if ready {
         "ready"
     } else if current.is_some() {
@@ -169,9 +206,34 @@ async fn upstream_status(State(go): State<LegacyGo>) -> Response {
         } else {
             StatusCode::SERVICE_UNAVAILABLE
         },
-        Json(json!({"state": state, "pid": current_pid, "expectedPid": go.owner_pid})),
+        Json(json!({"state": state, "pid": current_pid, "expectedPid": expected_pid})),
     )
         .into_response()
+}
+
+async fn runtime_info(State(go): State<LegacyGo>, headers: HeaderMap) -> Response {
+    let Some(owner) = go.owner else {
+        return StatusCode::SERVICE_UNAVAILABLE.into_response();
+    };
+    let Some(metadata) = owner.identity.metadata.as_ref() else {
+        return (
+            StatusCode::SERVICE_UNAVAILABLE,
+            Json(json!({"success": false, "error": "Go runtime metadata is unavailable"})),
+        )
+            .into_response();
+    };
+    let (via_proxy, public_base) =
+        server_info::request_address(&headers, &format!("127.0.0.1:{}", go.port));
+    let mut result = serde_json::to_value(metadata).expect("runtime metadata is serializable");
+    result["pid"] = json!(owner.identity.pid);
+    result["port"] = json!(owner.identity.port);
+    result["uptime"] = json!(metadata.uptime + owner.observed.elapsed().as_secs_f64());
+    result["viaProxy"] = json!(via_proxy);
+    result["publicBase"] = json!(public_base);
+    if let Some(generation) = &owner.identity.generation {
+        result["generation"] = json!(generation);
+    }
+    Json(result).into_response()
 }
 
 async fn forward(State(go): State<LegacyGo>, request: Request) -> Response {

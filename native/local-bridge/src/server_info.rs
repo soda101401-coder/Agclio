@@ -72,21 +72,28 @@ fn first_forwarded(value: &str) -> String {
         .to_ascii_lowercase()
 }
 
-pub(crate) async fn info(State(state): State<BridgeState>, headers: HeaderMap) -> Json<Value> {
-    let info = &state.info;
-    let proto = first_forwarded(header(&headers, "x-forwarded-proto"));
+pub(crate) fn request_address(headers: &HeaderMap, fallback: &str) -> (bool, String) {
+    let proto = first_forwarded(header(headers, "x-forwarded-proto"));
     let scheme = if proto == "https" { "https" } else { "http" };
-    let forwarded_host = first_forwarded(header(&headers, "x-forwarded-host"));
+    let forwarded_host = first_forwarded(header(headers, "x-forwarded-host"));
     let host = if forwarded_host.is_empty() {
         headers
             .get(HOST)
             .and_then(|value| value.to_str().ok())
             .filter(|value| !value.is_empty())
             .map(str::to_owned)
-            .unwrap_or_else(|| info.address.to_string())
+            .unwrap_or_else(|| fallback.to_owned())
     } else {
         forwarded_host
     };
+    let via_proxy = !header(headers, "x-forwarded-for").is_empty()
+        || !header(headers, "x-forwarded-proto").is_empty();
+    (via_proxy, format!("{scheme}://{host}"))
+}
+
+pub(crate) async fn info(State(state): State<BridgeState>, headers: HeaderMap) -> Json<Value> {
+    let info = &state.info;
+    let (via_proxy, public_base) = request_address(&headers, &info.address.to_string());
     let arch = match env::consts::ARCH {
         "aarch64" => "arm64",
         "x86_64" => "amd64",
@@ -106,7 +113,7 @@ pub(crate) async fn info(State(state): State<BridgeState>, headers: HeaderMap) -
         "port": info.address.port().to_string(),
         "hubPort": "",
         "uptime": state.started.elapsed().as_secs_f64(),
-        "viaProxy": !header(&headers, "x-forwarded-for").is_empty() || !header(&headers, "x-forwarded-proto").is_empty(),
-        "publicBase": format!("{scheme}://{host}")
+        "viaProxy": via_proxy,
+        "publicBase": public_base
     }))
 }

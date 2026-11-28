@@ -155,13 +155,14 @@ async fn main() -> Result<(), Box<dyn Error>> {
     if let Some(auth) = auth {
         let mut protected = Router::new()
             .route("/api/status", any(status))
-            .route("/api/server/info", any(server_info::info))
             .route("/api/shutdown", any(request_shutdown));
         if let Some(upstream) = opencode {
             protected = protected.merge(opencode_proxy::routes(upstream));
         }
         if let Some(go) = legacy_go {
             protected = protected.merge(go.routes());
+        } else {
+            protected = protected.route("/api/server/info", any(server_info::info));
         }
         app = app
             .merge(protected.route_layer(middleware::from_fn_with_state(auth, auth::require_auth)));
