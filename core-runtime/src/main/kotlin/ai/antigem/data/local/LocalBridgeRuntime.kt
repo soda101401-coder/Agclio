@@ -78,9 +78,8 @@ private class TermuxBridgeRuntime(
 private class IndependentLinuxBridgeRuntime(
     private val selected: RuntimeEnvironment.IndependentLinux
 ) : LocalBridgeRuntime.Foreground {
-    private var executable: java.io.File? = null
-    override val environment: RuntimeEnvironment.IndependentLinux
-        get() = executable?.let(selected::withBridge) ?: selected
+    override var environment: RuntimeEnvironment.IndependentLinux = selected
+        private set
 
     override val executables = BridgeExecutables(
         bridge = LinuxEnvironmentManager.GUEST_BRIDGE,
@@ -104,8 +103,9 @@ private class IndependentLinuxBridgeRuntime(
     override fun syncExecutable() = false
 
     override suspend fun prepare() {
-        executable = ChrootManager.linuxBridgeFile(selected.context)?.takeIf { it.canExecute() }
+        val executable = ChrootManager.linuxBridgeFile(selected.context)?.takeIf { it.canExecute() }
             ?: throw java.io.IOException("此 APK 没有可用的 Linux Go Bridge。")
+        environment = selected.withBridge(executable)
     }
 }
 
