@@ -1,5 +1,6 @@
 package ai.antigem.ui.settings
 
+import ai.antigem.ui.designsystem.dsGroupedCanvasColor
 import ai.antigem.ui.designsystem.DsRoundedIcons
 
 import ai.antigem.core.resources.R
@@ -626,10 +627,10 @@ internal fun InstallerLog(lines: List<String>, expanded: Boolean, onToggle: () -
                     state = listState,
                     modifier = Modifier.fillMaxWidth().heightIn(min = 60.dp, max = 180.dp)
                         .clip(RoundedCornerShape(AntiGemDesign.radii.md))
-                        .background(AppColors.terminalBg).padding(AntiGemDesign.spacing.sm)
+                        .background(dsGroupedCanvasColor()).padding(AntiGemDesign.spacing.sm)
                 ) {
                     items(lines) { line ->
-                        Text(line, style = AntiGemDesign.typography.codeBlock, color = AppColors.terminalFg)
+                        Text(line, style = AntiGemDesign.typography.codeBlock, color = MaterialTheme.colorScheme.onSurface)
                     }
                 }
             }

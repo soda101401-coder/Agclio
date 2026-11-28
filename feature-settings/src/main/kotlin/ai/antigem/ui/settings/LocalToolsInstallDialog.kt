@@ -286,7 +286,7 @@ fun LocalToolsInstallDialog(
                 }
 
                 val installerLogs by LocalEnvironmentManager.installerLogs.collectAsState()
-                var showLogs by remember { mutableStateOf(true) }
+                var showLogs by remember { mutableStateOf(false) }
                 if (installerState !is LocalInstallerState.Idle) {
                     Spacer(Modifier.height(AntiGemDesign.spacing.md))
                     InstallerLog(installerLogs, expanded = showLogs, onToggle = { showLogs = !showLogs })
