@@ -13,8 +13,6 @@ import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyListState
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.Reply
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -207,7 +205,7 @@ internal fun SwipeQuoteContent(text: String, onQuote: (String) -> Unit, content:
         customActions = listOf(CustomAccessibilityAction(label) { latestQuote(latestText); true })
     }) {
         if (offset > 1f) {
-            Icon(Icons.AutoMirrored.Filled.Reply, contentDescription = null,
+            Icon(DsRoundedIcons.Reply, contentDescription = null,
                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.align(Alignment.CenterStart).size(20.dp))
         }

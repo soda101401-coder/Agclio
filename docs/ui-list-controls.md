@@ -115,3 +115,9 @@ Agent、模型及 Provider 的品牌标识默认使用已有品牌彩色 SVG，�
 补充图标共 32 个状态/方向矢量（包含更新的 Warning），已集中实现于 `core-designsystem/src/main/kotlin/ai/antigem/ui/designsystem/DsIcon.kt`。业务页面优先直接使用 `DsIcon(kind = DsIconKind.Storage)` 等语义入口；接受 ImageVector 的组件使用 `DsIconKind.Storage.vector` 或 `DsRoundedIcons.Storage`。Camera、CaseSensitive、Diff、ArrowUp、ArrowDown 已补齐 DsIconKind 入口；ArrowUp 与 Send、Menu 与 List 共用矢量实例并保留语义入口。Connection 与 Hub 继续共享定义。状态和方向语义一致的旧 Material 调用直接替换，品牌标识、专业文件类型及原生 CLI/媒体渲染必要例外遵循上文。公共定义完成后核对 18/20/24dp 深浅主题及高对比度、无障碍名称、实际触控区与方向，不引入额外图标库或局部副本。
 
 验证：检索各模块的 Material 直接引用、别名和本地矢量，确保同语义共享定义；核对方向、状态、内容描述、tint 和触控范围。构建及真机回归由约定外部环境执行，记录剩余问题，验证通过后整合 main。禁止引入新的图标库、重复 SVG 或业务层图标副本。
+
+### V2 公共图标补充（Lucide 矢量）
+
+补充图标采用 Lucide 的成熟轮廓，统一复用 `DsRoundedIcons.outline` 的 24×24 画布、1.9 线宽和圆端圆角。推理采用脑电路轮廓，避免与记忆图标重形；自动模式复用 Bolt，使用指南复用 Skills，侧栏复用 SidebarCollapsed/SidebarExpanded，环境修复复用 AutoFix。公共图标通过 `DsIconKind` 与 `DsRoundedIcons` 引用，不引入第三方运行时图标库。许可证见 [Lucide ISC/MIT](licenses/lucide.txt)。
+
+补充名称：`Reasoning`、`Lightbulb`、`Plan`、`Reply`、`Hand`、`CircleMinus`、`Help`、`Wrench`、`FolderArchive`、`FolderMove`、`FolderRestore`、`Tabs`、`SearchOff`、`Deselect`、`Monitor`、`Skip`、`Replace`、`Clock`、`Rocket`、`Contrast`、`Vibrate`、`Cable`、`Brush`、`Store`、`Palette`、`Sun`、`SystemTheme`、`NotificationsOff`、`Key`、`Globe`、`Gauge`、`Usage`、`Bug`、`Touch`、`Repository`、`Power`、`ClearList`。

@@ -46,7 +46,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
-import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material.icons.outlined.*
@@ -424,7 +423,7 @@ internal fun rememberDeviceToolRows(onNavigate: (SettingsSection) -> Unit): Devi
     val c = ai.antigem.theme.AppColors
     return DeviceToolRows(
         adb = SettingsRowItem(
-            Icons.Outlined.PhonelinkSetup, c.accentTeal, stringResource(SettingsSection.ADB_CONNECT.titleRes),
+            DsRoundedIcons.Device, c.accentTeal, stringResource(SettingsSection.ADB_CONNECT.titleRes),
             when {
                 connected != null -> stringResource(R.string.connection_status_connected)
                 adb.adbInstalled == false -> stringResource(R.string.android_dev_screen_not_installed)
@@ -433,7 +432,7 @@ internal fun rememberDeviceToolRows(onNavigate: (SettingsSection) -> Unit): Devi
             if (connected != null) QuotaGreen else if (adb.adbInstalled == false) c.warning else null
         ) { onNavigate(SettingsSection.ADB_CONNECT) },
         automation = SettingsRowItem(
-            Icons.Outlined.TouchApp, c.accentAlt, stringResource(SettingsSection.ANDROID_AUTOMATION.titleRes),
+            DsRoundedIcons.Touch, c.accentAlt, stringResource(SettingsSection.ANDROID_AUTOMATION.titleRes),
             if (automationAllowed) stringResource(R.string.app_permissions_dialog_allowed) else stringResource(R.string.settings_off), if (automationAllowed) QuotaGreen else null
         ) { onNavigate(SettingsSection.ANDROID_AUTOMATION) }
     )
@@ -495,11 +494,11 @@ internal fun TermuxApiSubScreen(cardBg: Color, cardBorder: BorderStroke) {
         }
         SettingsSectionTitle("安装状态")
         DevToolMenu(listOf(
-            DevToolEntry("termux-api", Icons.Outlined.Terminal, if (packageInstalled) "已安装" else "未安装",
+            DevToolEntry("termux-api", DsRoundedIcons.Terminal, if (packageInstalled) "已安装" else "未安装",
                 packageInstalled, statusOnly = packageInstalled) {
                 activeCommandExecution = context.getString(R.string.settings_termux_install_title) to "pkg install -y termux-api"
             },
-            DevToolEntry("Termux:API 独立应用", Icons.Outlined.PhoneAndroid, if (appInstalled) "已安装" else "未安装",
+            DevToolEntry("Termux:API 独立应用", DsRoundedIcons.Device, if (appInstalled) "已安装" else "未安装",
                 appInstalled, statusOnly = appInstalled) {
                 try { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/Soda14615/Agclio/releases"))) }
                 catch (_: Exception) {}

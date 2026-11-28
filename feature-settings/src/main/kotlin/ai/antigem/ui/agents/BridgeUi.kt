@@ -218,7 +218,7 @@ fun AgyAccountCard(
                             ?.let { Text(it, fontSize = 12.sp, color = subtle) }
                     }
                     }
-                    AgentSettingAction(stringResource(R.string.accounts_ui_sign_out), Icons.Outlined.Logout,
+                    AgentSettingAction(stringResource(R.string.accounts_ui_sign_out), DsRoundedIcons.Logout,
                         destructive = true, onClick = onSignOut)
                 }
                 entry.isSignedOut -> {

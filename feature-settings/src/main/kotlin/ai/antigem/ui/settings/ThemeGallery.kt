@@ -167,7 +167,7 @@ internal fun ThemeCard(t: AppTheme, selected: Boolean, cardBg: Color, modifier: 
                     modifier = Modifier.size(18.dp).clip(CircleShape).clickable { onDelete() })
                 Spacer(Modifier.width(4.dp))
             }
-            if (selected) Icon(Icons.Filled.CheckCircle, stringResource(R.string.theme_gallery_in_use), tint = accent, modifier = Modifier.size(18.dp))
+            if (selected) Icon(DsRoundedIcons.Success, stringResource(R.string.theme_gallery_in_use), tint = accent, modifier = Modifier.size(18.dp))
         }
     }
 }

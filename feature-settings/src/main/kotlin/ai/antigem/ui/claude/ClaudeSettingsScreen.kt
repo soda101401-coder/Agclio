@@ -316,7 +316,7 @@ private fun AccountPage(deps: ClaudeSettingsDeps) {
                         auth.authMethod?.let { "通过 $it" }).joinToString(" · "))
                 }
             }
-            AgentSettingAction(stringResource(R.string.accounts_ui_sign_out), Icons.Outlined.Logout,
+            AgentSettingAction(stringResource(R.string.accounts_ui_sign_out), DsRoundedIcons.Logout,
                 enabled = !busy, destructive = true) { deps.account.logout() }
         } else {
             Hint(stringResource(R.string.claude_settings_screen_sign_in_with_your_claude_subscription_or))

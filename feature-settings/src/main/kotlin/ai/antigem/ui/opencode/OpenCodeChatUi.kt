@@ -4,15 +4,6 @@ import ai.antigem.ui.designsystem.DsRoundedIcons
 
 import ai.antigem.core.resources.R
 import androidx.compose.ui.res.stringResource
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.outlined.NoteAdd
-import androidx.compose.material.icons.outlined.EditNote
-import androidx.compose.material.icons.outlined.Extension
-import androidx.compose.material.icons.outlined.FolderOpen
-import androidx.compose.material.icons.outlined.Language
-import androidx.compose.material.icons.outlined.Shield
-import androidx.compose.material.icons.outlined.Terminal
-import androidx.compose.material.icons.outlined.TravelExplore
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
@@ -57,10 +48,10 @@ fun openCodeApprovalItems(pending: List<OpenCodeTranscript.Permission>, backend:
 
 private fun permissionTitle(action: String): Pair<ImageVector, String> = when (action) {
     "shell", "bash" -> DsRoundedIcons.Terminal to "要执行命令吗？"
-    "edit" -> Icons.Outlined.EditNote to "要修改文件吗？"
-    "write" -> Icons.AutoMirrored.Outlined.NoteAdd to "要创建文件吗？"
-    "webfetch" -> Icons.Outlined.Language to "要抓取网页吗？"
-    "websearch" -> Icons.Outlined.TravelExplore to "要搜索网页吗？"
+    "edit" -> DsRoundedIcons.Edit to "要修改文件吗？"
+    "write" -> DsRoundedIcons.Add to "要创建文件吗？"
+    "webfetch" -> DsRoundedIcons.Globe to "要抓取网页吗？"
+    "websearch" -> DsRoundedIcons.Search to "要搜索网页吗？"
     "read", "list", "glob", "grep" -> DsRoundedIcons.FolderOpen to "要读取吗？"
     "external_directory" -> DsRoundedIcons.FolderOpen to "要在项目外操作吗？"
     "skill" -> DsRoundedIcons.Extensions to "要使用技能吗？"

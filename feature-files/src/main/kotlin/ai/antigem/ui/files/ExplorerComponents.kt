@@ -114,7 +114,7 @@ internal fun EntryIcon(entry: ExplorerEntry, size: Dp, thumbnails: Boolean, corn
             if (entry.isDir) {
                 ExplorerFolderIcon(if (size <= 36.dp) 29.dp else size * 0.75f)
             } else {
-                Icon(FileKinds.icon(kind, entry.name), contentDescription = null,
+                Icon(fileKindIcon(kind, entry.name), contentDescription = null,
                     tint = tint, modifier = Modifier.size(size * 0.58f))
             }
         }
@@ -296,7 +296,7 @@ internal fun crumbsFor(path: String, home: String): List<Crumb> {
     val (root, rootPath) = when {
         home.isNotBlank() && (clean == home || clean.startsWith("$home/")) -> Crumb("主目录", home, DsRoundedIcons.Home) to home
         storage != null -> Crumb("内部存储", storage, DsRoundedIcons.Device) to storage
-        else -> Crumb("根目录", "/", Icons.Outlined.Storage) to "/"
+        else -> Crumb("根目录", "/", DsRoundedIcons.Storage) to "/"
     }
     val rest = clean.removePrefix(rootPath).trim('/').split('/').filter { it.isNotBlank() }
     val crumbs = mutableListOf(root)
@@ -330,7 +330,7 @@ internal fun BreadcrumbBar(
             modifier = Modifier.size(34.dp)
         ) {
             Box(contentAlignment = Alignment.Center) {
-                Icon(Icons.Outlined.SdStorage, contentDescription = stringResource(R.string.explorer_components_places), tint = MaterialTheme.colorScheme.onSurface, modifier = Modifier.size(19.dp))
+                Icon(DsRoundedIcons.SdCard, contentDescription = stringResource(R.string.explorer_components_places), tint = MaterialTheme.colorScheme.onSurface, modifier = Modifier.size(19.dp))
             }
         }
         Spacer(Modifier.width(8.dp))
@@ -455,4 +455,26 @@ internal fun SheetRow(icon: ImageVector, title: String, subtitle: String? = null
             if (subtitle != null) Text(subtitle, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
+}
+
+internal fun fileKindIcon(kind: FileKind, name: String = ""): ImageVector = when (kind) {
+    FileKind.FOLDER -> DsRoundedIcons.Folder
+    FileKind.CODE -> when (FileKinds.extOf(name)) {
+        "sh", "bash", "zsh", "fish", "bat", "ps1" -> DsRoundedIcons.Terminal
+        "html", "htm", "css", "scss", "vue", "svelte" -> Icons.Outlined.Html
+        "js", "mjs", "cjs", "jsx", "ts", "tsx" -> Icons.Outlined.Javascript
+        else -> DsRoundedIcons.Code
+    }
+    FileKind.TEXT -> Icons.Outlined.Article
+    FileKind.MARKDOWN -> Icons.Outlined.Description
+    FileKind.DATA -> Icons.Outlined.DataObject
+    FileKind.IMAGE -> DsRoundedIcons.Image
+    FileKind.VIDEO -> Icons.Outlined.Movie
+    FileKind.AUDIO -> Icons.Outlined.MusicNote
+    FileKind.ARCHIVE -> Icons.Outlined.FolderZip
+    FileKind.PDF -> Icons.Outlined.PictureAsPdf
+    FileKind.DOCUMENT -> Icons.Outlined.TextSnippet
+    FileKind.APK -> Icons.Outlined.Android
+    FileKind.FONT -> Icons.Outlined.FontDownload
+    FileKind.BINARY -> DsRoundedIcons.File
 }

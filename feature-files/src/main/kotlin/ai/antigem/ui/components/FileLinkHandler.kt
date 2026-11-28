@@ -1,5 +1,7 @@
 package ai.antigem.ui.components
 
+import ai.antigem.ui.files.fileKindIcon
+
 import ai.antigem.ui.designsystem.DsRoundedIcons
 
 import ai.antigem.theme.AppColors
@@ -139,7 +141,7 @@ fun FileDetailsDialog(
             ) {
                 Box(contentAlignment = Alignment.Center) {
                     Icon(
-                        imageVector = ai.antigem.data.files.FileKinds.icon(kind, details.name),
+                        imageVector = fileKindIcon(kind, details.name),
                         contentDescription = null,
                         tint = AppColors.primary,
                         modifier = Modifier.size(20.dp)

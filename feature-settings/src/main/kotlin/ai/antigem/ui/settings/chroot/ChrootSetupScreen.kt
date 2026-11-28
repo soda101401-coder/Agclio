@@ -342,7 +342,7 @@ fun ChrootSetupScreen(
                         checking -> DsLoadingRow("正在检查（请接受 root 管理器的授权请求）…")
                         probe == null -> Text("尚未检查", style = AntiGemDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         probe?.rootOk != true -> {
-                            DsHintBanner(text = probe?.error ?: "没有 root 权限", icon = Icons.Outlined.ErrorOutline, tone = DsStatusTone.DANGER)
+                            DsHintBanner(text = probe?.error ?: "没有 root 权限", icon = DsRoundedIcons.Error, tone = DsStatusTone.DANGER)
                         }
                         else -> {
                             val p = probe!!
@@ -527,7 +527,7 @@ fun ChrootSetupScreen(
                 }
 
                 // ---------------- packages
-                ChrootSection("软件包", "rootfs 就绪后立即通过 apt 安装（之后还可以再添加）", Icons.Outlined.Inventory2) {
+                ChrootSection("软件包", "rootfs 就绪后立即通过 apt 安装（之后还可以再添加）", DsRoundedIcons.Package) {
                     Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(vertical = 4.dp)) {
                         DsCheckbox(checked = true, onCheckedChange = null, enabled = false)
                         Column(Modifier.weight(1f)) {
@@ -597,7 +597,7 @@ private fun InstallProgress(
     ChrootSection(
         when { finished -> "Ubuntu chroot 已就绪"; error != null -> "安装已停止"; else -> "正在安装…" },
         if (finished) "从现在起桥接和终端都会使用它（可在 设置 → 智能体运行位置 中切换）" else null,
-        if (finished) Icons.Filled.CheckCircle else if (error != null) Icons.Filled.Error else Icons.Outlined.Inventory2,
+        if (finished) DsRoundedIcons.Success else if (error != null) DsRoundedIcons.Error else DsRoundedIcons.Package,
         tint = if (finished) AppColors.success else if (error != null) AppColors.danger else AppColors.primary
     ) {
         ChrootInstallStep.entries.forEach { s ->
@@ -611,7 +611,7 @@ private fun InstallProgress(
                     Box(Modifier.size(DsRoundedIcons.settingsSize), contentAlignment = Alignment.Center) {
                         when {
                             isDone -> Icon(DsRoundedIcons.Check, null, tint = AppColors.success, modifier = Modifier.size(DsRoundedIcons.settingsSize))
-                            failed -> Icon(Icons.Filled.Error, null, tint = AppColors.danger, modifier = Modifier.size(DsRoundedIcons.settingsSize))
+                            failed -> Icon(DsRoundedIcons.Error, null, tint = AppColors.danger, modifier = Modifier.size(DsRoundedIcons.settingsSize))
                             else -> Text("·", color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                     }
@@ -633,7 +633,7 @@ private fun InstallProgress(
         }
         if (error != null) {
             Spacer(Modifier.height(8.dp))
-            DsHintBanner(text = error, icon = Icons.Outlined.ErrorOutline, tone = DsStatusTone.DANGER)
+            DsHintBanner(text = error, icon = DsRoundedIcons.Error, tone = DsStatusTone.DANGER)
         }
     }
     ChrootSection("日志", null) { ChrootLog(logs, maxHeight = 320) }

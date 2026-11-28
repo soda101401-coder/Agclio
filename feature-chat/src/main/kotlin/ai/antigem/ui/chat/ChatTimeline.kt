@@ -328,7 +328,7 @@ internal fun ChatTimeline(
                                 if (loadError != null && engineStatus?.pending != true) {
                                     SelectionContainer {
                                         DsEmptyState(
-                                            icon = Icons.Default.CloudOff,
+                                            icon = DsRoundedIcons.Disconnected,
                                             title = stringResource(R.string.chat_screen_unable_to_load_chat),
                                             subtitle = loadError.takeUnless { it == engineStatus?.detail },
                                             actionLabel = stringResource(R.string.chat_screen_retry_loading),
@@ -341,7 +341,7 @@ internal fun ChatTimeline(
                                     }
                                 } else if (engineStatus == null && state.connectingAcp) {
                                     DsEmptyState(
-                                        icon = Icons.Default.Sync,
+                                        icon = DsRoundedIcons.Refresh,
                                         title = stringResource(R.string.notification_connecting)
                                     )
                                 } else if (engineStatus == null) {
@@ -899,7 +899,7 @@ internal fun ChatTimeline(
                 ) {
                     DsHintBanner(
                         text = if (isReconnecting) stringResource(R.string.chat_screen_connecting_to_antigravity) else stringResource(R.string.chat_screen_antigravity_disconnected),
-                        icon = if (isReconnecting) Icons.Outlined.Sync else Icons.Outlined.CloudOff,
+                        icon = if (isReconnecting) DsRoundedIcons.Refresh else DsRoundedIcons.Disconnected,
                         tone = if (isReconnecting) DsStatusTone.NEUTRAL else DsStatusTone.DANGER,
                         actionLabel = if (!isReconnecting) stringResource(R.string.chat_screen_reconnect) else null,
                         onAction = if (!isReconnecting) { { viewModel.retryConnections() } } else null,

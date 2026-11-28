@@ -59,13 +59,10 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Backup
-import androidx.compose.material.icons.outlined.Build
 import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.ErrorOutline
-import androidx.compose.material.icons.outlined.ExitToApp
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.Inventory2
 import androidx.compose.material.icons.outlined.Memory
@@ -357,7 +354,7 @@ fun ChrootManageScreen(
             } else {
                 DsHintBanner(
                     text = if (t.exitCode == 0) "已完成" else "失败（退出码 ${t.exitCode}）",
-                    icon = if (t.exitCode == 0) Icons.Outlined.CheckCircle else Icons.Outlined.ErrorOutline,
+                    icon = if (t.exitCode == 0) DsRoundedIcons.Success else DsRoundedIcons.Error,
                     tone = if (t.exitCode == 0) DsStatusTone.SUCCESS else DsStatusTone.DANGER
                 )
             }
@@ -405,7 +402,7 @@ fun ChrootManageScreen(
                 Spacer(Modifier.height(6.dp))
                 DsHintBanner(
                     text = text,
-                    icon = if (isError) Icons.Outlined.ErrorOutline else Icons.Outlined.CheckCircle,
+                    icon = if (isError) DsRoundedIcons.Error else DsRoundedIcons.Success,
                     tone = if (isError) DsStatusTone.DANGER else DsStatusTone.SUCCESS
                 )
             }
@@ -578,7 +575,7 @@ fun ChrootManageScreen(
         ChrootSection(
             "备份与恢复",
             "打包此 Ubuntu 完整文件系统（不含 /sdcard、USB、/proc 及共享文件夹）",
-            Icons.Outlined.Backup, AppColors.info, cardBg, cardBorder
+            DsRoundedIcons.BackupRestore, AppColors.info, cardBg, cardBorder
         ) {
             ChrootManager.BackupFormat.entries.forEach { f ->
                 ChrootRadioRow(f.label, null, backupFormat == f) { backupFormat = f }
@@ -618,7 +615,7 @@ fun ChrootManageScreen(
         ChrootUserSection(install, cardBg, cardBorder)
 
         // ---------------- exit
-        ChrootSection("Agclio 退出时", "从菜单或通知退出时的 chroot 行为（划掉 App 不会停止运行）", Icons.Outlined.ExitToApp, AppColors.warning, cardBg, cardBorder) {
+        ChrootSection("Agclio 退出时", "从菜单或通知退出时的 chroot 行为（划掉 App 不会停止运行）", DsRoundedIcons.Power, AppColors.warning, cardBg, cardBorder) {
             ChrootExitBehavior.entries.forEach { b ->
                 ChrootRadioRow(b.label, b.description, exitBehavior == b) {
                     exitBehavior = b
@@ -656,7 +653,7 @@ fun ChrootManageScreen(
         }
 
         // ---------------- repair, about
-        ChrootSection("修复", "重新配置网络组、用户（Agclio 的 uid）、DNS 和桥接", Icons.Outlined.Build, AppColors.accentAlt, cardBg, cardBorder) {
+        ChrootSection("修复", "重新配置网络组、用户（Agclio 的 uid）、DNS 和桥接", DsRoundedIcons.AutoFix, AppColors.accentAlt, cardBg, cardBorder) {
             DsButton(
                 text = "修复",
                 kind = DsButtonKind.SECONDARY,
@@ -780,7 +777,7 @@ private fun ChrootPackagesSection(install: ChrootInstall, cardBg: Color, cardBor
     var bundles by remember { mutableStateOf(emptySet<ChrootPackageBundle>()) }
     var extra by remember { mutableStateOf("") }
     val names = extra.split(Regex("[\\s,]+")).filter { it.isNotBlank() }
-    ChrootSection("软件包", "chroot 内使用 apt（以 root 身份）", Icons.Outlined.Inventory2, AppColors.success, cardBg, cardBorder) {
+    ChrootSection("软件包", "chroot 内使用 apt（以 root 身份）", DsRoundedIcons.Package, AppColors.success, cardBg, cardBorder) {
         ChrootPackageBundle.entries.forEach { b ->
             Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
                 DsCheckbox(checked = b in bundles, onCheckedChange = { on -> bundles = if (on) bundles + b else bundles - b })

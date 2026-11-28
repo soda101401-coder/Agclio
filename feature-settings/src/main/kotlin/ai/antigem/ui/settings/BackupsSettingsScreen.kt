@@ -61,10 +61,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.*
-import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -392,7 +388,7 @@ private fun BackupsSubScreen(
             when (index) {
                 0 -> DsSettingsRow(
                     title = stringResource(R.string.settings_dialog_back_up_environment),
-                    icon = Icons.Outlined.Inventory2,
+                    icon = DsRoundedIcons.Package,
                     showChevron = true,
                     onClick = {
                         if (isAnyServerRunning) {
@@ -417,7 +413,7 @@ private fun BackupsSubScreen(
                 )
                 2 -> DsSettingsRow(
                     title = stringResource(R.string.agclio_ui_backup_restore_chats_title),
-                    icon = Icons.Outlined.SettingsBackupRestore,
+                    icon = DsRoundedIcons.BackupRestore,
                     showChevron = true,
                     onClick = {
                         if (isAnyServerRunning) {
@@ -433,7 +429,7 @@ private fun BackupsSubScreen(
         DsSettingsGroup(1, containerColor = cardBg) {
             DsSettingsRow(
                 title = stringResource(R.string.agclio_ui_backup_projects),
-                icon = Icons.Outlined.Workspaces,
+                icon = DsRoundedIcons.Workspace,
                 showChevron = true,
                 onClick = { showProjectsBackupRestoreDialog = true }
             )
@@ -1211,7 +1207,7 @@ private fun ProjectsBackupRestorePage(
                             modifier = Modifier.fillMaxWidth(),
                             kind = if (conflictStrategy == "overwrite") DsButtonKind.DANGER else DsButtonKind.PRIMARY,
                             enabled = restoreZipPath.isNotBlank(),
-                            leadingIcon = Icons.Outlined.SettingsBackupRestore
+                            leadingIcon = DsRoundedIcons.BackupRestore
                         )
                     }
                 }

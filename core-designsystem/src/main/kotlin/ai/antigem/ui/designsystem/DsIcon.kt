@@ -181,6 +181,45 @@ object DsRoundedIcons {
     val Filter by lazy { outline("Filter", "M3.5 6H20.5M7 12H17M10.5 18H13.5") }
     val SidebarCollapsed by lazy { outline("SidebarCollapsed", "M6.5 4H17.5A3.5 3.5 0 0 1 21 7.5V16.5A3.5 3.5 0 0 1 17.5 20H6.5A3.5 3.5 0 0 1 3 16.5V7.5A3.5 3.5 0 0 1 6.5 4Z", dot = "M6.95 7H6.95A0.95 0.95 0 0 1 7.9 7.95V16.05A0.95 0.95 0 0 1 6.95 17H6.95A0.95 0.95 0 0 1 6 16.05V7.95A0.95 0.95 0 0 1 6.95 7Z") }
     val SidebarExpanded by lazy { outline("SidebarExpanded", "M6.5 4H17.5A3.5 3.5 0 0 1 21 7.5V16.5A3.5 3.5 0 0 1 17.5 20H6.5A3.5 3.5 0 0 1 3 16.5V7.5A3.5 3.5 0 0 1 6.5 4Z", dot = "M7.6 7H9.4A1.6 1.6 0 0 1 11 8.6V15.4A1.6 1.6 0 0 1 9.4 17H7.6A1.6 1.6 0 0 1 6 15.4V8.6A1.6 1.6 0 0 1 7.6 7Z") }
+    // Lucide-derived V2 supplement; ISC/MIT notices in docs/licenses/lucide.txt.
+    val Reasoning by lazy { outline("Reasoning", "M12 13h4 M12 18h6a2 2 0 0 1 2 2v1 M12 8h8 M12 9a4.17 4.17 0 0 1-3 4 M16 8V5a2 2 0 0 1 2-2 M6 18a4 4 0 0 1-2-7.465 M6.004 5.125a4 4 0 0 0-2.526 5.77 M6.294 6.294A3 3 0 1 1 12 5v13a4 4 0 1 1-7.967-.518", dot = "M15.4 13a0.6 0.6 0 1 0 1.2 0a0.6 0.6 0 1 0 -1.2 0Z M17.4 3a0.6 0.6 0 1 0 1.2 0a0.6 0.6 0 1 0 -1.2 0Z M19.4 21a0.6 0.6 0 1 0 1.2 0a0.6 0.6 0 1 0 -1.2 0Z M19.4 8a0.6 0.6 0 1 0 1.2 0a0.6 0.6 0 1 0 -1.2 0Z") }
+    val Lightbulb by lazy { outline("Lightbulb", "M15 14c.2-1 .7-1.7 1.5-2.5 1-.9 1.5-2.2 1.5-3.5A6 6 0 0 0 6 8c0 1 .2 2.2 1.5 3.5.7.7 1.3 1.5 1.5 2.5 M9 18h6 M10 22h4") }
+    val Plan by lazy { outline("Plan", "M14.106 5.553a2 2 0 0 0 1.788 0l3.659-1.83A1 1 0 0 1 21 4.619v12.764a1 1 0 0 1-.553.894l-4.553 2.277a2 2 0 0 1-1.788 0l-4.212-2.106a2 2 0 0 0-1.788 0l-3.659 1.83A1 1 0 0 1 3 19.381V6.618a1 1 0 0 1 .553-.894l4.553-2.277a2 2 0 0 1 1.788 0z M15 5.764v15 M9 3.236v15") }
+    val Reply by lazy { outline("Reply", "M20 18v-2a4 4 0 0 0-4-4H4 M9 17l-5-5 5-5", mirror = true) }
+    val Hand by lazy { outline("Hand", "M18 11V6a2 2 0 0 0-2-2a2 2 0 0 0-2 2 M14 10V4a2 2 0 0 0-2-2a2 2 0 0 0-2 2v2 M10 10.5V6a2 2 0 0 0-2-2a2 2 0 0 0-2 2v8 M18 8a2 2 0 1 1 4 0v6a8 8 0 0 1-8 8h-2c-2.8 0-4.5-.86-5.99-2.34l-3.6-3.6a2 2 0 0 1 2.83-2.82L7 15") }
+    val CircleMinus by lazy { outline("CircleMinus", "M3 12a9 9 0 1 0 18 0a9 9 0 1 0 -18 0Z M8 12h8") }
+    val Help by lazy { outline("Help", "M3 12a9 9 0 1 0 18 0a9 9 0 1 0 -18 0Z M9 9.5a3 2.5 0 0 1 6 0c0 2-2 2-3 3.5", dot = "M11.1 17a0.9 0.9 0 1 0 1.8 0a0.9 0.9 0 1 0 -1.8 0Z") }
+    val Wrench by lazy { outline("Wrench", "M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.106-3.105c.32-.322.863-.22.983.218a6 6 0 0 1-8.259 7.057l-7.91 7.91a1 1 0 0 1-2.999-3l7.91-7.91a6 6 0 0 1 7.057-8.259c.438.12.54.662.219.984z") }
+    val FolderArchive by lazy { outline("FolderArchive", "M13 19a2 2 0 1 0 4 0a2 2 0 1 0 -4 0Z M20.9 19.8A2 2 0 0 0 22 18V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2h5.1 M15 11v-1 M15 17v-2") }
+    val FolderMove by lazy { outline("FolderMove", "M2 13h8 M2 9V5a2 2 0 0 1 2-2h3.9a2 2 0 0 1 1.69.9l.81 1.2a2 2 0 0 0 1.67.9H20a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2v-1 M7 16l3-3-3-3", mirror = true) }
+    val FolderRestore by lazy { outline("FolderRestore", "M2 13h8 M2 7.37V5a2 2 0 0 1 2-2h3.9a2 2 0 0 1 1.69.9l.81 1.2a2 2 0 0 0 1.67.9H20a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H4a2 2 0 0 1-1.796-1 M5 10l-3 3 3 3", mirror = true) }
+    val Tabs by lazy { outline("Tabs", "M5 3H19Q21 3 21 5V19Q21 21 19 21H5Q3 21 3 19V5Q3 3 5 3Z M3 9h18 M9 21V9") }
+    val SearchOff by lazy { outline("SearchOff", "M3 11a8 8 0 1 0 16 0a8 8 0 1 0 -16 0Z M13.5 8.5l-5 5 M8.5 8.5l5 5 M21 21l-4.3-4.3") }
+    val Deselect by lazy { outline("Deselect", "M5 3a2 2 0 0 0-2 2 M19 3a2 2 0 0 1 2 2 M21 19a2 2 0 0 1-2 2 M5 21a2 2 0 0 1-2-2 M9 3h1 M9 21h1 M14 3h1 M14 21h1 M3 9v1 M21 9v1 M3 14v1 M21 14v1") }
+    val Monitor by lazy { outline("Monitor", "M4 3H20Q22 3 22 5V15Q22 17 20 17H4Q2 17 2 15V5Q2 3 4 3Z M8 21H16 M12 17V21") }
+    val Skip by lazy { outline("Skip", "M21 4v16 M6.029 4.285A2 2 0 0 0 3 6v12a2 2 0 0 0 3.029 1.715l9.997-5.998a2 2 0 0 0 .003-3.432z") }
+    val Replace by lazy { outline("Replace", "M14 4a1 1 0 0 1 1-1 M15 10a1 1 0 0 1-1-1 M21 4a1 1 0 0 0-1-1 M21 9a1 1 0 0 1-1 1 M3 7l3 3 3-3 M6 10V5a2 2 0 0 1 2-2h2 M4 14H9Q10 14 10 15V20Q10 21 9 21H4Q3 21 3 20V15Q3 14 4 14Z") }
+    val Clock by lazy { outline("Clock", "M3 12a9 9 0 1 0 18 0a9 9 0 1 0 -18 0Z M12 6v6l4 2") }
+    val Rocket by lazy { outline("Rocket", "M12 15v5s3.03-.55 4-2c1.08-1.62 0-5 0-5 M4.5 16.5c-1.5 1.26-2 5-2 5s3.74-.5 5-2c.71-.84.7-2.13-.09-2.91a2.18 2.18 0 0 0-2.91-.09 M9 12a22 22 0 0 1 2-3.95A12.88 12.88 0 0 1 22 2c0 2.72-.78 7.5-6 11a22.4 22.4 0 0 1-4 2z M9 12H4s.55-3.03 2-4c1.62-1.08 5 .05 5 .05") }
+    val Contrast by lazy { outline("Contrast", "M3 12a9 9 0 1 0 18 0a9 9 0 1 0 -18 0Z M12 18a6 6 0 0 0 0-12v12z") }
+    val Vibrate by lazy { outline("Vibrate", "M10 5H14Q16 5 16 7V17Q16 19 14 19H10Q8 19 8 17V7Q8 5 10 5Z M2 8l2 2-2 2 2 2-2 2 M22 8l-2 2 2 2-2 2 2 2") }
+    val Cable by lazy { outline("Cable", "M17 19a1 1 0 0 1-1-1v-2a2 2 0 0 1 2-2h2a2 2 0 0 1 2 2v2a1 1 0 0 1-1 1z M17 21v-2 M19 14V6.5a3.5 3.5 0 0 0-7 0v11a3.5 3.5 0 0 1-7 0V10 M21 21v-2 M3 5V3 M4 10a2 2 0 0 1-2-2V6a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2a2 2 0 0 1-2 2z M7 5V3") }
+    val Brush by lazy { outline("Brush", "M11 10l3 3 M6.5 21A3.5 3.5 0 1 0 3 17.5a2.62 2.62 0 0 1-.708 1.792A1 1 0 0 0 3 21z M9.969 17.031 21.378 5.624a1 1 0 0 0-3.002-3.002L6.967 14.031") }
+    val Store by lazy { outline("Store", "M15 21v-5a1 1 0 0 0-1-1h-4a1 1 0 0 0-1 1v5 M17.774 10.31a1.12 1.12 0 0 0-1.549 0 2.5 2.5 0 0 1-3.451 0 1.12 1.12 0 0 0-1.548 0 2.5 2.5 0 0 1-3.452 0 1.12 1.12 0 0 0-1.549 0 2.5 2.5 0 0 1-3.77-3.248l2.889-4.184A2 2 0 0 1 7 2h10a2 2 0 0 1 1.653.873l2.895 4.192a2.5 2.5 0 0 1-3.774 3.244 M4 10.95V19a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-8.05") }
+    val Palette by lazy { outline("Palette", "M12 22a1 1 0 0 1 0-20 10 9 0 0 1 10 9 5 5 0 0 1-5 5h-2.25a1.75 1.75 0 0 0-1.4 2.8l.3.4a1.75 1.75 0 0 1-1.4 2.8z", dot = "M12.5 6.5a1 1 0 1 0 2 0a1 1 0 1 0 -2 0Z M16.5 10.5a1 1 0 1 0 2 0a1 1 0 1 0 -2 0Z M5.5 12.5a1 1 0 1 0 2 0a1 1 0 1 0 -2 0Z M7.5 7.5a1 1 0 1 0 2 0a1 1 0 1 0 -2 0Z") }
+    val Sun by lazy { outline("Sun", "M8 12a4 4 0 1 0 8 0a4 4 0 1 0 -8 0Z M12 2v2 M12 20v2 M4.93 4.93l1.41 1.41 M17.66 17.66l1.41 1.41 M2 12h2 M20 12h2 M6.34 17.66l-1.41 1.41 M19.07 4.93l-1.41 1.41") }
+    val SystemTheme by lazy { outline("SystemTheme", "M12 2v2 M14.837 16.385a6 6 0 1 1-7.223-7.222c.624-.147.97.66.715 1.248a4 4 0 0 0 5.26 5.259c.589-.255 1.396.09 1.248.715 M16 12a4 4 0 0 0-4-4 M19 5l-1.256 1.256 M20 12h2") }
+    val NotificationsOff by lazy { outline("NotificationsOff", "M10.268 21a2 2 0 0 0 3.464 0 M17 17H4a1 1 0 0 1-.74-1.673C4.59 13.956 6 12.499 6 8a6 6 0 0 1 .258-1.742 M2 2l20 20 M8.668 3.01A6 6 0 0 1 18 8c0 2.687.77 4.653 1.707 6.05") }
+    val Key by lazy { outline("Key", "M2.586 17.414A2 2 0 0 0 2 18.828V21a1 1 0 0 0 1 1h3a1 1 0 0 0 1-1v-1a1 1 0 0 1 1-1h1a1 1 0 0 0 1-1v-1a1 1 0 0 1 1-1h.172a2 2 0 0 0 1.414-.586l.814-.814a6.5 6.5 0 1 0-4-4z", dot = "M15.6 7.5a0.9 0.9 0 1 0 1.8 0a0.9 0.9 0 1 0 -1.8 0Z") }
+    val Globe by lazy { outline("Globe", "M2 12a10 10 0 1 0 20 0a10 10 0 1 0 -20 0Z M12 2a14.5 14.5 0 0 0 0 20 14.5 14.5 0 0 0 0-20 M2 12h20") }
+    val Gauge by lazy { outline("Gauge", "M12 14l4-4 M3.34 19a10 10 0 1 1 17.32 0") }
+    val Usage by lazy { outline("Usage", "M21 12c.552 0 1.005-.449.95-.998a10 10 0 0 0-8.953-8.951c-.55-.055-.998.398-.998.95v8a1 1 0 0 0 1 1z M21.21 15.89A10 10 0 1 1 8 2.83") }
+    val Bug by lazy { outline("Bug", "M12 20v-9 M14 7a4 4 0 0 1 4 4v3a6 6 0 0 1-12 0v-3a4 4 0 0 1 4-4z M14.12 3.88 16 2 M21 21a4 4 0 0 0-3.81-4 M21 5a4 4 0 0 1-3.55 3.97 M22 13h-4 M3 21a4 4 0 0 1 3.81-4 M3 5a4 4 0 0 0 3.55 3.97 M6 13H2 M8 2l1.88 1.88 M9 7.13V6a3 3 0 1 1 6 0v1.13") }
+    val Touch by lazy { outline("Touch", "M14 4.1 12 6 M5.1 8l-2.9-.8 M6 12l-1.9 2 M7.2 2.2 8 5.1 M9.037 9.69a.498.498 0 0 1 .653-.653l11 4.5a.5.5 0 0 1-.074.949l-4.349 1.041a1 1 0 0 0-.74.739l-1.04 4.35a.5.5 0 0 1-.95.074z") }
+    val Repository by lazy { outline("Repository", "M9 18a3 3 0 1 0 6 0a3 3 0 1 0 -6 0Z M3 6a3 3 0 1 0 6 0a3 3 0 1 0 -6 0Z M15 6a3 3 0 1 0 6 0a3 3 0 1 0 -6 0Z M18 9v2c0 .6-.4 1-1 1H7c-.6 0-1-.4-1-1V9 M12 12v3") }
+    val Power by lazy { outline("Power", "M12 2v10 M18.4 6.6a9 9 0 1 1-12.77.04") }
+    val ClearList by lazy { outline("ClearList", "M16 5H3 M11 12H3 M16 19H3 M15.5 9.5l5 5 M20.5 9.5l-5 5") }
+
 }
 
 /** Semantic action-to-vector mapping; approved shapes override Material fallbacks.
@@ -305,7 +344,44 @@ enum class DsIconKind(private val provider: () -> ImageVector) {
     Logout({ DsRoundedIcons.Logout }),
     Filter({ DsRoundedIcons.Filter }),
     SidebarCollapsed({ DsRoundedIcons.SidebarCollapsed }),
-    SidebarExpanded({ DsRoundedIcons.SidebarExpanded });
+    SidebarExpanded({ DsRoundedIcons.SidebarExpanded }),
+    Reasoning({ DsRoundedIcons.Reasoning }),
+    Lightbulb({ DsRoundedIcons.Lightbulb }),
+    Plan({ DsRoundedIcons.Plan }),
+    Reply({ DsRoundedIcons.Reply }),
+    Hand({ DsRoundedIcons.Hand }),
+    CircleMinus({ DsRoundedIcons.CircleMinus }),
+    Help({ DsRoundedIcons.Help }),
+    Wrench({ DsRoundedIcons.Wrench }),
+    FolderArchive({ DsRoundedIcons.FolderArchive }),
+    FolderMove({ DsRoundedIcons.FolderMove }),
+    FolderRestore({ DsRoundedIcons.FolderRestore }),
+    Tabs({ DsRoundedIcons.Tabs }),
+    SearchOff({ DsRoundedIcons.SearchOff }),
+    Deselect({ DsRoundedIcons.Deselect }),
+    Monitor({ DsRoundedIcons.Monitor }),
+    Skip({ DsRoundedIcons.Skip }),
+    Replace({ DsRoundedIcons.Replace }),
+    Clock({ DsRoundedIcons.Clock }),
+    Rocket({ DsRoundedIcons.Rocket }),
+    Contrast({ DsRoundedIcons.Contrast }),
+    Vibrate({ DsRoundedIcons.Vibrate }),
+    Cable({ DsRoundedIcons.Cable }),
+    Brush({ DsRoundedIcons.Brush }),
+    Store({ DsRoundedIcons.Store }),
+    Palette({ DsRoundedIcons.Palette }),
+    Sun({ DsRoundedIcons.Sun }),
+    SystemTheme({ DsRoundedIcons.SystemTheme }),
+    NotificationsOff({ DsRoundedIcons.NotificationsOff }),
+    Key({ DsRoundedIcons.Key }),
+    Globe({ DsRoundedIcons.Globe }),
+    Gauge({ DsRoundedIcons.Gauge }),
+    Usage({ DsRoundedIcons.Usage }),
+    Bug({ DsRoundedIcons.Bug }),
+    Touch({ DsRoundedIcons.Touch }),
+    Repository({ DsRoundedIcons.Repository }),
+    Power({ DsRoundedIcons.Power }),
+    ClearList({ DsRoundedIcons.ClearList });
 
     val vector: ImageVector get() = provider()
 }

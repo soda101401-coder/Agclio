@@ -44,7 +44,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.CheckCircle
@@ -54,7 +53,6 @@ import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.ErrorOutline
-import androidx.compose.material.icons.outlined.NetworkCheck
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -386,7 +384,7 @@ private fun ProviderCard(
             kind = DsButtonKind.TEXT,
             enabled = !testing,
             loading = testing,
-            leadingIcon = Icons.Outlined.NetworkCheck
+            leadingIcon = DsRoundedIcons.Gauge
         )
         result?.let { TestResultView(it) }
     }
@@ -402,7 +400,7 @@ private fun TestResultView(r: ClaudeProviderTestResult) {
     val color = if (r.ok) QuotaGreen else QuotaRed
     DsGroupedCard {
         Row(Modifier.padding(10.dp), verticalAlignment = Alignment.Top) {
-            Icon(if (r.ok) Icons.Outlined.CheckCircle else Icons.Outlined.ErrorOutline, null, tint = color, modifier = Modifier.size(18.dp))
+            Icon(if (r.ok) DsRoundedIcons.Success else DsRoundedIcons.Error, null, tint = color, modifier = Modifier.size(18.dp))
             Spacer(Modifier.width(8.dp))
             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 if (r.ok) {
@@ -637,7 +635,7 @@ private fun ProviderEditor(
                             kind = DsButtonKind.SECONDARY,
                             enabled = !testing && baseUrl.isNotBlank(),
                             loading = testing,
-                            leadingIcon = Icons.Outlined.NetworkCheck
+                            leadingIcon = DsRoundedIcons.Gauge
                         )
                         Text(
                             stringResource(R.string.claude_providers_page_sends_one_short_message_to_with_these, (models.firstOrNull()?.id ?: "下面输入的模型 ID").toString()),

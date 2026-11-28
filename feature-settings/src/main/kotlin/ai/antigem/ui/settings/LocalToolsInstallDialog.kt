@@ -145,8 +145,8 @@ fun LocalToolsInstallDialog(
                 ) {
                     Icon(
                         imageVector = when (installerState) {
-                            is LocalInstallerState.Success -> Icons.Default.CheckCircle
-                            is LocalInstallerState.Error -> Icons.Default.ErrorOutline
+                            is LocalInstallerState.Success -> DsRoundedIcons.Success
+                            is LocalInstallerState.Error -> DsRoundedIcons.Error
                             else -> DsRoundedIcons.Terminal
                         },
                         contentDescription = null,
@@ -273,7 +273,7 @@ fun LocalToolsInstallDialog(
                     is LocalInstallerState.Success -> {
                         DsHintBanner(
                             text = "${state.message}\n${stringResource(R.string.local_tools_install_dialog_installed_at, state.prefixPath.toString())}\n${stringResource(R.string.local_tools_install_dialog_disk_space, state.totalDiskUsageFormatted.toString())}",
-                            icon = Icons.Outlined.CheckCircle,
+                            icon = DsRoundedIcons.Success,
                             tone = DsStatusTone.SUCCESS
                         )
                     }
@@ -281,7 +281,7 @@ fun LocalToolsInstallDialog(
                     is LocalInstallerState.Error -> {
                         DsHintBanner(
                             text = state.errorMessage,
-                            icon = Icons.Outlined.ErrorOutline,
+                            icon = DsRoundedIcons.Error,
                             tone = DsStatusTone.DANGER
                         )
                     }

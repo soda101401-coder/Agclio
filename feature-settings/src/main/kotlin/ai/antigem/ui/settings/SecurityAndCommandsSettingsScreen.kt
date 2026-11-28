@@ -66,7 +66,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
-import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material.icons.outlined.*
@@ -237,7 +236,7 @@ internal fun DataProtectionSubScreen(
                         color = if (isAdminActive) QuotaGreen else MaterialTheme.colorScheme.onSurfaceVariant) },
                     showChevron = true, onClick = { showAdmin = true })
                 1 -> DsSettingsRow(stringResource(R.string.settings_dialog_app_info_clear_data_shield),
-                    icon = Icons.Outlined.CleaningServices, subtitle = stringResource(R.string.agclio_protection_clear_summary),
+                    icon = DsRoundedIcons.Brush, subtitle = stringResource(R.string.agclio_protection_clear_summary),
                     trailing = { DsSwitch(checked = isShieldEnabled, onCheckedChange = { enabled ->
                         ManageSpaceActivity.setShieldEnabled(context, enabled)
                         isShieldEnabled = ManageSpaceActivity.isShieldEnabled(context)
@@ -245,11 +244,11 @@ internal fun DataProtectionSubScreen(
             }
         }
         DsSettingsGroup(1, containerColor = cardBg) {
-            DsSettingsRow(stringResource(R.string.settings_dialog_open_space_manager_preview), icon = Icons.Outlined.Storage,
+            DsSettingsRow(stringResource(R.string.settings_dialog_open_space_manager_preview), icon = DsRoundedIcons.Storage,
                 showChevron = true, onClick = { showSpace = true })
         }
         DsSettingsGroup(1, containerColor = cardBg) {
-            DsSettingsRow(guideTitle, icon = Icons.Outlined.MenuBook, showChevron = true, onClick = { showGuide = true })
+            DsSettingsRow(guideTitle, icon = DsRoundedIcons.Skills, showChevron = true, onClick = { showGuide = true })
         }
     }
     if (showAdmin) SettingsSubPage(title = adminTitle, onBack = { showAdmin = false; showHelp = false; activationError = null }) {
@@ -278,7 +277,7 @@ internal fun DataProtectionSubScreen(
         Hint(stringResource(R.string.settings_dialog_why_enable_this_antigem_hosts_a_full))
         activationError?.let { Hint(it) }
         DsSettingsGroup(1, containerColor = cardBg) {
-            DsSettingsRow(stringResource(R.string.settings_dialog_open_app_info), icon = Icons.Outlined.Info,
+            DsSettingsRow(stringResource(R.string.settings_dialog_open_app_info), icon = DsRoundedIcons.About,
                 showChevron = true, onClick = ::openAppInfo)
         }
         if (Build.VERSION.SDK_INT >= 33 && !isAdminActive) DsGroupedCard(containerColor = cardBg) {
@@ -405,7 +404,7 @@ private fun CommandsSubScreen(
                         verticalArrangement = Arrangement.spacedBy(14.dp)
                     ) {
                         Icon(
-                            imageVector = Icons.Default.CloudOff,
+                            imageVector = DsRoundedIcons.Disconnected,
                             contentDescription = null,
                             tint = MaterialTheme.colorScheme.error,
                             modifier = Modifier.size(48.dp)

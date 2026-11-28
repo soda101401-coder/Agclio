@@ -290,13 +290,13 @@ fun FullScreenLocalToolsInstaller(
 
                     is LocalInstallerState.Success -> DsHintBanner(
                         text = stringResource(R.string.full_screen_local_tools_installer_the_terminal_the_ide_backend_and_the),
-                        icon = Icons.Outlined.CheckCircle,
+                        icon = DsRoundedIcons.Success,
                         tone = DsStatusTone.SUCCESS
                     )
 
                     is LocalInstallerState.Error -> DsHintBanner(
                         text = state.errorMessage,
-                        icon = Icons.Outlined.ErrorOutline,
+                        icon = DsRoundedIcons.Error,
                         tone = DsStatusTone.DANGER
                     )
             }
@@ -319,7 +319,7 @@ fun FullScreenLocalToolsInstaller(
 private fun InstallerHero(state: LocalInstallerState, mirrorChoice: Boolean = false) {
     val (icon, tint) = when (state) {
         is LocalInstallerState.Success -> DsRoundedIcons.Check to dsStatusContentColor(DsStatusTone.SUCCESS)
-        is LocalInstallerState.Error -> Icons.Default.ErrorOutline to dsStatusContentColor(DsStatusTone.DANGER)
+        is LocalInstallerState.Error -> DsRoundedIcons.Error to dsStatusContentColor(DsStatusTone.DANGER)
         else -> DsRoundedIcons.Runtime to DsRoundedIcons.foreground()
     }
     Icon(imageVector = icon, contentDescription = null, tint = tint, modifier = Modifier.size(48.dp))
@@ -392,7 +392,7 @@ private fun SourcePicker(
             }
         }
         SourceOption(
-            icon = Icons.Outlined.Bolt,
+            icon = DsRoundedIcons.Bolt,
             title = stringResource(R.string.settings_minimal_environment),
             tag = "~33 MB",
             description = stringResource(R.string.settings_minimal_environment_desc, LocalEnvironmentManager.getBootstrapArch()),

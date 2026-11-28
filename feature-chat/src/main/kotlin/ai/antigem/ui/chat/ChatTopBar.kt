@@ -56,15 +56,6 @@ import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.text.input.clearText
 import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.activity.compose.BackHandler
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.automirrored.outlined.OpenInNew
-import androidx.compose.material.icons.filled.*
-import androidx.compose.material.icons.outlined.*
-import androidx.compose.material.icons.rounded.Check
-import androidx.compose.material.icons.rounded.Code
-import androidx.compose.material.icons.rounded.KeyboardArrowDown
-import androidx.compose.material.icons.rounded.LightMode
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import ai.antigem.data.preferences.AuthPreferences
@@ -136,7 +127,6 @@ import ai.antigem.ui.components.ToolCallExpansionCache
 import ai.antigem.ui.components.CodeBlockExpansionCache
 import android.app.Activity
 import ai.antigem.ui.drawer.ArtifactsDrawerContent
-import androidx.compose.material.icons.outlined.Layers
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -670,7 +660,7 @@ internal fun ChatTopBar(
                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     DsCircleIconButton(
-                        icon = ComposeNewChatIcon,
+                        icon = DsRoundedIcons.Add,
                         contentDescription = stringResource(R.string.chat_screen_new_chat),
                         onClick = {
                             val currentId = currentConv?.id
@@ -714,40 +704,6 @@ internal fun allocateAgentCapsuleWidths(available: Int, minimum: List<Int>, pref
     return allocated
 }
 
-/**
- * Crisp Grok/ChatGPT-style square-with-pencil compose icon for the single top-right New Chat button.
- */
-private val ComposeNewChatIcon: androidx.compose.ui.graphics.vector.ImageVector by lazy {
-    androidx.compose.ui.graphics.vector.ImageVector.Builder(
-        name = "ComposeNewChat",
-        defaultWidth = 24.dp,
-        defaultHeight = 24.dp,
-        viewportWidth = 24f,
-        viewportHeight = 24f
-    ).apply {
-        val stroke = androidx.compose.ui.graphics.SolidColor(Color.Black)
-        // Rounded square frame with open top-right corner
-        addPath(
-            pathData = androidx.compose.ui.graphics.vector.PathParser().parsePathString(
-                "M11 4H6C4.895 4 4 4.895 4 6V18C4 19.105 4.895 20 6 20H18C19.105 20 20 19.105 20 18V13"
-            ).toNodes(),
-            stroke = stroke,
-            strokeLineWidth = 1.9f,
-            strokeLineCap = androidx.compose.ui.graphics.StrokeCap.Round,
-            strokeLineJoin = androidx.compose.ui.graphics.StrokeJoin.Round
-        )
-        // Pencil entering from top-right
-        addPath(
-            pathData = androidx.compose.ui.graphics.vector.PathParser().parsePathString(
-                "M18.5 3.5C19.328 2.672 20.672 2.672 21.5 3.5C22.328 4.328 22.328 5.672 21.5 6.5L12.5 15.5L9 16.5L10 13L18.5 3.5Z"
-            ).toNodes(),
-            stroke = stroke,
-            strokeLineWidth = 1.9f,
-            strokeLineCap = androidx.compose.ui.graphics.StrokeCap.Round,
-            strokeLineJoin = androidx.compose.ui.graphics.StrokeJoin.Round
-        )
-    }.build()
-}
 
 /** Top-bar choices reuse the anchored material and keep their actions pending until exit completes. */
 @Composable

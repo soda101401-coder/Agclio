@@ -45,20 +45,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
-import androidx.compose.material.icons.automirrored.outlined.Login
-import androidx.compose.material.icons.automirrored.outlined.OpenInNew
-import androidx.compose.material.icons.outlined.Add
-import androidx.compose.material.icons.outlined.CheckCircle
-import androidx.compose.material.icons.outlined.ContentCopy
-import androidx.compose.material.icons.outlined.Devices
-import androidx.compose.material.icons.outlined.Key
-import androidx.compose.material.icons.outlined.KeyboardArrowDown
-import androidx.compose.material.icons.outlined.Link
-import androidx.compose.material.icons.outlined.OpenInBrowser
-import androidx.compose.material.icons.outlined.Refresh
-import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -123,10 +109,10 @@ private val QUICK = listOf(
 private fun toast(msg: String, ok: Boolean = true) = AppToastHelper.showToast(msg, if (ok) ChatToastType.SUCCESS else ChatToastType.ERROR)
 
 private fun methodIcon(m: OpenCodeAuth.Method): ImageVector = when {
-    m.isKey -> Icons.Outlined.Key
+    m.isKey -> DsRoundedIcons.Key
     m.isExternal -> DsRoundedIcons.Link
-    m.looksLikeDeviceCode -> Icons.Outlined.Devices
-    else -> Icons.Outlined.OpenInBrowser
+    m.looksLikeDeviceCode -> DsRoundedIcons.Monitor
+    else -> DsRoundedIcons.External
 }
 
 private fun methodHint(m: OpenCodeAuth.Method, remote: Boolean): String = when {
@@ -201,7 +187,7 @@ fun OpenCodeProvidersPage(backend: OpenCodeChatBackend) {
                 val cred = creds.firstOrNull { it.id == conn.id }
                 val active = cred?.active ?: (integ.connections.size == 1)
                 Row(Modifier.fillMaxWidth().padding(vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Icon(if (active) Icons.Outlined.CheckCircle else Icons.AutoMirrored.Outlined.Login, null,
+                    Icon(if (active) DsRoundedIcons.Success else DsRoundedIcons.Login, null,
                         tint = if (active) AppColors.primary else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.4f), modifier = Modifier.size(16.dp))
                     Spacer(Modifier.width(8.dp))
                     Column(Modifier.weight(1f)) {
@@ -260,7 +246,7 @@ fun OpenCodeProvidersPage(backend: OpenCodeChatBackend) {
                     row.forEach { (id, title, hint) ->
                         val integ = byId.getValue(id)
                         ai.antigem.ui.settings.McpPresetTile(
-                            name = title, subtitle = hint, icon = Icons.AutoMirrored.Outlined.Login, accent = AppColors.primary,
+                            name = title, subtitle = hint, icon = DsRoundedIcons.Login, accent = AppColors.primary,
                             added = integ.connected, addedLabel = "已连接 · 点按可再加一个",
                             modifier = Modifier.weight(1f).fillMaxHeight()
                         ) { signingIn = integ }

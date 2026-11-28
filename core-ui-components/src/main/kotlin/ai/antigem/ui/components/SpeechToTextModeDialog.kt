@@ -77,7 +77,7 @@ fun SpeechToTextModeDialog(
                 SpeechModeOptionCard(
                     title = stringResource(R.string.speech_mode_auto_transcribe_title),
                     subtitle = stringResource(R.string.speech_mode_auto_transcribe_subtitle),
-                    icon = Icons.Rounded.GraphicEq,
+                    icon = DsRoundedIcons.AudioWave,
                     onClick = onSelectAutoTranscribe
                 )
 

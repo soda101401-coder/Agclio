@@ -356,10 +356,10 @@ fun PaseoSettingsScreen(backend: PaseoChatBackend) {
                         }
                         snapshot?.unsupportedOperations?.takeIf { it.isNotEmpty() }?.let {
                             DsHintBanner(text = stringResource(R.string.agclio_paseo_diag_unsupported, it.joinToString(", ")),
-                                icon = Icons.Outlined.WarningAmber, tone = DsStatusTone.WARNING)
+                                icon = DsRoundedIcons.Warning, tone = DsStatusTone.WARNING)
                         }
                         snapshot?.error?.let {
-                            DsHintBanner(text = stringResource(R.string.agclio_paseo_diag_error, it), icon = Icons.Outlined.ErrorOutline, tone = DsStatusTone.DANGER)
+                            DsHintBanner(text = stringResource(R.string.agclio_paseo_diag_error, it), icon = DsRoundedIcons.Error, tone = DsStatusTone.DANGER)
                         }
                     }
                 }
@@ -547,7 +547,7 @@ private fun PaseoToolsSetting(backend: PaseoChatBackend, connected: Boolean) {
     failure?.let {
         DsHintBanner(
             text = it,
-            icon = Icons.Outlined.ErrorOutline,
+            icon = DsRoundedIcons.Error,
             tone = DsStatusTone.DANGER,
             actionLabel = if (connected && !busy) stringResource(R.string.agclio_paseo_retry_read) else null,
             onAction = if (connected && !busy) { { scope.launch { load() } } } else null

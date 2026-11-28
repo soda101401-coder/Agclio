@@ -160,7 +160,7 @@ fun CloudPreviewChooser(
                 onClick = { port?.let(onOpenInBrowser) },
                 kind = DsButtonKind.OUTLINE,
                 enabled = port != null,
-                leadingIcon = Icons.Outlined.OpenInBrowser,
+                leadingIcon = DsRoundedIcons.External,
                 modifier = Modifier.fillMaxWidth()
             )
         }
@@ -196,7 +196,7 @@ fun CloudPreviewDialog(conversationId: String, suggestedPorts: List<Int>, initia
                     Text(stringResource(R.string.cloud_preview_preview), fontSize = 16.sp, modifier = Modifier.weight(1f))
                     // the same page in the system browser (served on this phone through the hub)
                     DsIconButton(
-                        icon = Icons.Outlined.OpenInBrowser,
+                        icon = DsRoundedIcons.External,
                         label = stringResource(R.string.cloud_preview_open_in_browser),
                         onClick = {
                             val p = path.trim().ifBlank { "/" }.removePrefix("/")

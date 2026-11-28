@@ -149,7 +149,7 @@ internal fun ChrootFoldersEditor(user: String, binds: List<ChrootBind>, onChange
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth()
             )
-            pickError?.let { DsHintBanner(text = it, icon = Icons.Outlined.WarningAmber, tone = DsStatusTone.WARNING) }
+            pickError?.let { DsHintBanner(text = it, icon = DsRoundedIcons.Warning, tone = DsStatusTone.WARNING) }
             Text("2. 它在 Ubuntu 中的位置", style = AntiGemDesign.typography.rowTitle, color = MaterialTheme.colorScheme.onSurface)
             DsTextField(
                 value = target,

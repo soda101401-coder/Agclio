@@ -102,7 +102,7 @@ private fun AccountAvatar(
         when {
             !entry.isReady -> Box(ring.background(accent.copy(alpha = 0.12f)), contentAlignment = Alignment.Center) {
                 if (entry.isSignedOut) {
-                    Icon(Icons.AutoMirrored.Outlined.Login, null, tint = accent, modifier = Modifier.size(size * 0.5f))
+                    Icon(DsRoundedIcons.Login, null, tint = accent, modifier = Modifier.size(size * 0.5f))
                 } else {
                     AgentMark(agent, size = size)
                 }
@@ -207,7 +207,7 @@ fun AccountsDialog(
                                         runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(agyAuth.upgradeSubscriptionUri))) }
                                     }
                                 }
-                                SectionButton(stringResource(R.string.accounts_ui_sign_out), Icons.AutoMirrored.Outlined.Logout, danger = true) {
+                                SectionButton(stringResource(R.string.accounts_ui_sign_out), DsRoundedIcons.Logout, danger = true) {
                                     onAgySignOut()
                                     onDismiss()
                                 }
@@ -246,7 +246,7 @@ fun AccountsDialog(
                         ) else listOfNotNull(claudeStatus?.version?.substringBefore(" ")?.let { "CLI $it" })
                     ) {
                         if (entry.isReady) {
-                            SectionButton(stringResource(R.string.accounts_ui_sign_out), Icons.AutoMirrored.Outlined.Logout, danger = true) { onClaudeSignOut() }
+                            SectionButton(stringResource(R.string.accounts_ui_sign_out), DsRoundedIcons.Logout, danger = true) { onClaudeSignOut() }
                         } else {
                             entry.action?.let {
                                 SectionButton(it.label, primary = true) {
@@ -292,7 +292,7 @@ private fun CodexAccountSection(
         facts = facts
     ) {
         if (entry.isReady) {
-            SectionButton(stringResource(R.string.accounts_ui_sign_out), Icons.AutoMirrored.Outlined.Logout, danger = true) { onSignOut() }
+            SectionButton(stringResource(R.string.accounts_ui_sign_out), DsRoundedIcons.Logout, danger = true) { onSignOut() }
         } else {
             entry.action?.let {
                 SectionButton(it.label, primary = true) {

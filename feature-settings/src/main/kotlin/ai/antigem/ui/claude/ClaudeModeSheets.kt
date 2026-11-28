@@ -21,15 +21,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.AutoMode
-import androidx.compose.material.icons.outlined.DoNotDisturbOn
-import androidx.compose.material.icons.outlined.EditNote
-import androidx.compose.material.icons.outlined.Info
-import androidx.compose.material.icons.outlined.Map
-import androidx.compose.material.icons.outlined.PanTool
-import androidx.compose.material.icons.outlined.WarningAmber
-import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -64,12 +55,12 @@ fun permissionModeColor(mode: String): Color = when (mode) {
 }
 
 fun permissionModeIcon(mode: String): ImageVector = when (mode) {
-    "plan" -> Icons.Outlined.Map
-    "acceptEdits" -> Icons.Outlined.EditNote
-    "auto" -> Icons.Outlined.AutoMode
-    "bypassPermissions" -> Icons.Outlined.WarningAmber
-    "dontAsk" -> Icons.Outlined.DoNotDisturbOn
-    else -> Icons.Outlined.PanTool
+    "plan" -> DsRoundedIcons.Plan
+    "acceptEdits" -> DsRoundedIcons.Edit
+    "auto" -> DsRoundedIcons.Bolt
+    "bypassPermissions" -> DsRoundedIcons.Warning
+    "dontAsk" -> DsRoundedIcons.CircleMinus
+    else -> DsRoundedIcons.Hand
 }
 
 /** Bottom sheet shell shared by the chat pickers (Claude Code's, and OpenCode's with [agent]). */
@@ -227,7 +218,7 @@ fun ClaudeEffortSheet(
                 color = color,
                 selected = level == current,
                 leading = {
-                    if (level == null) Icon(Icons.Outlined.AutoMode, null, tint = color, modifier = Modifier.size(18.dp))
+                    if (level == null) Icon(DsRoundedIcons.Bolt, null, tint = color, modifier = Modifier.size(18.dp))
                     else EffortBars(index, levels.size, color)
                 },
                 onClick = {

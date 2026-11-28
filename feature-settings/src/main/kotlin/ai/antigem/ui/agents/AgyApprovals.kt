@@ -3,12 +3,10 @@ package ai.antigem.ui.agents
 import ai.antigem.ui.designsystem.DsRoundedIcons
 
 import ai.antigem.core.resources.R
-import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.EditNote
 import androidx.compose.material.icons.outlined.Extension
 import androidx.compose.material.icons.outlined.FolderOpen
 import androidx.compose.material.icons.outlined.Image
-import androidx.compose.material.icons.outlined.Language
 import androidx.compose.material.icons.outlined.Shield
 import androidx.compose.material.icons.outlined.Terminal
 import androidx.compose.material.icons.outlined.TravelExplore
@@ -31,10 +29,10 @@ fun agyApprovalItems(
     val call = approval.toolCall
     val (icon, title) = when (call.toolType) {
         ToolType.BASH -> DsRoundedIcons.Terminal to context.getString(R.string.main_ui_run_a_command)
-        ToolType.EDIT_FILE -> Icons.Outlined.EditNote to context.getString(R.string.main_ui_edit_a_file)
+        ToolType.EDIT_FILE -> DsRoundedIcons.Edit to context.getString(R.string.main_ui_edit_a_file)
         ToolType.VIEW_FILE, ToolType.LIST_DIR, ToolType.FIND, ToolType.GREP_SEARCH -> DsRoundedIcons.FolderOpen to context.getString(R.string.main_ui_read_files)
-        ToolType.SEARCH_WEB -> Icons.Outlined.TravelExplore to context.getString(R.string.main_ui_search_the_web)
-        ToolType.READ_URL -> Icons.Outlined.Language to context.getString(R.string.main_ui_open_a_web_page)
+        ToolType.SEARCH_WEB -> DsRoundedIcons.Search to context.getString(R.string.main_ui_search_the_web)
+        ToolType.READ_URL -> DsRoundedIcons.Globe to context.getString(R.string.main_ui_open_a_web_page)
         ToolType.GENERATE_IMAGE -> DsRoundedIcons.Image to context.getString(R.string.main_ui_generate_an_image)
         ToolType.MCP -> DsRoundedIcons.Extensions to context.getString(R.string.main_ui_use, call.name.substringAfterLast("__"))
         else -> DsRoundedIcons.Security to context.getString(R.string.main_ui_allow, call.name)

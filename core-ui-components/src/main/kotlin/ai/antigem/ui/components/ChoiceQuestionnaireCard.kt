@@ -28,11 +28,9 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.Send
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material.icons.outlined.ChatBubbleOutline
-import androidx.compose.material.icons.automirrored.outlined.HelpOutline
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -76,7 +74,7 @@ fun ChoiceQuestionnaireCard(
             Column(modifier = Modifier.padding(14.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Icon(
-                        imageVector = Icons.AutoMirrored.Outlined.HelpOutline,
+                        imageVector = DsRoundedIcons.Help,
                         contentDescription = null,
                         tint = AppColors.primary,
                         modifier = Modifier.size(16.dp)
@@ -130,7 +128,7 @@ fun ChoiceQuestionnaireCard(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Icon(
-                        imageVector = Icons.Default.CheckCircle,
+                        imageVector = DsRoundedIcons.Success,
                         contentDescription = null,
                         tint = QuotaGreen,
                         modifier = Modifier.size(17.dp)
@@ -218,7 +216,7 @@ fun ChoiceQuestionnaireCard(
     } else {
         AgentRequestFrame(
             title = questionnaire.title?.takeIf { it.isNotBlank() } ?: stringResource(R.string.choice_questionnaire_card_questionnaire),
-            icon = Icons.AutoMirrored.Outlined.HelpOutline,
+            icon = DsRoundedIcons.Help,
             counter = if (questionnaire.questions.size > 1) "${questionnaire.questions.size}" else null,
             modifier = modifier.padding(vertical = 6.dp),
             actions = {
@@ -666,7 +664,7 @@ private fun QuestionPanelStatusRow(toolCall: ToolCall, questionnaire: ChoiceQues
     ) {
         Row(Modifier.padding(horizontal = 12.dp, vertical = 10.dp), verticalAlignment = Alignment.Top) {
             Icon(
-                if (waiting) Icons.AutoMirrored.Outlined.HelpOutline else Icons.Default.CheckCircle,
+                if (waiting) DsRoundedIcons.Help else DsRoundedIcons.Success,
                 contentDescription = null,
                 tint = tint,
                 modifier = Modifier.size(17.dp)

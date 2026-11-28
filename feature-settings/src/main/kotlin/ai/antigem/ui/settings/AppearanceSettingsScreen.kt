@@ -48,7 +48,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
-import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material.icons.outlined.*
@@ -174,8 +173,8 @@ private fun ThemesSubScreen(
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         val themes = listOf(
-            Triple("SYSTEM", stringResource(R.string.review_ui_theme_system), Icons.Outlined.BrightnessAuto),
-            Triple("LIGHT", stringResource(R.string.review_ui_theme_light), Icons.Outlined.LightMode),
+            Triple("SYSTEM", stringResource(R.string.review_ui_theme_system), DsRoundedIcons.SystemTheme),
+            Triple("LIGHT", stringResource(R.string.review_ui_theme_light), DsRoundedIcons.Sun),
             Triple("DARK", stringResource(R.string.review_ui_theme_dark), DsRoundedIcons.Theme)
         )
         val themeOptions = remember(themes) {
