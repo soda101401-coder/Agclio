@@ -169,6 +169,9 @@ sealed class RuntimeEnvironment {
         override val projectsPath = "/workspace"
         override val shell = "/bin/sh"
         internal fun sharedCliPath(id: String): String? = tools.cliPath(id)
+        internal fun prepareManagedAgy(): String? = tools.cliMount("agy")?.let {
+            ManagedCliProjection.prepare(context, distro, it, "managed-hub", "agy")
+        }
 
         internal fun withBridge(executable: File) = IndependentLinux(context, distro, policy, workspace, executable, tools = tools)
 
