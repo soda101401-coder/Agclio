@@ -60,6 +60,18 @@ object LinuxEnvironmentManager {
     private fun location(context: Context, distro: LinuxTerminalRuntime) = File(base(context), distro.container)
     internal fun rootfs(context: Context, distro: LinuxTerminalRuntime) = File(location(context, distro), "rootfs")
 
+    /**
+     * A fixed, app-managed service directory inside an independent guest.
+     * The service can retain its own data without mapping the app HOME or
+     * exposing arbitrary guest paths to Android business modules.
+     */
+    fun serviceDirectory(context: Context, distro: LinuxTerminalRuntime, name: String): File? {
+        if (!name.matches(Regex("[a-z][a-z0-9-]{0,79}")) || !installed(context, distro)) return null
+        val root = rootfs(context, distro).canonicalFile
+        val directory = File(root, "opt/agclio/services/$name")
+        return directory.takeIf { it.canonicalFile == it.absoluteFile }
+    }
+
     // Installation is independent of the currently packaged compatibility executor.
     fun canInstall(): Boolean = Build.SUPPORTED_ABIS.contains("arm64-v8a")
 
