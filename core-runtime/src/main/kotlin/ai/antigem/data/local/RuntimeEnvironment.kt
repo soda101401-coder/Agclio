@@ -189,6 +189,24 @@ sealed class RuntimeEnvironment {
             return RuntimeCapabilities("arm64-v8a", distro.libc, packageManager, false, false, available, available)
         }
 
+        override suspend fun health(): RuntimeEnvironmentHealth {
+            if (!isInstalled) return RuntimeEnvironmentHealth.Missing
+            if (!supportsStdio) return RuntimeEnvironmentHealth.Unavailable("Linux executor unavailable")
+            return try {
+                // A real child process checks shell execution, guest cwd, writable temp
+                // and HOME. No network probes or package installation.
+                val result = executeCommand(
+                    "set -e; test -d /root; test -w /root; test -d /tmp; test -w /tmp; /bin/sh -c ':'",
+                    timeoutSeconds = 20, workingDir = homePath)
+                if (result.exitCode == 0) RuntimeEnvironmentHealth.Available
+                else RuntimeEnvironmentHealth.Unavailable(result.output.takeLast(512).ifBlank { "Linux runtime probe failed" })
+            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                RuntimeEnvironmentHealth.Unavailable(failure.message ?: "Linux runtime probe failed")
+            }
+        }
+
         override fun processEnvironmentDefaults(): Map<String, String> =
             mapOf("PATH" to tools.path(LinuxEnvironmentManager.GUEST_PATH))
         override fun resolveExecutable(name: String, workingDir: String, overrides: Map<String, String>): String =
