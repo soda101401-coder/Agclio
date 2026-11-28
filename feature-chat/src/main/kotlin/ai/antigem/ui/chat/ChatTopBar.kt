@@ -190,7 +190,6 @@ internal fun ChatTopBar(
     reportedUsage: ai.antigem.domain.model.ReportedTokenUsage? = null,
     canOpenNativeCli: Boolean = false,
     onOpenLocalServerOutput: () -> Unit,
-    onOpenDisplayPolicy: () -> Unit = {},
     onOpenNativeCliTui: () -> Unit = {},
     enabledAgents: Set<ai.antigem.domain.model.AgentKind> = emptySet(),
     newChatAgent: ai.antigem.domain.model.AgentKind = ai.antigem.domain.model.AgentKind.AGY,
@@ -684,11 +683,6 @@ internal fun ChatTopBar(
                                 text = { Text(stringResource(R.string.agclio_session_context)) },
                                 leadingIcon = { Icon(DsRoundedIcons.Context, null) },
                                 onClick = { sessionActionsOpen = false; onOpenChatTelemetry() }
-                            )
-                            DsActionItem(
-                                text = { Text(stringResource(R.string.agclio_session_display)) },
-                                leadingIcon = { Icon(DsRoundedIcons.Settings, null) },
-                                onClick = { sessionActionsOpen = false; onOpenDisplayPolicy() }
                             )
                             if (canOpenNativeCli) {
                                 DsActionItem(

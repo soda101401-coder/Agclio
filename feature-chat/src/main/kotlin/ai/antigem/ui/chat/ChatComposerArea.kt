@@ -359,21 +359,11 @@ internal fun ChatComposerArea(
                     val acpSessions by viewModel.acpBackend.sessions.collectAsState()
                     val acpError = currentConv?.id?.let { acpSessions[it]?.error }
                     activeControls?.takeIf { it.connection != ai.antigem.data.agent.AgentConnection.READY }?.let { controls ->
-                        AgentControlsStrip(
+                        AgentConnectionStrip(
                             agent = currentConv?.agent ?: draftAgent,
-                            state = controls,
-                            quota = null,
-                            busy = isActivelyRunning,
+                            connection = controls.connection,
                             connectionError = acpError,
                             onConnect = viewModel::reconnectChatControls,
-                            onRefreshQuota = viewModel::refreshChatControlQuota,
-                            onCommand = { command ->
-                                inputState.edit {
-                                    replace(0, length, command)
-                                    selection = androidx.compose.ui.text.TextRange(command.length)
-                                }
-                            },
-                            onSelect = viewModel::selectChatOption,
                         )
                     }
                 }
@@ -439,69 +429,23 @@ internal fun ChatComposerArea(
                         }
                     }
 
-                    // Scheme 2 bottom workspace selector (context progress is now embedded inside ChatInputBar)
-                    LaunchedEffect(context) { ai.antigem.data.preferences.ChatNavStylePrefs.ensureInit(context) }
-                    val navStyle by ai.antigem.data.preferences.ChatNavStylePrefs.style.collectAsState()
-                    val showBottomWorkspace = navStyle == ai.antigem.data.preferences.ChatNavStyle.COLLAPSIBLE_CAPSULE_BOTTOM_WORKSPACE && !isReadOnlyChat
-                    if (showBottomWorkspace) {
-                        val bottomWorkspaceName = remember(currentConv?.workspaceUri, currentConv?.isCloud, currentConv?.cloudProjectId) {
-                            val uri = currentConv?.workspaceUri
-                            when {
-                                currentConv?.isCloud == true -> "☁ " + (ai.antigem.data.agent.agy.AgyCloud.projectName(currentConv.cloudProjectId) ?: "Cloud")
-                                !uri.isNullOrBlank() -> java.io.File(uri.removePrefix("file://").trimEnd('/')).name.ifBlank { "home" }
-                                else -> "选择工作区"
-                            }
-                        }
-                        val screenHeight = androidx.compose.ui.platform.LocalConfiguration.current.screenHeightDp.dp
-                        val panelHeight = (screenHeight * 0.55f).coerceAtMost(420.dp)
-                        BoxWithConstraints(
-                            Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 3.dp),
-                            contentAlignment = Alignment.BottomEnd
-                        ) {
-                            val panelWidth = maxWidth.coerceAtMost(400.dp)
-                            Box(contentAlignment = Alignment.BottomEnd) {
-                                Surface(
-                                    onClick = {
-                                        focusManager.clearFocus(force = true)
-                                        keyboardController?.hide()
-                                        workspaceExpanded = !workspaceExpanded
-                                    },
-                                    shape = RoundedCornerShape(AntiGemDesign.radii.pill),
-                                    color = if (workspaceExpanded) MaterialTheme.colorScheme.surfaceContainerHigh
-                                        else MaterialTheme.colorScheme.surface,
-                                    border = BorderStroke(AntiGemDesign.borders.hairline, MaterialTheme.colorScheme.outlineVariant),
-                                    shadowElevation = 0.dp
-                                ) {
-                                    Row(
-                                        modifier = Modifier.heightIn(min = 40.dp).padding(horizontal = 12.dp, vertical = 8.dp),
-                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                        verticalAlignment = Alignment.CenterVertically
-                                    ) {
-                                        Icon(DsRoundedIcons.Folder, null, Modifier.size(18.dp),
-                                            tint = MaterialTheme.colorScheme.onSurface)
-                                        Text(bottomWorkspaceName, fontSize = 13.sp, fontWeight = FontWeight.Medium,
-                                            color = MaterialTheme.colorScheme.onSurface, maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = panelWidth * 0.65f))
-                                        Icon(if (workspaceExpanded) DsRoundedIcons.Down else DsRoundedIcons.Up,
-                                            contentDescription = null, modifier = Modifier.size(15.dp),
-                                            tint = MaterialTheme.colorScheme.onSurfaceVariant)
-                                    }
-                                }
-                                ai.antigem.ui.designsystem.DsAnchoredPopup(
-                                    expanded = workspaceExpanded,
-                                    onDismissRequest = { workspaceExpanded = false },
-                                    maxMenuWidth = panelWidth,
-                                    preferAbove = true,
-                                    scrollContent = false
-                                ) {
-                                    Box(Modifier.width(panelWidth).heightIn(max = panelHeight)) {
-                                        workspacePicker { workspaceExpanded = false }
-                                    }
-                                }
-                            }
-                        }
-                    }
                 }
+
+                // Workspace shares the composer's action row rather than reserving another row.
+                LaunchedEffect(context) { ai.antigem.data.preferences.ChatNavStylePrefs.ensureInit(context) }
+                val navStyle by ai.antigem.data.preferences.ChatNavStylePrefs.style.collectAsState()
+                val showBottomWorkspace = navStyle == ai.antigem.data.preferences.ChatNavStyle.COLLAPSIBLE_CAPSULE_BOTTOM_WORKSPACE && !isReadOnlyChat
+                val workspaceLabel = stringResource(R.string.project_sidebar_select_project)
+                val cloudLabel = stringResource(R.string.main_ui_cloud)
+                val bottomWorkspaceName = when {
+                    currentConv?.isCloud == true -> ai.antigem.data.agent.agy.AgyCloud.projectName(currentConv.cloudProjectId) ?: cloudLabel
+                    isPaseoChat -> currentConv?.workspaceUri?.removePrefix("file://")?.trimEnd('/')?.takeIf { it.isNotBlank() }?.let { File(it).name }
+                         ?: workspaceLabel
+                    else -> currentConv?.workspaceUri?.removePrefix("file://")?.trimEnd('/')?.takeIf { it.isNotBlank() }?.let { File(it).name } ?: workspaceLabel
+                }
+                val configuration = androidx.compose.ui.platform.LocalConfiguration.current
+                val panelHeight = (configuration.screenHeightDp.dp * 0.55f).coerceAtMost(420.dp)
+                val panelWidth = (configuration.screenWidthDp.dp - 24.dp).coerceIn(1.dp, 400.dp)
 
                 // Chat Input Bar with Bottom Model & Thinking Selector Pills (Claude Android Style)
                 if (!isReadOnlyChat) ChatInputBar(
@@ -531,6 +475,52 @@ internal fun ChatComposerArea(
                     selectedModel = currentModel,
                     quota = if (state.showModelQuota) currentQuota else null,
                     showModelSelector = showModelEntry,
+                    workspaceAction = if (showBottomWorkspace) {
+                        {
+                            BoxWithConstraints {
+                                val showLabel = maxWidth >= 88.dp
+                                Surface(
+                                    onClick = {
+                                        focusManager.clearFocus(force = true)
+                                        keyboardController?.hide()
+                                        workspaceExpanded = !workspaceExpanded
+                                    },
+                                    shape = RoundedCornerShape(AntiGemDesign.radii.pill),
+                                    color = if (workspaceExpanded) MaterialTheme.colorScheme.surfaceContainerHigh
+                                        else MaterialTheme.colorScheme.surfaceVariant,
+                                    border = BorderStroke(AntiGemDesign.borders.hairline, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
+                                ) {
+                                    Row(
+                                        modifier = Modifier.heightIn(min = 32.dp).padding(horizontal = 8.dp, vertical = 5.dp),
+                                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Icon(DsRoundedIcons.Folder, bottomWorkspaceName, Modifier.size(16.dp),
+                                            tint = MaterialTheme.colorScheme.onSurface)
+                                        if (showLabel) {
+                                            Text(bottomWorkspaceName, fontSize = 12.sp, fontWeight = FontWeight.Medium,
+                                                color = MaterialTheme.colorScheme.onSurface, maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+                                            Icon(if (workspaceExpanded) DsRoundedIcons.Up else DsRoundedIcons.Down,
+                                                contentDescription = null, modifier = Modifier.size(12.dp),
+                                                tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                                        }
+                                    }
+                                }
+                                ai.antigem.ui.designsystem.DsAnchoredPopup(
+                                    expanded = workspaceExpanded,
+                                    onDismissRequest = { workspaceExpanded = false },
+                                    maxMenuWidth = panelWidth,
+                                    preferAbove = true,
+                                    scrollContent = false
+                                ) {
+                                    Box(Modifier.width(panelWidth).heightIn(max = panelHeight)) {
+                                        workspacePicker { workspaceExpanded = false }
+                                    }
+                                }
+                            }
+                        }
+                    } else null,
                     showStopWhileSending = isPaseoChat,
                     composerActions = if (isPaseoChat) {
                         {
@@ -709,6 +699,16 @@ internal fun ChatComposerArea(
                                     }
                                 )
                             }.orEmpty()
+                            additionalOptions = controls.options
+                                .filterNot { it == workMode || it == effortControl || it == modeControl }
+                                .filter { it.choices.isNotEmpty() }
+                                .map { option ->
+                                    ComposerOptionGroup(option.label, option.choices.map { choice ->
+                                        ComposerTierOption(choice.id, choice.label, choice.id == option.selectedId) {
+                                            if (choice.id != option.selectedId) viewModel.selectChatOption(option.id, choice.id)
+                                        }
+                                    })
+                                }
                             LaunchedEffect(controls.conversationId) { viewModel.refreshChatControlQuota() }
                         }
                         isClaudeChat -> {

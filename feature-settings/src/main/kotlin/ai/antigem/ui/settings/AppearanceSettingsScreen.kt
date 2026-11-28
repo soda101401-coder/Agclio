@@ -307,7 +307,11 @@ private fun AppearanceSubScreen(
                             ai.antigem.ui.designsystem.DsSegmentOption(ai.antigem.domain.model.ChatDisplayMode.STANDARD, stringResource(R.string.agclio_ui_display_standard)),
                             ai.antigem.ui.designsystem.DsSegmentOption(ai.antigem.domain.model.ChatDisplayMode.DETAILED, stringResource(R.string.agclio_ui_display_detailed))
                         )
-                    SettingsSegments(displayModeOptions.map { it.value to it.label }, displayPolicy.mode, { mode -> ai.antigem.data.preferences.ChatDisplayPrefs.setMode(mode) })
+                    SettingsSegments(displayModeOptions.map { it.value to it.label }, displayPolicy.mode, { mode -> ChatDisplayPrefs.setMode(mode) })
+                    DsSettingsRow(stringResource(R.string.agclio_display_thinking), trailing = { DsSwitch(displayPolicy.showThinking, ChatDisplayPrefs::setShowThinking) })
+                    DsSettingsRow(stringResource(R.string.agclio_display_tool_calls), trailing = { DsSwitch(displayPolicy.showToolCalls, ChatDisplayPrefs::setShowToolCalls) })
+                    DsSettingsRow(stringResource(R.string.agclio_display_tool_results), trailing = { DsSwitch(displayPolicy.showToolResults, ChatDisplayPrefs::setShowToolResults) })
+                    DsSettingsRow(stringResource(R.string.agclio_display_intermediate), trailing = { DsSwitch(displayPolicy.showIntermediateText, ChatDisplayPrefs::setShowIntermediateText) })
                 }
                 2 -> AppearanceInlineControl(stringResource(R.string.agclio_ui_chat_font), "${(chatFontScale * 100).toInt()}%") {
                     DsSlider(

@@ -109,7 +109,8 @@ fun ChatInputBar(
     showStopWhileSending: Boolean = false,
     onComposerWidthChanged: ((Int) -> Unit)? = null,
     composerActions: (@Composable () -> Unit)? = null,
-    contextAtTop: Boolean = false
+    contextAtTop: Boolean = false,
+    workspaceAction: (@Composable () -> Unit)? = null
 ) {
     val context = LocalContext.current
     val focusManager = LocalFocusManager.current
@@ -594,10 +595,17 @@ fun ChatInputBar(
                         composerActions?.invoke()
                         if (showModelSelector) {
                             Box(
-                                modifier = Modifier.weight(1f).padding(horizontal = 8.dp),
+                                modifier = Modifier.weight(1f).padding(horizontal = 6.dp),
                                 contentAlignment = Alignment.CenterStart
                             ) { modelPicker() }
                         } else Spacer(Modifier.weight(1f))
+                        if (workspaceAction != null) {
+                            // Reserve at most a compact capsule; narrow composers fall back to the folder mark.
+                            Box(
+                                modifier = Modifier.weight(0.65f, fill = false).widthIn(max = 112.dp).padding(end = 4.dp),
+                                contentAlignment = Alignment.CenterEnd
+                            ) { workspaceAction() }
+                        }
 
                         val showStop = isStreaming && (!canSend || showStopWhileSending)
                         if (showStop) {

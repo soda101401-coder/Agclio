@@ -2,6 +2,9 @@
 <resources>
     <string name="agclio_session_actions">Session actions</string>
     <string name="agclio_session_context">Context and usage</string>
-    <string name="agclio_session_display">Message display</string>
+    <string name="agclio_display_thinking">Thinking</string>
+    <string name="agclio_display_tool_calls">Tool calls</string>
+    <string name="agclio_display_tool_results">Tool results</string>
+    <string name="agclio_display_intermediate">Intermediate text</string>
     <string name="agclio_session_native_cli">Native CLI</string>
 </resources>

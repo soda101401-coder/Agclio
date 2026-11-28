@@ -287,7 +287,6 @@ fun ChatScreen(
     val serverStatus by ai.antigem.data.local.LocalServerManager.status.collectAsState()
     var showRawPayloadDialog by remember { mutableStateOf<String?>(null) }
     var showChatTelemetryDialog by remember { mutableStateOf(false) }
-    var showDisplayPolicySheet by remember { mutableStateOf(false) }
     var showNativeCliTerminal by remember { mutableStateOf(false) }
     val activeRunState by viewModel.activeRunState.collectAsState()
     val activeContextState by viewModel.activeContextState.collectAsState()
@@ -673,6 +672,14 @@ fun ChatScreen(
     val paseoSlashCommands by viewModel.paseoBackend.slashCommands.collectAsState()
     // each agent's own list (what it really loads: the user's, the plugins' and the project's skills, its commands)
     val effectiveSlashCommands = when {
+        isAcpChat -> backendControls?.takeIf { it.conversationId == currentConv?.id }?.commands.orEmpty().map { command ->
+            ai.antigem.data.remote.SlashCommandItem(
+                name = command.label,
+                command = "/" + command.id.trimStart('/'),
+                description = "",
+                type = "command"
+            )
+        }
         isPaseoChat -> paseoSlashCommands
         isClaudeChat -> claudeSlashCommands
         isCodexChat -> codexSlashCommands
@@ -1269,7 +1276,6 @@ fun ChatScreen(
             reportedUsage = activeReportedUsage,
             canOpenNativeCli = !isReadOnlyChat && !isPaseoChat && currentConv?.acpProvider == null && currentConv?.isCloud != true && !AuthPreferences.currentRemoteMode,
             onOpenLocalServerOutput = { showLocalServerOutputDialog = true },
-            onOpenDisplayPolicy = { showDisplayPolicySheet = true },
             onOpenNativeCliTui = { showNativeCliTerminal = true },
             enabledAgents = enabledAgents,
             newChatAgent = newChatAgent,
@@ -1450,19 +1456,6 @@ fun ChatScreen(
         }
     ) {
         ai.antigem.ui.agents.BridgeVersionDialog()
-        if (showDisplayPolicySheet) {
-            ai.antigem.ui.components.ChatDisplayPolicySheet(
-                policy = chatDisplayPolicy,
-                onPolicyChange = { viewModel.updateChatDisplayPolicy(it) },
-                onExpandAll = {
-                    val streamingReplies = messages.filter { it.isStreaming }.mapTo(HashSet()) { it.id }
-                    val raw = ChatFeedCache.buildFeedItems(messages, selectedModelId, dividers = true, modelName = modelNameOf)
-                    expandedToolRuns = collectFoldableGroupKeys(raw, streamingReplies, minimum = 1)
-                },
-                onCollapseAll = { expandedToolRuns = emptySet() },
-                onDismiss = { showDisplayPolicySheet = false }
-            )
-        }
         if (showNativeCliTerminal) {
             val activeAgent = currentConv?.agent ?: newChatAgent
             val detectedBinary = when (activeAgent) {

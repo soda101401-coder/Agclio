@@ -2,6 +2,9 @@
 <resources>
     <string name="agclio_session_actions">会话操作</string>
     <string name="agclio_session_context">上下文与用量</string>
-    <string name="agclio_session_display">消息显示</string>
+    <string name="agclio_display_thinking">思考过程</string>
+    <string name="agclio_display_tool_calls">工具调用</string>
+    <string name="agclio_display_tool_results">工具结果</string>
+    <string name="agclio_display_intermediate">中间过程说明</string>
     <string name="agclio_session_native_cli">原生 CLI</string>
 </resources>
