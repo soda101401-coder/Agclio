@@ -296,11 +296,11 @@ activate_runtime() {
   old="$(resolve_runtime)"
   if [[ ! -L "$root/current" || "$old" != "$target" ]]; then
     link="$root/.current-$$"
-    ln -s "$target" "$link"
+    ln -s "${target#"$root/"}" "$link"
     mv -Tf "$link" "$root/current" || fail "切换运行时失败"
     if [[ "$old" != "$target" && -f "$old/.verified-install" ]]; then
       link="$root/.previous-$$"
-      ln -s "$old" "$link"
+      ln -s "${old#"$root/"}" "$link"
       mv -Tf "$link" "$root/previous" || fail "保存回滚目标失败"
     fi
   fi
