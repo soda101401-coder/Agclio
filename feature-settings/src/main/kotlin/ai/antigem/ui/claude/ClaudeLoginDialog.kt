@@ -20,8 +20,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Key
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import ai.antigem.ui.designsystem.DsButton
@@ -108,7 +106,7 @@ fun ClaudeLoginDialog(account: ClaudeAccountManager, onDismiss: () -> Unit) {
                     onClick = { account.startLogin("console") },
                     kind = DsButtonKind.OUTLINE,
                     enabled = !busy,
-                    leadingIcon = Icons.Outlined.Key,
+                    leadingIcon = DsRoundedIcons.Key,
                     modifier = Modifier.fillMaxWidth()
                 )
                 if (busy) DsLoadingRow(stringResource(R.string.claude_login_dialog_starting))

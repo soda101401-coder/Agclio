@@ -47,15 +47,12 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Add
-import androidx.compose.material.icons.outlined.Build
 import androidx.compose.material.icons.outlined.Cloud
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.Dns
 import androidx.compose.material.icons.outlined.Hub
 import androidx.compose.material.icons.outlined.Image
-import androidx.compose.material.icons.outlined.Psychology
 import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.Edit
@@ -685,8 +682,8 @@ private fun ProviderModelRow(model: OpenCodeCustomModel, added: OpenCodeCustomMo
 private fun ModelCapabilityChips(model: OpenCodeCustomModel, onChange: (OpenCodeCustomModel) -> Unit, modifier: Modifier = Modifier) {
     FlowRow(modifier, horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
         CapabilityChip("图片", DsRoundedIcons.Image, model.images) { onChange(model.copy(images = it)) }
-        CapabilityChip("推理", Icons.Outlined.Psychology, model.reasoning) { onChange(model.copy(reasoning = it)) }
-        CapabilityChip("工具", Icons.Outlined.Build, !model.no_tools) { onChange(model.copy(no_tools = !it)) }
+        CapabilityChip("推理", DsRoundedIcons.Reasoning, model.reasoning) { onChange(model.copy(reasoning = it)) }
+        CapabilityChip("工具", DsRoundedIcons.Wrench, !model.no_tools) { onChange(model.copy(no_tools = !it)) }
         model.detected?.takeIf { it.isNotBlank() }?.let {
             Text(
                 "自动识别：$it", style = AntiGemDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.onSurfaceVariant,

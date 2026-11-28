@@ -45,9 +45,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Devices
-import androidx.compose.material.icons.outlined.Key
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -112,9 +109,9 @@ private val QUICK = listOf(
 private fun toast(msg: String, ok: Boolean = true) = AppToastHelper.showToast(msg, if (ok) ChatToastType.SUCCESS else ChatToastType.ERROR)
 
 private fun methodIcon(m: OpenCodeAuth.Method): ImageVector = when {
-    m.isKey -> Icons.Outlined.Key
+    m.isKey -> DsRoundedIcons.Key
     m.isExternal -> DsRoundedIcons.Link
-    m.looksLikeDeviceCode -> Icons.Outlined.Devices
+    m.looksLikeDeviceCode -> DsRoundedIcons.Monitor
     else -> DsRoundedIcons.External
 }
 
