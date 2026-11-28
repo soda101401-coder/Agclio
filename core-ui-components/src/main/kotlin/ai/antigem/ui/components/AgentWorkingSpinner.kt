@@ -1,6 +1,8 @@
 package ai.antigem.ui.components
 
 import ai.antigem.theme.LocalReducedMotion
+import ai.antigem.theme.AntiGemDesign
+import ai.antigem.ui.designsystem.DsGroupedCard
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -92,17 +94,19 @@ fun AgentWorkingSpinner(color: Color, modifier: Modifier = Modifier, compacting:
         WordDecoder(shown, compacting, verbs, compactingWord, textWidth)
     }
 
-    Canvas(
-        modifier
-            .padding(horizontal = 16.dp, vertical = 6.dp)
-            .size(with(density) { (glyphBox + gapPx + wordWidth).toDp() }, with(density) { heightPx.toDp() })
-            .graphicsLayer()
-    ) {
-        // state is read here only: a tick redraws this layer and nothing else
-        val glyph = glyphLayouts[if (reducedMotion) GLYPHS.indexOf("✻") else glyphStep.intValue]
-        drawText(glyph, topLeft = Offset((glyphBox - glyph.size.width) / 2f, glyphBaseline - glyph.firstBaseline))
-        val word = measurer.measure(if (reducedMotion) staticVerb else shown.value, wordStyle, softWrap = false, maxLines = 1)
-        drawText(word, topLeft = Offset((glyphBox + gapPx).toFloat(), wordBaseline - word.firstBaseline))
+    DsGroupedCard(modifier = modifier.padding(horizontal = 16.dp, vertical = 2.dp)) {
+        Canvas(
+            Modifier
+                .padding(horizontal = AntiGemDesign.spacing.md, vertical = AntiGemDesign.spacing.sm)
+                .size(with(density) { (glyphBox + gapPx + wordWidth).toDp() }, with(density) { heightPx.toDp() })
+                .graphicsLayer()
+        ) {
+            // Only this drawing layer changes on animation ticks.
+            val glyph = glyphLayouts[if (reducedMotion) GLYPHS.indexOf("✻") else glyphStep.intValue]
+            drawText(glyph, topLeft = Offset((glyphBox - glyph.size.width) / 2f, glyphBaseline - glyph.firstBaseline))
+            val word = measurer.measure(if (reducedMotion) staticVerb else shown.value, wordStyle, softWrap = false, maxLines = 1)
+            drawText(word, topLeft = Offset((glyphBox + gapPx).toFloat(), wordBaseline - word.firstBaseline))
+        }
     }
 }
 

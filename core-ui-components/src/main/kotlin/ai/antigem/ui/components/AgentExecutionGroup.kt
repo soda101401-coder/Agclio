@@ -45,7 +45,7 @@ fun AgentExecutionGroup(
     }
 }
 
-/** Inline, quiet thinking summary; the host decides auto-expansion and preserves user overrides. */
+/** A compact execution card; the host decides expansion and preserves user overrides. */
 @Composable
 fun AgentThinkingDisclosure(
     title: String,
@@ -54,11 +54,15 @@ fun AgentThinkingDisclosure(
     modifier: Modifier = Modifier,
     content: @Composable () -> Unit
 ) {
-    Column(modifier.fillMaxWidth()) {
-        DsDisclosureHeader(title, expanded, onToggle, compact = true)
-        DsExpandableContent(expanded) {
-            Box(Modifier.padding(horizontal = AntiGemDesign.spacing.md, vertical = AntiGemDesign.spacing.xs)) { content() }
-        }
+    AgentExecutionGroup(
+        title = title,
+        expanded = expanded,
+        onToggle = onToggle,
+        modifier = modifier,
+        leading = { DsIcon(DsIconKind.History) },
+        compact = true
+    ) {
+        content()
     }
 }
 
