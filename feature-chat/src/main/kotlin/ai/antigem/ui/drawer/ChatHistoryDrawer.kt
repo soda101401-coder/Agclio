@@ -107,6 +107,7 @@ import ai.antigem.ui.designsystem.DsEmptyState
 import ai.antigem.ui.designsystem.DsHairlineDivider
 import ai.antigem.ui.designsystem.DsIconKind
 import ai.antigem.ui.designsystem.DsIconButton
+import ai.antigem.ui.designsystem.DsCircleIconButton
 import ai.antigem.ui.designsystem.DsSearchField
 import ai.antigem.ui.designsystem.DsSectionHeader
 import ai.antigem.ui.designsystem.DsTextField
@@ -476,14 +477,23 @@ fun ChatHistoryDrawer(
                 item("history-intro") {
                     Column {
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            HistoryCircleButton(DsRoundedIcons.Account, stringResource(R.string.accounts_ui_accounts),
-                                card, colors.onSurface, onAccounts)
+                            DsCircleIconButton(
+                                icon = DsRoundedIcons.Account,
+                                contentDescription = stringResource(R.string.accounts_ui_accounts),
+                                containerColor = card,
+                                contentColor = colors.onSurface,
+                                onClick = onAccounts
+                            )
                             Spacer(Modifier.width(8.dp))
                             Text(stringResource(R.string.app_name), Modifier.weight(1f),
                                 style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
-                            HistoryCircleButton(Icons.Default.KeyboardDoubleArrowRight,
-                                stringResource(R.string.chat_history_drawer_back_to_conversation),
-                                card, colors.onSurface, onClose)
+                            DsCircleIconButton(
+                                icon = Icons.Default.KeyboardDoubleArrowRight,
+                                contentDescription = stringResource(R.string.chat_history_drawer_back_to_conversation),
+                                containerColor = card,
+                                contentColor = colors.onSurface,
+                                onClick = onClose
+                            )
                         }
 
                         Column(
@@ -520,9 +530,8 @@ fun ChatHistoryDrawer(
                             Text(
                                 stringResource(if (showArchived) R.string.main_ui_show_archived_chats
                                     else if (teamsOnly) R.string.chat_history_drawer_team else R.string.chat_history_drawer_history_title),
-                                style = MaterialTheme.typography.titleSmall,
-                                fontWeight = FontWeight.SemiBold,
-                                color = colors.onSurfaceVariant,
+                                style = MaterialTheme.typography.titleMedium,
+                                color = colors.onSurface,
                                 modifier = Modifier.weight(1f),
                                 maxLines = 2,
                                 overflow = TextOverflow.Ellipsis

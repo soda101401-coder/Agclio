@@ -647,8 +647,6 @@ internal fun ChatTopBar(
                         if (conversationBackStack.isNotEmpty()) navigateBackConversation()
                         else scope.launch { drawerState.open() }
                     },
-                    size = 40.dp,
-                    iconSize = 19.dp,
                     modifier = Modifier.padding(start = 12.dp, end = 6.dp),
                     onLongClick = { recentOpen = true },
                     longClickLabel = stringResource(R.string.agclio_gesture_recent)
@@ -682,8 +680,6 @@ internal fun ChatTopBar(
                             onClearConversationBackStack()
                             viewModel.startNewChat()
                         },
-                        size = 40.dp,
-                        iconSize = 19.dp,
                         contentColor = MaterialTheme.colorScheme.onSurface
                     )
 
