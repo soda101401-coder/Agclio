@@ -293,12 +293,13 @@ object SharedTools {
     internal data class Mount(val source: String, val guest: String, val pathEntry: String = "$guest/bin")
 
     /** A single launch snapshot: paths and mounts cannot disagree during an update. */
-    internal data class Binding(val mounts: List<Mount>, val sdk: SharedAndroidSdk.Layout? = null, val privateCliPaths: List<String> = emptyList()) {
-        fun path(base: String): String = (privateCliPaths + mounts.map(Mount::pathEntry) + listOfNotNull(sdk?.let { "${it.guestRoot}/build-tools/36.0.0" }) + base).joinToString(":")
+    internal data class Binding(val mounts: List<Mount>, val sdk: SharedAndroidSdk.Layout? = null,
+        val privateCliPaths: List<String> = emptyList(), val privateTools: Map<SharedTool, String> = emptyMap()) {
+        fun path(base: String): String = (privateCliPaths + privateTools.values.map { "$it/bin" } + mounts.map(Mount::pathEntry) + listOfNotNull(sdk?.let { "${it.guestRoot}/build-tools/36.0.0" }) + base).joinToString(":")
         fun encodedMounts(): String = (mounts + sdk?.mounts.orEmpty()).joinToString("\n") { "${it.source}:${it.guest}" }
         fun cliMount(id: String): Mount? = mounts.firstOrNull { it.guest == "/opt/agclio/cli/$id" }
         fun cliPath(id: String): String? = cliMount(id)?.let { "${it.pathEntry}/$id" }
-        fun guestRoot(tool: SharedTool): String = mounts.firstOrNull {
+        fun guestRoot(tool: SharedTool): String = privateTools[tool] ?: mounts.firstOrNull {
             it.guest == "/opt/agclio/tools/${tool.id}"
         }?.guest.orEmpty()
     }
@@ -327,9 +328,26 @@ object SharedTools {
     internal fun binding(context: Context, distro: LinuxTerminalRuntime, policy: LinuxExecPolicy): Binding {
         if (policy == LinuxExecPolicy.KERNEL_EXEC && distro.libc == RuntimeLibc.GLIBC &&
             LinuxEnvironmentManager.installed(context, distro)) {
-            val source = bindCli(root(context), "opencode", distro.libc)
-            val local = source?.let { ManagedCliProjection.prepare(context, distro, it, "kernel-cli", "opencode") }
-            return Binding(emptyList(), privateCliPaths = listOfNotNull(local?.substringBeforeLast('/')))
+            val store = root(context)
+            // PRoot cannot protect the shared source. Reuse a private versioned
+            // projection for CLI and basic development tools; never copy SDKs
+            // or large toolchains just because an ACP process starts.
+            val cliPaths = listOf("opencode", "claude", "agy", "codex").mapNotNull { id ->
+                val source = bindCli(store, id, distro.libc) ?: return@mapNotNull null
+                if (id == "codex") {
+                    ManagedCliProjection.prepareRelease(context, distro, source, id, "bin/codex") + "/bin"
+                } else {
+                    ManagedCliProjection.prepare(context, distro, source, "kernel-cli", id).substringBeforeLast('/')
+                }
+            }
+            val selected = listOf(SharedTool.NODE, SharedTool.CODEX_ACP, SharedTool.RIPGREP,
+                SharedTool.JQ, SharedTool.FD, SharedTool.NINJA)
+            val projected = selected.mapNotNull { tool ->
+                val release = activeRelease(store, tool) ?: return@mapNotNull null
+                tool to ManagedCliProjection.prepareRelease(context, distro,
+                    Mount(release.absolutePath, "/opt/agclio/tools/${tool.id}"), tool.id, tool.entryPath)
+            }.toMap()
+            return Binding(emptyList(), privateCliPaths = cliPaths, privateTools = projected)
         }
         return binding(root(context), distro, policy)
     }
