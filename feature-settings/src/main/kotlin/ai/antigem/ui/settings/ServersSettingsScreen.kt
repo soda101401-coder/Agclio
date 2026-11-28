@@ -36,6 +36,7 @@ import ai.antigem.ui.designsystem.DsConfirmDialog
 import ai.antigem.ui.designsystem.DsEmptyState
 import ai.antigem.ui.designsystem.DsGroupedCard
 import ai.antigem.ui.designsystem.DsHintBanner
+import ai.antigem.ui.designsystem.DsLoadingRow
 import ai.antigem.ui.designsystem.DsIconButton
 import ai.antigem.ui.designsystem.DsPasswordField
 import ai.antigem.ui.designsystem.DsStatusTone
@@ -238,11 +239,11 @@ internal fun ServersSubScreen(
     fun edgeOrNull(): Pair<String, String>? =
         if (remote && !tunnel && edgeName.trim().isNotEmpty() && edgeValue.trim().isNotEmpty()) edgeName.trim() to edgeValue.trim() else null
 
-    var hubTestStatus by remember { mutableStateOf<String?>(null) }
+    var hubTestStatus by remember { mutableStateOf<Pair<Boolean?, String>?>(null) }
     var isTestingHub by remember { mutableStateOf(false) }
-    var bridgeTestStatus by remember { mutableStateOf<String?>(null) }
+    var bridgeTestStatus by remember { mutableStateOf<Pair<Boolean?, String>?>(null) }
     var isTestingBridge by remember { mutableStateOf(false) }
-    var sshTestStatus by remember { mutableStateOf<String?>(null) }
+    var sshTestStatus by remember { mutableStateOf<Pair<Boolean?, String>?>(null) }
     var isTestingSsh by remember { mutableStateOf(false) }
     var saveFeedback by remember { mutableStateOf<String?>(null) }
     var saveIsError by remember { mutableStateOf(false) }
@@ -783,9 +784,10 @@ internal fun ServersSubScreen(
             if (remote && tunnel) Hint("SSH 隧道使用 127.0.0.1 与服务端监听端口。")
             RuntimeFormCard {
                 Text("IDE Bridge", style = AntiGemDesign.typography.rowTitle)
-                StatusLine(bridgeTestStatus?.let { it.startsWith("✓") } ?: liveBridge, "Bridge", AuthPreferences.normalizeServerUrl(bridgeText, ai.antigem.data.preferences.AppBuildConfig.bridgePort) ?: "地址无效")
+                StatusLine(bridgeTestStatus?.first ?: liveBridge, "Bridge", AuthPreferences.normalizeServerUrl(bridgeText, ai.antigem.data.preferences.AppBuildConfig.bridgePort) ?: "地址无效")
                 bridgeTestStatus?.let {
-                    DsHintBanner(text = it, icon = if (it.startsWith("✓")) DsRoundedIcons.Success else DsRoundedIcons.Error, tone = if (it.startsWith("✓")) DsStatusTone.SUCCESS else DsStatusTone.DANGER)
+                    if (it.first == null) DsLoadingRow(label = it.second)
+                    else DsHintBanner(text = it.second, tone = if (it.first == true) DsStatusTone.SUCCESS else DsStatusTone.DANGER)
                 }
                 ai.antigem.ui.agents.BridgeVersionLine()
 
@@ -808,22 +810,23 @@ internal fun ServersSubScreen(
                         minHeight = AntiGemDesign.sizes.touchTarget,
                         onClick = {
                             val url = AuthPreferences.normalizeServerUrl(bridgeText, ai.antigem.data.preferences.AppBuildConfig.bridgePort)
-                            if (url == null) { bridgeTestStatus = "✗ 地址无效"; return@DsButton }
+                            if (url == null) { bridgeTestStatus = false to "地址无效"; return@DsButton }
                             isTestingBridge = true
-                            bridgeTestStatus = "正在连接 $url…"
+                            bridgeTestStatus = null to "正在连接 $url…"
                             coroutineScope.launch {
                                 val (ok, msg) = probeBridge(url, securityToken, edgeOrNull())
                                 isTestingBridge = false
-                                bridgeTestStatus = if (ok) "✓ 桥接可访问（$msg）" else "✗ 桥接：$msg"
+                                bridgeTestStatus = ok to (if (ok) "桥接可访问（$msg）" else "桥接：$msg")
                             }
                         }
                     )
             }
             RuntimeFormCard {
                 Text("AGY Hub", style = AntiGemDesign.typography.rowTitle)
-                StatusLine(hubTestStatus?.let { it.startsWith("✓") } ?: liveHub, "Hub", AuthPreferences.normalizeServerUrl(hubText, ai.antigem.data.preferences.AppBuildConfig.hubPort) ?: "地址无效")
+                StatusLine(hubTestStatus?.first ?: liveHub, "Hub", AuthPreferences.normalizeServerUrl(hubText, ai.antigem.data.preferences.AppBuildConfig.hubPort) ?: "地址无效")
                 hubTestStatus?.let {
-                    DsHintBanner(text = it, icon = if (it.startsWith("✓")) DsRoundedIcons.Success else DsRoundedIcons.Error, tone = if (it.startsWith("✓")) DsStatusTone.SUCCESS else DsStatusTone.DANGER)
+                    if (it.first == null) DsLoadingRow(label = it.second)
+                    else DsHintBanner(text = it.second, tone = if (it.first == true) DsStatusTone.SUCCESS else DsStatusTone.DANGER)
                 }
                 DsTextField(
                     value = hubText,
@@ -845,13 +848,13 @@ internal fun ServersSubScreen(
                         minHeight = AntiGemDesign.sizes.touchTarget,
                         onClick = {
                             val url = AuthPreferences.normalizeServerUrl(hubText, ai.antigem.data.preferences.AppBuildConfig.hubPort)
-                            if (url == null) { hubTestStatus = "✗ 地址无效"; return@DsButton }
+                            if (url == null) { hubTestStatus = false to "地址无效"; return@DsButton }
                             isTestingHub = true
-                            hubTestStatus = "正在连接 $url…"
+                            hubTestStatus = null to "正在连接 $url…"
                             coroutineScope.launch {
                                 val (ok, msg) = probeHub(url, edgeOrNull())
                                 isTestingHub = false
-                                hubTestStatus = if (ok) "✓ Hub 可访问（$msg）" else "✗ Hub：$msg"
+                                hubTestStatus = ok to (if (ok) "Hub 可访问（$msg）" else "Hub：$msg")
                             }
                         }
                     )
@@ -1058,7 +1061,8 @@ internal fun ServersSubScreen(
 
                     }
                     sshTestStatus?.let {
-                        DsHintBanner(text = it, icon = if (it.startsWith("✓")) DsRoundedIcons.Success else DsRoundedIcons.Error, tone = if (it.startsWith("✓")) DsStatusTone.SUCCESS else DsStatusTone.DANGER)
+                        if (it.first == null) DsLoadingRow(label = it.second)
+                        else DsHintBanner(text = it.second, tone = if (it.first == true) DsStatusTone.SUCCESS else DsStatusTone.DANGER)
                     }
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.sm)) {
                         DsButton(
@@ -1070,9 +1074,9 @@ internal fun ServersSubScreen(
                             minHeight = AntiGemDesign.sizes.touchTarget,
                             onClick = {
                                 val host = sshHost.trim()
-                                if (host.isBlank() || sshUser.isBlank()) { sshTestStatus = "✗ 请先填写主机和用户名"; return@DsButton }
+                                if (host.isBlank() || sshUser.isBlank()) { sshTestStatus = false to "请先填写主机和用户名"; return@DsButton }
                                 isTestingSsh = true
-                                sshTestStatus = "正在连接 $host…"
+                                sshTestStatus = null to "正在连接 $host…"
                                 val prevKey = AuthPreferences.currentSshPrivateKey
                                 val prevPass = AuthPreferences.currentSshKeyPassphrase
                                 AuthPreferences.currentSshPrivateKey = sshKey.trim()
@@ -1083,8 +1087,8 @@ internal fun ServersSubScreen(
                                     AuthPreferences.currentSshKeyPassphrase = prevPass
                                     isTestingSsh = false
                                     sshTestStatus = res.fold(
-                                        { "✓ SSH 可用：" + it.replace('\n', ' ') },
-                                        { "✗ ${it.message}" }
+                                        { true to ("SSH 可用：" + it.replace('\n', ' ')) },
+                                        { false to (it.message ?: "SSH 连接失败") }
                                     )
                                 }
                             }
