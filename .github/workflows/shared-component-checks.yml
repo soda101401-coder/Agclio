@@ -8,6 +8,14 @@ on:
       - 'agy_ide_bridge/pkg/plugins/**'
       - 'agy_ide_bridge/pkg/codex/**'
       - '.github/workflows/shared-component-checks.yml'
+  pull_request:
+    paths:
+      - 'agy_ide_bridge/pkg/components/**'
+      - 'agy_ide_bridge/pkg/plugins/**'
+      - 'agy_ide_bridge/pkg/codex/**'
+      - 'agy_ide_bridge/pkg/claude/**'
+      - 'agy_ide_bridge/pkg/opencode/**'
+      - '.github/workflows/shared-component-checks.yml'
   workflow_dispatch:
 
 permissions:
@@ -30,3 +38,6 @@ jobs:
       - name: Verify Codex bridge and cloud command contracts
         working-directory: agy_ide_bridge
         run: go test ./pkg/codex
+      - name: Verify Claude and OpenCode integration
+        working-directory: agy_ide_bridge
+        run: go test ./pkg/claude ./pkg/opencode
