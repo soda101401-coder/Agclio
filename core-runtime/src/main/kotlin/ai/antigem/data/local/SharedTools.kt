@@ -24,6 +24,7 @@ enum class SharedTool(val id: String, val title: String, val source: String, val
     RUST("rust", "Rust / Cargo", "static.rust-lang.org", "rustc"),
     JAVA("java", "Java 21 / JDK", "Eclipse Adoptium"),
     GIT("git", "Git / Git LFS", "GitHub Desktop · Dugite"),
+    CODEX_ACP("codex-acp", "Codex ACP", "Agent Client Protocol"),
     RIPGREP("rg", "ripgrep", "BurntSushi/ripgrep"),
     JQ("jq", "jq", "jqlang/jq"),
     FD("fd", "fd", "sharkdp/fd"),
