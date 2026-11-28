@@ -22,7 +22,7 @@ import (
 // downloads and validates ELF metadata; the selected runtime executes them.
 func cliTool(name string) bool {
 	switch name {
-	case "opencode", "claude", "codex":
+	case "opencode", "claude", "codex", "agy":
 		return true
 	default:
 		return false
@@ -31,6 +31,17 @@ func cliTool(name string) bool {
 
 func cliRelease(ctx context.Context, name string) (toolRelease, error) {
 	switch name {
+	case "agy":
+		const manifestURL = "https://antigravity-cli-auto-updater-974169037036.us-central1.run.app/manifests/linux_arm64.json"
+		raw,err:=toolText(ctx,manifestURL);if err!=nil{return toolRelease{},err}
+		var manifest struct { Version, URL, SHA512 string }
+		if err=json.Unmarshal([]byte(raw),&manifest);err!=nil{return toolRelease{},err}
+		parsed,err:=url.Parse(manifest.URL)
+		if err!=nil||parsed.Scheme!="https"||parsed.Host==""||parsed.User!=nil||
+			!segment.MatchString(manifest.Version)||len(manifest.SHA512)!=128||!validHex(manifest.SHA512){
+			return toolRelease{},fmt.Errorf("invalid AGY publisher manifest")
+		}
+		return toolRelease{manifest.Version,manifest.URL,"sha512:"+manifest.SHA512,""},nil
 	case "codex":
 		// Preserve the complete official standalone package, including rg,
 		// bubblewrap, metadata and any additional helper binaries.
@@ -101,7 +112,9 @@ func extractCli(ctx context.Context, name string, rel toolRelease, archive, stag
 	case "claude":
 		in,err:=os.Open(archive);if err!=nil{return err};defer in.Close()
 		if err=writeCliBinary(ctx,in,filepath.Join(stage,name),maxToolExpanded);err!=nil{return err}
-	case "opencode":
+	case "opencode", "agy":
+		entry := "package/bin/opencode"
+		if name=="agy"{entry="antigravity"}
 		in,err:=os.Open(archive);if err!=nil{return err};defer in.Close()
 		z,err:=gzip.NewReader(in);if err!=nil{return err};defer z.Close()
 		tr:=tar.NewReader(z)
@@ -109,12 +122,12 @@ func extractCli(ctx context.Context, name string, rel toolRelease, archive, stag
 		for {
 			if err=ctx.Err();err!=nil{return err}
 			h,e:=tr.Next();if e==io.EOF{break};if e!=nil{return e}
-			if h.Name!="package/bin/opencode"{continue}
-			if found||h.Typeflag!=tar.TypeReg||h.Size<=0||h.Size>maxToolExpanded{return fmt.Errorf("invalid OpenCode executable")}
+			if strings.TrimPrefix(h.Name,"./")!=entry{continue}
+			if found||h.Typeflag!=tar.TypeReg||h.Size<=0||h.Size>maxToolExpanded{return fmt.Errorf("invalid %s executable",name)}
 			if e=writeCliBinary(ctx,tr,filepath.Join(stage,name),h.Size);e!=nil{return e}
 			found=true
 		}
-		if !found{return fmt.Errorf("missing OpenCode executable")}
+		if !found{return fmt.Errorf("missing %s executable",name)}
 	}
 	return validateCliELF(filepath.Join(stage,entrypoint(name)))
 }
