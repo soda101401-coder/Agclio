@@ -125,4 +125,9 @@
     <string name="agclio_team_no_match">没有匹配的团队</string>
     <string name="agclio_team_empty_hint">新建 Codex、Claude Code 或 OpenCode 对话，在模型卡片选择 Team，并委派任务给其他 Agent。</string>
     <string name="agclio_team_new_chat">前往新建对话</string>
+    <string name="agclio_connection_disconnected">连接已断开</string>
+    <string name="agclio_connection_retry">重连</string>
+    <string name="agclio_connection_missing_service">未检测到 %1$s 服务</string>
+    <string name="agclio_connection_install_guide">安装方式</string>
+    <string name="agclio_connection_connecting">连接中…</string>
 </resources>

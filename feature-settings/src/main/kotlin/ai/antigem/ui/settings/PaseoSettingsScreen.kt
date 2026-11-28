@@ -200,11 +200,22 @@ fun PaseoSettingsScreen(backend: PaseoChatBackend) {
 
     page?.let { currentPage ->
         SettingsSubPage(title = stringResource(currentPage.labelRes), onBack = { page = null }) {
-            (startupError ?: error)?.takeIf(String::isNotBlank)?.let {
-                DsHintBanner(text = it, tone = DsStatusTone.DANGER)
+            val connectionUnavailable = !connected && (startupPhase == PaseoStartupPhase.IDLE || startupPhase == PaseoStartupPhase.FAILED || startupPhase == PaseoStartupPhase.READY)
+            if (currentPage != PaseoSettingsPage.CONNECTION || !connectionUnavailable) {
+                (startupError ?: error)?.takeIf(String::isNotBlank)?.let {
+                    DsHintBanner(text = it, tone = DsStatusTone.DANGER)
+                }
             }
 
             if (currentPage == PaseoSettingsPage.CONNECTION) {
+                if (connectionUnavailable) {
+                    ai.antigem.ui.designsystem.DsConnectionNotice(
+                        title = stringResource(R.string.agclio_connection_disconnected),
+                        detail = (startupError ?: error)?.takeIf(String::isNotBlank),
+                        actionLabel = stringResource(R.string.agclio_connection_retry),
+                        onAction = backend::reconnect
+                    )
+                }
                 DsSectionHeader(stringResource(R.string.agclio_paseo_daemon_connection))
                 DsGroupedCard {
                     DsSettingsRow(
@@ -227,8 +238,10 @@ fun PaseoSettingsScreen(backend: PaseoChatBackend) {
                     })
                     DsHairlineDivider()
                     DsSettingsRow(title = stringResource(R.string.agclio_paseo_test_connection), icon = DsRoundedIcons.About, enabled = connectionTest?.success != null || connectionTest == null, onClick = backend::testConnection)
-                    DsHairlineDivider()
-                    DsSettingsRow(title = stringResource(R.string.agclio_paseo_reconnect), icon = DsRoundedIcons.Refresh, onClick = backend::reconnect)
+                    if (!connectionUnavailable) {
+                        DsHairlineDivider()
+                        DsSettingsRow(title = stringResource(R.string.agclio_paseo_reconnect), icon = DsRoundedIcons.Refresh, onClick = backend::reconnect)
+                    }
                 }
                 connectionTest?.let { result ->
                     when (result.success) {

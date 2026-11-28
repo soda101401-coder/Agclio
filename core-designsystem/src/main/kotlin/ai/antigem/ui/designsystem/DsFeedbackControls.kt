@@ -20,6 +20,7 @@ import ai.antigem.ui.components.ChatToastType
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.*
 import androidx.compose.foundation.background
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -27,9 +28,6 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
-import androidx.compose.material.icons.outlined.CheckCircle
-import androidx.compose.material.icons.outlined.ErrorOutline
-import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material3.*
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
@@ -39,6 +37,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.text.style.TextOverflow
@@ -66,11 +67,7 @@ fun DsNotificationCard(
         ChatToastType.ERROR -> DsStatusTone.DANGER
         ChatToastType.INFO -> DsStatusTone.NEUTRAL
     }
-    val icon = when (type) {
-        ChatToastType.SUCCESS -> Icons.Outlined.CheckCircle
-        ChatToastType.ERROR -> Icons.Outlined.ErrorOutline
-        ChatToastType.INFO -> DsRoundedIcons.About
-    }
+    val icon = dsFeedbackIcon(tone)
     DsFloatingPopover(
         modifier = modifier.widthIn(max = 420.dp).width(IntrinsicSize.Max),
         contentPadding = PaddingValues(horizontal = AntiGemDesign.spacing.md, vertical = AntiGemDesign.spacing.sm),
@@ -83,7 +80,7 @@ fun DsNotificationCard(
             horizontalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.sm)
         ) {
             Icon(icon, contentDescription = null, tint = dsStatusContentColor(tone),
-                modifier = Modifier.size(DsRoundedIcons.popoverSize))
+                modifier = Modifier.size(22.dp))
             Text(
                 text = message,
                 style = MaterialTheme.typography.bodyMedium,
@@ -107,6 +104,62 @@ fun DsNotificationCard(
     }
 }
 
+/** Recoverable service disconnect: one row, pill without detail; card with a real reason. */
+@Composable
+fun DsConnectionNotice(
+    title: String,
+    actionLabel: String,
+    onAction: () -> Unit,
+    modifier: Modifier = Modifier,
+    detail: String? = null,
+    detailActionLabel: String? = null,
+    onDetailAction: (() -> Unit)? = null
+) {
+    val reason = detail?.trim()?.takeIf { it.isNotEmpty() }
+    val expanded = reason != null || (detailActionLabel != null && onDetailAction != null)
+    val colors = MaterialTheme.colorScheme
+    val fill = dsGroupedCardColor()
+    val foreground = dsReadableForeground(fill, colors.onSurface)
+    val muted = dsReadableForeground(fill, colors.onSurfaceVariant)
+    Surface(
+        modifier = modifier.fillMaxWidth(),
+        shape = if (expanded) RoundedCornerShape(AntiGemDesign.radii.cardGroup) else CircleShape,
+        color = fill,
+        contentColor = foreground,
+        border = androidx.compose.foundation.BorderStroke(
+            AntiGemDesign.borders.hairline, colors.outlineVariant.copy(alpha = 0.55f)
+        ),
+        tonalElevation = AntiGemDesign.elevation.flat
+    ) {
+        Row(
+            Modifier.padding(horizontal = AntiGemDesign.spacing.md, vertical = AntiGemDesign.spacing.xs),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.sm)
+        ) {
+            Icon(DsRoundedIcons.Disconnected, null,
+                modifier = Modifier.size(if (expanded) DsRoundedIcons.settingsSize else DsRoundedIcons.popoverSize),
+                tint = muted)
+            Column(
+                Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.xxs)
+            ) {
+                Text(title, style = MaterialTheme.typography.bodyMedium,
+                    fontWeight = androidx.compose.ui.text.font.FontWeight.Medium, color = foreground)
+                if (reason != null) {
+                    Text(reason, style = MaterialTheme.typography.bodySmall, color = muted,
+                        modifier = Modifier.heightIn(max = 112.dp).verticalScroll(rememberScrollState()))
+                }
+                if (detailActionLabel != null && onDetailAction != null) {
+                    Text(detailActionLabel, style = MaterialTheme.typography.labelMedium,
+                        color = foreground, modifier = Modifier.clickable(onClick = onDetailAction)
+                            .heightIn(min = 40.dp).wrapContentHeight(Alignment.CenterVertically))
+                }
+            }
+            DsButton(text = actionLabel, onClick = onAction, minHeight = 40.dp)
+        }
+    }
+}
+
 /** Determinate progress only when the business layer knows the actual fraction. */
 @Composable
 fun DsProgress(
@@ -126,20 +179,51 @@ fun DsProgress(
     }
 }
 
-/** Compact unknown-duration activity with a static, non-numeric reduced-motion state. */
+/**
+ * WinUI 11 ProgressRing-inspired timing: 2 seconds, 900 degrees of rotation,
+ * first half grows to 180 degrees, second half retracts. No background track.
+ * Reference: https://github.com/microsoft/microsoft-ui-xaml/blob/main/controls/dev/ProgressRing/AnimatedVisuals/ProgressRingIndeterminate.cpp
+ */
+internal fun dsActivityArc(phase: Float): Pair<Float, Float> {
+    val t = phase.coerceIn(0f, 1f)
+    val rotation = 900f * t
+    val trimStart = if (t <= 0.5f) 0f else (t - 0.5f) * 360f
+    val trimEnd = if (t <= 0.5f) t * 360f else 180f
+    return (rotation + trimStart - 90f) to (trimEnd - trimStart).coerceAtLeast(0.036f)
+}
+
 @Composable
 fun DsActivityIndicator(
     modifier: Modifier = Modifier,
-    color: Color = MaterialTheme.colorScheme.onSurfaceVariant,
-    strokeWidth: Dp = AntiGemDesign.borders.strong
+    color: Color = MaterialTheme.colorScheme.onSurface,
+    strokeWidth: Dp = Dp.Unspecified
 ) {
-    val sized = modifier.size(AntiGemDesign.iconSizes.md)
-    if (AntiGemDesign.reducedMotion) {
-        Box(sized.border(strokeWidth, color, CircleShape).semantics {
-            progressBarRangeInfo = ProgressBarRangeInfo.Indeterminate
-        })
-    } else {
-        CircularProgressIndicator(modifier = sized, color = color, strokeWidth = strokeWidth)
+    val reduced = AntiGemDesign.reducedMotion
+    val phase = if (reduced) null else {
+        val transition = rememberInfiniteTransition(label = "ds_activity_ring")
+        transition.animateFloat(
+            initialValue = 0f,
+            targetValue = 1f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(AppMotion.Durations.ACTIVITY_RING_CYCLE, easing = LinearEasing),
+                repeatMode = RepeatMode.Restart
+            ),
+            label = "ds_activity_ring_phase"
+        )
+    }
+    Canvas(modifier.size(22.dp).semantics {
+        progressBarRangeInfo = ProgressBarRangeInfo.Indeterminate
+    }) {
+        val diameter = size.minDimension
+        val line = if (strokeWidth == Dp.Unspecified) diameter * 0.09375f else strokeWidth.toPx()
+        val inset = (diameter * 0.0625f).coerceAtLeast(line / 2f)
+        val arcDiameter = (diameter - inset * 2f).coerceAtLeast(0f)
+        if (arcDiameter > 0f && line > 0f) {
+            val (start, sweep) = if (reduced) -90f to 100f else dsActivityArc(phase?.value ?: 0f)
+            drawArc(color = color, startAngle = start, sweepAngle = sweep, useCenter = false,
+                topLeft = Offset((size.width - arcDiameter) / 2f, (size.height - arcDiameter) / 2f),
+                size = Size(arcDiameter, arcDiameter), style = Stroke(width = line, cap = StrokeCap.Round))
+        }
     }
 }
 
@@ -167,9 +251,7 @@ fun DsLoadingRow(label: String, modifier: Modifier = Modifier) {
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.sm)
     ) {
-        if (!AntiGemDesign.reducedMotion) {
-            DsActivityIndicator(modifier = Modifier.size(AntiGemDesign.iconSizes.sm))
-        }
+        DsActivityIndicator(modifier = Modifier.size(22.dp))
         Text(label, style = AntiGemDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }

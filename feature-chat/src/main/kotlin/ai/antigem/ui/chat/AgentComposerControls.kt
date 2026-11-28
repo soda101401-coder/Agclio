@@ -2,7 +2,6 @@ package ai.antigem.ui.chat
 
 import ai.antigem.ui.designsystem.DsRoundedIcons
 
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.MaterialTheme
@@ -38,35 +37,24 @@ internal fun AgentConnectionStrip(
     val missingExecutable = remember(connectionError) { extractMissingExecutable(connectionError) }
     val installGuide = remember(agent, missingExecutable) { acpInstallGuide(agent, missingExecutable) }
     if (connection == AgentConnection.READY) return
-    androidx.compose.foundation.layout.Column(
-        modifier = modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, top = 4.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp)
-    ) {
-        when (connection) {
-            AgentConnection.DISCONNECTED -> {
-                if (missingExecutable != null) {
-                    ai.antigem.ui.designsystem.DsHintBanner(
-                        text = "未安装 ACP（$missingExecutable）",
-                        icon = DsRoundedIcons.Download,
-                        tone = ai.antigem.ui.designsystem.DsStatusTone.WARNING,
-                        actionLabel = "查看安装方式",
-                        onAction = { showInstallSheet = true }
-                    )
-                    ai.antigem.ui.designsystem.DsButton(
-                        text = "重新连接", onClick = onConnect,
-                        kind = ai.antigem.ui.designsystem.DsButtonKind.SECONDARY
-                    )
-                } else {
-                    ai.antigem.ui.designsystem.DsHintBanner(
-                        text = connectionError?.takeIf { it.isNotBlank() } ?: "Agent 尚未连接",
-                        tone = ai.antigem.ui.designsystem.DsStatusTone.WARNING,
-                        actionLabel = "重新连接", onAction = onConnect
-                    )
-                }
-            }
-            AgentConnection.CONNECTING -> ai.antigem.ui.designsystem.DsLoadingRow("连接中…")
-            AgentConnection.READY -> Unit
-        }
+    val noticeModifier = modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, top = 4.dp)
+    when (connection) {
+        AgentConnection.DISCONNECTED -> ai.antigem.ui.designsystem.DsConnectionNotice(
+            title = androidx.compose.ui.res.stringResource(ai.antigem.core.resources.R.string.agclio_connection_disconnected),
+            actionLabel = androidx.compose.ui.res.stringResource(ai.antigem.core.resources.R.string.agclio_connection_retry),
+            onAction = onConnect,
+            modifier = noticeModifier,
+            detail = if (missingExecutable != null)
+                androidx.compose.ui.res.stringResource(ai.antigem.core.resources.R.string.agclio_connection_missing_service, missingExecutable)
+            else connectionError?.takeIf { it.isNotBlank() },
+            detailActionLabel = if (missingExecutable != null)
+                androidx.compose.ui.res.stringResource(ai.antigem.core.resources.R.string.agclio_connection_install_guide) else null,
+            onDetailAction = if (missingExecutable != null) { { showInstallSheet = true } } else null
+        )
+        AgentConnection.CONNECTING -> ai.antigem.ui.designsystem.DsLoadingRow(
+            androidx.compose.ui.res.stringResource(ai.antigem.core.resources.R.string.agclio_connection_connecting), modifier = noticeModifier
+        )
+        AgentConnection.READY -> Unit
     }
 
     if (showInstallSheet) {

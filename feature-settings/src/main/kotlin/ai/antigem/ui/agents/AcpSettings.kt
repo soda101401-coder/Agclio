@@ -225,11 +225,10 @@ internal fun AcpSettings(enabled: Set<AgentKind>) {
                             val guide = builtInAcpDownloadInfo(agent)
                             if (guide != null) {
                                 Spacer(Modifier.height(8.dp))
-                                DsHintBanner(
-                                    text = "未找到 ${guide.binary} 服务，需单独安装",
-                                    icon = Icons.Outlined.WarningAmber,
-                                    tone = DsStatusTone.WARNING,
-                                    actionLabel = guide.label,
+                                ai.antigem.ui.designsystem.DsConnectionNotice(
+                                    title = stringResource(R.string.agclio_connection_disconnected),
+                                    detail = stringResource(R.string.agclio_connection_missing_service, guide.binary),
+                                    actionLabel = stringResource(R.string.agclio_connection_install_guide),
                                     onAction = { runCatching { uriHandler.openUri(guide.url) } }
                                 )
                             }
