@@ -16,7 +16,6 @@ import ai.antigem.core.resources.R
 import ai.antigem.domain.model.AgentKind
 import ai.antigem.domain.model.AgentRunPhase
 import ai.antigem.domain.model.AgentRunSnapshot
-import java.time.Instant
 import java.util.UUID
 
 /**
@@ -24,8 +23,8 @@ import java.util.UUID
  *
  * Uses native API 37 templates without custom RemoteViews:
  * - [Notification.ProgressStyle] with semantic-colored segments when a task plan has known total steps.
- * - [Notification.MetricStyle] with live phase, native [Notification.Metric.TimeDifference] stopwatch,
- *   and operation count otherwise.
+ * - Standard Style otherwise: phase and operation count are ordinary content text, not large metrics.
+ * - Native header chronometer for elapsed time.
  * - Dynamic concise [Notification.Builder.setShortCriticalText] reflecting real-time phase or step progress.
  */
 internal object AgentLiveUpdateNotification {
@@ -66,16 +65,13 @@ internal object AgentLiveUpdateNotification {
         val active = activeSnapshots.filter { it.isActive }
         val count = active.size
         val primary = active.firstOrNull()
-        val titleText = buildContentTitle(app, active)
-        val contentText = buildContentText(app, active, conversationTitles)
-        val subText = primary?.takeIf { count == 1 }?.let { snap ->
-            conversationModels[snap.conversationId]?.takeIf { it.isNotBlank() }
-        }.orEmpty()
+        val titleText = buildContentTitle(app, active, conversationModels)
+        val contentText = buildContentText(active, conversationTitles)
         val chipText = buildShortChipText(active)
         val totalOps = primary?.operationCounts?.sumOf { it.count } ?: 0
         val summaryKey = when (count) {
             0 -> ""
-            1 -> "${primary!!.conversationId}|${primary.phase}|${primary.completedSteps}/${primary.totalSteps}|$totalOps|$titleText|$contentText|$subText|$chipText"
+            1 -> "${primary!!.conversationId}|${primary.phase}|${primary.completedSteps}/${primary.totalSteps}|$totalOps|$titleText|$contentText|$chipText"
             else -> "multi|$count|$titleText|$contentText"
         }
         if (count == lastCount && summaryKey == lastSummaryKey) return
@@ -110,7 +106,7 @@ internal object AgentLiveUpdateNotification {
             )
 
             val styledContent: CharSequence = if (count == 1 && primary != null) {
-                buildSemanticContent(primary, contentText)
+                buildSemanticContent(primary.phase, contentText)
             } else {
                 contentText
             }
@@ -130,8 +126,7 @@ internal object AgentLiveUpdateNotification {
                 .setUsesChronometer(true)
                 .setDeleteIntent(deleteIntent)
                 .apply {
-                    if (subText.isNotBlank()) setSubText(subText)
-                    applyLiveUpdateStyle(this, active, startedAt)
+                    applyLiveUpdateStyle(this, active)
                     app.packageManager.getLaunchIntentForPackage(app.packageName)?.let {
                         setContentIntent(
                             PendingIntent.getActivity(
@@ -178,26 +173,16 @@ internal object AgentLiveUpdateNotification {
             val phaseLabel = shortPhaseLabel(phase)
             val totalSec = elapsedMs / 1000L
             val elapsedText = String.format(java.util.Locale.getDefault(), "%02d:%02d", totalSec / 60L, totalSec % 60L)
-            val metricStyle = Notification.MetricStyle()
-                .addMetric(
-                    Notification.Metric(
-                        Notification.Metric.FixedText(phaseLabel),
-                        "当前状态",
-                        semanticStyleOf(phase)
-                    )
-                )
-                .addMetric(
-                    Notification.Metric(
-                        Notification.Metric.FixedText(elapsedText),
-                        "总耗时"
-                    )
-                )
-                .setCriticalMetric(0)
+            val finishedText = listOfNotNull(
+                phase.defaultLabel(),
+                "耗时 $elapsedText",
+                taskTitle?.trim()?.takeIf { it.isNotBlank() && !it.equals("New Chat", ignoreCase = true) }
+            ).joinToString(" · ")
 
             val builder = Notification.Builder(app, CHANNEL_ID)
                 .setSmallIcon(phaseIconOf(phase))
-                .setContentTitle(agentShortLabel(agent))
-                .setContentText(taskTitle?.takeIf { it.isNotBlank() && !it.equals("New Chat", ignoreCase = true) } ?: phaseLabel)
+                .setContentTitle(agentModelTitle(agent, modelName))
+                .setContentText(buildSemanticContent(phase, finishedText))
                 .setShortCriticalText(phaseLabel)
                 .setOngoing(false)
                 .setAutoCancel(true)
@@ -205,9 +190,7 @@ internal object AgentLiveUpdateNotification {
                 .setVisibility(Notification.VISIBILITY_PRIVATE)
                 .setShowWhen(false)
                 .setTimeoutAfter(if (phase == AgentRunPhase.FAILED) 25_000L else 10_000L)
-                .setStyle(metricStyle)
                 .apply {
-                    if (!modelName.isNullOrBlank()) setSubText(modelName)
                     app.packageManager.getLaunchIntentForPackage(app.packageName)?.let {
                         setContentIntent(
                             PendingIntent.getActivity(
@@ -223,108 +206,65 @@ internal object AgentLiveUpdateNotification {
 
     private fun applyLiveUpdateStyle(
         builder: Notification.Builder,
-        active: List<AgentRunSnapshot>,
-        startedAtMs: Long
+        active: List<AgentRunSnapshot>
     ) {
-        if (active.size == 1) {
-            val snap = active[0]
-            val semanticStyle = semanticStyleOf(snap.phase)
-            val total = snap.totalSteps
-            if (total != null && total > 0) {
-                val completed = snap.completedSteps.coerceIn(0, total)
-                val progressStyle = Notification.ProgressStyle()
-                    .addProgressSegment(
-                        Notification.ProgressStyle.Segment(total)
-                            .setSemanticStyle(semanticStyle)
-                    )
-                    .setProgress(completed)
-                    .setStyledByProgress(true)
-                builder.setStyle(progressStyle)
-                return
-            }
-
-            // Android 17 MetricStyle: monochrome live phase + tool call count (no duplicate stopwatch; header chronometer shows elapsed time)
-            val metricStyle = Notification.MetricStyle()
-                .addMetric(
-                    Notification.Metric(
-                        Notification.Metric.FixedText(shortPhaseLabel(snap.phase)),
-                        "当前状态",
-                        semanticStyle
-                    )
+        val snap = active.singleOrNull() ?: return
+        val total = snap.totalSteps ?: return
+        // Use Standard Style for unknown progress and attention-required states.
+        if (total <= 0 || snap.phase.needsAttention) return
+        builder.setStyle(
+            Notification.ProgressStyle()
+                .addProgressSegment(
+                    Notification.ProgressStyle.Segment(total)
+                        .setSemanticStyle(semanticStyleOf(snap.phase))
                 )
-            val totalOps = snap.operationCounts.sumOf { it.count }
-            if (totalOps > 0) {
-                metricStyle.addMetric(
-                    Notification.Metric(
-                        Notification.Metric.FixedText("$totalOps 次"),
-                        "工具调用"
-                    )
-                )
-            } else if (snap.activeSubagentCount > 0) {
-                metricStyle.addMetric(
-                    Notification.Metric(
-                        Notification.Metric.FixedText("${snap.activeSubagentCount} 个"),
-                        "子任务"
-                    )
-                )
-            }
-            metricStyle.setCriticalMetric(0)
-            builder.setStyle(metricStyle)
-        } else if (active.size > 1) {
-            val metricStyle = Notification.MetricStyle()
-                .addMetric(
-                    Notification.Metric(
-                        Notification.Metric.FixedText("${active.size} 个"),
-                        "运行中",
-                        Notification.SEMANTIC_STYLE_UNSPECIFIED
-                    )
-                )
-                .setCriticalMetric(0)
-            builder.setStyle(metricStyle)
-        }
+                .setProgress(snap.completedSteps.coerceIn(0, total))
+                .setStyledByProgress(true)
+        )
     }
+
+    private fun agentModelTitle(agent: AgentKind, model: String?): String =
+        listOfNotNull(agentShortLabel(agent), model?.trim()?.takeIf { it.isNotBlank() })
+            .joinToString(" · ")
 
     private fun buildContentTitle(
         app: Application,
-        active: List<AgentRunSnapshot>
+        active: List<AgentRunSnapshot>,
+        conversationModels: Map<String, String>
     ): String {
-        if (active.size == 1) {
-            return agentShortLabel(active[0].agent)
-        }
+        val snap = active.singleOrNull()
+        if (snap != null) return agentModelTitle(snap.agent, conversationModels[snap.conversationId])
         return app.resources.getQuantityString(R.plurals.agent_live_update_count, active.size, active.size)
     }
 
     private fun buildContentText(
-        app: Application,
         active: List<AgentRunSnapshot>,
         conversationTitles: Map<String, String>
     ): String {
-        val count = active.size
-        if (count == 1) {
-            val snap = active[0]
-            val target = snap.targetObject?.trim()?.takeIf { it.isNotBlank() }?.let { raw ->
-                if (raw.length > 44) raw.take(43) + "…" else raw
-            }
-            if (target != null) return target
-            val baseLabel = snap.effectiveLabel.trim()
-            if (baseLabel.isNotBlank() && baseLabel != shortPhaseLabel(snap.phase)) return baseLabel
-            val convTitle = conversationTitles[snap.conversationId]
-                ?.trim()
-                ?.takeIf { it.isNotBlank() && !it.equals("New Chat", ignoreCase = true) }
-            if (convTitle != null) return convTitle
-            return shortPhaseLabel(snap.phase)
+        val snap = active.singleOrNull()
+        if (snap != null) {
+            val phase = snap.phase.defaultLabel()
+            val totalOps = snap.operationCounts.sumOf { it.count }
+            val target = snap.targetObject?.trim()?.takeIf { it.isNotBlank() }
+                ?.let { if (it.length > 44) it.take(43) + "…" else it }
+            val detail = target ?: snap.label.trim().takeIf { it.isNotBlank() && it != phase }
+                ?: conversationTitles[snap.conversationId]?.trim()
+                    ?.takeIf { it.isNotBlank() && !it.equals("New Chat", ignoreCase = true) }
+            return listOfNotNull(
+                phase,
+                if (totalOps > 0) "工具调用 ${totalOps} 次" else null,
+                if (snap.activeSubagentCount > 0) "子任务 ${snap.activeSubagentCount} 个" else null,
+                detail?.takeIf { it != phase }
+            ).joinToString(" · ")
         }
-        if (count > 0) {
-            return active.take(2).joinToString(" · ") { snap ->
-                "${agentShortLabel(snap.agent)}: ${shortPhaseLabel(snap.phase)}"
-            }
+        return active.take(2).joinToString(" · ") {
+            "${agentShortLabel(it.agent)}: ${it.phase.defaultLabel()}"
         }
-        return ""
     }
 
-    private fun buildSemanticContent(snap: AgentRunSnapshot, content: String): CharSequence {
+    private fun buildSemanticContent(phase: AgentRunPhase, content: String): CharSequence {
         if (content.isBlank()) return content
-        val style = semanticStyleOf(snap.phase)
+        val style = semanticStyleOf(phase)
         if (style == Notification.SEMANTIC_STYLE_UNSPECIFIED || style == Notification.SEMANTIC_STYLE_INFO) {
             return content
         }
@@ -349,26 +289,19 @@ internal object AgentLiveUpdateNotification {
         return shortPhaseLabel(snap.phase)
     }
 
+    // Only the chip needs shorter text. Keep distinct phases distinct.
     private fun shortPhaseLabel(phase: AgentRunPhase): String = when (phase) {
-        AgentRunPhase.QUEUED -> "排队中"
-        AgentRunPhase.WAITING_MODEL -> "思考中"
-        AgentRunPhase.THINKING -> "思考中"
-        AgentRunPhase.GENERATING -> "思考中"
-        AgentRunPhase.READING -> "读取文件"
-        AgentRunPhase.SEARCHING -> "搜索中"
-        AgentRunPhase.EDITING -> "编辑文件"
-        AgentRunPhase.RUNNING_COMMAND -> "执行命令"
-        AgentRunPhase.CALLING_MCP -> "调用工具"
-        AgentRunPhase.TESTING_BUILDING -> "执行命令"
+        AgentRunPhase.WAITING_MODEL -> "等待模型"
+        AgentRunPhase.CALLING_MCP -> "调用MCP"
+        AgentRunPhase.TESTING_BUILDING -> "测试构建"
         AgentRunPhase.DELEGATING -> "子任务"
         AgentRunPhase.WAITING_APPROVAL -> "等待授权"
         AgentRunPhase.WAITING_INPUT -> "等待回复"
         AgentRunPhase.COMPACTING -> "压缩上下文"
-        AgentRunPhase.RETRYING, AgentRunPhase.RATE_LIMITED, AgentRunPhase.RECONNECTING -> "重试中"
-        AgentRunPhase.COMPLETED -> "已完成"
-        AgentRunPhase.FAILED -> "执行失败"
-        AgentRunPhase.CANCELED, AgentRunPhase.INTERRUPTED -> phase.defaultLabel()
-        else -> "运行中"
+        AgentRunPhase.RETRYING -> "重试中"
+        AgentRunPhase.RATE_LIMITED -> "限流等待"
+        AgentRunPhase.RECONNECTING -> "重连中"
+        else -> phase.defaultLabel()
     }
 
     private fun phaseIconOf(phase: AgentRunPhase): Int = when (phase) {
