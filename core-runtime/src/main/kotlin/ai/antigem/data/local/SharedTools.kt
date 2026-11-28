@@ -285,11 +285,11 @@ object SharedTools {
     internal data class Mount(val source: String, val guest: String, val pathEntry: String = "$guest/bin")
 
     /** A single launch snapshot: paths and mounts cannot disagree during an update. */
-    internal data class Binding(val mounts: List<Mount>, val sdk: SharedAndroidSdk.Layout? = null) {
-        fun path(base: String): String = (mounts.map(Mount::pathEntry) + listOfNotNull(sdk?.let { "${it.guestRoot}/build-tools/36.0.0" }) + base).joinToString(":")
+    internal data class Binding(val mounts: List<Mount>, val sdk: SharedAndroidSdk.Layout? = null, val privateCliPaths: List<String> = emptyList()) {
+        fun path(base: String): String = (privateCliPaths + mounts.map(Mount::pathEntry) + listOfNotNull(sdk?.let { "${it.guestRoot}/build-tools/36.0.0" }) + base).joinToString(":")
         fun encodedMounts(): String = (mounts + sdk?.mounts.orEmpty()).joinToString("\n") { "${it.source}:${it.guest}" }
-        fun cliPath(id: String): String? = mounts.firstOrNull { it.guest == "/opt/agclio/cli/$id" }
-            ?.let { "${it.pathEntry}/$id" }
+        fun cliMount(id: String): Mount? = mounts.firstOrNull { it.guest == "/opt/agclio/cli/$id" }
+        fun cliPath(id: String): String? = cliMount(id)?.let { "${it.pathEntry}/$id" }
         fun guestRoot(tool: SharedTool): String = mounts.firstOrNull {
             it.guest == "/opt/agclio/tools/${tool.id}"
         }?.guest.orEmpty()
@@ -310,12 +310,19 @@ object SharedTools {
             require(':' !in release.path && '\n' !in release.path)
             Mount(release.absolutePath, "/opt/agclio/tools/${tool.id}")
         }
-        val cli = listOf("codex", "claude", "opencode").mapNotNull { id ->
+        val cli = listOf("codex", "claude", "opencode", "agy").mapNotNull { id ->
             bindCli(root, id, distro.libc)
         }
         return Binding(cli + mounts, SharedAndroidSdk.layout(root, active))
     }
 
-    internal fun binding(context: Context, distro: LinuxTerminalRuntime, policy: LinuxExecPolicy): Binding =
-        binding(root(context), distro, policy)
+    internal fun binding(context: Context, distro: LinuxTerminalRuntime, policy: LinuxExecPolicy): Binding {
+        if (policy == LinuxExecPolicy.KERNEL_EXEC && distro.libc == RuntimeLibc.GLIBC &&
+            LinuxEnvironmentManager.installed(context, distro)) {
+            val source = bindCli(root(context), "opencode", distro.libc)
+            val local = source?.let { ManagedCliProjection.prepare(context, distro, it, "kernel-cli", "opencode") }
+            return Binding(emptyList(), privateCliPaths = listOfNotNull(local?.substringBeforeLast('/')))
+        }
+        return binding(root(context), distro, policy)
+    }
 }
