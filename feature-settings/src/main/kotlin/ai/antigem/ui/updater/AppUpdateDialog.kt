@@ -1,5 +1,6 @@
 package ai.antigem.ui.updater
 
+import ai.antigem.ui.designsystem.DsStatusPill
 import ai.antigem.ui.designsystem.DsRoundedIcons
 import ai.antigem.ui.designsystem.DsButton
 import ai.antigem.ui.designsystem.DsActionPair
@@ -149,19 +150,7 @@ fun AppUpdateDialog(
                         )
                     }
 
-                    Surface(
-                        color = surfaceColor,
-                        shape = RoundedCornerShape(AntiGemDesign.radii.sm),
-                        border = BorderStroke(1.dp, onSurfaceColor.copy(alpha = 0.1f))
-                    ) {
-                        Text(
-                            text = updateInfo.packageName,
-                            color = onSurfaceColor,
-                            fontSize = 10.sp,
-                            fontFamily = FontFamily.Monospace,
-                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
-                        )
-                    }
+                    DsStatusPill(label = updateInfo.packageName)
                 }
 
                 Spacer(modifier = Modifier.height(12.dp))

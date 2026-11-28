@@ -1,5 +1,7 @@
 package ai.antigem.ui.settings
 
+import ai.antigem.ui.designsystem.dsGroupedCanvasColor
+import ai.antigem.ui.designsystem.DsContentDialog
 import ai.antigem.ui.designsystem.DsRoundedIcons
 
 import ai.antigem.core.resources.R
@@ -157,11 +159,8 @@ fun SetupWithAiDialog(source: String, agent: AgentKind, reason: String?, onDismi
     val accent = MaterialTheme.colorScheme.primary
     LaunchedEffect(prompt) { copied = false }
 
-    Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-        Surface(
-            shape = RoundedCornerShape(18.dp), color = dsGroupedCardColor(),
-            modifier = Modifier.fillMaxWidth(0.94f).fillMaxHeight(0.9f)
-        ) {
+    DsContentDialog(onDismiss = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false),
+        modifier = Modifier.fillMaxWidth(0.94f).fillMaxHeight(0.9f)) {
             Column(Modifier.padding(16.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Icon(DsRoundedIcons.Agent, null, tint = accent, modifier = Modifier.size(20.dp))
@@ -196,7 +195,7 @@ fun SetupWithAiDialog(source: String, agent: AgentKind, reason: String?, onDismi
                 )
                 Spacer(Modifier.height(6.dp))
                 Surface(
-                    shape = RoundedCornerShape(12.dp), color = accent.copy(alpha = 0.07f),
+                    shape = RoundedCornerShape(12.dp), color = dsGroupedCanvasColor(),
                     modifier = Modifier.fillMaxWidth().weight(1f)
                 ) {
                     Box {
@@ -234,7 +233,6 @@ fun SetupWithAiDialog(source: String, agent: AgentKind, reason: String?, onDismi
                     onPrimary = { copyText(context, prompt); copied = true }
                 )
             }
-        }
     }
 }
 

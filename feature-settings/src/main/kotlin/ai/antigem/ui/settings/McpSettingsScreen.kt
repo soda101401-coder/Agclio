@@ -372,7 +372,7 @@ private fun McpSubScreen(
                             Text(
                                 text = stringResource(R.string.settings_dialog_headers, server.spec!!.headers.keys.joinToString(", ")),
                                 style = AntiGemDesign.typography.codeInline,
-                                color = AppColors.info
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         } else if (!isSse && !server.spec?.cwd.isNullOrBlank()) {
                             Text(
@@ -415,7 +415,7 @@ private fun McpSubScreen(
                                         DsHairlineDivider(Modifier.padding(vertical = 4.dp))
                                         server.tools.forEach { tool ->
                                             Column(modifier = Modifier.padding(vertical = 4.dp)) {
-                                                Text(tool.name, style = AntiGemDesign.typography.codeInline, color = AppColors.primary)
+                                                Text(tool.name, style = AntiGemDesign.typography.codeInline, color = MaterialTheme.colorScheme.onSurface)
                                                 if (tool.description.isNotBlank()) {
                                                     Text(tool.description, style = AntiGemDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 2.dp))
                                                 }

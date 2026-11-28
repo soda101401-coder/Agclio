@@ -415,44 +415,15 @@ fun GitSourceControlView(
             }
         } else {
             // --- 2. Commit Message Box ---
-            Surface(
-                shape = RoundedCornerShape(AntiGemDesign.radii.md),
-                color = dsSoftSelectedFill(),
-                border = androidx.compose.foundation.BorderStroke(
-                    AntiGemDesign.borders.thin,
-                    if (commitMessage.isNotBlank()) MaterialTheme.colorScheme.onSurface.copy(alpha = 0.28f)
-                    else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)
-                ),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                androidx.compose.foundation.text.BasicTextField(
-                    value = commitMessage,
-                    onValueChange = { commitMessage = it },
-                    textStyle = androidx.compose.ui.text.TextStyle(
-                        color = MaterialTheme.colorScheme.onSurface,
-                        fontSize = 13.sp,
-                        lineHeight = 18.sp
-                    ),
-                    cursorBrush = androidx.compose.ui.graphics.SolidColor(MaterialTheme.colorScheme.onSurface),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .heightIn(min = 54.dp, max = 90.dp)
-                        .padding(horizontal = 12.dp, vertical = 9.dp),
-                    decorationBox = { innerTextField ->
-                        Box(contentAlignment = Alignment.TopStart) {
-                            if (commitMessage.isEmpty()) {
-                                Text(
-                                    text = stringResource(R.string.git_source_control_view_commit_message),
-                                    fontSize = 13.sp,
-                                    lineHeight = 18.sp,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f)
-                                )
-                            }
-                            innerTextField()
-                        }
-                    }
-                )
-            }
+            DsTextField(
+                value = commitMessage,
+                onValueChange = { commitMessage = it },
+                placeholder = stringResource(R.string.git_source_control_view_commit_message),
+                modifier = Modifier.fillMaxWidth(),
+                singleLine = false,
+                minLines = 2,
+                maxLines = 4
+            )
 
             Spacer(modifier = Modifier.height(6.dp))
 

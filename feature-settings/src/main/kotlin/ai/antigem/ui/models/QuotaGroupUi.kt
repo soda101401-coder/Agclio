@@ -1,5 +1,8 @@
 package ai.antigem.ui.models
 
+import ai.antigem.ui.designsystem.DsSlidingSelector
+import ai.antigem.ui.designsystem.DsSlidingSelectorSize
+import ai.antigem.ui.designsystem.DsSegmentOption
 import ai.antigem.ui.designsystem.DsProgress
 import ai.antigem.ui.designsystem.DsRoundedIcons
 import ai.antigem.theme.AntiGemDesign
@@ -92,7 +95,7 @@ fun QuotaMeter(window: QuotaWindowUi, modifier: Modifier = Modifier) {
             fontSize = 13.sp,
             fontFamily = FontFamily.Monospace,
             fontWeight = FontWeight.SemiBold,
-            color = color,
+            color = onSurface,
             softWrap = false
         )
         if (time.isNotBlank()) {
@@ -168,24 +171,13 @@ fun PillWindowRow(selected: QuotaPillWindow, accent: Color, modifier: Modifier =
             color = muted,
             modifier = Modifier.weight(1f)
         )
-        Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-            listOf(QuotaPillWindow.FIVE_HOUR to "5h", QuotaPillWindow.WEEKLY to "7d").forEach { (win, label) ->
-                val isSelected = selected == win
-                Surface(
-                    onClick = { onSelect(win) },
-                    shape = CircleShape,
-                    color = if (isSelected) ai.antigem.ui.designsystem.dsSoftSelectedFill() else Color.Transparent
-                ) {
-                    Text(
-                        text = label,
-                        fontSize = 12.5.sp,
-                        fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
-                        color = if (isSelected) onSurface else muted,
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp)
-                    )
-                }
-            }
-        }
+        DsSlidingSelector(
+            options = listOf(DsSegmentOption(QuotaPillWindow.FIVE_HOUR, "5h"),
+                DsSegmentOption(QuotaPillWindow.WEEKLY, "7d")),
+            selected = selected,
+            onSelect = onSelect,
+            size = DsSlidingSelectorSize.Compact
+        )
     }
 }
 

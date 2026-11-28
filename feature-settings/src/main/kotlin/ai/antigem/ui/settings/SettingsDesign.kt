@@ -1,5 +1,6 @@
 package ai.antigem.ui.settings
 
+import ai.antigem.ui.designsystem.DsTextLogPanel
 import ai.antigem.ui.designsystem.DsSlidingSelectorSize
 import ai.antigem.ui.designsystem.DsActivityIndicator
 
@@ -435,7 +436,7 @@ internal fun AgentMcpHeader(count: Int, loading: Boolean, onRefresh: () -> Unit,
 /** CLI presentation only; native jobs own execution and log state. */
 @Composable
 internal fun AgentCliJobFeedback(kind: String, running: Boolean, exitCode: Int?, log: String) {
-    var expanded by remember(kind, running, exitCode) { mutableStateOf(false) }
+    var expanded by remember(kind) { mutableStateOf(false) }
     val title = stringResource(if (kind == "update") R.string.agclio_cli_update else R.string.agclio_cli_install)
     Column(Modifier.fillMaxWidth().padding(vertical = AntiGemDesign.spacing.sm)) {
         if (running) {
@@ -455,10 +456,7 @@ internal fun AgentCliJobFeedback(kind: String, running: Boolean, exitCode: Int?,
         if (log.isNotBlank()) {
             DsDisclosureHeader(stringResource(R.string.agclio_cli_log), expanded, { expanded = !expanded }, compact = true)
             DsExpandableContent(expanded) {
-                SelectionContainer {
-                    Text(log, style = MaterialTheme.typography.bodySmall, fontFamily = FontFamily.Monospace,
-                        modifier = Modifier.fillMaxWidth().heightIn(max = 240.dp).verticalScroll(rememberScrollState()).padding(AntiGemDesign.spacing.sm))
-                }
+                DsTextLogPanel(text = log)
             }
         }
     }
