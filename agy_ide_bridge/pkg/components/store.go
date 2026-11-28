@@ -34,7 +34,7 @@ func (s Store) Path(key Key) (string, error) {
 func entrypoint(name string) string {
 	if spec, ok := sdkPackages[name]; ok { return spec.entrypoint }
 	switch name {
-	case "node", "go", "bun", "rg", "jq", "fd", "cmake", "ninja", "gradle", "uv", "git", "codex":
+	case "node", "go", "bun", "rg", "jq", "fd", "cmake", "ninja", "gradle", "uv", "git", "codex", "codex-acp":
 		return filepath.Join("bin", name)
 	case "rust":
 		return filepath.Join("bin", "rustc")
