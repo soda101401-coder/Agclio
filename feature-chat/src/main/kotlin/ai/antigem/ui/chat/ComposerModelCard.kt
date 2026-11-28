@@ -289,9 +289,11 @@ private fun ControlOptions(
             textMeasurer.measure(AnnotatedString(title), style = MaterialTheme.typography.titleMedium,
                 maxLines = 1, softWrap = false).size.width.toDp()
         } + 28.dp
-        // Inline rows reserve only the measured heading width, then fill the remaining space
-        // with the selector. Long labels or larger accessibility fonts use two rows instead.
-        val compact = compactWidth > 0.dp && maxWidth >= compactWidth + titleWidth + 26.dp && density.fontScale <= 1.3f
+        // Inline controls leave breathing room between the measured heading and the selector.
+        // Preserve the content minimum on narrow screens; longer sets use two rows.
+        val inlineAvailable = maxWidth - titleWidth - 16.dp
+        val compact = compactWidth > 0.dp && inlineAvailable >= compactWidth + 10.dp && density.fontScale <= 1.3f
+        val inlineSelectorWidth = maxOf(compactWidth, inlineAvailable - 28.dp)
         val label: @Composable () -> Unit = {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                 Icon(icon, null, Modifier.size(20.dp), tint = colors.onSurfaceVariant)
@@ -299,9 +301,13 @@ private fun ControlOptions(
             }
         }
         if (compact) {
-            Row(Modifier.padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(
+                Modifier.fillMaxWidth().padding(horizontal = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
                 label()
-                ControlSelector(options, Modifier.weight(1f), compactPermissionLabels)
+                ControlSelector(options, Modifier.width(inlineSelectorWidth), compactPermissionLabels)
             }
         } else {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
