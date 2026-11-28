@@ -15,17 +15,20 @@ use std::{error::Error, path::Path, time::Duration};
 struct ServerIdentity {
     pid: u32,
     port: String,
+    generation: Option<String>,
 }
 
+const GENERATION_HEADER: &str = "x-agclio-bridge-generation";
 const PROBE_TIMEOUT: Duration = Duration::from_secs(2);
 const MAX_INFO: usize = 16 * 1024;
 
 #[derive(Clone)]
 pub(crate) struct LegacyGo {
     pub(crate) client: Client,
-    pub(crate) header: HeaderName,
+    header: HeaderName,
     port: u16,
     owner_pid: Option<u32>,
+    generation: Option<String>,
 }
 
 impl LegacyGo {
@@ -38,6 +41,7 @@ impl LegacyGo {
             header: auth::read_framed_header(token)?,
             port,
             owner_pid: None,
+            generation: None,
         })
     }
 
@@ -45,7 +49,7 @@ impl LegacyGo {
         self.port
     }
 
-    async fn probe(&self) -> Option<u32> {
+    async fn probe(&self) -> Option<ServerIdentity> {
         tokio::time::timeout(PROBE_TIMEOUT, async {
             let mut response = self
                 .client
@@ -64,9 +68,18 @@ impl LegacyGo {
                 }
                 data.extend_from_slice(&chunk);
             }
-            let identity: ServerIdentity = serde_json::from_slice(&data).ok()?;
+            let mut identity: ServerIdentity = serde_json::from_slice(&data).ok()?;
+            // Old Go builds omit the generation. An advertised malformed one is not trusted.
+            if identity.generation.as_deref() == Some("") {
+                identity.generation = None;
+            }
+            if identity.generation.as_deref().is_some_and(|value| {
+                value.len() != 32 || !value.bytes().all(|byte| byte.is_ascii_hexdigit())
+            }) {
+                return None;
+            }
             (identity.pid > 1 && identity.port.parse::<u16>().ok() == Some(self.port))
-                .then_some(identity.pid)
+                .then_some(identity)
         })
         .await
         .ok()
@@ -74,12 +87,21 @@ impl LegacyGo {
     }
 
     pub(crate) async fn bind_owner(&mut self) -> Result<u32, &'static str> {
-        let pid = self
+        let owner = self
             .probe()
             .await
             .ok_or("Go Bridge capability probe failed")?;
-        self.owner_pid = Some(pid);
-        Ok(pid)
+        self.owner_pid = Some(owner.pid);
+        self.generation = owner.generation;
+        Ok(owner.pid)
+    }
+
+    pub(crate) fn authorize(&self, request: reqwest::RequestBuilder) -> reqwest::RequestBuilder {
+        let request = request.header(self.header.clone(), "1");
+        match &self.generation {
+            Some(generation) => request.header(GENERATION_HEADER, generation),
+            None => request,
+        }
     }
 
     pub(crate) fn routes<S>(self) -> Router<S>
@@ -130,7 +152,10 @@ impl LegacyGo {
 
 async fn upstream_status(State(go): State<LegacyGo>) -> Response {
     let current = go.probe().await;
-    let ready = current.is_some() && current == go.owner_pid;
+    let current_pid = current.as_ref().map(|owner| owner.pid);
+    let ready = current
+        .as_ref()
+        .is_some_and(|owner| Some(owner.pid) == go.owner_pid && owner.generation == go.generation);
     let state = if ready {
         "ready"
     } else if current.is_some() {
@@ -144,7 +169,7 @@ async fn upstream_status(State(go): State<LegacyGo>) -> Response {
         } else {
             StatusCode::SERVICE_UNAVAILABLE
         },
-        Json(json!({"state": state, "pid": current, "expectedPid": go.owner_pid})),
+        Json(json!({"state": state, "pid": current_pid, "expectedPid": go.owner_pid})),
     )
         .into_response()
 }
@@ -154,7 +179,7 @@ async fn forward(State(go): State<LegacyGo>, request: Request) -> Response {
         return StatusCode::BAD_REQUEST.into_response();
     };
     loopback_proxy::relay(&go.client, request, target, |outbound| {
-        outbound.header(go.header, "1")
+        go.authorize(outbound)
     })
     .await
     .unwrap_or_else(|_| {

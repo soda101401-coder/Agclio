@@ -98,6 +98,18 @@ def websocket(port, path, auth):
 
 
 def check(go_port, rust_port):
+    identity_status, _, body = request(go_port, "/api/server/info", GO_AUTH)
+    assert identity_status == 200
+    identity = json.loads(body)
+    generation = identity.get("generation")
+    if generation:
+        assert len(generation) == 32
+        path = "/api/codex/status"
+        current = {**GO_AUTH, "X-Agclio-Bridge-Generation": generation}
+        stale = {**GO_AUTH, "X-Agclio-Bridge-Generation": "0" * 32}
+        assert request(go_port, path, current)[0] == 200
+        status, _, body = request(go_port, path, stale)
+        assert status == 409 and json.loads(body)["code"] == "bridge_generation_changed"
     paths = ("/api/agy/accounts", "/api/codex/status", "/api/claude/status")
     for path in paths:
         direct = request(go_port, path, GO_AUTH)

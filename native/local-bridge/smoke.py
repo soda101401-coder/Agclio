@@ -171,6 +171,7 @@ def legacy_go_transport(binary, token):
     rust_header = {"X-AgABCD01234567_9QX": "1"}
     seen = []
     upstream_pid = [401]
+    generation = ["a" * 32]
 
     class GoFixture(BaseHTTPRequestHandler):
         def log_message(self, *_):
@@ -187,12 +188,17 @@ def legacy_go_transport(binary, token):
             self.send_response(200 if authenticated else 401)
             self.send_header("Content-Type", "application/json")
             self.end_headers()
-            self.wfile.write(json.dumps({"pid": upstream_pid[0], "port": str(self.server.server_port)}).encode())
+            self.wfile.write(json.dumps({"pid": upstream_pid[0], "port": str(self.server.server_port), "generation": generation[0]}).encode())
 
         def do_POST(self):
             self.reply()
 
         def reply(self):
+            if self.headers.get("X-Agclio-Bridge-Generation") != generation[0]:
+                self.send_response(409)
+                self.end_headers()
+                self.wfile.write(b'{"code":"bridge_generation_changed"}')
+                return
             body = self.rfile.read(int(self.headers.get("Content-Length", "0")))
             actual_token = self.headers.get("X-AgGo0000000001_9QX")
             leaked_token = self.headers.get("X-AgABCD01234567_9QX")
@@ -230,9 +236,17 @@ def legacy_go_transport(binary, token):
                 assert request(port, "/api/bridge/upstream")[0] == 401
                 status, _, payload = request(port, "/api/bridge/upstream", rust_header)
                 assert status == 200 and json.loads(payload)["state"] == "ready"
-                upstream_pid[0] += 1
+                generation[0] = "b" * 32
                 status, _, payload = request(port, "/api/bridge/upstream", rust_header)
                 assert status == 503 and json.loads(payload)["state"] == "changed"
+                before = len(seen)
+                status, _, payload = request(port, "/api/codex/rpc",
+                    {**rust_header, "X-Agclio-Bridge-Generation": generation[0]}, "POST", b"once")
+                assert status == 409 and json.loads(payload)["code"] == "bridge_generation_changed"
+                assert len(seen) == before
+                with start(binary, *args, env=env) as (replacement, _):
+                    assert request(replacement, "/api/codex/rpc", rust_header, "POST", b"new")[0] == 200
+                assert seen[-1] == ("POST", "/api/codex/rpc", b"new") and len(seen) == before + 1
                 assert request(port, "/api/agy/accounts/%2e%2e%2fcli", rust_header)[0] == 400
                 assert request(port, "/api/codex/cli/install", rust_header, "POST")[0] == 404
                 assert request(port, "/api/claude/session?id=fixture", rust_header)[0] == 400

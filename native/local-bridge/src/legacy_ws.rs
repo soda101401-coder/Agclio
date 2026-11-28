@@ -48,12 +48,12 @@ pub(crate) async fn forward(State(go): State<LegacyGo>, mut request: Request) ->
         return StatusCode::BAD_REQUEST.into_response();
     };
 
-    let mut outbound = go
-        .client
-        .get(target)
-        .header(CONNECTION, "Upgrade")
-        .header(UPGRADE, "websocket")
-        .header(go.header, "1");
+    let mut outbound = go.authorize(
+        go.client
+            .get(target)
+            .header(CONNECTION, "Upgrade")
+            .header(UPGRADE, "websocket"),
+    );
     for &header in REQUEST_HEADERS {
         for value in request.headers().get_all(header) {
             outbound = outbound.header(header, value);
