@@ -343,6 +343,55 @@ def legacy_websockets(binary, token):
             upstream.shutdown()
             thread.join(timeout=3)
 
+
+def shutdown_during_stream(binary, token):
+    event_started = Event()
+    stop_stream = Event()
+
+    class IdleStream(BaseHTTPRequestHandler):
+        def log_message(self, *_):
+            pass
+
+        def do_GET(self):
+            self.send_response(200)
+            self.send_header("Content-Type", "text/event-stream")
+            self.end_headers()
+            self.wfile.write(b"data: connected\n\n")
+            self.wfile.flush()
+            event_started.set()
+            stop_stream.wait(5)
+
+    password = token.with_name("idle-stream-password")
+    password.write_text("fixture-password")
+    auth = {"X-AgABCD01234567_9QX": "1"}
+    with ThreadingHTTPServer(("127.0.0.1", 0), IdleStream) as upstream:
+        worker = Thread(target=upstream.serve_forever)
+        worker.start()
+        try:
+            args = ["--token-file", str(token), "--opencode-port", str(upstream.server_port),
+                    "--opencode-password-file", str(password)]
+            with start(binary, *args) as (port, process):
+                connection = HTTPConnection("127.0.0.1", port, timeout=3)
+                try:
+                    connection.request("GET", "/api/opencode/x/event", headers=auth)
+                    stream = connection.getresponse()
+                    assert stream.readline() == b"data: connected\n"
+                    assert event_started.wait(1)
+                    status, _, body = request(port, "/api/shutdown", auth, "POST")
+                    assert status == 200 and json.loads(body)["success"]
+                    assert process.wait(timeout=2) == 0
+                    assert not stop_stream.is_set()
+                finally:
+                    connection.close()
+        finally:
+            stop_stream.set()
+            upstream.shutdown()
+            worker.join(timeout=3)
+
+    with start(binary) as (_, process):
+        process.terminate()
+        assert process.wait(timeout=2) == 0
+
 def main(binary):
     with start(binary) as (port, _):
         for path in ("/api/status", "/api/server/info", "/api/shutdown"):
@@ -413,6 +462,7 @@ def main(binary):
         opencode_proxy(binary, token)
         legacy_go_transport(binary, token)
         legacy_websockets(binary, token)
+        shutdown_during_stream(binary, token)
     print("Rust bridge smoke checks passed")
 
 

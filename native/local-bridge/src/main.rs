@@ -17,10 +17,7 @@ use std::{
     sync::Arc,
     time::{Duration, Instant},
 };
-use tokio::{
-    net::TcpListener,
-    sync::{oneshot, Notify},
-};
+use tokio::{net::TcpListener, sync::watch};
 
 #[derive(Serialize)]
 struct Health {
@@ -46,7 +43,7 @@ struct BridgeState {
     version: String,
     started: Instant,
     info: Arc<server_info::ServerInfo>,
-    shutdown_requested: Arc<Notify>,
+    shutdown_requested: watch::Sender<bool>,
 }
 
 fn timestamp() -> String {
@@ -81,7 +78,7 @@ async fn status(State(state): State<BridgeState>) -> Json<serde_json::Value> {
 }
 
 async fn request_shutdown(State(state): State<BridgeState>) -> Json<serde_json::Value> {
-    state.shutdown_requested.notify_one();
+    state.shutdown_requested.send_replace(true);
     Json(serde_json::json!({
         "success": true,
         "message": "antiGem Go server is shutting down..."
@@ -151,7 +148,9 @@ async fn main() -> Result<(), Box<dyn Error>> {
     let nonce = env::var("AGCLIO_BRIDGE_READY_NONCE")
         .ok()
         .filter(|value| value.len() == 32 && value.bytes().all(|byte| byte.is_ascii_hexdigit()));
-    let shutdown_requested = Arc::new(Notify::new());
+    let (shutdown_requested, shutdown) = watch::channel(false);
+    let mut terminate = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())?;
+    let mut interrupt = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::interrupt())?;
     let mut app = Router::new().route("/api/health", any(health));
     if let Some(auth) = auth {
         let mut protected = Router::new()
@@ -173,13 +172,20 @@ async fn main() -> Result<(), Box<dyn Error>> {
         info: Arc::new(server_info::ServerInfo::new(address)),
         shutdown_requested: shutdown_requested.clone(),
     });
-    let (parent_closed, shutdown) = oneshot::channel();
+    let parent_closed = shutdown_requested.clone();
     std::thread::Builder::new()
         .name("parent-pipe".to_owned())
         .spawn(move || {
             let _ = io::copy(&mut io::stdin().lock(), &mut io::sink());
-            let _ = parent_closed.send(());
+            parent_closed.send_replace(true);
         })?;
+    tokio::spawn(async move {
+        tokio::select! {
+            _ = terminate.recv() => {},
+            _ = interrupt.recv() => {},
+        }
+        shutdown_requested.send_replace(true);
+    });
     let ready = Ready {
         protocol: "agclio-bridge-v1",
         port: address.port(),
@@ -193,15 +199,22 @@ async fn main() -> Result<(), Box<dyn Error>> {
         writeln!(stdout)?;
         stdout.flush()?;
     }
-    // Dropping the server on EOF also ends incomplete HTTP connections.
+    let server = async {
+        axum::serve(listener, app)
+            .with_graceful_shutdown(wait_for_shutdown(shutdown.clone()))
+            .await
+    };
     tokio::select! {
-        result = async { axum::serve(listener, app).await } => result?,
-        _ = shutdown => {},
+        result = server => result?,
         _ = async {
-            shutdown_requested.notified().await;
-            // Match the Go bridge's response window before ending the listener.
-            tokio::time::sleep(Duration::from_millis(100)).await;
+            wait_for_shutdown(shutdown.clone()).await;
+            // Long-lived HTTP/SSE connections cannot keep the process past App teardown.
+            tokio::time::sleep(Duration::from_millis(750)).await;
         } => {},
     }
     Ok(())
+}
+
+async fn wait_for_shutdown(mut shutdown: watch::Receiver<bool>) {
+    let _ = shutdown.wait_for(|requested| *requested).await;
 }
