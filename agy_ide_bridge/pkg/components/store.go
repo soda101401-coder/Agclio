@@ -77,6 +77,16 @@ func requireExecutable(path string) error {
 
 // SDK data packages have a regular-file sentinel instead of an executable.
 func requireComponent(name, filename string) error {
+	if name=="codex-acp" {
+		if err:=requireExecutable(filename);err!=nil{return err}
+		root:=filepath.Dir(filepath.Dir(filename))
+		for _,rel:=range []string{"lib/index.mjs","lib/codex-version"}{
+			p:=filepath.Join(root,rel)
+			info,err:=os.Lstat(p);if err!=nil{return err}
+			if !info.Mode().IsRegular()||info.Size()==0{return fmt.Errorf("invalid Codex ACP resource: %s",rel)}
+		}
+		return nil
+	}
 	if _, ok := sdkPackages[name]; !ok { return requireExecutable(filename) }
 	entry, err := os.Lstat(filename)
 	if err != nil { return err }
