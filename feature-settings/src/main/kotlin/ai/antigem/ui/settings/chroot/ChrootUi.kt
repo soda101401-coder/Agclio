@@ -1,5 +1,6 @@
 package ai.antigem.ui.settings.chroot
 
+import ai.antigem.ui.designsystem.dsGroupedCanvasColor
 import androidx.compose.ui.semantics.Role
 
 import androidx.compose.foundation.selection.selectable
@@ -150,11 +151,11 @@ internal fun ChrootNote(text: String, color: Color = MaterialTheme.colorScheme.o
 internal fun ChrootLog(lines: List<String>, maxHeight: Int = 260) {
     val scroll = rememberScrollState()
     LaunchedEffect(lines.size) { scroll.scrollTo(scroll.maxValue) }
-    Surface(shape = RoundedCornerShape(AntiGemDesign.radii.sm), color = AppColors.terminalBg, modifier = Modifier.fillMaxWidth()) {
+    Surface(shape = RoundedCornerShape(AntiGemDesign.radii.sm), color = dsGroupedCanvasColor(), modifier = Modifier.fillMaxWidth()) {
         Box(Modifier.heightIn(max = maxHeight.dp).verticalScroll(scroll).horizontalScroll(rememberScrollState()).padding(10.dp)) {
             Text(
                 lines.takeLast(400).joinToString("\n").ifEmpty { "…" },
-                style = AntiGemDesign.typography.codeBlock, color = AppColors.terminalFg
+                style = AntiGemDesign.typography.codeBlock, color = MaterialTheme.colorScheme.onSurface
             )
         }
     }

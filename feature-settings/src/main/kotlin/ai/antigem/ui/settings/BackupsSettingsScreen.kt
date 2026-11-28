@@ -5,6 +5,10 @@
 
 package ai.antigem.ui.settings
 
+import ai.antigem.ui.designsystem.DsStatusPill
+import ai.antigem.ui.designsystem.DsStatusTone
+import ai.antigem.ui.designsystem.DsHintBanner
+import ai.antigem.ui.designsystem.DsContentDialog
 import ai.antigem.ui.designsystem.DsIndeterminateTrack
 
 import ai.antigem.ui.designsystem.DsActivityIndicator
@@ -197,7 +201,7 @@ internal fun FactoryResetDialogs(show: Boolean, onShown: () -> Unit) {
                     text = "iknowwhatiamdoing",
                     fontFamily = FontFamily.Monospace,
                     fontWeight = FontWeight.Bold,
-                    color = AppColors.primary,
+                    color = MaterialTheme.colorScheme.onSurface,
                     fontSize = 13.sp,
                     modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
                 )
@@ -622,28 +626,7 @@ private fun BackupsSubScreen(
 /** Small neutral note row (lock icon + text) used for the "keep this file private" hint. */
 @Composable
 private fun BackupNote(text: String) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(10.dp))
-            .background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.05f))
-            .padding(horizontal = 12.dp, vertical = 10.dp),
-        verticalAlignment = Alignment.Top,
-        horizontalArrangement = Arrangement.spacedBy(8.dp)
-    ) {
-        Icon(
-            imageVector = DsRoundedIcons.Lock,
-            contentDescription = null,
-            tint = ai.antigem.theme.AppColors.warning,
-            modifier = Modifier.size(15.dp).padding(top = 1.dp)
-        )
-        Text(
-            text = text,
-            fontSize = 12.sp,
-            lineHeight = 16.sp,
-            color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.75f)
-        )
-    }
+    DsHintBanner(text = text, icon = DsRoundedIcons.Lock, tone = DsStatusTone.WARNING, preserveIcon = true)
 }
 
 data class ProjectBackupManifestItem(
@@ -1124,7 +1107,7 @@ private fun ProjectsBackupRestorePage(
                         }
 
                         archiveError?.let { err ->
-                            Text(text = err, color = ai.antigem.theme.AppColors.danger, fontSize = 11.5.sp)
+                            DsHintBanner(text = err, tone = DsStatusTone.DANGER)
                         }
 
                         if (manifestProjects.isNotEmpty()) {
@@ -1401,32 +1384,27 @@ private fun ExecutionStatusDialog(
         }
     }
 
-    Dialog(
-        onDismissRequest = { if (!isRunning) onDismiss() },
+    DsContentDialog(
+        onDismiss = { if (!isRunning) onDismiss() },
         properties = DialogProperties(
             dismissOnBackPress = !isRunning,
             dismissOnClickOutside = !isRunning
-        )
+        ),
+        modifier = Modifier.fillMaxWidth()
     ) {
-        Surface(
-            shape = RoundedCornerShape(26.dp),
-            color = MaterialTheme.colorScheme.surface,
-            modifier = Modifier.fillMaxWidth()
-        ) {
             Column(
                 modifier = Modifier.padding(AntiGemDesign.spacing.lg),
                 verticalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.md)
             ) {
                 Text(title, style = MaterialTheme.typography.titleLarge, modifier = Modifier.fillMaxWidth(),
                     textAlign = TextAlign.Center)
-                Text(
-                    status,
-                    style = AntiGemDesign.typography.rowSubtitle,
-                    color = if (isRunning) MaterialTheme.colorScheme.onSurfaceVariant
-                        else if (exitCode == 0) QuotaGreen else AppColors.danger,
-                    modifier = Modifier.fillMaxWidth(),
-                    textAlign = TextAlign.Center
-                )
+                Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                    DsStatusPill(label = status, tone = when {
+                        isRunning -> DsStatusTone.NEUTRAL
+                        exitCode == 0 -> DsStatusTone.SUCCESS
+                        else -> DsStatusTone.DANGER
+                    })
+                }
                 if (isRunning) {
                     DsIndeterminateTrack(
                         modifier = Modifier.fillMaxWidth(),
@@ -1447,7 +1425,7 @@ private fun ExecutionStatusDialog(
                 if (logsExpanded) {
                     Surface(
                         shape = RoundedCornerShape(AntiGemDesign.radii.md),
-                        color = AppColors.terminalBg,
+                        color = dsGroupedCanvasColor(),
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         LazyColumn(
@@ -1463,7 +1441,7 @@ private fun ExecutionStatusDialog(
                                     cleanLine.startsWith("✅") || cleanLine.startsWith("🎉") ||
                                         cleanLine.contains("success", ignoreCase = true) || cleanLine.contains("✓") -> AppColors.success
                                     cleanLine.startsWith("⚠️") || cleanLine.contains("warning:", ignoreCase = true) -> AppColors.warning
-                                    else -> AppColors.editorText
+                                    else -> MaterialTheme.colorScheme.onSurface
                                 }
                                 Text(
                                     text = cleanLine,
@@ -1483,6 +1461,5 @@ private fun ExecutionStatusDialog(
                     kind = if (isRunning) DsButtonKind.DANGER else DsButtonKind.PRIMARY
                 )
             }
-        }
     }
 }

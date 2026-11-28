@@ -1161,7 +1161,7 @@ private fun CommandsSubScreen(
                     color = if (isSelected) dsSoftSelectedFill() else cardBg,
                     border = BorderStroke(
                         1.5.dp,
-                        if (isSelected) AppColors.primary else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.1f)
+                        if (isSelected) MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f) else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)
                     )
                 ) {
                     Column(
@@ -1278,10 +1278,10 @@ private fun AddPermissionRuleDialog(
                                 }
                             },
                         shape = RoundedCornerShape(8.dp),
-                        color = if (isSel) AppColors.primary.copy(alpha = 0.1f) else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.3f),
+                        color = if (isSel) dsSoftSelectedFill() else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.3f),
                         border = BorderStroke(
                             if (isSel) 1.5.dp else 1.dp,
-                            if (isSel) AppColors.primary else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f)
+                            if (isSel) MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f) else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)
                         )
                     ) {
                         Row(
@@ -1290,7 +1290,7 @@ private fun AddPermissionRuleDialog(
                         ) {
                             DsRadioButton(
                                 selected = isSel,
-                                onClick = { selectedAction = key },
+                                onClick = null,
                                 modifier = Modifier.size(18.dp)
                             )
                             Spacer(modifier = Modifier.width(10.dp))
