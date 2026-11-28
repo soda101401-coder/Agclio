@@ -1781,9 +1781,10 @@ class PaseoChatBackend(
         check(_connectionConfig.value.mode == PaseoConnectionMode.AUTO && client.connected && client.discoveredLocally) {
             "请先连接自动发现的本机 Paseo，或选择当前 Daemon 已登记的工作区。"
         }
+        val runtime = RuntimeEnvironments.appRuntime(app)
         val directory = if (cwd.isBlank()) {
-            File(RuntimeEnvironments.appRuntime(app).projectsPath).also { it.mkdirs() }
-        } else File(cwd)
+            File(runtime.projectsPath).also { it.mkdirs() }
+        } else File(RuntimeEnvironments.projectPathForRuntime(app, runtime, cwd))
         require(directory.isAbsolute && directory.isDirectory) { "AntiGem 项目目录不存在，请选择 Paseo 工作区。" }
         val path = directory.canonicalPath
         val matches = loadWorkspaces().filter {
