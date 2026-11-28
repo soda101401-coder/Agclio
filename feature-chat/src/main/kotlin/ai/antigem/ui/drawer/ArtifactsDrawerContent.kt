@@ -1,5 +1,6 @@
 package ai.antigem.ui.drawer
 
+import ai.antigem.ui.designsystem.DsStatusPill
 import ai.antigem.ui.designsystem.DsRoundedIcons
 
 import ai.antigem.theme.AppColors
@@ -106,19 +107,7 @@ fun ArtifactsDrawerContent(
                         color = MaterialTheme.colorScheme.onSurface
                     )
                     Spacer(modifier = Modifier.width(8.dp))
-                    Surface(
-                        shape = RoundedCornerShape(10.dp),
-                        color = AppColors.primary.copy(alpha = 0.18f),
-                        border = BorderStroke(0.8.dp, AppColors.primary.copy(alpha = 0.35f))
-                    ) {
-                        Text(
-                            text = "${artifacts.size}",
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = AppColors.primary,
-                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
-                        )
-                    }
+                    DsStatusPill(label = artifacts.size.toString(), numeric = true)
                 }
                 Text(
                     text = stringResource(R.string.artifacts_drawer_content_generated_files_plans_media),

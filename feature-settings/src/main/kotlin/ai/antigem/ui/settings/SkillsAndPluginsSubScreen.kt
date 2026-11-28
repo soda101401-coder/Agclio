@@ -1,5 +1,6 @@
 package ai.antigem.ui.settings
 
+import ai.antigem.ui.designsystem.dsSoftSelectedFill
 import ai.antigem.ui.designsystem.DsActivityIndicator
 
 import ai.antigem.ui.designsystem.DsRoundedIcons
@@ -462,10 +463,10 @@ private fun InstalledPluginCard(
                         modifier = Modifier
                             .size(36.dp)
                             .clip(RoundedCornerShape(8.dp))
-                            .background(AppColors.info.copy(alpha = 0.12f)),
+                            .background(dsSoftSelectedFill()),
                         contentAlignment = Alignment.Center
                     ) {
-                        Icon(DsRoundedIcons.Extensions, contentDescription = null, tint = AppColors.info, modifier = Modifier.size(20.dp))
+                        Icon(DsRoundedIcons.Extensions, contentDescription = null, tint = MaterialTheme.colorScheme.onSurface, modifier = Modifier.size(20.dp))
                     }
                 }
 
