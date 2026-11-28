@@ -1,5 +1,6 @@
 mod auth;
 mod codex_account;
+mod codex_stdio;
 mod legacy_go;
 mod legacy_ws;
 mod loopback_proxy;
@@ -100,7 +101,13 @@ struct Ready {
 #[tokio::main(flavor = "current_thread")]
 async fn main() -> Result<(), Box<dyn Error>> {
     let args: Vec<_> = env::args().skip(1).collect();
-    let (port, auth, mut opencode, mut legacy_go) = match args.as_slice() {
+    let (base_args, direct_codex) = match args.as_slice() {
+        [base @ .., flag, core, executable] if flag == "--codex-stdio" => {
+            (base, Some((core.as_str(), executable.as_str())))
+        }
+        _ => (args.as_slice(), None),
+    };
+    let (port, auth, mut opencode, mut legacy_go) = match base_args {
         [flag, port] if flag == "--port" => (port, None, None, None),
         [flag, port, token_flag, token_file, rest @ ..]
             if flag == "--port" && token_flag == "--token-file" =>
@@ -127,9 +134,15 @@ async fn main() -> Result<(), Box<dyn Error>> {
             };
             (port, Some(auth::Auth::from_file(Path::new(token_file))?), upstream, legacy)
         }
-        _ => return Err("usage: agclio-local-bridge --port PORT [--token-file PATH [--opencode-endpoint-file PATH | --opencode-port PORT --opencode-password-file PATH] [--legacy-go-port PORT --legacy-go-token-file PATH]]".into()),
+        _ => return Err("usage: agclio-local-bridge --port PORT [--token-file PATH [--opencode-endpoint-file PATH | --opencode-port PORT --opencode-password-file PATH] [--legacy-go-port PORT --legacy-go-token-file PATH] [--codex-stdio RUNTIME_CORE CODEX]]".into()),
     };
 
+    if direct_codex.is_some() && (auth.is_none() || legacy_go.is_some()) {
+        return Err(
+            "direct Codex requires bridge authentication and cannot share its routes with Go"
+                .into(),
+        );
+    }
     let listener = TcpListener::bind(SocketAddrV4::new(Ipv4Addr::LOCALHOST, port.parse()?)).await?;
     let address = listener.local_addr()?;
     if let Some(upstream) = &mut opencode {
@@ -164,6 +177,13 @@ async fn main() -> Result<(), Box<dyn Error>> {
             protected = protected
                 .route("/api/server/info", any(server_info::info))
                 .route("/api/status", any(status));
+        }
+        if let Some((core, executable)) = direct_codex {
+            protected = protected.merge(
+                codex_stdio::Codex::start(core, executable, shutdown.clone())
+                    .await?
+                    .routes(),
+            );
         }
         app = app
             .merge(protected.route_layer(middleware::from_fn_with_state(auth, auth::require_auth)));

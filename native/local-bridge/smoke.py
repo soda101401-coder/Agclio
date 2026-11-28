@@ -524,6 +524,69 @@ def codex_account(binary, token):
             upstream.shutdown()
             worker.join(timeout=3)
 
+def direct_codex(binary, core, cli):
+    """Exercise a real, signed-out Codex app-server without a Go upstream."""
+    with tempfile.TemporaryDirectory() as work:
+        token = Path(work) / "token"
+        token.write_text("Abcd01234567\n")
+        auth = {"X-AgABCD01234567_9QX": "1"}
+        args = ("--token-file", str(token), "--codex-stdio", core, cli)
+        with start(binary, *args, env={**os.environ, "CODEX_HOME": work}) as (port, _):
+            assert request(port, "/api/codex/status")[0] == 401
+            assert json.loads(request(port, "/api/codex/status", auth)[2])["running"]
+
+            def rpc(method, params=None):
+                status, _, payload = request(
+                    port, "/api/codex/rpc", {**auth, "Content-Type": "application/json"},
+                    "POST", json.dumps({"method": method, "params": params}).encode(),
+                )
+                result = json.loads(payload)
+                assert status == 200 and result["success"], (method, result.get("code"))
+                return result["result"]
+
+            assert rpc("account/read", {"refreshToken": False})["account"] is None
+            assert isinstance(rpc("model/list", {"limit": 1})["data"], list)
+            thread = rpc("thread/start", {"cwd": work, "approvalPolicy": "never", "sandbox": "read-only"})
+            assert thread["thread"]["id"]
+            with socket.create_connection(("127.0.0.1", port), timeout=5) as connection:
+                headers = {
+                    **auth, "Host": f"127.0.0.1:{port}", "Connection": "Upgrade",
+                    "Upgrade": "websocket", "Sec-WebSocket-Version": "13",
+                    "Sec-WebSocket-Key": base64.b64encode(os.urandom(16)).decode(),
+                }
+                opening = "GET /api/codex/ws HTTP/1.1\r\n"
+                opening += "".join(f"{key}: {value}\r\n" for key, value in headers.items())
+                connection.sendall((opening + "\r\n").encode())
+                with connection.makefile("rb") as stream:
+                    assert stream.readline().split()[1] == b"101"
+                    for line in stream:
+                        if line == b"\r\n":
+                            break
+                    else:
+                        raise AssertionError("Incomplete WebSocket handshake")
+
+                    def frame():
+                        first, size = stream.read(2)
+                        assert first == 0x81
+                        if size in (126, 127):
+                            size = int.from_bytes(stream.read(2 if size == 126 else 8), "big")
+                        return json.loads(stream.read(size))
+
+                    assert frame()["event"] == "attached"
+                    login = rpc("account/login/start", {"type": "chatgpt"})
+                    assert login["authUrl"].startswith("https://")
+                    login_id = login["loginId"]
+                    assert rpc("account/login/cancel", {"loginId": login_id})["status"] == "canceled"
+                    while True:
+                        data = frame().get("data", {})
+                        if data.get("method") == "account/login/completed":
+                            assert data["params"]["loginId"] == login_id
+                            assert data["params"]["success"] is False
+                            break
+            assert rpc("account/logout") == {}
+    print("Standalone bridge checks passed with real Codex and no Go upstream")
+
+
 def main(binary):
     with start(binary) as (port, _):
         for path in ("/api/status", "/api/server/info", "/api/shutdown"):
@@ -601,3 +664,5 @@ def main(binary):
 
 if __name__ == "__main__":
     main(sys.argv[1])
+    if len(sys.argv) == 4:
+        direct_codex(sys.argv[1], sys.argv[2], sys.argv[3])
