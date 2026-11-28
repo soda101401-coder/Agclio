@@ -4,6 +4,7 @@ import ai.antigem.data.local.RuntimeEnvironment
 import ai.antigem.data.local.RuntimeExecutionHandle
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
@@ -52,6 +53,8 @@ class NativeCodexCloudClient(
                     )
                     handle = execution
                     active.set(execution)
+                    // Cancellation may race the process launch; never start blocking IO after it.
+                    ensureActive()
                     // Drain stderr without collecting or logging provider diagnostics.
                     val stderr = launch(Dispatchers.IO) {
                         execution.process.errorStream.use { input ->
