@@ -1,5 +1,6 @@
 package ai.antigem.ui.run
 
+import ai.antigem.ui.designsystem.DsActivityIndicator
 import ai.antigem.ui.designsystem.DsRoundedIcons
 
 import ai.antigem.core.resources.R
@@ -960,8 +961,7 @@ private fun StatusDot(status: RunStatus, modifier: Modifier = Modifier) {
             Icon(DsRoundedIcons.Play, stringResource(R.string.run_screen_runs),
                 tint = DsRoundedIcons.foreground(), modifier = modifier)
         } else {
-            CircularProgressIndicator(modifier, strokeWidth = AntiGemDesign.borders.strong,
-                color = DsRoundedIcons.foreground())
+            DsActivityIndicator(modifier, color = DsRoundedIcons.foreground())
         }
         RunStatus.SUCCEEDED -> Icon(Icons.Filled.CheckCircle, stringResource(R.string.browser_screen_done), tint = AppColors.success, modifier = modifier)
         RunStatus.FAILED -> Icon(Icons.Filled.Error, stringResource(R.string.agent_tool_call_card_failed), tint = AppColors.danger, modifier = modifier)
@@ -1036,7 +1036,7 @@ private fun RunBubble(runs: List<RunEntry>, seen: Set<String>) {
                     when {
                         running > 0 -> {
                             if (!AntiGemDesign.reducedMotion) {
-                                CircularProgressIndicator(Modifier.size(44.dp), strokeWidth = AntiGemDesign.borders.strong, color = ring)
+                                DsActivityIndicator(Modifier.size(36.dp), color = ring)
                             }
                             Icon(DsRoundedIcons.Play, stringResource(R.string.run_screen_runs), tint = ring, modifier = Modifier.size(22.dp))
                         }

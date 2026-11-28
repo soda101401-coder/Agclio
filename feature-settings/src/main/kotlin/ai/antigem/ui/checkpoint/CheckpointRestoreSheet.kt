@@ -1,5 +1,8 @@
 package ai.antigem.ui.checkpoint
 
+import ai.antigem.ui.designsystem.DsHintBanner
+import ai.antigem.ui.designsystem.DsStatusPill
+import ai.antigem.ui.designsystem.DsStatusTone
 import ai.antigem.ui.designsystem.DsIndeterminateTrack
 
 import ai.antigem.theme.AntiGemDesign
@@ -260,14 +263,15 @@ private fun Busy(text: String) {
 
 @Composable
 internal fun Notice(icon: ImageVector, color: Color, text: String) {
-    Row(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(color.copy(alpha = 0.10f)).padding(horizontal = 12.dp, vertical = 10.dp),
-        verticalAlignment = Alignment.Top
-    ) {
-        Icon(icon, null, tint = color, modifier = Modifier.size(17.dp).padding(top = 1.dp))
-        Spacer(Modifier.width(9.dp))
-        Text(text, fontSize = 12.5.sp, lineHeight = 17.sp, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.85f))
-    }
+    DsHintBanner(text = text, icon = icon, tone = checkpointTone(color), preserveIcon = true)
+}
+
+@Composable
+private fun checkpointTone(color: Color): DsStatusTone = when (color) {
+    AppColors.danger -> DsStatusTone.DANGER
+    AppColors.warning -> DsStatusTone.WARNING
+    AppColors.success -> DsStatusTone.SUCCESS
+    else -> DsStatusTone.NEUTRAL
 }
 
 @Composable
@@ -330,14 +334,8 @@ private fun PreviewBody(projectPath: String, cp: CheckpointSummary, pv: Checkpoi
 
 @Composable
 private fun CountChip(icon: ImageVector, color: Color, text: String) {
-    Row(
-        Modifier.clip(RoundedCornerShape(50)).background(color.copy(alpha = 0.12f)).padding(horizontal = 10.dp, vertical = 5.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Icon(icon, null, tint = color, modifier = Modifier.size(14.dp))
-        Spacer(Modifier.width(5.dp))
-        Text(text, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = color)
-    }
+    DsStatusPill(label = text, tone = checkpointTone(color), icon = icon,
+        numeric = true, preserveIcon = true)
 }
 
 @Composable

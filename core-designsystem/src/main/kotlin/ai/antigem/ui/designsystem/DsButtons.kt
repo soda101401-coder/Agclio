@@ -90,7 +90,7 @@ fun DsButton(
             verticalAlignment = Alignment.CenterVertically
         ) {
             if (loading) {
-                DsActivityIndicator(Modifier.size(16.dp), color = tint)
+                DsActivityIndicator(diameter = 14.dp, color = tint)
             } else if (leadingIcon != null) {
                 Icon(leadingIcon, null, Modifier.size(AntiGemDesign.iconSizes.sm), tint)
             }

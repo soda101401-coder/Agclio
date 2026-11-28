@@ -31,11 +31,18 @@ import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material3.*
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import kotlinx.coroutines.delay
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.StrokeCap
@@ -160,35 +167,77 @@ fun DsConnectionNotice(
     }
 }
 
+/** True, clamped progress. Invalid fractions never produce invalid drawing geometry. */
+private fun dsProgressFraction(value: Float): Float = if (value.isFinite()) value.coerceIn(0f, 1f) else 0f
+
+@Composable
+private fun dsAnimatedProgress(progress: Float): State<Float> =
+    animateFloatAsState(
+        dsProgressFraction(progress),
+        AppMotion.standardTween(reducedMotion = AntiGemDesign.reducedMotion),
+        label = "ds_progress"
+    )
+
 /** Determinate progress only when the business layer knows the actual fraction. */
 @Composable
 fun DsProgress(
     progress: Float,
     modifier: Modifier = Modifier,
     label: String? = null,
-    tone: DsStatusTone = DsStatusTone.NEUTRAL
+    tone: DsStatusTone = DsStatusTone.NEUTRAL,
+    trackHeight: Dp = 5.dp,
+    color: Color = if (tone == DsStatusTone.NEUTRAL) dsHighContrastFill() else dsStatusContentColor(tone)
 ) {
+    val fill by dsAnimatedProgress(progress)
+    val trackColor = dsSoftSelectedFill()
     Column(modifier, verticalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.sm)) {
         if (label != null) Text(label, style = AntiGemDesign.typography.rowSubtitle)
-        LinearProgressIndicator(
-            progress = { progress.coerceIn(0f, 1f) },
-            modifier = Modifier.fillMaxWidth(),
-            color = if (tone == DsStatusTone.NEUTRAL) dsHighContrastFill() else dsStatusContentColor(tone),
-            trackColor = dsSoftSelectedFill()
-        )
+        Box(Modifier.fillMaxWidth().height(trackHeight).clip(CircleShape)
+            .background(trackColor).semantics {
+                progressBarRangeInfo = ProgressBarRangeInfo(dsProgressFraction(progress), 0f..1f)
+            }) {
+            Box(Modifier.fillMaxWidth(fill).fillMaxHeight().clip(CircleShape).background(color))
+        }
     }
 }
 
-/**
- * WinUI 11 ProgressRing-inspired timing: 2 seconds, 900 degrees of rotation,
- * first half grows to 180 degrees, second half retracts. No background track.
- * Reference: https://github.com/microsoft/microsoft-ui-xaml/blob/main/controls/dev/ProgressRing/AnimatedVisuals/ProgressRingIndeterminate.cpp
- */
+/** Shared determinate ring; small specialist meters may provide their existing size and stroke. */
+@Composable
+fun DsProgressRing(
+    progress: Float,
+    modifier: Modifier = Modifier,
+    diameter: Dp = 38.dp,
+    strokeWidth: Dp = 3.dp,
+    color: Color = dsHighContrastFill(),
+    trackColor: Color = dsSoftSelectedFill(),
+    showPercent: Boolean = false
+) {
+    val fill by dsAnimatedProgress(progress)
+    Box(modifier.size(diameter).semantics {
+        progressBarRangeInfo = ProgressBarRangeInfo(dsProgressFraction(progress), 0f..1f)
+    }, contentAlignment = Alignment.Center) {
+        Canvas(Modifier.fillMaxSize()) {
+            val line = strokeWidth.toPx().coerceAtMost(size.minDimension)
+            val d = (size.minDimension - line).coerceAtLeast(0f)
+            if (d <= 0f || line <= 0f) return@Canvas
+            val origin = Offset((size.width - d) / 2, (size.height - d) / 2)
+            val bounds = Size(d, d)
+            val stroke = Stroke(width = line, cap = StrokeCap.Round)
+            drawArc(trackColor, -90f, 360f, false, origin, bounds, style = stroke)
+            if (fill > 0f) drawArc(color, -90f, 360f * fill, false, origin, bounds, style = stroke)
+        }
+        if (showPercent) Text("${(dsProgressFraction(progress) * 100).toInt()}%",
+            style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurface)
+    }
+}
+
+/** Fluent-style single round-ended arc, with smooth growth and contraction. */
 internal fun dsActivityArc(phase: Float): Pair<Float, Float> {
     val t = phase.coerceIn(0f, 1f)
     val rotation = 900f * t
-    val trimStart = if (t <= 0.5f) 0f else (t - 0.5f) * 360f
-    val trimEnd = if (t <= 0.5f) t * 360f else 180f
+    fun smooth(value: Float): Float = value * value * (3f - 2f * value)
+    val trimStart = if (t <= 0.5f) 0f else smooth((t - 0.5f) * 2f) * 180f
+    val trimEnd = if (t <= 0.5f) smooth(t * 2f) * 180f else 180f
     return (rotation + trimStart - 90f) to (trimEnd - trimStart).coerceAtLeast(0.036f)
 }
 
@@ -196,28 +245,38 @@ internal fun dsActivityArc(phase: Float): Pair<Float, Float> {
 fun DsActivityIndicator(
     modifier: Modifier = Modifier,
     color: Color = MaterialTheme.colorScheme.onSurface,
-    strokeWidth: Dp = Dp.Unspecified
+    strokeWidth: Dp = Dp.Unspecified,
+    diameter: Dp = 20.dp,
+    delayMillis: Int = AppMotion.Durations.ACTIVITY_DELAY,
+    visible: Boolean = true
 ) {
-    val reduced = AntiGemDesign.reducedMotion
-    val phase = if (reduced) null else {
-        val transition = rememberInfiniteTransition(label = "ds_activity_ring")
-        transition.animateFloat(
-            initialValue = 0f,
-            targetValue = 1f,
-            animationSpec = infiniteRepeatable(
-                animation = tween(AppMotion.Durations.ACTIVITY_RING_CYCLE, easing = LinearEasing),
-                repeatMode = RepeatMode.Restart
-            ),
-            label = "ds_activity_ring_phase"
-        )
+    if (!visible) return
+    var ready by remember(delayMillis) { mutableStateOf(delayMillis <= 0) }
+    LaunchedEffect(delayMillis) {
+        if (delayMillis > 0) delay(delayMillis.toLong())
+        ready = true
     }
-    Canvas(modifier.size(22.dp).semantics {
+    val reduced = AntiGemDesign.reducedMotion
+    val phase = if (reduced || !ready) null else {
+        val transition = rememberInfiniteTransition(label = "ds_activity_ring")
+        transition.animateFloat(0f, 1f, infiniteRepeatable(
+            animation = tween(AppMotion.Durations.ACTIVITY_RING_CYCLE, easing = LinearEasing)),
+            label = "ds_activity_ring_phase")
+    }
+    Canvas(modifier.size(diameter).semantics {
         progressBarRangeInfo = ProgressBarRangeInfo.Indeterminate
     }) {
-        val diameter = size.minDimension
-        val line = if (strokeWidth == Dp.Unspecified) diameter * 0.09375f else strokeWidth.toPx()
-        val inset = (diameter * 0.0625f).coerceAtLeast(line / 2f)
-        val arcDiameter = (diameter - inset * 2f).coerceAtLeast(0f)
+        if (!ready) return@Canvas
+        val d = size.minDimension
+        val actualDp = d / density
+        val defaultStroke = when {
+            actualDp <= 14f -> 1.75.dp
+            actualDp <= 20f -> 2.dp
+            actualDp <= 28f -> 2.45.dp
+            else -> 2.7.dp
+        }
+        val line = (if (strokeWidth == Dp.Unspecified) defaultStroke else strokeWidth).toPx()
+        val arcDiameter = (d - line).coerceAtLeast(0f)
         if (arcDiameter > 0f && line > 0f) {
             val (start, sweep) = if (reduced) -90f to 100f else dsActivityArc(phase?.value ?: 0f)
             drawArc(color = color, startAngle = start, sweepAngle = sweep, useCenter = false,
@@ -227,19 +286,33 @@ fun DsActivityIndicator(
     }
 }
 
-/** Compact unknown-duration track for existing toolbars and diff previews. */
+/** Compact unknown-duration track, with a single round-ended segment moving back and forth. */
 @Composable
 fun DsIndeterminateTrack(
     modifier: Modifier = Modifier,
-    color: Color = dsHighContrastFill()
+    color: Color = dsHighContrastFill(),
+    trackHeight: Dp = 3.dp
 ) {
-    val track = modifier.height(AntiGemDesign.borders.strong)
-    if (AntiGemDesign.reducedMotion) {
-        Box(track.background(dsSoftSelectedFill()).semantics {
-            progressBarRangeInfo = ProgressBarRangeInfo.Indeterminate
-        })
-    } else {
-        LinearProgressIndicator(modifier = track, color = color, trackColor = dsSoftSelectedFill())
+    val trackColor = dsSoftSelectedFill()
+    val phase = if (AntiGemDesign.reducedMotion) null else {
+        val transition = rememberInfiniteTransition(label = "ds_indeterminate_track")
+        transition.animateFloat(0f, 1f, infiniteRepeatable(
+            animation = tween(AppMotion.Durations.INDETERMINATE_TRACK_CYCLE, easing = LinearEasing)),
+            label = "ds_track_phase")
+    }
+    Canvas(modifier.fillMaxWidth().height(trackHeight).semantics {
+        progressBarRangeInfo = ProgressBarRangeInfo.Indeterminate
+    }) {
+        val radius = CornerRadius(size.height / 2)
+        drawRoundRect(trackColor, cornerRadius = radius)
+        val t = phase?.value
+        val travel = if (t == null) 0.5f else {
+            val p = if (t < .5f) t * 2f else (1f - t) * 2f
+            p * p * (3f - 2f * p)
+        }
+        val segment = size.width * .32f
+        drawRoundRect(color, topLeft = Offset((size.width - segment) * travel, 0f),
+            size = Size(segment, size.height), cornerRadius = radius)
     }
 }
 
@@ -251,7 +324,7 @@ fun DsLoadingRow(label: String, modifier: Modifier = Modifier) {
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.sm)
     ) {
-        DsActivityIndicator(modifier = Modifier.size(22.dp))
+        DsActivityIndicator()
         Text(label, style = AntiGemDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
