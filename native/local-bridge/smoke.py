@@ -172,6 +172,7 @@ def legacy_go_transport(binary, token):
     seen = []
     upstream_pid = [401]
     generation = ["a" * 32]
+    hub_active = [False]
 
     class GoFixture(BaseHTTPRequestHandler):
         def log_message(self, *_):
@@ -204,6 +205,17 @@ def legacy_go_transport(binary, token):
                 self.send_response(409)
                 self.end_headers()
                 self.wfile.write(b'{"code":"bridge_generation_changed"}')
+                return
+            if self.path == "/api/status":
+                self.send_response(200)
+                self.send_header("Content-Type", "application/json")
+                self.end_headers()
+                self.wfile.write(json.dumps({
+                    "status": "ok", "version": "go-fixture", "uptime": 12.75,
+                    "timestamp": "2000-01-01T00:00:00Z",
+                    "hub": {"active": hub_active[0], "logs": ["fixture"]},
+                    "pool": {"activeSessions": int(hub_active[0]), "instances": []},
+                }).encode())
                 return
             body = self.rfile.read(int(self.headers.get("Content-Length", "0")))
             actual_token = self.headers.get("X-AgGo0000000001_9QX")
@@ -239,10 +251,20 @@ def legacy_go_transport(binary, token):
                     assert request(port, path, method=method, body=body)[0] == 401
                     assert request(port, path, rust_header, method=method, body=body)[0] == 200
                 assert seen == [(method, path, body or b"") for method, path, body in cases]
+                assert request(port, "/api/status")[0] == 401
+                for value in (False, True):
+                    hub_active[0] = value
+                    status, _, payload = request(port, "/api/status", rust_header)
+                    report = json.loads(payload)
+                    assert status == 200 and report["hub"]["active"] is value
+                    assert report["pool"]["activeSessions"] == int(value)
+                    assert report["timestamp"] != "2000-01-01T00:00:00Z"
                 assert request(port, "/api/bridge/upstream")[0] == 401
                 status, _, payload = request(port, "/api/bridge/upstream", rust_header)
                 assert status == 200 and json.loads(payload)["state"] == "ready"
                 generation[0] = "b" * 32
+                status, _, payload = request(port, "/api/status", rust_header)
+                assert status == 503 and json.loads(payload)["status"] == "unavailable"
                 status, _, payload = request(port, "/api/bridge/upstream", rust_header)
                 assert status == 503 and json.loads(payload)["state"] == "changed"
                 before = len(seen)
@@ -259,6 +281,8 @@ def legacy_go_transport(binary, token):
                 upstream.shutdown()
                 upstream.server_close()
                 assert request(port, "/api/codex/status", rust_header)[0] == 502
+                status, _, payload = request(port, "/api/status", rust_header)
+                assert status == 503 and "hub" not in json.loads(payload)
                 status, _, body = request(port, "/api/server/info", {
                     **rust_header, "Host": f"127.0.0.1:{upstream.server_port}"
                 })

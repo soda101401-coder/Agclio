@@ -7,8 +7,8 @@ use axum::{
     Json, Router,
 };
 use reqwest::{Client, Url};
-use serde::Deserialize;
-use serde_json::json;
+use serde::{de::DeserializeOwned, Deserialize};
+use serde_json::{json, Map, Value};
 use std::{
     error::Error,
     path::Path,
@@ -73,41 +73,29 @@ impl LegacyGo {
         self.port
     }
 
+    fn get(&self, path: &str) -> reqwest::RequestBuilder {
+        self.client
+            .get(format!("http://127.0.0.1:{}{path}", self.port))
+    }
+
     async fn probe(&self) -> Option<ServerIdentity> {
-        tokio::time::timeout(PROBE_TIMEOUT, async {
-            let mut response = self
-                .client
-                .get(format!("http://127.0.0.1:{}/api/server/info", self.port))
-                .header(self.header.clone(), "1")
-                .send()
-                .await
-                .ok()?;
-            if response.status() != StatusCode::OK {
-                return None;
-            }
-            let mut data = Vec::new();
-            while let Some(chunk) = response.chunk().await.ok()? {
-                if chunk.len() > MAX_INFO - data.len() {
-                    return None;
-                }
-                data.extend_from_slice(&chunk);
-            }
-            let mut identity: ServerIdentity = serde_json::from_slice(&data).ok()?;
-            // Old Go builds omit the generation. An advertised malformed one is not trusted.
-            if identity.generation.as_deref() == Some("") {
-                identity.generation = None;
-            }
-            if identity.generation.as_deref().is_some_and(|value| {
-                value.len() != 32 || !value.bytes().all(|byte| byte.is_ascii_hexdigit())
-            }) {
-                return None;
-            }
-            (identity.pid > 1 && identity.port.parse::<u16>().ok() == Some(self.port))
-                .then_some(identity)
-        })
-        .await
-        .ok()
-        .flatten()
+        let mut identity: ServerIdentity = read_json(
+            self.get("/api/server/info")
+                .header(self.header.clone(), "1"),
+            MAX_INFO,
+        )
+        .await?;
+        // Old Go builds omit the generation. An advertised malformed one is not trusted.
+        if identity.generation.as_deref() == Some("") {
+            identity.generation = None;
+        }
+        if identity.generation.as_deref().is_some_and(|value| {
+            value.len() != 32 || !value.bytes().all(|byte| byte.is_ascii_hexdigit())
+        }) {
+            return None;
+        }
+        (identity.pid > 1 && identity.port.parse::<u16>().ok() == Some(self.port))
+            .then_some(identity)
     }
 
     pub(crate) async fn bind_owner(&mut self) -> Result<u32, &'static str> {
@@ -142,6 +130,7 @@ impl LegacyGo {
         Router::new()
             .route("/api/bridge/upstream", axum::routing::get(upstream_status))
             .route("/api/server/info", any(runtime_info))
+            .route("/api/status", any(runtime_status))
             .route("/ws", any(legacy_ws::forward))
             .route("/api/codex/ws", any(legacy_ws::forward))
             .route("/api/claude/session", any(legacy_ws::forward))
@@ -180,6 +169,60 @@ impl LegacyGo {
         .ok()?;
         (target.path() == path).then_some(target)
     }
+}
+
+async fn read_json<T: DeserializeOwned>(
+    request: reqwest::RequestBuilder,
+    limit: usize,
+) -> Option<T> {
+    tokio::time::timeout(PROBE_TIMEOUT, async {
+        let mut response = request.send().await.ok()?;
+        if response.status() != StatusCode::OK {
+            return None;
+        }
+        let mut data = Vec::new();
+        while let Some(chunk) = response.chunk().await.ok()? {
+            if chunk.len() > limit - data.len() {
+                return None;
+            }
+            data.extend_from_slice(&chunk);
+        }
+        serde_json::from_slice(&data).ok()
+    })
+    .await
+    .ok()
+    .flatten()
+}
+
+#[derive(Deserialize)]
+struct RuntimeStatus {
+    status: String,
+    version: String,
+    uptime: f64,
+    hub: Map<String, Value>,
+    pool: Map<String, Value>,
+}
+
+async fn runtime_status(State(go): State<LegacyGo>) -> Response {
+    const MAX_STATUS: usize = 1024 * 1024;
+    let status: Option<RuntimeStatus> =
+        read_json(go.authorize(go.get("/api/status")), MAX_STATUS).await;
+    let Some(status) = status else {
+        return (
+            StatusCode::SERVICE_UNAVAILABLE,
+            Json(json!({"status": "unavailable", "error": "Go Bridge status is unavailable"})),
+        )
+            .into_response();
+    };
+    Json(json!({
+        "status": status.status,
+        "version": status.version,
+        "uptime": status.uptime,
+        "timestamp": crate::timestamp(),
+        "hub": status.hub,
+        "pool": status.pool,
+    }))
+    .into_response()
 }
 
 async fn upstream_status(State(go): State<LegacyGo>) -> Response {

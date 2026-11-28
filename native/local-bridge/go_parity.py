@@ -118,6 +118,14 @@ def check(go_port, rust_port):
         assert request(go_port, path, current)[0] == 200
         status, _, body = request(go_port, path, stale)
         assert status == 409 and json.loads(body)["code"] == "bridge_generation_changed"
+    go_code, _, go_body = request(go_port, "/api/status", GO_AUTH)
+    rust_code, _, rust_body = request(rust_port, "/api/status", RUST_AUTH)
+    assert go_code == rust_code == 200
+    go_status, rust_status = json.loads(go_body), json.loads(rust_body)
+    assert abs(go_status.pop("uptime") - rust_status.pop("uptime")) < 3
+    go_status.pop("timestamp")
+    rust_status.pop("timestamp")
+    assert go_status == rust_status
     paths = ("/api/agy/accounts", "/api/codex/status", "/api/claude/status")
     for path in paths:
         direct = request(go_port, path, GO_AUTH)

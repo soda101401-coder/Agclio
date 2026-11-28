@@ -145,7 +145,7 @@ object RustBridgeRelay {
             return openCodeEndpoint?.let { it.isFile && it.length() > 0 } == true
         }
         return when (path) {
-            "/ws", "/api/server/info", "/api/agy/accounts", "/api/agy/hub/diag",
+            "/ws", "/api/status", "/api/server/info", "/api/agy/accounts", "/api/agy/hub/diag",
             "/api/codex/status", "/api/codex/rpc", "/api/codex/requests",
             "/api/codex/turns-meta", "/api/codex/ws",
             "/api/claude/status", "/api/claude/usage", "/api/claude/sessions",
