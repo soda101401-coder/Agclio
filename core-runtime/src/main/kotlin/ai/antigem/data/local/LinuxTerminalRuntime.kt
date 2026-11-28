@@ -9,9 +9,8 @@ enum class LinuxExecutor(val id: String, val title: String) {
 }
 
 /**
- * Optional Linux terminal environments hosted by the app's Termux runtime.
- * PRoot-Distro handles OCI download, digest verification, extraction and login.
- * These are terminal sessions, not a change to the globally selected Agent runtime.
+ * Pinned independent Linux images. Legacy Termux PRoot-Distro containers are
+ * retained for access to existing user data, never created by a new terminal.
  */
 enum class LinuxTerminalRuntime(val title: String, val container: String, val image: String) {
     UBUNTU("Ubuntu 24.04 LTS", "agclio-ubuntu-24-04",
@@ -27,6 +26,9 @@ enum class LinuxTerminalRuntime(val title: String, val container: String, val im
 
     val libc: RuntimeLibc get() = if (this == ALPINE) RuntimeLibc.MUSL else RuntimeLibc.GLIBC
 
+    fun legacyInstalled(context: Context): Boolean =
+        File(LocalEnvironmentManager.getPrefixDir(context), "var/lib/proot-distro/containers/$container/rootfs").isDirectory
+
     internal fun launchCommand(
         executor: LinuxExecutor = LinuxExecutor.PROOT,
         crestExecutable: String? = null,
@@ -38,20 +40,15 @@ enum class LinuxTerminalRuntime(val title: String, val container: String, val im
         unset PD_DOCKER_AUTH
         export PATH="${'$'}PREFIX/bin:/system/bin"
         rootfs="${'$'}PREFIX/var/lib/proot-distro/containers/$container/rootfs"
-        if [ ! -d "${'$'}rootfs" ] || [ "${executor.id}" = proot ]; then
-            version="${'$'}(dpkg-query -W -f='${'$'}{Version}' proot-distro 2>/dev/null || true)"
-            if ! dpkg --compare-versions "${'$'}version" ge 5.10.1; then
-                printf '%s\n' 'Installing the required host PRoot-Distro support (no guest development packages)...'
-                pkg install -y proot-distro
-                version="${'$'}(dpkg-query -W -f='${'$'}{Version}' proot-distro 2>/dev/null || true)"
-                if ! dpkg --compare-versions "${'$'}version" ge 5.10.1; then
-                    printf '%s\n' 'PRoot-Distro 5.10.1 or later is required.'
-                    exit 1
-                fi
-            fi
+        if [ ! -d "${'$'}rootfs" ]; then
+            printf '%s\n' 'Legacy Linux container is missing. Install an independent Linux environment in Settings.'
+            exit 1
+        fi
+        if [ "${executor.id}" = proot ]; then
             pd="${'$'}PREFIX/bin/proot-distro"
-            if [ ! -d "${'$'}rootfs" ]; then
-                "${'$'}pd" install --name '$container' --architecture aarch64 '$image'
+            if [ ! -x "${'$'}pd" ]; then
+                printf '%s\n' 'Existing legacy container requires proot-distro. Install it manually in Termux.'
+                exit 1
             fi
         fi
         """.trimIndent()
@@ -72,6 +69,7 @@ enum class LinuxTerminalRuntime(val title: String, val container: String, val im
         redirectErrorStream: Boolean = false
     ): RuntimeStdioProcess {
         require(argv.isNotEmpty() && argv.first().isNotBlank())
+        require(legacyInstalled(context)) { "Legacy Linux container does not exist" }
         val appRuntime = RuntimeEnvironments.appRuntime(context)
         val command = listOf("bash", "-c", launchCommand(executor, crestExecutable(context).absolutePath, argv))
         if (executor == LinuxExecutor.CREST) {
