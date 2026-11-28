@@ -61,6 +61,7 @@ import androidx.compose.ui.window.DialogProperties
 import ai.antigem.data.local.LocalPtySession
 import ai.antigem.data.local.LocalTerminalManager
 import ai.antigem.data.local.AndroidHostRuntime
+import ai.antigem.data.local.LinuxExecPolicy
 import ai.antigem.data.local.LinuxExecutor
 import ai.antigem.data.local.LinuxEnvironmentManager
 import ai.antigem.data.local.LinuxTerminalRuntime
@@ -864,26 +865,29 @@ fun LocalTerminalContent(
                                 }
                             )
                         }
-                        if (LinuxEnvironmentManager.supported(context)) {
-                            val independent = LinuxTerminalRuntime.entries.filter { LinuxEnvironmentManager.installed(context, it) }
-                            independent.forEach { distro ->
+                        val independent = LinuxTerminalRuntime.entries.filter { LinuxEnvironmentManager.installed(context, it) }
+                        val policies = LinuxExecPolicy.entries.filter { LinuxEnvironmentManager.canExecute(context, it) }
+                        independent.forEach { distro ->
+                            policies.forEach { policy ->
+                                val executorName = if (policy == LinuxExecPolicy.KERNEL_EXEC) "PRoot" else "Crest"
                                 DsActionItem(
-                                    text = { Text("${distro.title} · Crest") },
+                                    text = { Text("${distro.title} · $executorName") },
                                     onClick = {
                                         isTabsMenuExpanded = false
-                                        LocalTerminalManager.openStandaloneLinuxTerminal(context, distro)
+                                        LocalTerminalManager.openStandaloneLinuxTerminal(context, distro, policy)
                                     }
                                 )
                             }
-                            if (independent.isNotEmpty()) DsHairlineDivider()
                         }
+                        if (independent.isNotEmpty() && policies.isNotEmpty()) DsHairlineDivider()
 
                         if (!activeSession.isSsh && LocalEnvironmentManager.isTermuxInstalled(context) &&
                             android.os.Build.SUPPORTED_ABIS.contains("arm64-v8a")) {
-                            LinuxTerminalRuntime.entries.forEach { distro ->
+                            val legacy = LinuxTerminalRuntime.entries.filter { it.legacyInstalled(context) }
+                            legacy.forEach { distro ->
                                 LinuxExecutor.entries.filter { LinuxTerminalRuntime.isExecutorPackaged(context, it) }.forEach { executor ->
                                     DsActionItem(
-                                        text = { Text("${distro.title} · ${executor.title} (Termux)") },
+                                        text = { Text("${distro.title} · ${executor.title} (旧环境)") },
                                         onClick = {
                                             isTabsMenuExpanded = false
                                             LocalTerminalManager.openLinuxTerminal(context, distro, executor)
@@ -891,7 +895,7 @@ fun LocalTerminalContent(
                                     )
                                 }
                             }
-                            DsHairlineDivider()
+                            if (legacy.isNotEmpty()) DsHairlineDivider()
                         }
 
                         Surface(
