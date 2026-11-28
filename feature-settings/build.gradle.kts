@@ -34,6 +34,7 @@ dependencies {
     api(project(":protocol-agy-proto"))
 
     implementation(project(":core-ui-components"))
+    implementation(project(":core-terminal-view"))
     implementation(project(":core-ui-theme"))
     implementation(project(":core-navigation"))
     implementation(project(":core-ui-resources"))

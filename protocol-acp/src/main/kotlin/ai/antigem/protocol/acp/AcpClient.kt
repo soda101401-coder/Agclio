@@ -18,6 +18,33 @@ class AcpClient private constructor(
     val capabilities: JsonObject
         get() = initialization["agentCapabilities"] as? JsonObject ?: JsonObject(emptyMap())
 
+    val authenticationMethods: List<JsonObject>
+        get() = (initialization["authMethods"] as? JsonArray)?.filterIsInstance<JsonObject>().orEmpty()
+
+    fun supportsAuthentication(methodId: String): Boolean = authenticationMethods.any {
+        it["id"] == JsonPrimitive(methodId) &&
+            (it["type"] == null || it["type"] == JsonPrimitive("agent"))
+    }
+
+    suspend fun authenticate(methodId: String): JsonObject {
+        require(supportsAuthentication(methodId)) { "ACP agent does not advertise this login method" }
+        return requestObject("authenticate", buildJsonObject { put("methodId", methodId) }, timeoutMillis = 300_000)
+    }
+
+    val canLogout: Boolean
+        get() = (capabilities["auth"] as? JsonObject)?.get("logout") is JsonObject
+
+    suspend fun logout() {
+        require(canLogout) { "ACP agent does not advertise logout" }
+        requestObject("logout", buildJsonObject {})
+    }
+
+    suspend fun closeSessionIfSupported(sessionId: String) {
+        if ((capabilities["sessionCapabilities"] as? JsonObject)?.get("close") is JsonObject) {
+            requestObject("session/close", sessionParams(sessionId))
+        }
+    }
+
     suspend fun authenticationStatus(): JsonObject? {
         val auth = capabilities["auth"] as? JsonObject
         if (auth?.get("status") !is JsonObject) return null

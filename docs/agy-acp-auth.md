@@ -1,0 +1,9 @@
+# AGY ACP authentication
+
+The built-in AGY ACP provider uses the selected runtime's official CLI. In Settings > ACP, select ACP for AGY and open AGY account. The page also replaces the legacy saved-account card when ACP is selected. The legacy Hub transport and its account controls remain available in native mode; no Cloud or Codex changes.
+
+Browser sign-in negotiates ACP v1 and calls authenticate only for the advertised oauth-personal agent method. AGY owns credential persistence and refresh. The fallback opens the official agy acp --login in a dedicated local PTY pinned to the selected runtime, using the existing Rust supervisor where supported. No token parsing, OAuth client imitation or new credential storage. Authentication status is unknown when the agent does not expose it; explicit verification creates an empty ACP session (no prompt), closes it if supported, then terminates the probe process. Login uses a fresh verification process. Logout is capability-gated.
+
+Built-in AGY chat uses ACP authentication status instead of requiring a Go account lookup; custom providers explicitly using the old account manager retain their existing preflight. Existing conversations with an account binding fail closed if the official protocol cannot confirm the account identity; new sessions let AGY enforce authentication. Legacy Hub / cloud features and quota integration are not removed. Runtime switch cancels the page's login/terminal operation. Android browser opening, terminal code entry, cached login reuse, account-bound session resumption, cancellation, and one real prompt require device validation.
+
+References: https://antigravity.google/docs/ide/extensions/acp/#authentication ; https://github.com/agentclientprotocol/agent-client-protocol/blob/main/docs/protocol/v1/authentication.mdx

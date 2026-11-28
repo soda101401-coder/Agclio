@@ -136,5 +136,37 @@ class AcpConnectionTest {
         }
     }
 
+    @Test
+    fun authenticateUsesAdvertisedAgentMethodAndRejectsTerminalMethod() = runBlocking {
+        val process = shell("""
+            read -r init
+            printf '%s\n' '{"jsonrpc":"2.0","id":1,"result":{"protocolVersion":1,"authMethods":[{"id":"oauth-personal","name":"Google"},{"id":"terminal-login","type":"terminal","name":"Terminal"}],"agentCapabilities":{"auth":{"logout":{}}}}}'
+            read -r request
+            case "${' = ProcessBuilder("sh", "-c", script.trimIndent()).start()
+}
+}request" in
+                *'"method":"authenticate"'*'"methodId":"oauth-personal"'*) ;;
+                *) exit 11 ;;
+            esac
+            printf '%s\n' '{"jsonrpc":"2.0","id":2,"result":{}}'
+            read -r request
+            case "${' = ProcessBuilder("sh", "-c", script.trimIndent()).start()
+}
+}request" in
+                *'"method":"logout"'*) ;;
+                *) exit 12 ;;
+            esac
+            printf '%s\n' '{"jsonrpc":"2.0","id":3,"result":{}}'
+        """)
+        AcpConnection(process, {}, { error("Unexpected permission request") }, {}).use { connection ->
+            val client = AcpClient.initialize(connection)
+            assertTrue(client.supportsAuthentication("oauth-personal"))
+            assertTrue(!client.supportsAuthentication("terminal-login"))
+            assertTrue(runCatching { client.authenticate("terminal-login") }.isFailure)
+            assertEquals(JsonObject(emptyMap()), client.authenticate("oauth-personal"))
+            client.logout()
+        }
+    }
+
     private fun shell(script: String): Process = ProcessBuilder("sh", "-c", script.trimIndent()).start()
 }

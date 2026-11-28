@@ -260,7 +260,7 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
         return LaunchConfig(command, environment)
     }
 
-    private fun launch(runtime: RuntimeEnvironment, provider: AcpProvider, selection: String): RuntimeStdioProcess {
+    private fun launch(runtime: RuntimeEnvironment, provider: AcpProvider, selection: String, applyPermissionMode: Boolean = true): RuntimeStdioProcess {
         val independent = RuntimeEnvironments.independentDistro(runtime) != null
         val selected = cliRuntime(runtime, provider, selection)
         val directory = resolveDirectory(selection, selected)
@@ -268,7 +268,7 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
             val backend = if (provider.id == "opencode") "PRoot" else "Crest"
             throw java.io.IOException("所选独立 Linux 环境无法使用 $backend 启动 ACP。")
         }
-        val config = launchConfig(selected, provider, directory, applyPermissionMode = true)
+        val config = launchConfig(selected, provider, directory, applyPermissionMode = applyPermissionMode)
         val command = if (!independent) config.command else {
             val executable = try {
                 selected.resolveExecutable(config.command.first(), directory, config.environment)
@@ -321,6 +321,85 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
         }.distinctBy { it.command }
         Discovery(found, registry != null)
     }
+
+    /** Authenticates the official CLI in the selected runtime, independently of Hub and Go. */
+    data class AgyAcpAccount(
+        val state: String?,
+        val email: String?,
+        val offersGoogleLogin: Boolean,
+        val canLogout: Boolean,
+        val version: String?,
+        val verifiedSession: Boolean = false,
+    )
+
+    private suspend fun <T> withAgyAuthClient(block: suspend (AcpClient, String) -> T): T = withContext(Dispatchers.IO) {
+        val runtime = RuntimeEnvironments.current(app)
+        executionUnavailable(runtime)?.let { error(it) }
+        val provider = checkNotNull(AcpPreferences.builtIn(AgentKind.AGY))
+        val directory = resolveDirectory(provider.directory, runtime)
+        val process = launch(runtime, provider, provider.directory, applyPermissionMode = false)
+        AcpConnection(
+            process.process, onNotification = {}, onPermission = { permissionResult(null) },
+            onDiagnostic = {}, terminateTree = process::terminateTree,
+        ).use { connection ->
+            val client = AcpClient.initialize(connection)
+            val result = block(client, directory)
+            check(RuntimeEnvironments.current(app).id == runtime.id && !AuthPreferences.currentRemoteMode) {
+                "运行环境已切换，请重新检查 AGY 账号"
+            }
+            result
+        }
+    }
+
+    suspend fun probeAgyAccount(verifySession: Boolean = false): AgyAcpAccount = withAgyAuthClient { client, directory ->
+        val auth = try { client.authenticationStatus() } catch (failure: AcpRpcException) {
+            val code = (failure.error as? JsonObject)?.get("code") as? JsonPrimitive
+            if (code?.intOrNull != -32601 && code?.intOrNull != -32000) throw failure
+            if (code?.intOrNull == -32000) buildJsonObject { put("state", "unauthenticated") } else null
+        }
+        var state = auth?.str("state")
+        var verified = false
+        if (verifySession) {
+            try {
+                val session = client.newSession(directory)
+                val sessionId = session.str("sessionId") ?: error("AGY 未返回会话标识")
+                verified = true
+                state = "authenticated"
+                client.closeSessionIfSupported(sessionId)
+            } catch (failure: AcpRpcException) {
+                if (((failure.error as? JsonObject)?.get("code") as? JsonPrimitive)?.intOrNull != -32000) throw failure
+                state = "unauthenticated"
+            }
+        }
+        val email = (auth?.get("accounts") as? JsonArray)?.filterIsInstance<JsonObject>()
+            ?.firstOrNull { it["active"] == JsonPrimitive(true) }?.str("email")
+        AgyAcpAccount(state, email, client.supportsAuthentication("oauth-personal"), client.canLogout,
+            client.initialization.obj("agentInfo")?.str("version"), verified)
+    }
+
+    private fun prepareAgyAuthentication() {
+        check(sessions.value.values.none { it.transcript.provider.id == "agy" && it.busy }) {
+            "请先结束正在运行的 AGY 任务"
+        }
+        disconnectProvider("agy")
+        quotaJob?.cancel()
+        mutableQuota.value = QuotaState()
+    }
+
+    suspend fun signInAgy(): AgyAcpAccount {
+        prepareAgyAuthentication()
+        withAgyAuthClient { client, _ -> client.authenticate("oauth-personal") }
+        // A fresh process verifies that the official CLI persisted the login.
+        return probeAgyAccount(verifySession = true)
+    }
+
+    suspend fun signOutAgy(): AgyAcpAccount {
+        prepareAgyAuthentication()
+        withAgyAuthClient { client, _ -> client.logout() }
+        return probeAgyAccount(verifySession = true)
+    }
+
+    fun prepareAgyTerminalLogin() = prepareAgyAuthentication()
 
     data class Probe(val protocol: String, val version: String?, val authState: String?, val offersLogin: Boolean)
 
@@ -537,8 +616,8 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
             val conversation = session.transcript.conversation
             val content = buildJsonArray { add(buildJsonObject { put("type", "text"); put("text", text) }) }
             try {
-                checkAccount(id, refreshAgy = true)
-                if (!session.transcript.provider.usesManagedAgyAccount) {
+                if (session.transcript.provider.id != "agy") checkAccount(id, refreshAgy = true)
+                if (session.transcript.provider.id == "agy" || !session.transcript.provider.usesManagedAgyAccount) {
                     refreshAgentAccount(id, executor, client)
                     checkAccount(id)
                 }
@@ -771,11 +850,11 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
             ) }
             executor.lastCheckpoint = android.os.SystemClock.elapsedRealtime()
             try {
-                if (state(id).transcript.provider.usesManagedAgyAccount) checkAccount(id, refreshAgy = true)
+                if (state(id).transcript.provider.usesManagedAgyAccount && state(id).transcript.provider.id != "agy") checkAccount(id, refreshAgy = true)
                 resolveDirectory(selectedDirectory(state(id).transcript.conversation))
                 val existing = executor.client?.takeIf { it.isOpen }
                 val client = existing ?: connect(id, executor)
-                if (existing != null && !state(id).transcript.provider.usesManagedAgyAccount) refreshAgentAccount(id, executor, client)
+                if (existing != null && (state(id).transcript.provider.id == "agy" || !state(id).transcript.provider.usesManagedAgyAccount)) refreshAgentAccount(id, executor, client)
                 checkAccount(id)
                 executionUnavailable(id)?.let { error(it) }
                 block(executor, client)
@@ -819,7 +898,7 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
     private suspend fun connect(id: String, executor: Executor): AcpClient {
         val record = state(id).transcript
         val conversation = record.conversation
-        if (!record.provider.usesManagedAgyAccount) change(id) { it.copy(transcript = it.transcript.copy(authentication = null)) }
+        if (record.provider.id == "agy" || !record.provider.usesManagedAgyAccount) change(id) { it.copy(transcript = it.transcript.copy(authentication = null)) }
         val revision = ++executor.connectionRevision
         val runtime = RuntimeEnvironments.current(app)
         val directory = resolveDirectory(selectedDirectory(conversation), runtime)
@@ -849,14 +928,14 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
             throw failure
         }
         try {
-            if (!record.provider.usesManagedAgyAccount) refreshAgentAccount(id, executor, client)
-            if (!record.provider.usesManagedAgyAccount && record.accountIdentity != null &&
-                state(id).transcript.authentication?.let(::accountIdentity) == null
+            if (record.provider.id == "agy" || !record.provider.usesManagedAgyAccount) refreshAgentAccount(id, executor, client)
+            if ((record.provider.id == "agy" || !record.provider.usesManagedAgyAccount) && record.accountIdentity != null &&
+                state(id).transcript.authentication?.let { accountIdentity(it, record.provider.id == "agy") } == null
             ) {
                 withTimeoutOrNull(3_000) { sessions.first { sessions ->
                     val observed = sessions[id]?.transcript?.authentication
                     observed == null && id !in sessions || observed?.str("state") == "unauthenticated" ||
-                        observed?.let(::accountIdentity) != null
+                        observed?.let { accountIdentity(it, record.provider.id == "agy") } != null
                 } }
             }
             checkAccount(id)
@@ -966,7 +1045,7 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
             val observed = record?.authentication
             if (record?.accountIdentity != null && observed != null &&
                 (observed.str("state") == "unauthenticated" ||
-                    accountIdentity(observed)?.let { it != record.accountIdentity } == true)
+                    accountIdentity(observed, record.provider.id == "agy")?.let { it != record.accountIdentity } == true)
             ) {
                 executor.client?.close()
                 executor.client = null
@@ -1071,13 +1150,13 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
         val transcript = state.transcript
         state.copy(transcript = transcript.copy(
             authentication = auth,
-            accountIdentity = transcript.accountIdentity ?: accountIdentity(auth),
+            accountIdentity = transcript.accountIdentity ?: accountIdentity(auth, transcript.provider.id == "agy"),
         ))
     }
 
     private suspend fun checkAccount(id: String, refreshAgy: Boolean = false) {
         val transcript = state(id).transcript
-        if (transcript.provider.usesManagedAgyAccount) {
+        if (transcript.provider.usesManagedAgyAccount && transcript.provider.id != "agy") {
             val executor = executors[id] ?: error("ACP 会话已关闭")
             if (refreshAgy) {
                 check(!AgyAccounts.busy.value) { "AGY 正在切换账号，请稍后重试" }
@@ -1106,16 +1185,16 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
         if (auth == null) return
         if (auth.str("state") == "unauthenticated") error("请先在 Agent 账号管理中登录，再连接 ACP")
         val expected = transcript.accountIdentity
-        val current = accountIdentity(auth)
+        val current = accountIdentity(auth, transcript.provider.id == "agy")
         check(expected == null || expected == current) { "当前 ACP 账号与该会话绑定的账号不同" }
     }
 
-    private fun accountIdentity(auth: JsonObject): String? {
+    private fun accountIdentity(auth: JsonObject, legacyEmail: Boolean = false): String? {
         if (auth.str("state") == "unauthenticated") return null
         val account = (auth["accounts"] as? JsonArray)?.filterIsInstance<JsonObject>()
             ?.firstOrNull { it["active"] == JsonPrimitive(true) } ?: return null
         val email = account.str("email") ?: return null
-        return listOf(email, account["organization"]?.toString().orEmpty()).joinToString("|")
+        return if (legacyEmail) email else listOf(email, account["organization"]?.toString().orEmpty()).joinToString("|")
     }
 
     private fun editConversation(id: String, edit: (Conversation) -> Conversation) = change(id, persist = true) {
