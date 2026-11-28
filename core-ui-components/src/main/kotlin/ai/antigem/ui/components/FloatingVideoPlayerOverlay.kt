@@ -130,7 +130,7 @@ fun FloatingVideoPlayerOverlay(
 
                         // Central Play/Pause badge
                         Icon(
-                            imageVector = if (activeState.isPlaying) Icons.Filled.Pause else DsRoundedIcons.Play,
+                            imageVector = if (activeState.isPlaying) DsRoundedIcons.Pause else DsRoundedIcons.Play,
                             contentDescription = if (activeState.isPlaying) stringResource(R.string.chat_audio_player_pause) else stringResource(R.string.chat_audio_player_play),
                             tint = Color.White,
                             modifier = Modifier.size(22.dp)
@@ -279,7 +279,7 @@ fun FloatingVideoPlayerOverlay(
                                 modifier = Modifier.size(34.dp)
                             ) {
                                 Icon(
-                                    imageVector = if (activeState.isPlaying) Icons.Filled.Pause else DsRoundedIcons.Play,
+                                    imageVector = if (activeState.isPlaying) DsRoundedIcons.Pause else DsRoundedIcons.Play,
                                     contentDescription = if (activeState.isPlaying) stringResource(R.string.chat_audio_player_pause) else stringResource(R.string.chat_audio_player_play),
                                     tint = Color.White,
                                     modifier = Modifier.size(18.dp)

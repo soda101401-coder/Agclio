@@ -188,7 +188,7 @@ fun ImageAssetViewer(
                 }
                 is AsyncImagePainter.State.Error -> {
                     DsEmptyState(
-                        icon = Icons.Default.BrokenImage,
+                        icon = DsRoundedIcons.ImageOff,
                         title = stringResource(R.string.image_asset_viewer_could_not_preview_image_asset)
                     )
                 }

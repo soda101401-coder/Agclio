@@ -539,7 +539,7 @@ fun ChatInputBar(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Icon(
-                                imageVector = Icons.Outlined.ImageNotSupported,
+                                imageVector = DsRoundedIcons.ImageOff,
                                 contentDescription = null,
                                 tint = AppColors.primary,
                                 modifier = Modifier.size(14.dp)

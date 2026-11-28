@@ -383,7 +383,7 @@ fun UserMessageBubble(
                 if (message.viaVoice) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Icon(
-                            imageVector = Icons.Rounded.HeadsetMic,
+                            imageVector = DsRoundedIcons.Headset,
                             contentDescription = null,
                             tint = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.size(13.dp)
