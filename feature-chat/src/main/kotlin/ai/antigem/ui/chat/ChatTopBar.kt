@@ -417,7 +417,7 @@ internal fun ChatTopBar(
                                                     maxLines = 1, softWrap = false)
                                             } else {
                                                 ai.antigem.ui.components.AgentBrandLogo(agent = option.value, size = 18.dp,
-                                                    tone = ai.antigem.ui.components.BrandLogoTone.BrandColor)
+                                                    tone = ai.antigem.ui.components.BrandLogoTone.BrandColor, tint = contentColor)
                                             }
                                         }
                                     }
@@ -458,7 +458,7 @@ internal fun ChatTopBar(
                                             ai.antigem.ui.components.AgentBrandLogo(
                                                 agent = activeAgent,
                                                 size = 16.dp,
-                                                tone = ai.antigem.ui.components.BrandLogoTone.AdaptiveMonochrome
+                                                tone = ai.antigem.ui.components.BrandLogoTone.BrandColor
                                             )
                                         }
                                         Text(
@@ -518,7 +518,7 @@ internal fun ChatTopBar(
                                     ai.antigem.ui.components.AgentBrandLogo(
                                         agent = activeAgent,
                                         size = 18.dp,
-                                        tone = ai.antigem.ui.components.BrandLogoTone.AdaptiveMonochrome
+                                        tone = ai.antigem.ui.components.BrandLogoTone.BrandColor
                                     )
                                     Spacer(Modifier.width(6.dp))
                                 }
@@ -815,7 +815,7 @@ private fun TopBarAgentDropdownPopover(
                     ai.antigem.ui.components.AgentBrandLogo(
                         agent = agent,
                         size = 20.dp,
-                        tone = ai.antigem.ui.components.BrandLogoTone.AdaptiveMonochrome
+                        tone = ai.antigem.ui.components.BrandLogoTone.BrandColor
                     )
                     Spacer(Modifier.width(12.dp))
                     Text(

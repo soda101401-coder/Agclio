@@ -603,7 +603,7 @@ fun ChatHistoryDrawer(
                                 AgentBrandLogo(
                                     agent = agent,
                                     size = 20.dp,
-                                    tone = BrandLogoTone.AdaptiveMonochrome,
+                                    tone = BrandLogoTone.BrandColor,
                                     tint = contentColor
                                 )
                             }

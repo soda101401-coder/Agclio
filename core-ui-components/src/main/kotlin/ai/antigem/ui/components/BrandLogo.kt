@@ -19,9 +19,9 @@ import ai.antigem.domain.model.ModelFamily
 
 /**
  * Visual rendering tone for [BrandLogo]:
- * - [AdaptiveMonochrome]: theme-adaptive monochrome glyph (default for lists & dense action bars).
- * - [BrandColor]: authentic multi-color brand SVG when available; monochrome brands stay theme-adaptive
- *   without inventing arbitrary accent colors.
+ * - [AdaptiveMonochrome]: explicit monochrome rendering for exceptional uses.
+ * - [BrandColor]: default for all brand identity marks, using authentic color artwork when available.
+ *   Monochrome-only marks use the readable foreground (including selection tint), never an invented color.
  */
 enum class BrandLogoTone {
     AdaptiveMonochrome,
@@ -39,14 +39,15 @@ fun BrandLogo(
     spec: BrandMarkSpec?,
     modifier: Modifier = Modifier,
     size: Dp = 18.dp,
-    tone: BrandLogoTone = BrandLogoTone.AdaptiveMonochrome,
+    tone: BrandLogoTone = BrandLogoTone.BrandColor,
     tint: Color? = null,
     contentDescription: String? = null
 ) {
     if (spec == null) return
 
     val context = LocalContext.current
-    val preferColor = tone == BrandLogoTone.BrandColor && tint == null
+    // A selection tint supplies contrast for monochrome-only marks, not a recoloring of brand artwork.
+    val preferColor = tone == BrandLogoTone.BrandColor
     val uri = spec.assetUri(preferBrandColor = preferColor)
     val useColorArt = spec.usesColorArtwork(preferBrandColor = preferColor)
     val resolvedTint = tint ?: LocalContentColor.current
@@ -74,7 +75,7 @@ fun AgentBrandLogo(
     agent: AgentKind,
     modifier: Modifier = Modifier,
     size: Dp = 18.dp,
-    tone: BrandLogoTone = BrandLogoTone.AdaptiveMonochrome,
+    tone: BrandLogoTone = BrandLogoTone.BrandColor,
     tint: Color? = null,
     contentDescription: String? = null
 ) {
@@ -95,7 +96,7 @@ fun ModelBrandLogo(
     family: ModelFamily? = null,
     modifier: Modifier = Modifier,
     size: Dp = 18.dp,
-    tone: BrandLogoTone = BrandLogoTone.AdaptiveMonochrome,
+    tone: BrandLogoTone = BrandLogoTone.BrandColor,
     tint: Color? = null,
     contentDescription: String? = null
 ) {
@@ -117,7 +118,7 @@ fun ProviderBrandLogo(
     providerName: String = "",
     modifier: Modifier = Modifier,
     size: Dp = 18.dp,
-    tone: BrandLogoTone = BrandLogoTone.AdaptiveMonochrome,
+    tone: BrandLogoTone = BrandLogoTone.BrandColor,
     tint: Color? = null,
     contentDescription: String? = null
 ) {
