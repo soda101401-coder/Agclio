@@ -360,11 +360,18 @@ object RuntimeEnvironments {
     /** Translate only the app-owned project tree; remote and guest-private paths stay unchanged. */
     fun projectPathForCurrent(context: Context, path: String): String {
         if (AuthPreferences.currentRemoteMode) return path
-        val selected = current(context)
-        val root = LocalEnvironmentManager.getProjectsDir(context).absolutePath
-        return when (selected.identity.type) {
-            RuntimeEnvironmentType.INDEPENDENT_LINUX -> RuntimeProjectPaths.translate(path, root, toGuest = true)
-            RuntimeEnvironmentType.TERMUX -> RuntimeProjectPaths.translate(path, root, toGuest = false)
+        return projectPathForRuntime(context, current(context), path)
+    }
+
+    /** Resolve relative to an explicit local consumer, not a mutable global selection. */
+    fun projectPathForRuntime(context: Context, runtime: RuntimeEnvironment, path: String): String {
+        val root = LocalEnvironmentManager.getProjectsDir(context)
+        val canonical = runCatching { root.canonicalPath }.getOrDefault(root.absolutePath)
+        return when (runtime.identity.type) {
+            RuntimeEnvironmentType.INDEPENDENT_LINUX ->
+                RuntimeProjectPaths.translate(path, root.absolutePath, toGuest = true, canonicalHostRoot = canonical)
+            RuntimeEnvironmentType.TERMUX ->
+                RuntimeProjectPaths.translate(path, root.absolutePath, toGuest = false)
             else -> path
         }
     }
