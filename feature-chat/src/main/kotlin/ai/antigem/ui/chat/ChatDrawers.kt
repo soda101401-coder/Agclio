@@ -217,10 +217,8 @@ internal fun ChatHistoryDrawerHost(
                 },
                 onClose = { scope.launch { drawerState.close() } },
                 onAccounts = { onOpenAccounts() },
-                onProjects = {
-                    scope.launch { drawerState.close() }
-                    onOpenProjects()
-                },
+                // The project picker is a modal over the drawer, not a chat navigation action.
+                onProjects = onOpenProjects,
                 onTerminal = {
                     scope.launch { drawerState.close() }
                     onNavigateToTerminal()

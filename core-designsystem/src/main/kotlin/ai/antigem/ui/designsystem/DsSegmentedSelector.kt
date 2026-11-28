@@ -61,6 +61,9 @@ import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.boundsInParent
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.unit.Constraints
+import kotlin.math.roundToInt
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.Role
@@ -229,12 +232,43 @@ fun <T> DsSlidingSelector(
     val bottomInset = contentPadding.calculateBottomPadding()
     val hairlineWidth = AntiGemDesign.borders.hairline
 
-    Row(
+    val glassIndicator = dsMaterialHasBackdrop() && indicatorColor.alpha > 0f
+    val indicatorShape = RoundedCornerShape(indicatorCornerRadius)
+    Box(
         modifier = modifier
             .then(if (equalWidth) Modifier.fillMaxWidth() else Modifier)
             .clip(shape)
             .background(containerColor)
             .then(if (border != null) Modifier.border(border, shape) else Modifier)
+    ) {
+        if (glassIndicator) {
+            // This layer is behind the option labels, so neither labels nor icons are blurred.
+            Box(Modifier.matchParentSize()) {
+                Box(
+                    Modifier.layout { measurable, constraints ->
+                        val position = if (dragX.isNaN()) indicator.value
+                            else segmentIndicatorAt(dragX, currentOptions.mapNotNull { bounds[it.value] })
+                        val rect = slidingIndicatorRect(
+                            constraints.maxWidth.toFloat(), constraints.maxHeight.toFloat(), position,
+                            startInset.toPx(), endInset.toPx(), topInset.toPx(), bottomInset.toPx(),
+                            2.dp.toPx() * morphProgress, 1.dp.toPx() * morphProgress
+                        )
+                        val width = rect?.width?.roundToInt()?.coerceAtLeast(0) ?: 0
+                        val height = rect?.height?.roundToInt()?.coerceAtLeast(0) ?: 0
+                        val child = measurable.measure(Constraints.fixed(width, height))
+                        layout(constraints.maxWidth, constraints.maxHeight) {
+                            if (rect != null) child.place(rect.left.roundToInt(), rect.top.roundToInt())
+                        }
+                    }
+                    .dsMaterialBackdrop(indicatorShape, indicatorColor)
+                    .then(if (indicatorBorderColor.alpha > 0f)
+                        Modifier.border(hairlineWidth, indicatorBorderColor, indicatorShape) else Modifier)
+                )
+            }
+        }
+        Row(
+        modifier = Modifier
+            .then(if (equalWidth) Modifier.fillMaxWidth() else Modifier)
             .selectableGroup()
             .pointerInput(enabled, optionKeys, startInset) {
                 if (!enabled || optionKeys.isEmpty()) return@pointerInput
@@ -312,23 +346,19 @@ fun <T> DsSlidingSelector(
                 }
             }
             .drawBehind {
+                if (glassIndicator) return@drawBehind
                 val orderedBounds = currentOptions.mapNotNull { bounds[it.value] }
                 val position = if (dragX.isNaN()) indicator.value else segmentIndicatorAt(dragX, orderedBounds)
-                if (position.y > 0f) {
-                    val minLeft = startInset.toPx()
-                    val maxRight = (size.width - endInset.toPx()).coerceAtLeast(minLeft)
-                    val topPx = topInset.toPx()
-                    val bottomPx = bottomInset.toPx()
-                    val baseHeight = (size.height - topPx - bottomPx).coerceAtLeast(0f)
-
-                    val outerLeft = minLeft + position.x
-                    val stretchX = 2.dp.toPx() * morphProgress
-                    val compressY = 1.dp.toPx() * morphProgress
-                    val rawLeft = (outerLeft - stretchX).coerceIn(minLeft, maxRight)
-                    val rawRight = (outerLeft + position.y + stretchX).coerceIn(rawLeft, maxRight)
-                    val drawWidth = (rawRight - rawLeft).coerceAtLeast(0f)
-                    val drawHeight = (baseHeight - compressY * 2f).coerceAtLeast(0f)
-                    val drawTop = topPx + compressY
+                val rect = slidingIndicatorRect(
+                    size.width, size.height, position, startInset.toPx(), endInset.toPx(),
+                    topInset.toPx(), bottomInset.toPx(), 2.dp.toPx() * morphProgress,
+                    1.dp.toPx() * morphProgress
+                )
+                if (rect != null) {
+                    val rawLeft = rect.left
+                    val drawTop = rect.top
+                    val drawWidth = rect.width
+                    val drawHeight = rect.height
                     val radiusPx = indicatorCornerRadius.toPx().coerceAtMost(drawHeight / 2f)
                     val corner = CornerRadius(radiusPx, radiusPx)
 
@@ -425,6 +455,23 @@ fun <T> DsSlidingSelector(
             }
         }
     }
+    }
+}
+
+/** Shared geometry for the solid and frosted moving indicator. */
+private fun slidingIndicatorRect(
+    width: Float, height: Float, position: Offset,
+    start: Float, end: Float, top: Float, bottom: Float,
+    stretch: Float, compress: Float
+): Rect? {
+    if (position.y <= 0f) return null
+    val maxRight = (width - end).coerceAtLeast(start)
+    val left = (start + position.x - stretch).coerceIn(start, maxRight)
+    val right = (start + position.x + position.y + stretch).coerceIn(left, maxRight)
+    val drawTop = top + compress
+    val drawHeight = (height - top - bottom - compress * 2f).coerceAtLeast(0f)
+    if (right <= left || drawHeight <= 0f) return null
+    return Rect(left, drawTop, right, drawTop + drawHeight)
 }
 
 /**

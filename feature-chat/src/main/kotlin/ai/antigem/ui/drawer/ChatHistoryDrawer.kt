@@ -78,6 +78,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
@@ -165,13 +167,18 @@ fun ChatHistoryDrawer(
 ) {
     var searchQuery by remember { mutableStateOf("") }
     var advancedQuery by remember { mutableStateOf<String?>(null) }
+    var searchActive by remember { mutableStateOf(false) }
     var searchFocused by remember { mutableStateOf(false) }
+    val searchFocusRequester = remember { FocusRequester() }
     val focusManager = LocalFocusManager.current
     val keyboard = LocalSoftwareKeyboardController.current
     LaunchedEffect(isOpen) {
-        if (!isOpen && searchFocused) {
-            focusManager.clearFocus()
-            keyboard?.hide()
+        if (!isOpen) {
+            if (searchFocused) {
+                focusManager.clearFocus(force = true)
+                keyboard?.hide()
+            }
+            searchActive = false
         }
     }
     var instanceToTerminate by remember {
@@ -484,7 +491,12 @@ fun ChatHistoryDrawer(
                         ) {
                             val shortcutCount = if (onFiles != null) 4 else 3
                             DrawerShortcut(DsRoundedIcons.FolderOpen, stringResource(R.string.agy_cloud_ui_projects),
-                                0, shortcutCount, onClick = onProjects)
+                                0, shortcutCount, onClick = {
+                                    focusManager.clearFocus(force = true)
+                                    keyboard?.hide()
+                                    searchActive = false
+                                    onProjects()
+                                })
                             DrawerShortcut(DsRoundedIcons.Branch, stringResource(R.string.chat_history_drawer_team),
                                 1, shortcutCount, selected = teamsOnly, onClick = {
                                     agentFilter = null
@@ -825,20 +837,42 @@ fun ChatHistoryDrawer(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                HistorySearch(
-                    searchQuery,
-                    onQueryChange = {
-                        searchQuery = it
-                        onSearchQueryChange(it)
-                    },
-                    hint = stringResource(R.string.browser_screen_search),
-                    modifier = Modifier.weight(1f).onFocusChanged { searchFocused = it.hasFocus },
-                    onSearch = {
-                        focusManager.clearFocus()
-                        keyboard?.hide()
-                        advancedQuery = searchQuery
+                if (searchActive && isOpen) {
+                    HistorySearch(
+                        searchQuery,
+                        onQueryChange = {
+                            searchQuery = it
+                            onSearchQueryChange(it)
+                        },
+                        hint = stringResource(R.string.browser_screen_search),
+                        modifier = Modifier.weight(1f).focusRequester(searchFocusRequester)
+                            .onFocusChanged { searchFocused = it.hasFocus },
+                        onSearch = {
+                            focusManager.clearFocus(force = true)
+                            keyboard?.hide()
+                            searchActive = false
+                            advancedQuery = searchQuery
+                        }
+                    )
+                    LaunchedEffect(Unit) {
+                        searchFocusRequester.requestFocus()
+                        keyboard?.show()
                     }
-                )
+                } else {
+                    val hint = stringResource(R.string.browser_screen_search)
+                    Row(
+                        Modifier.weight(1f).heightIn(min = 48.dp).clip(CircleShape)
+                            .background(card).clickable(enabled = isOpen) { searchActive = true }
+                            .padding(horizontal = 12.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(DsRoundedIcons.Search, null, Modifier.size(22.dp), tint = colors.onSurfaceVariant)
+                        Text(searchQuery.ifBlank { hint }, style = MaterialTheme.typography.bodyMedium,
+                            color = if (searchQuery.isBlank()) colors.onSurfaceVariant else colors.onSurface,
+                            maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                }
                 HistoryCircleButton(DsRoundedIcons.Settings, stringResource(R.string.chat_history_drawer_settings),
                     card, colors.onSurface, onOpenSettings)
                 HistoryCircleButton(DsRoundedIcons.Edit, stringResource(R.string.main_ui_new_chat_title),

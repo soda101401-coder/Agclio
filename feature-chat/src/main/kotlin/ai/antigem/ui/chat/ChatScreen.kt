@@ -264,6 +264,13 @@ fun ChatScreen(
         }
     }
 
+    val drawerKeyboard = androidx.compose.ui.platform.LocalSoftwareKeyboardController.current
+    LaunchedEffect(drawerState.targetValue) {
+        if (drawerState.targetValue == DrawerValue.Open) {
+            focusManager.clearFocus(force = true)
+            drawerKeyboard?.hide()
+        }
+    }
     LaunchedEffect(drawerState.isOpen) {
         if (drawerState.isOpen) {
             viewModel.onDrawerOpened()
