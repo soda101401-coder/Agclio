@@ -677,7 +677,7 @@ internal fun ArchiveSheet(entry: ExplorerEntry, onExtractHere: () -> Unit, onExt
                         val depth = a.name.trimEnd('/').count { it == '/' }
                         Spacer(Modifier.width((depth * 12).coerceAtMost(72).dp))
                         Icon(
-                            if (a.isDir) DsRoundedIcons.Folder else FileKinds.icon(FileKinds.of(a.name), a.name),
+                            if (a.isDir) DsRoundedIcons.Folder else fileKindIcon(FileKinds.of(a.name), a.name),
                             null,
                             tint = if (a.isDir) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.size(18.dp)

@@ -8,14 +8,6 @@ import ai.antigem.ui.components.AppToastHelper
 
 import ai.antigem.ui.designsystem.DsRoundedIcons
 
-import androidx.compose.material.icons.outlined.Check
-import androidx.compose.material.icons.outlined.Download
-import androidx.compose.material.icons.outlined.Folder
-import androidx.compose.material.icons.outlined.HelpOutline
-import androidx.compose.material.icons.outlined.VpnKey
-import androidx.compose.material.icons.outlined.SettingsEthernet
-import androidx.compose.material.icons.outlined.Add
-import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.ui.semantics.Role
@@ -69,18 +61,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Save
-import androidx.compose.material.icons.outlined.CheckCircle
-import androidx.compose.material.icons.outlined.ContentCopy
-import androidx.compose.material.icons.outlined.DeleteOutline
-import androidx.compose.material.icons.outlined.Dns
-import androidx.compose.material.icons.outlined.ErrorOutline
-import androidx.compose.material.icons.outlined.RestartAlt
-import androidx.compose.material.icons.outlined.Security
-import androidx.compose.material.icons.outlined.Shuffle
-import androidx.compose.material.icons.outlined.Terminal
-import androidx.compose.material.icons.outlined.WarningAmber
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -1157,7 +1137,7 @@ internal fun ServersSubScreen(
                         DsButton(
                             text = stringResource(R.string.servers_settings_screen_generate),
                             kind = DsButtonKind.OUTLINE,
-                            leadingIcon = Icons.Outlined.Shuffle,
+                            leadingIcon = DsRoundedIcons.RouteSwitch,
                             modifier = Modifier.weight(1f),
                             minHeight = AntiGemDesign.sizes.touchTarget,
                             onClick = { edgeValue = AuthPreferences.generateEdgeHeaderValue(); saveFeedback = null }
@@ -1218,7 +1198,7 @@ internal fun ServersSubScreen(
                     DsButton(
                         text = stringResource(R.string.servers_settings_screen_randomize),
                         kind = DsButtonKind.OUTLINE,
-                        leadingIcon = Icons.Outlined.Shuffle,
+                        leadingIcon = DsRoundedIcons.RouteSwitch,
                         modifier = Modifier.weight(1f),
                         minHeight = AntiGemDesign.sizes.touchTarget,
                         onClick = { securityToken = AuthPreferences.generateRandomToken(); saveFeedback = null }

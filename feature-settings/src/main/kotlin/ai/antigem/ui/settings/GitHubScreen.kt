@@ -20,8 +20,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.outlined.Logout
-import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -561,7 +559,7 @@ private fun RepoRow(repo: GitHubManager.Repo, ownLogin: String?, onClone: () -> 
         DsAnchoredPopup(expanded = menu, onDismissRequest = { menu = false }) {
             DsActionItem(
                 text = { Text(stringResource(R.string.git_hub_screen_clone_and_open)) },
-                leadingIcon = { Icon(Icons.Outlined.CloudDownload, null) },
+                leadingIcon = { Icon(DsRoundedIcons.Download, null) },
                 onClick = { menu = false; onClone() }
             )
             DsActionItem(

@@ -27,12 +27,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.ArrowDropDown
-import androidx.compose.material.icons.filled.Check
-import androidx.compose.material.icons.outlined.Edit
-import androidx.compose.material.icons.outlined.SwapHoriz
-import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -267,7 +261,7 @@ fun GroupMoveButton(
             border = BorderStroke(0.75.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
         ) {
             Row(Modifier.padding(start = 8.dp, end = 4.dp, top = 5.dp, bottom = 5.dp), verticalAlignment = Alignment.CenterVertically) {
-                Icon(Icons.Outlined.SwapHoriz, null, tint = onSurface, modifier = Modifier.size(14.dp))
+                Icon(DsRoundedIcons.RouteSwitch, null, tint = onSurface, modifier = Modifier.size(14.dp))
                 Spacer(Modifier.width(5.dp))
                 Text(current?.title ?: stringResource(R.string.quota_group_ui_no_group), fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold, color = onSurface, maxLines = 1)
                 if (isMoved) Text(stringResource(R.string.quota_group_ui_moved), fontSize = 10.5.sp, color = muted)

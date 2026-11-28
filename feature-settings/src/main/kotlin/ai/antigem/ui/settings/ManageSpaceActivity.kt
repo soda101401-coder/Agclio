@@ -44,16 +44,8 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Storage
 import androidx.compose.material.icons.outlined.CleaningServices
-import androidx.compose.material.icons.outlined.DeleteForever
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.CleaningServices
-import androidx.compose.material.icons.filled.DeleteForever
-import androidx.compose.material.icons.filled.Lock
-import androidx.compose.material.icons.filled.Security
-import androidx.compose.material.icons.filled.Storage
-import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
@@ -289,7 +281,7 @@ internal fun ManageSpaceScreen(
             DsSettingsGroup(1) {
                 DsSettingsRow(
                     title = stringResource(R.string.manage_space_activity_wipe_all_app_data),
-                    icon = Icons.Outlined.DeleteForever,
+                    icon = DsRoundedIcons.Delete,
                     destructive = true,
                     showChevron = true,
                     onClick = { showResetConfirmation = true }

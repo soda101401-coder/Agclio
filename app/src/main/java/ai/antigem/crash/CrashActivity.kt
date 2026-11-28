@@ -51,10 +51,6 @@ import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.BugReport
-import androidx.compose.material.icons.outlined.ContentCopy
-import androidx.compose.material.icons.outlined.ErrorOutline
-import androidx.compose.material.icons.outlined.Refresh
-import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -245,7 +241,7 @@ private fun CrashScreen(
                 text = stringResource(R.string.share_text),
                 onClick = onShare,
                 kind = DsButtonKind.SECONDARY,
-                leadingIcon = Icons.Outlined.Share,
+                leadingIcon = DsRoundedIcons.Share,
                 modifier = Modifier.weight(1f)
             )
         }

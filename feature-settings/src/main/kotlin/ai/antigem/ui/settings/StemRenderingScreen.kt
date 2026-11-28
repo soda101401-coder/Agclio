@@ -17,11 +17,6 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.outlined.CloudDownload
-import androidx.compose.material.icons.outlined.Warning
-import androidx.compose.material.icons.automirrored.outlined.MenuBook
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -88,7 +83,7 @@ fun StemRenderingScreen() {
                     title = stringResource(R.string.agclio_chat_render_bundle),
                     subtitle = mb(RenderBundle.BUNDLE_SIZE) + " · " +
                         stringResource(if (installed) R.string.claude_settings_screen_installed else R.string.agclio_chat_not_installed),
-                    icon = Icons.Outlined.CloudDownload,
+                    icon = DsRoundedIcons.Download,
                     showChevron = true,
                     onClick = { showBundle = !showBundle }
                 )
@@ -166,7 +161,7 @@ fun StemRenderingScreen() {
         DsSettingsGroup(1) {
             DsSettingsRow(
                 title = stringResource(R.string.stem_rendering_screen_guide_syntax_and_live_examples),
-                icon = Icons.AutoMirrored.Outlined.MenuBook, showChevron = true,
+                icon = DsRoundedIcons.Skills, showChevron = true,
                 onClick = { showGuide = true }
             )
         }
