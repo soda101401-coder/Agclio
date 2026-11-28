@@ -590,6 +590,28 @@ object LocalServerManager {
         }
     }
 
+    /** A portable CLI job may finish after the user selects another environment. */
+    internal suspend fun rebindManagedCli(context: Context, origin: RuntimeEnvironmentIdentity): Boolean {
+        return operationLock.withLock {
+            if (AuthPreferences.isRemoteEndpoint() || RuntimeEnvironments.current(context).identity != origin) {
+                return@withLock false
+            }
+            // Do not start a previously stopped server merely because a tool was installed.
+            if (_status.value !is LocalServerStatus.Running && _status.value !is LocalServerStatus.Starting) {
+                return@withLock false
+            }
+            restartLocalLocked(context)
+            true
+        }
+    }
+
+    private suspend fun restartLocalLocked(context: Context) {
+        _status.value = LocalServerStatus.Starting
+        stopServerInternal()
+        delay(200)
+        startServerSafely(context, forceRestart = true)
+    }
+
     /** Restarts the server and waits until it is starting again (agent selection changed). */
     suspend fun restartServerAndWait(context: Context) {
         if (AuthPreferences.currentRemoteMode) {
@@ -599,12 +621,7 @@ object LocalServerManager {
         }
         hasInitialAutoStarted = true
         activeJob?.cancelAndJoin()
-        operationLock.withLock {
-            _status.value = LocalServerStatus.Starting
-            stopServerInternal()
-            delay(200)
-            startServerSafely(context, forceRestart = true)
-        }
+        operationLock.withLock { restartLocalLocked(context) }
     }
 
     /**
