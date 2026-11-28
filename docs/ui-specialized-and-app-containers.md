@@ -25,13 +25,13 @@
 
 | 场景 | 实现归属与迁移入口 |
 | --- | --- |
-| 主、次、描边、文字、危险、禁用、执行中按钮 | DsButton / DsButtonKind；DsPrimaryPillButton 委托统一实现 |
+| 主要、次要、轻量、危险、禁用、执行中按钮 | DsButton / DsButtonKind；DsPrimaryPillButton 委托统一实现 |
 | 双操作 | DsActionPair；确认 Dialog 复用同一布局 |
 | 全屏内容、安装、连接、诊断 | DsPageFrame + DsTopBar / DsEmptyState / DsButton |
 | 侧栏、悬浮切换器、回弹 | ChatDrawers、FloatingSwitcherWidget、BouncyOverscroll、AppFocusCoordinator、AppMotion |
 | 原生终端、IDE | core-terminal-view、feature-ide，保留原有渲染、输入与会话 |
 
-按钮使用胶囊形、高对比主操作、柔和次级表面、描边、文字与语义危险色。执行中保持尺寸，调用方提供状态文字，抑制重复点击，减少动效时不旋转。双操作默认横向等宽，长文字/大字号时纵向排列。
+按钮视觉与状态统一引用[基础控件规范](ui-foundation-controls.md)，主要、次要与轻量操作均使用公共实色胶囊，旧 OUTLINE 调用兼容次要操作。执行中保持尺寸，调用方提供状态文字，抑制重复点击，加载及减少动效遵循[反馈与加载规范](ui-feedback-and-execution.md)。双操作默认横向等宽，长文字/大字号时纵向排列。
 
 全屏容器固定顶栏与可选底栏，中间内容由原渲染器接管。代码/文档继承主题，媒体使用其沉浸式深色主题；标题、返回、分享、下载、更多操作采用统一语义图标。仅有真实能力时显示相应动作。缩放、旋转、拖动、播放进度、文本选择、编辑器光标仍由各原有实现处理。应用边缘与键盘 inset 由唯一宿主负责；嵌套页面不重复增加内边距，现有手势与焦点协调器继续使用。DsPageFrame 为外围布局，不建立新的导航堆栈或媒体播放器。聊天文本选择页与 Markdown 文件阅读器共享 `TextReaderHeader`（44dp 圆形导航和操作按钮、36dp 紧凑型滑动切换器、主题阅读画布），各自保留独立职责：聊天文本选择支持跨段落选择和原始 Markdown；文件阅读器支持完整渲染、源码选择和复制、进入现有 IDE 编辑。切换视图保留各自滚动位置，文件阅读器不承担编辑或保存职责。
 
