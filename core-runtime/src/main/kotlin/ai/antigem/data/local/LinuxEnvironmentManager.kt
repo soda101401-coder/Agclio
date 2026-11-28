@@ -390,7 +390,7 @@ object LinuxEnvironmentManager {
         }
     }
 
-    internal fun canExecute(context: Context, policy: LinuxExecPolicy): Boolean =
+    fun canExecute(context: Context, policy: LinuxExecPolicy): Boolean =
         RustProcessRuntime.packaged(context) && when (policy) {
             LinuxExecPolicy.DEFAULT -> supported(context)
             LinuxExecPolicy.KERNEL_EXEC -> canInstall() && prootExecutable(context) != null
