@@ -151,6 +151,7 @@ internal fun ChatHistoryDrawerHost(
     showArchivedChats: Boolean,
     feedItems: List<ChatFeedItem>,
     onOpenSettings: () -> Unit,
+    onOpenPaseoSettings: () -> Unit,
     onOpenAccounts: () -> Unit,
     onOpenProjects: () -> Unit = {},
     onNavigateToTerminal: () -> Unit = {},
@@ -164,8 +165,30 @@ internal fun ChatHistoryDrawerHost(
     val openCodeBackend = viewModel.openCodeBackend
     val codexBackend = viewModel.codexBackend
     val runStates by viewModel.activeRunStates.collectAsState()
+    val paseoAgents by viewModel.paseoBackend.conversations.collectAsState()
+    val paseoConnected by viewModel.paseoBackend.connected.collectAsState()
+    val paseoDirectoryReady by viewModel.paseoBackend.teamDirectoryReady.collectAsState()
+    val paseoError by viewModel.paseoBackend.error.collectAsState()
             ChatHistoryDrawer(
                 conversations = conversations,
+                paseoAgents = paseoAgents,
+                paseoConnected = paseoConnected,
+                paseoDirectoryReady = paseoDirectoryReady,
+                paseoError = paseoError,
+                onRefreshTeams = viewModel.paseoBackend::refresh,
+                onOpenPaseoSettings = { onOpenPaseoSettings(); scope.launch { drawerState.close() } },
+                onNewTeamChat = {
+                    val agent = enabledAgents.firstOrNull { ai.antigem.data.agent.paseo.teamProviderId(it) != null }
+                    if (agent == null) onOpenPaseoSettings() else {
+                        val currentId = currentConv?.id
+                        if (!currentId.isNullOrBlank() && feedItems.isNotEmpty()) {
+                            ConversationScrollCache.save(currentId, listState.firstVisibleItemIndex, listState.firstVisibleItemScrollOffset, isAtBottom)
+                        }
+                        onClearConversationBackStack()
+                        viewModel.startNewChat(agent)
+                    }
+                    scope.launch { drawerState.close() }
+                },
                 enabledAgents = enabledAgents,
                 currentConversationId = currentConv?.id,
                 runStates = runStates,

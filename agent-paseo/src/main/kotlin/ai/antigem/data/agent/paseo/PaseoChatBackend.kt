@@ -85,6 +85,8 @@ class PaseoChatBackend(
     private val connectionPreferences = PaseoConnectionPreferences(app)
     private val _conversations = MutableStateFlow<List<Conversation>>(emptyList())
     val conversations = _conversations.asStateFlow()
+    private val _teamDirectoryReady = MutableStateFlow(false)
+    val teamDirectoryReady = _teamDirectoryReady.asStateFlow()
     private val _workspaces = MutableStateFlow<List<PaseoWorkspace>>(emptyList())
     val workspaces = _workspaces.asStateFlow()
     private val _hosts = MutableStateFlow<List<PaseoHost>>(emptyList())
@@ -345,6 +347,7 @@ class PaseoChatBackend(
         val saved = connectionPreferences.load()
         _connectionConfig.value = saved
         if (!saved.sameConnectionAs(current)) {
+            _teamDirectoryReady.value = false
             directoryDetailsJob?.cancel()
             connectionTestJob?.cancel()
             _connectionTest.value = null
@@ -1246,6 +1249,7 @@ class PaseoChatBackend(
     }
 
     private suspend fun syncAgents(reconnect: Boolean = false, startIfMissing: Boolean = true) = syncMutex.withLock {
+        _teamDirectoryReady.value = false
         directoryDetailsJob?.cancel()
         val config = _connectionConfig.value
         try {
@@ -1288,6 +1292,7 @@ class PaseoChatBackend(
                 _conversations.value = loaded.sortedByDescending { it.updatedAt }
                 _runningAgentIds.value = loaded.filter { it.isRunning }.mapTo(HashSet()) { it.id }
             }
+            _teamDirectoryReady.value = true
             val mapped = _conversations.value
             val visibleId = store.currentConversation.value?.takeIf { it.paseo }?.id
             client.request("agent.timeline.set_subscription.request", JSONObject()

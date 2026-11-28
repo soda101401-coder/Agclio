@@ -1458,6 +1458,10 @@ fun ChatScreen(
                 showArchivedChats = showArchivedChats,
                 feedItems = feedItems,
                 onOpenSettings = { showSettingsDialog = true },
+                onOpenPaseoSettings = {
+                    requestedSettingsSection = ai.antigem.ui.settings.SettingsSection.PASEO
+                    showSettingsDialog = true
+                },
                 onOpenAccounts = { showAccountsDialog = true },
                 onOpenProjects = { showProjectPickerDialog = true },
                 onNavigateToTerminal = onNavigateToTerminal,

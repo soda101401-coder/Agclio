@@ -164,6 +164,13 @@ fun ChatHistoryDrawer(
     onProjects: () -> Unit = {},
     onTerminal: () -> Unit = {},
     onFiles: (() -> Unit)? = null,
+    paseoAgents: List<Conversation> = emptyList(),
+    paseoConnected: Boolean = false,
+    paseoDirectoryReady: Boolean = false,
+    paseoError: String? = null,
+    onRefreshTeams: () -> Unit = {},
+    onOpenPaseoSettings: () -> Unit = {},
+    onNewTeamChat: () -> Unit = {},
     showExitConfirmDialog: Boolean = false,
     onDismissExit: () -> Unit = {}
 ) {
@@ -204,6 +211,10 @@ fun ChatHistoryDrawer(
     val pinnedIds by ai.antigem.data.preferences.PinnedChats.ids.collectAsState()
 
     var teamsOnly by remember { mutableStateOf(false) }
+    var selectedTeamId by remember { mutableStateOf<String?>(null) }
+    val teams = remember(paseoAgents) { buildPaseoTeams(paseoAgents) }
+    val selectedTeam = teams.firstOrNull { it.root.id == selectedTeamId }
+    LaunchedEffect(teamsOnly) { if (!teamsOnly) selectedTeamId = null }
     var agentFilter by remember { mutableStateOf<ai.antigem.domain.model.AgentKind?>(null) }
     val visibleAgents = remember(enabledAgents, conversations) {
         val base = if (enabledAgents.isNotEmpty()) enabledAgents else conversations.map { it.agent }.distinct().toSet()
@@ -226,10 +237,9 @@ fun ChatHistoryDrawer(
         }
         byId.values.filter(::isArchived).map { it.id }.toSet()
     }
-    val scopedConversations = remember(conversations, agentFilter, showArchived, archivedIds, teamsOnly) {
+    val scopedConversations = remember(conversations, agentFilter, showArchived, archivedIds) {
         conversations.filter {
             (it.id in archivedIds) == showArchived &&
-                (!teamsOnly || it.paseo) &&
                 (agentFilter == null || !it.paseo && it.agent == agentFilter)
         }
     }
@@ -512,6 +522,8 @@ fun ChatHistoryDrawer(
                                 1, shortcutCount, selected = teamsOnly, onClick = {
                                     agentFilter = null
                                     teamsOnly = !teamsOnly
+                                    selectedTeamId = null
+                                    if (teamsOnly) onRefreshTeams()
                                     if (showArchived) onToggleShowArchived(false)
                                 })
                             DrawerShortcut(DsRoundedIcons.Terminal, stringResource(R.string.settings_section_terminal_title),
@@ -527,16 +539,23 @@ fun ChatHistoryDrawer(
                         verticalArrangement = Arrangement.spacedBy(3.dp)
                     ) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
+                            if (teamsOnly) {
+                                DsIconButton(DsRoundedIcons.Back, stringResource(android.R.string.cancel), onClick = {
+                                    if (selectedTeamId != null) selectedTeamId = null else teamsOnly = false
+                                })
+                            }
                             Text(
-                                stringResource(if (showArchived) R.string.main_ui_show_archived_chats
-                                    else if (teamsOnly) R.string.chat_history_drawer_team else R.string.chat_history_drawer_history_title),
+                                if (teamsOnly) selectedTeam?.root?.title ?: stringResource(R.string.chat_history_drawer_team)
+                                else stringResource(if (showArchived) R.string.main_ui_show_archived_chats else R.string.chat_history_drawer_history_title),
                                 style = MaterialTheme.typography.titleMedium,
                                 color = colors.onSurface,
                                 modifier = Modifier.weight(1f),
                                 maxLines = 2,
                                 overflow = TextOverflow.Ellipsis
                             )
-                            DrawerFilter(
+                            if (teamsOnly) {
+                                DsIconButton(DsRoundedIcons.Refresh, stringResource(R.string.agclio_team_refresh), onClick = onRefreshTeams)
+                            } else DrawerFilter(
                                 stringResource(if (showArchived) R.string.main_ui_show_chats else R.string.main_ui_show_archived_chats),
                                 showArchived,
                                 {
@@ -550,6 +569,7 @@ fun ChatHistoryDrawer(
                                     tint = if (showArchived) dsOnHighContrastFill() else colors.onSurfaceVariant)
                             }
                         }
+                        if (!teamsOnly) {
                         val allAgentsLabel = stringResource(R.string.settings_all_agents)
                         val filterAgents = remember(visibleAgents) { listOf(null) + visibleAgents }
                         val filterOptions = remember(filterAgents, allAgentsLabel) {
@@ -590,9 +610,86 @@ fun ChatHistoryDrawer(
                                 )
                             }
                         }
+                        }
                     }
                 }
-                if (state != "content") {
+                if (teamsOnly) {
+                    if (!paseoConnected || !paseoDirectoryReady) {
+                        item("team-connection") {
+                            val failed = !paseoError.isNullOrBlank()
+                            if (!failed && !paseoDirectoryReady && paseoConnected) {
+                                SidebarChatListSkeleton()
+                            } else {
+                                DsEmptyState(
+                                    icon = DsRoundedIcons.Branch,
+                                    title = stringResource(if (failed) R.string.agclio_team_sync_failed else R.string.agclio_team_connect),
+                                    subtitle = paseoError ?: stringResource(R.string.agclio_team_connect_hint),
+                                    actionLabel = stringResource(R.string.agclio_team_open_settings),
+                                    onAction = onOpenPaseoSettings
+                                )
+                            }
+                        }
+                    } else if (selectedTeam != null) {
+                        item("team-summary") {
+                            Text(
+                                stringResource(R.string.agclio_team_member_count, selectedTeam.members.size),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = colors.onSurfaceVariant,
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
+                            )
+                        }
+                        items(selectedTeam.members, key = { "team-member:${it.conversation.id}" }) { member ->
+                            val agent = member.conversation
+                            DsActionItem(
+                                text = {
+                                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                        Text(agent.title, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                                        val status = stringResource(if (agent.isRunning) R.string.agclio_team_running else R.string.agclio_team_idle)
+                                        Text(listOfNotNull(
+                                            stringResource(if (member.depth == 0) R.string.agclio_team_root else R.string.agclio_team_member),
+                                            agent.paseoProvider?.takeIf { it.isNotBlank() },
+                                            agent.modelId.takeIf { it.isNotBlank() },
+                                            status
+                                        ).joinToString(" · "), style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
+                                    }
+                                },
+                                leadingIcon = { Icon(DsRoundedIcons.Branch, null, Modifier.size(20.dp)) },
+                                trailingIcon = { Icon(DsRoundedIcons.Right, null) },
+                                onClick = { onSelectConversation(agent.id) }
+                            )
+                        }
+                    } else {
+                        val visibleTeams = teams.filter { team ->
+                            searchQuery.isBlank() || team.members.any { it.conversation.title.contains(searchQuery, ignoreCase = true) }
+                        }
+                        if (visibleTeams.isEmpty()) {
+                            item("team-empty") {
+                                DsEmptyState(
+                                    icon = DsRoundedIcons.Branch,
+                                    title = stringResource(if (teams.isEmpty()) R.string.agclio_team_empty else R.string.agclio_team_no_match),
+                                    subtitle = if (teams.isEmpty()) stringResource(R.string.agclio_team_empty_hint) else null,
+                                    actionLabel = if (teams.isEmpty()) stringResource(R.string.agclio_team_new_chat) else null,
+                                    onAction = if (teams.isEmpty()) onNewTeamChat else null
+                                )
+                            }
+                        }
+                        items(visibleTeams, key = { "team-root:${it.root.id}" }) { team ->
+                            DsActionItem(
+                                text = {
+                                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                        Text(team.root.title, style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                                        val count = stringResource(R.string.agclio_team_member_count, team.members.size)
+                                        val status = stringResource(if (team.members.any { it.conversation.isRunning }) R.string.agclio_team_running else R.string.agclio_team_idle)
+                                        Text("$count · $status", style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
+                                    }
+                                },
+                                leadingIcon = { Icon(DsRoundedIcons.Branch, null, Modifier.size(22.dp)) },
+                                trailingIcon = { Icon(DsRoundedIcons.Right, null) },
+                                onClick = { selectedTeamId = team.root.id }
+                            )
+                        }
+                    }
+                } else if (state != "content") {
                     item("history-state") {
                         when (state) {
                             "engine_warming" -> {
@@ -616,8 +713,7 @@ fun ChatHistoryDrawer(
                             "empty" -> {
                                 DsEmptyState(
                                     icon = DsIconKind.Chat.vector,
-                                    title = if (teamsOnly && searchQuery.isBlank()) stringResource(R.string.chat_history_drawer_no_team_chats)
-                                        else if (searchQuery.isNotBlank()) stringResource(R.string.chat_history_drawer_no_chats_found_matching, (if (showArchived) "archived " else "").toString(), searchQuery.toString())
+                                    title = if (searchQuery.isNotBlank()) stringResource(R.string.chat_history_drawer_no_chats_found_matching, (if (showArchived) "archived " else "").toString(), searchQuery.toString())
                                         else if (showArchived) stringResource(R.string.chat_history_drawer_no_archived_chats_archive_a_chat_from)
                                         else stringResource(R.string.chat_history_drawer_no_recent_chats)
                                 )
@@ -859,7 +955,7 @@ fun ChatHistoryDrawer(
                             focusManager.clearFocus(force = true)
                             keyboard?.hide()
                             searchActive = false
-                            advancedQuery = searchQuery
+                            if (!teamsOnly) advancedQuery = searchQuery
                         }
                     )
                     LaunchedEffect(Unit) {

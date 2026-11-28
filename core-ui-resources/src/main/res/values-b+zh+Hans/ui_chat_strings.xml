@@ -111,4 +111,18 @@
     <string name="paseo_composer_context_percent">上下文 %1$d%%</string>
     <string name="paseo_composer_steer">补充当前任务</string>
     <string name="paseo_composer_interrupt">中断后发送</string>
+    <string name="agclio_team_refresh">刷新团队</string>
+    <string name="agclio_team_sync_failed">无法同步团队</string>
+    <string name="agclio_team_connect">连接 Paseo</string>
+    <string name="agclio_team_connect_hint">连接 Paseo 服务后读取已保存的 Agent 和团队。</string>
+    <string name="agclio_team_open_settings">前往 Paseo 设置</string>
+    <string name="agclio_team_member_count">%1$d 个成员</string>
+    <string name="agclio_team_running">运行中</string>
+    <string name="agclio_team_idle">未运行</string>
+    <string name="agclio_team_root">主 Agent</string>
+    <string name="agclio_team_member">成员</string>
+    <string name="agclio_team_empty">暂无团队</string>
+    <string name="agclio_team_no_match">没有匹配的团队</string>
+    <string name="agclio_team_empty_hint">新建 Codex、Claude Code 或 OpenCode 对话，在模型卡片选择 Team，并委派任务给其他 Agent。</string>
+    <string name="agclio_team_new_chat">前往新建对话</string>
 </resources>

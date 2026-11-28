@@ -111,4 +111,18 @@
     <string name="paseo_composer_context_percent">Context %1$d%%</string>
     <string name="paseo_composer_steer">Add to current task</string>
     <string name="paseo_composer_interrupt">Interrupt and send</string>
+    <string name="agclio_team_refresh">Refresh teams</string>
+    <string name="agclio_team_sync_failed">Unable to sync teams</string>
+    <string name="agclio_team_connect">Connect to Paseo</string>
+    <string name="agclio_team_connect_hint">Connect to your Paseo daemon to read saved agents and teams.</string>
+    <string name="agclio_team_open_settings">Paseo settings</string>
+    <string name="agclio_team_member_count">%1$d members</string>
+    <string name="agclio_team_running">Running</string>
+    <string name="agclio_team_idle">Not running</string>
+    <string name="agclio_team_root">Lead agent</string>
+    <string name="agclio_team_member">Member</string>
+    <string name="agclio_team_empty">No teams yet</string>
+    <string name="agclio_team_no_match">No matching teams</string>
+    <string name="agclio_team_empty_hint">Start a new Codex, Claude Code or OpenCode chat, select Team in the model card and delegate a task to another agent.</string>
+    <string name="agclio_team_new_chat">Start a chat</string>
 </resources>
