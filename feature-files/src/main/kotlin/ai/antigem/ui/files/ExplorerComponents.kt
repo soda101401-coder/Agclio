@@ -295,7 +295,7 @@ internal fun crumbsFor(path: String, home: String): List<Crumb> {
     val (root, rootPath) = when {
         home.isNotBlank() && (clean == home || clean.startsWith("$home/")) -> Crumb("主目录", home, DsRoundedIcons.Home) to home
         storage != null -> Crumb("内部存储", storage, DsRoundedIcons.Device) to storage
-        else -> Crumb("根目录", "/", Icons.Outlined.Storage) to "/"
+        else -> Crumb("根目录", "/", DsRoundedIcons.Storage) to "/"
     }
     val rest = clean.removePrefix(rootPath).trim('/').split('/').filter { it.isNotBlank() }
     val crumbs = mutableListOf(root)
@@ -329,7 +329,7 @@ internal fun BreadcrumbBar(
             modifier = Modifier.size(34.dp)
         ) {
             Box(contentAlignment = Alignment.Center) {
-                Icon(Icons.Outlined.SdStorage, contentDescription = stringResource(R.string.explorer_components_places), tint = MaterialTheme.colorScheme.onSurface, modifier = Modifier.size(19.dp))
+                Icon(DsRoundedIcons.SdCard, contentDescription = stringResource(R.string.explorer_components_places), tint = MaterialTheme.colorScheme.onSurface, modifier = Modifier.size(19.dp))
             }
         }
         Spacer(Modifier.width(8.dp))

@@ -256,7 +256,7 @@ internal fun ManageSpaceScreen(
                 when (index) {
                     0 -> DsSettingsRow(
                         title = stringResource(R.string.manage_space_activity_total_app_footprint),
-                        icon = Icons.Outlined.Storage,
+                        icon = DsRoundedIcons.Storage,
                         trailingText = if (isCalculating) stringResource(R.string.manage_space_activity_calculating_storage)
                             else Formatter.formatFileSize(context, totalDataBytes)
                     )

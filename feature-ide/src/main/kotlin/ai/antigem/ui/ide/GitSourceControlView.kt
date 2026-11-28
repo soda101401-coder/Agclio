@@ -663,7 +663,7 @@ fun GitSourceControlView(
                 if (status != null && status?.hasChanges == false) {
                     item {
                         DsEmptyState(
-                            icon = Icons.Default.CheckCircle,
+                            icon = DsRoundedIcons.Success,
                             title = stringResource(R.string.git_source_control_view_working_tree_is_clean)
                         )
                     }
@@ -912,7 +912,7 @@ fun GitSourceControlView(
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Icon(Icons.Default.ErrorOutline, contentDescription = null, tint = ai.antigem.theme.AppColors.danger)
+                        Icon(DsRoundedIcons.Error, contentDescription = null, tint = ai.antigem.theme.AppColors.danger)
                         Text(executionError!!.first, style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.onSurface)
                     }
                     Surface(
@@ -1360,7 +1360,7 @@ private fun CommitLogRow(
                     DsStatusPill(
                         label = stringResource(R.string.git_source_control_view_not_pushed),
                         tone = DsStatusTone.WARNING,
-                        icon = Icons.Default.CloudOff
+                        icon = DsRoundedIcons.Disconnected
                     )
                 }
                 Spacer(modifier = Modifier.width(6.dp))

@@ -113,7 +113,7 @@ fun AndroidAutomationScreen(cardBg: Color, cardBorder: BorderStroke, onOpenAdbCo
     if (showAuthorization) SettingsSubPage(title = stringResource(R.string.android_automation_screen_accessibility_service), onBack = { showAuthorization = false }) {
         DsHintBanner(
             text = stringResource(R.string.agclio_ui_accessibility_risk),
-            icon = Icons.Outlined.WarningAmber,
+            icon = DsRoundedIcons.Warning,
             tone = DsStatusTone.DANGER
         )
 
@@ -197,8 +197,8 @@ fun AndroidAutomationScreen(cardBg: Color, cardBorder: BorderStroke, onOpenAdbCo
                     )
                 }
                 Hint(shizuku.label)
-                shizukuError?.let { DsHintBanner(text = it, icon = Icons.Outlined.ErrorOutline, tone = DsStatusTone.DANGER) }
-                adbError?.let { DsHintBanner(text = it, icon = Icons.Outlined.ErrorOutline, tone = DsStatusTone.DANGER) }
+                shizukuError?.let { DsHintBanner(text = it, icon = DsRoundedIcons.Error, tone = DsStatusTone.DANGER) }
+                adbError?.let { DsHintBanner(text = it, icon = DsRoundedIcons.Error, tone = DsStatusTone.DANGER) }
                 if (android.os.Build.VERSION.SDK_INT >= 33) DsHintBanner(
                     text = stringResource(R.string.agclio_ui_restricted_settings),
                     icon = DsRoundedIcons.About,

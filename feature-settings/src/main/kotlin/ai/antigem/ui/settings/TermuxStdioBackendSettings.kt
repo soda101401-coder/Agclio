@@ -1,5 +1,7 @@
 package ai.antigem.ui.settings
 
+import ai.antigem.ui.designsystem.DsRoundedIcons
+
 import ai.antigem.ui.designsystem.DsRadioButton
 
 import ai.antigem.ui.designsystem.DsLoadingRow
@@ -89,7 +91,7 @@ internal fun TermuxStdioBackendSettings(prefs: AuthPreferences, cardBg: Color, e
         if (failed) {
             DsHintBanner(
                 text = stringResource(R.string.termux_backend_check_failed),
-                icon = Icons.Outlined.WarningAmber,
+                icon = DsRoundedIcons.Warning,
                 tone = DsStatusTone.WARNING
             )
         }

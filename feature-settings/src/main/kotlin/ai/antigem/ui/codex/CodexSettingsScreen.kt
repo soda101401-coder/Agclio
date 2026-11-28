@@ -271,7 +271,7 @@ fun CodexSettingsScreen(
                 }
                 account != null -> {
                     Spacer(Modifier.height(8.dp))
-                    AgentSettingAction(stringResource(R.string.accounts_ui_sign_out), Icons.Outlined.Logout, destructive = true) { backend.logout() }
+                    AgentSettingAction(stringResource(R.string.accounts_ui_sign_out), DsRoundedIcons.Logout, destructive = true) { backend.logout() }
                 }
             }
         }

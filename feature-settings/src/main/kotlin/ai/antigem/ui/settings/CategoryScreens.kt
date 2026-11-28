@@ -183,7 +183,7 @@ internal fun ChatSettingsScreen(
                     icon = DsRoundedIcons.Memory, showChevron = true,
                     onClick = { onNavigate(SettingsSection.AGENT_MEMORY) })
                 2 -> DsSettingsRow(stringResource(SettingsSection.SLASH_COMMANDS.titleRes),
-                    icon = Icons.Outlined.Bolt, showChevron = true,
+                    icon = DsRoundedIcons.Bolt, showChevron = true,
                     onClick = { onNavigate(SettingsSection.SLASH_COMMANDS) })
                 3 -> DsSettingsRow(stringResource(SettingsSection.STEM_RENDERING.titleRes),
                     icon = DsRoundedIcons.Code, showChevron = true,
@@ -357,7 +357,7 @@ internal fun DataAndSecurityMenuScreen(
             listOfNotNull(
                 if (isLocalToolsInstalled && !AuthPreferences.currentRemoteMode) {
                     SettingsRowItem(
-                        Icons.Outlined.Backup,
+                        DsRoundedIcons.BackupRestore,
                         c.info,
                         stringResource(SettingsSection.BACKUPS.titleRes)
                     ) { onNavigate(SettingsSection.BACKUPS) }

@@ -395,7 +395,7 @@ private fun BackupsSubScreen(
             when (index) {
                 0 -> DsSettingsRow(
                     title = stringResource(R.string.settings_dialog_back_up_environment),
-                    icon = Icons.Outlined.Inventory2,
+                    icon = DsRoundedIcons.Package,
                     showChevron = true,
                     onClick = {
                         if (isAnyServerRunning) {

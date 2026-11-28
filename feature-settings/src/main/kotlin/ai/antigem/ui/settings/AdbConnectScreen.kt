@@ -100,7 +100,7 @@ fun AdbConnectScreen(cardBg: Color, cardBorder: BorderStroke) {
         state.message?.let { msg ->
             DsHintBanner(
                 text = msg,
-                icon = if (state.isError) Icons.Outlined.ErrorOutline else Icons.Outlined.CheckCircle,
+                icon = if (state.isError) DsRoundedIcons.Error else DsRoundedIcons.Success,
                 tone = if (state.isError) DsStatusTone.DANGER else DsStatusTone.SUCCESS,
                 actionLabel = stringResource(R.string.browser_screen_dismiss),
                 onAction = AdbConnectManager::clearMessage
@@ -178,7 +178,7 @@ fun AdbConnectScreen(cardBg: Color, cardBorder: BorderStroke) {
             DsSettingsRow(title = device.serial, icon = DsRoundedIcons.Device, trailing = {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.sm)) {
                     DsStatusPill(device.state, if (device.state == "device") DsStatusTone.SUCCESS else DsStatusTone.WARNING)
-                    DsIconButton(icon = Icons.Outlined.LinkOff, label = stringResource(R.string.agy_cloud_ui_disconnect),
+                    DsIconButton(icon = DsRoundedIcons.Disconnected, label = stringResource(R.string.agy_cloud_ui_disconnect),
                         onClick = { AdbConnectManager.disconnect(device.serial) })
                 }
             })
@@ -239,7 +239,7 @@ fun AdbConnectScreen(cardBg: Color, cardBorder: BorderStroke) {
             }
             if (state.installLog.isNotEmpty()) DevToolLog(state.installLog)
             state.installError?.let {
-                DsHintBanner(text = it, icon = Icons.Outlined.ErrorOutline, tone = DsStatusTone.DANGER)
+                DsHintBanner(text = it, icon = DsRoundedIcons.Error, tone = DsStatusTone.DANGER)
             }
         }
 
@@ -392,8 +392,8 @@ private fun PairingStatus(pairing: Pairing, host: String) {
         Pairing.Searching -> DsLoadingRow("正在等待配对弹窗…")
         is Pairing.Ready -> DsHintBanner(text = "已在端口 ${pairing.port} 找到配对弹窗。请在通知里输入配对码。", icon = DsRoundedIcons.About, tone = DsStatusTone.NEUTRAL)
         is Pairing.InProgress -> DsLoadingRow("正在与 $host:${pairing.port} 配对…")
-        Pairing.Paired -> DsHintBanner(text = "已配对。这台手机上不用再做一次了。", icon = Icons.Outlined.CheckCircle, tone = DsStatusTone.SUCCESS)
-        is Pairing.Failed -> DsHintBanner(text = pairing.message, icon = Icons.Outlined.ErrorOutline, tone = DsStatusTone.DANGER)
+        Pairing.Paired -> DsHintBanner(text = "已配对。这台手机上不用再做一次了。", icon = DsRoundedIcons.Success, tone = DsStatusTone.SUCCESS)
+        is Pairing.Failed -> DsHintBanner(text = pairing.message, icon = DsRoundedIcons.Error, tone = DsStatusTone.DANGER)
     }
 }
 
@@ -443,7 +443,7 @@ private fun ManualPairing(enabled: Boolean) {
 internal fun CheckRow(label: String, on: Boolean) {
     Row(verticalAlignment = Alignment.CenterVertically) {
         Icon(
-            if (on) Icons.Outlined.CheckCircle else Icons.Outlined.RadioButtonUnchecked, null,
+            if (on) DsRoundedIcons.Success else Icons.Outlined.RadioButtonUnchecked, null,
             tint = if (on) QuotaGreen else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.35f), modifier = Modifier.size(18.dp)
         )
         Spacer(Modifier.width(AntiGemDesign.spacing.sm))
