@@ -405,7 +405,7 @@ fun AgentStatusRow(entry: AgentStatusEntry, modifier: Modifier = Modifier, onAct
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(entry.agent.label(), fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface)
                 Spacer(Modifier.width(6.dp))
-                Text(entry.label, fontSize = 11.5.sp, fontWeight = FontWeight.Medium, color = statusTextColor, maxLines = 1)
+                Text(entry.label, fontSize = 11.5.sp, fontWeight = FontWeight.Medium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
             }
             entry.detail?.let {
                 Text(
@@ -429,21 +429,8 @@ fun AgentStatusRow(entry: AgentStatusEntry, modifier: Modifier = Modifier, onAct
 }
 
 @Composable
-fun AgentActionPill(text: String, color: Color, onClick: () -> Unit) {
-    Surface(
-        onClick = onClick,
-        shape = RoundedCornerShape(14.dp),
-        color = MaterialTheme.colorScheme.surfaceVariant,
-        border = BorderStroke(0.75.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f))
-    ) {
-        Text(
-            text,
-            fontSize = 12.sp,
-            fontWeight = FontWeight.SemiBold,
-            color = color,
-            modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp)
-        )
-    }
+fun AgentActionPill(text: String, @Suppress("UNUSED_PARAMETER") color: Color, onClick: () -> Unit) {
+    DsButton(text = text, onClick = onClick, kind = DsButtonKind.TEXT)
 }
 
 /**

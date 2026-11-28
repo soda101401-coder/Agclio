@@ -54,7 +54,8 @@ fun DsButton(
     leadingIcon: ImageVector? = null,
     containerColor: Color? = null,
     contentColor: Color? = null,
-    minHeight: Dp = if (kind == DsButtonKind.TEXT) 36.dp else AntiGemDesign.sizes.touchTarget
+    minHeight: Dp = if (kind == DsButtonKind.TEXT) 36.dp else AntiGemDesign.sizes.touchTarget,
+    leadingContent: (@Composable () -> Unit)? = null
 ) {
     val scheme = MaterialTheme.colorScheme
     val lightweight = kind == DsButtonKind.TEXT
@@ -91,6 +92,8 @@ fun DsButton(
         ) {
             if (loading) {
                 DsActivityIndicator(Modifier.size(16.dp), color = tint)
+            } else if (leadingContent != null) {
+                leadingContent()
             } else if (leadingIcon != null) {
                 Icon(leadingIcon, null, Modifier.size(AntiGemDesign.iconSizes.sm), tint)
             }

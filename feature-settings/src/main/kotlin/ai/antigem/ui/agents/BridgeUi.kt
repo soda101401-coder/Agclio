@@ -241,7 +241,7 @@ fun AgyAccountCard(
                         DsButton(
                             text = stringResource(R.string.accounts_ui_cancel),
                             onClick = onCancelSignIn,
-                            kind = DsButtonKind.TEXT
+                            kind = DsButtonKind.SECONDARY
                         )
                     }
                 }

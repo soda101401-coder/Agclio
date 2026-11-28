@@ -201,7 +201,7 @@ internal fun SettingsSubPage(
                     if (onSave != null) DsButton(
                         text = stringResource(R.string.claude_providers_page_save),
                         onClick = onSave,
-                        kind = DsButtonKind.TEXT,
+                        kind = DsButtonKind.PRIMARY,
                         enabled = canSave,
                         minHeight = 36.dp
                     )
