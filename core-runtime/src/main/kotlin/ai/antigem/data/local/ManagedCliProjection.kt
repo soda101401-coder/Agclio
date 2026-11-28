@@ -31,7 +31,7 @@ internal object ManagedCliProjection {
         val root = LinuxEnvironmentManager.rootfs(context, distro).canonicalFile
         val relative = "opt/agclio/$purpose/$agent/${release.name}/$agent"
         val target = File(root, relative)
-        materialize(root, source, target, fresh = agent == "agy")
+        materialize(root, source, target, fresh = purpose == "managed-hub")
         "/$relative"
     }
 
@@ -51,7 +51,7 @@ internal object ManagedCliProjection {
         val base = root.canonicalFile.toPath()
         val sourcePath = source.toPath()
         val targetPath = target.toPath()
-        val entryPath = Path.of(entry)
+        val entryPath = File(entry).toPath()
         require(!entryPath.isAbsolute && entryPath == entryPath.normalize() && !entry.startsWith(".."))
         require(targetPath.startsWith(base) && target.canonicalFile == target.absoluteFile &&
             source.canonicalFile == source.absoluteFile && Files.isDirectory(sourcePath, NOFOLLOW_LINKS))
@@ -106,7 +106,17 @@ internal object ManagedCliProjection {
             require(stage.resolve(entryPath).toFile().canExecute())
             Files.move(stage, targetPath, ATOMIC_MOVE)
         } finally {
-            if (Files.exists(stage, NOFOLLOW_LINKS)) stage.toFile().deleteRecursively()
+            if (Files.exists(stage, NOFOLLOW_LINKS)) Files.walkFileTree(stage, object : SimpleFileVisitor<Path>() {
+                override fun visitFile(file: Path, attrs: BasicFileAttributes): FileVisitResult {
+                    Files.delete(file)
+                    return FileVisitResult.CONTINUE
+                }
+                override fun postVisitDirectory(dir: Path, exc: IOException?): FileVisitResult {
+                    if (exc != null) throw exc
+                    Files.delete(dir)
+                    return FileVisitResult.CONTINUE
+                }
+            })
         }
     }
 
