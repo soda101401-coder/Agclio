@@ -64,6 +64,18 @@ class DesignSystemTest {
     }
 
     @Test
+    fun activityRing_expandsRetractsAndClosesLoop() {
+        val start = dsActivityArc(0f)
+        val middle = dsActivityArc(0.5f)
+        val end = dsActivityArc(1f)
+        assertEquals(180f, middle.second, 0.001f)
+        assertEquals(90f, dsActivityArc(0.25f).second, 0.001f)
+        assertEquals(90f, dsActivityArc(0.75f).second, 0.001f)
+        assertEquals(start.second, end.second, 0.001f)
+        assertEquals(0f, (end.first - start.first) % 360f, 0.001f)
+    }
+
+    @Test
     fun segmentIndicator_interpolatesMeasuredWidthsInPhysicalOrder() {
         val first = Rect(left = 0f, top = 0f, right = 40f, bottom = 48f)
         val second = Rect(left = 44f, top = 0f, right = 124f, bottom = 48f)

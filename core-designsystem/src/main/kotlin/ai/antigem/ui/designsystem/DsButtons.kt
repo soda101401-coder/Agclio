@@ -89,10 +89,9 @@ fun DsButton(
             horizontalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.xs, Alignment.CenterHorizontally),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            if (loading && !AntiGemDesign.reducedMotion) {
-                CircularProgressIndicator(Modifier.size(AntiGemDesign.iconSizes.sm), color = tint,
-                    strokeWidth = AntiGemDesign.borders.strong)
-            } else if (!loading && leadingIcon != null) {
+            if (loading) {
+                DsActivityIndicator(Modifier.size(16.dp), color = tint)
+            } else if (leadingIcon != null) {
                 Icon(leadingIcon, null, Modifier.size(AntiGemDesign.iconSizes.sm), tint)
             }
             Text(text, style = MaterialTheme.typography.labelLarge.copy(fontSize = if (lightweight) 13.sp else 14.sp, fontWeight = if (lightweight) FontWeight.Medium else FontWeight.SemiBold),

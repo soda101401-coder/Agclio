@@ -41,6 +41,13 @@ private fun FeedbackControlsPreview() {
                         DsProgress(progress, label = "正在下载 · ${(progress * 100).toInt()}%")
                         DsSlider(progress, { progress = it })
                         DsLoadingRow("正在读取文件")
+                        Row(horizontalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.md),
+                            verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                            DsActivityIndicator(Modifier.size(16.dp))
+                            DsActivityIndicator(Modifier.size(22.dp))
+                            DsActivityIndicator(Modifier.size(36.dp))
+                        }
+                        DsButton("处理中", onClick = {}, loading = true)
                     }
                 }
                 DsGroupedCard {
