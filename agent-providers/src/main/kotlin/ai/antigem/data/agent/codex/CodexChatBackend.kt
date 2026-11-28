@@ -343,7 +343,7 @@ class CodexChatBackend(
     }
 
     /** Reads the account (starts Codex on the server if needed); READY or SIGNED_OUT. */
-    suspend fun refreshAccount() {
+    suspend fun refreshAccount(ignoreTransientFailure: Boolean = false) {
         client.rpc("account/read", buildJsonObject { put("refreshToken", false) })
             .onSuccess { res ->
                 val o = res.obj()
@@ -354,6 +354,7 @@ class CodexChatBackend(
                 if (acc != null) refreshRateLimits()
             }
             .onFailure { e ->
+                if (ignoreTransientFailure) return@onFailure
                 // Codex did not start (or answer): the status shows why
                 _state.value = CodexState.ERROR
                 _status.value = (_status.value ?: CodexStatus()).copy(error = e.message)
@@ -449,12 +450,32 @@ class CodexChatBackend(
                             return@onSuccess
                         }
                         _login.value = CodexLogin(id, url, code)
-                        earlyLoginCompletions.remove(id)?.let { completeLogin(id, it) }
+                        val completion = earlyLoginCompletions.remove(id)
+                        if (completion != null) {
+                            completeLogin(id, completion)
+                        } else if (_account.value == null) {
+                            watchLoginAccount(id)
+                        }
                     }
                     .onFailure { _toasts.tryEmit("无法启动登录：${it.message}") }
             } finally {
                 startingLogin = false
                 earlyLoginCompletions.clear()
+            }
+        }
+    }
+
+    // The account can change while Android has paused the app or its event socket is reconnecting.
+    private fun watchLoginAccount(id: String) {
+        backendScope.launch(worker) {
+            repeat(180) {
+                delay(5_000)
+                if (_login.value?.loginId != id) return@launch
+                refreshAccount(ignoreTransientFailure = true)
+                if (_account.value != null && _login.value?.loginId == id) {
+                    finishSuccessfulLogin()
+                    return@launch
+                }
             }
         }
     }
@@ -484,11 +505,20 @@ class CodexChatBackend(
         }
         _login.value = null
         if (params.str("success") == "true") {
-            _toasts.tryEmit("已登录 Codex")
-            backendScope.launch { refreshAccount(); refreshModels(); refreshThreads() }
+            finishSuccessfulLogin(refresh = true)
         } else {
             params.str("error")?.takeIf { it != "Login was not completed" }
                 ?.let { _toasts.tryEmit("Codex 登录失败：$it") }
+        }
+    }
+
+    private fun finishSuccessfulLogin(refresh: Boolean = false) {
+        _login.value = null
+        _toasts.tryEmit("已登录 Codex")
+        backendScope.launch {
+            if (refresh) refreshAccount()
+            refreshModels()
+            refreshThreads()
         }
     }
 
