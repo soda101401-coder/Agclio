@@ -2,6 +2,7 @@
 
 设计定稿：五批公共 UI 及既有主题、导航、浮层规范。公共视觉在 core-ui-theme/core-designsystem，复合 Agent 和聊天内容在 core-ui-components，导航在 core-navigation，业务状态在现有功能和 Agent 模块。
 
+- [全局动效标准与公共引用索引](ui-motion-system-v1.md)
 - [浮层、菜单、预测返回](ui-action-surfaces.md)
 - [第一批：设置、表单、确认](ui-foundation-controls.md)
 - [第二批：顶栏、列表、多选、图标](ui-list-controls.md)
@@ -14,7 +15,8 @@
 
 | 场景 | 现有公共入口 / 待补齐能力 | 规范 |
 | --- | --- | --- |
-| 主题、布局、颜色、字体、动效 | AntiGemDesign、ThemeTokens、AppMotion（core-ui-theme） | 本文全局令牌 |
+| 主题、布局、颜色、字体 | AntiGemDesign、ThemeTokens（core-ui-theme） | 本文全局令牌 |
+| 动效、缓动、手势与减少动效 | AppMotion、各公共动效组件及专用宿主 | [全局动效标准](ui-motion-system-v1.md) |
 | 卡片、设置、标题 | DsCard、DsGroupedCard、DsSettingsGroup、DsSettingsRow、DsSectionHeader | [基础控件](ui-foundation-controls.md) |
 | 按钮与确认 | DsButton、DsActionPair、DsConfirmDialog、DsContentDialog | [基础控件](ui-foundation-controls.md) |
 | 输入、搜索、密码 | DsTextField、DsStateTextField、DsSearchField、DsPasswordField | [基础控件](ui-foundation-controls.md) |
@@ -54,7 +56,7 @@
 | 文字 | typography.pageTitle / sectionTitle / rowTitle / rowSubtitle：22 / 13.5 / 16 / 13sp；正文使用 MaterialTheme 排版 |
 | 等宽文本 | typography.codeBlock / codeInline / monoBadge；保留原生终端与编辑器字体配置 |
 
-页面按标题、正文、辅助信息和操作建立清晰层级；字重、行高与字体缩放从已有 typography 读取，正文与辅助文字使用适配实际背景的主题前景，不以降低可读性换取紧凑。颜色、材质、阴影、边框及交互状态统一消费现有主题及语义令牌，特殊规格在所属公共组件内集中定义。布局按可用空间与内容实测宽度响应，窄屏、大字体及横屏优先自然换行、调整排列与滚动，保留必要操作和触控范围；系统 Insets 由唯一宿主管理。动画统一消费 AppMotion 与减少动效设置，保留原生交互契约。
+页面按标题、正文、辅助信息和操作建立清晰层级；字重、行高与字体缩放从已有 typography 读取，正文与辅助文字使用适配实际背景的主题前景，不以降低可读性换取紧凑。颜色、材质、阴影、边框及交互状态统一消费现有主题及语义令牌，特殊规格在所属公共组件内集中定义。布局按可用空间与内容实测宽度响应，窄屏、大字体及横屏优先自然换行、调整排列与滚动，保留必要操作和触控范围；系统 Insets 由唯一宿主管理。动画按[全局动效标准](ui-motion-system-v1.md)定位公共入口，统一消费 AppMotion 与减少动效设置，保留原生交互契约。
 
 ## UI 文案与功能指南（全量迁移统一规则）
 
