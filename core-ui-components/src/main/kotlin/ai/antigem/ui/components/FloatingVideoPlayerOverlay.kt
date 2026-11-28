@@ -16,11 +16,6 @@ import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.ExpandLess
-import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -130,7 +125,7 @@ fun FloatingVideoPlayerOverlay(
 
                         // Central Play/Pause badge
                         Icon(
-                            imageVector = if (activeState.isPlaying) Icons.Filled.Pause else DsRoundedIcons.Play,
+                            imageVector = if (activeState.isPlaying) DsRoundedIcons.Pause else DsRoundedIcons.Play,
                             contentDescription = if (activeState.isPlaying) stringResource(R.string.chat_audio_player_pause) else stringResource(R.string.chat_audio_player_play),
                             tint = Color.White,
                             modifier = Modifier.size(22.dp)
@@ -279,7 +274,7 @@ fun FloatingVideoPlayerOverlay(
                                 modifier = Modifier.size(34.dp)
                             ) {
                                 Icon(
-                                    imageVector = if (activeState.isPlaying) Icons.Filled.Pause else DsRoundedIcons.Play,
+                                    imageVector = if (activeState.isPlaying) DsRoundedIcons.Pause else DsRoundedIcons.Play,
                                     contentDescription = if (activeState.isPlaying) stringResource(R.string.chat_audio_player_pause) else stringResource(R.string.chat_audio_player_play),
                                     tint = Color.White,
                                     modifier = Modifier.size(18.dp)

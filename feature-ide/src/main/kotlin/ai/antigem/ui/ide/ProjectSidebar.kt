@@ -332,7 +332,7 @@ fun ProjectSidebar(
 
                 Row {
                     DsIconButton(
-                        icon = Icons.Default.NoteAdd,
+                        icon = DsRoundedIcons.Add,
                         label = stringResource(R.string.project_sidebar_new_file),
                         onClick = {
                             val rootPath = activeProject?.path ?: ""
@@ -403,7 +403,7 @@ fun ProjectSidebar(
                     if (daemonStatus != ai.antigem.data.daemon.DaemonStatus.RUNNING) {
                         val ep = AuthPreferences.currentBridgeHttpUrl.removePrefix("http://").removePrefix("https://")
                         DsEmptyState(
-                            icon = Icons.Default.CloudOff,
+                            icon = DsRoundedIcons.Disconnected,
                             title = stringResource(R.string.project_sidebar_ide_server_offline),
                             subtitle = stringResource(R.string.project_sidebar_checking_auto_retrying, ep.toString()),
                             actionLabel = stringResource(R.string.project_sidebar_retry_now),

@@ -5,6 +5,11 @@
 
 package ai.antigem.ui.settings
 
+import ai.antigem.ui.designsystem.DsLogPanel
+import ai.antigem.ui.designsystem.DsStatusPill
+import ai.antigem.ui.designsystem.DsStatusTone
+import ai.antigem.ui.designsystem.DsHintBanner
+import ai.antigem.ui.designsystem.DsContentDialog
 import ai.antigem.ui.designsystem.DsIndeterminateTrack
 
 import ai.antigem.ui.designsystem.DsActivityIndicator
@@ -56,10 +61,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.*
-import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -197,7 +198,7 @@ internal fun FactoryResetDialogs(show: Boolean, onShown: () -> Unit) {
                     text = "iknowwhatiamdoing",
                     fontFamily = FontFamily.Monospace,
                     fontWeight = FontWeight.Bold,
-                    color = AppColors.primary,
+                    color = MaterialTheme.colorScheme.onSurface,
                     fontSize = 13.sp,
                     modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
                 )
@@ -223,17 +224,11 @@ internal fun FactoryResetDialogs(show: Boolean, onShown: () -> Unit) {
             LocalEnvironmentManager.clearAppDataAndReset(context)
         }
 
-        Dialog(
-            onDismissRequest = {},
-            properties = DialogProperties(dismissOnBackPress = false, dismissOnClickOutside = false)
+        DsContentDialog(
+            onDismiss = {},
+            properties = DialogProperties(dismissOnBackPress = false, dismissOnClickOutside = false),
+            modifier = Modifier.fillMaxWidth(0.92f)
         ) {
-            Surface(
-                shape = RoundedCornerShape(ai.antigem.theme.AntiGemDesign.radii.sheet),
-                color = MaterialTheme.colorScheme.surface,
-                tonalElevation = 0.dp,
-                border = BorderStroke(ai.antigem.theme.AntiGemDesign.borders.hairline, MaterialTheme.colorScheme.outlineVariant),
-                modifier = Modifier.fillMaxWidth(0.92f)
-            ) {
                 Column(
                     modifier = Modifier.padding(24.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
@@ -271,12 +266,10 @@ internal fun FactoryResetDialogs(show: Boolean, onShown: () -> Unit) {
                     )
 
                     DsActivityIndicator(
-                        modifier = Modifier.size(32.dp),
-                        strokeWidth = 3.dp,
+                        diameter = 28.dp,
                         color = MaterialTheme.colorScheme.error
                     )
                 }
-            }
         }
     }
 }
@@ -395,7 +388,7 @@ private fun BackupsSubScreen(
             when (index) {
                 0 -> DsSettingsRow(
                     title = stringResource(R.string.settings_dialog_back_up_environment),
-                    icon = Icons.Outlined.Inventory2,
+                    icon = DsRoundedIcons.Package,
                     showChevron = true,
                     onClick = {
                         if (isAnyServerRunning) {
@@ -420,7 +413,7 @@ private fun BackupsSubScreen(
                 )
                 2 -> DsSettingsRow(
                     title = stringResource(R.string.agclio_ui_backup_restore_chats_title),
-                    icon = Icons.Outlined.SettingsBackupRestore,
+                    icon = DsRoundedIcons.BackupRestore,
                     showChevron = true,
                     onClick = {
                         if (isAnyServerRunning) {
@@ -436,7 +429,7 @@ private fun BackupsSubScreen(
         DsSettingsGroup(1, containerColor = cardBg) {
             DsSettingsRow(
                 title = stringResource(R.string.agclio_ui_backup_projects),
-                icon = Icons.Outlined.Workspaces,
+                icon = DsRoundedIcons.Workspace,
                 showChevron = true,
                 onClick = { showProjectsBackupRestoreDialog = true }
             )
@@ -622,28 +615,7 @@ private fun BackupsSubScreen(
 /** Small neutral note row (lock icon + text) used for the "keep this file private" hint. */
 @Composable
 private fun BackupNote(text: String) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(10.dp))
-            .background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.05f))
-            .padding(horizontal = 12.dp, vertical = 10.dp),
-        verticalAlignment = Alignment.Top,
-        horizontalArrangement = Arrangement.spacedBy(8.dp)
-    ) {
-        Icon(
-            imageVector = DsRoundedIcons.Lock,
-            contentDescription = null,
-            tint = ai.antigem.theme.AppColors.warning,
-            modifier = Modifier.size(15.dp).padding(top = 1.dp)
-        )
-        Text(
-            text = text,
-            fontSize = 12.sp,
-            lineHeight = 16.sp,
-            color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.75f)
-        )
-    }
+    DsHintBanner(text = text, icon = DsRoundedIcons.Lock, tone = DsStatusTone.WARNING, preserveIcon = true)
 }
 
 data class ProjectBackupManifestItem(
@@ -1124,7 +1096,7 @@ private fun ProjectsBackupRestorePage(
                         }
 
                         archiveError?.let { err ->
-                            Text(text = err, color = ai.antigem.theme.AppColors.danger, fontSize = 11.5.sp)
+                            DsHintBanner(text = err, tone = DsStatusTone.DANGER)
                         }
 
                         if (manifestProjects.isNotEmpty()) {
@@ -1235,7 +1207,7 @@ private fun ProjectsBackupRestorePage(
                             modifier = Modifier.fillMaxWidth(),
                             kind = if (conflictStrategy == "overwrite") DsButtonKind.DANGER else DsButtonKind.PRIMARY,
                             enabled = restoreZipPath.isNotBlank(),
-                            leadingIcon = Icons.Outlined.SettingsBackupRestore
+                            leadingIcon = DsRoundedIcons.BackupRestore
                         )
                     }
                 }
@@ -1394,39 +1366,27 @@ private fun ExecutionStatusDialog(
     onStop: () -> Unit
 ) {
     var logsExpanded by remember { mutableStateOf(false) }
-    val listState = rememberLazyListState()
-    LaunchedEffect(logsExpanded, logs.size, logs.lastOrNull()) {
-        if (logsExpanded && logs.isNotEmpty()) {
-            listState.scrollToItem(logs.lastIndex)
-        }
-    }
-
-    Dialog(
-        onDismissRequest = { if (!isRunning) onDismiss() },
+    DsContentDialog(
+        onDismiss = { if (!isRunning) onDismiss() },
         properties = DialogProperties(
             dismissOnBackPress = !isRunning,
             dismissOnClickOutside = !isRunning
-        )
+        ),
+        modifier = Modifier.fillMaxWidth()
     ) {
-        Surface(
-            shape = RoundedCornerShape(26.dp),
-            color = MaterialTheme.colorScheme.surface,
-            modifier = Modifier.fillMaxWidth()
-        ) {
             Column(
                 modifier = Modifier.padding(AntiGemDesign.spacing.lg),
                 verticalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.md)
             ) {
                 Text(title, style = MaterialTheme.typography.titleLarge, modifier = Modifier.fillMaxWidth(),
                     textAlign = TextAlign.Center)
-                Text(
-                    status,
-                    style = AntiGemDesign.typography.rowSubtitle,
-                    color = if (isRunning) MaterialTheme.colorScheme.onSurfaceVariant
-                        else if (exitCode == 0) QuotaGreen else AppColors.danger,
-                    modifier = Modifier.fillMaxWidth(),
-                    textAlign = TextAlign.Center
-                )
+                Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                    DsStatusPill(label = status, tone = when {
+                        isRunning -> DsStatusTone.NEUTRAL
+                        exitCode == 0 -> DsStatusTone.SUCCESS
+                        else -> DsStatusTone.DANGER
+                    })
+                }
                 if (isRunning) {
                     DsIndeterminateTrack(
                         modifier = Modifier.fillMaxWidth(),
@@ -1445,17 +1405,7 @@ private fun ExecutionStatusDialog(
                     onClick = { logsExpanded = !logsExpanded }
                 )
                 if (logsExpanded) {
-                    Surface(
-                        shape = RoundedCornerShape(AntiGemDesign.radii.md),
-                        color = AppColors.terminalBg,
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        LazyColumn(
-                            state = listState,
-                            modifier = Modifier.fillMaxWidth().heightIn(max = 240.dp)
-                                .padding(AntiGemDesign.spacing.sm)
-                        ) {
-                            items(logs) { line ->
+                    DsLogPanel(lines = logs) { line ->
                                 val cleanLine = line.replace(Regex("\u001B\\[[;?0-9]*[a-zA-Z]"), "")
                                 val lineColor = when {
                                     cleanLine.startsWith("❌") || cleanLine.contains("error", ignoreCase = true) ||
@@ -1463,7 +1413,7 @@ private fun ExecutionStatusDialog(
                                     cleanLine.startsWith("✅") || cleanLine.startsWith("🎉") ||
                                         cleanLine.contains("success", ignoreCase = true) || cleanLine.contains("✓") -> AppColors.success
                                     cleanLine.startsWith("⚠️") || cleanLine.contains("warning:", ignoreCase = true) -> AppColors.warning
-                                    else -> AppColors.editorText
+                                    else -> MaterialTheme.colorScheme.onSurface
                                 }
                                 Text(
                                     text = cleanLine,
@@ -1472,8 +1422,6 @@ private fun ExecutionStatusDialog(
                                     color = lineColor,
                                     lineHeight = 15.sp
                                 )
-                            }
-                        }
                     }
                 }
                 DsButton(
@@ -1483,6 +1431,5 @@ private fun ExecutionStatusDialog(
                     kind = if (isRunning) DsButtonKind.DANGER else DsButtonKind.PRIMARY
                 )
             }
-        }
     }
 }

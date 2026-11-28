@@ -47,8 +47,8 @@ private fun InteractionPreview() {
                 )
                 SettingsRowGroup(
                     items = listOf(
-                        SettingsRowItem(Icons.Outlined.Settings, AppColors.info, "Appearance", "System") {},
-                        SettingsRowItem(Icons.Outlined.Settings, AppColors.success, "Connection", "Online", AppColors.success) {}
+                        SettingsRowItem(DsRoundedIcons.Settings, AppColors.info, "Appearance", "System") {},
+                        SettingsRowItem(DsRoundedIcons.Settings, AppColors.success, "Connection", "Online", AppColors.success) {}
                     ),
                     cardBg = AppColors.card
                 )
@@ -69,7 +69,7 @@ private fun InteractionPreview() {
                     DsBottomSheet(onDismiss = { showSheet = false }) {
                         SettingsRowGroup(
                             items = listOf(
-                                SettingsRowItem(Icons.Outlined.Settings, AppColors.info, "Follow system") { showSheet = false }
+                                SettingsRowItem(DsRoundedIcons.Settings, AppColors.info, "Follow system") { showSheet = false }
                             ),
                             cardBg = AppColors.card
                         )

@@ -1,5 +1,7 @@
 package ai.antigem.ui.agents
 
+import ai.antigem.ui.designsystem.dsSoftSelectedFill
+import ai.antigem.ui.designsystem.DsContentDialog
 import ai.antigem.ui.designsystem.DsActivityIndicator
 
 import ai.antigem.ui.designsystem.DsRoundedIcons
@@ -105,15 +107,13 @@ fun AgentSelector(selected: Set<AgentKind>, onSelect: (Set<AgentKind>) -> Unit, 
     Column(modifier, verticalArrangement = Arrangement.spacedBy(10.dp)) {
         AGENT_OPTIONS.forEach { option ->
             val isOn = option.agent in selected
-            val accent = MaterialTheme.colorScheme.primary
             Surface(
                 onClick = {
                     val next = if (isOn) selected - option.agent else selected + option.agent
                     if (allowEmpty || next.isNotEmpty()) onSelect(next)
                 },
                 shape = RoundedCornerShape(16.dp),
-                color = if (isOn) accent.copy(alpha = 0.08f) else MaterialTheme.colorScheme.surface,
-                border = BorderStroke(if (isOn) 1.5.dp else 1.dp, if (isOn) accent.copy(alpha = 0.8f) else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.12f)),
+                color = if (isOn) dsSoftSelectedFill() else dsGroupedCardColor(),
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -259,16 +259,14 @@ fun AgentsSettingsPage(
 /** Shown while the server stops before the app restarts for a new agent selection. */
 @Composable
 fun AgentsApplyingDialog() {
-    Dialog(onDismissRequest = {}, properties = DialogProperties(dismissOnBackPress = false, dismissOnClickOutside = false)) {
-        Card(shape = RoundedCornerShape(20.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
-            Row(Modifier.padding(horizontal = 22.dp, vertical = 18.dp), verticalAlignment = Alignment.CenterVertically) {
-                DsActivityIndicator(Modifier.size(22.dp), strokeWidth = 2.5.dp)
+    DsContentDialog(onDismiss = {}, properties = DialogProperties(dismissOnBackPress = false, dismissOnClickOutside = false)) {
+        Row(Modifier.padding(horizontal = 22.dp, vertical = 18.dp), verticalAlignment = Alignment.CenterVertically) {
+                DsActivityIndicator(diameter = 20.dp)
                 Spacer(Modifier.width(14.dp))
                 Column {
                     Text(stringResource(R.string.agents_setup_ui_applying_agents), fontWeight = FontWeight.SemiBold, fontSize = 15.sp)
                     Text(stringResource(R.string.agents_setup_ui_stopping_the_local_server_then_restarting_the), fontSize = 12.5.sp, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f))
                 }
             }
-        }
     }
 }

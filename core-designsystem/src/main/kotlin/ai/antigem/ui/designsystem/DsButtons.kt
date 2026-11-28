@@ -54,7 +54,8 @@ fun DsButton(
     leadingIcon: ImageVector? = null,
     containerColor: Color? = null,
     contentColor: Color? = null,
-    minHeight: Dp = if (kind == DsButtonKind.TEXT) 36.dp else AntiGemDesign.sizes.touchTarget
+    minHeight: Dp = if (kind == DsButtonKind.TEXT) 36.dp else AntiGemDesign.sizes.touchTarget,
+    leadingContent: (@Composable () -> Unit)? = null
 ) {
     val scheme = MaterialTheme.colorScheme
     val lightweight = kind == DsButtonKind.TEXT
@@ -90,12 +91,63 @@ fun DsButton(
             verticalAlignment = Alignment.CenterVertically
         ) {
             if (loading) {
-                DsActivityIndicator(Modifier.size(16.dp), color = tint)
+                DsActivityIndicator(diameter = 14.dp, color = tint)
+            } else if (leadingContent != null) {
+                leadingContent()
             } else if (leadingIcon != null) {
                 Icon(leadingIcon, null, Modifier.size(AntiGemDesign.iconSizes.sm), tint)
             }
             Text(text, style = MaterialTheme.typography.labelLarge.copy(fontSize = if (lightweight) 13.sp else 14.sp, fontWeight = if (lightweight) FontWeight.Medium else FontWeight.SemiBold),
                 color = tint, textAlign = TextAlign.Center)
+        }
+    }
+}
+
+/** An action keeps its actual business callback, priority, and optional icon. */
+data class DsAction(
+    val label: String,
+    val onClick: () -> Unit,
+    val kind: DsButtonKind = DsButtonKind.SECONDARY,
+    val enabled: Boolean = true,
+    val loading: Boolean = false,
+    val leadingIcon: ImageVector? = null
+)
+
+/** Equal-width buttons when every label fits; otherwise a full-width vertical group. */
+@Composable
+fun DsActionGroup(
+    actions: List<DsAction>,
+    modifier: Modifier = Modifier
+) {
+    if (actions.isEmpty()) return
+    val gap = AntiGemDesign.spacing.sm
+    val density = LocalDensity.current
+    val measurer = rememberTextMeasurer()
+    val baseStyle = MaterialTheme.typography.labelLarge
+    val needed = actions.maxOf { action ->
+        val light = action.kind == DsButtonKind.TEXT
+        val style = baseStyle.copy(fontSize = if (light) 13.sp else 14.sp,
+            fontWeight = if (light) FontWeight.Medium else FontWeight.SemiBold)
+        val padding = (if (light) AntiGemDesign.spacing.md else AntiGemDesign.spacing.lg + AntiGemDesign.spacing.xxs) * 2
+        val iconAllowance = if (action.loading || action.leadingIcon != null)
+            AntiGemDesign.iconSizes.sm + AntiGemDesign.spacing.xs else 0.dp
+        measurer.measure(action.label, style = style, maxLines = 1, softWrap = false).size.width +
+            with(density) { (padding + iconAllowance).roundToPx() }
+    }
+    BoxWithConstraints(modifier.fillMaxWidth()) {
+        val horizontal = with(density) { ((maxWidth - gap * (actions.size - 1)) / actions.size).roundToPx() } >= needed
+        val actionButton: @Composable (DsAction, Modifier) -> Unit = { action, m ->
+            DsButton(action.label, action.onClick, m, action.kind,
+                enabled = action.enabled, loading = action.loading, leadingIcon = action.leadingIcon)
+        }
+        if (horizontal) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(gap)) {
+                actions.forEach { actionButton(it, Modifier.weight(1f)) }
+            }
+        } else {
+            Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(gap)) {
+                actions.forEach { actionButton(it, Modifier.fillMaxWidth()) }
+            }
         }
     }
 }
@@ -113,36 +165,12 @@ fun DsActionPair(
     destructive: Boolean = false,
     primaryLoading: Boolean = false
 ) {
-    val gap = AntiGemDesign.spacing.sm
-    val horizontalPadding = (AntiGemDesign.spacing.lg + AntiGemDesign.spacing.xxs) * 2
-    val progressAllowance = if (primaryLoading) AntiGemDesign.iconSizes.sm + AntiGemDesign.spacing.xs else 0.dp
-    val style = MaterialTheme.typography.labelLarge.copy(fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
-    val density = LocalDensity.current
-    val measurer = rememberTextMeasurer()
-    val needed = maxOf(
-        measurer.measure(secondaryLabel, style = style, maxLines = 1, softWrap = false).size.width,
-        measurer.measure(primaryLabel, style = style, maxLines = 1, softWrap = false).size.width +
-            with(density) { progressAllowance.roundToPx() }
-    )
-    BoxWithConstraints(modifier.fillMaxWidth()) {
-        val horizontal = with(density) { ((maxWidth - gap) / 2 - horizontalPadding).roundToPx() } >= needed
-        val cancel: @Composable (Modifier) -> Unit = { m ->
-            DsButton(secondaryLabel, onSecondary, m, DsButtonKind.SECONDARY, enabled = secondaryEnabled)
-        }
-        val confirm: @Composable (Modifier) -> Unit = { m ->
-            DsButton(primaryLabel, onPrimary, m, if (destructive) DsButtonKind.DANGER else DsButtonKind.PRIMARY,
+    DsActionGroup(
+        actions = listOf(
+            DsAction(secondaryLabel, onSecondary, enabled = secondaryEnabled),
+            DsAction(primaryLabel, onPrimary, if (destructive) DsButtonKind.DANGER else DsButtonKind.PRIMARY,
                 enabled = primaryEnabled, loading = primaryLoading)
-        }
-        if (horizontal) {
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(gap)) {
-                cancel(Modifier.weight(1f))
-                confirm(Modifier.weight(1f))
-            }
-        } else {
-            Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(gap)) {
-                cancel(Modifier.fillMaxWidth())
-                confirm(Modifier.fillMaxWidth())
-            }
-        }
-    }
+        ),
+        modifier = modifier
+    )
 }

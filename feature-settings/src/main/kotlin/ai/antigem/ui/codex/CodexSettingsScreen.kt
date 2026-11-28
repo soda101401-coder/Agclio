@@ -39,9 +39,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.AccountCircle
-import androidx.compose.material.icons.outlined.DataUsage
 import androidx.compose.material.icons.outlined.Dns
 import androidx.compose.material.icons.outlined.Extension
 import androidx.compose.material.icons.outlined.Hub
@@ -116,7 +114,7 @@ fun CodexSettingsGroup(backend: CodexChatBackend, cardBg: Color, onOpen: (CodexS
                 row(CodexSettingsPage.ACCOUNT, DsRoundedIcons.Account,
                     if (account != null) account?.plan?.replaceFirstChar { it.uppercase() }?.let { "$it 套餐" } ?: "已登录" else state.label,
                     agentStatusColor(state)),
-                row(CodexSettingsPage.USAGE, Icons.Outlined.DataUsage, limits?.primary?.let { "已用 ${it.usedPercent.toInt()}%" }),
+                row(CodexSettingsPage.USAGE, DsRoundedIcons.Usage, limits?.primary?.let { "已用 ${it.usedPercent.toInt()}%" }),
                 row(CodexSettingsPage.CLOUD, DsRoundedIcons.Cloud)
             ),
             listOf(
@@ -271,7 +269,7 @@ fun CodexSettingsScreen(
                 }
                 account != null -> {
                     Spacer(Modifier.height(8.dp))
-                    AgentSettingAction(stringResource(R.string.accounts_ui_sign_out), Icons.Outlined.Logout, destructive = true) { backend.logout() }
+                    AgentSettingAction(stringResource(R.string.accounts_ui_sign_out), DsRoundedIcons.Logout, destructive = true) { backend.logout() }
                 }
             }
         }

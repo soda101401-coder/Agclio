@@ -400,7 +400,7 @@ private fun VideoOverlay(
                 Modifier.align(Alignment.Center).fillMaxWidth().background(Color.Black.copy(alpha = 0.55f)).padding(16.dp),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
-                Icon(Icons.Outlined.ErrorOutline, null, tint = Color.White.copy(alpha = 0.8f), modifier = Modifier.size(30.dp))
+                Icon(DsRoundedIcons.Error, null, tint = Color.White.copy(alpha = 0.8f), modifier = Modifier.size(30.dp))
                 Spacer(Modifier.height(6.dp))
                 Text(c.error ?: stringResource(R.string.video_player_ui_video_could_not_be_loaded), color = Color.White, fontSize = 12.5.sp, textAlign = TextAlign.Center)
                 Spacer(Modifier.height(8.dp))
@@ -462,7 +462,7 @@ private fun VideoOverlay(
                 contentAlignment = Alignment.Center
             ) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Icon(if (skipForward) Icons.Filled.FastForward else Icons.Filled.FastRewind, null, tint = Color.White, modifier = Modifier.size(if (fullscreen) 34.dp else 26.dp))
+                    Icon(if (skipForward) DsRoundedIcons.FastForward else DsRoundedIcons.FastRewind, null, tint = Color.White, modifier = Modifier.size(if (fullscreen) 34.dp else 26.dp))
                     Text(stringResource(R.string.video_player_ui_seconds, skipSeconds.toString()), color = Color.White, fontSize = if (fullscreen) 13.sp else 11.sp, fontWeight = FontWeight.Medium)
                 }
             }
@@ -481,12 +481,12 @@ private fun VideoOverlay(
                         DsAnchoredPopup(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
                             DsActionItem(
                                 text = { Text(stringResource(R.string.video_player_ui_playback_speed, (speedLabel(c.speed)))) },
-                                leadingIcon = { Icon(Icons.Filled.Speed, null) },
+                                leadingIcon = { Icon(DsRoundedIcons.PlaybackSpeed, null) },
                                 onClick = { menuOpen = false; speedMenuOpen = true }
                             )
                             DsActionItem(
                                 text = { Text(if (c.muted) stringResource(R.string.video_player_ui_unmute) else stringResource(R.string.video_player_ui_mute)) },
-                                leadingIcon = { Icon(if (c.muted) Icons.AutoMirrored.Filled.VolumeUp else Icons.AutoMirrored.Filled.VolumeOff, null) },
+                                leadingIcon = { Icon(if (c.muted) DsRoundedIcons.VolumeUp else DsRoundedIcons.VolumeOff, null) },
                                 onClick = { menuOpen = false; c.toggleMute() }
                             )
                             DsHairlineDivider()
@@ -531,16 +531,16 @@ private fun VideoOverlay(
                 // center: back 10 s, play / pause, forward 10 s
                 if (!c.isBuffering) {
                     Row(Modifier.align(Alignment.Center), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(if (fullscreen) 40.dp else 24.dp)) {
-                        ControlIcon(Icons.Filled.Replay10, "后退 10 秒", size = big * 0.62f) { c.seekBy(-SKIP_MS); poke() }
+                        ControlIcon(DsRoundedIcons.Replay10, "后退 10 秒", size = big * 0.62f) { c.seekBy(-SKIP_MS); poke() }
                         PlayDisc(
                             when {
-                                c.completed -> Icons.Filled.Replay
-                                c.isPlaying -> Icons.Filled.Pause
+                                c.completed -> DsRoundedIcons.Replay
+                                c.isPlaying -> DsRoundedIcons.Pause
                                 else -> DsRoundedIcons.Play
                             },
                             big
                         ) { c.toggle(); poke() }
-                        ControlIcon(Icons.Filled.Forward10, "Forward 10 seconds", size = big * 0.62f) { c.seekBy(SKIP_MS); poke() }
+                        ControlIcon(DsRoundedIcons.Forward10, "Forward 10 seconds", size = big * 0.62f) { c.seekBy(SKIP_MS); poke() }
                     }
                 }
 
@@ -566,7 +566,7 @@ private fun VideoOverlay(
                             Text(speedLabel(c.speed), color = Color.White, fontSize = 10.5.sp, modifier = Modifier.clip(RoundedCornerShape(4.dp)).background(Color.White.copy(alpha = 0.2f)).padding(horizontal = 4.dp, vertical = 1.dp))
                         }
                         Spacer(Modifier.weight(1f))
-                        if (onRotate != null) ControlIcon(Icons.Filled.ScreenRotation, "Rotate", size = 22.dp) { onRotate(); poke() }
+                        if (onRotate != null) ControlIcon(DsRoundedIcons.ScreenRotation, "Rotate", size = 22.dp) { onRotate(); poke() }
                         ControlIcon(if (fullscreen) DsRoundedIcons.FullscreenExit else DsRoundedIcons.Fullscreen, if (fullscreen) "退出全屏" else "全屏", size = if (fullscreen) 28.dp else 24.dp) { onToggleFullscreen() }
                     }
                     SeekBar(

@@ -314,7 +314,7 @@ fun NativeCliTerminalDialog(
                             horizontalAlignment = Alignment.CenterHorizontally
                         ) {
                             DsEmptyState(
-                                icon = Icons.Outlined.WarningAmber,
+                                icon = DsRoundedIcons.Warning,
                                 title = "无法启动 ${capability.displayName} 终端会话",
                                 subtitle = capability.handoffNote
                             )

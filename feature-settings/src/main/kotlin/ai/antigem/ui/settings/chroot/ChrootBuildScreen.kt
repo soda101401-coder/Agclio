@@ -166,12 +166,12 @@ fun ChrootBuildScreen(onClose: () -> Unit) {
                 is ChrootBuildStep.Downloaded -> DsHintBanner(
                     text = if (s.opened) "已下载。请在 Android 安装器中确认更新：Agclio 将以 chroot 版本重启。"
                     else "已下载。请允许 Agclio 安装应用（Android 已打开该设置），然后返回并点击安装。",
-                    icon = if (s.opened) Icons.Outlined.CheckCircle else Icons.Outlined.WarningAmber,
+                    icon = if (s.opened) DsRoundedIcons.Success else DsRoundedIcons.Warning,
                     tone = if (s.opened) DsStatusTone.SUCCESS else DsStatusTone.WARNING
                 )
                 is ChrootBuildStep.Failed -> DsHintBanner(
                     text = s.message,
-                    icon = Icons.Outlined.ErrorOutline,
+                    icon = DsRoundedIcons.Error,
                     tone = DsStatusTone.DANGER
                 )
             }

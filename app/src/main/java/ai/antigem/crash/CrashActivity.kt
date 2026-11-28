@@ -1,5 +1,7 @@
 package ai.antigem.crash
 
+import ai.antigem.ui.designsystem.DsRoundedIcons
+
 import ai.antigem.core.resources.R
 import ai.antigem.theme.AntiGemDesign
 import ai.antigem.theme.GeminiTheme
@@ -47,12 +49,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.BugReport
-import androidx.compose.material.icons.outlined.ContentCopy
-import androidx.compose.material.icons.outlined.ErrorOutline
-import androidx.compose.material.icons.outlined.Refresh
-import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -218,7 +214,7 @@ private fun CrashScreen(
             Spacer(Modifier.height(16.dp))
             DsHintBanner(
                 text = errorLine,
-                icon = Icons.Outlined.ErrorOutline,
+                icon = DsRoundedIcons.Error,
                 tone = DsStatusTone.DANGER
             )
         }
@@ -227,7 +223,7 @@ private fun CrashScreen(
             text = stringResource(R.string.crash_screen_report_on_github),
             onClick = onReport,
             kind = DsButtonKind.PRIMARY,
-            leadingIcon = Icons.Outlined.BugReport,
+            leadingIcon = DsRoundedIcons.Bug,
             modifier = Modifier.fillMaxWidth()
         )
         Spacer(Modifier.height(8.dp))
@@ -236,14 +232,14 @@ private fun CrashScreen(
                 text = stringResource(R.string.copy_text),
                 onClick = onCopy,
                 kind = DsButtonKind.SECONDARY,
-                leadingIcon = Icons.Outlined.ContentCopy,
+                leadingIcon = DsRoundedIcons.Copy,
                 modifier = Modifier.weight(1f)
             )
             DsButton(
                 text = stringResource(R.string.share_text),
                 onClick = onShare,
                 kind = DsButtonKind.SECONDARY,
-                leadingIcon = Icons.Outlined.Share,
+                leadingIcon = DsRoundedIcons.Share,
                 modifier = Modifier.weight(1f)
             )
         }

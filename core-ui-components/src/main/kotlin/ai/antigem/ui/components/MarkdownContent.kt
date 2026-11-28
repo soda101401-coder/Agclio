@@ -58,11 +58,8 @@ import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.Download
 import androidx.compose.material.icons.outlined.ErrorOutline
 import androidx.compose.material.icons.outlined.Info
-import androidx.compose.material.icons.outlined.Lightbulb
 import androidx.compose.material.icons.outlined.OpenInFull
 import androidx.compose.material.icons.outlined.OpenInNew
-import androidx.compose.material.icons.outlined.PriorityHigh
-import androidx.compose.material.icons.outlined.Report
 import androidx.compose.material.icons.outlined.RestartAlt
 import androidx.compose.material.icons.outlined.Warning
 import androidx.compose.material.icons.outlined.ZoomIn
@@ -422,28 +419,28 @@ fun MarkdownAlertView(
             lightBg = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f),
             darkBg = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f),
             defaultTitle = "提示",
-            icon = Icons.Outlined.Lightbulb
+            icon = DsRoundedIcons.Lightbulb
         )
         AlertType.IMPORTANT -> AlertStyle(
             accentColor = MaterialTheme.colorScheme.onSurfaceVariant,
             lightBg = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f),
             darkBg = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f),
             defaultTitle = "重要",
-            icon = Icons.Outlined.PriorityHigh
+            icon = DsRoundedIcons.Warning
         )
         AlertType.WARNING -> AlertStyle(
             accentColor = ai.antigem.theme.AppColors.warning,
             lightBg = ai.antigem.theme.AppColors.warningContainer,
             darkBg = ai.antigem.theme.AppColors.warning.copy(alpha = 0.13f),
             defaultTitle = "警告",
-            icon = Icons.Outlined.Warning
+            icon = DsRoundedIcons.Warning
         )
         AlertType.CAUTION -> AlertStyle(
             accentColor = ai.antigem.theme.AppColors.danger,
             lightBg = ai.antigem.theme.AppColors.dangerContainer,
             darkBg = ai.antigem.theme.AppColors.danger.copy(alpha = 0.13f),
             defaultTitle = "注意",
-            icon = Icons.Outlined.Report
+            icon = DsRoundedIcons.Error
         )
     }
 
@@ -1304,7 +1301,7 @@ fun AgentErrorCard(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Icon(
-                    imageVector = Icons.Outlined.ErrorOutline,
+                    imageVector = DsRoundedIcons.Error,
                     contentDescription = stringResource(R.string.markdown_content_error),
                     tint = errorColor,
                     modifier = Modifier.size(18.dp)
@@ -1542,7 +1539,7 @@ fun MarkdownImageView(
                         modifier = Modifier.padding(16.dp)
                     ) {
                         Icon(
-                            imageVector = Icons.Default.BrokenImage,
+                            imageVector = DsRoundedIcons.ImageOff,
                             contentDescription = stringResource(R.string.markdown_content_failed_to_load_image),
                             tint = MaterialTheme.colorScheme.error,
                             modifier = Modifier.size(32.dp)

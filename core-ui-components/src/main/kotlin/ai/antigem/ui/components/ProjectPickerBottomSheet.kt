@@ -156,7 +156,7 @@ fun ProjectPickerContent(
             if (allowNoWorkspace) item(key = "local_none") {
                 WorkspacePickerRow(
                     title = stringResource(R.string.workspace_picker_none),
-                    description = stringResource(R.string.workspace_picker_none_description), icon = Icons.Outlined.FolderOff,
+                    description = stringResource(R.string.workspace_picker_none_description), icon = DsRoundedIcons.FolderOff,
                     selected = !cloudSelected && activeProject?.path.isNullOrBlank(), index = 0, count = 1,
                     enabled = editable
                 ) {

@@ -20,11 +20,6 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Pause
-import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material.icons.rounded.GraphicEq
-import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -270,7 +265,7 @@ fun ChatAudioPlayer(
                             label = "playPauseIcon"
                         ) { playing ->
                             Icon(
-                                imageVector = if (playing) Icons.Default.Pause else DsRoundedIcons.Play,
+                                imageVector = if (playing) DsRoundedIcons.Pause else DsRoundedIcons.Play,
                                 contentDescription = if (playing) stringResource(R.string.chat_audio_player_pause) else stringResource(R.string.chat_audio_player_play),
                                 tint = Color.White,
                                 modifier = Modifier.size(20.dp)
@@ -332,7 +327,7 @@ fun ChatAudioPlayer(
 
             // Audio Waveform Decorative Icon
             Icon(
-                imageVector = Icons.Rounded.GraphicEq,
+                imageVector = DsRoundedIcons.AudioWave,
                 contentDescription = null,
                 tint = if (isPlaying) AppColors.primary else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.35f),
                 modifier = Modifier.size(20.dp)

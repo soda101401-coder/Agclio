@@ -1,5 +1,6 @@
 package ai.antigem.ui.agents
 
+import ai.antigem.ui.designsystem.DsStatusPill
 import ai.antigem.ui.designsystem.DsRoundedIcons
 
 import ai.antigem.theme.AppColors
@@ -405,7 +406,7 @@ fun AgentStatusRow(entry: AgentStatusEntry, modifier: Modifier = Modifier, onAct
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(entry.agent.label(), fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface)
                 Spacer(Modifier.width(6.dp))
-                Text(entry.label, fontSize = 11.5.sp, fontWeight = FontWeight.Medium, color = statusTextColor, maxLines = 1)
+                DsStatusPill(label = entry.label, dotColor = entry.color)
             }
             entry.detail?.let {
                 Text(
@@ -420,29 +421,11 @@ fun AgentStatusRow(entry: AgentStatusEntry, modifier: Modifier = Modifier, onAct
         }
         entry.action?.let { action ->
             Spacer(Modifier.width(8.dp))
-            AgentActionPill(action.label, MaterialTheme.colorScheme.onSurface) {
+            DsButton(text = action.label, kind = DsButtonKind.TEXT, onClick = {
                 action.onClick()
                 onActionDone()
-            }
+            })
         }
-    }
-}
-
-@Composable
-fun AgentActionPill(text: String, color: Color, onClick: () -> Unit) {
-    Surface(
-        onClick = onClick,
-        shape = RoundedCornerShape(14.dp),
-        color = MaterialTheme.colorScheme.surfaceVariant,
-        border = BorderStroke(0.75.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f))
-    ) {
-        Text(
-            text,
-            fontSize = 12.sp,
-            fontWeight = FontWeight.SemiBold,
-            color = color,
-            modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp)
-        )
     }
 }
 

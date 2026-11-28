@@ -19,9 +19,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.outlined.Logout
-import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -120,9 +117,9 @@ fun GitHubScreen(cardBg: Color, cardBorder: BorderStroke, onBack: () -> Unit, on
                     !state.signedIn -> SignInCard(state, cardBg, cardBorder)
                     else -> {
                         DevToolMenu(listOf(
-                            DevToolEntry("账号详情", Icons.Outlined.Person) { showAccount = true },
-                            DevToolEntry("Git 配置", Icons.Outlined.Settings, if (state.gitCredentialHelper) "已配置" else null, state.gitCredentialHelper) { advanced = true },
-                            DevToolEntry("仓库", Icons.Outlined.Book, if (state.reposLoaded) state.repos.size.toString() else null) { showRepos = true }
+                            DevToolEntry("账号详情", DsRoundedIcons.Account) { showAccount = true },
+                            DevToolEntry("Git 配置", DsRoundedIcons.Settings, if (state.gitCredentialHelper) "已配置" else null, state.gitCredentialHelper) { advanced = true },
+                            DevToolEntry("仓库", DsRoundedIcons.Repository, if (state.reposLoaded) state.repos.size.toString() else null) { showRepos = true }
                         ), cardBg)
                         GitHubSignOut(state, cardBg)
                     }
@@ -408,7 +405,7 @@ private fun GitHubSignOut(state: GitHubManager.State, cardBg: Color) {
         val danger = MaterialTheme.colorScheme.error
         SettingsDetailRow(
             stringResource(R.string.accounts_ui_sign_out),
-            icon = Icons.AutoMirrored.Outlined.Logout,
+            icon = DsRoundedIcons.Logout,
             onClick = if (state.busy == null) ({ confirmLogout = true }) else null,
             foreground = if (state.busy == null) danger else MaterialTheme.colorScheme.onSurfaceVariant,
             iconTint = danger,
@@ -545,7 +542,7 @@ private fun RepoRow(repo: GitHubManager.Repo, ownLogin: String?, onClone: () -> 
     Box {
         Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).clickable { menu = true }.padding(vertical = 6.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                Icon(if (repo.isPrivate) DsRoundedIcons.Lock else Icons.Outlined.Book, null, tint = dim, modifier = Modifier.size(15.dp))
+                Icon(if (repo.isPrivate) DsRoundedIcons.Lock else DsRoundedIcons.Repository, null, tint = dim, modifier = Modifier.size(15.dp))
                 Text(
                     if (repo.owner.equals(ownLogin, true)) repo.name else repo.fullName,
                     style = AntiGemDesign.typography.rowTitle, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false)
@@ -561,12 +558,12 @@ private fun RepoRow(repo: GitHubManager.Repo, ownLogin: String?, onClone: () -> 
         DsAnchoredPopup(expanded = menu, onDismissRequest = { menu = false }) {
             DsActionItem(
                 text = { Text(stringResource(R.string.git_hub_screen_clone_and_open)) },
-                leadingIcon = { Icon(Icons.Outlined.CloudDownload, null) },
+                leadingIcon = { Icon(DsRoundedIcons.Download, null) },
                 onClick = { menu = false; onClone() }
             )
             DsActionItem(
                 text = { Text(stringResource(R.string.git_hub_screen_open_on_github)) },
-                leadingIcon = { Icon(Icons.Outlined.OpenInBrowser, null) },
+                leadingIcon = { Icon(DsRoundedIcons.External, null) },
                 onClick = { menu = false; openUrl(context, repo.htmlUrl) }
             )
             DsActionItem(

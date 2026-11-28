@@ -1,5 +1,7 @@
 package ai.antigem.ui.settings
 
+import ai.antigem.ui.designsystem.DsLogPanel
+import ai.antigem.ui.designsystem.dsGroupedCanvasColor
 import ai.antigem.ui.designsystem.DsRoundedIcons
 
 import ai.antigem.core.resources.R
@@ -288,13 +290,13 @@ fun FullScreenLocalToolsInstaller(
 
                     is LocalInstallerState.Success -> DsHintBanner(
                         text = stringResource(R.string.full_screen_local_tools_installer_the_terminal_the_ide_backend_and_the),
-                        icon = Icons.Outlined.CheckCircle,
+                        icon = DsRoundedIcons.Success,
                         tone = DsStatusTone.SUCCESS
                     )
 
                     is LocalInstallerState.Error -> DsHintBanner(
                         text = state.errorMessage,
-                        icon = Icons.Outlined.ErrorOutline,
+                        icon = DsRoundedIcons.Error,
                         tone = DsStatusTone.DANGER
                     )
             }
@@ -317,7 +319,7 @@ fun FullScreenLocalToolsInstaller(
 private fun InstallerHero(state: LocalInstallerState, mirrorChoice: Boolean = false) {
     val (icon, tint) = when (state) {
         is LocalInstallerState.Success -> DsRoundedIcons.Check to dsStatusContentColor(DsStatusTone.SUCCESS)
-        is LocalInstallerState.Error -> Icons.Default.ErrorOutline to dsStatusContentColor(DsStatusTone.DANGER)
+        is LocalInstallerState.Error -> DsRoundedIcons.Error to dsStatusContentColor(DsStatusTone.DANGER)
         else -> DsRoundedIcons.Runtime to DsRoundedIcons.foreground()
     }
     Icon(imageVector = icon, contentDescription = null, tint = tint, modifier = Modifier.size(48.dp))
@@ -390,7 +392,7 @@ private fun SourcePicker(
             }
         }
         SourceOption(
-            icon = Icons.Outlined.Bolt,
+            icon = DsRoundedIcons.Bolt,
             title = stringResource(R.string.settings_minimal_environment),
             tag = "~33 MB",
             description = stringResource(R.string.settings_minimal_environment_desc, LocalEnvironmentManager.getBootstrapArch()),
@@ -606,13 +608,6 @@ internal fun InstallerHardwareInfo() {
 
 @Composable
 internal fun InstallerLog(lines: List<String>, expanded: Boolean, onToggle: () -> Unit) {
-    val listState = rememberLazyListState()
-    val reducedMotion = AntiGemDesign.reducedMotion
-    LaunchedEffect(lines.size, expanded, reducedMotion) {
-        if (expanded && lines.isNotEmpty()) {
-            if (reducedMotion) listState.scrollToItem(lines.size - 1) else listState.animateScrollToItem(lines.size - 1)
-        }
-    }
     Column(modifier = Modifier.fillMaxWidth()) {
         DsDisclosureHeader(
             title = stringResource(R.string.local_tools_install_dialog_installation_logs, lines.size.toString()),
@@ -622,16 +617,7 @@ internal fun InstallerLog(lines: List<String>, expanded: Boolean, onToggle: () -
             if (lines.isEmpty()) {
                 Hint(stringResource(R.string.local_tools_install_dialog_logs_will_appear_here_once_installation_begins))
             } else {
-                LazyColumn(
-                    state = listState,
-                    modifier = Modifier.fillMaxWidth().heightIn(min = 60.dp, max = 180.dp)
-                        .clip(RoundedCornerShape(AntiGemDesign.radii.md))
-                        .background(AppColors.terminalBg).padding(AntiGemDesign.spacing.sm)
-                ) {
-                    items(lines) { line ->
-                        Text(line, style = AntiGemDesign.typography.codeBlock, color = AppColors.terminalFg)
-                    }
-                }
+                DsLogPanel(lines = lines, maxHeight = 180.dp)
             }
         }
     }

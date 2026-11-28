@@ -22,9 +22,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
-import androidx.compose.material.icons.automirrored.filled.Reply
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.Functions
@@ -460,7 +458,7 @@ fun AgentToolCallCard(
 
                         if (quoteHandler != null && toolCall.output.isNotBlank() && !isImageOutput) {
                             ai.antigem.ui.designsystem.DsIconButton(
-                                icon = Icons.AutoMirrored.Filled.Reply,
+                                icon = DsRoundedIcons.Reply,
                                 label = stringResource(R.string.agclio_gesture_quote),
                                 onClick = { quoteHandler("${toolCall.name}: ${toolCall.command}\n${toolCall.output}") },
                                 modifier = Modifier.size(32.dp), iconSize = DsRoundedIcons.messageSize

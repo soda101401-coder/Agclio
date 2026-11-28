@@ -59,13 +59,10 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Backup
-import androidx.compose.material.icons.outlined.Build
 import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.ErrorOutline
-import androidx.compose.material.icons.outlined.ExitToApp
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.Inventory2
 import androidx.compose.material.icons.outlined.Memory
@@ -357,7 +354,7 @@ fun ChrootManageScreen(
             } else {
                 DsHintBanner(
                     text = if (t.exitCode == 0) "已完成" else "失败（退出码 ${t.exitCode}）",
-                    icon = if (t.exitCode == 0) Icons.Outlined.CheckCircle else Icons.Outlined.ErrorOutline,
+                    icon = if (t.exitCode == 0) DsRoundedIcons.Success else DsRoundedIcons.Error,
                     tone = if (t.exitCode == 0) DsStatusTone.SUCCESS else DsStatusTone.DANGER
                 )
             }
@@ -405,7 +402,7 @@ fun ChrootManageScreen(
                 Spacer(Modifier.height(6.dp))
                 DsHintBanner(
                     text = text,
-                    icon = if (isError) Icons.Outlined.ErrorOutline else Icons.Outlined.CheckCircle,
+                    icon = if (isError) DsRoundedIcons.Error else DsRoundedIcons.Success,
                     tone = if (isError) DsStatusTone.DANGER else DsStatusTone.SUCCESS
                 )
             }
@@ -415,7 +412,7 @@ fun ChrootManageScreen(
                     DsButton(
                         text = "停止",
                         enabled = busy == null,
-                        containerColor = AppColors.warning,
+                        kind = DsButtonKind.SECONDARY,
                         minHeight = AntiGemDesign.sizes.touchTarget,
                         onClick = {
                             action("停止") {
@@ -450,7 +447,7 @@ fun ChrootManageScreen(
                     DsButton(
                         text = "重启桥接",
                         enabled = busy == null,
-                        kind = DsButtonKind.OUTLINE,
+                        kind = DsButtonKind.SECONDARY,
                         minHeight = AntiGemDesign.sizes.touchTarget,
                         onClick = { action("重启桥接") { LocalServerManager.restartServerAndWait(context); followBridge() } }
                     )
@@ -458,13 +455,13 @@ fun ChrootManageScreen(
                 if (isActiveRuntime) {
                     DsButton(
                         text = "终端",
-                        kind = DsButtonKind.OUTLINE,
+                        kind = DsButtonKind.SECONDARY,
                         minHeight = AntiGemDesign.sizes.touchTarget,
                         onClick = { LocalTerminalManager.createNewSession(context, sessionTitle = install.user); onOpenTerminal() }
                     )
                     DsButton(
                         text = "root 终端",
-                        kind = DsButtonKind.OUTLINE,
+                        kind = DsButtonKind.SECONDARY,
                         minHeight = AntiGemDesign.sizes.touchTarget,
                         onClick = {
                             LocalTerminalManager.createNewSession(context, initialCommand = "sudo -i", sessionTitle = "root"); onOpenTerminal()
@@ -475,7 +472,6 @@ fun ChrootManageScreen(
                     text = "刷新",
                     enabled = busy == null,
                     kind = DsButtonKind.TEXT,
-                    minHeight = AntiGemDesign.sizes.touchTarget,
                     onClick = { action("刷新") { ChrootManager.refreshStatus(context, install); null } }
                 )
             }
@@ -494,7 +490,6 @@ fun ChrootManageScreen(
                     DsButton(
                         text = "移除记录（保留文件）",
                         kind = DsButtonKind.TEXT,
-                        minHeight = AntiGemDesign.sizes.touchTarget,
                         onClick = { ChrootManager.forget(context, install.path); onDeleted() }
                     )
                 }
@@ -561,13 +556,13 @@ fun ChrootManageScreen(
                 DsButton(
                     text = if (usageBusy) "测量中…" else "重新测量",
                     enabled = !usageBusy,
-                    kind = DsButtonKind.OUTLINE,
+                    kind = DsButtonKind.SECONDARY,
                     minHeight = AntiGemDesign.sizes.touchTarget,
                     onClick = { measure() }
                 )
                 DsButton(
                     text = "清理 apt 缓存",
-                    kind = DsButtonKind.OUTLINE,
+                    kind = DsButtonKind.SECONDARY,
                     minHeight = AntiGemDesign.sizes.touchTarget,
                     onClick = {
                         ChrootManager.runTask(context, "正在清理 apt 缓存") { log -> ChrootManager.execAsRoot(context, install.path, ChrootScripts.CLEAN_SCRIPT, log) }
@@ -580,7 +575,7 @@ fun ChrootManageScreen(
         ChrootSection(
             "备份与恢复",
             "打包此 Ubuntu 完整文件系统（不含 /sdcard、USB、/proc 及共享文件夹）",
-            Icons.Outlined.Backup, AppColors.info, cardBg, cardBorder
+            DsRoundedIcons.BackupRestore, AppColors.info, cardBg, cardBorder
         ) {
             ChrootManager.BackupFormat.entries.forEach { f ->
                 ChrootRadioRow(f.label, null, backupFormat == f) { backupFormat = f }
@@ -598,14 +593,14 @@ fun ChrootManageScreen(
                 )
                 DsButton(
                     text = "恢复备份…",
-                    kind = DsButtonKind.OUTLINE,
+                    kind = DsButtonKind.SECONDARY,
                     minHeight = AntiGemDesign.sizes.touchTarget,
                     onClick = { showRestore = true }
                 )
                 DsButton(
                     text = "导出干净镜像…",
                     enabled = task?.running != true,
-                    kind = DsButtonKind.OUTLINE,
+                    kind = DsButtonKind.SECONDARY,
                     minHeight = AntiGemDesign.sizes.touchTarget,
                     onClick = { imageLauncher.launch(null) }
                 )
@@ -620,7 +615,7 @@ fun ChrootManageScreen(
         ChrootUserSection(install, cardBg, cardBorder)
 
         // ---------------- exit
-        ChrootSection("Agclio 退出时", "从菜单或通知退出时的 chroot 行为（划掉 App 不会停止运行）", Icons.Outlined.ExitToApp, AppColors.warning, cardBg, cardBorder) {
+        ChrootSection("Agclio 退出时", "从菜单或通知退出时的 chroot 行为（划掉 App 不会停止运行）", DsRoundedIcons.Power, AppColors.warning, cardBg, cardBorder) {
             ChrootExitBehavior.entries.forEach { b ->
                 ChrootRadioRow(b.label, b.description, exitBehavior == b) {
                     exitBehavior = b
@@ -649,7 +644,6 @@ fun ChrootManageScreen(
                                 enabled = busy == null,
                                 kind = DsButtonKind.TEXT,
                                 contentColor = AppColors.danger,
-                                minHeight = 32.dp,
                                 onClick = { action("结束 ${p.pid}") { ChrootManager.killProcess(context, p.pid, install) } }
                             )
                         }
@@ -659,10 +653,10 @@ fun ChrootManageScreen(
         }
 
         // ---------------- repair, about
-        ChrootSection("修复", "重新配置网络组、用户（Agclio 的 uid）、DNS 和桥接", Icons.Outlined.Build, AppColors.accentAlt, cardBg, cardBorder) {
+        ChrootSection("修复", "重新配置网络组、用户（Agclio 的 uid）、DNS 和桥接", DsRoundedIcons.AutoFix, AppColors.accentAlt, cardBg, cardBorder) {
             DsButton(
                 text = "修复",
-                kind = DsButtonKind.OUTLINE,
+                kind = DsButtonKind.SECONDARY,
                 minHeight = AntiGemDesign.sizes.touchTarget,
                 onClick = {
                     ChrootManager.runTask(context, "正在修复 ${install.name}") { log ->
@@ -783,7 +777,7 @@ private fun ChrootPackagesSection(install: ChrootInstall, cardBg: Color, cardBor
     var bundles by remember { mutableStateOf(emptySet<ChrootPackageBundle>()) }
     var extra by remember { mutableStateOf("") }
     val names = extra.split(Regex("[\\s,]+")).filter { it.isNotBlank() }
-    ChrootSection("软件包", "chroot 内使用 apt（以 root 身份）", Icons.Outlined.Inventory2, AppColors.success, cardBg, cardBorder) {
+    ChrootSection("软件包", "chroot 内使用 apt（以 root 身份）", DsRoundedIcons.Package, AppColors.success, cardBg, cardBorder) {
         ChrootPackageBundle.entries.forEach { b ->
             Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
                 DsCheckbox(checked = b in bundles, onCheckedChange = { on -> bundles = if (on) bundles + b else bundles - b })
@@ -813,7 +807,7 @@ private fun ChrootPackagesSection(install: ChrootInstall, cardBg: Color, cardBor
             )
             DsButton(
                 text = "更新并升级全部",
-                kind = DsButtonKind.OUTLINE,
+                kind = DsButtonKind.SECONDARY,
                 minHeight = AntiGemDesign.sizes.touchTarget,
                 onClick = {
                     ChrootManager.runTask(context, "正在更新 Ubuntu") { log ->
@@ -847,7 +841,7 @@ private fun ChrootUserSection(install: ChrootInstall, cardBg: Color, cardBorder:
             DsButton(
                 text = "设置密码",
                 enabled = password.isNotBlank(),
-                kind = DsButtonKind.OUTLINE,
+                kind = DsButtonKind.SECONDARY,
                 minHeight = AntiGemDesign.sizes.touchTarget,
                 onClick = {
                     val p = password
@@ -857,7 +851,7 @@ private fun ChrootUserSection(install: ChrootInstall, cardBg: Color, cardBorder:
             )
             DsButton(
                 text = "sudo：免密码",
-                kind = DsButtonKind.OUTLINE,
+                kind = DsButtonKind.SECONDARY,
                 minHeight = AntiGemDesign.sizes.touchTarget,
                 onClick = {
                     ChrootManager.runTask(context, "设置免密码 sudo") { log -> ChrootManager.execAsRoot(context, install.path, ChrootScripts.sudoScript(install.user, true), log) }
@@ -865,7 +859,7 @@ private fun ChrootUserSection(install: ChrootInstall, cardBg: Color, cardBorder:
             )
             DsButton(
                 text = "sudo：需要密码",
-                kind = DsButtonKind.OUTLINE,
+                kind = DsButtonKind.SECONDARY,
                 minHeight = AntiGemDesign.sizes.touchTarget,
                 onClick = {
                     ChrootManager.runTask(context, "设置 sudo 需要密码") { log -> ChrootManager.execAsRoot(context, install.path, ChrootScripts.sudoScript(install.user, false), log) }
@@ -897,7 +891,7 @@ fun TermuxOnlyNotice(title: String, cardBg: Color, cardBorder: BorderStroke, not
         ) {
             if (note != null) ChrootNote(note, AppColors.info)
             Spacer(Modifier.height(8.dp))
-            DsButton(text = "智能体运行位置", kind = DsButtonKind.OUTLINE, onClick = onOpenEnvironment)
+            DsButton(text = "智能体运行位置", kind = DsButtonKind.SECONDARY, onClick = onOpenEnvironment)
         }
     }
 }

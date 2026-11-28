@@ -28,9 +28,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
-import androidx.compose.material.icons.outlined.Psychology
 import androidx.compose.material.icons.outlined.Shield
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -60,7 +58,6 @@ import ai.antigem.ui.components.ModelBrandLogo
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.outlined.Lightbulb
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalDensity
 import ai.antigem.theme.AntiGemDesign
@@ -220,15 +217,15 @@ internal fun ComposerModelCardPopover(
                     }
                     if (workModes.isNotEmpty()) {
                         DsHairlineDivider(color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.12f))
-                        ControlOptions(Icons.Outlined.Lightbulb, stringResource(R.string.chat_controls_work_mode), workModes, track = true)
+                        ControlOptions(DsRoundedIcons.Lightbulb, stringResource(R.string.chat_controls_work_mode), workModes, track = true)
                     }
                     if (tierOptions.isNotEmpty()) {
                         DsHairlineDivider(color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.12f))
-                        ControlOptions(Icons.Outlined.Psychology, "推理档位", tierOptions, track = false)
+                        ControlOptions(DsRoundedIcons.Reasoning, "推理档位", tierOptions, track = false)
                     }
                     additionalOptions.filter { it.options.isNotEmpty() }.forEach { group ->
                         DsHairlineDivider(color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.12f))
-                        ControlOptions(Icons.Outlined.Psychology, group.title, group.options, track = true)
+                        ControlOptions(DsRoundedIcons.Reasoning, group.title, group.options, track = true)
                     }
                     if (permissionOptions.isNotEmpty()) {
                         DsHairlineDivider(color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.12f))

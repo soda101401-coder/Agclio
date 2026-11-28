@@ -268,7 +268,7 @@ private fun IncomingPreview(item: IncomingItem) {
         val kind = item.kind
         val tint = FileKinds.color(kind, item.name, MaterialTheme.colorScheme.primary)
         Box(Modifier.size(44.dp).clip(RoundedCornerShape(12.dp)).background(tint.copy(alpha = 0.13f)), contentAlignment = Alignment.Center) {
-            val icon: @Composable () -> Unit = { Icon(FileKinds.icon(kind, item.name), null, tint = tint, modifier = Modifier.size(23.dp)) }
+            val icon: @Composable () -> Unit = { Icon(fileKindIcon(kind, item.name), null, tint = tint, modifier = Modifier.size(23.dp)) }
             if (kind == FileKind.IMAGE && item.uri != null) {
                 SubcomposeAsyncImage(model = item.uri, contentDescription = null, contentScale = ContentScale.Crop, loading = { icon() }, error = { icon() }, modifier = Modifier.fillMaxSize())
             } else icon()

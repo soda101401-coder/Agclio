@@ -7,7 +7,6 @@ import ai.antigem.theme.AppColors
 
 import ai.antigem.core.resources.R
 import ai.antigem.domain.model.AgentKind
-import androidx.compose.material.icons.filled.KeyboardDoubleArrowRight
 import ai.antigem.ui.components.label
 import ai.antigem.ui.components.AgentBrandLogo
 import ai.antigem.ui.components.BrandLogoTone
@@ -39,7 +38,6 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.FolderOpen
 import androidx.compose.material.icons.outlined.AddComment
 import androidx.compose.material.icons.filled.Close
@@ -496,7 +494,7 @@ fun ChatHistoryDrawer(
                             Text(stringResource(R.string.app_name), Modifier.weight(1f),
                                 style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
                             DsCircleIconButton(
-                                icon = Icons.Default.KeyboardDoubleArrowRight,
+                                icon = DsRoundedIcons.SidebarCollapsed,
                                 contentDescription = stringResource(R.string.chat_history_drawer_back_to_conversation),
                                 containerColor = card,
                                 contentColor = colors.onSurface,
@@ -700,7 +698,7 @@ fun ChatHistoryDrawer(
 
                             "error" -> {
                                 DsEmptyState(
-                                    icon = Icons.Outlined.ErrorOutline,
+                                    icon = DsRoundedIcons.Error,
                                     title = stringResource(R.string.chat_history_drawer_unable_to_load_chats),
                                     subtitle = errorMessage ?: stringResource(R.string.chat_history_drawer_connection_error),
                                     actionLabel = stringResource(R.string.chat_screen_retry),
@@ -808,7 +806,7 @@ fun ChatHistoryDrawer(
                                     Icon(
                                         imageVector = when (groupName) {
                                             PINNED_GROUP -> DsRoundedIcons.Pin
-                                            NO_WORKSPACE_GROUP -> Icons.Outlined.FolderOff
+                                            NO_WORKSPACE_GROUP -> DsRoundedIcons.FolderOff
                                             else -> DsRoundedIcons.Folder
                                         },
                                         contentDescription = null,

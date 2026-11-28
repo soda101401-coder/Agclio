@@ -42,18 +42,15 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.Backup
 import androidx.compose.material.icons.outlined.Bolt
-import androidx.compose.material.icons.outlined.Cable
 import androidx.compose.material.icons.outlined.Code
 import androidx.compose.material.icons.outlined.Extension
 import androidx.compose.material.icons.outlined.History
 import androidx.compose.material.icons.outlined.Hub
 import androidx.compose.material.icons.outlined.Memory
 import androidx.compose.material.icons.outlined.NotificationsActive
-import androidx.compose.material.icons.outlined.Vibration
 import androidx.compose.material.icons.outlined.Notifications
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.size
@@ -183,7 +180,7 @@ internal fun ChatSettingsScreen(
                     icon = DsRoundedIcons.Memory, showChevron = true,
                     onClick = { onNavigate(SettingsSection.AGENT_MEMORY) })
                 2 -> DsSettingsRow(stringResource(SettingsSection.SLASH_COMMANDS.titleRes),
-                    icon = Icons.Outlined.Bolt, showChevron = true,
+                    icon = DsRoundedIcons.Bolt, showChevron = true,
                     onClick = { onNavigate(SettingsSection.SLASH_COMMANDS) })
                 3 -> DsSettingsRow(stringResource(SettingsSection.STEM_RENDERING.titleRes),
                     icon = DsRoundedIcons.Code, showChevron = true,
@@ -222,7 +219,7 @@ internal fun NotificationsSettingsScreen(cardBg: Color) {
             if (index == 0) {
                 DsSettingsRow(
                     title = stringResource(R.string.agclio_notify_vibrate),
-                    icon = Icons.Outlined.Vibration,
+                    icon = DsRoundedIcons.Vibrate,
                     trailing = { DsSwitch(vibrateOnDone, { ChatCompletionMonitor.setVibrate(it) }) }
                 )
             } else {
@@ -329,7 +326,7 @@ internal fun DevToolsMenuScreen(
                 deviceTools.adb,
                 if (!chrootRunsPhone()) {
                     SettingsRowItem(
-                        Icons.Outlined.Cable,
+                        DsRoundedIcons.Cable,
                         AppColors.accentTeal,
                         stringResource(SettingsSection.TERMUX_API.titleRes),
                         value = apiMode
@@ -357,7 +354,7 @@ internal fun DataAndSecurityMenuScreen(
             listOfNotNull(
                 if (isLocalToolsInstalled && !AuthPreferences.currentRemoteMode) {
                     SettingsRowItem(
-                        Icons.Outlined.Backup,
+                        DsRoundedIcons.BackupRestore,
                         c.info,
                         stringResource(SettingsSection.BACKUPS.titleRes)
                     ) { onNavigate(SettingsSection.BACKUPS) }

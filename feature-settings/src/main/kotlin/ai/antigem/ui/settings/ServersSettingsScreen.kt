@@ -1,5 +1,9 @@
 package ai.antigem.ui.settings
 
+import ai.antigem.ui.designsystem.DsActionGroup
+import ai.antigem.ui.designsystem.DsAction
+import ai.antigem.ui.designsystem.DsTextLogPanel
+import ai.antigem.ui.designsystem.DsStatusPill
 import ai.antigem.data.local.TermuxStorageSetupManager
 import ai.antigem.ui.components.rememberStoragePermission
 import ai.antigem.ui.components.ChatToastType
@@ -8,14 +12,6 @@ import ai.antigem.ui.components.AppToastHelper
 
 import ai.antigem.ui.designsystem.DsRoundedIcons
 
-import androidx.compose.material.icons.outlined.Check
-import androidx.compose.material.icons.outlined.Download
-import androidx.compose.material.icons.outlined.Folder
-import androidx.compose.material.icons.outlined.HelpOutline
-import androidx.compose.material.icons.outlined.VpnKey
-import androidx.compose.material.icons.outlined.SettingsEthernet
-import androidx.compose.material.icons.outlined.Add
-import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.ui.semantics.Role
@@ -44,6 +40,7 @@ import ai.antigem.ui.designsystem.DsConfirmDialog
 import ai.antigem.ui.designsystem.DsEmptyState
 import ai.antigem.ui.designsystem.DsGroupedCard
 import ai.antigem.ui.designsystem.DsHintBanner
+import ai.antigem.ui.designsystem.DsLoadingRow
 import ai.antigem.ui.designsystem.DsIconButton
 import ai.antigem.ui.designsystem.DsPasswordField
 import ai.antigem.ui.designsystem.DsStatusTone
@@ -69,18 +66,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Save
-import androidx.compose.material.icons.outlined.CheckCircle
-import androidx.compose.material.icons.outlined.ContentCopy
-import androidx.compose.material.icons.outlined.DeleteOutline
-import androidx.compose.material.icons.outlined.Dns
-import androidx.compose.material.icons.outlined.ErrorOutline
-import androidx.compose.material.icons.outlined.RestartAlt
-import androidx.compose.material.icons.outlined.Security
-import androidx.compose.material.icons.outlined.Shuffle
-import androidx.compose.material.icons.outlined.Terminal
-import androidx.compose.material.icons.outlined.WarningAmber
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -258,11 +243,11 @@ internal fun ServersSubScreen(
     fun edgeOrNull(): Pair<String, String>? =
         if (remote && !tunnel && edgeName.trim().isNotEmpty() && edgeValue.trim().isNotEmpty()) edgeName.trim() to edgeValue.trim() else null
 
-    var hubTestStatus by remember { mutableStateOf<String?>(null) }
+    var hubTestStatus by remember { mutableStateOf<Pair<Boolean?, String>?>(null) }
     var isTestingHub by remember { mutableStateOf(false) }
-    var bridgeTestStatus by remember { mutableStateOf<String?>(null) }
+    var bridgeTestStatus by remember { mutableStateOf<Pair<Boolean?, String>?>(null) }
     var isTestingBridge by remember { mutableStateOf(false) }
-    var sshTestStatus by remember { mutableStateOf<String?>(null) }
+    var sshTestStatus by remember { mutableStateOf<Pair<Boolean?, String>?>(null) }
     var isTestingSsh by remember { mutableStateOf(false) }
     var saveFeedback by remember { mutableStateOf<String?>(null) }
     var saveIsError by remember { mutableStateOf(false) }
@@ -510,7 +495,7 @@ internal fun ServersSubScreen(
                 if (profileWithSecrets) {
                     DsHintBanner(
                         text = "SSH 密码、私钥和代理密钥将随配置保存在本机应用数据中，请注意设备访问安全。",
-                        icon = Icons.Outlined.WarningAmber,
+                        icon = DsRoundedIcons.Warning,
                         tone = DsStatusTone.WARNING
                     )
                 }
@@ -518,7 +503,7 @@ internal fun ServersSubScreen(
             if (authPrefs.listProfiles(remote).any { it.optString("name") == profileName.trim() } && profileName.isNotBlank()) {
                 DsHintBanner(
                     text = stringResource(R.string.servers_settings_screen_a_profile_with_this_name_will_be),
-                    icon = Icons.Outlined.WarningAmber,
+                    icon = DsRoundedIcons.Warning,
                     tone = DsStatusTone.WARNING
                 )
             }
@@ -686,7 +671,7 @@ internal fun ServersSubScreen(
             }
         }
         saveFeedback?.let {
-            DsHintBanner(text = it, icon = if (saveIsError) Icons.Outlined.ErrorOutline else Icons.Outlined.CheckCircle,
+            DsHintBanner(text = it, icon = if (saveIsError) DsRoundedIcons.Error else DsRoundedIcons.Success,
                 tone = if (saveIsError) DsStatusTone.DANGER else DsStatusTone.SUCCESS)
         }
         if (hasUnsavedChanges || applying) {
@@ -803,9 +788,10 @@ internal fun ServersSubScreen(
             if (remote && tunnel) Hint("SSH 隧道使用 127.0.0.1 与服务端监听端口。")
             RuntimeFormCard {
                 Text("IDE Bridge", style = AntiGemDesign.typography.rowTitle)
-                StatusLine(bridgeTestStatus?.let { it.startsWith("✓") } ?: liveBridge, "Bridge", AuthPreferences.normalizeServerUrl(bridgeText, ai.antigem.data.preferences.AppBuildConfig.bridgePort) ?: "地址无效")
+                StatusLine(bridgeTestStatus?.first ?: liveBridge, "Bridge", AuthPreferences.normalizeServerUrl(bridgeText, ai.antigem.data.preferences.AppBuildConfig.bridgePort) ?: "地址无效")
                 bridgeTestStatus?.let {
-                    DsHintBanner(text = it, icon = if (it.startsWith("✓")) Icons.Outlined.CheckCircle else Icons.Outlined.ErrorOutline, tone = if (it.startsWith("✓")) DsStatusTone.SUCCESS else DsStatusTone.DANGER)
+                    if (it.first == null) DsLoadingRow(label = it.second)
+                    else DsHintBanner(text = it.second, tone = if (it.first == true) DsStatusTone.SUCCESS else DsStatusTone.DANGER)
                 }
                 ai.antigem.ui.agents.BridgeVersionLine()
 
@@ -828,22 +814,23 @@ internal fun ServersSubScreen(
                         minHeight = AntiGemDesign.sizes.touchTarget,
                         onClick = {
                             val url = AuthPreferences.normalizeServerUrl(bridgeText, ai.antigem.data.preferences.AppBuildConfig.bridgePort)
-                            if (url == null) { bridgeTestStatus = "✗ 地址无效"; return@DsButton }
+                            if (url == null) { bridgeTestStatus = false to "地址无效"; return@DsButton }
                             isTestingBridge = true
-                            bridgeTestStatus = "正在连接 $url…"
+                            bridgeTestStatus = null to "正在连接 $url…"
                             coroutineScope.launch {
                                 val (ok, msg) = probeBridge(url, securityToken, edgeOrNull())
                                 isTestingBridge = false
-                                bridgeTestStatus = if (ok) "✓ 桥接可访问（$msg）" else "✗ 桥接：$msg"
+                                bridgeTestStatus = ok to (if (ok) "桥接可访问（$msg）" else "桥接：$msg")
                             }
                         }
                     )
             }
             RuntimeFormCard {
                 Text("AGY Hub", style = AntiGemDesign.typography.rowTitle)
-                StatusLine(hubTestStatus?.let { it.startsWith("✓") } ?: liveHub, "Hub", AuthPreferences.normalizeServerUrl(hubText, ai.antigem.data.preferences.AppBuildConfig.hubPort) ?: "地址无效")
+                StatusLine(hubTestStatus?.first ?: liveHub, "Hub", AuthPreferences.normalizeServerUrl(hubText, ai.antigem.data.preferences.AppBuildConfig.hubPort) ?: "地址无效")
                 hubTestStatus?.let {
-                    DsHintBanner(text = it, icon = if (it.startsWith("✓")) Icons.Outlined.CheckCircle else Icons.Outlined.ErrorOutline, tone = if (it.startsWith("✓")) DsStatusTone.SUCCESS else DsStatusTone.DANGER)
+                    if (it.first == null) DsLoadingRow(label = it.second)
+                    else DsHintBanner(text = it.second, tone = if (it.first == true) DsStatusTone.SUCCESS else DsStatusTone.DANGER)
                 }
                 DsTextField(
                     value = hubText,
@@ -865,13 +852,13 @@ internal fun ServersSubScreen(
                         minHeight = AntiGemDesign.sizes.touchTarget,
                         onClick = {
                             val url = AuthPreferences.normalizeServerUrl(hubText, ai.antigem.data.preferences.AppBuildConfig.hubPort)
-                            if (url == null) { hubTestStatus = "✗ 地址无效"; return@DsButton }
+                            if (url == null) { hubTestStatus = false to "地址无效"; return@DsButton }
                             isTestingHub = true
-                            hubTestStatus = "正在连接 $url…"
+                            hubTestStatus = null to "正在连接 $url…"
                             coroutineScope.launch {
                                 val (ok, msg) = probeHub(url, edgeOrNull())
                                 isTestingHub = false
-                                hubTestStatus = if (ok) "✓ Hub 可访问（$msg）" else "✗ Hub：$msg"
+                                hubTestStatus = ok to (if (ok) "Hub 可访问（$msg）" else "Hub：$msg")
                             }
                         }
                     )
@@ -1078,7 +1065,8 @@ internal fun ServersSubScreen(
 
                     }
                     sshTestStatus?.let {
-                        DsHintBanner(text = it, icon = if (it.startsWith("✓")) Icons.Outlined.CheckCircle else Icons.Outlined.ErrorOutline, tone = if (it.startsWith("✓")) DsStatusTone.SUCCESS else DsStatusTone.DANGER)
+                        if (it.first == null) DsLoadingRow(label = it.second)
+                        else DsHintBanner(text = it.second, tone = if (it.first == true) DsStatusTone.SUCCESS else DsStatusTone.DANGER)
                     }
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.sm)) {
                         DsButton(
@@ -1090,9 +1078,9 @@ internal fun ServersSubScreen(
                             minHeight = AntiGemDesign.sizes.touchTarget,
                             onClick = {
                                 val host = sshHost.trim()
-                                if (host.isBlank() || sshUser.isBlank()) { sshTestStatus = "✗ 请先填写主机和用户名"; return@DsButton }
+                                if (host.isBlank() || sshUser.isBlank()) { sshTestStatus = false to "请先填写主机和用户名"; return@DsButton }
                                 isTestingSsh = true
-                                sshTestStatus = "正在连接 $host…"
+                                sshTestStatus = null to "正在连接 $host…"
                                 val prevKey = AuthPreferences.currentSshPrivateKey
                                 val prevPass = AuthPreferences.currentSshKeyPassphrase
                                 AuthPreferences.currentSshPrivateKey = sshKey.trim()
@@ -1103,8 +1091,8 @@ internal fun ServersSubScreen(
                                     AuthPreferences.currentSshKeyPassphrase = prevPass
                                     isTestingSsh = false
                                     sshTestStatus = res.fold(
-                                        { "✓ SSH 可用：" + it.replace('\n', ' ') },
-                                        { "✗ ${it.message}" }
+                                        { true to ("SSH 可用：" + it.replace('\n', ' ')) },
+                                        { false to (it.message ?: "SSH 连接失败") }
                                     )
                                 }
                             }
@@ -1157,7 +1145,7 @@ internal fun ServersSubScreen(
                         DsButton(
                             text = stringResource(R.string.servers_settings_screen_generate),
                             kind = DsButtonKind.OUTLINE,
-                            leadingIcon = Icons.Outlined.Shuffle,
+                            leadingIcon = DsRoundedIcons.RouteSwitch,
                             modifier = Modifier.weight(1f),
                             minHeight = AntiGemDesign.sizes.touchTarget,
                             onClick = { edgeValue = AuthPreferences.generateEdgeHeaderValue(); saveFeedback = null }
@@ -1218,7 +1206,7 @@ internal fun ServersSubScreen(
                     DsButton(
                         text = stringResource(R.string.servers_settings_screen_randomize),
                         kind = DsButtonKind.OUTLINE,
-                        leadingIcon = Icons.Outlined.Shuffle,
+                        leadingIcon = DsRoundedIcons.RouteSwitch,
                         modifier = Modifier.weight(1f),
                         minHeight = AntiGemDesign.sizes.touchTarget,
                         onClick = { securityToken = AuthPreferences.generateRandomToken(); saveFeedback = null }
@@ -1310,7 +1298,7 @@ private enum class RuntimePage(val title: String, val icon: androidx.compose.ui.
     BRIDGE_EXPORT("IDE 桥", DsRoundedIcons.Download),
     SSH("SSH 配置", DsRoundedIcons.Lock),
     PROXY("代理访问头", DsRoundedIcons.Security),
-    FORWARDS("端口转发", Icons.Outlined.SettingsEthernet),
+    FORWARDS("端口转发", DsRoundedIcons.Ethernet),
     SECURITY("安全设置", DsRoundedIcons.Security),
     UBUNTU("Ubuntu 管理", DsRoundedIcons.Runtime),
     LINUX("Linux", DsRoundedIcons.Runtime)
@@ -1432,11 +1420,8 @@ private fun PortForwardsCard(cardBg: Color, subtle: Color, reservedPorts: Set<In
 
 @Composable
 private fun StatusLine(online: Boolean, label: String, address: String) {
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        Surface(Modifier.size(8.dp), shape = CircleShape, color = if (online) QuotaGreen else AppColors.danger) {}
-        Spacer(Modifier.width(6.dp))
-        Text("$label: " + if (online) "已连接" else if (address == "地址无效") address else "未连接", style = AntiGemDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.onSurfaceVariant)
-    }
+    DsStatusPill(label = "$label: " + if (online) "已连接" else if (address == "地址无效") address else "未连接",
+        tone = if (online) DsStatusTone.SUCCESS else DsStatusTone.NEUTRAL, lifecycleDot = true)
 }
 
 @Composable
@@ -1460,10 +1445,8 @@ private fun RemoteServerCard(cardBg: Color, subtle: Color, onShowLog: () -> Unit
         Column(Modifier.padding(AntiGemDesign.spacing.lg), verticalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.sm)) {
             Text(stringResource(R.string.servers_settings_screen_server_control), style = AntiGemDesign.typography.rowTitle)
             Row(verticalAlignment = Alignment.Top) {
-                Surface(Modifier.padding(top = 4.dp).size(8.dp), shape = CircleShape, color = color) {}
-                Spacer(Modifier.width(8.dp))
                 Column {
-                    Text(label, style = AntiGemDesign.typography.rowTitle, color = color)
+                    DsStatusPill(label = label, dotColor = color)
                     if (detail.isNotBlank()) Text(detail, style = AntiGemDesign.typography.rowSubtitle, color = subtle)
                 }
             }
@@ -1472,12 +1455,19 @@ private fun RemoteServerCard(cardBg: Color, subtle: Color, onShowLog: () -> Unit
                 Text(stringResource(R.string.servers_settings_screen_ssh_tunnels), style = AntiGemDesign.typography.rowSubtitle, color = subtle)
                 tunnels.forEach { Text("• $it", style = AntiGemDesign.typography.codeInline, color = subtle) }
             }
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.sm)) {
-                DsButton(text = stringResource(R.string.servers_settings_screen_start), kind = DsButtonKind.OUTLINE, modifier = Modifier.weight(1f), minHeight = AntiGemDesign.sizes.touchTarget, onClick = { LocalServerManager.startServer(context, forceRestart = false) })
-                DsButton(text = stringResource(R.string.codex_settings_screen_restart), kind = DsButtonKind.OUTLINE, modifier = Modifier.weight(1f), minHeight = AntiGemDesign.sizes.touchTarget, onClick = { LocalServerManager.restartServer(context) })
-                DsButton(text = stringResource(R.string.chat_input_bar_stop), kind = DsButtonKind.OUTLINE, modifier = Modifier.weight(1f), minHeight = AntiGemDesign.sizes.touchTarget, onClick = { LocalServerManager.stopServer() })
-            }
-            DsButton(text = stringResource(R.string.servers_settings_screen_server_log), kind = DsButtonKind.SECONDARY, modifier = Modifier.fillMaxWidth(), minHeight = AntiGemDesign.sizes.touchTarget, onClick = onShowLog)
+            val running = status is LocalServerStatus.Running
+            val busy = status is LocalServerStatus.Starting || status is LocalServerStatus.Stopping
+            DsActionGroup(actions = listOf(
+                DsAction(stringResource(R.string.servers_settings_screen_start),
+                    onClick = { LocalServerManager.startServer(context, forceRestart = false) },
+                    kind = if (running) DsButtonKind.SECONDARY else DsButtonKind.PRIMARY, enabled = !busy),
+                DsAction(stringResource(R.string.codex_settings_screen_restart),
+                    onClick = { LocalServerManager.restartServer(context) },
+                    kind = if (running) DsButtonKind.PRIMARY else DsButtonKind.SECONDARY, enabled = !busy),
+                DsAction(stringResource(R.string.chat_input_bar_stop),
+                    onClick = { LocalServerManager.stopServer() }, enabled = status !is LocalServerStatus.Stopping)
+            ))
+            DsButton(text = stringResource(R.string.servers_settings_screen_server_log), kind = DsButtonKind.TEXT, modifier = Modifier.fillMaxWidth(), minHeight = AntiGemDesign.sizes.touchTarget, onClick = onShowLog)
         }
     }
 }
@@ -1492,12 +1482,6 @@ private fun ServerLogDialog(context: Context, onDismiss: () -> Unit) {
         onConfirm = { RemoteServerManager.refreshLog(context) },
         onDismiss = onDismiss
     ) {
-        Column(Modifier.height(340.dp).verticalScroll(rememberScrollState(), reverseScrolling = true)) {
-            Text(
-                log.ifBlank { "（空：桥接还没有输出，或 SSH 未连接）" },
-                style = AntiGemDesign.typography.codeBlock,
-                color = MaterialTheme.colorScheme.onSurface
-            )
-        }
+        DsTextLogPanel(text = log.ifBlank { "（空：桥接还没有输出，或 SSH 未连接）" }, maxHeight = 340.dp)
     }
 }

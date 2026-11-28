@@ -27,7 +27,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -88,7 +87,7 @@ fun AndroidAutomationScreen(cardBg: Color, cardBorder: BorderStroke, onOpenAdbCo
         DsSettingsGroup(3, containerColor = cardBg) { index ->
             when (index) {
                 0 -> DsSettingsRow(stringResource(R.string.android_automation_screen_accessibility_service),
-                    icon = Icons.Outlined.TouchApp, trailing = { Text(title, color = tint, style = AntiGemDesign.typography.rowSubtitle) },
+                    icon = DsRoundedIcons.Touch, trailing = { Text(title, color = tint, style = AntiGemDesign.typography.rowSubtitle) },
                     showChevron = true, onClick = { showAuthorization = true })
                 1 -> DsSettingsRow(stringResource(R.string.android_automation_screen_screenshots),
                     icon = DsRoundedIcons.Camera,
@@ -113,7 +112,7 @@ fun AndroidAutomationScreen(cardBg: Color, cardBorder: BorderStroke, onOpenAdbCo
     if (showAuthorization) SettingsSubPage(title = stringResource(R.string.android_automation_screen_accessibility_service), onBack = { showAuthorization = false }) {
         DsHintBanner(
             text = stringResource(R.string.agclio_ui_accessibility_risk),
-            icon = Icons.Outlined.WarningAmber,
+            icon = DsRoundedIcons.Warning,
             tone = DsStatusTone.DANGER
         )
 
@@ -197,8 +196,8 @@ fun AndroidAutomationScreen(cardBg: Color, cardBorder: BorderStroke, onOpenAdbCo
                     )
                 }
                 Hint(shizuku.label)
-                shizukuError?.let { DsHintBanner(text = it, icon = Icons.Outlined.ErrorOutline, tone = DsStatusTone.DANGER) }
-                adbError?.let { DsHintBanner(text = it, icon = Icons.Outlined.ErrorOutline, tone = DsStatusTone.DANGER) }
+                shizukuError?.let { DsHintBanner(text = it, icon = DsRoundedIcons.Error, tone = DsStatusTone.DANGER) }
+                adbError?.let { DsHintBanner(text = it, icon = DsRoundedIcons.Error, tone = DsStatusTone.DANGER) }
                 if (android.os.Build.VERSION.SDK_INT >= 33) DsHintBanner(
                     text = stringResource(R.string.agclio_ui_restricted_settings),
                     icon = DsRoundedIcons.About,

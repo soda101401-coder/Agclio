@@ -455,7 +455,7 @@ fun IdeScreen(
                                         text = { Text(stringResource(R.string.ide_screen_word_wrap), fontSize = 13.sp) },
                                         leadingIcon = {
                                             Icon(
-                                                imageVector = Icons.AutoMirrored.Filled.WrapText,
+                                                imageVector = DsRoundedIcons.WrapText,
                                                 contentDescription = null,
                                                 modifier = Modifier.size(18.dp)
                                             )
@@ -790,7 +790,7 @@ fun IdeScreen(
                                                 }
                                             },
                                             leadingIcon = {
-                                                Icon(Icons.Default.AutoFixHigh, contentDescription = null, modifier = Modifier.size(18.dp))
+                                                Icon(DsRoundedIcons.AutoFix, contentDescription = null, modifier = Modifier.size(18.dp))
                                             },
                                             onClick = {
                                                 showRunMenu = false
@@ -1107,7 +1107,7 @@ fun IdeScreen(
                 if (activeTab != null && activeTab.diskConflict) {
                     DsHintBanner(
                         text = stringResource(R.string.ide_screen_file_modified_on_disk_externally),
-                        icon = Icons.Default.Warning,
+                        icon = DsRoundedIcons.Warning,
                         tone = DsStatusTone.WARNING,
                         actionLabel = stringResource(R.string.ide_screen_resolve),
                         onAction = { conflictDialogTab = activeTab },

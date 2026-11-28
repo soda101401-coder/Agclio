@@ -48,7 +48,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
-import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material.icons.outlined.*
@@ -174,8 +173,8 @@ private fun ThemesSubScreen(
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         val themes = listOf(
-            Triple("SYSTEM", stringResource(R.string.review_ui_theme_system), Icons.Outlined.BrightnessAuto),
-            Triple("LIGHT", stringResource(R.string.review_ui_theme_light), Icons.Outlined.LightMode),
+            Triple("SYSTEM", stringResource(R.string.review_ui_theme_system), DsRoundedIcons.SystemTheme),
+            Triple("LIGHT", stringResource(R.string.review_ui_theme_light), DsRoundedIcons.Sun),
             Triple("DARK", stringResource(R.string.review_ui_theme_dark), DsRoundedIcons.Theme)
         )
         val themeOptions = remember(themes) {
@@ -244,26 +243,32 @@ private fun AppearanceSubScreen(
             when (index) {
                 3 -> AppearanceInlineControl(stringResource(R.string.agclio_material_title)) {
                     val manager = ai.antigem.theme.ThemeManager
-                    SettingsSegments(
-                        listOf(
-                            false to stringResource(R.string.agclio_material_standard),
-                            true to stringResource(R.string.agclio_material_frosted)
-                        ),
-                        manager.frostedGlassEnabled,
-                        manager::selectFrostedGlass
-                    )
-                    if (manager.frostedGlassEnabled) {
-                        Text(
-                            stringResource(R.string.agclio_material_strength, manager.glassBlurRadius),
-                            style = AntiGemDesign.typography.rowSubtitle
-                        )
-                        DsSlider(
-                            value = manager.glassBlurRadius.toFloat(),
-                            onValueChange = { manager.updateGlassRadius(kotlin.math.round(it).toInt()) },
-                            valueRange = 12f..32f,
-                            modifier = Modifier.fillMaxWidth()
-                        )
+                    val blur = if (manager.frostedGlassEnabled) manager.glassBlurRadius else 0
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        Text(stringResource(R.string.agclio_material_blur),
+                            style = AntiGemDesign.typography.rowTitle, modifier = Modifier.weight(1f))
+                        Text(stringResource(R.string.agclio_material_strength, blur),
+                            style = AntiGemDesign.typography.rowSubtitle,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
+                    DsSlider(
+                        value = blur.toFloat(),
+                        onValueChange = { manager.updateMaterialBlur(kotlin.math.round(it).toInt()) },
+                        valueRange = 0f..32f,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        Text(stringResource(R.string.agclio_material_transparency),
+                            style = AntiGemDesign.typography.rowTitle, modifier = Modifier.weight(1f))
+                        Text("${manager.cardTransparency}%", style = AntiGemDesign.typography.rowSubtitle,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    DsSlider(
+                        value = manager.cardTransparency.toFloat(),
+                        onValueChange = { manager.updateCardTransparency(kotlin.math.round(it).toInt()) },
+                        valueRange = 0f..60f,
+                        modifier = Modifier.fillMaxWidth()
+                    )
                 }
                 0 -> AppearanceInlineControl(stringResource(R.string.agclio_ui_top_navigation)) {
                     val navStyleOptions = listOf(

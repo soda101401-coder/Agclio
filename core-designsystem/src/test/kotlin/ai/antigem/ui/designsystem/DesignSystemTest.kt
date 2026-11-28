@@ -71,6 +71,8 @@ class DesignSystemTest {
         assertEquals(180f, middle.second, 0.001f)
         assertEquals(90f, dsActivityArc(0.25f).second, 0.001f)
         assertEquals(90f, dsActivityArc(0.75f).second, 0.001f)
+        assertEquals(28.125f, dsActivityArc(0.125f).second, 0.001f)
+        assertEquals(28.125f, dsActivityArc(0.875f).second, 0.001f)
         assertEquals(start.second, end.second, 0.001f)
         assertEquals(0f, (end.first - start.first) % 360f, 0.001f)
     }

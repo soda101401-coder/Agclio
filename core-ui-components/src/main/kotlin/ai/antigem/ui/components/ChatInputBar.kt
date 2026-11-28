@@ -1,5 +1,7 @@
 package ai.antigem.ui.components
 
+import ai.antigem.ui.designsystem.DsProgressRing
+import ai.antigem.ui.designsystem.DsProgress
 import ai.antigem.ui.designsystem.DsRoundedIcons
 import ai.antigem.ui.designsystem.DsIconButton
 import ai.antigem.ui.designsystem.DsLoadingRow
@@ -411,15 +413,9 @@ fun ChatInputBar(
                                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                                                         maxLines = 1
                                                     )
-                                                    LinearProgressIndicator(
-                                                        progress = { copyProgress },
-                                                        modifier = Modifier
-                                                            .width(110.dp)
-                                                            .padding(top = 2.dp)
-                                                            .height(3.dp)
-                                                            .clip(RoundedCornerShape(2.dp)),
-                                                        color = AppColors.primary
-                                                    )
+                                                    DsProgress(progress = copyProgress,
+                                                        modifier = Modifier.width(110.dp).padding(top = 2.dp),
+                                                        trackHeight = 3.dp)
                                                 } else if (att.reference && att.size > 0) {
                                                     Text(
                                                         text = ai.antigem.data.files.FileKinds.formatSize(att.size),
@@ -491,29 +487,8 @@ fun ChatInputBar(
                                     Spacer(modifier = Modifier.width(5.dp))
                                     val ringColor = ai.antigem.ui.models.quotaLeftColor(left)
                                     val trackColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.14f)
-                                    androidx.compose.foundation.Canvas(
-                                        modifier = Modifier.size(14.dp)
-                                    ) {
-                                        val strokePx = 2.dp.toPx()
-                                        val stroke = androidx.compose.ui.graphics.drawscope.Stroke(
-                                            width = strokePx,
-                                            cap = androidx.compose.ui.graphics.StrokeCap.Round
-                                        )
-                                        drawArc(
-                                            color = trackColor,
-                                            startAngle = 0f,
-                                            sweepAngle = 360f,
-                                            useCenter = false,
-                                            style = stroke
-                                        )
-                                        drawArc(
-                                            color = ringColor,
-                                            startAngle = -90f,
-                                            sweepAngle = 360f * left.coerceIn(0f, 1f),
-                                            useCenter = false,
-                                            style = stroke
-                                        )
-                                    }
+                                    DsProgressRing(progress = left, diameter = 14.dp,
+                                        strokeWidth = 2.dp, color = ringColor, trackColor = trackColor)
                                 }
 
                                 Spacer(modifier = Modifier.width(2.dp))
@@ -539,7 +514,7 @@ fun ChatInputBar(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Icon(
-                                imageVector = Icons.Outlined.ImageNotSupported,
+                                imageVector = DsRoundedIcons.ImageOff,
                                 contentDescription = null,
                                 tint = AppColors.primary,
                                 modifier = Modifier.size(14.dp)

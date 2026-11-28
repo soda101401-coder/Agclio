@@ -88,7 +88,7 @@ fun SummaryModelPickerDialog(
                     Spacer(modifier = Modifier.height(AntiGemDesign.spacing.sm))
                     DsHintBanner(
                         text = stringResource(R.string.summary_model_picker_dialog_failed, errorMessage.toString()),
-                        icon = Icons.Outlined.ErrorOutline,
+                        icon = DsRoundedIcons.Error,
                         tone = DsStatusTone.DANGER
                     )
                 }

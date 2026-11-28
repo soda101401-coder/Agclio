@@ -3,6 +3,7 @@ package ai.antigem.ui.claude
 import ai.antigem.ui.designsystem.DsGroupedCard
 
 import ai.antigem.ui.designsystem.DsStatusTone
+import ai.antigem.ui.designsystem.DsStatusPill
 
 import ai.antigem.ui.designsystem.DsHintBanner
 
@@ -43,7 +44,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.CheckCircle
@@ -53,7 +53,6 @@ import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.ErrorOutline
-import androidx.compose.material.icons.outlined.NetworkCheck
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -202,7 +201,6 @@ fun ProvidersPage(deps: ClaudeSettingsDeps) {
                     kind = DsButtonKind.TEXT,
                     enabled = !importing,
                     loading = importing,
-                    contentColor = AppColors.primary,
                     onClick = {
                         importing = true
                         backend.importSettingsProvider { err ->
@@ -232,32 +230,21 @@ fun ProvidersPage(deps: ClaudeSettingsDeps) {
                 DsButton(
                     text = if (preset.label == "Custom") stringResource(R.string.claude_providers_page_custom) else "+ ${preset.label}",
                     onClick = { editing = preset.provider },
-                    kind = DsButtonKind.OUTLINE
+                    kind = DsButtonKind.SECONDARY
                 )
             } else {
-                Surface(
+                DsButton(
+                    text = "+ ${preset.label}",
                     onClick = { editing = preset.provider },
-                    shape = RoundedCornerShape(AntiGemDesign.radii.pill),
-                    color = androidx.compose.ui.graphics.Color.Transparent,
-                    border = BorderStroke(AntiGemDesign.borders.thin, MaterialTheme.colorScheme.outline)
-                ) {
-                    Row(
-                        Modifier.padding(horizontal = 14.dp, vertical = 9.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
+                    kind = DsButtonKind.SECONDARY,
+                    leadingContent = {
                         ai.antigem.ui.components.BrandLogo(
                             spec = providerMark,
                             size = 15.dp,
                             tone = ai.antigem.ui.components.BrandLogoTone.BrandColor
                         )
-                        Spacer(Modifier.width(6.dp))
-                        Text(
-                            "+ ${preset.label}",
-                            style = MaterialTheme.typography.labelLarge.copy(fontSize = 14.sp, fontWeight = FontWeight.SemiBold),
-                            color = MaterialTheme.colorScheme.onSurface
-                        )
                     }
-                }
+                )
             }
         }
     }
@@ -388,8 +375,7 @@ private fun ProviderCard(
             DsButton(
                 text = if (expanded) stringResource(R.string.claude_providers_page_show_fewer) else stringResource(R.string.claude_providers_page_show_all, p.models.size.toString()),
                 onClick = { expanded = !expanded },
-                kind = DsButtonKind.TEXT,
-                contentColor = AppColors.primary
+                kind = DsButtonKind.TEXT
             )
         }
         DsButton(
@@ -398,8 +384,7 @@ private fun ProviderCard(
             kind = DsButtonKind.TEXT,
             enabled = !testing,
             loading = testing,
-            leadingIcon = Icons.Outlined.NetworkCheck,
-            contentColor = AppColors.primary
+            leadingIcon = DsRoundedIcons.Gauge
         )
         result?.let { TestResultView(it) }
     }
@@ -407,10 +392,7 @@ private fun ProviderCard(
 
 @Composable
 private fun Badge(text: String) {
-    Text(
-        text, style = AntiGemDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.onSurfaceVariant,
-        modifier = Modifier.clip(RoundedCornerShape(6.dp)).background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.07f)).padding(horizontal = 7.dp, vertical = 3.dp)
-    )
+    DsStatusPill(label = text)
 }
 
 @Composable
@@ -418,7 +400,7 @@ private fun TestResultView(r: ClaudeProviderTestResult) {
     val color = if (r.ok) QuotaGreen else QuotaRed
     DsGroupedCard {
         Row(Modifier.padding(10.dp), verticalAlignment = Alignment.Top) {
-            Icon(if (r.ok) Icons.Outlined.CheckCircle else Icons.Outlined.ErrorOutline, null, tint = color, modifier = Modifier.size(18.dp))
+            Icon(if (r.ok) DsRoundedIcons.Success else DsRoundedIcons.Error, null, tint = color, modifier = Modifier.size(18.dp))
             Spacer(Modifier.width(8.dp))
             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 if (r.ok) {
@@ -650,10 +632,10 @@ private fun ProviderEditor(
                         DsButton(
                             text = stringResource(R.string.claude_providers_page_test_connection),
                             onClick = { runTest(models.firstOrNull()?.id ?: newModel.trim()) },
-                            kind = DsButtonKind.OUTLINE,
+                            kind = DsButtonKind.SECONDARY,
                             enabled = !testing && baseUrl.isNotBlank(),
                             loading = testing,
-                            leadingIcon = Icons.Outlined.NetworkCheck
+                            leadingIcon = DsRoundedIcons.Gauge
                         )
                         Text(
                             stringResource(R.string.claude_providers_page_sends_one_short_message_to_with_these, (models.firstOrNull()?.id ?: "下面输入的模型 ID").toString()),
@@ -684,7 +666,7 @@ private fun ProviderEditor(
                             DsButton(
                                 text = stringResource(R.string.claude_providers_page_fetch_the_provider_s_list),
                                 onClick = { runFetch() },
-                                kind = DsButtonKind.OUTLINE,
+                                kind = DsButtonKind.SECONDARY,
                                 enabled = canFetch && !fetching && baseUrl.isNotBlank(),
                                 loading = fetching,
                                 leadingIcon = DsRoundedIcons.Download
@@ -703,8 +685,7 @@ private fun ProviderEditor(
                             text = if (mapping == null) stringResource(R.string.claude_providers_page_field_mapping_pagination) else stringResource(R.string.claude_providers_page_field_mapping_pagination_customised),
                             onClick = { showMapping = true },
                             kind = DsButtonKind.TEXT,
-                            enabled = canFetch,
-                            contentColor = AppColors.primary
+                            enabled = canFetch
                         )
                         fetchError?.let { msg ->
                             DsHintBanner(text = stringResource(R.string.claude_providers_page_could_not_fetch_the_models) + "\n" + msg, tone = DsStatusTone.DANGER)
@@ -734,8 +715,7 @@ private fun ProviderEditor(
                                     text = stringResource(R.string.claude_providers_page_test),
                                     onClick = { runTest(m.id) },
                                     kind = DsButtonKind.TEXT,
-                                    enabled = !testing,
-                                    contentColor = AppColors.primary
+                                    enabled = !testing
                                 )
                                 DsIconButton(icon = DsRoundedIcons.Edit, label = stringResource(R.string.claude_providers_page_edit_model), iconSize = 16.dp, modifier = Modifier.size(32.dp), onClick = { editingModel = m })
                                 DsIconButton(icon = DsRoundedIcons.Close, label = stringResource(R.string.claude_providers_page_remove_model), iconSize = 16.dp, modifier = Modifier.size(32.dp), onClick = { models = models - m })

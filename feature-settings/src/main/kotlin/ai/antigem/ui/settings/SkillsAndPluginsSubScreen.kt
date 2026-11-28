@@ -1,5 +1,6 @@
 package ai.antigem.ui.settings
 
+import ai.antigem.ui.designsystem.dsSoftSelectedFill
 import ai.antigem.ui.designsystem.DsActivityIndicator
 
 import ai.antigem.ui.designsystem.DsRoundedIcons
@@ -26,7 +27,6 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
@@ -109,7 +109,7 @@ fun SkillsAndPluginsSubScreen(
             if (!errorMessage.isNullOrBlank()) {
                 DsHintBanner(
                     text = errorMessage,
-                    icon = Icons.Default.Warning,
+                    icon = DsRoundedIcons.Warning,
                     tone = DsStatusTone.DANGER,
                     actionLabel = stringResource(R.string.browser_screen_dismiss),
                     onAction = onClearStatus
@@ -119,7 +119,7 @@ fun SkillsAndPluginsSubScreen(
             if (!statusMessage.isNullOrBlank()) {
                 DsHintBanner(
                     text = statusMessage,
-                    icon = Icons.Default.CheckCircle,
+                    icon = DsRoundedIcons.Success,
                     tone = DsStatusTone.SUCCESS,
                     actionLabel = stringResource(R.string.browser_screen_dismiss),
                     onAction = onClearStatus
@@ -130,7 +130,7 @@ fun SkillsAndPluginsSubScreen(
             val navTabs = listOf(
                 Triple(0, stringResource(R.string.skills_and_plugins_sub_screen_skills, skills.size.toString()), DsRoundedIcons.Skills),
                 Triple(1, stringResource(R.string.skills_and_plugins_sub_screen_plugins, installedPlugins.size.toString()), DsRoundedIcons.Extensions),
-                Triple(2, stringResource(R.string.skills_and_plugins_sub_screen_store), Icons.Outlined.Storefront)
+                Triple(2, stringResource(R.string.skills_and_plugins_sub_screen_store), DsRoundedIcons.Store)
             )
             val navIcons = remember(navTabs) { navTabs.associate { it.first to it.third } }
             ai.antigem.ui.designsystem.DsSlidingSelector(
@@ -462,10 +462,10 @@ private fun InstalledPluginCard(
                         modifier = Modifier
                             .size(36.dp)
                             .clip(RoundedCornerShape(8.dp))
-                            .background(AppColors.info.copy(alpha = 0.12f)),
+                            .background(dsSoftSelectedFill()),
                         contentAlignment = Alignment.Center
                     ) {
-                        Icon(DsRoundedIcons.Extensions, contentDescription = null, tint = AppColors.info, modifier = Modifier.size(20.dp))
+                        Icon(DsRoundedIcons.Extensions, contentDescription = null, tint = MaterialTheme.colorScheme.onSurface, modifier = Modifier.size(20.dp))
                     }
                 }
 

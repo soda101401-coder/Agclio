@@ -1,5 +1,6 @@
 package ai.antigem.ui.run
 
+import ai.antigem.ui.designsystem.DsActivityIndicator
 import ai.antigem.ui.designsystem.DsRoundedIcons
 
 import ai.antigem.core.resources.R
@@ -22,7 +23,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
@@ -726,7 +726,7 @@ private fun Banner(text: String, color: Color) {
     }
     DsHintBanner(
         text = text,
-        icon = if (tone == DsStatusTone.DANGER) Icons.Outlined.ErrorOutline else Icons.Outlined.WarningAmber,
+        icon = if (tone == DsStatusTone.DANGER) DsRoundedIcons.Error else DsRoundedIcons.Warning,
         tone = tone,
         modifier = Modifier.padding(vertical = 2.dp)
     )
@@ -960,12 +960,11 @@ private fun StatusDot(status: RunStatus, modifier: Modifier = Modifier) {
             Icon(DsRoundedIcons.Play, stringResource(R.string.run_screen_runs),
                 tint = DsRoundedIcons.foreground(), modifier = modifier)
         } else {
-            CircularProgressIndicator(modifier, strokeWidth = AntiGemDesign.borders.strong,
-                color = DsRoundedIcons.foreground())
+            DsActivityIndicator(modifier, color = DsRoundedIcons.foreground())
         }
-        RunStatus.SUCCEEDED -> Icon(Icons.Filled.CheckCircle, stringResource(R.string.browser_screen_done), tint = AppColors.success, modifier = modifier)
-        RunStatus.FAILED -> Icon(Icons.Filled.Error, stringResource(R.string.agent_tool_call_card_failed), tint = AppColors.danger, modifier = modifier)
-        RunStatus.STOPPED -> Icon(Icons.Filled.StopCircle, stringResource(R.string.run_screen_stopped), tint = AppColors.editorMuted, modifier = modifier)
+        RunStatus.SUCCEEDED -> Icon(DsRoundedIcons.Success, stringResource(R.string.browser_screen_done), tint = AppColors.success, modifier = modifier)
+        RunStatus.FAILED -> Icon(DsRoundedIcons.Error, stringResource(R.string.agent_tool_call_card_failed), tint = AppColors.danger, modifier = modifier)
+        RunStatus.STOPPED -> Icon(DsRoundedIcons.Stop, stringResource(R.string.run_screen_stopped), tint = AppColors.editorMuted, modifier = modifier)
     }
 }
 
@@ -1036,12 +1035,12 @@ private fun RunBubble(runs: List<RunEntry>, seen: Set<String>) {
                     when {
                         running > 0 -> {
                             if (!AntiGemDesign.reducedMotion) {
-                                CircularProgressIndicator(Modifier.size(44.dp), strokeWidth = AntiGemDesign.borders.strong, color = ring)
+                                DsActivityIndicator(Modifier.size(36.dp), color = ring)
                             }
                             Icon(DsRoundedIcons.Play, stringResource(R.string.run_screen_runs), tint = ring, modifier = Modifier.size(22.dp))
                         }
                         failed -> Icon(DsRoundedIcons.Close, stringResource(R.string.run_screen_a_run_failed), tint = AppColors.danger, modifier = Modifier.size(26.dp))
-                        else -> Icon(Icons.Filled.Check, stringResource(R.string.run_screen_runs_finished), tint = AppColors.success, modifier = Modifier.size(26.dp))
+                        else -> Icon(DsRoundedIcons.Check, stringResource(R.string.run_screen_runs_finished), tint = AppColors.success, modifier = Modifier.size(26.dp))
                     }
                 }
             }

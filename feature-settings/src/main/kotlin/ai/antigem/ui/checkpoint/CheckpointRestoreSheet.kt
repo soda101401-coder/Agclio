@@ -1,5 +1,8 @@
 package ai.antigem.ui.checkpoint
 
+import ai.antigem.ui.designsystem.DsHintBanner
+import ai.antigem.ui.designsystem.DsStatusPill
+import ai.antigem.ui.designsystem.DsStatusTone
 import ai.antigem.ui.designsystem.DsIndeterminateTrack
 
 import ai.antigem.theme.AntiGemDesign
@@ -20,20 +23,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.outlined.Undo
-import androidx.compose.material.icons.outlined.AddCircleOutline
-import androidx.compose.material.icons.outlined.ChatBubbleOutline
-import androidx.compose.material.icons.outlined.CheckCircle
-import androidx.compose.material.icons.outlined.Edit
-import androidx.compose.material.icons.outlined.ErrorOutline
-import androidx.compose.material.icons.outlined.ExpandLess
-import androidx.compose.material.icons.outlined.ExpandMore
-import androidx.compose.material.icons.outlined.FolderCopy
-import androidx.compose.material.icons.outlined.History
-import androidx.compose.material.icons.outlined.Info
-import androidx.compose.material.icons.outlined.RemoveCircleOutline
-import androidx.compose.material.icons.outlined.WarningAmber
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -128,7 +117,7 @@ fun CheckpointRestoreSheet(
                 SheetState.Loading -> Busy("正在把项目与该检查点对比…")
                 SheetState.Working -> Busy("正在还原…")
                 is SheetState.Failed -> {
-                    Notice(Icons.Outlined.ErrorOutline, AppColors.danger, s.message)
+                    Notice(DsRoundedIcons.Error, AppColors.danger, s.message)
                     Spacer(Modifier.height(12.dp))
                     DsActionPair(
                         secondaryLabel = stringResource(R.string.accounts_ui_close),
@@ -142,10 +131,10 @@ fun CheckpointRestoreSheet(
                     PreviewBody(projectPath, checkpoint, pv, files = mode.files)
                     if (agentBusy) {
                         Spacer(Modifier.height(10.dp))
-                        Notice(Icons.Outlined.WarningAmber, AppColors.danger, "智能体还在这个对话里工作。请先停止它，再还原。")
+                        Notice(DsRoundedIcons.Warning, AppColors.danger, "智能体还在这个对话里工作。请先停止它，再还原。")
                     } else if (otherRunningChats > 0) {
                         Spacer(Modifier.height(10.dp))
-                        Notice(Icons.Outlined.WarningAmber, AppColors.warning,
+                        Notice(DsRoundedIcons.Warning, AppColors.warning,
                             "$otherRunningChats 个其他对话仍在这个项目中运行，还原后可能再次改动文件。")
                     }
                     if (onRestoreChat != null) {
@@ -161,7 +150,7 @@ fun CheckpointRestoreSheet(
                                     selected = m == mode,
                                     icon = when (m) {
                                         RestoreMode.CHAT_AND_FILES -> DsRoundedIcons.History
-                                        RestoreMode.FILES -> Icons.Outlined.FolderCopy
+                                        RestoreMode.FILES -> DsRoundedIcons.FolderRestore
                                         RestoreMode.CHAT -> DsRoundedIcons.Chat
                                     },
                                     onClick = { mode = m }
@@ -213,7 +202,7 @@ fun CheckpointRestoreSheet(
                 is SheetState.Done -> DoneBody(s, projectPath, onDismiss, onUndone = { state = SheetState.Undone }, onUndoing = { state = SheetState.Working },
                     onUndoFailed = { state = SheetState.Failed(it) })
                 SheetState.Undone -> {
-                    Notice(Icons.Outlined.CheckCircle, AppColors.success, "已撤销还原：文件恢复到了还原前的样子。")
+                    Notice(DsRoundedIcons.Success, AppColors.success, "已撤销还原：文件恢复到了还原前的样子。")
                     Spacer(Modifier.height(14.dp))
                     DsButton(text = stringResource(R.string.browser_screen_done), onClick = onDismiss, kind = DsButtonKind.PRIMARY, modifier = Modifier.fillMaxWidth())
                 }
@@ -260,14 +249,15 @@ private fun Busy(text: String) {
 
 @Composable
 internal fun Notice(icon: ImageVector, color: Color, text: String) {
-    Row(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(color.copy(alpha = 0.10f)).padding(horizontal = 12.dp, vertical = 10.dp),
-        verticalAlignment = Alignment.Top
-    ) {
-        Icon(icon, null, tint = color, modifier = Modifier.size(17.dp).padding(top = 1.dp))
-        Spacer(Modifier.width(9.dp))
-        Text(text, fontSize = 12.5.sp, lineHeight = 17.sp, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.85f))
-    }
+    DsHintBanner(text = text, icon = icon, tone = checkpointTone(color), preserveIcon = true)
+}
+
+@Composable
+private fun checkpointTone(color: Color): DsStatusTone = when (color) {
+    AppColors.danger -> DsStatusTone.DANGER
+    AppColors.warning -> DsStatusTone.WARNING
+    AppColors.success -> DsStatusTone.SUCCESS
+    else -> DsStatusTone.NEUTRAL
 }
 
 @Composable
@@ -279,12 +269,12 @@ private fun PreviewBody(projectPath: String, cp: CheckpointSummary, pv: Checkpoi
         return
     }
     if (pv.files.isEmpty()) {
-        Notice(Icons.Outlined.CheckCircle, AppColors.success, "文件没有变化：项目文件已经和这个时间点一致。")
+        Notice(DsRoundedIcons.Success, AppColors.success, "文件没有变化：项目文件已经和这个时间点一致。")
     } else {
         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             if (pv.modified > 0) CountChip(DsRoundedIcons.Edit, AppColors.warning, "${pv.modified} 个已修改")
-            if (pv.recreated > 0) CountChip(Icons.Outlined.AddCircleOutline, AppColors.success, "${pv.recreated} 个将恢复")
-            if (pv.deleted > 0) CountChip(Icons.Outlined.RemoveCircleOutline, AppColors.danger, "${pv.deleted} 个被删除")
+            if (pv.recreated > 0) CountChip(DsRoundedIcons.Add, AppColors.success, "${pv.recreated} 个将恢复")
+            if (pv.deleted > 0) CountChip(DsRoundedIcons.Remove, AppColors.danger, "${pv.deleted} 个被删除")
         }
         Spacer(Modifier.height(10.dp))
         Surface(shape = RoundedCornerShape(14.dp), color = MaterialTheme.colorScheme.surfaceContainerLow, modifier = Modifier.fillMaxWidth()) {
@@ -303,7 +293,7 @@ private fun PreviewBody(projectPath: String, cp: CheckpointSummary, pv: Checkpoi
         Spacer(Modifier.height(10.dp))
         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
             shown.forEach { w ->
-                Notice(Icons.Outlined.WarningAmber, if (w.kind == "other_chats" || w.kind == "mid_turn" || w.kind == "late") AppColors.warning else AppColors.info, w.text)
+                Notice(DsRoundedIcons.Warning, if (w.kind == "other_chats" || w.kind == "mid_turn" || w.kind == "late") AppColors.warning else AppColors.info, w.text)
             }
             if (pv.laterChats.isNotEmpty()) {
                 Column(Modifier.padding(start = 6.dp)) {
@@ -330,14 +320,8 @@ private fun PreviewBody(projectPath: String, cp: CheckpointSummary, pv: Checkpoi
 
 @Composable
 private fun CountChip(icon: ImageVector, color: Color, text: String) {
-    Row(
-        Modifier.clip(RoundedCornerShape(50)).background(color.copy(alpha = 0.12f)).padding(horizontal = 10.dp, vertical = 5.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Icon(icon, null, tint = color, modifier = Modifier.size(14.dp))
-        Spacer(Modifier.width(5.dp))
-        Text(text, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = color)
-    }
+    DsStatusPill(label = text, tone = checkpointTone(color), icon = icon,
+        numeric = true, preserveIcon = true)
 }
 
 @Composable
@@ -346,8 +330,8 @@ private fun FileRow(projectPath: String, checkpointId: String, f: CheckpointFile
     var diff by remember { mutableStateOf<String?>(null) }
     var diffError by remember { mutableStateOf<String?>(null) }
     val (icon, color, label) = when (f.change) {
-        "deleted" -> Triple(Icons.Outlined.RemoveCircleOutline, AppColors.danger, "已删除")
-        "recreated" -> Triple(Icons.Outlined.AddCircleOutline, AppColors.success, "将恢复")
+        "deleted" -> Triple(DsRoundedIcons.Remove, AppColors.danger, "已删除")
+        "recreated" -> Triple(DsRoundedIcons.Add, AppColors.success, "将恢复")
         else -> Triple(DsRoundedIcons.Edit, AppColors.warning, "已修改")
     }
     LaunchedEffect(open) {
@@ -437,7 +421,7 @@ private fun DoneBody(
     )
     Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
         Box(Modifier.size(56.dp).clip(CircleShape).background(AppColors.success.copy(alpha = 0.14f)), contentAlignment = Alignment.Center) {
-            Icon(Icons.Outlined.CheckCircle, null, tint = AppColors.success, modifier = Modifier.size(32.dp))
+            Icon(DsRoundedIcons.Success, null, tint = AppColors.success, modifier = Modifier.size(32.dp))
         }
         Spacer(Modifier.height(10.dp))
         Text(if (r.errors.isEmpty()) stringResource(R.string.checkpoint_restore_sheet_files_restored) else stringResource(R.string.checkpoint_restore_sheet_files_restored_with_problems), fontSize = 16.sp, fontWeight = FontWeight.Bold)
@@ -452,7 +436,7 @@ private fun DoneBody(
     }
     if (r.errors.isNotEmpty()) {
         Spacer(Modifier.height(10.dp))
-        Notice(Icons.Outlined.ErrorOutline, AppColors.danger, r.errors.take(8).joinToString("\n") + if (r.errors.size > 8) "\n… 还有 ${r.errors.size - 8} 条" else "")
+        Notice(DsRoundedIcons.Error, AppColors.danger, r.errors.take(8).joinToString("\n") + if (r.errors.size > 8) "\n… 还有 ${r.errors.size - 8} 条" else "")
     }
     Spacer(Modifier.height(16.dp))
     val undo = r.undoId

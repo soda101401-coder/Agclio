@@ -1,5 +1,6 @@
 package ai.antigem.ui.components
 
+import ai.antigem.ui.designsystem.DsActivityIndicator
 import ai.antigem.ui.designsystem.DsRoundedIcons
 
 import androidx.compose.animation.AnimatedVisibility
@@ -23,8 +24,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.Reply
 import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.Code
@@ -420,7 +419,7 @@ private fun FileDiffEntrySection(entry: FileDiffEntry, eventId: String, links: F
             entry.removedLines?.takeIf { it > 0 }?.let { DiffStatBadge("-$it", AppColors.danger) }
             if (quoteHandler != null && entry.diffPreview.isNotBlank()) {
                 ai.antigem.ui.designsystem.DsIconButton(
-                    icon = Icons.AutoMirrored.Filled.Reply, label = stringResource(R.string.agclio_gesture_quote),
+                    icon = DsRoundedIcons.Reply, label = stringResource(R.string.agclio_gesture_quote),
                     onClick = { quoteHandler("${entry.path}\n${entry.diffPreview}") }, modifier = Modifier.size(32.dp)
                 )
             }
@@ -694,10 +693,10 @@ fun TurnExecutionSummaryCard(
         modifier = modifier, compact = true,
         leading = {
             if (isRunning && !AntiGemDesign.reducedMotion) {
-                CircularProgressIndicator(modifier = Modifier.size(14.dp), strokeWidth = 1.8.dp)
+                DsActivityIndicator(diameter = 14.dp)
             } else {
                 Icon(
-                    imageVector = if (!isRunning && stepCount > 0) Icons.Outlined.CheckCircle else DsRoundedIcons.Agent,
+                    imageVector = if (!isRunning && stepCount > 0) DsRoundedIcons.Success else DsRoundedIcons.Agent,
                     contentDescription = null,
                     tint = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.size(15.dp)

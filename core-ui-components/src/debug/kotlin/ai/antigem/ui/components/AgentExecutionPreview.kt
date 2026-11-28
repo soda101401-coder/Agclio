@@ -49,7 +49,7 @@ private fun AgentExecutionPreview() {
                                     if (index == 2 && stage == 1 && !AntiGemDesign.reducedMotion) {
                                         CircularProgressIndicator(Modifier.size(AntiGemDesign.iconSizes.sm),
                                             strokeWidth = AntiGemDesign.borders.strong)
-                                    } else Icon(Icons.Rounded.Check, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    } else Icon(DsRoundedIcons.Check, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
                                 })
                             }
                         }

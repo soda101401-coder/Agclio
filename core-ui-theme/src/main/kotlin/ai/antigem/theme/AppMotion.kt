@@ -56,8 +56,10 @@ object AppMotion {
         const val NORMAL = 220
         const val EMPHASIZED = 300
         const val SLOW = 380
-        const val SKELETON_CYCLE = 1100
-        const val ACTIVITY_RING_CYCLE = 2000
+        const val SKELETON_CYCLE = 1400
+        const val ACTIVITY_RING_CYCLE = 1750
+        const val ACTIVITY_DELAY = 150
+        const val INDETERMINATE_TRACK_CYCLE = 1750
 
         fun resolve(durationMs: Int, reducedMotion: Boolean): Int =
             if (reducedMotion) INSTANT else durationMs

@@ -25,7 +25,6 @@ import ai.antigem.theme.isAppInDarkTheme
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
@@ -153,7 +152,7 @@ fun InteractiveUiView(
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Icon(
-                        imageVector = Icons.Default.SmartButton,
+                        imageVector = DsRoundedIcons.Touch,
                         contentDescription = null,
                         tint = AppColors.primary,
                         modifier = Modifier.size(17.dp)
@@ -314,7 +313,7 @@ fun InteractiveUiView(
                     ) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Icon(
-                                imageVector = Icons.Default.SmartButton,
+                                imageVector = DsRoundedIcons.Touch,
                                 contentDescription = null,
                                 tint = AppColors.primary,
                                 modifier = Modifier.size(20.dp)

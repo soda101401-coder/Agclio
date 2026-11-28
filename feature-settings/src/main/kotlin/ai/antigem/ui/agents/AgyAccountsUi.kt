@@ -1,5 +1,7 @@
 package ai.antigem.ui.agents
 
+import ai.antigem.ui.designsystem.dsSoftSelectedFill
+import ai.antigem.ui.designsystem.DsHintBanner
 import ai.antigem.ui.designsystem.DsActivityIndicator
 
 import ai.antigem.ui.designsystem.DsRoundedIcons
@@ -14,6 +16,7 @@ import ai.antigem.data.remote.AgyHubClient
 import ai.antigem.ui.components.AppToastHelper
 import ai.antigem.ui.components.ChatToastType
 import ai.antigem.core.resources.R
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -29,7 +32,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import ai.antigem.ui.designsystem.DsButton
 import ai.antigem.ui.designsystem.DsButtonKind
@@ -150,11 +152,11 @@ fun AgyAccountsCard(
             )
             DsExpandableContent(expanded = expanded) {
             Column {
-            if (busy) DsActivityIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
+            if (busy) DsActivityIndicator(diameter = 14.dp)
             when {
                 st == null && error != null -> {
-                    Text(error.orEmpty(), fontSize = 12.5.sp, color = MaterialTheme.colorScheme.error)
-                    DsButton(text = stringResource(R.string.chat_screen_retry), onClick = { AgyAccounts.refresh() }, kind = DsButtonKind.TEXT)
+                    DsHintBanner(text = error.orEmpty(), tone = DsStatusTone.DANGER,
+                        actionLabel = stringResource(R.string.chat_screen_retry), onAction = { AgyAccounts.refresh() })
                 }
                 st == null -> DsLoadingRow(stringResource(R.string.upgrade_201_loading))
                 !st.supported -> Text(
@@ -168,7 +170,7 @@ fun AgyAccountsCard(
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Column(Modifier.weight(1f)) {
                                 Text(st.current.email.ifBlank { stringResource(R.string.upgrade_201_signed_in_account) }, fontWeight = FontWeight.SemiBold, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                Text(stringResource(R.string.upgrade_201_signed_in_not_saved), fontSize = 11.5.sp, color = MaterialTheme.colorScheme.tertiary)
+                                Text(stringResource(R.string.upgrade_201_signed_in_not_saved), fontSize = 11.5.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
                             DsButton(
                                 text = stringResource(R.string.upgrade_201_save),
@@ -185,21 +187,22 @@ fun AgyAccountsCard(
                     st.accounts.forEach { acc ->
                         Spacer(Modifier.height(8.dp))
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            Surface(shape = CircleShape, color = MaterialTheme.colorScheme.primary.copy(alpha = 0.15f), modifier = Modifier.size(30.dp)) {
-                                Box(contentAlignment = Alignment.Center) {
-                                    Text(acc.name.trim().take(1).uppercase().ifBlank { "?" }, fontWeight = FontWeight.Bold, fontSize = 13.sp, color = MaterialTheme.colorScheme.primary)
-                                }
+                            Box(
+                                modifier = Modifier.size(30.dp).background(dsSoftSelectedFill(), CircleShape),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(acc.name.trim().take(1).uppercase().ifBlank { "?" }, fontWeight = FontWeight.Bold, fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurface)
                             }
                             Spacer(Modifier.width(10.dp))
                             Column(Modifier.weight(1f)) {
                                 Text(acc.name, fontWeight = FontWeight.SemiBold, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                 Text(
                                     if (acc.active) stringResource(R.string.upgrade_201_signed_in_now) else stringResource(R.string.upgrade_201_last_used, formatAccountTime(acc.usedAt.takeIf { it > 0 } ?: acc.savedAt)),
-                                    fontSize = 11.5.sp, color = if (acc.active) MaterialTheme.colorScheme.primary else subtle
+                                    fontSize = 11.5.sp, color = subtle
                                 )
                             }
                             if (acc.active) {
-                                DsStatusPill(label = stringResource(R.string.upgrade_201_active), tone = DsStatusTone.SUCCESS)
+                                DsStatusPill(label = stringResource(R.string.upgrade_201_active), tone = DsStatusTone.SUCCESS, lifecycleDot = true)
                             } else {
                                 DsButton(text = stringResource(R.string.upgrade_201_switch), enabled = !busy, kind = DsButtonKind.TEXT, onClick = { switchTo(acc) })
                             }
@@ -226,7 +229,7 @@ fun AgyAccountsCard(
                         Text(stringResource(R.string.upgrade_201_no_saved_accounts), fontSize = 12.5.sp, color = subtle)
                     }
                     Spacer(Modifier.height(10.dp))
-                    if (error != null) Text(error.orEmpty(), fontSize = 11.5.sp, color = MaterialTheme.colorScheme.error, maxLines = 2)
+                    if (error != null) DsHintBanner(text = error.orEmpty(), tone = DsStatusTone.DANGER)
                 }
             }
             }

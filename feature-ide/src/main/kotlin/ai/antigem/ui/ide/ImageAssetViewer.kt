@@ -22,10 +22,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.BrokenImage
 import androidx.compose.material.icons.filled.Code
-import androidx.compose.material.icons.filled.Contrast
 import androidx.compose.material.icons.filled.Image
 import androidx.compose.material.icons.filled.ZoomIn
 import androidx.compose.material.icons.filled.ZoomOut
@@ -188,7 +186,7 @@ fun ImageAssetViewer(
                 }
                 is AsyncImagePainter.State.Error -> {
                     DsEmptyState(
-                        icon = Icons.Default.BrokenImage,
+                        icon = DsRoundedIcons.ImageOff,
                         title = stringResource(R.string.image_asset_viewer_could_not_preview_image_asset)
                     )
                 }
@@ -245,7 +243,7 @@ fun ImageAssetViewer(
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     // Background Canvas Switcher
                     DsIconButton(
-                        icon = Icons.Default.Contrast,
+                        icon = DsRoundedIcons.Contrast,
                         label = stringResource(R.string.image_asset_viewer_toggle_background),
                         onClick = { bgMode = (bgMode + 1) % 3 },
                         tint = when (bgMode) {
