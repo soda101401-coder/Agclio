@@ -42,10 +42,18 @@ object RustLocalBridge {
     }
 
     /** Blocking startup. The caller owns the session and closes it on a worker thread. */
-    fun start(context: Context, workspace: File? = null, opencode: OpenCodeUpstream? = null): Session {
+    fun start(
+        context: Context,
+        workspace: File? = null,
+        opencode: OpenCodeUpstream? = null,
+        opencodeEndpointFile: File? = null
+    ): Session {
         val app = context.applicationContext
         check(packaged(app)) { "Rust local bridge is unavailable in this APK" }
         require(workspace == null || (workspace.isAbsolute && workspace.isDirectory)) { "Invalid bridge workspace" }
+        require(opencodeEndpointFile == null || (opencode == null && opencodeEndpointFile.isAbsolute)) {
+            "OpenCode requires one upstream source and an absolute endpoint path"
+        }
         val token = AuthPreferences.generateRandomToken()
         val tokenFile = File.createTempFile("rust-bridge-", ".token", app.cacheDir)
         try {
@@ -57,6 +65,7 @@ object RustLocalBridge {
             }
             val argv = buildList {
                 addAll(listOf(executable(app).absolutePath, "--port", "0", "--token-file", tokenFile.absolutePath))
+                opencodeEndpointFile?.let { addAll(listOf("--opencode-endpoint-file", it.absolutePath)) }
                 opencode?.let {
                     addAll(listOf("--opencode-port", it.port.toString(), "--opencode-password-file", it.passwordFile.absolutePath))
                 }

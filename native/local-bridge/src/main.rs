@@ -95,13 +95,16 @@ struct Ready {
 #[tokio::main(flavor = "current_thread")]
 async fn main() -> Result<(), Box<dyn Error>> {
     let args: Vec<_> = env::args().skip(1).collect();
-    let (port, auth, opencode) = match args.as_slice() {
+    let (port, auth, mut opencode) = match args.as_slice() {
         [flag, port] if flag == "--port" => (port, None, None),
         [flag, port, token_flag, token_file, rest @ ..]
             if flag == "--port" && token_flag == "--token-file" =>
         {
             let upstream = match rest {
                 [] => None,
+                [flag, file] if flag == "--opencode-endpoint-file" => {
+                    Some(opencode_proxy::OpenCodeProxy::published(file.into())?)
+                }
                 [port_flag, upstream_port, credential_flag, credential_file]
                     if port_flag == "--opencode-port" && credential_flag == "--opencode-password-file" =>
                 {
@@ -111,16 +114,13 @@ async fn main() -> Result<(), Box<dyn Error>> {
             };
             (port, Some(auth::Auth::from_file(Path::new(token_file))?), upstream)
         }
-        _ => return Err("usage: agclio-local-bridge --port PORT [--token-file PATH [--opencode-port PORT --opencode-password-file PATH]]".into()),
+        _ => return Err("usage: agclio-local-bridge --port PORT [--token-file PATH [--opencode-endpoint-file PATH | --opencode-port PORT --opencode-password-file PATH]]".into()),
     };
 
     let listener = TcpListener::bind(SocketAddrV4::new(Ipv4Addr::LOCALHOST, port.parse()?)).await?;
     let address = listener.local_addr()?;
-    if opencode
-        .as_ref()
-        .is_some_and(|upstream| upstream.port() == address.port())
-    {
-        return Err("OpenCode upstream cannot be the bridge itself".into());
+    if let Some(upstream) = &mut opencode {
+        upstream.bind_listener(address.port())?;
     }
     let shutdown_requested = Arc::new(Notify::new());
     let mut app = Router::new().route("/api/health", any(health));

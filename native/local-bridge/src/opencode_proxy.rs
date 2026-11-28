@@ -7,8 +7,17 @@ use axum::{
     Json, Router,
 };
 use reqwest::{redirect::Policy, Client, Url};
+use serde::Deserialize;
 use serde_json::json;
-use std::{error::Error, fs::File, io::Read, path::Path, sync::Arc, time::Duration};
+use std::{
+    error::Error,
+    fs::{File, OpenOptions},
+    io::Read,
+    os::unix::fs::{OpenOptionsExt, PermissionsExt},
+    path::{Path, PathBuf},
+    sync::Arc,
+    time::Duration,
+};
 
 const PREFIX: &str = "/api/opencode/x";
 const HOP_HEADERS: &[&str] = &[
@@ -23,29 +32,76 @@ const HOP_HEADERS: &[&str] = &[
     "upgrade",
 ];
 
+#[derive(Deserialize)]
+struct Endpoint {
+    port: u16,
+    password: String,
+}
+
+impl Endpoint {
+    fn read(path: &Path) -> Option<Self> {
+        let file = OpenOptions::new()
+            .read(true)
+            .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
+            .open(path)
+            .ok()?;
+        let stat = file.metadata().ok()?;
+        if !stat.is_file() || stat.permissions().mode() & 0o077 != 0 {
+            return None;
+        }
+        let mut bytes = Vec::new();
+        file.take(4097).read_to_end(&mut bytes).ok()?;
+        if bytes.len() > 4096 {
+            return None;
+        }
+        let endpoint: Self = serde_json::from_slice(&bytes).ok()?;
+        if endpoint.port == 0 || endpoint.password.is_empty() {
+            return None;
+        }
+        Some(endpoint)
+    }
+}
+
+#[derive(Clone)]
+enum Upstream {
+    Fixed(Arc<Endpoint>),
+    Published(PathBuf),
+}
+
 #[derive(Clone)]
 pub(crate) struct OpenCodeProxy {
     client: Client,
-    port: u16,
-    password: Arc<str>,
+    upstream: Upstream,
+    listener_port: u16,
 }
 
 impl OpenCodeProxy {
     pub(crate) fn new(port: u16, password_file: &Path) -> Result<Self, Box<dyn Error>> {
-        if port == 0 {
-            return Err("invalid OpenCode upstream port".into());
-        }
         let mut value = String::new();
         File::open(password_file)?
             .take(4097)
             .read_to_string(&mut value)?;
         let password = value.trim_end_matches(['\r', '\n']);
-        if value.len() > 4096 || password.is_empty() {
-            return Err("invalid OpenCode password file".into());
+        if port == 0 || value.len() > 4096 || password.is_empty() {
+            return Err("invalid OpenCode upstream credentials".into());
         }
-        Ok(Self {
+        Self::with_upstream(Upstream::Fixed(Arc::new(Endpoint {
             port,
-            password: Arc::from(password),
+            password: password.to_owned(),
+        })))
+    }
+
+    pub(crate) fn published(path: PathBuf) -> Result<Self, Box<dyn Error>> {
+        if !path.is_absolute() {
+            return Err("OpenCode endpoint file must be absolute".into());
+        }
+        Self::with_upstream(Upstream::Published(path))
+    }
+
+    fn with_upstream(upstream: Upstream) -> Result<Self, Box<dyn Error>> {
+        Ok(Self {
+            upstream,
+            listener_port: 0,
             client: Client::builder()
                 .no_proxy()
                 .redirect(Policy::none())
@@ -55,21 +111,28 @@ impl OpenCodeProxy {
         })
     }
 
-    pub(crate) fn port(&self) -> u16 {
-        self.port
+    pub(crate) fn bind_listener(&mut self, port: u16) -> Result<(), &'static str> {
+        if matches!(&self.upstream, Upstream::Fixed(endpoint) if endpoint.port == port) {
+            return Err("OpenCode upstream cannot be the bridge itself");
+        }
+        self.listener_port = port;
+        Ok(())
     }
 
-    fn target(&self, request: &Request) -> Option<Url> {
-        let incoming = request.uri().path_and_query()?.as_str();
-        let suffix = incoming.strip_prefix(PREFIX)?;
-        let target = Url::parse(&format!("http://127.0.0.1:{}/api{suffix}", self.port)).ok()?;
-        // Refuse paths that normalize outside OpenCode's API namespace.
-        if target.path() == "/api" || target.path().starts_with("/api/") {
-            Some(target)
-        } else {
-            None
-        }
+    fn endpoint(&self) -> Option<Arc<Endpoint>> {
+        let endpoint = match &self.upstream {
+            Upstream::Fixed(endpoint) => endpoint.clone(),
+            Upstream::Published(path) => Arc::new(Endpoint::read(path)?),
+        };
+        (endpoint.port != self.listener_port).then_some(endpoint)
     }
+}
+
+fn target(request: &Request, port: u16) -> Option<Url> {
+    let incoming = request.uri().path_and_query()?.as_str();
+    let suffix = incoming.strip_prefix(PREFIX)?;
+    let target = Url::parse(&format!("http://127.0.0.1:{port}/api{suffix}")).ok()?;
+    (target.path() == "/api" || target.path().starts_with("/api/")).then_some(target)
 }
 
 pub(crate) fn routes<S>(upstream: OpenCodeProxy) -> Router<S>
@@ -105,14 +168,17 @@ fn failure(status: StatusCode, error: &str) -> Response {
         Json(json!({
             "success": false,
             "error": error,
-            "opencode_unavailable": status == StatusCode::BAD_GATEWAY
+            "opencode_unavailable": status.is_server_error()
         })),
     )
         .into_response()
 }
 
 async fn forward(State(upstream): State<OpenCodeProxy>, request: Request) -> Response {
-    let Some(target) = upstream.target(&request) else {
+    let Some(endpoint) = upstream.endpoint() else {
+        return failure(StatusCode::SERVICE_UNAVAILABLE, "OpenCode is not ready");
+    };
+    let Some(target) = target(&request, endpoint.port) else {
         return failure(StatusCode::BAD_REQUEST, "Invalid OpenCode API path");
     };
     let (mut parts, body) = request.into_parts();
@@ -142,7 +208,7 @@ async fn forward(State(upstream): State<OpenCodeProxy>, request: Request) -> Res
         .client
         .request(parts.method, target)
         .headers(parts.headers)
-        .basic_auth("opencode", Some(upstream.password.as_ref()));
+        .basic_auth("opencode", Some(&endpoint.password));
     let outbound = if body.is_end_stream() {
         outbound
     } else {

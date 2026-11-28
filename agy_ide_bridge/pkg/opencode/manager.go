@@ -40,7 +40,8 @@ const startTimeout = 45 * time.Second
 
 // Manager owns the OpenCode server process and serves /api/opencode/.
 type Manager struct {
-	components components.Store
+	components   components.Store
+	endpointFile string
 
 	HomeDir      string
 	WorkspaceDir string
@@ -49,6 +50,7 @@ type Manager struct {
 
 	mu        sync.Mutex
 	cmd       *exec.Cmd
+	stopping  *exec.Cmd
 	exited    chan struct{}
 	port      int
 	password  string
@@ -77,7 +79,12 @@ func NewManager(homeDir, workspaceDir, binPath string) *Manager {
 	if binPath == "~" || strings.HasPrefix(binPath, "~/") {
 		binPath = filepath.Join(homeDir, strings.TrimPrefix(binPath, "~"))
 	}
-	return &Manager{HomeDir: homeDir, WorkspaceDir: workspaceDir, BinPath: binPath, components: components.Store{Root: os.Getenv("AGCLIO_COMPONENTS_DIR")}}
+	manager := &Manager{HomeDir: homeDir, WorkspaceDir: workspaceDir, BinPath: binPath, components: components.Store{Root: os.Getenv("AGCLIO_COMPONENTS_DIR")}}
+	if path := os.Getenv("AGCLIO_OPENCODE_ENDPOINT_FILE"); filepath.IsAbs(path) {
+		manager.endpointFile = path
+		manager.clearEndpoint()
+	}
+	return manager
 }
 
 // dataDir holds the bridge's OpenCode files (custom providers and the generated config).
@@ -381,14 +388,18 @@ func (m *Manager) start() error {
 			m.addLog(sc.Text())
 		}
 	}()
-	go func() {
-		_ = cmd.Wait()
-		close(exited)
-	}()
-
 	m.mu.Lock()
 	m.cmd, m.exited, m.port, m.password, m.startedAt = cmd, exited, port, password, time.Now()
 	m.mu.Unlock()
+	go func() {
+		_ = cmd.Wait()
+		m.mu.Lock()
+		if m.cmd == cmd {
+			m.clearEndpoint()
+		}
+		close(exited)
+		m.mu.Unlock()
+	}()
 
 	deadline := time.Now().Add(startTimeout)
 	client := &http.Client{Timeout: 3 * time.Second}
@@ -404,6 +415,16 @@ func (m *Manager) start() error {
 			_, _ = io.Copy(io.Discard, resp.Body)
 			resp.Body.Close()
 			if resp.StatusCode == http.StatusOK {
+				m.mu.Lock()
+				if m.cmd != cmd || m.stopping == cmd || !m.runningLocked() {
+					m.mu.Unlock()
+					return errors.New("opencode exited while starting")
+				}
+				err := m.publishEndpoint()
+				m.mu.Unlock()
+				if err != nil {
+					m.addLog("Could not publish the private OpenCode endpoint")
+				}
 				return nil
 			}
 		}
@@ -417,6 +438,8 @@ func (m *Manager) start() error {
 func (m *Manager) Stop() {
 	m.mu.Lock()
 	cmd, exited := m.cmd, m.exited
+	m.stopping = cmd
+	m.clearEndpoint()
 	m.mu.Unlock()
 	if cmd == nil || cmd.Process == nil {
 		return

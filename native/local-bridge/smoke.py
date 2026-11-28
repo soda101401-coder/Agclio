@@ -130,9 +130,28 @@ def opencode_proxy(binary, token):
                     assert response.read() == b"\ndata: second\n\n"
                 finally:
                     connection.close()
+            endpoint = token.with_name("opencode-endpoint.json")
+            with start(binary, "--token-file", str(token), "--opencode-endpoint-file", str(endpoint)) as (port, _):
+                path = "/api/opencode/x/session"
+                assert request(port, path, headers)[0] == 503
+                for password in ("first-generation", "second-generation"):
+                    stage = endpoint.with_suffix(".new")
+                    stage.write_text(json.dumps({"port": upstream.server_port, "password": password}))
+                    stage.chmod(0o600)
+                    stage.replace(endpoint)
+                    status, _, body = request(port, path, headers, "POST", b"fixture")
+                    expected = base64.b64encode(f"opencode:{password}".encode()).decode()
+                    assert status == 201 and json.loads(body)["auth"] == f"Basic {expected}"
+                endpoint.chmod(0o644)
+                assert request(port, path, headers)[0] == 503
+                endpoint.unlink()
+                assert request(port, path, headers)[0] == 503
                 upstream.shutdown()
                 upstream.server_close()
-                status, _, body = request(port, base + "/event", headers)
+                stage.write_text(json.dumps({"port": upstream.server_port, "password": "stale"}))
+                stage.chmod(0o600)
+                stage.replace(endpoint)
+                status, _, body = request(port, path, headers)
                 assert status == 502 and json.loads(body)["opencode_unavailable"]
         finally:
             second_event.set()
