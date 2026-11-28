@@ -46,6 +46,7 @@ func toolText(ctx context.Context,url string)(string,error){
  var b strings.Builder;err:=toolGet(ctx,url,8<<20,&b);return b.String(),err
 }
 func latestTool(ctx context.Context,name string)(toolRelease,error){
+ if name=="codex-acp"{return codexACPRelease(ctx)}
  if cliTool(name){return cliRelease(ctx,name)}
  if versionedTool(name){return resolveToolVersion(ctx,name,"")}
  return githubTool(ctx,name)
@@ -73,7 +74,7 @@ var githubSources = map[string]githubSource{
 func knownTool(name string) bool {
  _,ok:=githubSources[name]
  _,sdk:=sdkPackages[name]
- return cliTool(name)||name=="node"||name=="go"||name=="rust"||name=="android-build-tools"||ok||sdk
+ return name=="codex-acp"||cliTool(name)||name=="node"||name=="go"||name=="rust"||name=="android-build-tools"||ok||sdk
 }
 func githubTool(ctx context.Context,name string)(toolRelease,error){
  source,ok:=githubSources[name];if !ok{return toolRelease{},fmt.Errorf("unknown tool %s",name)}
@@ -114,6 +115,8 @@ func githubTool(ctx context.Context,name string)(toolRelease,error){
 // Preserve complete SDK/runtime archives; normalize standalone commands to bin/.
 func extractTool(ctx context.Context,name string,rel toolRelease,archive,stage string)error{
  switch name{
+ case "codex-acp":
+  return extractCodexACP(ctx,rel,archive,stage)
  case "bun","ninja":
   z,err:=zip.OpenReader(archive);if err!=nil{return err};defer z.Close()
   expected:=name
