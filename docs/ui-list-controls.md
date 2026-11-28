@@ -12,12 +12,25 @@
 | 多选操作 | DsObjectRow selectionMode + DsSelectionToolbar；宿主持有 ID 集合和操作回调 |
 | 通用操作图标 | DsIconKind / DsIcon，使用 DsRoundedIcons 的公共原生矢量；特殊状态与品牌独立保留 |
 | 对象菜单 | DsAnchoredPopup / DsActionItem |
+| 分割线 | DsInsetDivider / DsHairlineDivider / DsLabeledDivider |
 
 列表选中背景使用主题柔和表面；多选行整体可点击并具复选语义，右侧菜单切换为复选框。长按复用原生 combinedClickable 反馈，宿主决定打开菜单或进入多选。图标统一为语义映射，保留 Agent 品牌图标及文件类型识别色的内容插槽。顶栏与正文同属导航页面，预测返回由导航层管理；安全区域和固定顶栏由页面宿主统一提供，不重复施加 inset。
 
 多选栏由 AppMotion 控制升起/收起；列表宿主使用稳定 key 和 dsObjectItemMotion 控制插入、删除淡出与位置变化回弹。拖拽排序的业务手势与持久化顺序在迁移具体列表时接入，不新增通用拖拽引擎；高度收缩与原生长按触感须实机核验。多选操作栏适合少量快捷操作，更多操作应进入锚点菜单。
 
 ListControlsPreview 提供浅色、深色、滚动、搜索、长按、多选、菜单及模拟删除。图标使用公共原生矢量资源，不引入新图标库。验收：窄屏/大字体、RTL、TalkBack、长按/点击冲突、稳定 key、减少动效、选择栏与键盘/系统导航栏避让、列表滚动背景。
+
+## 分割线（已确认）
+
+统一使用 core-designsystem 现有分割线组件，颜色与线宽消费主题令牌，深浅主题采用适度可见的中性对比度。
+
+| 规格 | 公共入口 | 使用场景 |
+| --- | --- | --- |
+| 内缩分割 | DsInsetDivider | 列表内部，按文字列或内容起点对齐，避开前置图标 |
+| 全宽分割 | DsHairlineDivider | 相邻独立功能区域，沿容器可用内容宽度 |
+| 带文字分割 | DsLabeledDivider | 时间、历史记录等语义分组，两侧细线与文字垂直居中 |
+
+分割线使用现有 hairline 线宽令牌（0.75dp），前景采用主题分隔色；区域层级优先由间距、卡片及分组表达，已经有明确间隔的设置行不重复添加线条。文字分隔采用次要文字色，长文字及大字体时保持可读，不压缩文字。业务页面直接引用公共组件，不单独指定固定黑白色或重复绘制。
 
 ## Agclio Icon System V2
 
