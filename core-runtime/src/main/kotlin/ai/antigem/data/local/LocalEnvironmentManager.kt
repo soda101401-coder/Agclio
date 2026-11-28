@@ -502,6 +502,7 @@ object LocalEnvironmentManager {
                 |    v=${'$'}(cat "${'$'}SHARED/active")
                 |    if printf '%s\n' "${'$'}v" | grep -Eq '^[0-9]+[.][0-9]+[.][0-9]+$' && [ -x "${'$'}SHARED/${'$'}v/claude" ]; then
                 |        TARGET="${'$'}SHARED/${'$'}v/claude"
+                |        export DISABLE_AUTOUPDATER=1
                 |    fi
                 |fi
                 |if [ -z "${'$'}TARGET" ] && [ -d "${'$'}VERSIONS_DIR" ]; then
