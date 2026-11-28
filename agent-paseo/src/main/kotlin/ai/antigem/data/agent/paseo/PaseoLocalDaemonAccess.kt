@@ -22,13 +22,16 @@ internal class PaseoLocalDaemonAccess(private val context: Context) {
         val authMode: PaseoAuthMode,
         val secret: String? = null,
         val dataDirectory: String = "",
-        val discoveredLocally: Boolean = false
+        val discoveredLocally: Boolean = false,
+        val linuxRuntime: String? = null
     )
 
-    private data class RunningDaemon(val home: File, val lock: JSONObject, val target: String) {
+    private data class RunningDaemon(val home: File, val lock: JSONObject, val target: String,
+        val guest: PaseoGuestService.Location? = null) {
         val endpoint: String get() = "ws://$target/ws"
     }
 
+    private val guestService = PaseoGuestService(context)
     private val runtime get() = RuntimeEnvironments.appRuntime(context)
     private val androidHome get() = File(runtime.homePath)
     private val managedRoot get() = File(context.filesDir, "components/services/paseo")
@@ -46,25 +49,41 @@ internal class PaseoLocalDaemonAccess(private val context: Context) {
             return connectionFor(daemon)
         }
         return startupMutex.withLock {
-            val daemon = discoverRunningDaemon() ?: startOfficialInstallation(findConfiguredHome() ?: defaultHome)
+            val daemon = discoverRunningDaemon() ?: if (guestService.pinned) {
+                val guest = guestService.pinnedLocation() ?: error("Paseo 原有 Linux 环境不可用，请恢复该环境。")
+                startGuestInstallation(guest)
+            } else startOfficialInstallation(findConfiguredHome() ?: defaultHome)
             connectionFor(daemon)
         }
     }
 
     suspend fun installationStatus(): PaseoLocalServiceStatus = withContext(Dispatchers.IO) {
+        if (guestService.pinned) {
+            val guest = guestService.pinnedLocation()
+            return@withContext PaseoLocalServiceStatus(version = guest?.let { guestService.release(it)?.version },
+                prerequisitesReady = guest?.let(guestService::prerequisitesReady) == true)
+        }
         val version = PaseoManagedInstallation.resolve(managedRoot)?.version
         val prerequisites = runtime.isInstalled && listOf("node", "npm", "bash").all {
             runCatching { runtime.resolveExecutable(it, runtime.homePath, emptyMap()) }.isSuccess
         }
-        PaseoLocalServiceStatus(version = version,
-            legacyInstalled = version == null && findPaseoCli() != null,
-            prerequisitesReady = prerequisites)
+        val legacy = version == null && findPaseoCli() != null
+        val guest = guestInstallTarget(version != null || legacy)
+        PaseoLocalServiceStatus(version = version, legacyInstalled = legacy,
+            prerequisitesReady = if (guest != null) guestService.prerequisitesReady(guest) else prerequisites)
     }
 
     suspend fun installManaged(onOutput: (String) -> Unit) = withContext(Dispatchers.IO) {
         startupMutex.withLock {
             check(discoverRunningDaemon() == null) { "Stop the local Paseo daemon before changing its installation." }
-            check(installationStatus().prerequisitesReady) { "The Termux runtime requires Node.js, npm and bash." }
+            val guest = if (guestService.pinned) {
+                guestService.pinnedLocation() ?: error("Paseo 原有 Linux 环境不可用，请恢复该环境。")
+            } else guestInstallTarget(findPaseoCli() != null)
+            if (guest != null) {
+                guestService.install(guest, onOutput)
+                return@withLock
+            }
+            check(installationStatus().prerequisitesReady) { "Paseo requires working Node.js, npm and bash." }
             val dataHome = findConfiguredHome() ?: managedHome
             val script = File.createTempFile("paseo-install-", ".sh", context.cacheDir)
             try {
@@ -92,10 +111,19 @@ internal class PaseoLocalDaemonAccess(private val context: Context) {
         }
     }
 
+    // Preserve existing host installations and their data; a new installation
+    // may instead use the explicitly selected independent Linux environment.
+    private fun guestInstallTarget(hasHostInstallation: Boolean): PaseoGuestService.Location? =
+        if (hasHostInstallation || findConfiguredHome() != null) null else guestService.selectedLocation()
+
     /** On-demand startup may attach to an existing service, but never launch it passively. */
     fun hasRunningDaemon(): Boolean = discoverRunningDaemon() != null
 
     private fun discoverRunningDaemon(expectedHome: File? = null): RunningDaemon? {
+        if (guestService.pinned) {
+            val guest = guestService.pinnedLocation() ?: return null
+            return discoverGuestDaemon(guest)
+        }
         val found = mutableListOf<RunningDaemon>()
         val seenHomes = mutableSetOf<String>()
 
@@ -142,6 +170,40 @@ internal class PaseoLocalDaemonAccess(private val context: Context) {
         return found.minByOrNull { daemon -> homePriority(daemon.home) }
     }
 
+    private fun discoverGuestDaemon(guest: PaseoGuestService.Location): RunningDaemon? {
+        val home = guest.home
+        if (home.canonicalFile != home.absoluteFile) return null
+        val lockFile = File(home, "paseo.pid")
+        if (!lockFile.isFile || lockFile.canonicalFile != lockFile.absoluteFile) return null
+        val pid = runCatching { JSONObject(lockFile.readText()).optInt("pid", -1) }.getOrDefault(-1)
+        if (pid <= 1) return null
+        val lock = readLiveLock(home, pid, guest) ?: return null
+        val target = configuredTarget(readConfig(home))
+        check(normalizeTarget(lock.optString("listen")) == target) { "Paseo 进程锁与监听配置不一致。" }
+        return RunningDaemon(home, lock, target, guest)
+    }
+
+    private suspend fun startGuestInstallation(guest: PaseoGuestService.Location): RunningDaemon {
+        if (wasExplicitlyStopped(guest.home)) error("Paseo Daemon 已由用户停止；请在原 Linux 环境手动重新启动。")
+        val handle = guestService.start(guest)
+        var started = false
+        try {
+            repeat(180) {
+                discoverGuestDaemon(guest)?.let {
+                    if (File(guest.home, "local-credential").isFile) {
+                        started = true
+                        return it
+                    }
+                }
+                check(handle.process.isAlive) { "Linux Paseo Daemon 提前退出，请检查该环境的 daemon.log。" }
+                delay(500)
+            }
+            error("Linux Paseo Daemon 启动后未发现匹配的进程锁和本机凭据。")
+        } finally {
+            if (!started) handle.terminateTree()
+        }
+    }
+
     private fun homePriority(home: File): Int = when {
         samePath(home, File(androidHome, ".paseo-android")) -> 0
         samePath(home, teamHome) -> 1
@@ -160,7 +222,8 @@ internal class PaseoLocalDaemonAccess(private val context: Context) {
 
     private fun connectionFor(daemon: RunningDaemon): Connection {
         val credential = readCredential(daemon)
-        return Connection(daemon.endpoint, PaseoAuthMode.LOCAL_CREDENTIAL, credential, daemon.home.absolutePath, discoveredLocally = true)
+        return Connection(daemon.endpoint, PaseoAuthMode.LOCAL_CREDENTIAL, credential, daemon.home.absolutePath,
+            discoveredLocally = true, linuxRuntime = daemon.guest?.let { RuntimeEnvironments.independentSelection(it.distro) })
     }
 
     private fun manualConnection(config: PaseoConnectionConfig): Connection {
@@ -187,14 +250,18 @@ internal class PaseoLocalDaemonAccess(private val context: Context) {
     }
 
     private fun readCredential(daemon: RunningDaemon): String {
-        val latestLock = readLiveLock(daemon.home, daemon.lock.optInt("pid"))
+        val latestLock = readLiveLock(daemon.home, daemon.lock.optInt("pid"), daemon.guest)
             ?: error("Paseo Daemon 已退出或进程锁已失效")
         if (!sameInstance(latestLock, daemon.lock)) error("Paseo Daemon 在认证期间已重启，请重试")
         if (normalizeTarget(latestLock.optString("listen")) != daemon.target || configuredTarget(readConfig(daemon.home)) != daemon.target)
             error("Paseo 监听配置在认证期间已变化，请重新连接")
 
+        if (daemon.guest != null) {
+            val credential = File(daemon.home, "local-credential")
+            check(credential.canonicalFile == credential.absoluteFile) { "Linux Paseo 凭据路径异常。" }
+        }
         val token = readCredentialFile(daemon.home)
-        val afterRead = readLiveLock(daemon.home, daemon.lock.optInt("pid"))
+        val afterRead = readLiveLock(daemon.home, daemon.lock.optInt("pid"), daemon.guest)
             ?: error("读取认证凭据时 Paseo Daemon 已退出")
         if (!sameInstance(afterRead, latestLock)) error("Paseo Daemon 在认证期间已重启，请重试")
         if (normalizeTarget(afterRead.optString("listen")) != daemon.target)
@@ -215,7 +282,7 @@ internal class PaseoLocalDaemonAccess(private val context: Context) {
         return token
     }
 
-    private fun readLiveLock(paseoHome: File, expectedPid: Int): JSONObject? = runCatching {
+    private fun readLiveLock(paseoHome: File, expectedPid: Int, guest: PaseoGuestService.Location? = null): JSONObject? = runCatching {
         if (!AppRuntimeProcesses.hasPrivatePermissions(paseoHome)) return null
         val lockFile = File(paseoHome, "paseo.pid")
         if (!AppRuntimeProcesses.hasPrivatePermissions(lockFile)) return null
@@ -231,7 +298,9 @@ internal class PaseoLocalDaemonAccess(private val context: Context) {
             return null
         }
         val processHome = process.environment("PASEO_HOME")
-        if (processHome != null && !samePath(File(processHome), paseoHome)) return null
+        if (guest != null) {
+            if (processHome != guest.guestHome) return null
+        } else if (processHome != null && !samePath(File(processHome), paseoHome)) return null
 
         val lockBoot = lock.optString("bootId")
         val currentBoot = AppRuntimeProcesses.bootId()
