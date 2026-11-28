@@ -1,4 +1,6 @@
 mod auth;
+mod legacy_go;
+mod loopback_proxy;
 mod opencode_proxy;
 mod server_info;
 
@@ -95,11 +97,19 @@ struct Ready {
 #[tokio::main(flavor = "current_thread")]
 async fn main() -> Result<(), Box<dyn Error>> {
     let args: Vec<_> = env::args().skip(1).collect();
-    let (port, auth, mut opencode) = match args.as_slice() {
-        [flag, port] if flag == "--port" => (port, None, None),
+    let (port, auth, mut opencode, legacy_go) = match args.as_slice() {
+        [flag, port] if flag == "--port" => (port, None, None, None),
         [flag, port, token_flag, token_file, rest @ ..]
             if flag == "--port" && token_flag == "--token-file" =>
         {
+            let (legacy, rest) = match rest {
+                [rest @ .., port_flag, go_port, token_flag, go_token]
+                    if port_flag == "--legacy-go-port" && token_flag == "--legacy-go-token-file" =>
+                {
+                    (Some(legacy_go::LegacyGo::new(go_port.parse()?, Path::new(go_token))?), rest)
+                }
+                _ => (None, rest),
+            };
             let upstream = match rest {
                 [] => None,
                 [flag, file] if flag == "--opencode-endpoint-file" => {
@@ -112,15 +122,21 @@ async fn main() -> Result<(), Box<dyn Error>> {
                 }
                 _ => return Err("invalid OpenCode upstream arguments".into()),
             };
-            (port, Some(auth::Auth::from_file(Path::new(token_file))?), upstream)
+            (port, Some(auth::Auth::from_file(Path::new(token_file))?), upstream, legacy)
         }
-        _ => return Err("usage: agclio-local-bridge --port PORT [--token-file PATH [--opencode-endpoint-file PATH | --opencode-port PORT --opencode-password-file PATH]]".into()),
+        _ => return Err("usage: agclio-local-bridge --port PORT [--token-file PATH [--opencode-endpoint-file PATH | --opencode-port PORT --opencode-password-file PATH] [--legacy-go-port PORT --legacy-go-token-file PATH]]".into()),
     };
 
     let listener = TcpListener::bind(SocketAddrV4::new(Ipv4Addr::LOCALHOST, port.parse()?)).await?;
     let address = listener.local_addr()?;
     if let Some(upstream) = &mut opencode {
         upstream.bind_listener(address.port())?;
+    }
+    if legacy_go
+        .as_ref()
+        .is_some_and(|go| go.port() == address.port())
+    {
+        return Err("Go upstream cannot be the Rust bridge itself".into());
     }
     let shutdown_requested = Arc::new(Notify::new());
     let mut app = Router::new().route("/api/health", any(health));
@@ -131,6 +147,9 @@ async fn main() -> Result<(), Box<dyn Error>> {
             .route("/api/shutdown", any(request_shutdown));
         if let Some(upstream) = opencode {
             protected = protected.merge(opencode_proxy::routes(upstream));
+        }
+        if let Some(go) = legacy_go {
+            protected = protected.merge(go.routes());
         }
         app = app
             .merge(protected.route_layer(middleware::from_fn_with_state(auth, auth::require_auth)));

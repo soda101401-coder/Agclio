@@ -41,12 +41,20 @@ object RustLocalBridge {
         }
     }
 
+    class LegacyGoUpstream(val port: Int, val tokenFile: File) {
+        init {
+            require(port in 1..65535) { "Invalid Go Bridge port" }
+            require(tokenFile.isAbsolute && tokenFile.isFile) { "Missing Go Bridge token file" }
+        }
+    }
+
     /** Blocking startup. The caller owns the session and closes it on a worker thread. */
     fun start(
         context: Context,
         workspace: File? = null,
         opencode: OpenCodeUpstream? = null,
-        opencodeEndpointFile: File? = null
+        opencodeEndpointFile: File? = null,
+        legacyGo: LegacyGoUpstream? = null
     ): Session {
         val app = context.applicationContext
         check(packaged(app)) { "Rust local bridge is unavailable in this APK" }
@@ -68,6 +76,9 @@ object RustLocalBridge {
                 opencodeEndpointFile?.let { addAll(listOf("--opencode-endpoint-file", it.absolutePath)) }
                 opencode?.let {
                     addAll(listOf("--opencode-port", it.port.toString(), "--opencode-password-file", it.passwordFile.absolutePath))
+                }
+                legacyGo?.let {
+                    addAll(listOf("--legacy-go-port", it.port.toString(), "--legacy-go-token-file", it.tokenFile.absolutePath))
                 }
             }
             val handle = RuntimeExecutions.start {

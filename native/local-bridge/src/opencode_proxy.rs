@@ -1,12 +1,12 @@
+use crate::loopback_proxy::{loopback_client, relay};
 use axum::{
-    body::{Body, HttpBody},
     extract::{Request, State},
-    http::{header::CONNECTION, HeaderMap, HeaderName, StatusCode},
+    http::StatusCode,
     response::{IntoResponse, Response},
     routing::any,
     Json, Router,
 };
-use reqwest::{redirect::Policy, Client, Url};
+use reqwest::{Client, Url};
 use serde::Deserialize;
 use serde_json::json;
 use std::{
@@ -16,22 +16,9 @@ use std::{
     os::unix::fs::{OpenOptionsExt, PermissionsExt},
     path::{Path, PathBuf},
     sync::Arc,
-    time::Duration,
 };
 
 const PREFIX: &str = "/api/opencode/x";
-const HOP_HEADERS: &[&str] = &[
-    "connection",
-    "keep-alive",
-    "proxy-authenticate",
-    "proxy-authorization",
-    "proxy-connection",
-    "te",
-    "trailer",
-    "transfer-encoding",
-    "upgrade",
-];
-
 #[derive(Deserialize)]
 struct Endpoint {
     port: u16,
@@ -102,12 +89,7 @@ impl OpenCodeProxy {
         Ok(Self {
             upstream,
             listener_port: 0,
-            client: Client::builder()
-                .no_proxy()
-                .redirect(Policy::none())
-                .retry(reqwest::retry::never())
-                .connect_timeout(Duration::from_secs(5))
-                .build()?,
+            client: loopback_client()?,
         })
     }
 
@@ -146,22 +128,6 @@ where
         .with_state(upstream)
 }
 
-fn strip_hop_headers(headers: &mut HeaderMap) {
-    let named: Vec<_> = headers
-        .get_all(CONNECTION)
-        .iter()
-        .filter_map(|value| value.to_str().ok())
-        .flat_map(|value| value.split(','))
-        .filter_map(|name| HeaderName::from_bytes(name.trim().as_bytes()).ok())
-        .collect();
-    for name in named {
-        headers.remove(name);
-    }
-    for name in HOP_HEADERS {
-        headers.remove(*name);
-    }
-}
-
 fn failure(status: StatusCode, error: &str) -> Response {
     (
         status,
@@ -181,49 +147,9 @@ async fn forward(State(upstream): State<OpenCodeProxy>, request: Request) -> Res
     let Some(target) = target(&request, endpoint.port) else {
         return failure(StatusCode::BAD_REQUEST, "Invalid OpenCode API path");
     };
-    let (mut parts, body) = request.into_parts();
-    strip_hop_headers(&mut parts.headers);
-    let private: Vec<_> = parts
-        .headers
-        .keys()
-        .filter(|name| {
-            name.as_str().starts_with("x-ag") || name.as_str().starts_with("x-forwarded-")
-        })
-        .cloned()
-        .collect();
-    for name in private {
-        parts.headers.remove(name);
-    }
-    for name in [
-        "host",
-        "authorization",
-        "cookie",
-        "origin",
-        "referer",
-        "forwarded",
-    ] {
-        parts.headers.remove(name);
-    }
-    let outbound = upstream
-        .client
-        .request(parts.method, target)
-        .headers(parts.headers)
-        .basic_auth("opencode", Some(&endpoint.password));
-    let outbound = if body.is_end_stream() {
-        outbound
-    } else {
-        outbound.body(reqwest::Body::wrap_stream(body.into_data_stream()))
-    };
-    let response = outbound.send().await;
-    let Ok(response) = response else {
-        return failure(StatusCode::BAD_GATEWAY, "OpenCode did not answer");
-    };
-
-    let status = response.status();
-    let mut headers = response.headers().clone();
-    strip_hop_headers(&mut headers);
-    let mut downstream = Response::new(Body::from_stream(response.bytes_stream()));
-    *downstream.status_mut() = status;
-    *downstream.headers_mut() = headers;
-    downstream
+    relay(&upstream.client, request, target, |outbound| {
+        outbound.basic_auth("opencode", Some(&endpoint.password))
+    })
+    .await
+    .unwrap_or_else(|_| failure(StatusCode::BAD_GATEWAY, "OpenCode did not answer"))
 }

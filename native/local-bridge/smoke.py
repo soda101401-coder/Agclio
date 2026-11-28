@@ -159,6 +159,62 @@ def opencode_proxy(binary, token):
                 upstream.shutdown()
             worker.join(timeout=3)
 
+
+def legacy_go_transport(binary, token):
+    go_token = token.with_name("go-token")
+    go_token.write_text("go0000000001")
+    rust_header = {"X-AgABCD01234567_9QX": "1"}
+    seen = []
+
+    class GoFixture(BaseHTTPRequestHandler):
+        def log_message(self, *_):
+            pass
+
+        def do_GET(self):
+            self.reply()
+
+        def do_POST(self):
+            self.reply()
+
+        def reply(self):
+            body = self.rfile.read(int(self.headers.get("Content-Length", "0")))
+            actual_token = self.headers.get("X-AgGo0000000001_9QX")
+            leaked_token = self.headers.get("X-AgABCD01234567_9QX")
+            seen.append((self.command, self.path, body))
+            self.send_response(200 if actual_token == "1" and leaked_token is None else 401)
+            self.send_header("Content-Type", "application/json")
+            self.end_headers()
+            self.wfile.write(b'{"success":true}')
+
+    with ThreadingHTTPServer(("127.0.0.1", 0), GoFixture) as upstream:
+        worker = Thread(target=upstream.serve_forever)
+        worker.start()
+        try:
+            with start(binary, "--token-file", str(token), "--legacy-go-port", str(upstream.server_port),
+                       "--legacy-go-token-file", str(go_token)) as (port, _):
+                cases = [
+                    ("GET", "/api/agy/accounts", None),
+                    ("POST", "/api/auth/start-login", b'{}'),
+                    ("POST", "/api/codex/rpc", b'{"method":"account/read"}'),
+                    ("GET", "/api/codex/turns-meta?thread=fixture", None),
+                    ("GET", "/api/claude/sessions", None),
+                    ("POST", "/api/claude/auth/login", b'{"method":"claudeai"}'),
+                ]
+                for method, path, body in cases:
+                    assert request(port, path, method=method, body=body)[0] == 401
+                    assert request(port, path, rust_header, method=method, body=body)[0] == 200
+                assert seen == [(method, path, body or b"") for method, path, body in cases]
+                assert request(port, "/api/agy/accounts/%2e%2e%2fcli", rust_header)[0] == 400
+                assert request(port, "/api/codex/cli/install", rust_header, "POST")[0] == 404
+                assert request(port, "/api/claude/session?id=fixture", rust_header)[0] == 404
+                upstream.shutdown()
+                upstream.server_close()
+                assert request(port, "/api/codex/status", rust_header)[0] == 502
+        finally:
+            if worker.is_alive():
+                upstream.shutdown()
+            worker.join(timeout=3)
+
 def main(binary):
     with start(binary) as (port, _):
         for path in ("/api/status", "/api/server/info", "/api/shutdown"):
@@ -227,6 +283,7 @@ def main(binary):
             }
             assert process.wait(timeout=3) == 0
         opencode_proxy(binary, token)
+        legacy_go_transport(binary, token)
     print("Rust bridge smoke checks passed")
 
 
