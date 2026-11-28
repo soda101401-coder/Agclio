@@ -31,6 +31,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.outlined.Psychology
+import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.Shield
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -168,23 +169,11 @@ internal fun ComposerModelCardPopover(
                     }
                     if (sections.isNotEmpty() || quotaLoading || !quotaError.isNullOrBlank()) {
                         Column(
-                            Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 8.dp),
-                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                            Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 6.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
-                            sections.forEach { (title, windows) ->
-                                if (title.isNotBlank()) {
-                                    Text(title, style = MaterialTheme.typography.labelMedium,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                }
-                                windows.chunked(2).forEach { pair ->
-                                    Row(
-                                        Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.spacedBy(20.dp),
-                                        verticalAlignment = Alignment.Top
-                                    ) {
-                                        pair.forEach { CompactQuotaMeter(it, Modifier.weight(1f)) }
-                                    }
-                                }
+                            if (sections.isNotEmpty()) {
+                                ComposerQuotaRows(sections)
                             }
                             if (quotaLoading || !quotaError.isNullOrBlank()) {
                                 Text(
@@ -415,62 +404,113 @@ private fun compactPermissionLabel(label: String): String = when (label) {
     else -> label
 }
 
-@Composable
-private fun CompactQuotaMeter(
-    window: QuotaWindowUi,
-    modifier: Modifier = Modifier
-) {
-    val pct = quotaPercentText(window.remaining, window.oneDecimal)
-    val barColor = quotaLeftColor(window.remaining)
-    val resetText = remember(window.resetIso, window.countdown) {
-        formatCleanCountdown(window.resetIso, window.countdown)
-    }
+private data class ComposerQuotaRow(
+    val window: QuotaWindowUi,
+    val percent: String,
+    val reset: String
+)
 
-    Column(
-        modifier = modifier,
-        verticalArrangement = Arrangement.spacedBy(6.dp)
+@Composable
+private fun ComposerQuotaRows(sections: List<Pair<String, List<QuotaWindowUi>>>) {
+    var showHelp by remember { mutableStateOf(false) }
+    val colors = MaterialTheme.colorScheme
+    val labelStyle = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Medium)
+    val valueStyle = MaterialTheme.typography.bodySmall.copy(
+        fontWeight = FontWeight.Medium, fontFeatureSettings = "tnum"
+    )
+    val resetStyle = MaterialTheme.typography.labelMedium
+    val density = LocalDensity.current
+    val measurer = rememberTextMeasurer()
+    val rows = sections.map { (title, windows) ->
+        title to windows.map { window ->
+            ComposerQuotaRow(window, quotaPercentText(window.remaining, window.oneDecimal),
+                formatCleanCountdown(window.resetIso, window.countdown))
+        }
+    }
+    val allRows = rows.flatMap { it.second }
+    if (allRows.isEmpty()) return
+    val helpLabel = stringResource(R.string.agclio_composer_quota_help)
+    Row(
+        modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(AntiGemDesign.radii.sm))
+            .clickable(role = Role.Button, onClickLabel = helpLabel) { showHelp = !showHelp }
+            .heightIn(min = 28.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween
     ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Text(
-                text = window.label,
-                fontSize = 13.sp,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.weight(1f),
-                maxLines = 1
-            )
-            Text(
-                text = pct,
-                fontSize = 13.sp,
-                fontWeight = FontWeight.Medium,
-                color = barColor
-            )
+        Text(stringResource(R.string.agclio_composer_quota_remaining),
+            style = labelStyle, color = colors.onSurfaceVariant)
+        Icon(Icons.Outlined.Info, contentDescription = null,
+            tint = colors.onSurfaceVariant, modifier = Modifier.size(16.dp))
+    }
+    if (showHelp) {
+        Text(helpLabel, style = resetStyle, color = colors.onSurfaceVariant)
+    }
+    fun measuredWidth(values: List<String>, style: androidx.compose.ui.text.TextStyle): Dp =
+        with(density) {
+            (values.maxOfOrNull { value ->
+                measurer.measure(AnnotatedString(value), style = style, maxLines = 1, softWrap = false).size.width
+            } ?: 0).toDp()
         }
+    val labelWidth = measuredWidth(allRows.map { it.window.label }, labelStyle)
+    val percentWidth = measuredWidth(allRows.map { it.percent }, valueStyle)
+    val resetWidth = measuredWidth(allRows.map { it.reset }, resetStyle)
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        val gap = 8.dp
+        val hasReset = allRows.any { it.reset.isNotBlank() }
+        val horizontal = maxWidth >= labelWidth + percentWidth + resetWidth +
+            gap * (if (hasReset) 3 else 2) + 48.dp
+        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            rows.forEach { (title, entries) ->
+                if (title.isNotBlank()) {
+                    Text(title, style = resetStyle, color = colors.onSurfaceVariant)
+                }
+                entries.forEach { entry ->
+                    if (horizontal) {
+                        Row(
+                            Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(gap),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(entry.window.label, Modifier.width(labelWidth), style = labelStyle,
+                                color = colors.onSurfaceVariant, maxLines = 1)
+                            ComposerQuotaTrack(entry.window, Modifier.weight(1f))
+                            Text(entry.percent, Modifier.width(percentWidth), style = valueStyle,
+                                color = colors.onSurface, textAlign = androidx.compose.ui.text.style.TextAlign.End)
+                            if (hasReset) {
+                                Text(entry.reset, Modifier.width(resetWidth), style = resetStyle,
+                                    color = colors.onSurfaceVariant, textAlign = androidx.compose.ui.text.style.TextAlign.End)
+                            }
+                        }
+                    } else {
+                        // Narrow screens and accessibility font sizes retain every value without clipping.
+                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(gap),
+                                verticalAlignment = Alignment.CenterVertically) {
+                                Text(entry.window.label, Modifier.weight(1f), style = labelStyle,
+                                    color = colors.onSurfaceVariant)
+                                Text(entry.percent, style = valueStyle, color = colors.onSurface)
+                            }
+                            ComposerQuotaTrack(entry.window, Modifier.fillMaxWidth())
+                            if (entry.reset.isNotBlank()) {
+                                Text(entry.reset, style = resetStyle, color = colors.onSurfaceVariant)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ComposerQuotaTrack(window: QuotaWindowUi, modifier: Modifier) {
+    Box(
+        modifier = modifier.height(4.dp).clip(CircleShape)
+            .background(MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
+    ) {
         Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(4.dp)
-                .clip(CircleShape)
-                .background(MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
-        ) {
-            Box(
-                modifier = Modifier
-                    .fillMaxHeight()
-                    .fillMaxWidth(window.remaining.coerceIn(0f, 1f))
-                    .clip(CircleShape)
-                    .background(barColor)
-            )
-        }
-        if (resetText.isNotBlank()) {
-            Text(
-                text = resetText,
-                fontSize = 12.sp,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis
-            )
-        }
+            Modifier.fillMaxHeight().fillMaxWidth(window.remaining.coerceIn(0f, 1f))
+                .clip(CircleShape).background(quotaLeftColor(window.remaining))
+        )
     }
 }

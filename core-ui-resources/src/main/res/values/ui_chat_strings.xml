@@ -111,4 +111,6 @@
     <string name="paseo_composer_context_percent">Context %1$d%%</string>
     <string name="paseo_composer_steer">Add to current task</string>
     <string name="paseo_composer_interrupt">Interrupt and send</string>
+    <string name="agclio_composer_quota_remaining">Remaining quota</string>
+    <string name="agclio_composer_quota_help">Percentage shows remaining quota; the time on the right is the time until reset.</string>
 </resources>
