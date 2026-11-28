@@ -13,6 +13,8 @@ import androidx.compose.material3.MaterialTheme
 import ai.antigem.theme.AntiGemDesign
 import ai.antigem.theme.AppColors
 import ai.antigem.ui.designsystem.DsGroupedCard
+import ai.antigem.ui.designsystem.DsHintBanner
+import ai.antigem.ui.designsystem.DsStatusTone
 import ai.antigem.ui.designsystem.DsRadioButton
 import ai.antigem.ui.designsystem.DsStatusPill
 import ai.antigem.ui.designsystem.DsSwitch
@@ -144,7 +146,17 @@ internal fun ChrootKeyValue(label: String, value: String, valueColor: Color = Ma
 
 @Composable
 internal fun ChrootNote(text: String, color: Color = MaterialTheme.colorScheme.onSurfaceVariant) {
-    Text(text, style = AntiGemDesign.typography.rowSubtitle, color = color, modifier = Modifier.padding(top = 4.dp))
+    val tone = when (color) {
+        AppColors.warning -> DsStatusTone.WARNING
+        AppColors.danger -> DsStatusTone.DANGER
+        AppColors.success -> DsStatusTone.SUCCESS
+        else -> DsStatusTone.NEUTRAL
+    }
+    if (color == MaterialTheme.colorScheme.onSurfaceVariant) {
+        Text(text, style = AntiGemDesign.typography.rowSubtitle, color = color, modifier = Modifier.padding(top = 4.dp))
+    } else {
+        DsHintBanner(text = text, tone = tone, modifier = Modifier.padding(top = 4.dp))
+    }
 }
 
 /** A scrolling log (monospace), following its end. */
