@@ -116,7 +116,7 @@ fun DsCard(
     Surface(
         modifier = modifier.fillMaxWidth(),
         shape = RoundedCornerShape(cornerRadius),
-        color = containerColor,
+        color = dsMaterialCardColor(containerColor),
         contentColor = dsReadableForeground(containerColor, MaterialTheme.colorScheme.onSurface),
         border = BorderStroke(AntiGemDesign.borders.hairline, borderColor),
         tonalElevation = AntiGemDesign.elevation.flat,
@@ -143,7 +143,7 @@ fun DsGroupedCard(
     Surface(
         modifier = modifier.fillMaxWidth(),
         shape = RoundedCornerShape(AntiGemDesign.radii.cardGroup),
-        color = containerColor,
+        color = dsMaterialCardColor(containerColor),
         contentColor = dsReadableForeground(containerColor, MaterialTheme.colorScheme.onSurface),
         border = if (isDark) BorderStroke(AntiGemDesign.borders.hairline, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)) else null,
         tonalElevation = 0.dp,
@@ -175,7 +175,7 @@ fun DsSettingsGroup(
             Box(
                 Modifier.fillMaxWidth()
                     .clip(dsGroupedRowShape(index, count, outside = outer, inside = inner))
-                    .background(containerColor)
+                    .background(dsMaterialCardColor(containerColor))
             ) { item(index) }
         }
     }
@@ -510,7 +510,7 @@ fun DsFloatingPopover(
     Surface(
         modifier = if (glass) modifier.dsMaterialBackdrop(shape, base) else modifier,
         shape = shape,
-        color = if (glass) Color.Transparent else base,
+        color = if (glass) Color.Transparent else dsMaterialCardColor(base),
         contentColor = MaterialTheme.colorScheme.onSurface,
         border = BorderStroke(
             AntiGemDesign.borders.hairline,
