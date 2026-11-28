@@ -238,7 +238,7 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
         }.getOrNull()
 
         val command = when {
-            provider.id == "opencode" -> find("$home/.opencode/bin/opencode")?.let { listOf(it, "acp") } ?: provider.command
+            provider.id == "opencode" -> (find("opencode") ?: find("$home/.opencode/bin/opencode"))?.let { listOf(it, "acp") } ?: provider.command
             applyPermissionMode && provider.id == "agy" && AcpPreferences.get(app).agyFullAccess ->
                 provider.command + "--dangerously-skip-permissions"
             else -> provider.command
