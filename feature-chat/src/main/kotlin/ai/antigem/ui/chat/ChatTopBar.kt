@@ -107,7 +107,6 @@ import androidx.activity.result.contract.ActivityResultContracts
 import ai.antigem.ui.components.ActiveContextSummaryCard
 import ai.antigem.ui.components.AttachmentSelectorBottomSheet
 import ai.antigem.ui.components.ChatInputBar
-import ai.antigem.ui.components.ChatTelemetryDialog
 import ai.antigem.ui.components.LiveSummarizingCard
 import ai.antigem.ui.components.MessageBubble
 import ai.antigem.ui.components.RawPayloadDialog
@@ -182,6 +181,8 @@ internal fun ChatTopBar(
     onOpenProjectPicker: () -> Unit,
     onOpenPaseoWorkspaceDialog: () -> Unit,
     onOpenChatTelemetry: () -> Unit,
+    sessionStatsOpen: Boolean,
+    onDismissSessionStats: () -> Unit,
     showTopContext: Boolean = false,
     longPressOpensModel: Boolean = false,
     onOpenModelPicker: () -> Unit = {},
@@ -301,7 +302,6 @@ internal fun ChatTopBar(
                 var showAgentDropdown by remember { mutableStateOf(false) }
                 var showWorkspaceDropdown by remember { mutableStateOf(false) }
                 var capsuleExpanded by remember { mutableStateOf(false) }
-                var contextPanelOpen by remember(currentConv?.id, activeAgent, showTopContext, longPressOpensModel) { mutableStateOf(false) }
 
                 val recentWorkspaces = remember(conversations, currentConv?.workspaceUri) {
                     val paths = linkedSetOf<String>()
@@ -327,6 +327,8 @@ internal fun ChatTopBar(
                     }
                 }
 
+                // A stable shared anchor for every session-statistics entry and navigation style.
+                Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
                 if (navStyle == ai.antigem.data.preferences.ChatNavStyle.COLLAPSIBLE_CAPSULE_BOTTOM_WORKSPACE) {
                     // 方案二：顶部原地折叠胶囊导航 + 底部工作区
                     val reducedMotion = AntiGemDesign.reducedMotion
@@ -435,13 +437,13 @@ internal fun ChatTopBar(
                                                 onLongClickLabel = stringResource(if (longPressOpensModel) R.string.agclio_capsule_action_model else R.string.agclio_context_long_press),
                                                 onLongClick = {
                                                     if (longPressOpensModel) {
-                                                        contextPanelOpen = false
+                                                        onDismissSessionStats()
                                                         onOpenModelPicker()
                                                     } else {
-                                                        contextPanelOpen = true
+                                                        onOpenChatTelemetry()
                                                     }
                                                 },
-                                                onDoubleClick = if (showTopContext && longPressOpensModel) ({ contextPanelOpen = true }) else null,
+                                                onDoubleClick = if (showTopContext && longPressOpensModel) onOpenChatTelemetry else null,
                                                 onClick = {
                                                     if (orderedAgents.size > 1) {
                                                         capsuleExpanded = true
@@ -478,26 +480,6 @@ internal fun ChatTopBar(
                                         }
                                     }
                                 }
-                            }
-                        }
-                        if (!longPressOpensModel || showTopContext) {
-                            DsAnchoredPopup(
-                                expanded = contextPanelOpen,
-                                onDismissRequest = { contextPanelOpen = false },
-                                maxMenuWidth = 350.dp,
-                                belowAnchor = true
-                            ) {
-                                ChatTelemetryContent(
-                                    conversation = currentConv,
-                                    messages = messages,
-                                    onDismiss = { contextPanelOpen = false },
-                                    contextState = contextState,
-                                    sessionUsage = sessionUsage,
-                                    reportedUsage = reportedUsage,
-                                    activeTurnUsage = remember(messages) {
-                                        messages.lastOrNull { it.role == MessageRole.ASSISTANT && it.turnUsage != null }?.turnUsage
-                                    }
-                                )
                             }
                         }
                         }
@@ -614,6 +596,25 @@ internal fun ChatTopBar(
                         )
                     }
                 }
+                    DsAnchoredPopup(
+                        expanded = sessionStatsOpen,
+                        onDismissRequest = onDismissSessionStats,
+                        maxMenuWidth = 380.dp,
+                        belowAnchor = true
+                    ) {
+                        ChatTelemetryContent(
+                            conversation = currentConv,
+                            messages = messages,
+                            onDismiss = onDismissSessionStats,
+                            contextState = contextState,
+                            sessionUsage = sessionUsage,
+                            reportedUsage = reportedUsage,
+                            activeTurnUsage = remember(messages) {
+                                messages.lastOrNull { it.role == MessageRole.ASSISTANT && it.turnUsage != null }?.turnUsage
+                            }
+                        )
+                    }
+                }
             },
             navigationIcon = {
                 var recentOpen by remember { mutableStateOf(false) }
@@ -669,6 +670,7 @@ internal fun ChatTopBar(
                         contentColor = MaterialTheme.colorScheme.onSurface
                     )
                     var sessionActionsOpen by remember { mutableStateOf(false) }
+                    var openStatsAfterMenu by remember(currentConv?.id) { mutableStateOf(false) }
                     Box {
                         DsCircleIconButton(
                             icon = DsRoundedIcons.More,
@@ -678,11 +680,20 @@ internal fun ChatTopBar(
                             iconSize = 19.dp,
                             contentColor = MaterialTheme.colorScheme.onSurface
                         )
-                        DsAnchoredPopup(expanded = sessionActionsOpen, onDismissRequest = { sessionActionsOpen = false }) {
+                        DsAnchoredPopup(
+                            expanded = sessionActionsOpen,
+                            onDismissRequest = { sessionActionsOpen = false },
+                            onClosed = {
+                                if (openStatsAfterMenu) {
+                                    openStatsAfterMenu = false
+                                    onOpenChatTelemetry()
+                                }
+                            }
+                        ) {
                             DsActionItem(
                                 text = { Text(stringResource(R.string.agclio_session_context)) },
                                 leadingIcon = { Icon(DsRoundedIcons.Context, null) },
-                                onClick = { sessionActionsOpen = false; onOpenChatTelemetry() }
+                                onClick = { openStatsAfterMenu = true; sessionActionsOpen = false }
                             )
                             if (canOpenNativeCli) {
                                 DsActionItem(

@@ -293,7 +293,13 @@ fun ChatScreen(
     var showLocalServerOutputDialog by remember { mutableStateOf(false) }
     val serverStatus by ai.antigem.data.local.LocalServerManager.status.collectAsState()
     var showRawPayloadDialog by remember { mutableStateOf<String?>(null) }
-    var showChatTelemetryDialog by remember { mutableStateOf(false) }
+    var showSessionStats by remember(currentConv?.id, newChatAgent) { mutableStateOf(false) }
+    LaunchedEffect(showSessionStats, currentConv?.id) {
+        if (showSessionStats && currentConv?.agent == ai.antigem.domain.model.AgentKind.CLAUDE &&
+            currentConv?.paseo != true && currentConv?.acpProvider == null) {
+            viewModel.claudeBackend.refreshContextUsage()
+        }
+    }
     var showNativeCliTerminal by remember { mutableStateOf(false) }
     val activeRunState by viewModel.activeRunState.collectAsState()
     val activeContextState by viewModel.activeContextState.collectAsState()
@@ -477,7 +483,7 @@ fun ChatScreen(
     val handleClaudeCommand: (ai.antigem.data.agent.claude.ClaudeAppCommand) -> Unit = { cmd ->
         when (cmd) {
             ai.antigem.data.agent.claude.ClaudeAppCommand.Usage -> showClaudeUsage = true
-            ai.antigem.data.agent.claude.ClaudeAppCommand.Context -> showChatTelemetryDialog = true
+            ai.antigem.data.agent.claude.ClaudeAppCommand.Context -> showSessionStats = true
             ai.antigem.data.agent.claude.ClaudeAppCommand.ModelPicker -> showModelSelector = true
             ai.antigem.data.agent.claude.ClaudeAppCommand.Mcp -> {
                 claudeSettingsPage = ai.antigem.ui.claude.ClaudeSettingsPage.MCP
@@ -1274,7 +1280,9 @@ fun ChatScreen(
             onNavigateBackConversation = navigateBackConversation,
             onOpenProjectPicker = { showProjectPickerDialog = true },
             onOpenPaseoWorkspaceDialog = { showPaseoWorkspaceDialog = true },
-            onOpenChatTelemetry = { showChatTelemetryDialog = true },
+            onOpenChatTelemetry = { showSessionStats = true },
+            sessionStatsOpen = showSessionStats,
+            onDismissSessionStats = { showSessionStats = false },
             showTopContext = showTopContext,
             longPressOpensModel = capsuleLongPress == ai.antigem.data.preferences.CapsuleLongPressAction.MODEL && !isReadOnlyChat,
             onOpenModelPicker = { showModelSelector = true },
@@ -1419,13 +1427,13 @@ fun ChatScreen(
         onSetModelPopoverOpen = { showModelPopover = it },
         onOpenAttachmentSelector = { showAttachmentSelector = true },
         onOpenStopConfirm = { showStopConfirmDialog = true },
-        onOpenPaseoUsage = { showChatTelemetryDialog = true },
+        onOpenPaseoUsage = { showSessionStats = true },
         onSetPaseoDelegateParent = { paseoDelegateParent = it },
         onSetPaseoFoldOverride = { paseoFoldOverride = it },
         onSetPaseoTurnBehavior = { paseoTurnBehavior = it },
         onSetExpandedToolRuns = { expandedToolRuns = it },
         onUserSentMessage = { userSentMessageTrigger++ },
-        onOpenChatTelemetry = { showChatTelemetryDialog = true }
+        onOpenChatTelemetry = { showSessionStats = true }
     )
     CompositionLocalProvider(
         LocalFileLinkHandler provides fileLinkHandler,
@@ -1858,8 +1866,6 @@ fun ChatScreen(
         showAttachFromFiles = showAttachFromFiles,
         onOpenAttachFromFiles = { showAttachFromFiles = true },
         onDismissAttachFromFiles = { showAttachFromFiles = false },
-        showChatTelemetryDialog = showChatTelemetryDialog,
-        onDismissChatTelemetry = { showChatTelemetryDialog = false },
         showProjectPickerDialog = showProjectPickerDialog,
         onDismissProjectPicker = { showProjectPickerDialog = false },
         showGitCloneDialog = showGitCloneDialog,

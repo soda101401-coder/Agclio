@@ -1,7 +1,6 @@
 package ai.antigem.ui.components
 
 import ai.antigem.core.resources.R
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -12,14 +11,9 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -33,7 +27,6 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.window.Dialog
 import ai.antigem.domain.model.ChatMessage
 import ai.antigem.domain.model.ContextWindowState
 import ai.antigem.domain.model.Conversation
@@ -49,7 +42,6 @@ import ai.antigem.ui.designsystem.DsHairlineDivider
 import ai.antigem.ui.designsystem.DsLoadingRow
 import ai.antigem.ui.designsystem.DsProgress
 import ai.antigem.ui.designsystem.DsStatusTone
-import ai.antigem.ui.designsystem.dsGroupedCardColor
 import java.text.NumberFormat
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -68,39 +60,6 @@ private fun formatDurationCompact(ms: Long): String = when {
 private fun formatCompactionTime(ms: Long): String {
     if (ms <= 0L) return ""
     return SimpleDateFormat("HH:mm:ss", Locale.getDefault()).format(Date(ms))
-}
-
-/**
- * Clean developer-tool telemetry dialog organized into grouped key-value sections:
- * 1. 当前上下文 (Context Window occupancy, capacity, compaction threshold & history, token groups)
- * 2. 最近轮次 (Active / Latest Turn usage)
- * 3. 会话累计 (Session cumulative totals, model breakdown, conversation stats)
- *
- * No colorful metric cards, no decorative charts or icon boxes.
- */
-@Composable
-fun ChatTelemetryDialog(
-    conversation: Conversation?,
-    messages: List<ChatMessage>,
-    onOpenSystemPrompt: (() -> Unit)? = null,
-    onDismiss: () -> Unit,
-    contextState: ContextWindowState = ContextWindowState.EMPTY,
-    sessionUsage: SessionUsageSummary = SessionUsageSummary.EMPTY,
-    activeTurnUsage: TurnUsageStats? = null,
-    reportedUsage: ai.antigem.domain.model.ReportedTokenUsage? = null
-) {
-    Dialog(onDismissRequest = onDismiss) {
-        Surface(
-            shape = RoundedCornerShape(AntiGemDesign.radii.sheet),
-            color = dsGroupedCardColor(),
-            border = BorderStroke(AntiGemDesign.borders.hairline, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)),
-            modifier = Modifier.fillMaxWidth(0.95f).heightIn(max = (androidx.compose.ui.platform.LocalConfiguration.current.screenHeightDp * 0.84f).dp)
-        ) {
-            Column(Modifier.verticalScroll(rememberScrollState())) {
-                ChatTelemetryContent(conversation, messages, onOpenSystemPrompt, onDismiss, contextState, sessionUsage, activeTurnUsage, reportedUsage)
-            }
-        }
-    }
 }
 
 @Composable

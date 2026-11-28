@@ -85,7 +85,6 @@ import androidx.activity.result.contract.ActivityResultContracts
 import ai.antigem.ui.components.ActiveContextSummaryCard
 import ai.antigem.ui.components.AttachmentSelectorBottomSheet
 import ai.antigem.ui.components.ChatInputBar
-import ai.antigem.ui.components.ChatTelemetryDialog
 import ai.antigem.ui.components.LiveSummarizingCard
 import ai.antigem.ui.components.MessageBubble
 import ai.antigem.ui.components.RawPayloadDialog
@@ -281,8 +280,6 @@ internal fun BoxScope.ChatUtilityDialogsHost(
     showAttachFromFiles: Boolean,
     onOpenAttachFromFiles: () -> Unit,
     onDismissAttachFromFiles: () -> Unit,
-    showChatTelemetryDialog: Boolean,
-    onDismissChatTelemetry: () -> Unit,
     showProjectPickerDialog: Boolean,
     onDismissProjectPicker: () -> Unit,
     showGitCloneDialog: Boolean,
@@ -464,30 +461,6 @@ internal fun BoxScope.ChatUtilityDialogsHost(
             pickFilesLabel = "Attach",
             showClipboard = false,
             onDismiss = { onDismissAttachFromFiles() }
-        )
-    }
-
-    // Chat Telemetry & Tokens Dialog
-    if (showChatTelemetryDialog) {
-        val activeContextState by viewModel.activeContextState.collectAsState()
-        val activeSessionUsage by viewModel.activeSessionUsage.collectAsState()
-        val reportedUsage by viewModel.activeReportedUsage.collectAsState()
-        LaunchedEffect(currentConv?.id) {
-            if (currentConv?.agent == ai.antigem.domain.model.AgentKind.CLAUDE && currentConv?.paseo != true && currentConv?.acpProvider == null) {
-                viewModel.claudeBackend.refreshContextUsage()
-            }
-        }
-        val latestTurnUsage = remember(messages) {
-            messages.lastOrNull { it.role == MessageRole.ASSISTANT && it.turnUsage != null }?.turnUsage
-        }
-        ChatTelemetryDialog(
-            conversation = currentConv,
-            messages = messages,
-            onDismiss = { onDismissChatTelemetry() },
-            contextState = activeContextState,
-            sessionUsage = activeSessionUsage,
-            activeTurnUsage = latestTurnUsage,
-            reportedUsage = reportedUsage
         )
     }
 
