@@ -73,6 +73,7 @@ class AntiGemApplication : Application(), coil.ImageLoaderFactory {
         }
         // loads the saved server addresses, Remote mode and the SSH key into memory before anything connects
         ai.antigem.data.preferences.AuthPreferences.getInstance(this)
+        ai.antigem.data.local.LocalCliJobs.initialize(this)
         ai.antigem.data.remote.DataUiBridge.showToast = { message, isError, isSuccess ->
             val type = when {
                 isError -> ai.antigem.ui.components.ChatToastType.ERROR
