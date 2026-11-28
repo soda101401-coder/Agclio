@@ -505,8 +505,14 @@ object LinuxEnvironmentManager {
             val compatibility = LinuxCompatibility.prootMode(context, root, executor, loader) { mode, probe ->
                 prootPlan(context, root, probe, "", projects, resolver, "/", guestEnv, mode, distro.libc)
             }
+            val nodeEnvironment = tools.privateTools[SharedTool.NODE]?.let { guest ->
+                val binary = "$guest/bin/node"
+                LinuxCompatibility.nodeEnvironment(context, root, executor, File(root, binary.removePrefix("/")), binary) { probe, flags ->
+                    prootPlan(context, root, probe, "", projects, resolver, "/root", guestEnv + flags, compatibility, distro.libc)
+                }
+            }.orEmpty()
             return prootPlan(context, root, command, workspace, projects, resolver, guestCwd,
-                guestEnv + request.environment, compatibility, distro.libc)
+                guestEnv + nodeEnvironment + request.environment, compatibility, distro.libc)
         }
         require(supported(context)) { "Crest-Chroot is unavailable" }
         val crest = distro.crestExecutable(context)
