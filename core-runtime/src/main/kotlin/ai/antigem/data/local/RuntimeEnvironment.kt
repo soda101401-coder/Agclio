@@ -166,7 +166,7 @@ sealed class RuntimeEnvironment {
         override val isInstalled get() = LinuxEnvironmentManager.installed(context, distro)
         override val homePath = "/root"
         override val temporaryPath = "/tmp"
-        override val projectsPath = "/workspace"
+        override val projectsPath = if (workspace != null) "/workspace" else LinuxEnvironmentManager.GUEST_PROJECTS
         override val shell = "/bin/sh"
         internal fun sharedCliPath(id: String): String? = tools.cliPath(id)
         internal fun prepareManagedAgy(): String? = tools.cliMount("agy")?.let {
