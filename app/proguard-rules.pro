@@ -88,3 +88,4 @@
 
 # Shizuku instantiates this user service by name.
 -keep class ai.antigem.data.adb.ShizukuAutomationService { <init>(android.content.Context); }
+-dontwarn com.google.errorprone.annotations.CanIgnoreReturnValue
