@@ -34,11 +34,37 @@ internal object SharedCliReuse {
             result.canonicalFile != result.absoluteFile) null else result
     }.getOrNull()
 
-    private fun source(root: File, relative: String): File? = runCatching {
-        val base = root.canonicalFile
-        val file = File(base, relative).canonicalFile
-        file.takeIf { it.toPath().startsWith(base.toPath()) && it.isFile && it.canExecute() }
+    /** Resolve guest absolute /root links as guest paths, not Android host paths. */
+    internal fun resolveInHome(root: File, relative: String, guest: Boolean): File? = runCatching {
+        val base = root.canonicalFile.toPath()
+        var pending = base.resolve(relative).normalize()
+        repeat(32) {
+            if (!pending.startsWith(base)) return@runCatching null
+            var cursor = base
+            val parts = base.relativize(pending).toList()
+            var redirected = false
+            for ((index, part) in parts.withIndex()) {
+                cursor = cursor.resolve(part)
+                if (!Files.isSymbolicLink(cursor)) continue
+                val link = Files.readSymbolicLink(cursor)
+                val resolved = when {
+                    !link.isAbsolute -> cursor.parent.resolve(link)
+                    guest && link.startsWith(java.nio.file.Paths.get("/root")) ->
+                        base.resolve(java.nio.file.Paths.get("/root").relativize(link))
+                    !guest -> link.toFile().canonicalFile.toPath()
+                    else -> return@runCatching null
+                }
+                pending = parts.drop(index + 1).fold(resolved) { p, next -> p.resolve(next) }.normalize()
+                redirected = true
+                break
+            }
+            if (!redirected) return@runCatching cursor.toFile()
+        }
+        null
     }.getOrNull()
+
+    private fun source(root: File, relative: String, guest: Boolean): File? =
+        resolveInHome(root, relative, guest)?.takeIf { it.isFile && it.canExecute() }
 
     internal fun compatible(file: File, libc: RuntimeLibc): Boolean = runCatching {
         val elf = RuntimeElf.read(file) ?: return@runCatching false
@@ -56,12 +82,12 @@ internal object SharedCliReuse {
 
     private fun legacy(home: File, name: String, fromTermux: Boolean): File? {
         if (fromTermux && name !in listOf("claude", "opencode")) return null
-        val direct = candidates(name).mapNotNull { source(home, it) }
+        val direct = candidates(name).mapNotNull { source(home, it, !fromTermux) }
         val claude = if (name == "claude") {
             child(home, ".local/share/claude/versions")?.listFiles()
                 ?.filter { it.name.matches(Regex("[0-9]+[.][0-9]+[.][0-9]+")) }
                 ?.sortedByDescending { it.lastModified() }
-                ?.mapNotNull { source(home, ".local/share/claude/versions/" + it.name) }
+                ?.mapNotNull { source(home, ".local/share/claude/versions/" + it.name, !fromTermux) }
                 .orEmpty()
         } else emptyList()
         return (direct + claude).firstOrNull { compatible(it, RuntimeLibc.GLIBC) }
@@ -92,10 +118,10 @@ internal object SharedCliReuse {
     /** The official Codex package includes adjacent helper binaries and libraries. */
     private fun codexBundle(home: File, executable: File): File? = runCatching {
         val parent = child(home, ".codex/packages/standalone") ?: return@runCatching null
-        val current = File(parent, "current").canonicalFile
+        val current = resolveInHome(home, ".codex/packages/standalone/current", true) ?: return@runCatching null
         current.takeIf {
             it.isDirectory && it.toPath().startsWith(parent.toPath()) && it != parent &&
-                File(it, "bin/codex").canonicalFile == executable
+                resolveInHome(home, it.relativeTo(home.canonicalFile).invariantSeparatorsPath + "/bin/codex", true) == executable
         }
     }.getOrNull()
 
@@ -113,7 +139,7 @@ internal object SharedCliReuse {
         })
     }
 
-    private fun copyBundle(bundle: File, home: File, dest: File) {
+    private fun copyBundle(bundle: File, sourceHome: File, home: File, dest: File) {
         val target = child(home, ".local/share/agclio/cli/codex") ?: return
         if (present(target) || present(dest)) return
         target.parentFile!!.mkdirs()
@@ -129,10 +155,12 @@ internal object SharedCliReuse {
                 override fun visitFile(file: Path, attrs: BasicFileAttributes): FileVisitResult {
                     val output = stage.resolve(origin.relativize(file))
                     if (attrs.isSymbolicLink) {
-                        val link = Files.readSymbolicLink(file)
-                        require(!link.isAbsolute && file.parent.resolve(link).normalize().startsWith(origin) &&
-                            file.toRealPath().startsWith(origin)) { "Codex bundle contains an external link" }
-                        Files.createSymbolicLink(output, link)
+                        val relative = sourceHome.canonicalFile.toPath().relativize(file).toString()
+                        val linked = resolveInHome(sourceHome, relative, true)?.toPath()
+                        require(linked != null && linked.startsWith(origin) && Files.exists(linked)) {
+                            "Codex bundle contains an external or broken link"
+                        }
+                        Files.createSymbolicLink(output, output.parent.relativize(stage.resolve(origin.relativize(linked))))
                     } else {
                         require(attrs.isRegularFile) { "Unsupported Codex bundle entry" }
                         Files.copy(file, output)
@@ -143,7 +171,13 @@ internal object SharedCliReuse {
             })
             check(compatible(stage.resolve("bin/codex").toFile(), RuntimeLibc.GLIBC))
             Files.move(stage, target.toPath())
-            Files.createSymbolicLink(dest.toPath(), dest.parentFile!!.toPath().relativize(File(target, "bin/codex").toPath()))
+            try {
+                Files.createSymbolicLink(dest.toPath(), dest.parentFile!!.toPath().relativize(File(target, "bin/codex").toPath()))
+            } catch (failure: Exception) {
+                // Only the just-published bundle belongs to this attempt.
+                removeStage(target.toPath())
+                throw failure
+            }
         } finally {
             if (Files.exists(stage, NOFOLLOW_LINKS)) removeStage(stage)
         }
@@ -153,7 +187,7 @@ internal object SharedCliReuse {
         if (distro.libc != RuntimeLibc.GLIBC || !LinuxEnvironmentManager.installed(context, distro)) return@synchronized
         val root = LinuxEnvironmentManager.rootfs(context, distro).canonicalFile
         val home = child(root, "root") ?: return@synchronized
-        val managed = SharedTools.binding(SharedTools.root(context), distro, LinuxExecPolicy.DEFAULT).mounts
+        val managed = names.associateWith { SharedTools.managedCliFile(context, it, distro.libc) }
         val homes = listOf(LocalEnvironmentManager.getHomeDir(context) to true) +
             LinuxTerminalRuntime.entries.filter {
                 it != distro && it.libc == RuntimeLibc.GLIBC && LinuxEnvironmentManager.installed(context, it)
@@ -164,10 +198,10 @@ internal object SharedCliReuse {
             try {
                 if (installed(root, home, name)) continue
                 val dest = child(home, ".local/bin/$name") ?: continue
-                val mount = managed.firstOrNull { it.guest == "/opt/agclio/cli/$name" }
-                if (mount != null) {
+                val managedFile = managed[name]
+                if (managedFile != null) {
                     // Crest already binds the immutable managed release. PRoot gets a private copy.
-                    if (kernelExec) copyExecutable(File(mount.source, name), dest, RuntimeLibc.GLIBC)
+                    if (kernelExec) copyExecutable(managedFile, dest, RuntimeLibc.GLIBC)
                     continue
                 }
                 for ((sourceHome, fromTermux) in homes) {
@@ -175,7 +209,7 @@ internal object SharedCliReuse {
                     if (name == "codex") {
                         val bundle = codexBundle(sourceHome, file)
                         if (bundle != null) {
-                            copyBundle(bundle, home, dest)
+                            copyBundle(bundle, sourceHome, home, dest)
                         } else {
                             // Never separate an executable from an unknown multi-file package.
                             if (file != File(sourceHome.canonicalFile, ".local/bin/codex")) continue
