@@ -334,18 +334,22 @@ object SharedTools {
             // or large toolchains just because an ACP process starts.
             val cliPaths = listOf("opencode", "claude", "agy", "codex").mapNotNull { id ->
                 val source = bindCli(store, id, distro.libc) ?: return@mapNotNull null
-                if (id == "codex") {
-                    ManagedCliProjection.prepareRelease(context, distro, source, id, "bin/codex") + "/bin"
-                } else {
-                    ManagedCliProjection.prepare(context, distro, source, "kernel-cli", id).substringBeforeLast('/')
-                }
+                runCatching {
+                    if (id == "codex") {
+                        ManagedCliProjection.prepareRelease(context, distro, source, id, "bin/codex") + "/bin"
+                    } else {
+                        ManagedCliProjection.prepare(context, distro, source, "kernel-cli", id).substringBeforeLast('/')
+                    }
+                }.onFailure { android.util.Log.w("SharedTools", "Private CLI projection failed: $id", it) }.getOrNull()
             }
             val selected = listOf(SharedTool.NODE, SharedTool.CODEX_ACP, SharedTool.RIPGREP,
                 SharedTool.JQ, SharedTool.FD, SharedTool.NINJA)
             val projected = selected.mapNotNull { tool ->
                 val release = activeRelease(store, tool) ?: return@mapNotNull null
-                tool to ManagedCliProjection.prepareRelease(context, distro,
-                    Mount(release.absolutePath, "/opt/agclio/tools/${tool.id}"), tool.id, tool.entryPath)
+                runCatching {
+                    tool to ManagedCliProjection.prepareRelease(context, distro,
+                        Mount(release.absolutePath, "/opt/agclio/tools/${tool.id}"), tool.id, tool.entryPath)
+                }.onFailure { android.util.Log.w("SharedTools", "Private tool projection failed: ${tool.id}", it) }.getOrNull()
             }.toMap()
             return Binding(emptyList(), privateCliPaths = cliPaths, privateTools = projected)
         }
