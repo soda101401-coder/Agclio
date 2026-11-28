@@ -1,52 +1,24 @@
 package ai.antigem.ui.components
 
 import ai.antigem.theme.AntiGemDesign
-import ai.antigem.theme.AppColors
 import ai.antigem.core.resources.R
-import ai.antigem.ui.designsystem.DsHairlineDivider
-import ai.antigem.ui.designsystem.DsIconButton
-import ai.antigem.ui.designsystem.DsIconKind
 import ai.antigem.ui.designsystem.DsPageFrame
-import ai.antigem.ui.designsystem.DsPresetChip
-import ai.antigem.ui.designsystem.DsTopBar
 import androidx.compose.ui.res.stringResource
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.navigationBarsPadding
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.outlined.ContentCopy
-import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
+import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontStyle
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
@@ -63,46 +35,35 @@ fun SelectTextSheet(content: String, onDismiss: () -> Unit) {
     val context = LocalContext.current
     var markdown by rememberSaveable { mutableStateOf(false) }
     val blocks = remember(content) { parseMarkdownBlocks(content) }
+    val formattedScroll = rememberScrollState()
+    val sourceScroll = rememberScrollState()
 
     Dialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)
     ) {
+        ai.antigem.theme.ApplyDialogSystemBars(MaterialTheme.colorScheme.background)
         DsPageFrame(
             containerColor = MaterialTheme.colorScheme.background,
             header = {
-                Column {
-                    DsTopBar(
-                        title = stringResource(R.string.message_bubble_select_text),
-                        navigationIcon = DsIconKind.Back.vector,
-                        navigationDescription = stringResource(R.string.accounts_ui_close),
-                        onNavigateBack = onDismiss,
-                        actions = {
-                            DsIconButton(
-                                icon = DsIconKind.Copy.vector,
-                                label = stringResource(R.string.full_prompt_dialog_copy_all),
-                                onClick = {
-                                    val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                                    clipboard.setPrimaryClip(ClipData.newPlainText("Copied Response", content))
-                                    AppToastHelper.showToast("回复已复制", ChatToastType.SUCCESS)
-                                }
-                            )
-                        }
-                    )
-                    Row(
-                        Modifier.padding(horizontal = AntiGemDesign.spacing.lg, vertical = AntiGemDesign.spacing.sm),
-                        horizontalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.sm)
-                    ) {
-                        DsPresetChip(label = "Formatted", selected = !markdown, onClick = { markdown = false })
-                        DsPresetChip(label = "Markdown", selected = markdown, onClick = { markdown = true })
+                TextReaderHeader(
+                    title = stringResource(R.string.message_bubble_select_text),
+                    source = markdown,
+                    onSourceChange = { markdown = it },
+                    renderedLabel = stringResource(R.string.agclio_reader_formatted),
+                    copyLabel = stringResource(R.string.full_prompt_dialog_copy_all),
+                    onBack = onDismiss,
+                    onCopy = {
+                        val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                        clipboard.setPrimaryClip(ClipData.newPlainText("Copied Response", content))
+                        AppToastHelper.showToast(context.getString(R.string.message_bubble_copied_response), ChatToastType.SUCCESS)
                     }
-                    DsHairlineDivider()
-                }
+                )
             }
         ) {
             SelectionContainer(Modifier.fillMaxSize()) {
                 Column(
-                    Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = AntiGemDesign.spacing.lg, vertical = AntiGemDesign.spacing.md),
+                    Modifier.fillMaxSize().verticalScroll(if (markdown) sourceScroll else formattedScroll).padding(horizontal = AntiGemDesign.spacing.lg, vertical = AntiGemDesign.spacing.md),
                     verticalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.xxs)
                 ) {
                     if (markdown) {

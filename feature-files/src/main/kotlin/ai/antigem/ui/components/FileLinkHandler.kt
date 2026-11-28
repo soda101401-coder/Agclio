@@ -10,7 +10,12 @@ import ai.antigem.ui.designsystem.DsConfirmDialog
 import ai.antigem.ui.designsystem.DsHairlineDivider
 import ai.antigem.ui.designsystem.DsIconButton
 import ai.antigem.ui.designsystem.DsIconKind
-import ai.antigem.ui.designsystem.DsTopBar
+import ai.antigem.ui.designsystem.DsPageFrame
+import ai.antigem.theme.AntiGemDesign
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.res.stringResource
 import android.content.ClipData
 import android.content.ClipboardManager
@@ -229,62 +234,57 @@ fun MarkdownDocViewerModal(
     val fileName = remember(filePath) { File(filePath).name }
     val blocks = remember(content) { parseMarkdownBlocks(content) }
     val listState = rememberLazyListState()
+    var source by rememberSaveable(filePath) { mutableStateOf(false) }
+    val sourceScroll = rememberScrollState()
 
     Dialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)
     ) {
         ai.antigem.theme.ApplyDialogSystemBars(MaterialTheme.colorScheme.background)
-        Surface(
-            modifier = Modifier
-                .fillMaxSize()
-                .statusBarsPadding()
-                .navigationBarsPadding(),
-            color = MaterialTheme.colorScheme.background
-        ) {
-            Column(modifier = Modifier.fillMaxSize()) {
-                // Top App Bar
-                DsTopBar(
+        DsPageFrame(
+            containerColor = MaterialTheme.colorScheme.background,
+            header = {
+                TextReaderHeader(
                     title = fileName,
-                    navigationIcon = DsIconKind.Close.vector,
-                    navigationDescription = stringResource(R.string.accounts_ui_close),
-                    onNavigateBack = onDismiss,
-                    actions = {
-                        DsIconButton(
-                            icon = DsIconKind.Copy.vector,
-                            label = stringResource(R.string.file_link_handler_copy_content),
-                            onClick = {
-                                val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                                cm.setPrimaryClip(ClipData.newPlainText("Markdown Content", content))
-                                AppToastHelper.showToast("Markdown 内容已复制", ChatToastType.SUCCESS)
-                            }
-                        )
-                        DsIconButton(
-                            icon = DsIconKind.Edit.vector,
-                            label = stringResource(R.string.file_link_handler_edit_in_ide),
-                            tint = AppColors.primary,
-                            onClick = {
-                                onDismiss()
-                                onOpenInIde(filePath)
-                            }
-                        )
-                    }
+                    subtitle = "Markdown",
+                    source = source,
+                    onSourceChange = { source = it },
+                    renderedLabel = stringResource(R.string.agclio_reader_read),
+                    copyLabel = stringResource(R.string.file_link_handler_copy_content),
+                    onBack = onDismiss,
+                    onCopy = {
+                        val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                        cm.setPrimaryClip(ClipData.newPlainText("Markdown Content", content))
+                        AppToastHelper.showToast(context.getString(R.string.code_block_copied), ChatToastType.SUCCESS)
+                    },
+                    // The existing host owns dismissal and editor navigation.
+                    onEdit = { onOpenInIde(filePath) }
                 )
-
-                DsHairlineDivider()
-
-                // Rendered Markdown Content
+            }
+        ) {
+            if (source) {
+                SelectionContainer(Modifier.fillMaxSize()) {
+                    Column(
+                        Modifier.fillMaxSize().verticalScroll(sourceScroll)
+                            .padding(horizontal = AntiGemDesign.spacing.lg, vertical = AntiGemDesign.spacing.md)
+                    ) {
+                        Text(content, style = AntiGemDesign.typography.codeBlock)
+                    }
+                }
+            } else {
                 LazyColumn(
                     state = listState,
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .padding(horizontal = 16.dp, vertical = 8.dp)
+                    modifier = Modifier.fillMaxSize(),
+                    contentPadding = PaddingValues(
+                        horizontal = AntiGemDesign.spacing.lg, vertical = AntiGemDesign.spacing.md
+                    ),
+                    verticalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.xs)
                 ) {
-                    itemsIndexed(blocks) { idx, block ->
-                        MarkdownBlockView(
-                            block = block,
-                            modifier = Modifier.padding(vertical = 4.dp)
-                        )
+                    itemsIndexed(blocks) { _, block ->
+                        SelectionContainer {
+                            MarkdownBlockView(block = block, modifier = Modifier.fillMaxWidth())
+                        }
                     }
                 }
             }
