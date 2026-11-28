@@ -104,7 +104,8 @@ object IdeDaemonManager {
         val savedName = prefs?.getString("active_proj_name", null)
         val savedPath = prefs?.getString("active_proj_path", null)
         if (!savedName.isNullOrBlank() && !savedPath.isNullOrBlank()) {
-            _activeProject.value = ProjectItem(savedName, savedPath)
+            _activeProject.value = ProjectItem(savedName,
+                ai.antigem.data.local.RuntimeEnvironments.projectPathForCurrent(context, savedPath))
         }
 
         // Reactively observe unified bridge system connection state (zero polling)
