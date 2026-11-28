@@ -1415,7 +1415,10 @@ class AgyChatBackend(
             val msg = list[i]
             if (msg.role == MessageRole.ASSISTANT && msg.isStreaming) {
                 val newContent = if (msg.content.isBlank() && msg.toolCalls.isEmpty()) {
-                    "⚠️ Connection to Antigravity daemon was interrupted."
+                    formatStructuredErrorMessage(
+                        title = "Connection interrupted",
+                        userMessage = "Connection to Antigravity daemon was interrupted."
+                    )
                 } else {
                     msg.content
                 }
@@ -2206,7 +2209,7 @@ class AgyChatBackend(
             }.toString()
             "<!-- error -->\n$json\n<!-- /error -->"
         } catch (_: Exception) {
-            "⚠️ $title: $userMessage"
+            "<!-- error -->\n$title: $userMessage\n<!-- /error -->"
         }
     }
 

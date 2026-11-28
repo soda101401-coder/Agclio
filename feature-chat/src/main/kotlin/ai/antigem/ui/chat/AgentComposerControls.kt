@@ -3,18 +3,14 @@ package ai.antigem.ui.chat
 import ai.antigem.ui.designsystem.DsRoundedIcons
 
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Sync
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.unit.dp
@@ -25,7 +21,6 @@ import ai.antigem.theme.AppColors
 import ai.antigem.ui.agents.ApprovalChoice
 import ai.antigem.ui.agents.ApprovalItem
 import ai.antigem.ui.claude.ClaudePickerSheet
-import ai.antigem.ui.claude.ControlChip
 import ai.antigem.ui.claude.PickerOption
 
 /** Connection recovery only; model/session options belong to the shared composer model card. */
@@ -43,36 +38,33 @@ internal fun AgentConnectionStrip(
     val missingExecutable = remember(connectionError) { extractMissingExecutable(connectionError) }
     val installGuide = remember(agent, missingExecutable) { acpInstallGuide(agent, missingExecutable) }
     if (connection == AgentConnection.READY) return
-    Row(
+    androidx.compose.foundation.layout.Column(
         modifier = modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, top = 4.dp),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-        verticalAlignment = Alignment.CenterVertically,
+        verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         when (connection) {
             AgentConnection.DISCONNECTED -> {
                 if (missingExecutable != null) {
-                    ControlChip(
+                    ai.antigem.ui.designsystem.DsHintBanner(
                         text = "未安装 ACP（$missingExecutable）",
                         icon = DsRoundedIcons.Download,
-                        color = AppColors.warning,
-                        highlighted = true,
-                        onClick = { showInstallSheet = true },
+                        tone = ai.antigem.ui.designsystem.DsStatusTone.WARNING,
+                        actionLabel = "查看安装方式",
+                        onAction = { showInstallSheet = true }
+                    )
+                    ai.antigem.ui.designsystem.DsButton(
+                        text = "重新连接", onClick = onConnect,
+                        kind = ai.antigem.ui.designsystem.DsButtonKind.SECONDARY
+                    )
+                } else {
+                    ai.antigem.ui.designsystem.DsHintBanner(
+                        text = connectionError?.takeIf { it.isNotBlank() } ?: "Agent 尚未连接",
+                        tone = ai.antigem.ui.designsystem.DsStatusTone.WARNING,
+                        actionLabel = "重新连接", onAction = onConnect
                     )
                 }
-                ControlChip(
-                    text = "重新连接",
-                    icon = DsRoundedIcons.Refresh,
-                    color = if (missingExecutable != null) MaterialTheme.colorScheme.onSurfaceVariant else AppColors.warning,
-                    highlighted = missingExecutable == null,
-                    onClick = onConnect,
-                )
             }
-            AgentConnection.CONNECTING -> ControlChip(
-                text = "连接中…",
-                icon = Icons.Outlined.Sync,
-                color = accent,
-                highlighted = false,
-            )
+            AgentConnection.CONNECTING -> ai.antigem.ui.designsystem.DsLoadingRow("连接中…")
             AgentConnection.READY -> Unit
         }
     }

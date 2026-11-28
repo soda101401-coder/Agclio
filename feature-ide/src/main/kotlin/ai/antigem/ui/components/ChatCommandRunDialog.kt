@@ -21,7 +21,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.isShiftPressed
@@ -95,14 +94,11 @@ private fun CommandConfirmCard(initial: String, onCancel: () -> Unit, onRun: (St
 
     LaunchedEffect(Unit) { runCatching { focusRequester.requestFocus() } }
 
-    Surface(
-        shape = RoundedCornerShape(18.dp),
-        color = ai.antigem.theme.AppColors.editorBg,
-        border = BorderStroke(1.dp, ai.antigem.theme.AppColors.editorBorder),
-        shadowElevation = 16.dp,
-        modifier = Modifier.fillMaxWidth(0.94f).imePadding()
+    ai.antigem.ui.designsystem.DsCard(
+        modifier = Modifier.fillMaxWidth(0.94f).imePadding(),
+        cornerRadius = ai.antigem.theme.AntiGemDesign.radii.sheet
     ) {
-        Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Column(verticalArrangement = Arrangement.spacedBy(ai.antigem.theme.AntiGemDesign.spacing.md)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Box(
                     Modifier.size(34.dp).clip(RoundedCornerShape(10.dp)).background(AppColors.primary.copy(alpha = 0.15f)),
@@ -112,8 +108,8 @@ private fun CommandConfirmCard(initial: String, onCancel: () -> Unit, onRun: (St
                 }
                 Spacer(Modifier.width(12.dp))
                 Column {
-                    Text(stringResource(R.string.chat_command_run_dialog_run_in_terminal), fontSize = 16.sp, fontWeight = FontWeight.Bold, color = Color.White)
-                    Text(stringResource(R.string.chat_command_run_dialog_opens_a_new_terminal_session_edit_the), fontSize = 12.sp, color = ai.antigem.theme.AppColors.editorMuted)
+                    Text(stringResource(R.string.chat_command_run_dialog_run_in_terminal), style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
+                    Text(stringResource(R.string.chat_command_run_dialog_opens_a_new_terminal_session_edit_the), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
 
@@ -152,24 +148,21 @@ private fun CommandConfirmCard(initial: String, onCancel: () -> Unit, onRun: (St
             Text(
                 if (singleLine) stringResource(R.string.chat_command_run_dialog_press_enter_to_run_closing_the_terminal)
                 else stringResource(R.string.chat_command_run_dialog_shift_enter_or_run_to_start_closing),
-                fontSize = 11.sp,
-                color = ai.antigem.theme.AppColors.editorMuted
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
             )
 
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End), verticalAlignment = Alignment.CenterVertically) {
                 DsButton(
                     text = stringResource(R.string.accounts_ui_cancel),
                     onClick = onCancel,
-                    kind = DsButtonKind.TEXT,
-                    contentColor = ai.antigem.theme.AppColors.editorMuted
+                    kind = DsButtonKind.TEXT
                 )
                 DsButton(
                     text = stringResource(R.string.agy_cloud_ui_run),
                     onClick = run,
                     enabled = canRun,
-                    leadingIcon = DsRoundedIcons.Play,
-                    containerColor = AppColors.primary,
-                    contentColor = Color.White
+                    leadingIcon = DsRoundedIcons.Play
                 )
             }
         }
