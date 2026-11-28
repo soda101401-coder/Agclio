@@ -84,7 +84,7 @@ private data class BuiltInAcpDownloadInfo(
 private fun builtInAcpDownloadInfo(agent: AgentKind): BuiltInAcpDownloadInfo? = when (agent) {
     AgentKind.CODEX -> BuiltInAcpDownloadInfo(
         binary = "codex-acp",
-        url = "https://github.com/zed-industries/codex-acp",
+        url = "https://github.com/agentclientprotocol/codex-acp",
         label = "下载 codex-acp",
     )
     AgentKind.OPENCODE -> BuiltInAcpDownloadInfo(
