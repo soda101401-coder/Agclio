@@ -99,7 +99,7 @@ fun RawPayloadDialog(
                         label = if (wrapLines) stringResource(R.string.raw_payload_dialog_wrap_on) else stringResource(R.string.raw_payload_dialog_wrap_off),
                         selected = wrapLines,
                         onClick = { wrapLines = !wrapLines },
-                        leadingIcon = Icons.AutoMirrored.Outlined.WrapText
+                        leadingIcon = DsRoundedIcons.WrapText
                     )
                 }
 

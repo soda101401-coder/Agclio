@@ -700,7 +700,7 @@ fun ChatHistoryDrawer(
 
                             "error" -> {
                                 DsEmptyState(
-                                    icon = Icons.Outlined.ErrorOutline,
+                                    icon = DsRoundedIcons.Error,
                                     title = stringResource(R.string.chat_history_drawer_unable_to_load_chats),
                                     subtitle = errorMessage ?: stringResource(R.string.chat_history_drawer_connection_error),
                                     actionLabel = stringResource(R.string.chat_screen_retry),
@@ -808,7 +808,7 @@ fun ChatHistoryDrawer(
                                     Icon(
                                         imageVector = when (groupName) {
                                             PINNED_GROUP -> DsRoundedIcons.Pin
-                                            NO_WORKSPACE_GROUP -> Icons.Outlined.FolderOff
+                                            NO_WORKSPACE_GROUP -> DsRoundedIcons.FolderOff
                                             else -> DsRoundedIcons.Folder
                                         },
                                         contentDescription = null,

@@ -121,7 +121,7 @@ internal fun AboutSubScreen(
                 )
             }
         }
-        updateError?.let { DsHintBanner(text = it, tone = DsStatusTone.DANGER, icon = Icons.Outlined.ErrorOutline) }
+        updateError?.let { DsHintBanner(text = it, tone = DsStatusTone.DANGER, icon = DsRoundedIcons.Error) }
         DsSectionHeader(stringResource(R.string.agclio_about_project))
         DsSettingsGroup(4, containerColor = cardBg) { index ->
             when (index) {
@@ -266,6 +266,6 @@ internal fun BridgeExportContent(cardBg: Color) {
                 })
         }
     }
-    error?.let { DsHintBanner(text = it, tone = DsStatusTone.DANGER, icon = Icons.Outlined.ErrorOutline) }
+    error?.let { DsHintBanner(text = it, tone = DsStatusTone.DANGER, icon = DsRoundedIcons.Error) }
     Hint(stringResource(R.string.settings_dialog_export_the_compiled_agy_ide_bridge_daemon))
 }

@@ -697,7 +697,7 @@ fun TurnExecutionSummaryCard(
                 CircularProgressIndicator(modifier = Modifier.size(14.dp), strokeWidth = 1.8.dp)
             } else {
                 Icon(
-                    imageVector = if (!isRunning && stepCount > 0) Icons.Outlined.CheckCircle else DsRoundedIcons.Agent,
+                    imageVector = if (!isRunning && stepCount > 0) DsRoundedIcons.Success else DsRoundedIcons.Agent,
                     contentDescription = null,
                     tint = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.size(15.dp)

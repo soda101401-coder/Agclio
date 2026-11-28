@@ -201,7 +201,7 @@ fun OpenCodeProvidersPage(backend: OpenCodeChatBackend) {
                 val cred = creds.firstOrNull { it.id == conn.id }
                 val active = cred?.active ?: (integ.connections.size == 1)
                 Row(Modifier.fillMaxWidth().padding(vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Icon(if (active) Icons.Outlined.CheckCircle else Icons.AutoMirrored.Outlined.Login, null,
+                    Icon(if (active) DsRoundedIcons.Success else DsRoundedIcons.Login, null,
                         tint = if (active) AppColors.primary else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.4f), modifier = Modifier.size(16.dp))
                     Spacer(Modifier.width(8.dp))
                     Column(Modifier.weight(1f)) {
@@ -260,7 +260,7 @@ fun OpenCodeProvidersPage(backend: OpenCodeChatBackend) {
                     row.forEach { (id, title, hint) ->
                         val integ = byId.getValue(id)
                         ai.antigem.ui.settings.McpPresetTile(
-                            name = title, subtitle = hint, icon = Icons.AutoMirrored.Outlined.Login, accent = AppColors.primary,
+                            name = title, subtitle = hint, icon = DsRoundedIcons.Login, accent = AppColors.primary,
                             added = integ.connected, addedLabel = "已连接 · 点按可再加一个",
                             modifier = Modifier.weight(1f).fillMaxHeight()
                         ) { signingIn = integ }

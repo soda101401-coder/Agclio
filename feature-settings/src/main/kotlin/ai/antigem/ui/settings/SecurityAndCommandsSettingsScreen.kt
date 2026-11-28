@@ -245,7 +245,7 @@ internal fun DataProtectionSubScreen(
             }
         }
         DsSettingsGroup(1, containerColor = cardBg) {
-            DsSettingsRow(stringResource(R.string.settings_dialog_open_space_manager_preview), icon = Icons.Outlined.Storage,
+            DsSettingsRow(stringResource(R.string.settings_dialog_open_space_manager_preview), icon = DsRoundedIcons.Storage,
                 showChevron = true, onClick = { showSpace = true })
         }
         DsSettingsGroup(1, containerColor = cardBg) {
@@ -278,7 +278,7 @@ internal fun DataProtectionSubScreen(
         Hint(stringResource(R.string.settings_dialog_why_enable_this_antigem_hosts_a_full))
         activationError?.let { Hint(it) }
         DsSettingsGroup(1, containerColor = cardBg) {
-            DsSettingsRow(stringResource(R.string.settings_dialog_open_app_info), icon = Icons.Outlined.Info,
+            DsSettingsRow(stringResource(R.string.settings_dialog_open_app_info), icon = DsRoundedIcons.About,
                 showChevron = true, onClick = ::openAppInfo)
         }
         if (Build.VERSION.SDK_INT >= 33 && !isAdminActive) DsGroupedCard(containerColor = cardBg) {
@@ -405,7 +405,7 @@ private fun CommandsSubScreen(
                         verticalArrangement = Arrangement.spacedBy(14.dp)
                     ) {
                         Icon(
-                            imageVector = Icons.Default.CloudOff,
+                            imageVector = DsRoundedIcons.Disconnected,
                             contentDescription = null,
                             tint = MaterialTheme.colorScheme.error,
                             modifier = Modifier.size(48.dp)

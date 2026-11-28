@@ -510,7 +510,7 @@ internal fun ServersSubScreen(
                 if (profileWithSecrets) {
                     DsHintBanner(
                         text = "SSH 密码、私钥和代理密钥将随配置保存在本机应用数据中，请注意设备访问安全。",
-                        icon = Icons.Outlined.WarningAmber,
+                        icon = DsRoundedIcons.Warning,
                         tone = DsStatusTone.WARNING
                     )
                 }
@@ -518,7 +518,7 @@ internal fun ServersSubScreen(
             if (authPrefs.listProfiles(remote).any { it.optString("name") == profileName.trim() } && profileName.isNotBlank()) {
                 DsHintBanner(
                     text = stringResource(R.string.servers_settings_screen_a_profile_with_this_name_will_be),
-                    icon = Icons.Outlined.WarningAmber,
+                    icon = DsRoundedIcons.Warning,
                     tone = DsStatusTone.WARNING
                 )
             }
@@ -686,7 +686,7 @@ internal fun ServersSubScreen(
             }
         }
         saveFeedback?.let {
-            DsHintBanner(text = it, icon = if (saveIsError) Icons.Outlined.ErrorOutline else Icons.Outlined.CheckCircle,
+            DsHintBanner(text = it, icon = if (saveIsError) DsRoundedIcons.Error else DsRoundedIcons.Success,
                 tone = if (saveIsError) DsStatusTone.DANGER else DsStatusTone.SUCCESS)
         }
         if (hasUnsavedChanges || applying) {
@@ -805,7 +805,7 @@ internal fun ServersSubScreen(
                 Text("IDE Bridge", style = AntiGemDesign.typography.rowTitle)
                 StatusLine(bridgeTestStatus?.let { it.startsWith("✓") } ?: liveBridge, "Bridge", AuthPreferences.normalizeServerUrl(bridgeText, ai.antigem.data.preferences.AppBuildConfig.bridgePort) ?: "地址无效")
                 bridgeTestStatus?.let {
-                    DsHintBanner(text = it, icon = if (it.startsWith("✓")) Icons.Outlined.CheckCircle else Icons.Outlined.ErrorOutline, tone = if (it.startsWith("✓")) DsStatusTone.SUCCESS else DsStatusTone.DANGER)
+                    DsHintBanner(text = it, icon = if (it.startsWith("✓")) DsRoundedIcons.Success else DsRoundedIcons.Error, tone = if (it.startsWith("✓")) DsStatusTone.SUCCESS else DsStatusTone.DANGER)
                 }
                 ai.antigem.ui.agents.BridgeVersionLine()
 
@@ -843,7 +843,7 @@ internal fun ServersSubScreen(
                 Text("AGY Hub", style = AntiGemDesign.typography.rowTitle)
                 StatusLine(hubTestStatus?.let { it.startsWith("✓") } ?: liveHub, "Hub", AuthPreferences.normalizeServerUrl(hubText, ai.antigem.data.preferences.AppBuildConfig.hubPort) ?: "地址无效")
                 hubTestStatus?.let {
-                    DsHintBanner(text = it, icon = if (it.startsWith("✓")) Icons.Outlined.CheckCircle else Icons.Outlined.ErrorOutline, tone = if (it.startsWith("✓")) DsStatusTone.SUCCESS else DsStatusTone.DANGER)
+                    DsHintBanner(text = it, icon = if (it.startsWith("✓")) DsRoundedIcons.Success else DsRoundedIcons.Error, tone = if (it.startsWith("✓")) DsStatusTone.SUCCESS else DsStatusTone.DANGER)
                 }
                 DsTextField(
                     value = hubText,
@@ -1078,7 +1078,7 @@ internal fun ServersSubScreen(
 
                     }
                     sshTestStatus?.let {
-                        DsHintBanner(text = it, icon = if (it.startsWith("✓")) Icons.Outlined.CheckCircle else Icons.Outlined.ErrorOutline, tone = if (it.startsWith("✓")) DsStatusTone.SUCCESS else DsStatusTone.DANGER)
+                        DsHintBanner(text = it, icon = if (it.startsWith("✓")) DsRoundedIcons.Success else DsRoundedIcons.Error, tone = if (it.startsWith("✓")) DsStatusTone.SUCCESS else DsStatusTone.DANGER)
                     }
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.sm)) {
                         DsButton(
@@ -1310,7 +1310,7 @@ private enum class RuntimePage(val title: String, val icon: androidx.compose.ui.
     BRIDGE_EXPORT("IDE 桥", DsRoundedIcons.Download),
     SSH("SSH 配置", DsRoundedIcons.Lock),
     PROXY("代理访问头", DsRoundedIcons.Security),
-    FORWARDS("端口转发", Icons.Outlined.SettingsEthernet),
+    FORWARDS("端口转发", DsRoundedIcons.Ethernet),
     SECURITY("安全设置", DsRoundedIcons.Security),
     UBUNTU("Ubuntu 管理", DsRoundedIcons.Runtime),
     LINUX("Linux", DsRoundedIcons.Runtime)

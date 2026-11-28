@@ -31,9 +31,9 @@ fun agyApprovalItems(
     val call = approval.toolCall
     val (icon, title) = when (call.toolType) {
         ToolType.BASH -> DsRoundedIcons.Terminal to context.getString(R.string.main_ui_run_a_command)
-        ToolType.EDIT_FILE -> Icons.Outlined.EditNote to context.getString(R.string.main_ui_edit_a_file)
+        ToolType.EDIT_FILE -> DsRoundedIcons.Edit to context.getString(R.string.main_ui_edit_a_file)
         ToolType.VIEW_FILE, ToolType.LIST_DIR, ToolType.FIND, ToolType.GREP_SEARCH -> DsRoundedIcons.FolderOpen to context.getString(R.string.main_ui_read_files)
-        ToolType.SEARCH_WEB -> Icons.Outlined.TravelExplore to context.getString(R.string.main_ui_search_the_web)
+        ToolType.SEARCH_WEB -> DsRoundedIcons.Search to context.getString(R.string.main_ui_search_the_web)
         ToolType.READ_URL -> Icons.Outlined.Language to context.getString(R.string.main_ui_open_a_web_page)
         ToolType.GENERATE_IMAGE -> DsRoundedIcons.Image to context.getString(R.string.main_ui_generate_an_image)
         ToolType.MCP -> DsRoundedIcons.Extensions to context.getString(R.string.main_ui_use, call.name.substringAfterLast("__"))

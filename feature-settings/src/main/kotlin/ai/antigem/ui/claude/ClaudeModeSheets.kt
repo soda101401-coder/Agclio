@@ -67,7 +67,7 @@ fun permissionModeIcon(mode: String): ImageVector = when (mode) {
     "plan" -> Icons.Outlined.Map
     "acceptEdits" -> Icons.Outlined.EditNote
     "auto" -> Icons.Outlined.AutoMode
-    "bypassPermissions" -> Icons.Outlined.WarningAmber
+    "bypassPermissions" -> DsRoundedIcons.Warning
     "dontAsk" -> Icons.Outlined.DoNotDisturbOn
     else -> Icons.Outlined.PanTool
 }

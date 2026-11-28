@@ -436,7 +436,7 @@ fun MarkdownAlertView(
             lightBg = ai.antigem.theme.AppColors.warningContainer,
             darkBg = ai.antigem.theme.AppColors.warning.copy(alpha = 0.13f),
             defaultTitle = "警告",
-            icon = Icons.Outlined.Warning
+            icon = DsRoundedIcons.Warning
         )
         AlertType.CAUTION -> AlertStyle(
             accentColor = ai.antigem.theme.AppColors.danger,
@@ -1304,7 +1304,7 @@ fun AgentErrorCard(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Icon(
-                    imageVector = Icons.Outlined.ErrorOutline,
+                    imageVector = DsRoundedIcons.Error,
                     contentDescription = stringResource(R.string.markdown_content_error),
                     tint = errorColor,
                     modifier = Modifier.size(18.dp)
@@ -1542,7 +1542,7 @@ fun MarkdownImageView(
                         modifier = Modifier.padding(16.dp)
                     ) {
                         Icon(
-                            imageVector = Icons.Default.BrokenImage,
+                            imageVector = DsRoundedIcons.ImageOff,
                             contentDescription = stringResource(R.string.markdown_content_failed_to_load_image),
                             tint = MaterialTheme.colorScheme.error,
                             modifier = Modifier.size(32.dp)

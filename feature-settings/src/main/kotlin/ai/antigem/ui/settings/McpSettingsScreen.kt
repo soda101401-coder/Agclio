@@ -189,7 +189,7 @@ internal fun McpPresetTile(
                     )
                     if (added) {
                         Spacer(Modifier.width(4.dp))
-                        Icon(Icons.Filled.CheckCircle, contentDescription = stringResource(R.string.settings_dialog_added), tint = QuotaGreen, modifier = Modifier.size(13.dp))
+                        Icon(DsRoundedIcons.Success, contentDescription = stringResource(R.string.settings_dialog_added), tint = QuotaGreen, modifier = Modifier.size(13.dp))
                     }
                 }
                 Text(
@@ -259,7 +259,7 @@ private fun McpSubScreen(
             if (!errorMessage.isNullOrBlank() && mcpServers.isNotEmpty()) {
                 DsHintBanner(
                     text = errorMessage,
-                    icon = Icons.Outlined.WarningAmber,
+                    icon = DsRoundedIcons.Warning,
                     tone = DsStatusTone.DANGER,
                     actionLabel = stringResource(R.string.browser_screen_dismiss),
                     onAction = onClearStatus
@@ -289,7 +289,7 @@ private fun McpSubScreen(
                         Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                             DsHintBanner(
                                 text = "${stringResource(R.string.settings_dialog_unable_to_load_mcp_servers)}\n$errorMessage",
-                                icon = Icons.Outlined.CloudOff,
+                                icon = DsRoundedIcons.Disconnected,
                                 tone = DsStatusTone.DANGER
                             )
                             Hint(stringResource(R.string.settings_dialog_could_not_retrieve_mcp_server_states_ensure))
@@ -394,7 +394,7 @@ private fun McpSubScreen(
                                 )
                                 DsHintBanner(
                                     text = if (isErrorExpanded) server.error.orEmpty() else server.error.orEmpty().take(160),
-                                    icon = Icons.Outlined.WarningAmber,
+                                    icon = DsRoundedIcons.Warning,
                                     tone = DsStatusTone.DANGER
                                 )
                             }
@@ -987,7 +987,7 @@ private fun AddEditMcpServerDialog(
             if (validationError != null) {
                 DsHintBanner(
                     text = validationError.orEmpty(),
-                    icon = Icons.Outlined.ErrorOutline,
+                    icon = DsRoundedIcons.Error,
                     tone = DsStatusTone.DANGER
                 )
             }

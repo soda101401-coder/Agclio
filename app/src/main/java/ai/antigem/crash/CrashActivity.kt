@@ -1,5 +1,7 @@
 package ai.antigem.crash
 
+import ai.antigem.ui.designsystem.DsRoundedIcons
+
 import ai.antigem.core.resources.R
 import ai.antigem.theme.AntiGemDesign
 import ai.antigem.theme.GeminiTheme
@@ -218,7 +220,7 @@ private fun CrashScreen(
             Spacer(Modifier.height(16.dp))
             DsHintBanner(
                 text = errorLine,
-                icon = Icons.Outlined.ErrorOutline,
+                icon = DsRoundedIcons.Error,
                 tone = DsStatusTone.DANGER
             )
         }
@@ -236,7 +238,7 @@ private fun CrashScreen(
                 text = stringResource(R.string.copy_text),
                 onClick = onCopy,
                 kind = DsButtonKind.SECONDARY,
-                leadingIcon = Icons.Outlined.ContentCopy,
+                leadingIcon = DsRoundedIcons.Copy,
                 modifier = Modifier.weight(1f)
             )
             DsButton(

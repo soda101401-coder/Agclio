@@ -165,7 +165,7 @@ fun codexModeColor(mode: String): androidx.compose.ui.graphics.Color = when (mod
 fun codexModeIcon(mode: String): ImageVector = when (mode) {
     CodexPreferences.MODE_READ_ONLY -> DsRoundedIcons.Lock
     CodexPreferences.MODE_ASK -> Icons.Outlined.PanTool
-    CodexPreferences.MODE_FULL -> Icons.Outlined.WarningAmber
+    CodexPreferences.MODE_FULL -> DsRoundedIcons.Warning
     else -> Icons.Outlined.VerifiedUser
 }
 

@@ -164,7 +164,7 @@ fun ProjectCheckpointsScreen(onBack: () -> Unit) {
                 }
                 loadError?.let {
                     Spacer(Modifier.height(12.dp))
-                    Notice(Icons.Outlined.WarningAmber, AppColors.danger, it)
+                    Notice(DsRoundedIcons.Warning, AppColors.danger, it)
                     DsButton(text = stringResource(R.string.checkpoint_restore_sheet_try_again), onClick = { refresh++ }, kind = DsButtonKind.TEXT)
                 }
 
@@ -414,7 +414,7 @@ private fun CheckpointHistory(project: CheckpointProjectInfo, onBack: () -> Unit
             DsIconButton(icon = Icons.Outlined.CleaningServices, label = stringResource(R.string.project_checkpoints_screen_clean_old), onClick = onClean)
             DsIconButton(icon = DsRoundedIcons.Delete, label = stringResource(R.string.browser_screen_delete_all), tint = AppColors.danger, onClick = onDeleteAll)
         }
-        error?.let { Box(Modifier.padding(16.dp)) { Notice(Icons.Outlined.WarningAmber, AppColors.danger, it) } }
+        error?.let { Box(Modifier.padding(16.dp)) { Notice(DsRoundedIcons.Warning, AppColors.danger, it) } }
         val list = items
         if (list == null && error == null) {
             Box(Modifier.fillMaxWidth().padding(30.dp), contentAlignment = Alignment.Center) { DsActivityIndicator(Modifier.size(22.dp), strokeWidth = 2.dp) }
@@ -485,7 +485,7 @@ fun TrackProjectDialog(state: CheckpointProjectState, onAnswer: (String?) -> Uni
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
             if (!state.isGit) {
-                Notice(Icons.Outlined.WarningAmber, AppColors.warning,
+                Notice(DsRoundedIcons.Warning, AppColors.warning,
                     "此文件夹不是 git 仓库。检查点仅适用于 git 项目：在此运行 git init 后才会开始工作。")
             }
             Text(stringResource(R.string.project_checkpoints_screen_you_can_change_this_any_time_in), fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)

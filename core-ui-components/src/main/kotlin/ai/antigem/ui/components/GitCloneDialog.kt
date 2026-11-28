@@ -193,9 +193,9 @@ fun GitCloneDialog(
                                 tint = DsRoundedIcons.foreground(), modifier = Modifier.size(DsRoundedIcons.popoverSize))
                             isRunning -> Icon(DsRoundedIcons.Terminal, contentDescription = null,
                                 tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(DsRoundedIcons.popoverSize))
-                            exitCode == 0 -> Icon(Icons.Default.CheckCircle, contentDescription = null,
+                            exitCode == 0 -> Icon(DsRoundedIcons.Success, contentDescription = null,
                                 tint = AppColors.success, modifier = Modifier.size(DsRoundedIcons.popoverSize))
-                            else -> Icon(Icons.Default.Error, contentDescription = null,
+                            else -> Icon(DsRoundedIcons.Error, contentDescription = null,
                                 tint = AppColors.danger, modifier = Modifier.size(DsRoundedIcons.popoverSize))
                         }
                         Column {

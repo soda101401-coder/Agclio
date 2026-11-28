@@ -76,8 +76,8 @@ private fun rootIcon(kind: String): ImageVector = when (kind) {
     "pictures" -> DsRoundedIcons.Image
     "movies" -> Icons.Outlined.Movie
     "music" -> Icons.Outlined.MusicNote
-    "sdcard" -> Icons.Outlined.SdCard
-    "root" -> Icons.Outlined.Storage
+    "sdcard" -> DsRoundedIcons.SdCard
+    "root" -> DsRoundedIcons.Storage
     else -> DsRoundedIcons.Folder
 }
 
@@ -223,7 +223,7 @@ internal fun EntryActionsSheet(
                 SheetRow(DsRoundedIcons.External, stringResource(R.string.file_link_handler_open_with), "选择编辑器或其他应用", onClick = onOpenWith)
                 if (caps.ide) SheetRow(DsRoundedIcons.Code, stringResource(R.string.explorer_dialogs_open_in_code_editor), if (entry.kind.isTextual || entry.kind == FileKind.IMAGE) null else "不是文本文件：可能无法正确显示", onClick = onOpenInIde)
             }
-            if (!entry.isDir && FileKinds.isBrowsableArchive(entry.name)) SheetRow(Icons.Outlined.Inventory2, stringResource(R.string.explorer_dialogs_view_contents), onClick = onViewArchive)
+            if (!entry.isDir && FileKinds.isBrowsableArchive(entry.name)) SheetRow(DsRoundedIcons.Package, stringResource(R.string.explorer_dialogs_view_contents), onClick = onViewArchive)
             if (!entry.isDir && FileKinds.isExtractable(entry.name)) {
                 SheetRow(DsRoundedIcons.Unarchive, stringResource(R.string.explorer_dialogs_extract_here), "解压到旁边的同名新文件夹", onClick = onExtractHere)
                 SheetRow(DsRoundedIcons.FolderOpen, stringResource(R.string.explorer_dialogs_extract_to), onClick = onExtractTo)
@@ -281,7 +281,7 @@ private fun openOptionsFor(entry: ExplorerEntry, ideAvailable: Boolean, contentI
         k == FileKind.MARKDOWN -> OpenOption(OpenChoice.PREVIEW, DsRoundedIcons.Eye, stringResource(R.string.workspace_file_preview), stringResource(R.string.workspace_file_rendered_markdown), recommended = false)
         k == FileKind.VIDEO -> OpenOption(OpenChoice.PREVIEW, Icons.Outlined.SmartDisplay, stringResource(R.string.workspace_file_play_antigem), stringResource(R.string.workspace_file_player_features), recommended = true)
         k == FileKind.IMAGE && !textual -> OpenOption(OpenChoice.PREVIEW, DsRoundedIcons.Image, stringResource(R.string.workspace_file_view_antigem), stringResource(R.string.workspace_file_viewer_features), recommended = true)
-        FileKinds.isBrowsableArchive(entry.name) -> OpenOption(OpenChoice.PREVIEW, Icons.Outlined.Inventory2, stringResource(R.string.workspace_file_view_contents), stringResource(R.string.workspace_file_preview_archive), recommended = k == FileKind.ARCHIVE)
+        FileKinds.isBrowsableArchive(entry.name) -> OpenOption(OpenChoice.PREVIEW, DsRoundedIcons.Package, stringResource(R.string.workspace_file_view_contents), stringResource(R.string.workspace_file_preview_archive), recommended = k == FileKind.ARCHIVE)
         else -> null
     }
     // sending the file to another app is always offered, last

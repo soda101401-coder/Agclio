@@ -920,7 +920,7 @@ fun FileExplorer(
                 !loaded && loadError == null -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                     DsLoadingRow(label = stringResource(R.string.explorer_dialogs_reading))
                 }
-                !loaded -> EmptyState(Icons.Outlined.CloudOff, "文件不可用", loadError ?: "") {
+                !loaded -> EmptyState(DsRoundedIcons.Disconnected, "文件不可用", loadError ?: "") {
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         DsButton(
                             text = stringResource(R.string.chat_screen_retry),

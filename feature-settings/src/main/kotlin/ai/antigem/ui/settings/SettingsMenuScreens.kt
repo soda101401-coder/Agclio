@@ -495,11 +495,11 @@ internal fun TermuxApiSubScreen(cardBg: Color, cardBorder: BorderStroke) {
         }
         SettingsSectionTitle("安装状态")
         DevToolMenu(listOf(
-            DevToolEntry("termux-api", Icons.Outlined.Terminal, if (packageInstalled) "已安装" else "未安装",
+            DevToolEntry("termux-api", DsRoundedIcons.Terminal, if (packageInstalled) "已安装" else "未安装",
                 packageInstalled, statusOnly = packageInstalled) {
                 activeCommandExecution = context.getString(R.string.settings_termux_install_title) to "pkg install -y termux-api"
             },
-            DevToolEntry("Termux:API 独立应用", Icons.Outlined.PhoneAndroid, if (appInstalled) "已安装" else "未安装",
+            DevToolEntry("Termux:API 独立应用", DsRoundedIcons.Device, if (appInstalled) "已安装" else "未安装",
                 appInstalled, statusOnly = appInstalled) {
                 try { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/Soda14615/Agclio/releases"))) }
                 catch (_: Exception) {}

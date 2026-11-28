@@ -130,7 +130,7 @@ fun ChoiceQuestionnaireCard(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Icon(
-                        imageVector = Icons.Default.CheckCircle,
+                        imageVector = DsRoundedIcons.Success,
                         contentDescription = null,
                         tint = QuotaGreen,
                         modifier = Modifier.size(17.dp)
@@ -666,7 +666,7 @@ private fun QuestionPanelStatusRow(toolCall: ToolCall, questionnaire: ChoiceQues
     ) {
         Row(Modifier.padding(horizontal = 12.dp, vertical = 10.dp), verticalAlignment = Alignment.Top) {
             Icon(
-                if (waiting) Icons.AutoMirrored.Outlined.HelpOutline else Icons.Default.CheckCircle,
+                if (waiting) Icons.AutoMirrored.Outlined.HelpOutline else DsRoundedIcons.Success,
                 contentDescription = null,
                 tint = tint,
                 modifier = Modifier.size(17.dp)

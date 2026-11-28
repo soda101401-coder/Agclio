@@ -128,7 +128,7 @@ fun CheckpointRestoreSheet(
                 SheetState.Loading -> Busy("正在把项目与该检查点对比…")
                 SheetState.Working -> Busy("正在还原…")
                 is SheetState.Failed -> {
-                    Notice(Icons.Outlined.ErrorOutline, AppColors.danger, s.message)
+                    Notice(DsRoundedIcons.Error, AppColors.danger, s.message)
                     Spacer(Modifier.height(12.dp))
                     DsActionPair(
                         secondaryLabel = stringResource(R.string.accounts_ui_close),
@@ -142,10 +142,10 @@ fun CheckpointRestoreSheet(
                     PreviewBody(projectPath, checkpoint, pv, files = mode.files)
                     if (agentBusy) {
                         Spacer(Modifier.height(10.dp))
-                        Notice(Icons.Outlined.WarningAmber, AppColors.danger, "智能体还在这个对话里工作。请先停止它，再还原。")
+                        Notice(DsRoundedIcons.Warning, AppColors.danger, "智能体还在这个对话里工作。请先停止它，再还原。")
                     } else if (otherRunningChats > 0) {
                         Spacer(Modifier.height(10.dp))
-                        Notice(Icons.Outlined.WarningAmber, AppColors.warning,
+                        Notice(DsRoundedIcons.Warning, AppColors.warning,
                             "$otherRunningChats 个其他对话仍在这个项目中运行，还原后可能再次改动文件。")
                     }
                     if (onRestoreChat != null) {
@@ -213,7 +213,7 @@ fun CheckpointRestoreSheet(
                 is SheetState.Done -> DoneBody(s, projectPath, onDismiss, onUndone = { state = SheetState.Undone }, onUndoing = { state = SheetState.Working },
                     onUndoFailed = { state = SheetState.Failed(it) })
                 SheetState.Undone -> {
-                    Notice(Icons.Outlined.CheckCircle, AppColors.success, "已撤销还原：文件恢复到了还原前的样子。")
+                    Notice(DsRoundedIcons.Success, AppColors.success, "已撤销还原：文件恢复到了还原前的样子。")
                     Spacer(Modifier.height(14.dp))
                     DsButton(text = stringResource(R.string.browser_screen_done), onClick = onDismiss, kind = DsButtonKind.PRIMARY, modifier = Modifier.fillMaxWidth())
                 }
@@ -279,7 +279,7 @@ private fun PreviewBody(projectPath: String, cp: CheckpointSummary, pv: Checkpoi
         return
     }
     if (pv.files.isEmpty()) {
-        Notice(Icons.Outlined.CheckCircle, AppColors.success, "文件没有变化：项目文件已经和这个时间点一致。")
+        Notice(DsRoundedIcons.Success, AppColors.success, "文件没有变化：项目文件已经和这个时间点一致。")
     } else {
         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             if (pv.modified > 0) CountChip(DsRoundedIcons.Edit, AppColors.warning, "${pv.modified} 个已修改")
@@ -303,7 +303,7 @@ private fun PreviewBody(projectPath: String, cp: CheckpointSummary, pv: Checkpoi
         Spacer(Modifier.height(10.dp))
         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
             shown.forEach { w ->
-                Notice(Icons.Outlined.WarningAmber, if (w.kind == "other_chats" || w.kind == "mid_turn" || w.kind == "late") AppColors.warning else AppColors.info, w.text)
+                Notice(DsRoundedIcons.Warning, if (w.kind == "other_chats" || w.kind == "mid_turn" || w.kind == "late") AppColors.warning else AppColors.info, w.text)
             }
             if (pv.laterChats.isNotEmpty()) {
                 Column(Modifier.padding(start = 6.dp)) {
@@ -437,7 +437,7 @@ private fun DoneBody(
     )
     Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
         Box(Modifier.size(56.dp).clip(CircleShape).background(AppColors.success.copy(alpha = 0.14f)), contentAlignment = Alignment.Center) {
-            Icon(Icons.Outlined.CheckCircle, null, tint = AppColors.success, modifier = Modifier.size(32.dp))
+            Icon(DsRoundedIcons.Success, null, tint = AppColors.success, modifier = Modifier.size(32.dp))
         }
         Spacer(Modifier.height(10.dp))
         Text(if (r.errors.isEmpty()) stringResource(R.string.checkpoint_restore_sheet_files_restored) else stringResource(R.string.checkpoint_restore_sheet_files_restored_with_problems), fontSize = 16.sp, fontWeight = FontWeight.Bold)
@@ -452,7 +452,7 @@ private fun DoneBody(
     }
     if (r.errors.isNotEmpty()) {
         Spacer(Modifier.height(10.dp))
-        Notice(Icons.Outlined.ErrorOutline, AppColors.danger, r.errors.take(8).joinToString("\n") + if (r.errors.size > 8) "\n… 还有 ${r.errors.size - 8} 条" else "")
+        Notice(DsRoundedIcons.Error, AppColors.danger, r.errors.take(8).joinToString("\n") + if (r.errors.size > 8) "\n… 还有 ${r.errors.size - 8} 条" else "")
     }
     Spacer(Modifier.height(16.dp))
     val undo = r.undoId

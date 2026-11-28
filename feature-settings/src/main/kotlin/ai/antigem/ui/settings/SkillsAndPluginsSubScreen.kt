@@ -109,7 +109,7 @@ fun SkillsAndPluginsSubScreen(
             if (!errorMessage.isNullOrBlank()) {
                 DsHintBanner(
                     text = errorMessage,
-                    icon = Icons.Default.Warning,
+                    icon = DsRoundedIcons.Warning,
                     tone = DsStatusTone.DANGER,
                     actionLabel = stringResource(R.string.browser_screen_dismiss),
                     onAction = onClearStatus
@@ -119,7 +119,7 @@ fun SkillsAndPluginsSubScreen(
             if (!statusMessage.isNullOrBlank()) {
                 DsHintBanner(
                     text = statusMessage,
-                    icon = Icons.Default.CheckCircle,
+                    icon = DsRoundedIcons.Success,
                     tone = DsStatusTone.SUCCESS,
                     actionLabel = stringResource(R.string.browser_screen_dismiss),
                     onAction = onClearStatus
