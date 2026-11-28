@@ -81,6 +81,9 @@ object DsRoundedIcons {
     val Close by lazy { outline("Close", "M6 6L18 18M18 6L6 18") }
     val Add by lazy { outline("Add", "M12 5V19M5 12H19") }
     val Remove by lazy { outline("Remove", "M5 12H19") }
+    val Success by lazy { outline("Success", "M21 12A9 9 0 1 1 3 12A9 9 0 1 1 21 12ZM7.5 12L10.5 15L16.5 9", stroke = 1.8f) }
+    val Warning by lazy { outline("Warning", "M9.8 4.5Q12 1 14.2 4.5L21 17Q23 20.5 19 20.5H5Q1 20.5 3 17ZM12 8.5V13M12 16.5H12.01", stroke = 1.8f) }
+    val Error by lazy { outline("Error", "M21 12A9 9 0 1 1 3 12A9 9 0 1 1 21 12ZM12 6.5V13M12 17H12.01", stroke = 1.8f) }
     val Check by lazy { outline("Check", "M5 12L10 17L19 7") }
     val Down by lazy { outline("Down", "M5.5 9L12 15.5L18.5 9") }
     val Up by lazy { outline("Up", "M5.5 15L12 8.5L18.5 15") }
@@ -185,6 +188,9 @@ enum class DsIconKind(private val provider: () -> ImageVector) {
     Forward({ DsRoundedIcons.Forward }),
     Remove({ DsRoundedIcons.Remove }),
     Check({ DsRoundedIcons.Check }),
+    Success({ DsRoundedIcons.Success }),
+    Warning({ DsRoundedIcons.Warning }),
+    Error({ DsRoundedIcons.Error }),
     Down({ DsRoundedIcons.Down }),
     Up({ DsRoundedIcons.Up }),
     Right({ DsRoundedIcons.Right }),

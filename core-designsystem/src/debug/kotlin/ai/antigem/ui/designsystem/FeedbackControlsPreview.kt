@@ -8,8 +8,6 @@ import android.content.res.Configuration
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.ErrorOutline
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
@@ -31,8 +29,12 @@ private fun FeedbackControlsPreview() {
                 verticalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.lg)) {
                 Text("反馈与动效", style = AntiGemDesign.typography.pageTitle)
                 DsToastNotice(ChatToast(message = "保存成功", type = ChatToastType.SUCCESS))
-                if (failed) DsHintBanner("连接失败", icon = Icons.Outlined.ErrorOutline,
-                    tone = DsStatusTone.DANGER, actionLabel = "重试", onAction = { failed = false })
+                DsHintBanner("当前配置仅在本机生效。")
+                DsHintBanner("配置已保存。", tone = DsStatusTone.SUCCESS)
+                DsHintBanner("当前 APK 缺少 ARM64 原生执行器。", tone = DsStatusTone.WARNING)
+                DsHintBanner("运行环境安装失败，请检查网络连接。", tone = DsStatusTone.DANGER)
+                if (failed) DsHintBanner("安装失败：下载连接超时。", tone = DsStatusTone.DANGER,
+                    actionLabel = "重试", onAction = { failed = false })
                 else DsToastNotice(ChatToast(message = "连接已恢复", type = ChatToastType.SUCCESS))
                 DsGroupedCard {
                     Column(Modifier.padding(AntiGemDesign.spacing.lg), verticalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.sm)) {

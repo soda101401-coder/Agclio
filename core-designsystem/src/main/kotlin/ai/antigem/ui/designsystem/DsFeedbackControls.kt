@@ -27,9 +27,6 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
-import androidx.compose.material.icons.outlined.CheckCircle
-import androidx.compose.material.icons.outlined.ErrorOutline
-import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material3.*
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
@@ -66,11 +63,7 @@ fun DsNotificationCard(
         ChatToastType.ERROR -> DsStatusTone.DANGER
         ChatToastType.INFO -> DsStatusTone.NEUTRAL
     }
-    val icon = when (type) {
-        ChatToastType.SUCCESS -> Icons.Outlined.CheckCircle
-        ChatToastType.ERROR -> Icons.Outlined.ErrorOutline
-        ChatToastType.INFO -> DsRoundedIcons.About
-    }
+    val icon = dsFeedbackIcon(tone)
     DsFloatingPopover(
         modifier = modifier.widthIn(max = 420.dp).width(IntrinsicSize.Max),
         contentPadding = PaddingValues(horizontal = AntiGemDesign.spacing.md, vertical = AntiGemDesign.spacing.sm),
@@ -83,7 +76,7 @@ fun DsNotificationCard(
             horizontalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.sm)
         ) {
             Icon(icon, contentDescription = null, tint = dsStatusContentColor(tone),
-                modifier = Modifier.size(DsRoundedIcons.popoverSize))
+                modifier = Modifier.size(22.dp))
             Text(
                 text = message,
                 style = MaterialTheme.typography.bodyMedium,

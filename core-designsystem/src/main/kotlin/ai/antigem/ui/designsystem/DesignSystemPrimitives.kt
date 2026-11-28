@@ -27,6 +27,7 @@ import androidx.compose.material3.ripple
 import androidx.compose.ui.semantics.Role
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
@@ -682,6 +683,14 @@ fun dsStatusContentColor(tone: DsStatusTone): Color = when (tone) {
     DsStatusTone.DANGER -> AppColors.danger
 }
 
+/** One shared set of rounded feedback icons; a specific neutral DS icon may retain its meaning. */
+internal fun dsFeedbackIcon(tone: DsStatusTone, icon: ImageVector? = null): ImageVector = when (tone) {
+    DsStatusTone.NEUTRAL -> icon?.takeIf { DsRoundedIcons.contains(it) } ?: DsRoundedIcons.About
+    DsStatusTone.SUCCESS -> DsRoundedIcons.Success
+    DsStatusTone.WARNING -> DsRoundedIcons.Warning
+    DsStatusTone.DANGER -> DsRoundedIcons.Error
+}
+
 @Composable
 fun DsStatusPill(
     label: String,
@@ -689,30 +698,26 @@ fun DsStatusPill(
     icon: ImageVector? = null,
     modifier: Modifier = Modifier
 ) {
-    val toneColor = dsStatusContentColor(tone)
-    val bgColor = dsSoftSelectedFill()
-    val contentColor = dsReadableForeground(bgColor, toneColor)
-    val borderColor = when (tone) {
-        DsStatusTone.NEUTRAL -> MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)
-        else -> toneColor.copy(alpha = 0.30f)
-    }
+    val bgColor = dsTonalActionFill(dsGroupedCardColor(), MaterialTheme.colorScheme.onSurface, lightweight = true)
+    val contentColor = dsReadableForeground(bgColor, MaterialTheme.colorScheme.onSurface)
+    val iconColor = dsReadableForeground(bgColor, dsStatusContentColor(tone), 3f)
+    val statusIcon = if (tone != DsStatusTone.NEUTRAL || icon != null) dsFeedbackIcon(tone, icon) else null
     Surface(
         modifier = modifier,
         shape = RoundedCornerShape(AntiGemDesign.radii.pill),
-        color = bgColor,
-        border = BorderStroke(AntiGemDesign.borders.hairline, borderColor)
+        color = bgColor
     ) {
         Row(
             modifier = Modifier.padding(horizontal = AntiGemDesign.spacing.sm, vertical = AntiGemDesign.spacing.xs),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(5.dp)
         ) {
-            if (icon != null) {
+            if (statusIcon != null) {
                 Icon(
-                    imageVector = icon,
+                    imageVector = statusIcon,
                     contentDescription = null,
-                    tint = contentColor,
-                    modifier = Modifier.size(13.dp)
+                    tint = iconColor,
+                    modifier = Modifier.size(14.dp)
                 )
             }
             Text(
@@ -931,9 +936,7 @@ fun DsEmptyState(
     }
 }
 
-/**
- * Unified monochrome inline hint banner: subtle neutral surface + hairline border + neutral icon/text.
- */
+/** Inline feedback uses a neutral card; semantic color is confined to the leading icon. */
 @Composable
 fun DsHintBanner(
     text: String,
@@ -943,43 +946,48 @@ fun DsHintBanner(
     actionLabel: String? = null,
     onAction: (() -> Unit)? = null
 ) {
-    val fill = dsSoftSelectedFill()
-    val toneColor = dsStatusContentColor(tone)
-    val readableTone = dsReadableForeground(fill, toneColor, 3f)
+    val fill = dsGroupedCardColor()
+    val readableTone = dsReadableForeground(fill, dsStatusContentColor(tone), 3f)
     val readableText = dsReadableForeground(fill, MaterialTheme.colorScheme.onSurface)
+    val hasAction = actionLabel != null && onAction != null
     Surface(
         modifier = modifier.fillMaxWidth(),
         shape = RoundedCornerShape(AntiGemDesign.radii.md),
         color = fill,
-        border = BorderStroke(
-            AntiGemDesign.borders.hairline,
-            if (tone == DsStatusTone.NEUTRAL) MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f)
-            else toneColor.copy(alpha = 0.30f)
-        )
+        contentColor = readableText
     ) {
-        Column(Modifier.padding(horizontal = AntiGemDesign.spacing.md, vertical = AntiGemDesign.spacing.sm)) {
-            Row(
-                verticalAlignment = Alignment.Top,
-                horizontalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.sm)
-            ) {
-                if (icon != null) {
-                    Icon(
-                        imageVector = icon,
-                        contentDescription = null,
-                        tint = readableTone,
-                        modifier = Modifier.size(18.dp)
-                    )
-                }
+        BoxWithConstraints(Modifier.padding(horizontal = 14.dp, vertical = 12.dp)) {
+            val stackAction = maxWidth < 240.dp ||
+                androidx.compose.ui.platform.LocalDensity.current.fontScale > 1.3f
+            val message: @Composable RowScope.() -> Unit = {
+                Icon(
+                    imageVector = dsFeedbackIcon(tone, icon),
+                    contentDescription = null,
+                    tint = readableTone,
+                    modifier = Modifier.size(22.dp)
+                )
                 Text(
                     text = text,
-                    fontSize = 13.sp,
-                    lineHeight = 18.sp,
+                    style = MaterialTheme.typography.bodyMedium,
                     color = readableText,
                     modifier = Modifier.weight(1f)
                 )
             }
-            if (actionLabel != null && onAction != null) {
-                DsButton(actionLabel, onAction, modifier = Modifier.align(Alignment.End), kind = DsButtonKind.TEXT, contentColor = readableText)
+            if (hasAction && stackAction) {
+                Column(verticalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.sm)) {
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.md), content = message)
+                    DsButton(actionLabel!!, onAction!!, modifier = Modifier.align(Alignment.End), kind = DsButtonKind.SECONDARY)
+                }
+            } else {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.sm)) {
+                    message()
+                    if (hasAction) {
+                        DsButton(actionLabel!!, onAction!!, modifier = Modifier.widthIn(max = maxWidth * 0.44f),
+                            kind = DsButtonKind.SECONDARY, minHeight = 36.dp)
+                    }
+                }
             }
         }
     }
