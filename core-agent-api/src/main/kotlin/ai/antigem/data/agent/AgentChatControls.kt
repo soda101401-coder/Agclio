@@ -5,7 +5,10 @@ import ai.antigem.domain.model.ChatAttachment
 
 enum class AgentConnection { DISCONNECTED, CONNECTING, READY }
 
-data class AgentControlChoice(val id: String, val label: String)
+data class AgentControlChoice(
+    val id: String, val label: String,
+    val description: String = "", val argumentHint: String = ""
+)
 
 data class AgentControl(
     val id: String,
