@@ -173,6 +173,19 @@ internal fun AcpSettings(enabled: Set<AgentKind>) {
                         backend.disconnectProvider("agy")
                     })
                 }
+                var sessionMcp by remember { mutableStateOf(preferences.agySessionMcpCompatibility) }
+                Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text("软件侧 MCP 兼容")
+                        Text("默认关闭，优先使用 AGY 原生 /mcp 与插件配置。切换后在下次建立连接时生效，保留已有分配记录。",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    SettingsSwitch(sessionMcp, onCheckedChange = {
+                        preferences.agySessionMcpCompatibility = it
+                        sessionMcp = it
+                    })
+                }
             }
 
             if (enabledList.isNotEmpty()) {
