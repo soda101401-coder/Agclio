@@ -4,6 +4,10 @@ import ai.antigem.data.preferences.AuthPreferences
 import android.content.Context
 import android.util.Log
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -25,14 +29,18 @@ object LocalCliJobs {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val lock = Any()
     @Volatile private var app: Context? = null
-    private val jobs = mutableMapOf<String, JobState>()
+    private val _states = MutableStateFlow<Map<String, JobState>>(emptyMap())
+    val states = _states.asStateFlow()
+    private val tasks = mutableMapOf<String, Job>()
+    private val jobs get() = _states.value
     private val supportedAgents = setOf("claude", "codex", "opencode", "agy")
 
-    private data class JobState(
+    data class JobState(
         val kind: String,
         val running: Boolean = true,
         val exitCode: Int? = null,
-        val log: String = ""
+        val log: String = "",
+        val downloadedBytes: Long? = null
     ) {
         fun json() = JSONObject().put("kind", kind).put("running", running)
             .put("exit_code", exitCode ?: JSONObject.NULL).put("log", log)
@@ -60,6 +68,40 @@ object LocalCliJobs {
         }
     }
 
+    /** One app-owned task entry for native UI and the established HTTP compatibility contract. */
+    fun start(context: Context, agent: String, action: String): JobState? {
+        val app = context.applicationContext
+        if (!available(app) || agent !in supportedAgents || action !in setOf("install", "update")) return null
+        val origin = RuntimeEnvironments.current(app).identity
+        return synchronized(lock) {
+            if (tasks.isNotEmpty()) return@synchronized null
+            val initial = JobState(action)
+            _states.value = jobs + (agent to initial)
+            val task = scope.launch(start = CoroutineStart.LAZY) { runJob(app, origin, agent, action) }
+            tasks[agent] = task
+            task.invokeOnCompletion { failure ->
+                synchronized(lock) {
+                    if (tasks[agent] === task) {
+                        if (jobs[agent]?.running == true) {
+                            append(agent, if (failure is CancellationException) "Cancelled" else "CLI operation ended unexpectedly")
+                            finish(agent, if (failure is CancellationException) 130 else 1)
+                        }
+                        tasks.remove(agent)
+                    }
+                }
+            }
+            task.start()
+            initial
+        }
+    }
+
+    fun cancel(agent: String): Boolean = synchronized(lock) {
+        if (jobs[agent]?.running != true) return@synchronized false
+        val task = tasks[agent] ?: return@synchronized false
+        task.cancel()
+        true
+    }
+
     private fun response(request: Request, data: JSONObject): Response = Response.Builder()
         .request(request).protocol(Protocol.HTTP_1_1).code(200).message("OK")
         .body(data.toString().toResponseBody("application/json".toMediaType())).build()
@@ -80,24 +122,26 @@ object LocalCliJobs {
             val job = synchronized(lock) { jobs[agent] }
             return response(request, JSONObject().put("success", true).put("job", job?.json() ?: JSONObject.NULL))
         }
+        if (request.method == "POST" && action == "cancel") {
+            return response(request, JSONObject().put("success", cancel(agent)))
+        }
         if (request.method != "POST" || action !in setOf("install", "update")) return null
 
-        val origin = RuntimeEnvironments.current(context).identity
-        val initial = synchronized(lock) {
-            if (jobs.values.any { it.running }) null
-            else JobState(action).also { jobs[agent] = it }
-        } ?: return response(request, JSONObject().put("success", false).put("error", "CLI install/update already running"))
-        scope.launch { runJob(context, origin, agent, action) }
+        val initial = start(context, agent, action)
+            ?: return response(request, JSONObject().put("success", false).put("error", "CLI install/update already running"))
         return response(request, JSONObject().put("success", true).put("managed_by", "app").put("job", initial.json()))
     }
 
     private fun append(agent: String, text: String) = synchronized(lock) {
         val job = jobs.getValue(agent)
-        jobs[agent] = job.copy(log = (job.log + text + "\n").takeLast(64 * 1024))
+        val bytes = text.takeIf { it.startsWith("AGCLIO_DOWNLOAD_BYTES ") }
+            ?.substringAfter(' ')?.toLongOrNull()
+        _states.value = jobs + (agent to if (bytes != null) job.copy(downloadedBytes = bytes)
+            else job.copy(log = (job.log + text + "\n").takeLast(64 * 1024)))
     }
 
     private fun finish(agent: String, code: Int) = synchronized(lock) {
-        jobs[agent] = jobs.getValue(agent).copy(running = false, exitCode = code)
+        _states.value = jobs + (agent to jobs.getValue(agent).copy(running = false, exitCode = code))
     }
 
     private suspend fun runJob(context: Context, origin: RuntimeEnvironmentIdentity, agent: String, action: String) {
@@ -110,7 +154,8 @@ object LocalCliJobs {
             finish(agent, 0)
             previous
         } catch (cancelled: CancellationException) {
-            finish(agent, 1)
+            append(agent, "Cancelled")
+            finish(agent, 130)
             throw cancelled
         } catch (failure: Exception) {
             append(agent, failure.message ?: "CLI operation failed")
