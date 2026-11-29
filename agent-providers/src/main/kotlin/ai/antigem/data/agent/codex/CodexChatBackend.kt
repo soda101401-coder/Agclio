@@ -273,9 +273,23 @@ class CodexChatBackend(
         eventsJob?.cancel(); eventsJob = null
         detach()
         _conversations.value = emptyList()
+        _login.value = null
+        _account.value = null
+        _rateLimits.value = null
+        _status.value = null
+        _state.value = CodexState.DISABLED
         backendScope.launch(worker) {
-            localConversations.clear()
-            runCatching { RustCodexRuntime.stop() }
+            if (!RustCodexRuntime.isAgentEnabled(application)) {
+                localConversations.clear()
+                lastServerList = emptyList()
+                pendingAll.clear()
+                running.clear()
+                shadows.clear()
+                sentTo.clear()
+                synchronized(created) { created.clear() }
+                lastSeq = -1L
+                runCatching { RustCodexRuntime.stopIfDisabled(application) }
+            }
         }
     }
 
