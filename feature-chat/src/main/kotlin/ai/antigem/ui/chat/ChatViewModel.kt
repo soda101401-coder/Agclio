@@ -229,6 +229,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
     private fun <T> routed(
         agy: StateFlow<T>, claude: StateFlow<T>, openCode: StateFlow<T>, codex: StateFlow<T>,
         paseo: StateFlow<T>? = null,
+        acpFallback: T? = null,
         acp: ((ai.antigem.data.agent.acp.AcpChatBackend.SessionState) -> T)? = null,
     ): StateFlow<T> {
         val nativeFlows = listOf(agy, claude, openCode, codex)
@@ -238,7 +239,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
                 conversation?.acpProvider != null && id != null && acp != null ->
                     acpBackend.sessions.map { sessions ->
                         val session = sessions[id]
-                        if (session != null) acp(session) else nativeFlows[backendRegistry.nativeIndex(conversation.agent)].value
+                        if (session != null) acp(session) else acpFallback ?: nativeFlows[backendRegistry.nativeIndex(conversation.agent)].value
                     }
                 conversation?.paseo == true && paseo != null -> paseo
                 else -> nativeFlows[backendRegistry.nativeIndex(conversation?.agent)]
@@ -297,19 +298,13 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
         openCodeBackend.contextState,
         codexBackend.contextState,
         paseoContextState,
-        acp = { session ->
-            val ctx = acpBackend.controls(session.transcript.conversation.id)?.context
-            if (ctx != null && ctx.limit > 0L) {
-                ai.antigem.domain.model.ContextWindowState(
-                    currentTokens = ai.antigem.domain.model.MetricValue.exact(ctx.used.toInt()),
-                    maxContextTokens = ai.antigem.domain.model.MetricValue.exact(ctx.limit.toInt())
-                )
-            } else {
-                ai.antigem.domain.model.ContextWindowState.EMPTY
-            }
-        }
+        acpFallback = ai.antigem.domain.model.ContextWindowState.EMPTY,
+        acp = { session -> session.contextSnapshot() }
     )
-    val activeSessionUsage = routed(agyBackend.sessionUsage, claudeBackend.sessionUsage, openCodeBackend.sessionUsage, codexBackend.sessionUsage, ai.antigem.data.agent.EmptyAgentTelemetry.sessionUsage)
+    val activeSessionUsage = routed(agyBackend.sessionUsage, claudeBackend.sessionUsage,
+        openCodeBackend.sessionUsage, codexBackend.sessionUsage, ai.antigem.data.agent.EmptyAgentTelemetry.sessionUsage,
+        acpFallback = ai.antigem.domain.model.SessionUsageSummary.EMPTY,
+        acp = { session -> session.sessionUsageSnapshot() })
 
     override val activeRunStates: StateFlow<Map<String, ai.antigem.domain.model.AgentRunSnapshot>> =
         combine(
