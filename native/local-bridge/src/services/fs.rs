@@ -746,6 +746,8 @@ pub async fn fs_roots(State(state): State<FsState>) -> impl IntoResponse {
 pub struct PathQuery {
     #[serde(default, alias = "dir")]
     pub path: Option<String>,
+    #[serde(default)]
+    pub android_compat: bool,
 }
 
 pub async fn fs_browse(State(state): State<FsState>, Query(q): Query<PathQuery>) -> Response {
@@ -769,14 +771,16 @@ pub async fn fs_browse(State(state): State<FsState>, Query(q): Query<PathQuery>)
         .filter_map(|e| node_from_path(&e.path()))
         .collect();
     items.sort_by(|a, b| b.is_dir.cmp(&a.is_dir).then_with(|| a.name.cmp(&b.name)));
-    let parent = dir.parent().map(|p| p.to_string_lossy().into_owned());
+    let parent = dir.parent().filter(|p| !q.android_compat || p.starts_with(&state.projects_dir))
+        .map(|p| p.to_string_lossy().into_owned());
+    let home = if q.android_compat { &state.projects_dir } else { &state.home_dir };
     Json(json!({
         "success": true,
         "path": dir.to_string_lossy(),
         "parent": parent,
         "currentPath": dir.to_string_lossy(),
         "parentPath": parent,
-        "homePath": state.home_dir.to_string_lossy(),
+        "homePath": home.to_string_lossy(),
         "directories": items.iter().filter(|item| item.is_dir).collect::<Vec<_>>(),
         "items": items,
     }))
