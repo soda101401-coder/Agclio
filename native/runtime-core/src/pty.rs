@@ -238,7 +238,7 @@ fn relay(
             return Ok((Phase::Cancelled, 143));
         }
         if exited.is_none() && child.exited()? {
-            exited = Some((child.finish()?, Instant::now() + Duration::from_secs(1)));
+            exited = Some((child.finish()?, Instant::now() + Duration::from_secs(5)));
             pending_input.clear();
         }
         if let Some((status, deadline)) = exited {
@@ -252,7 +252,7 @@ fn relay(
                 ));
             }
         }
-        if let Some(previous) = tty_size {
+        if let Some(previous) = tty_size.filter(|_| exited.is_none()) {
             let size = match Size::from_tty() {
                 Ok(size) => size,
                 Err(error) if error.raw_os_error() == Some(libc::EIO) => {
@@ -295,7 +295,7 @@ fn relay(
         if !pending_input.is_empty() && fields[0].revents & libc::POLLHUP != 0 {
             return Ok((Phase::Cancelled, 143));
         }
-        if pending_input.is_empty() && fields[0].revents != 0 {
+        if exited.is_none() && pending_input.is_empty() && fields[0].revents != 0 {
             let frame = if tty_size.is_some() {
                 let mut data = vec![0u8; 4096];
                 match input.read(&mut data) {
@@ -332,7 +332,7 @@ fn relay(
                 Err(error) => return Err(error),
             }
         }
-        if open && fields[1].revents & libc::POLLOUT != 0 && !pending_input.is_empty() {
+        if exited.is_none() && open && fields[1].revents & libc::POLLOUT != 0 && !pending_input.is_empty() {
             match master.write(&pending_input) {
                 Ok(n) => {
                     pending_input.drain(..n);
