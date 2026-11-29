@@ -65,7 +65,10 @@ internal fun AcpChatBackend.SessionState.mapControls(connected: Boolean): AcpCha
     val limit = usage?.text("size")?.toLongOrNull()
     val commands = (update("available_commands_update")?.get("availableCommands") as? JsonArray)
         .orEmpty().filterIsInstance<JsonObject>().mapNotNull { command ->
-            command.text("name")?.let { AgentControlChoice(it, "/$it") }
+            command.text("name")?.let {
+                AgentControlChoice(it, "/$it", command.text("description").orEmpty(),
+                    command.obj("input")?.text("hint").orEmpty())
+            }
         }
     val approval = approval?.request?.let { request ->
         val params = request.obj("params") ?: return@let null
