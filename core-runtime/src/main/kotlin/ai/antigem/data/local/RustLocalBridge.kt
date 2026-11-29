@@ -6,6 +6,9 @@ import android.os.SystemClock
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.IOException
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption
+import java.nio.file.attribute.PosixFilePermissions
 import java.util.UUID
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
@@ -29,7 +32,8 @@ object RustLocalBridge {
         val upstreamPid: Long?,
         private val handle: RuntimeExecutionHandle,
         val mode: String = "standalone",
-        val capabilities: List<String> = emptyList()
+        val capabilities: List<String> = emptyList(),
+        private val ownedOpenCodeEndpoint: File? = null
     ) : AutoCloseable {
         private val closing = AtomicBoolean()
         val isAlive: Boolean get() = !closing.get() && handle.process.isAlive
@@ -40,6 +44,24 @@ object RustLocalBridge {
                     it.optString("backend") == "rust" && it.optString("status") == "ok"
                 }
             }
+
+        internal fun publishOpenCodeEndpoint(port: Int, password: String) {
+            check(isAlive && "opencode-proxy" in capabilities)
+            require(port in 1..65535 && password.isNotBlank())
+            val endpoint = checkNotNull(ownedOpenCodeEndpoint)
+            val temporary = Files.createTempFile(endpoint.parentFile!!.toPath(), ".endpoint-", ".json",
+                PosixFilePermissions.asFileAttribute(PosixFilePermissions.fromString("rw-------")))
+            try {
+                Files.writeString(temporary, JSONObject().put("port", port).put("password", password).toString())
+                Files.move(temporary, endpoint.toPath(), StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
+            } finally {
+                Files.deleteIfExists(temporary)
+            }
+        }
+
+        internal fun clearOpenCodeEndpoint() {
+            ownedOpenCodeEndpoint?.delete()
+        }
 
         internal fun codexRunning(): Boolean =
             call("/api/codex/status").optBoolean("running")
@@ -78,7 +100,12 @@ object RustLocalBridge {
                 handle.process.outputStream.close()
                 if (handle.process.waitFor(2, TimeUnit.SECONDS)) return
             } finally {
-                if (handle.process.isAlive) handle.terminateTree()
+                try {
+                    if (handle.process.isAlive) handle.terminateTree()
+                } finally {
+                    clearOpenCodeEndpoint()
+                    ownedOpenCodeEndpoint?.parentFile?.delete()
+                }
             }
         }
     }
@@ -128,7 +155,17 @@ object RustLocalBridge {
     ): Session = startBridge(context, workspace, opencode, opencodeEndpointFile, legacyGo,
         port = port, homeDir = homeDir, projectsDir = projectsDir, componentsDir = componentsDir)
 
-    internal fun startHost(context: Context): Session = startBridge(context, hostMode = true)
+    internal fun startHost(context: Context): Session {
+        val directory = Files.createTempDirectory(context.cacheDir.toPath(), "rust-host-opencode-",
+            PosixFilePermissions.asFileAttribute(PosixFilePermissions.fromString("rwx------"))).toFile()
+        val endpoint = File(directory, "endpoint.json")
+        try {
+            return startBridge(context, opencodeEndpointFile = endpoint, hostMode = true)
+        } catch (failure: Exception) {
+            directory.delete()
+            throw failure
+        }
+    }
 
     /** Blocking startup. The caller owns the session and closes it on a worker thread. */
     private fun startBridge(
@@ -214,7 +251,8 @@ object RustLocalBridge {
                 if (hostMode && "codex-dynamic-binding" !in capabilities) {
                     throw IOException("Rust host did not advertise dynamic Codex binding")
                 }
-                return Session("http://127.0.0.1:${ready.getInt("port")}", header, upstreamPid, handle, mode, capabilities)
+                return Session("http://127.0.0.1:${ready.getInt("port")}", header, upstreamPid, handle, mode, capabilities,
+                    ownedOpenCodeEndpoint = opencodeEndpointFile.takeIf { hostMode })
             } catch (failure: Exception) {
                 handle.terminateTree()
                 throw failure
