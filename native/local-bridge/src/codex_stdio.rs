@@ -17,7 +17,7 @@ use std::{
     io,
     process::Stdio,
     sync::{Arc, atomic::{AtomicU64, Ordering}},
-    time::Duration,
+    time::{Duration, SystemTime, UNIX_EPOCH},
 };
 use tokio::{
     io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader},
@@ -29,6 +29,15 @@ use tokio::{
 const MAX_LINE: usize = 16 * 1024 * 1024;
 const EVENT_BYTES: usize = 4 * 1024 * 1024;
 static NEXT_GENERATION: AtomicU64 = AtomicU64::new(1);
+
+fn next_generation() -> u64 {
+    // Keep the sequence distinct after a host restart as well as a CLI rebind.
+    let clock = SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_micros()
+        .min((i64::MAX - 1) as u128) as u64;
+    let previous = NEXT_GENERATION.fetch_update(Ordering::Relaxed, Ordering::Relaxed,
+        |previous| Some(clock.max(previous.saturating_add(1)))).expect("generation update");
+    clock.max(previous.saturating_add(1))
+}
 
 #[derive(Clone)]
 pub(crate) struct Codex {
@@ -172,7 +181,7 @@ impl Codex {
             events,
             binary: plan.label.into(),
             rollout: plan.rollout,
-            generation: NEXT_GENERATION.fetch_add(1, Ordering::Relaxed),
+            generation: next_generation(),
             stop_requested: shutdown.clone(),
             reaped,
         };
@@ -189,8 +198,11 @@ impl Codex {
                 };
                 match read {
                     Ok(1..=MAX_LINE) => {
-                        if let Ok(value) = serde_json::from_slice::<Value>(&line) {
-                            receiver.receive(value).await;
+                        match serde_json::from_slice::<Value>(&line) {
+                            Ok(value) if value.is_object() => receiver.receive(value).await,
+                            // Do not silently skip a corrupted protocol frame,
+                            // which could have carried a completion or approval.
+                            _ => break,
                         }
                     }
                     _ => break,
@@ -329,7 +341,7 @@ impl Codex {
                     .await;
                 return;
             }
-            let key = format!("r{seq}");
+            let key = format!("r{}-{seq}", self.generation);
             frame["key"] = json!(key);
             let pending = json!({
                 "key": key, "method": method, "params": value["params"], "seq": seq,
