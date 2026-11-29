@@ -392,9 +392,11 @@ fun DsDisclosureHeader(
     modifier: Modifier = Modifier,
     summary: String? = null,
     leading: (@Composable () -> Unit)? = null,
-    compact: Boolean = false
+    compact: Boolean = false,
+    contentColor: Color? = null
 ) {
     val colors = MaterialTheme.colorScheme
+    val secondaryColor = contentColor ?: colors.onSurfaceVariant
     val rotation by animateFloatAsState(
         targetValue = if (expanded) 90f else 0f,
         animationSpec = AppMotion.standardTween(AppMotion.Durations.FAST, AntiGemDesign.reducedMotion),
@@ -411,14 +413,14 @@ fun DsDisclosureHeader(
         leading?.invoke()
         Text(title, modifier = Modifier.weight(1f),
             style = if (compact) AntiGemDesign.typography.rowSubtitle else AntiGemDesign.typography.rowTitle,
-            color = if (compact) colors.onSurfaceVariant else colors.onSurface,
+            color = contentColor ?: if (compact) colors.onSurfaceVariant else colors.onSurface,
             maxLines = 1, overflow = TextOverflow.Ellipsis)
         if (!summary.isNullOrBlank()) {
-            Text(summary, style = AntiGemDesign.typography.rowSubtitle, color = colors.onSurfaceVariant,
+            Text(summary, style = AntiGemDesign.typography.rowSubtitle, color = secondaryColor,
                 maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         Icon(DsRoundedIcons.Right, contentDescription = null,
-            tint = colors.onSurfaceVariant, modifier = Modifier.size(AntiGemDesign.iconSizes.md).rotate(rotation))
+            tint = secondaryColor, modifier = Modifier.size(AntiGemDesign.iconSizes.md).rotate(rotation))
     }
 }
 

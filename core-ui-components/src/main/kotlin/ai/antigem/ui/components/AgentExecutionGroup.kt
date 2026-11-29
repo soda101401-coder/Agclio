@@ -1,6 +1,7 @@
 package ai.antigem.ui.components
 
 import ai.antigem.theme.AntiGemDesign
+import ai.antigem.theme.isAppInDarkTheme
 import ai.antigem.ui.designsystem.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.MaterialTheme
@@ -8,7 +9,13 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.style.TextOverflow
+
+/** Neutral foreground for thinking and the animated working row, independent of accent color. */
+@Composable
+internal fun agentThinkingForeground(): Color =
+    if (isAppInDarkTheme()) Color(0xFFA6A6A6) else Color(0xFF696969)
 
 /**
  * One contiguous group of execution records. The timeline owns ordering and grouping;
@@ -24,13 +31,14 @@ fun AgentExecutionGroup(
     summary: String? = null,
     leading: @Composable () -> Unit = { DsIcon(DsIconKind.Terminal) },
     compact: Boolean = false,
+    headerContentColor: Color? = null,
     content: (@Composable ColumnScope.() -> Unit)? = null
 ) {
     DsGroupedCard(modifier = modifier) {
         DsDisclosureHeader(
             title = title, expanded = expanded, onToggle = onToggle, summary = summary,
             modifier = Modifier.padding(horizontal = AntiGemDesign.spacing.xs),
-            leading = leading, compact = compact
+            leading = leading, compact = compact, contentColor = headerContentColor
         )
         if (content != null) DsExpandableContent(expanded) {
             Column(
@@ -54,13 +62,15 @@ fun AgentThinkingDisclosure(
     modifier: Modifier = Modifier,
     content: @Composable () -> Unit
 ) {
+    val foreground = agentThinkingForeground()
     AgentExecutionGroup(
         title = title,
         expanded = expanded,
         onToggle = onToggle,
         modifier = modifier,
-        leading = { DsIcon(DsIconKind.History) },
-        compact = true
+        leading = { DsIcon(DsIconKind.History, tint = foreground) },
+        compact = true,
+        headerContentColor = foreground
     ) {
         content()
     }

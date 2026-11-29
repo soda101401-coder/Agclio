@@ -50,7 +50,7 @@ private fun ChatComponentsPreview() {
                 TurnStatusPill(ai.antigem.domain.model.AgentRunSnapshot(phase = ai.antigem.domain.model.AgentRunPhase.RUNNING_COMMAND))
                 TurnStatusPill(ai.antigem.domain.model.AgentRunSnapshot(phase = ai.antigem.domain.model.AgentRunPhase.WAITING_APPROVAL))
                 TurnStatusPill(ai.antigem.domain.model.AgentRunSnapshot(phase = ai.antigem.domain.model.AgentRunPhase.COMPLETED))
-                AgentWorkingSpinner(color = AppColors.primary)
+                AgentWorkingSpinner()
                 AssistantMessageFooter(message = reply, canRetry = false)
                 ChatInputBar(
                     selectedModel = AiModel("preview-model", "Demo model"),
