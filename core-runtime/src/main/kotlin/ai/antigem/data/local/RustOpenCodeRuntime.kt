@@ -16,7 +16,6 @@ import kotlinx.coroutines.withContext
 import okhttp3.Credentials
 import okhttp3.OkHttpClient
 import okhttp3.Request
-import java.io.File
 import java.io.IOException
 import java.net.InetAddress
 import java.net.Proxy
@@ -27,8 +26,8 @@ import java.util.concurrent.TimeUnit
 /**
  * Independent OpenCode process, supervised by the selected Rust runtime.
  * The shared host forwards the native HTTP/SSE protocol to a private endpoint.
- * Until compatibility settings are migrated, existing Go installations retain
- * their original route; no second OpenCode server shares their configuration.
+ * The legacy bridge may retain configuration-only endpoints; it does not
+ * own the local OpenCode execution process in this runtime.
  */
 object RustOpenCodeRuntime {
     private val lock = Mutex()
@@ -58,8 +57,7 @@ object RustOpenCodeRuntime {
 
     fun managesLocal(context: Context): Boolean =
         LocalServerManager.rustHostAvailable(context) &&
-            RuntimeEnvironments.independentDistro(RuntimeEnvironments.current(context))?.libc == RuntimeLibc.GLIBC &&
-            !LocalServerManager.hasServerScript(context)
+            RuntimeEnvironments.independentDistro(RuntimeEnvironments.current(context))?.libc == RuntimeLibc.GLIBC
 
     fun isAgentEnabled(context: Context): Boolean =
         !AgentPreferences.hasChosenSync(context) || AgentKind.OPENCODE in AgentPreferences.enabledSync(context)
@@ -80,6 +78,44 @@ object RustOpenCodeRuntime {
         runtime.sharedCliPath("opencode") ?: try {
             runtime.resolveExecutable("opencode", runtime.homePath, environment(runtime))
         } catch (_: IOException) { null }
+
+    /**
+     * Keep the existing app-managed overlay, separate from the user's native
+     * config. Even a fresh installation needs the same overlay path from the
+     * first start, so a later settings change can be reloaded without changing
+     * the server's launch environment.
+     */
+    private suspend fun prepareConfig(runtime: RuntimeEnvironment.IndependentLinux): String {
+        val command = """
+            set -e
+            umask 077
+            cd .antigem_bridge/opencode 2>/dev/null || {
+                mkdir -p .antigem_bridge/opencode
+                cd .antigem_bridge/opencode
+            }
+            if [ ! -f opencode.json ]; then
+                test ! -e custom_providers.json && test ! -e mcp_servers.json || exit 42
+                (set -C; printf '%s\n' '{}' > opencode.json)
+            fi
+        """.trimIndent()
+        val result = runtime.executeCommand(command, timeoutSeconds = 15, workingDir = runtime.homePath)
+        check(result.exitCode == 0) {
+            if (result.exitCode == 42) "已有 OpenCode 配置数据，但生成的配置文件缺失；请先恢复该配置。"
+            else "无法准备 OpenCode 配置文件。"
+        }
+        return "${runtime.homePath}/.antigem_bridge/opencode/opencode.json"
+    }
+
+    /** Inspect the current binding without starting or replacing a process. */
+    suspend fun activeConnection(context: Context): Connection? = withContext(Dispatchers.IO) {
+        lock.withLock {
+            val binding = active ?: return@withLock null
+            if (!managesLocal(context) || !isAgentEnabled(context) ||
+                RuntimeEnvironments.current(context).identity != binding.runtime ||
+                !binding.host.isAlive || !binding.handle.process.isAlive) null
+            else binding.connection
+        }
+    }
 
     private fun stopLocked() {
         val binding = active ?: return
@@ -140,6 +176,7 @@ object RustOpenCodeRuntime {
                 stopLocked()
             }
             val executable = resolve(runtime) ?: error("请先安装 OpenCode CLI。")
+            val configPath = prepareConfig(runtime)
             val host = LocalServerManager.ensureRustHost(app)
             check("opencode-proxy" in host.capabilities) { "Rust host lacks OpenCode proxy support" }
             val port = ServerSocket(0, 1, InetAddress.getByName("127.0.0.1")).use { it.localPort }
@@ -149,13 +186,12 @@ object RustOpenCodeRuntime {
                 // for already installed v2 builds.
                 "OPENCODE_PASSWORD" to password,
                 "OPENCODE_SERVER_PASSWORD" to password,
-                "OPENCODE_DISABLE_AUTOUPDATE" to "1"
+                "OPENCODE_DISABLE_AUTOUPDATE" to "1",
+                "OPENCODE_CONFIG" to configPath
             )
-            val config = File(LinuxEnvironmentManager.rootfs(app, runtime.distro), "root/.antigem_bridge/opencode/opencode.json")
-            val launchEnv = if (config.isFile) env + ("OPENCODE_CONFIG" to "${runtime.homePath}/.antigem_bridge/opencode/opencode.json") else env
             val handle = runtime.start(RuntimeLaunchRequest(
                 listOf(executable, "serve", "--hostname", "127.0.0.1", "--port", port.toString()),
-                runtime.homePath, launchEnv, redirectErrorStream = true
+                runtime.homePath, env, redirectErrorStream = true
             ))
             try {
                 handle.process.outputStream.close()
