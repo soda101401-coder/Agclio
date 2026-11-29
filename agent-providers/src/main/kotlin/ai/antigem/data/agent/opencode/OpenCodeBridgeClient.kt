@@ -1,6 +1,13 @@
 package ai.antigem.data.agent.opencode
 
 import ai.antigem.data.preferences.AuthPreferences
+import ai.antigem.data.local.RustOpenCodeRuntime
+import ai.antigem.data.local.RustLocalBridge
+import android.content.Context
+import okhttp3.OkHttpClient
+import okhttp3.HttpUrl.Companion.toHttpUrl
+import java.net.Proxy
+import kotlinx.coroutines.CancellationException
 import ai.antigem.data.remote.AgyBridgeService
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
@@ -99,7 +106,31 @@ private data class SimpleResponse(val success: Boolean = false, val error: Strin
  * Talks to the bridge's `/api/opencode/` endpoints. `/x/...` is OpenCode's own v2 API relayed by the bridge (which
  * runs `opencode serve` and adds its password); the rest is the bridge's own (status, custom providers).
  */
-class OpenCodeBridgeClient(private val bridge: AgyBridgeService = AgyBridgeService.instance) {
+class OpenCodeBridgeClient(private val bridge: AgyBridgeService = AgyBridgeService.instance,
+    context: Context? = null) {
+    private val app = context?.applicationContext
+    internal suspend fun usesRustRuntime(): Boolean = withContext(Dispatchers.IO) {
+        app?.let(RustOpenCodeRuntime::managesLocal) == true
+    }
+
+    private val directClient by lazy {
+        OkHttpClient.Builder().proxy(Proxy.NO_PROXY).followRedirects(false).followSslRedirects(false)
+            .retryOnConnectionFailure(false).readTimeout(75, TimeUnit.SECONDS).build()
+    }
+
+    private val directStreamClient by lazy {
+        directClient.newBuilder().readTimeout(60, TimeUnit.SECONDS).build()
+    }
+
+    private fun directRequest(request: Request, session: RustLocalBridge.Session): Request {
+        val target = session.baseUrl.toHttpUrl()
+        return request.newBuilder().url(request.url.newBuilder()
+            .scheme(target.scheme).host(target.host).port(target.port).build())
+            .header(session.authHeaderName, "1").build()
+    }
+
+    private suspend fun nativeSession(): RustLocalBridge.Session =
+        RustOpenCodeRuntime.session(checkNotNull(app))
     private val jsonType = "application/json".toMediaType()
 
     private fun url(path: String) = AuthPreferences.currentBridgeHttpUrl.trimEnd('/') + "/api/opencode" + path
@@ -111,7 +142,11 @@ class OpenCodeBridgeClient(private val bridge: AgyBridgeService = AgyBridgeServi
     private val streamClient by lazy { bridge.client.newBuilder().readTimeout(60, TimeUnit.SECONDS).retryOnConnectionFailure(true).build() }
 
     private suspend fun execute(request: Request): String = withContext(Dispatchers.IO) {
-        client.newCall(request).execute().use { resp ->
+        val path = request.url.encodedPath
+        val direct = usesRustRuntime() && (path == "/api/opencode/x" || path.startsWith("/api/opencode/x/"))
+        val call = if (direct) directClient.newCall(directRequest(request, nativeSession()))
+            else client.newCall(request)
+        call.execute().use { resp ->
             val text = resp.body?.string().orEmpty()
             val isJson = text.trimStart().let { it.startsWith("{") || it.startsWith("[") }
             if (resp.code == 404 && !isJson) throw OpenCodeUnavailableException("这个服务器还不支持 OpenCode，请更新并重启服务器。", outdated = true)
@@ -154,7 +189,9 @@ class OpenCodeBridgeClient(private val bridge: AgyBridgeService = AgyBridgeServi
             var failure: Throwable? = null
             try {
                 val req = Request.Builder().url(url("/x/event")).header("Accept", "text/event-stream").get().build()
-                streamClient.newCall(req).execute().use { resp ->
+                val call = if (usesRustRuntime()) directStreamClient.newCall(directRequest(req, nativeSession()))
+                    else streamClient.newCall(req)
+                call.execute().use { resp ->
                     if (resp.code == 503 && resp.peekBody(4096).string().contains("\"disabled\":true")) {
                         throw OpenCodeUnavailableException("服务器上的 OpenCode 已停用。", disabled = true)
                     }
@@ -180,6 +217,8 @@ class OpenCodeBridgeClient(private val bridge: AgyBridgeService = AgyBridgeServi
                         }
                     }
                 }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
             } catch (e: OpenCodeUnavailableException) {
                 onDisconnected(e)
                 if (e.disabled || e.outdated) delay(60_000) else delay(backoff)
@@ -197,10 +236,19 @@ class OpenCodeBridgeClient(private val bridge: AgyBridgeService = AgyBridgeServi
     // ---- bridge endpoints
 
     suspend fun status(): Result<OpenCodeStatus> = runCatching {
-        OpenCodeJson.decodeFromString<OpenCodeStatus>(execute(Request.Builder().url(url("/status")).get().build()))
+        if (usesRustRuntime()) {
+            val status = RustOpenCodeRuntime.status(checkNotNull(app))
+            if (status.installed && !status.running) nativeSession()
+            OpenCodeStatus(success = true, installed = status.installed, running = status.installed,
+                binary = status.binary, version = status.version, error = status.error)
+        } else OpenCodeJson.decodeFromString<OpenCodeStatus>(execute(Request.Builder().url(url("/status")).get().build()))
     }
 
     suspend fun restart(): Result<Unit> = runCatching {
+        if (usesRustRuntime()) {
+            RustOpenCodeRuntime.session(checkNotNull(app), restart = true)
+            return@runCatching
+        }
         val r = OpenCodeJson.decodeFromString<SimpleResponse>(execute(Request.Builder().url(url("/restart")).post("{}".toRequestBody(jsonType)).build()))
         if (!r.success) error(r.error ?: "OpenCode 没有重启")
     }
@@ -258,6 +306,15 @@ class OpenCodeBridgeClient(private val bridge: AgyBridgeService = AgyBridgeServi
 
     /** The saved accounts (the bridge leaves their secrets out). */
     suspend fun credentials(): Result<List<OpenCodeAuth.Credential>> = runCatching {
+        if (usesRustRuntime()) {
+            // Match the legacy response's allowlist. Never expose credential values.
+            val data = get("/credential").getOrThrow().obj().a("data").orEmpty()
+            val safe = data.mapNotNull { it.obj() }.map { item ->
+                JsonObject(item.filterKeys { it in setOf("id", "integrationID", "label", "active") } +
+                    listOfNotNull(item.o("value")?.get("type")?.let { "type" to it }).toMap())
+            }
+            return@runCatching OpenCodeAuth.credentials(kotlinx.serialization.json.JsonArray(safe))
+        }
         val o = OpenCodeJson.parseToJsonElement(execute(Request.Builder().url(url("/credentials")).get().build())).obj()
         if (o.bool("success") == false) error(o.str("error") ?: "Could not list the accounts")
         OpenCodeAuth.credentials(o.a("credentials"))
