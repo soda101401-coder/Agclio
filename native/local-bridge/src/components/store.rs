@@ -1,0 +1,404 @@
+use serde::Serialize;
+use std::{
+    fs::{self, OpenOptions},
+    io::{self, Write},
+    os::unix::fs::PermissionsExt,
+    path::{Path, PathBuf},
+};
+
+pub const TOOL_TARGET: &str = "linux-arm64";
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Key {
+    pub name: String,
+    pub target: String,
+    pub version: String,
+}
+
+#[derive(Clone, Debug)]
+pub struct Store {
+    pub root: PathBuf,
+}
+
+#[derive(Clone, Debug, Serialize)]
+pub struct ComponentReleaseInfo {
+    pub version: String,
+    pub bytes: u64,
+}
+
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ComponentInventory {
+    pub tool: String,
+    pub active: Option<String>,
+    pub releases: Vec<ComponentReleaseInfo>,
+    pub bytes: u64,
+    pub cache_bytes: u64,
+}
+
+pub fn is_valid_segment(s: &str) -> bool {
+    let bytes = s.as_bytes();
+    if bytes.is_empty() || bytes.len() > 128 {
+        return false;
+    }
+    if !bytes[0].is_ascii_alphanumeric() {
+        return false;
+    }
+    bytes[1..]
+        .iter()
+        .all(|&b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b'+' | b'-'))
+}
+
+pub fn is_valid_sha256(s: &str) -> bool {
+    s.len() == 64 && s.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
+}
+
+pub fn is_valid_sha1(s: &str) -> bool {
+    s.len() == 40 && s.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
+}
+
+pub fn is_valid_sha512(s: &str) -> bool {
+    s.len() == 128 && s.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
+}
+
+pub fn is_sdk_package(name: &str) -> bool {
+    matches!(
+        name,
+        "android-ndk-28" | "android-platform-36" | "android-platform-37-1" | "android-java-tools"
+    )
+}
+
+pub fn is_cli_tool(name: &str) -> bool {
+    matches!(name, "opencode" | "claude" | "codex" | "agy")
+}
+
+pub fn entrypoint(name: &str) -> &'static str {
+    match name {
+        "android-ndk-28" => "ndk/28.2.13676358/source.properties",
+        "android-platform-36" => "platforms/android-36/android.jar",
+        "android-platform-37-1" => "platforms/android-37.1/android.jar",
+        "android-java-tools" => "build-tools/36.0.0/lib/d8.jar",
+        "node" => "bin/node",
+        "go" => "bin/go",
+        "bun" => "bin/bun",
+        "rg" => "bin/rg",
+        "jq" => "bin/jq",
+        "fd" => "bin/fd",
+        "cmake" => "bin/cmake",
+        "ninja" => "bin/ninja",
+        "gradle" => "bin/gradle",
+        "uv" => "bin/uv",
+        "git" => "bin/git",
+        "codex" => "bin/codex",
+        "codex-acp" => "bin/codex-acp",
+        "rust" => "bin/rustc",
+        "android-build-tools" => "bin/aapt2",
+        "python" => "bin/python3.12",
+        "java" => "bin/java",
+        "opencode" => "opencode",
+        "claude" => "claude",
+        "agy" => "agy",
+        _ => "",
+    }
+}
+
+pub fn entrypoint_for(name: &str) -> PathBuf {
+    let ep = entrypoint(name);
+    if ep.is_empty() {
+        PathBuf::from(name)
+    } else {
+        PathBuf::from(ep)
+    }
+}
+
+pub fn require_executable(path: &Path) -> io::Result<()> {
+    let meta = fs::symlink_metadata(path)?;
+    if !meta.file_type().is_file() || (meta.permissions().mode() & 0o100 == 0) {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidData,
+            format!("invalid component executable: {}", path.display()),
+        ));
+    }
+    Ok(())
+}
+
+pub fn require_component(name: &str, filename: &Path) -> io::Result<()> {
+    if name == "codex-acp" {
+        require_executable(filename)?;
+        let root = filename
+            .parent()
+            .and_then(|p| p.parent())
+            .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidData, "invalid codex-acp path"))?;
+        for rel in ["lib/index.mjs", "lib/codex-version"] {
+            let p = root.join(rel);
+            let meta = fs::symlink_metadata(&p)?;
+            if !meta.file_type().is_file() || meta.len() == 0 {
+                return Err(io::Error::new(
+                    io::ErrorKind::InvalidData,
+                    format!("invalid Codex ACP resource: {rel}"),
+                ));
+            }
+        }
+        return Ok(());
+    }
+    if !is_sdk_package(name) {
+        return require_executable(filename);
+    }
+    let meta = fs::symlink_metadata(filename)?;
+    if !meta.file_type().is_file() || meta.len() == 0 {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidData,
+            format!("invalid SDK resource: {}", filename.display()),
+        ));
+    }
+    Ok(())
+}
+
+impl Store {
+    pub fn new(root: impl Into<PathBuf>) -> Self {
+        Self { root: root.into() }
+    }
+
+    pub fn path(&self, key: &Key) -> io::Result<PathBuf> {
+        if !self.root.is_absolute()
+            || !is_valid_segment(&key.name)
+            || !is_valid_segment(&key.target)
+            || !is_valid_segment(&key.version)
+        {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "invalid component store or release key",
+            ));
+        }
+        Ok(self
+            .root
+            .join(&key.name)
+            .join(&key.target)
+            .join(&key.version)
+            .join(entrypoint_for(&key.name)))
+    }
+
+    pub fn release_dir(&self, key: &Key) -> io::Result<PathBuf> {
+        let _ = self.path(key)?;
+        Ok(self
+            .root
+            .join(&key.name)
+            .join(&key.target)
+            .join(&key.version))
+    }
+
+    #[allow(dead_code)]
+    pub fn active(&self, name: &str, target: &str) -> io::Result<PathBuf> {
+        let dummy = Key {
+            name: name.to_owned(),
+            target: target.to_owned(),
+            version: "unused".to_owned(),
+        };
+        let parent = self
+            .release_dir(&dummy)?
+            .parent()
+            .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "invalid store path"))?
+            .to_path_buf();
+        let active = fs::read_to_string(parent.join("active"))?;
+        let version = active.trim().to_owned();
+        let key = Key {
+            name: name.to_owned(),
+            target: target.to_owned(),
+            version,
+        };
+        let path = self.path(&key)?;
+        require_component(name, &path)?;
+        Ok(path)
+    }
+
+    pub fn activate(&self, key: &Key) -> io::Result<()> {
+        let path = self.path(key)?;
+        require_component(&key.name, &path)?;
+        let release = self.release_dir(key)?;
+        let parent = release
+            .parent()
+            .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "invalid store path"))?;
+        let tmp_name = format!(
+            ".active-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.as_nanos())
+                .unwrap_or(0)
+        );
+        let tmp_path = parent.join(tmp_name);
+        let write_result = (|| -> io::Result<()> {
+            let mut f = OpenOptions::new()
+                .create_new(true)
+                .write(true)
+                .open(&tmp_path)?;
+            f.write_all(format!("{}\n", key.version).as_bytes())?;
+            f.sync_all()?;
+            Ok(())
+        })();
+        if let Err(err) = write_result {
+            let _ = fs::remove_file(&tmp_path);
+            return Err(err);
+        }
+        if let Err(err) = fs::rename(&tmp_path, parent.join("active")) {
+            let _ = fs::remove_file(&tmp_path);
+            return Err(err);
+        }
+        Ok(())
+    }
+
+    pub fn deactivate(&self, name: &str, target: &str) -> io::Result<()> {
+        if !self.root.is_absolute() || !is_valid_segment(name) || !is_valid_segment(target) {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "invalid component key",
+            ));
+        }
+        let active = self.root.join(name).join(target).join("active");
+        match fs::remove_file(active) {
+            Ok(()) => Ok(()),
+            Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(()),
+            Err(e) => Err(e),
+        }
+    }
+
+    pub fn publish(&self, key: &Key, stage: &Path) -> io::Result<()> {
+        let path = self.path(key)?;
+        let stage_parent = stage.parent();
+        let stage_name = stage.file_name().and_then(|n| n.to_str()).unwrap_or("");
+        if stage_parent != Some(self.root.as_path()) || !stage_name.starts_with(".stage-") {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "invalid component staging directory",
+            ));
+        }
+        require_component(&key.name, &stage.join(entrypoint_for(&key.name)))?;
+        let dest = self.release_dir(key)?;
+        if let Some(parent) = dest.parent() {
+            fs::create_dir_all(parent)?;
+            let _ = fs::set_permissions(parent, fs::Permissions::from_mode(0o700));
+        }
+        if let Err(err) = fs::rename(stage, &dest) {
+            if require_component(&key.name, &path).is_err() {
+                return Err(err);
+            }
+        }
+        self.activate(key)
+    }
+
+    pub fn inventory_tool(&self, tool: &str) -> ComponentInventory {
+        let target_dir = self.root.join(tool).join(TOOL_TARGET);
+        let cache_bytes = self.cache_bytes_for(tool);
+        let active = fs::read_to_string(target_dir.join("active"))
+            .ok()
+            .map(|s| s.trim().to_owned())
+            .filter(|v| is_valid_segment(v))
+            .filter(|v| self.is_verified_release(&target_dir, tool, v));
+
+        let mut releases = Vec::new();
+        if let Ok(entries) = fs::read_dir(&target_dir) {
+            for entry in entries.flatten() {
+                let name = entry.file_name().to_string_lossy().into_owned();
+                if self.is_verified_release(&target_dir, tool, &name) {
+                    let bytes = logical_dir_bytes(&target_dir.join(&name));
+                    releases.push(ComponentReleaseInfo {
+                        version: name,
+                        bytes,
+                    });
+                }
+            }
+        }
+        releases.sort_by(|a, b| b.version.cmp(&a.version));
+        let bytes = releases.iter().map(|r| r.bytes).sum();
+        ComponentInventory {
+            tool: tool.to_owned(),
+            active,
+            releases,
+            bytes,
+            cache_bytes,
+        }
+    }
+
+    fn is_verified_release(&self, target_dir: &Path, tool: &str, version: &str) -> bool {
+        if !is_valid_segment(version) {
+            return false;
+        }
+        let release = target_dir.join(version);
+        let Ok(meta) = fs::symlink_metadata(&release) else {
+            return false;
+        };
+        if !meta.file_type().is_dir() {
+            return false;
+        }
+        let ep = release.join(entrypoint_for(tool));
+        if require_component(tool, &ep).is_err() {
+            return false;
+        }
+        if !is_cli_tool(tool) {
+            let marker = release.join(".agclio-source-sha256");
+            let Ok(m_meta) = fs::symlink_metadata(&marker) else {
+                return false;
+            };
+            if !m_meta.file_type().is_file() || !(64..=65).contains(&m_meta.len()) {
+                return false;
+            }
+            let Ok(text) = fs::read_to_string(&marker) else {
+                return false;
+            };
+            if !is_valid_sha256(text.trim()) {
+                return false;
+            }
+        }
+        true
+    }
+
+    fn cache_bytes_for(&self, tool: &str) -> u64 {
+        let cache_dir = self.root.join(".tool-work").join(tool);
+        let Ok(meta) = fs::symlink_metadata(&cache_dir) else {
+            return 0;
+        };
+        if !meta.file_type().is_dir() {
+            return 0;
+        }
+        let Ok(entries) = fs::read_dir(&cache_dir) else {
+            return 0;
+        };
+        let mut total = 0u64;
+        for entry in entries.flatten() {
+            let name = entry.file_name().to_string_lossy().into_owned();
+            if name.starts_with("archive-") || name.starts_with(".partial-") {
+                if let Ok(m) = fs::symlink_metadata(entry.path()) {
+                    if m.file_type().is_file() {
+                        total = total.saturating_add(m.len());
+                    }
+                }
+            }
+        }
+        total
+    }
+}
+
+pub fn logical_dir_bytes(dir: &Path) -> u64 {
+    let mut total = 0u64;
+    let mut stack = vec![dir.to_path_buf()];
+    while let Some(cur) = stack.pop() {
+        let Ok(entries) = fs::read_dir(&cur) else {
+            continue;
+        };
+        for entry in entries.flatten() {
+            let path = entry.path();
+            let Ok(meta) = fs::symlink_metadata(&path) else {
+                continue;
+            };
+            if meta.file_type().is_symlink() {
+                continue;
+            }
+            if meta.file_type().is_dir() {
+                stack.push(path);
+            } else if meta.file_type().is_file() {
+                total = total.saturating_add(meta.len());
+            }
+        }
+    }
+    total
+}

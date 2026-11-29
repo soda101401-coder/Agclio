@@ -1,0 +1,134 @@
+pub mod fs;
+pub mod git;
+pub mod mcp_memory;
+pub mod projects;
+pub mod ws_hub;
+
+use axum::{
+    routing::{any, get, post},
+    Router,
+};
+use std::path::PathBuf;
+
+#[derive(Clone)]
+pub struct PublicServices {
+    pub home_dir: PathBuf,
+    pub workspace_dir: PathBuf,
+    pub projects_dir: PathBuf,
+    pub ws_hub: ws_hub::WsHub,
+}
+
+impl PublicServices {
+    pub fn new(home_dir: PathBuf, workspace_dir: PathBuf, projects_dir: PathBuf) -> Self {
+        Self {
+            home_dir,
+            workspace_dir,
+            projects_dir,
+            ws_hub: ws_hub::WsHub::new(),
+        }
+    }
+
+    pub fn routes<S>(self) -> Router<S>
+    where
+        S: Clone + Send + Sync + 'static,
+    {
+        let projects_state = projects::ProjectsState {
+            home_dir: self.home_dir.clone(),
+            projects_dir: self.projects_dir.clone(),
+        };
+        let fs_state = fs::FsState {
+            home_dir: self.home_dir.clone(),
+            workspace_dir: self.workspace_dir.clone(),
+            projects_dir: self.projects_dir.clone(),
+        };
+        let shared_state = mcp_memory::SharedStoreState {
+            home_dir: self.home_dir.clone(),
+        };
+
+        let projects_router = Router::new()
+            .route("/api/projects", get(projects::list_projects))
+            .route("/api/projects/add", post(projects::add_project))
+            .route("/api/projects/remove", post(projects::remove_project))
+            .route("/api/projects/create", post(projects::create_project))
+            .with_state(projects_state);
+
+        let fs_router = Router::new()
+            .route("/api/tree", get(fs::file_tree))
+            .route("/api/file/read", get(fs::file_read))
+            .route("/api/file/save", post(fs::file_save))
+            .route("/api/file/patch", post(fs::file_patch))
+            .route("/api/file/create", post(fs::file_create))
+            .route("/api/file/delete", post(fs::file_delete))
+            .route("/api/file/rename", post(fs::file_rename))
+            .route("/api/file/copy", post(fs::file_copy))
+            .route("/api/search", get(fs::file_search))
+            .route("/api/upload", post(fs::upload_base64))
+            .route("/api/fs/roots", get(fs::fs_roots))
+            .route("/api/fs/browse", get(fs::fs_browse))
+            .route("/api/fs/stat", get(fs::fs_stat))
+            .route("/api/fs/mkdir", post(fs::fs_mkdir))
+            .route("/api/fs/new", post(fs::file_create))
+            .route("/api/fs/rename", post(fs::file_rename))
+            .route("/api/fs/chmod", post(fs::fs_chmod))
+            .route("/api/fs/transfer", post(fs::fs_transfer))
+            .route("/api/fs/delete", post(fs::file_delete))
+            .route("/api/fs/compress", post(fs::fs_compress))
+            .route("/api/fs/extract", post(fs::fs_extract))
+            .route("/api/fs/archive/list", get(fs::fs_archive_list))
+            .route("/api/fs/search", get(fs::file_search))
+            .route("/api/fs/raw", get(fs::fs_raw))
+            .route("/api/fs/upload", post(fs::upload_base64))
+            .route("/attachments/{*path}", get(fs::serve_attachment))
+            .route("/artifacts/{*path}", get(fs::serve_artifact))
+            .with_state(fs_state);
+
+        let git_router = Router::new()
+            .route("/api/git/status", get(git::git_status))
+            .route("/api/git/init", post(git::git_init))
+            .route("/api/git/clone", post(git::git_clone))
+            .route(
+                "/api/git/config",
+                get(git::git_config_get).post(git::git_config_set),
+            )
+            .route("/api/git/branches", get(git::git_branches))
+            .route("/api/git/checkout", post(git::git_checkout))
+            .route("/api/git/branch/create", post(git::git_checkout))
+            .route("/api/git/stage", post(git::git_stage))
+            .route("/api/git/unstage", post(git::git_unstage))
+            .route("/api/git/discard", post(git::git_discard))
+            .route("/api/git/commit", post(git::git_commit))
+            .route("/api/git/push", post(git::git_push))
+            .route("/api/git/pull", post(git::git_pull))
+            .route("/api/git/stash", post(git::git_stash))
+            .route("/api/git/stash/pop", post(git::git_stash_pop))
+            .route("/api/git/diff", get(git::git_diff))
+            .route("/api/git/log", get(git::git_log))
+            .route("/api/git/commit/details", get(git::git_commit_details))
+            .route("/api/git/commit/diff", get(git::git_commit_diff))
+            .route("/api/git/commit/content", get(git::git_commit_content));
+
+        let shared_router = Router::new()
+            .route("/api/mcp/config", any(mcp_memory::mcp_config))
+            .route("/api/memory/{*route}", any(mcp_memory::memory_dispatch))
+            .route(
+                "/api/checkpoints/{*route}",
+                any(mcp_memory::checkpoints_dispatch),
+            )
+            .route(
+                "/api/agent-skills/{*route}",
+                any(mcp_memory::skills_dispatch),
+            )
+            .with_state(shared_state);
+
+        let ws_router = Router::new()
+            .route("/ws", get(ws_hub::serve_ws))
+            .with_state(self.ws_hub);
+
+        Router::new()
+            .merge(projects_router)
+            .merge(fs_router)
+            .merge(git_router)
+            .merge(shared_router)
+            .merge(ws_router)
+    }
+}

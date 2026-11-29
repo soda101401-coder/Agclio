@@ -1,0 +1,798 @@
+pub mod extract;
+pub mod sources;
+pub mod store;
+pub mod workspace;
+
+use crate::components::{
+    extract::{same_cli_payload, validate_cli_elf, write_tool_binary},
+    sources::{
+        adapt_ndk_build, android_build_releases, build_http_client, extract_cli, extract_ndk_part,
+        extract_rust, extract_sdk, extract_standard_tool, github_source, google_sdk_release,
+        latest_tool, ndk_releases, online_tool_versions, resolve_tool_version, rust_releases,
+        sdk_package_spec, validate_ndk, versioned_tool, ToolRelease, ANDROID_BUILD_COMMANDS,
+        MAX_NDK_ARCHIVE, MAX_TOOL_ARCHIVE, RUST_HOST,
+    },
+    store::{
+        entrypoint_for, is_cli_tool, is_sdk_package, is_valid_segment, is_valid_sha1,
+        is_valid_sha256, is_valid_sha512, require_component, require_executable, Key, Store,
+        TOOL_TARGET,
+    },
+    workspace::{archive_digest, ToolWorkspace},
+};
+use axum::{
+    extract::{Path as AxumPath, Query, State},
+    http::StatusCode,
+    response::{IntoResponse, Response},
+    routing::{get, post},
+    Json, Router,
+};
+use reqwest::Client;
+use serde::{Deserialize, Serialize};
+use sha1::Sha1;
+use sha2::{Digest, Sha256, Sha512};
+use std::{
+    collections::HashMap,
+    fs::{self, File, OpenOptions},
+    io::{self, Read, Write},
+    os::unix::fs::PermissionsExt,
+    path::{Path, PathBuf},
+    sync::{Arc, Mutex},
+    time::{Duration, Instant},
+};
+
+pub const ALL_SHARED_TOOLS: &[&str] = &[
+    "node",
+    "python",
+    "bun",
+    "go",
+    "rust",
+    "java",
+    "git",
+    "codex-acp",
+    "rg",
+    "jq",
+    "fd",
+    "uv",
+    "cmake",
+    "ninja",
+    "gradle",
+    "android-build-tools",
+    "android-platform-36",
+    "android-platform-37-1",
+    "android-java-tools",
+    "android-ndk-28",
+];
+
+pub const ALL_CLI_TOOLS: &[&str] = &["codex", "claude", "opencode", "agy"];
+
+pub fn known_tool(name: &str) -> bool {
+    name == "codex-acp"
+        || is_cli_tool(name)
+        || matches!(name, "node" | "go" | "rust" | "android-build-tools")
+        || github_source(name).is_some()
+        || is_sdk_package(name)
+}
+
+enum HasherKind {
+    Sha256(Sha256),
+    Sha1(Sha1),
+    Sha512(Sha512),
+}
+
+impl HasherKind {
+    fn from_spec(spec: &str) -> Result<(Self, &str), String> {
+        let expected = archive_digest(spec);
+        if let Some(s) = spec.strip_prefix("sha1:") {
+            if is_valid_sha1(s) {
+                return Ok((Self::Sha1(Sha1::new()), expected));
+            }
+        } else if let Some(s) = spec.strip_prefix("sha512:") {
+            if is_valid_sha512(s) {
+                return Ok((Self::Sha512(Sha512::new()), expected));
+            }
+        } else if is_valid_sha256(spec) {
+            return Ok((Self::Sha256(Sha256::new()), expected));
+        }
+        Err("invalid publisher checksum".to_owned())
+    }
+
+    fn update(&mut self, data: &[u8]) {
+        match self {
+            Self::Sha256(h) => h.update(data),
+            Self::Sha1(h) => h.update(data),
+            Self::Sha512(h) => h.update(data),
+        }
+    }
+
+    fn finalize_hex(self) -> String {
+        match self {
+            Self::Sha256(h) => hex::encode(h.finalize()),
+            Self::Sha1(h) => hex::encode(h.finalize()),
+            Self::Sha512(h) => hex::encode(h.finalize()),
+        }
+    }
+}
+
+fn verify_cached_archive(path: &Path, sha_spec: &str, limit: u64) -> Result<bool, String> {
+    let (mut hasher, expected) = HasherKind::from_spec(sha_spec)?;
+    let mut file = File::open(path).map_err(|e| e.to_string())?;
+    let mut buf = [0u8; 65536];
+    let mut total: u64 = 0;
+    loop {
+        let n = file.read(&mut buf).map_err(|e| e.to_string())?;
+        if n == 0 {
+            break;
+        }
+        total = total.saturating_add(n as u64);
+        if total > limit {
+            return Ok(false);
+        }
+        hasher.update(&buf[..n]);
+    }
+    Ok(hasher.finalize_hex() == expected)
+}
+
+async fn download_and_extract<F, L>(
+    client: &Client,
+    work: &ToolWorkspace,
+    rel: &ToolRelease,
+    log: &mut L,
+    extract: F,
+) -> Result<(), String>
+where
+    F: FnOnce(&Path) -> Result<(), String>,
+    L: FnMut(&str),
+{
+    let (_, expected) = HasherKind::from_spec(&rel.sha)?;
+    let limit = if rel.prefix == "ndk-arm64" || rel.prefix == "ndk-official" {
+        MAX_NDK_ARCHIVE
+    } else if is_cli_tool(&work.name) {
+        1 << 30
+    } else {
+        MAX_TOOL_ARCHIVE
+    };
+
+    let cache = work.dir.join(format!("archive-{expected}"));
+    match fs::symlink_metadata(&cache) {
+        Ok(meta) => {
+            if !meta.file_type().is_file() {
+                return Err("invalid cached archive".to_owned());
+            }
+            if verify_cached_archive(&cache, &rel.sha, limit)? {
+                log("Reusing verified download; extracting");
+                return extract(&cache);
+            }
+            fs::remove_file(&cache).map_err(|e| e.to_string())?;
+        }
+        Err(e) if e.kind() == io::ErrorKind::NotFound => {}
+        Err(e) => return Err(e.to_string()),
+    }
+
+    let partial = work.dir.join(format!(
+        ".partial-{}-{}",
+        std::process::id(),
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_nanos())
+            .unwrap_or(0)
+    ));
+    let download_result = async {
+        let mut file = OpenOptions::new()
+            .create_new(true)
+            .write(true)
+            .open(&partial)
+            .map_err(|e| e.to_string())?;
+        let _ = fs::set_permissions(&partial, fs::Permissions::from_mode(0o600));
+        log(&format!("Downloading {}", rel.url));
+
+        let mut resp = client
+            .get(&rel.url)
+            .send()
+            .await
+            .map_err(|e| format!("download failed: {e}"))?;
+        if !resp.status().is_success() {
+            return Err(format!("HTTP {}: {}", resp.status().as_u16(), rel.url));
+        }
+        let (mut hasher, expected) = HasherKind::from_spec(&rel.sha)?;
+        let mut downloaded: u64 = 0;
+        let mut last_report = Instant::now() - Duration::from_secs(2);
+
+        while let Some(chunk) = resp
+            .chunk()
+            .await
+            .map_err(|e| format!("download stream error: {e}"))?
+        {
+            downloaded = downloaded.saturating_add(chunk.len() as u64);
+            if downloaded > limit {
+                return Err("download exceeds limit".to_owned());
+            }
+            file.write_all(&chunk).map_err(|e| e.to_string())?;
+            hasher.update(&chunk);
+            if last_report.elapsed() >= Duration::from_secs(1) {
+                log(&format!("AGCLIO_DOWNLOAD_BYTES {downloaded}"));
+                last_report = Instant::now();
+            }
+        }
+        file.flush().map_err(|e| e.to_string())?;
+        drop(file);
+
+        if hasher.finalize_hex() != expected {
+            return Err("publisher archive checksum mismatch".to_owned());
+        }
+        fs::rename(&partial, &cache).map_err(|e| e.to_string())?;
+        log(&format!("AGCLIO_DOWNLOAD_BYTES {downloaded}"));
+        log("Verified; extracting");
+        Ok(())
+    }
+    .await;
+
+    if let Err(err) = download_result {
+        let _ = fs::remove_file(&partial);
+        return Err(err);
+    }
+    extract(&cache)
+}
+
+pub async fn install_tool_version<L>(
+    store: &Store,
+    name: &str,
+    requested: &str,
+    mut log: L,
+) -> Result<String, String>
+where
+    L: FnMut(&str),
+{
+    let work = ToolWorkspace::open(store, name).map_err(|e| e.to_string())?;
+    let client = build_http_client()?;
+
+    let releases = if !requested.is_empty() {
+        vec![resolve_tool_version(&client, name, requested).await?]
+    } else if name == "rust" {
+        rust_releases(&client).await?
+    } else if name == "android-build-tools" {
+        android_build_releases(&client).await?
+    } else if name == "android-ndk-28" {
+        ndk_releases(&client).await?
+    } else if is_sdk_package(name) {
+        vec![google_sdk_release(&client, name).await?]
+    } else {
+        vec![latest_tool(&client, name).await?]
+    };
+    if releases.is_empty() {
+        return Err("empty release".to_owned());
+    }
+    work.keep_archives(&releases).map_err(|e| e.to_string())?;
+
+    let mut source_hash = releases[0].sha.clone();
+    if releases.len() > 1
+        || source_hash.starts_with("sha1:")
+        || source_hash.starts_with("sha512:")
+    {
+        let mut h = Sha256::new();
+        for rel in &releases {
+            h.update(rel.sha.as_bytes());
+            h.update(b"\n");
+        }
+        source_hash = hex::encode(h.finalize());
+    }
+
+    let key = Key {
+        name: name.to_owned(),
+        target: TOOL_TARGET.to_owned(),
+        version: releases[0].version.clone(),
+    };
+    let dir = store.release_dir(&key).map_err(|e| e.to_string())?;
+    let bin = store.path(&key).map_err(|e| e.to_string())?;
+
+    if let Ok(marker) = fs::read_to_string(dir.join(".agclio-source-sha256")) {
+        if marker.trim() == source_hash
+            && require_component(name, &bin).is_ok()
+            && (!is_cli_tool(name) || validate_cli_elf(&bin).is_ok())
+        {
+            log(&format!("Reusing {name} {}", key.version));
+            store.activate(&key).map_err(|e| e.to_string())?;
+            if let Err(e) = work.clear_archives() {
+                log(&format!("Cache cleanup: {e}"));
+            }
+            return Ok(key.version);
+        }
+    }
+
+    let mut legacy_opencode = false;
+    match fs::symlink_metadata(&dir) {
+        Ok(_) => {
+            if name == "opencode" && validate_cli_elf(&bin).is_ok() {
+                legacy_opencode = true;
+            } else {
+                return Err("existing unverified release; refusing overwrite".to_owned());
+            }
+        }
+        Err(e) if e.kind() == io::ErrorKind::NotFound => {}
+        Err(e) => return Err(e.to_string()),
+    }
+
+    let stage = work.create_stage_dir().map_err(|e| e.to_string())?;
+    let stage_result = async {
+        for rel in &releases {
+            download_and_extract(&client, &work, rel, &mut log, |archive| {
+                let res = if is_cli_tool(name) {
+                    extract_cli(name, rel, archive, &stage)
+                } else if name == "rust" {
+                    extract_rust(rel, archive, &stage)
+                } else if name == "android-build-tools" {
+                    File::open(archive)
+                        .and_then(|mut f| write_tool_binary(&mut f, &stage, &rel.prefix))
+                } else if name == "android-ndk-28" {
+                    extract_ndk_part(rel, archive, &stage)
+                } else if let Some(spec) = sdk_package_spec(name) {
+                    extract_sdk(spec, archive, &stage)
+                } else {
+                    extract_standard_tool(name, rel, archive, &stage)
+                };
+                res.map_err(|e| e.to_string())
+            })
+            .await?;
+        }
+
+        if name == "rust" {
+            require_executable(&stage.join("bin/cargo")).map_err(|e| e.to_string())?;
+            let stdlib = stage.join("lib/rustlib").join(RUST_HOST).join("lib");
+            if !stdlib.is_dir() {
+                return Err("missing Rust standard library".to_owned());
+            }
+        }
+        if name == "android-build-tools" {
+            for &cmd in ANDROID_BUILD_COMMANDS {
+                require_executable(&stage.join("bin").join(cmd)).map_err(|e| e.to_string())?;
+            }
+        }
+        if name == "android-ndk-28" {
+            adapt_ndk_build(&stage).map_err(|e| e.to_string())?;
+            validate_ndk(&stage).map_err(|e| e.to_string())?;
+        }
+
+        let marker_path = stage.join(".agclio-source-sha256");
+        fs::write(&marker_path, format!("{source_hash}\n")).map_err(|e| e.to_string())?;
+        let _ = fs::set_permissions(&marker_path, fs::Permissions::from_mode(0o600));
+
+        if legacy_opencode {
+            let staged_bin = stage.join(entrypoint_for(name));
+            if !same_cli_payload(&bin, &staged_bin).map_err(|e| e.to_string())? {
+                return Err(
+                    "existing OpenCode differs from the verified release; refusing overwrite"
+                        .to_owned(),
+                );
+            }
+            let dir_marker = dir.join(".agclio-source-sha256");
+            fs::write(&dir_marker, format!("{source_hash}\n")).map_err(|e| e.to_string())?;
+            let _ = fs::set_permissions(&dir_marker, fs::Permissions::from_mode(0o600));
+            store.activate(&key).map_err(|e| e.to_string())?;
+            let _ = fs::remove_dir_all(&stage);
+        } else {
+            store.publish(&key, &stage).map_err(|e| e.to_string())?;
+        }
+        Ok(())
+    }
+    .await;
+
+    if let Err(err) = stage_result {
+        let _ = fs::remove_dir_all(&stage);
+        return Err(err);
+    }
+
+    log(&format!("Installed {name} {}", key.version));
+    if let Err(e) = work.clear_archives() {
+        log(&format!("Cache cleanup: {e}"));
+    }
+    Ok(key.version)
+}
+
+/// CLI entrypoint: `agclio-local-bridge component-tool <absolute-store> <tool> [flag]`
+/// 100% compatible with the legacy Go `component-tool` subcommand.
+pub async fn tool_main(args: &[String]) -> i32 {
+    if args.len() < 2 || args.len() > 3 || !known_tool(&args[1]) || !Path::new(&args[0]).is_absolute() {
+        eprintln!(
+            "usage: component-tool <absolute-store> <tool> [--accept-android-sdk-license|--clear-cache|--list-versions|--version=VERSION]"
+        );
+        return 2;
+    }
+    let store = Store::new(&args[0]);
+    let tool = &args[1];
+
+    if args.len() == 3 && args[2] == "--clear-cache" {
+        match ToolWorkspace::open(&store, tool).and_then(|ws| ws.clear_archives()) {
+            Ok(()) => {
+                println!("Download cache cleared");
+                return 0;
+            }
+            Err(e) => {
+                eprintln!("{e}");
+                return 1;
+            }
+        }
+    }
+
+    if args.len() == 3 && args[2] == "--list-versions" {
+        let client = match build_http_client() {
+            Ok(c) => c,
+            Err(e) => {
+                eprintln!("{e}");
+                return 1;
+            }
+        };
+        match online_tool_versions(&client, tool).await {
+            Ok(choices) => {
+                for choice in choices {
+                    println!("AGCLIO_TOOL_VERSION {}", choice.version);
+                }
+                return 0;
+            }
+            Err(e) => {
+                eprintln!("{e}");
+                return 1;
+            }
+        }
+    }
+
+    if args.len() == 3 && args[2].starts_with("--version=") {
+        let version = args[2].trim_start_matches("--version=");
+        if !versioned_tool(tool) || !is_valid_segment(version) {
+            eprintln!("invalid or unsupported tool version");
+            return 2;
+        }
+        return match install_tool_version(&store, tool, version, |line| {
+            println!("{line}");
+            let _ = io::stdout().flush();
+        })
+        .await
+        {
+            Ok(_) => 0,
+            Err(e) => {
+                eprintln!("{e}");
+                1
+            }
+        };
+    }
+
+    let sdk = is_sdk_package(tool);
+    if (sdk && (args.len() != 3 || args[2] != "--accept-android-sdk-license"))
+        || (!sdk && args.len() != 2)
+    {
+        eprintln!("explicit Android SDK license acceptance required for Google packages");
+        return 2;
+    }
+
+    match install_tool_version(&store, tool, "", |line| {
+        println!("{line}");
+        let _ = io::stdout().flush();
+    })
+    .await
+    {
+        Ok(_) => 0,
+        Err(e) => {
+            eprintln!("{e}");
+            1
+        }
+    }
+}
+
+// ============================================================================
+// HTTP API for Components, Version Repository, and CLI Install/Update Jobs
+// ============================================================================
+
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ComponentJob {
+    pub tool: String,
+    pub action: String,
+    pub running: bool,
+    pub exit_code: Option<i32>,
+    pub downloaded_bytes: Option<u64>,
+    pub version: Option<String>,
+    pub log: String,
+}
+
+#[derive(Clone)]
+pub struct ComponentsState {
+    pub store: Store,
+    jobs: Arc<Mutex<HashMap<String, ComponentJob>>>,
+}
+
+impl ComponentsState {
+    pub fn new(root: PathBuf) -> Self {
+        Self {
+            store: Store::new(root),
+            jobs: Arc::new(Mutex::new(HashMap::new())),
+        }
+    }
+
+    pub fn routes<S>(self) -> Router<S>
+    where
+        S: Clone + Send + Sync + 'static,
+    {
+        Router::new()
+            .route("/api/components/inventory", get(http_inventory))
+            .route("/api/components/versions", get(http_versions))
+            .route("/api/components/select", post(http_select))
+            .route("/api/components/clear-cache", post(http_clear_cache))
+            .route("/api/components/install", post(http_install))
+            .route("/api/components/jobs", get(http_jobs))
+            .route("/api/components/jobs/{tool}", get(http_job_by_tool))
+            .with_state(self)
+    }
+}
+
+async fn http_inventory(State(state): State<ComponentsState>) -> Json<serde_json::Value> {
+    let store = state.store.clone();
+    let result = tokio::task::spawn_blocking(move || {
+        let mut tools = Vec::new();
+        for &tool in ALL_SHARED_TOOLS.iter().chain(ALL_CLI_TOOLS.iter()) {
+            tools.push(store.inventory_tool(tool));
+        }
+        tools
+    })
+    .await
+    .unwrap_or_default();
+
+    Json(serde_json::json!({
+        "success": true,
+        "storeRoot": state.store.root.to_string_lossy(),
+        "target": TOOL_TARGET,
+        "components": result,
+    }))
+}
+
+#[derive(Deserialize)]
+struct VersionsQuery {
+    tool: String,
+}
+
+async fn http_versions(Query(q): Query<VersionsQuery>) -> Response {
+    if !versioned_tool(&q.tool) {
+        return (
+            StatusCode::BAD_REQUEST,
+            Json(serde_json::json!({
+                "success": false,
+                "error": format!("online version selection is not supported for {}", q.tool),
+            })),
+        )
+            .into_response();
+    }
+    let client = match build_http_client() {
+        Ok(c) => c,
+        Err(e) => {
+            return (
+                StatusCode::INTERNAL_SERVER_ERROR,
+                Json(serde_json::json!({"success": false, "error": e})),
+            )
+                .into_response()
+        }
+    };
+    match online_tool_versions(&client, &q.tool).await {
+        Ok(choices) => {
+            let versions: Vec<String> = choices.into_iter().map(|c| c.version).collect();
+            Json(serde_json::json!({
+                "success": true,
+                "tool": q.tool,
+                "versions": versions,
+            }))
+            .into_response()
+        }
+        Err(e) => (
+            StatusCode::BAD_GATEWAY,
+            Json(serde_json::json!({"success": false, "error": e})),
+        )
+            .into_response(),
+    }
+}
+
+#[derive(Deserialize)]
+struct SelectRequest {
+    tool: String,
+    version: Option<String>,
+}
+
+async fn http_select(
+    State(state): State<ComponentsState>,
+    Json(req): Json<SelectRequest>,
+) -> Response {
+    if !known_tool(&req.tool) {
+        return (
+            StatusCode::BAD_REQUEST,
+            Json(serde_json::json!({"success": false, "error": "unknown tool"})),
+        )
+            .into_response();
+    }
+    let res = match req.version {
+        None => state.store.deactivate(&req.tool, TOOL_TARGET),
+        Some(v) => state.store.activate(&Key {
+            name: req.tool.clone(),
+            target: TOOL_TARGET.to_owned(),
+            version: v,
+        }),
+    };
+    match res {
+        Ok(()) => Json(serde_json::json!({
+            "success": true,
+            "inventory": state.store.inventory_tool(&req.tool),
+        }))
+        .into_response(),
+        Err(e) => (
+            StatusCode::BAD_REQUEST,
+            Json(serde_json::json!({"success": false, "error": e.to_string()})),
+        )
+            .into_response(),
+    }
+}
+
+#[derive(Deserialize)]
+struct ClearCacheRequest {
+    tool: String,
+}
+
+async fn http_clear_cache(
+    State(state): State<ComponentsState>,
+    Json(req): Json<ClearCacheRequest>,
+) -> Response {
+    if !known_tool(&req.tool) {
+        return (
+            StatusCode::BAD_REQUEST,
+            Json(serde_json::json!({"success": false, "error": "unknown tool"})),
+        )
+            .into_response();
+    }
+    match ToolWorkspace::open(&state.store, &req.tool).and_then(|ws| ws.clear_archives()) {
+        Ok(()) => Json(serde_json::json!({
+            "success": true,
+            "message": "Download cache cleared",
+        }))
+        .into_response(),
+        Err(e) => (
+            StatusCode::CONFLICT,
+            Json(serde_json::json!({"success": false, "error": e.to_string()})),
+        )
+            .into_response(),
+    }
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct InstallRequest {
+    tool: String,
+    #[serde(default)]
+    version: Option<String>,
+    #[serde(default)]
+    accept_sdk_license: bool,
+}
+
+async fn http_install(
+    State(state): State<ComponentsState>,
+    Json(req): Json<InstallRequest>,
+) -> Response {
+    if !known_tool(&req.tool) {
+        return (
+            StatusCode::BAD_REQUEST,
+            Json(serde_json::json!({"success": false, "error": "unknown tool"})),
+        )
+            .into_response();
+    }
+    if is_sdk_package(&req.tool) && !req.accept_sdk_license {
+        return (
+            StatusCode::BAD_REQUEST,
+            Json(serde_json::json!({
+                "success": false,
+                "error": "explicit Android SDK license acceptance required for Google packages",
+            })),
+        )
+            .into_response();
+    }
+    if let Some(ref v) = req.version {
+        if !versioned_tool(&req.tool) || !is_valid_segment(v) {
+            return (
+                StatusCode::BAD_REQUEST,
+                Json(serde_json::json!({
+                    "success": false,
+                    "error": "invalid or unsupported tool version",
+                })),
+            )
+                .into_response();
+        }
+    }
+
+    let initial = {
+        let mut jobs = state.jobs.lock().unwrap_or_else(|e| e.into_inner());
+        if jobs.get(&req.tool).is_some_and(|j| j.running) {
+            return (
+                StatusCode::CONFLICT,
+                Json(serde_json::json!({
+                    "success": false,
+                    "error": "component operation already running",
+                })),
+            )
+                .into_response();
+        }
+        let job = ComponentJob {
+            tool: req.tool.clone(),
+            action: "install".to_owned(),
+            running: true,
+            exit_code: None,
+            downloaded_bytes: None,
+            version: req.version.clone(),
+            log: String::new(),
+        };
+        jobs.insert(req.tool.clone(), job.clone());
+        job
+    };
+
+    let jobs_ref = state.jobs.clone();
+    let store = state.store.clone();
+    let tool = req.tool.clone();
+    let requested = req.version.unwrap_or_default();
+
+    tokio::spawn(async move {
+        let result = install_tool_version(&store, &tool, &requested, |line| {
+            let mut jobs = jobs_ref.lock().unwrap_or_else(|e| e.into_inner());
+            if let Some(job) = jobs.get_mut(&tool) {
+                if let Some(bytes_str) = line.strip_prefix("AGCLIO_DOWNLOAD_BYTES ") {
+                    if let Ok(b) = bytes_str.trim().parse::<u64>() {
+                        job.downloaded_bytes = Some(b);
+                        return;
+                    }
+                }
+                if !job.log.is_empty() {
+                    job.log.push('\n');
+                }
+                job.log.push_str(line);
+                if job.log.len() > 64 * 1024 {
+                    let start = job.log.len() - 64 * 1024;
+                    job.log = job.log[start..].to_owned();
+                }
+            }
+        })
+        .await;
+
+        let mut jobs = jobs_ref.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(job) = jobs.get_mut(&tool) {
+            job.running = false;
+            match result {
+                Ok(ver) => {
+                    job.exit_code = Some(0);
+                    job.version = Some(ver);
+                }
+                Err(err) => {
+                    job.exit_code = Some(1);
+                    if !job.log.is_empty() {
+                        job.log.push('\n');
+                    }
+                    job.log.push_str(&err);
+                }
+            }
+        }
+    });
+
+    Json(serde_json::json!({
+        "success": true,
+        "job": initial,
+    }))
+    .into_response()
+}
+
+async fn http_jobs(State(state): State<ComponentsState>) -> Json<serde_json::Value> {
+    let jobs = state.jobs.lock().unwrap_or_else(|e| e.into_inner());
+    let list: Vec<ComponentJob> = jobs.values().cloned().collect();
+    Json(serde_json::json!({
+        "success": true,
+        "jobs": list,
+    }))
+}
+
+async fn http_job_by_tool(
+    State(state): State<ComponentsState>,
+    AxumPath(tool): AxumPath<String>,
+) -> Json<serde_json::Value> {
+    let jobs = state.jobs.lock().unwrap_or_else(|e| e.into_inner());
+    Json(serde_json::json!({
+        "success": true,
+        "job": jobs.get(&tool),
+    }))
+}

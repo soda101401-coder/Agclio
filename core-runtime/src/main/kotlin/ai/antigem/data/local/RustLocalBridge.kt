@@ -22,7 +22,9 @@ object RustLocalBridge {
         val baseUrl: String,
         val authHeaderName: String,
         val upstreamPid: Long?,
-        private val handle: RuntimeExecutionHandle
+        private val handle: RuntimeExecutionHandle,
+        val mode: String = "standalone",
+        val capabilities: List<String> = emptyList()
     ) : AutoCloseable {
         private val closing = AtomicBoolean()
         val isAlive: Boolean get() = !closing.get() && handle.process.isAlive
@@ -39,6 +41,14 @@ object RustLocalBridge {
     }
 
     fun packaged(context: Context): Boolean = RustProcessRuntime.packaged(context) && executable(context).canExecute()
+
+    /** Verified Rust bridge executable providing standalone server and `component-tool` without Go. */
+    fun componentExecutable(context: Context): File {
+        val app = context.applicationContext
+        val bin = executable(app)
+        check(packaged(app)) { "Rust local bridge is unavailable in this APK" }
+        return bin
+    }
 
     class OpenCodeUpstream(val port: Int, val passwordFile: File) {
         init {
@@ -59,8 +69,23 @@ object RustLocalBridge {
         workspace: File? = null,
         opencode: OpenCodeUpstream? = null,
         opencodeEndpointFile: File? = null,
-        legacyGo: LegacyGoUpstream? = null
-    ): Session = startBridge(context, workspace, opencode, opencodeEndpointFile, legacyGo, null)
+        legacyGo: LegacyGoUpstream? = null,
+        port: Int = 0,
+        homeDir: File? = null,
+        projectsDir: File? = null,
+        componentsDir: File? = null
+    ): Session = startBridge(
+        context,
+        workspace,
+        opencode,
+        opencodeEndpointFile,
+        legacyGo,
+        null,
+        port,
+        homeDir,
+        projectsDir,
+        componentsDir
+    )
 
     internal fun startCodex(
         context: Context, plan: LocalPtyLaunch, executable: String, guestCodexHome: String, hostCodexHome: File,
@@ -89,11 +114,19 @@ object RustLocalBridge {
         opencode: OpenCodeUpstream? = null,
         opencodeEndpointFile: File? = null,
         legacyGo: LegacyGoUpstream? = null,
-        codexLaunch: File? = null
+        codexLaunch: File? = null,
+        port: Int = 0,
+        homeDir: File? = null,
+        projectsDir: File? = null,
+        componentsDir: File? = null
     ): Session {
         val app = context.applicationContext
         check(packaged(app)) { "Rust local bridge is unavailable in this APK" }
+        require(port in 0..65535) { "Invalid bridge port" }
         require(workspace == null || (workspace.isAbsolute && workspace.isDirectory)) { "Invalid bridge workspace" }
+        require(homeDir == null || (homeDir.isAbsolute && homeDir.isDirectory)) { "Invalid bridge home directory" }
+        require(projectsDir == null || projectsDir.isAbsolute) { "Invalid bridge projects directory" }
+        require(componentsDir == null || componentsDir.isAbsolute) { "Invalid bridge components directory" }
         require(opencodeEndpointFile == null || (opencode == null && opencodeEndpointFile.isAbsolute)) {
             "OpenCode requires one upstream source and an absolute endpoint path"
         }
@@ -102,14 +135,22 @@ object RustLocalBridge {
         val tokenFile = File.createTempFile("rust-bridge-", ".token", app.cacheDir)
         try {
             tokenFile.writeText(token)
+            val resolvedHome = homeDir ?: app.filesDir
+            val resolvedComponents = componentsDir ?: SharedTools.root(app)
             val env = buildMap {
-                put("HOME", app.filesDir.absolutePath)
+                put("HOME", resolvedHome.absolutePath)
                 put("PATH", "/system/bin")
                 put("AGCLIO_BRIDGE_READY_NONCE", nonce)
+                put("AGCLIO_COMPONENTS_DIR", resolvedComponents.absolutePath)
                 workspace?.let { put("WORKSPACE_DIR", it.absolutePath) }
+                projectsDir?.let { put("AGCLIO_PROJECTS_DIR", it.absolutePath) }
             }
             val argv = buildList {
-                addAll(listOf(executable(app).absolutePath, "--port", "0", "--token-file", tokenFile.absolutePath))
+                addAll(listOf(executable(app).absolutePath, "--port", port.toString(), "--token-file", tokenFile.absolutePath))
+                addAll(listOf("--home-dir", resolvedHome.absolutePath))
+                addAll(listOf("--components-dir", resolvedComponents.absolutePath))
+                workspace?.let { addAll(listOf("--workspace-dir", it.absolutePath)) }
+                projectsDir?.let { addAll(listOf("--projects-dir", it.absolutePath)) }
                 opencodeEndpointFile?.let { addAll(listOf("--opencode-endpoint-file", it.absolutePath)) }
                 opencode?.let {
                     addAll(listOf("--opencode-port", it.port.toString(), "--opencode-password-file", it.passwordFile.absolutePath))
@@ -145,7 +186,16 @@ object RustLocalBridge {
                     throw IOException("Rust local bridge did not confirm the Go process")
                 }
                 val header = AuthPreferences.buildFramedHeader(token)
-                return Session("http://127.0.0.1:${ready.getInt("port")}", header, upstreamPid, handle)
+                val mode = ready.optString("mode").ifBlank { if (legacyGo == null) "standalone" else "relay" }
+                val capsJson = ready.optJSONArray("capabilities")
+                val capabilities = buildList {
+                    if (capsJson != null) {
+                        for (idx in 0 until capsJson.length()) {
+                            capsJson.optString(idx).takeIf { it.isNotBlank() }?.let(::add)
+                        }
+                    }
+                }
+                return Session("http://127.0.0.1:${ready.getInt("port")}", header, upstreamPid, handle, mode, capabilities)
             } catch (failure: Exception) {
                 handle.terminateTree()
                 throw failure

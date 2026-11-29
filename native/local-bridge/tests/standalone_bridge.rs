@@ -1,0 +1,243 @@
+use std::{
+    fs,
+    io::{BufRead, BufReader},
+    process::{Command, Stdio},
+};
+use tempfile::TempDir;
+
+#[test]
+fn component_tool_cli_rejects_invalid_args_and_clears_cache() {
+    let bin = env!("CARGO_BIN_EXE_agclio-local-bridge");
+    let tmp = TempDir::new().unwrap();
+
+    // Missing args -> exit 2
+    let out = Command::new(bin).arg("component-tool").output().unwrap();
+    assert_eq!(out.status.code(), Some(2));
+
+    // SDK package without --accept-android-sdk-license -> exit 2
+    let out = Command::new(bin)
+        .args([
+            "component-tool",
+            tmp.path().to_str().unwrap(),
+            "android-platform-36",
+        ])
+        .output()
+        .unwrap();
+    assert_eq!(out.status.code(), Some(2));
+
+    // --clear-cache removes cached archive and exits 0
+    let cache_dir = tmp.path().join(".tool-work/node");
+    fs::create_dir_all(&cache_dir).unwrap();
+    let archive = cache_dir.join("archive-deadbeef");
+    fs::write(&archive, b"dummy").unwrap();
+    let out = Command::new(bin)
+        .args([
+            "component-tool",
+            tmp.path().to_str().unwrap(),
+            "node",
+            "--clear-cache",
+        ])
+        .output()
+        .unwrap();
+    assert_eq!(out.status.code(), Some(0));
+    assert!(!archive.exists());
+}
+
+#[tokio::test]
+async fn standalone_bridge_end_to_end_lifecycle_and_public_services() {
+    let bin = env!("CARGO_BIN_EXE_agclio-local-bridge");
+    let tmp = TempDir::new().unwrap();
+    let token_path = tmp.path().join("bridge.token");
+    let token = "abcdef123456";
+    fs::write(&token_path, token).unwrap();
+    let home = tmp.path().join("home");
+    let projects = home.join("projects");
+    let components = home.join("components");
+    fs::create_dir_all(&projects).unwrap();
+    fs::create_dir_all(&components).unwrap();
+
+    let nonce = "0123456789abcdef0123456789abcdef";
+    let mut child = Command::new(bin)
+        .args([
+            "--port",
+            "0",
+            "--token-file",
+            token_path.to_str().unwrap(),
+            "--home-dir",
+            home.to_str().unwrap(),
+            "--workspace-dir",
+            projects.to_str().unwrap(),
+            "--projects-dir",
+            projects.to_str().unwrap(),
+            "--components-dir",
+            components.to_str().unwrap(),
+        ])
+        .env("AGCLIO_BRIDGE_READY_NONCE", nonce)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::inherit())
+        .spawn()
+        .unwrap();
+
+    let stdout = child.stdout.take().unwrap();
+    let mut reader = BufReader::new(stdout);
+    let mut ready_line = String::new();
+    reader.read_line(&mut ready_line).unwrap();
+    let ready: serde_json::Value = serde_json::from_str(&ready_line).unwrap();
+    assert_eq!(ready["protocol"], "agclio-bridge-v1");
+    assert_eq!(ready["backend"], "rust");
+    assert_eq!(ready["mode"], "standalone");
+    assert_eq!(ready["nonce"], nonce);
+    let port = ready["port"].as_u64().unwrap();
+    assert!(port > 0);
+
+    let base = format!("http://127.0.0.1:{port}");
+    let auth_header = format!("x-ag{token}_9qx");
+    let client = reqwest::Client::new();
+
+    // 1. Health is unauthenticated
+    let health: serde_json::Value = client
+        .get(format!("{base}/api/health"))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(health["status"], "ok");
+    assert_eq!(health["backend"], "rust");
+
+    // 2. Protected route without token returns 401
+    let unauth = client.get(format!("{base}/api/status")).send().await.unwrap();
+    assert_eq!(unauth.status(), reqwest::StatusCode::UNAUTHORIZED);
+
+    // 3. Server info & status
+    let info: serde_json::Value = client
+        .get(format!("{base}/api/server/info"))
+        .header(&auth_header, "1")
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(info["backend"], "rust");
+    assert_eq!(info["mode"], "standalone");
+
+    // 4. Component inventory
+    let inv: serde_json::Value = client
+        .get(format!("{base}/api/components/inventory"))
+        .header(&auth_header, "1")
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(inv["success"], true);
+    assert!(inv["components"].as_array().unwrap().len() >= 20);
+
+    // 5. Projects create + list
+    let created: serde_json::Value = client
+        .post(format!("{base}/api/projects/create"))
+        .header(&auth_header, "1")
+        .json(&serde_json::json!({"name": "demo"}))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(created["success"], true);
+
+    // 6. File create + read + patch
+    let demo_path = projects.join("demo");
+    let _ = client
+        .post(format!("{base}/api/file/create"))
+        .header(&auth_header, "1")
+        .json(&serde_json::json!({
+            "project": demo_path.to_str().unwrap(),
+            "path": "hello.txt",
+            "content": "hello world"
+        }))
+        .send()
+        .await
+        .unwrap();
+    let _ = client
+        .post(format!("{base}/api/file/patch"))
+        .header(&auth_header, "1")
+        .json(&serde_json::json!({
+            "project": demo_path.to_str().unwrap(),
+            "path": "hello.txt",
+            "oldText": "world",
+            "newText": "rust"
+        }))
+        .send()
+        .await
+        .unwrap();
+    let read: serde_json::Value = client
+        .get(format!("{base}/api/file/read"))
+        .header(&auth_header, "1")
+        .query(&[
+            ("project", demo_path.to_str().unwrap()),
+            ("path", "hello.txt"),
+        ])
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(read["content"], "hello rust");
+
+    // 7. MCP config + Memory + Checkpoints round-trip
+    let mcp: serde_json::Value = client
+        .post(format!("{base}/api/mcp/config"))
+        .header(&auth_header, "1")
+        .json(&serde_json::json!({"mcpServers": {"test": {"url": "http://127.0.0.1:9999"}}}))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(mcp["success"], true);
+
+    let mem: serde_json::Value = client
+        .post(format!("{base}/api/memory/save"))
+        .header(&auth_header, "1")
+        .json(&serde_json::json!({"file": "note.md", "text": "hello memory"}))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(mem["success"], true);
+
+    let cp: serde_json::Value = client
+        .get(format!("{base}/api/checkpoints/settings"))
+        .header(&auth_header, "1")
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(cp["success"], true);
+
+    // 8. Graceful shutdown
+    let shut: serde_json::Value = client
+        .post(format!("{base}/api/shutdown"))
+        .header(&auth_header, "1")
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(shut["success"], true);
+
+    let status = child.wait().unwrap();
+    assert!(status.success());
+}

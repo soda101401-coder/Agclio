@@ -3,11 +3,15 @@ mod codex_account;
 mod codex_attachment;
 mod codex_stdio;
 mod codex_turn_meta;
+mod components;
 mod legacy_go;
 mod legacy_ws;
 mod loopback_proxy;
 mod opencode_proxy;
 mod server_info;
+mod services;
+#[cfg(test)]
+mod tests;
 
 use axum::{extract::State, middleware, routing::any, Json, Router};
 use chrono::{SecondsFormat, Utc};
@@ -17,7 +21,7 @@ use std::{
     error::Error,
     io::{self, Write},
     net::{Ipv4Addr, SocketAddrV4},
-    path::Path,
+    path::PathBuf,
     sync::Arc,
     time::{Duration, Instant},
 };
@@ -28,6 +32,7 @@ struct Health {
     status: &'static str,
     timestamp: String,
     version: String,
+    backend: &'static str,
 }
 
 fn version() -> String {
@@ -48,9 +53,10 @@ struct BridgeState {
     started: Instant,
     info: Arc<server_info::ServerInfo>,
     shutdown_requested: watch::Sender<bool>,
+    capabilities: Vec<&'static str>,
 }
 
-fn timestamp() -> String {
+pub(crate) fn timestamp() -> String {
     Utc::now().to_rfc3339_opts(SecondsFormat::Secs, true)
 }
 
@@ -59,15 +65,19 @@ async fn health(State(state): State<BridgeState>) -> Json<Health> {
         status: "ok",
         timestamp: timestamp(),
         version: state.version,
+        backend: "rust",
     })
 }
 
 async fn status(State(state): State<BridgeState>) -> Json<serde_json::Value> {
     Json(serde_json::json!({
         "status": "ok",
+        "backend": "rust",
+        "mode": "standalone",
         "uptime": state.started.elapsed().as_secs_f64(),
         "timestamp": timestamp(),
         "version": state.version,
+        "capabilities": state.capabilities,
         "hub": {
             "active": false,
             "status": "stopped",
@@ -85,63 +95,137 @@ async fn request_shutdown(State(state): State<BridgeState>) -> Json<serde_json::
     state.shutdown_requested.send_replace(true);
     Json(serde_json::json!({
         "success": true,
-        "message": "antiGem Go server is shutting down..."
+        "message": "Agclio Rust local bridge is shutting down..."
     }))
 }
 
 #[derive(Serialize)]
 struct Ready {
     protocol: &'static str,
+    backend: &'static str,
+    mode: &'static str,
     port: u16,
     pid: u32,
     #[serde(skip_serializing_if = "Option::is_none")]
     nonce: Option<String>,
     #[serde(rename = "upstreamPid", skip_serializing_if = "Option::is_none")]
     upstream_pid: Option<u32>,
+    capabilities: Vec<&'static str>,
 }
 
-#[tokio::main(flavor = "current_thread")]
+#[tokio::main(flavor = "multi_thread", worker_threads = 2)]
 async fn main() -> Result<(), Box<dyn Error>> {
     let args: Vec<_> = env::args().skip(1).collect();
-    let (base_args, direct_codex) = match args.as_slice() {
-        [base @ .., flag, core, executable] if flag == "--codex-stdio" => (
-            base,
-            Some((core.as_str(), codex_stdio::LaunchPlan::direct(executable)?)),
-        ),
-        [base @ .., flag, core, plan] if flag == "--codex-launch-plan" => (
-            base,
-            Some((core.as_str(), codex_stdio::LaunchPlan::read(plan)?)),
-        ),
-        _ => (args.as_slice(), None),
-    };
-    let (port, auth, mut opencode, mut legacy_go) = match base_args {
-        [flag, port] if flag == "--port" => (port, None, None, None),
-        [flag, port, token_flag, token_file, rest @ ..]
-            if flag == "--port" && token_flag == "--token-file" =>
-        {
-            let (legacy, rest) = match rest {
-                [rest @ .., port_flag, go_port, token_flag, go_token]
-                    if port_flag == "--legacy-go-port" && token_flag == "--legacy-go-token-file" =>
-                {
-                    (Some(legacy_go::LegacyGo::new(go_port.parse()?, Path::new(go_token))?), rest)
-                }
-                _ => (None, rest),
-            };
-            let upstream = match rest {
-                [] => None,
-                [flag, file] if flag == "--opencode-endpoint-file" => {
-                    Some(opencode_proxy::OpenCodeProxy::published(file.into())?)
-                }
-                [port_flag, upstream_port, credential_flag, credential_file]
-                    if port_flag == "--opencode-port" && credential_flag == "--opencode-password-file" =>
-                {
-                    Some(opencode_proxy::OpenCodeProxy::new(upstream_port.parse()?, Path::new(credential_file))?)
-                }
-                _ => return Err("invalid OpenCode upstream arguments".into()),
-            };
-            (port, Some(auth::Auth::from_file(Path::new(token_file))?), upstream, legacy)
+
+    // Standalone component downloader / CLI installer / version repository subcommand.
+    // Compatible with the legacy Go `component-tool` CLI contract.
+    if args.first().map(String::as_str) == Some("component-tool") {
+        let code = components::tool_main(&args[1..]).await;
+        std::process::exit(code);
+    }
+
+    let mut port_arg: Option<String> = None;
+    let mut token_file: Option<PathBuf> = None;
+    let mut legacy_go_port: Option<u16> = None;
+    let mut legacy_go_token: Option<PathBuf> = None;
+    let mut opencode_endpoint_file: Option<PathBuf> = None;
+    let mut opencode_port: Option<u16> = None;
+    let mut opencode_password_file: Option<PathBuf> = None;
+    let mut codex_stdio_arg: Option<(String, String)> = None;
+    let mut codex_plan_arg: Option<(String, String)> = None;
+    let mut components_dir_arg: Option<PathBuf> = None;
+    let mut projects_dir_arg: Option<PathBuf> = None;
+    let mut workspace_dir_arg: Option<PathBuf> = None;
+    let mut home_dir_arg: Option<PathBuf> = None;
+
+    let mut i = 0;
+    while i < args.len() {
+        match args[i].as_str() {
+            "--port" if i + 1 < args.len() => {
+                port_arg = Some(args[i + 1].clone());
+                i += 2;
+            }
+            "--token-file" if i + 1 < args.len() => {
+                token_file = Some(PathBuf::from(&args[i + 1]));
+                i += 2;
+            }
+            "--legacy-go-port" if i + 1 < args.len() => {
+                legacy_go_port = Some(args[i + 1].parse()?);
+                i += 2;
+            }
+            "--legacy-go-token-file" if i + 1 < args.len() => {
+                legacy_go_token = Some(PathBuf::from(&args[i + 1]));
+                i += 2;
+            }
+            "--opencode-endpoint-file" if i + 1 < args.len() => {
+                opencode_endpoint_file = Some(PathBuf::from(&args[i + 1]));
+                i += 2;
+            }
+            "--opencode-port" if i + 1 < args.len() => {
+                opencode_port = Some(args[i + 1].parse()?);
+                i += 2;
+            }
+            "--opencode-password-file" if i + 1 < args.len() => {
+                opencode_password_file = Some(PathBuf::from(&args[i + 1]));
+                i += 2;
+            }
+            "--codex-stdio" if i + 2 < args.len() => {
+                codex_stdio_arg = Some((args[i + 1].clone(), args[i + 2].clone()));
+                i += 3;
+            }
+            "--codex-launch-plan" if i + 2 < args.len() => {
+                codex_plan_arg = Some((args[i + 1].clone(), args[i + 2].clone()));
+                i += 3;
+            }
+            "--components-dir" if i + 1 < args.len() => {
+                components_dir_arg = Some(PathBuf::from(&args[i + 1]));
+                i += 2;
+            }
+            "--projects-dir" if i + 1 < args.len() => {
+                projects_dir_arg = Some(PathBuf::from(&args[i + 1]));
+                i += 2;
+            }
+            "--workspace-dir" if i + 1 < args.len() => {
+                workspace_dir_arg = Some(PathBuf::from(&args[i + 1]));
+                i += 2;
+            }
+            "--home-dir" if i + 1 < args.len() => {
+                home_dir_arg = Some(PathBuf::from(&args[i + 1]));
+                i += 2;
+            }
+            _ => {
+                return Err(format!(
+                    "usage: agclio-local-bridge (component-tool <store> <tool> [...] | --port PORT [--token-file PATH] [--home-dir PATH] [--workspace-dir PATH] [--projects-dir PATH] [--components-dir PATH] [--opencode-endpoint-file PATH | --opencode-port PORT --opencode-password-file PATH] [--legacy-go-port PORT --legacy-go-token-file PATH] [--codex-stdio RUNTIME_CORE CODEX | --codex-launch-plan RUNTIME_CORE FILE]) (unexpected arg: {})",
+                    args[i]
+                )
+                .into());
+            }
         }
-        _ => return Err("usage: agclio-local-bridge --port PORT [--token-file PATH [--opencode-endpoint-file PATH | --opencode-port PORT --opencode-password-file PATH] [--legacy-go-port PORT --legacy-go-token-file PATH] [--codex-stdio RUNTIME_CORE CODEX | --codex-launch-plan RUNTIME_CORE FILE]]".into()),
+    }
+
+    let Some(port) = port_arg else {
+        return Err("missing required --port argument".into());
+    };
+    let auth = match token_file {
+        Some(path) => Some(auth::Auth::from_file(&path)?),
+        None => None,
+    };
+    let mut legacy_go = match (legacy_go_port, legacy_go_token) {
+        (Some(p), Some(t)) => Some(legacy_go::LegacyGo::new(p, &t)?),
+        (None, None) => None,
+        _ => return Err("--legacy-go-port and --legacy-go-token-file must be paired".into()),
+    };
+    let mut opencode = match (opencode_endpoint_file, opencode_port, opencode_password_file) {
+        (Some(file), None, None) => Some(opencode_proxy::OpenCodeProxy::published(file)?),
+        (None, Some(p), Some(pw)) => Some(opencode_proxy::OpenCodeProxy::new(p, &pw)?),
+        (None, None, None) => None,
+        _ => return Err("invalid OpenCode upstream arguments".into()),
+    };
+    let direct_codex = match (codex_stdio_arg, codex_plan_arg) {
+        (Some((core, exe)), None) => Some((core, codex_stdio::LaunchPlan::direct(&exe)?)),
+        (None, Some((core, plan))) => Some((core, codex_stdio::LaunchPlan::read(&plan)?)),
+        (None, None) => None,
+        _ => return Err("cannot combine --codex-stdio and --codex-launch-plan".into()),
     };
 
     if direct_codex.is_some() && (auth.is_none() || legacy_go.is_some()) {
@@ -150,6 +234,7 @@ async fn main() -> Result<(), Box<dyn Error>> {
                 .into(),
         );
     }
+
     let listener = TcpListener::bind(SocketAddrV4::new(Ipv4Addr::LOCALHOST, port.parse()?)).await?;
     let address = listener.local_addr()?;
     if let Some(upstream) = &mut opencode {
@@ -166,6 +251,7 @@ async fn main() -> Result<(), Box<dyn Error>> {
     } else {
         None
     };
+
     let nonce = env::var("AGCLIO_BRIDGE_READY_NONCE")
         .ok()
         .filter(|value| value.len() == 32 && value.bytes().all(|byte| byte.is_ascii_hexdigit()));
@@ -187,9 +273,56 @@ async fn main() -> Result<(), Box<dyn Error>> {
         }
         signals.send_replace(true);
     });
+
+    let server_info_data = Arc::new(server_info::ServerInfo::new_with_overrides(
+        address,
+        home_dir_arg.as_deref(),
+        workspace_dir_arg.as_deref(),
+    ));
+    let home_dir = PathBuf::from(&server_info_data.home);
+    let workspace_dir = PathBuf::from(&server_info_data.workspace);
+    let projects_dir = projects_dir_arg
+        .or_else(|| env::var("AGCLIO_PROJECTS_DIR").ok().filter(|v| !v.is_empty()).map(PathBuf::from))
+        .unwrap_or_else(|| home_dir.join("projects"));
+    let components_dir = components_dir_arg
+        .or_else(|| env::var("AGCLIO_COMPONENTS_DIR").ok().filter(|v| !v.is_empty()).map(PathBuf::from))
+        .unwrap_or_else(|| home_dir.join("components"));
+
+    let standalone = legacy_go.is_none();
+    let mut capabilities = vec![
+        "health",
+        "status",
+        "server-info",
+        "shutdown",
+        "components",
+        "component-tool",
+        "version-repo",
+    ];
+    if standalone {
+        capabilities.extend([
+            "projects",
+            "files",
+            "fs-explorer",
+            "git",
+            "mcp-config",
+            "memory",
+            "checkpoints",
+            "agent-skills",
+            "ws-hub",
+        ]);
+    }
+    if direct_codex.is_some() {
+        capabilities.push("codex-stdio");
+    }
+    if opencode.is_some() {
+        capabilities.push("opencode-proxy");
+    }
+
     let mut app = Router::new().route("/api/health", any(health));
     if let Some(auth) = auth {
-        let mut protected = Router::new().route("/api/shutdown", any(request_shutdown));
+        let mut protected = Router::new()
+            .route("/api/shutdown", any(request_shutdown))
+            .merge(components::ComponentsState::new(components_dir).routes());
         if let Some(upstream) = opencode {
             protected = protected.merge(opencode_proxy::routes(upstream));
         }
@@ -198,11 +331,14 @@ async fn main() -> Result<(), Box<dyn Error>> {
         } else {
             protected = protected
                 .route("/api/server/info", any(server_info::info))
-                .route("/api/status", any(status));
+                .route("/api/status", any(status))
+                .merge(
+                    services::PublicServices::new(home_dir, workspace_dir, projects_dir).routes(),
+                );
         }
         if let Some((core, plan)) = direct_codex {
             protected = protected.merge(
-                codex_stdio::Codex::start(core, plan, shutdown_requested.clone())
+                codex_stdio::Codex::start(&core, plan, shutdown_requested.clone())
                     .await?
                     .routes(),
             );
@@ -213,15 +349,19 @@ async fn main() -> Result<(), Box<dyn Error>> {
     let app = app.with_state(BridgeState {
         version: version(),
         started: Instant::now(),
-        info: Arc::new(server_info::ServerInfo::new(address)),
+        info: server_info_data,
         shutdown_requested: shutdown_requested.clone(),
+        capabilities: capabilities.clone(),
     });
     let ready = Ready {
         protocol: "agclio-bridge-v1",
+        backend: "rust",
+        mode: if standalone { "standalone" } else { "relay" },
         port: address.port(),
         pid: std::process::id(),
         nonce,
         upstream_pid,
+        capabilities,
     };
     {
         let mut stdout = io::stdout().lock();
