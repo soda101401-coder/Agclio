@@ -703,8 +703,7 @@ object LocalServerManager {
         activeJob?.cancelAndJoin()
         operationLock.withLock {
             check(!AuthPreferences.currentRemoteMode)
-            // Release only the old Agent binding; the Android host stays alive.
-            RustCodexRuntime.stop()
+            // Stop the compatibility bridge before changing its endpoint.
             val previousUrl = activeBridgeUrl
             if (previousUrl != null || detachedRuntime != null || _serverSession.value != null) {
                 stopServerInternal()
@@ -722,7 +721,9 @@ object LocalServerManager {
             // the established app-reopen flow. Do not auto-start another Bridge
             // against those old clients during the preference commit.
             hasInitialAutoStarted = true
-            apply()
+            // A concurrent Codex poll must not bind the old runtime again
+            // between stopping the process and saving the new selection.
+            RustCodexRuntime.applyRuntimeSelection(apply)
         }
     }
 
