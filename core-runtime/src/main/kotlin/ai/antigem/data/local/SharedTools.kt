@@ -51,9 +51,7 @@ data class SharedToolInventory(val active: String?, val releases: List<SharedToo
 object SharedTools {
     private const val TARGET = "linux-arm64"
     private val segment = Regex("[a-zA-Z0-9][a-zA-Z0-9._+-]{0,127}")
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-    private val lock = Any()
-    private val jobs = mutableMapOf<SharedTool, Job>()
+    private val lock = ComponentTasks.lock
     private val _states = MutableStateFlow<Map<SharedTool, SharedToolState>>(emptyMap())
     val states = _states.asStateFlow()
 
@@ -131,11 +129,7 @@ object SharedTools {
             onOutput("Reusing the app's existing compatible CLI release.")
             return it
         }
-        val binary = RustLocalBridge.componentExecutable(context)
-        val handle = AndroidHostRuntime.startStdio(context,
-            listOf(binary.absolutePath, "component-tool", root(context).absolutePath, agent),
-            redirectErrorStream = true)
-        val result = collectRuntimeCommand(handle, System.nanoTime(), 3600, false, onOutput)
+        val result = ComponentTasks.execute(context, listOf(agent), 3600, onOutput = { onOutput(it) })
         val version = portableCliVersion(context, agent)
         check(result.exitCode == 0 && version != null) {
             result.output.takeLast(2048).ifBlank { "CLI installation failed" }
@@ -147,11 +141,7 @@ object SharedTools {
 
     /** A one-shot app-owned operation; never start or connect the public Bridge. */
     private suspend fun componentCommand(context: Context, vararg args: String): String {
-        val app = context.applicationContext
-        val handle = AndroidHostRuntime.startStdio(app,
-            listOf(RustLocalBridge.componentExecutable(app).absolutePath, "component-tool", root(app).absolutePath) +
-                args.toList(), redirectErrorStream = true)
-        val result = collectRuntimeCommand(handle, System.nanoTime(), 120, true) { }
+        val result = ComponentTasks.execute(context, args.toList(), 120, trimOutput = true)
         if (result.exitCode != 0) throw IOException(result.output.takeLast(2048).ifBlank {
             "Component operation failed (exit ${result.exitCode})"
         })
@@ -189,30 +179,19 @@ object SharedTools {
     private fun startJob(
         tool: SharedTool, failureState: SharedToolState = SharedToolState(), operation: suspend () -> Unit
     ) {
-        synchronized(lock) {
-            if (jobs.containsKey(tool)) return
-            update(tool, SharedToolState(running = true))
-            val job = scope.launch(start = CoroutineStart.LAZY) {
-                try {
-                    operation()
-                } catch (cancelled: CancellationException) {
-                    update(tool, SharedToolState())
-                    throw cancelled
-                } catch (failure: Exception) {
-                    update(tool, failureState.copy(
+        ComponentTasks.start(
+            id = tool.id,
+            onStart = { update(tool, SharedToolState(running = true)) },
+            onComplete = { failure ->
+                if (_states.value[tool]?.running == true) {
+                    if (failure is CancellationException || failure == null) update(tool, SharedToolState())
+                    else update(tool, failureState.copy(
                         message = failure.message ?: failure.javaClass.simpleName, failed = true
                     ))
                 }
-            }
-            jobs[tool] = job
-            job.invokeOnCompletion { synchronized(lock) {
-                if (jobs[tool] === job) {
-                    jobs.remove(tool)
-                    if (_states.value[tool]?.running == true) update(tool, SharedToolState())
-                }
-            } }
-            job.start()
-        }
+            },
+            operation = operation
+        )
     }
 
     fun select(context: Context, tool: SharedTool, version: String?) {
@@ -225,12 +204,7 @@ object SharedTools {
 
     suspend fun onlineVersions(context: Context, tool: SharedTool): List<String> = withContext(Dispatchers.IO) {
         require(tool.onlineVersions && supported(context))
-        val app = context.applicationContext
-        val binary = RustLocalBridge.componentExecutable(app)
-        val handle = AndroidHostRuntime.startStdio(app,
-            listOf(binary.absolutePath, "component-tool", root(app).absolutePath, tool.id, "--list-versions"),
-            redirectErrorStream = true)
-        val result = collectRuntimeCommand(handle, System.nanoTime(), 120, false) { }
+        val result = ComponentTasks.execute(context, listOf(tool.id, "--list-versions"), 120)
         if (result.exitCode != 0) throw IOException(result.output.takeLast(512))
         val choices = result.output.lineSequence().filter { it.startsWith("AGCLIO_TOOL_VERSION ") }
             .map { it.substringAfter(' ').trim() }.filter { segment.matches(it) }.distinct().take(20).toList()
@@ -245,19 +219,14 @@ object SharedTools {
         if (requestedVersion != null && (!tool.onlineVersions || !segment.matches(requestedVersion))) return
         val failureState = SharedToolState(retryInstall = true, requestedVersion = requestedVersion)
         startJob(tool, failureState) {
-            val binary = RustLocalBridge.componentExecutable(app)
-            val handle = AndroidHostRuntime.startStdio(app,
-                listOf(binary.absolutePath, "component-tool", root(app).absolutePath, tool.id) +
-                    when {
-                        tool.sdkData -> listOf("--accept-android-sdk-license")
-                        requestedVersion != null -> listOf("--version=$requestedVersion")
-                        else -> emptyList()
-                    },
-                redirectErrorStream = true)
+            val args = listOf(tool.id) + when {
+                tool.sdkData -> listOf("--accept-android-sdk-license")
+                requestedVersion != null -> listOf("--version=$requestedVersion")
+                else -> emptyList()
+            }
             var progress = SharedToolState(running = true)
-            val result = collectRuntimeCommand(handle, System.nanoTime(), 1800, false) { line ->
-                val bytes = line.takeIf { it.startsWith("AGCLIO_DOWNLOAD_BYTES ") }
-                    ?.substringAfter(' ')?.toLongOrNull()
+            val result = ComponentTasks.execute(app, args, 1800) { line ->
+                val bytes = ComponentTasks.downloadedBytes(line)
                 progress = if (bytes != null) progress.copy(downloadedBytes = bytes)
                     else progress.copy(message = line.take(512))
                 update(tool, progress)
@@ -283,7 +252,7 @@ object SharedTools {
         }
     }
 
-    fun cancel(tool: SharedTool) { synchronized(lock) { jobs[tool]?.cancel() } }
+    fun cancel(tool: SharedTool) { ComponentTasks.cancel(tool.id) }
 
     internal data class Mount(val source: String, val guest: String, val pathEntry: String = "$guest/bin")
 
