@@ -1511,9 +1511,12 @@ fun ChatScreen(
             }
             ai.antigem.ui.components.NativeCliTerminalDialog(
                 agent = activeAgent,
-                conversationId = currentConv?.id,
+                // ACP's app-local conversation ID is not the native CLI's
+                // resumable ID. Until native history handoff is verified,
+                // launch the built-in AGY as an independent terminal.
+                conversationId = currentConv?.id.takeUnless { isAcpChat },
                 workingDir = conversationDirectory.takeIf { it.isNotBlank() },
-                isFrontendTurnActive = isActivelyRunning,
+                isFrontendTurnActive = isActivelyRunning && !isAcpChat,
                 onStopFrontendTurn = { viewModel.stopStreaming() },
                 onDismissAndRefresh = {
                     showNativeCliTerminal = false
@@ -1896,7 +1899,7 @@ fun ChatScreen(
             runCatching { chatInputFocusRequester.requestFocus() }
         },
         onOpenMcp = { showSettingsDialog = true },
-        onOpenNativeCli = if (!isReadOnlyChat && !isPaseoChat && currentConv?.acpProvider == null &&
+        onOpenNativeCli = if (!isReadOnlyChat && !isPaseoChat && (currentConv?.acpProvider == null || isAgyAcpChat) &&
             currentConv?.isCloud != true && !AuthPreferences.currentRemoteMode) {
             { showNativeCliTerminal = true }
         } else null,
