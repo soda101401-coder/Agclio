@@ -32,12 +32,13 @@ object RustPublicServices {
 
     fun active(): Boolean = app?.let(::managesLocal) == true
 
-    private val reads = setOf("/api/projects", "/api/tree", "/api/file/read", "/api/fs/browse")
+    private val reads = setOf("/api/health", "/api/projects", "/api/tree", "/api/file/read", "/api/fs/browse")
     private val writes = setOf("/api/projects/add", "/api/projects/remove", "/api/projects/create",
         "/api/file/save", "/api/file/create", "/api/file/delete", "/api/file/rename", "/api/file/copy", "/api/fs/mkdir")
 
     private fun projectPath(context: Context, input: String, allowRoot: Boolean): String {
-        val root = LocalEnvironmentManager.getProjectsDir(context).canonicalFile
+        val root = File(context.filesDir.canonicalFile, "home/projects")
+        if (root.canonicalFile != root) throw IOException("共享项目目录已被重定向。")
         val mapped = RuntimeEnvironments.projectPathForRuntime(context, RuntimeEnvironments.appRuntime(context), input)
         val file = File(mapped)
         if (!file.isAbsolute || file.toPath().normalize() != file.toPath()) {
@@ -80,7 +81,7 @@ object RustPublicServices {
         val builder = request.newBuilder()
         if (read) {
             // Existing IDE tree and file reader use the legacy response shape.
-            if (path == "/api/tree" || path == "/api/file/read") target.setQueryParameter("android_compat", "true")
+            if (path in setOf("/api/tree", "/api/file/read", "/api/fs/browse")) target.setQueryParameter("android_compat", "true")
             when (path) {
                 "/api/tree", "/api/fs/browse" -> {
                     val dir = url.queryParameter("dir") ?: url.queryParameter("path") ?: root
