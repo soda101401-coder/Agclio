@@ -444,6 +444,85 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
         }
     }
 
+    data class HistorySync(val imported: Int, val existing: Int, val skipped: Int)
+
+    /** Explicit, read-only discovery. Keep app IDs and Hub IDs in separate namespaces. */
+    suspend fun syncAgyNativeHistory(): HistorySync = withContext(Dispatchers.Main.immediate) {
+        check(agyAuthOperation == null && !AgyAccounts.busy.value) { "AGY 账号操作正在进行" }
+        val (runtimeId, account, entries) = withAgyAuthClient { client, _, runtimeId ->
+            check(client.canListSessions && client.canLoadSession) {
+                "当前 AGY CLI 未声明历史列表及加载能力，请更新 CLI 或使用原生终端。"
+            }
+            suspend fun identity(): String {
+                val auth = readAgyAuthStatus(client)
+                check(auth?.str("state") == "authenticated") { "请先确认 AGY 登录状态。" }
+                return checkNotNull(auth?.let { accountIdentity(it, legacyEmail = true) }) {
+                    "无法确认历史会话所属账号，请先验证登录。"
+                }
+            }
+            val account = identity()
+            val records = linkedMapOf<String, JsonObject>()
+            val cursors = mutableSetOf<String>()
+            var cursor: String? = null
+            do {
+                val page = client.listSessions(cursor = cursor)
+                val sessions = page["sessions"] as? JsonArray
+                    ?: error("AGY 未返回有效的会话列表")
+                for (entry in sessions.filterIsInstance<JsonObject>()) {
+                    val sessionId = entry.str("sessionId")?.takeIf { it.isNotBlank() } ?: continue
+                    records.putIfAbsent(sessionId, entry)
+                }
+                cursor = page.str("nextCursor")
+                check(cursor == null || cursors.add(cursor)) { "AGY 会话列表返回重复分页标识" }
+                check(cursors.size <= 100) { "AGY 历史列表超过单次同步上限，未导入不完整列表。" }
+            } while (cursor != null)
+            check(identity() == account) { "AGY 账号已切换，请重新同步。" }
+            Triple(runtimeId, account, records.values.toList())
+        }
+        check(agyAuthOperation == null && !AgyAccounts.busy.value &&
+            RuntimeEnvironments.current(app).id == runtimeId && !AuthPreferences.currentRemoteMode) {
+            "运行环境或账号已切换，请重新同步。"
+        }
+        val observed = mutableAgyAcpAccount.value
+        check(observed == null || observed.runtimeId != runtimeId || observed.email == null || observed.email == account) {
+            "AGY 账号已切换，请重新验证登录。"
+        }
+        val runtime = RuntimeEnvironments.current(app)
+        val provider = checkNotNull(AcpPreferences.builtIn(AgentKind.AGY))
+        val existingIds = sessions.value.values.filter {
+            it.transcript.provider.id == "agy" && it.transcript.runtimeId == runtimeId
+        }.map { it.transcript.conversation.sessionId }.toSet()
+        val imported = linkedMapOf<String, SessionState>()
+        var existing = 0
+        var skipped = 0
+        for (entry in entries) {
+            val nativeId = entry.str("sessionId") ?: continue
+            if (nativeId in existingIds) { existing++; continue }
+            val cwd = entry.str("cwd")?.takeIf { it.startsWith("/") }
+            if (cwd == null || runCatching { resolveDirectory(cwd, runtime) }.getOrNull() != cwd) {
+                skipped++
+                continue
+            }
+            val updated = entry.str("updatedAt")?.let {
+                runCatching { java.time.Instant.parse(it).toEpochMilli() }.getOrNull()
+            } ?: 0L
+            val conversation = Conversation(
+                agent = AgentKind.AGY, acpProvider = provider.id, acpProviderName = provider.name,
+                sessionId = nativeId, title = entry.str("title")?.takeIf { it.isNotBlank() } ?: "AGY 会话",
+                workspaceUri = cwd, workingDirectory = cwd, updatedAt = updated, createdAt = updated
+            )
+            val directoryIdentity = if (runtime.identity.type == RuntimeEnvironmentType.INDEPENDENT_LINUX)
+                hostWorkspace(cwd)?.absolutePath ?: cwd else cwd
+            val transcript = Transcript(conversation, provider, accountIdentity = account,
+                runtimeId = runtimeId, nativeSessionDirectory = directoryIdentity,
+                agyDisabledTools = AcpPreferences.get(app).agyDisabledTools(runtimeId).sorted())
+            imported[conversation.id] = SessionState(transcript)
+        }
+        imported.values.forEach { transcriptStore.save(it.transcript) }
+        mutableSessions.value += imported
+        HistorySync(imported.size, existing, skipped)
+    }
+
     suspend fun probeAgyAccount(verifySession: Boolean = false): AgyAcpAccount = withAgyAuthClient { client, directory, runtimeId ->
         var verificationError: String? = null
         val auth = try { readAgyAuthStatus(client) } catch (cancelled: CancellationException) {
@@ -1291,9 +1370,27 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
             val transcript = state.transcript
             val sessionId = transcript.conversation.sessionId
             if (envelope.str("method") == "session/update" && sessionId.isNotBlank() && params?.str("sessionId") != sessionId) return@change state
-            val setup = if (update?.str("sessionUpdate") == "config_option_update" && update["configOptions"] is JsonArray) {
-                JsonObject(transcript.setup.orEmpty() + ("configOptions" to update.getValue("configOptions")))
-            } else transcript.setup
+            val setup = when (update?.str("sessionUpdate")) {
+                "config_option_update" -> if (update["configOptions"] is JsonArray)
+                    JsonObject(transcript.setup.orEmpty() + ("configOptions" to update.getValue("configOptions")))
+                    else transcript.setup
+                "current_mode_update" -> {
+                    val mode = update.str("currentModeId")
+                    val modes = transcript.setup?.obj("modes")
+                    if (mode != null && modes != null) JsonObject(transcript.setup.orEmpty() +
+                        ("modes" to JsonObject(modes + ("currentModeId" to JsonPrimitive(mode)))))
+                    else transcript.setup
+                }
+                else -> transcript.setup
+            }
+            val conversation = if (update?.str("sessionUpdate") == "session_info_update") {
+                transcript.conversation.copy(
+                    title = update.str("title")?.takeIf { it.isNotBlank() } ?: transcript.conversation.title,
+                    updatedAt = update.str("updatedAt")?.let {
+                        runCatching { java.time.Instant.parse(it).toEpochMilli() }.getOrNull()
+                    } ?: transcript.conversation.updatedAt
+                )
+            } else transcript.conversation
             if (executor.restoring && update != null) replay(id, executor.replay, update)
             val messages = when {
                 executor.restoring || update == null -> transcript.messages
@@ -1312,10 +1409,11 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
                 else -> transcript.messages
             }
             transcriptStore.append(id, envelope)
-            val next = transcript.copy(setup = setup, messages = messages, updates = recentAcpUpdates(transcript.updates + envelope),
+            val next = transcript.copy(conversation = conversation, setup = setup, messages = messages, updates = recentAcpUpdates(transcript.updates + envelope),
                 contextUsageAtMs = if (update?.str("sessionUpdate") == "usage_update") System.currentTimeMillis() else transcript.contextUsageAtMs)
             val now = android.os.SystemClock.elapsedRealtime()
-            if (messages !== transcript.messages && (!state.generating || now - executor.lastCheckpoint >= 3_000)) {
+            if (conversation != transcript.conversation || setup != transcript.setup ||
+                (messages !== transcript.messages && (!state.generating || now - executor.lastCheckpoint >= 3_000))) {
                 executor.lastCheckpoint = now
                 transcriptStore.save(next)
             }
