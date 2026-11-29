@@ -224,14 +224,16 @@ object LocalServerManager {
             ""
         }
 
-        val codexBinParam = if (executables.codex.isNotBlank() && ai.antigem.domain.model.AgentKind.CODEX in enabledAgents) {
+        val rustCodex = RustCodexRuntime.managesLocal(context)
+        val codexBinParam = if (!rustCodex && executables.codex.isNotBlank() && ai.antigem.domain.model.AgentKind.CODEX in enabledAgents) {
             " --codex-bin \"${executables.codex}\""
         } else {
             ""
         }
 
         // agents switched off in the app never run (no AGY hub / no Claude Code endpoints)
-        val agentFlags = ai.antigem.data.agent.AgentPreferences.bridgeFlags(context)
+        val agentFlags = ai.antigem.data.agent.AgentPreferences.bridgeFlags(context) +
+            if (rustCodex && ai.antigem.domain.model.AgentKind.CODEX in enabledAgents) " --no-codex" else ""
 
         return "${executables.bridge} -f --token $token -p $bridgePort --hub-port $hubPort --tz-offset $tzOffset$binParam$claudeBinParam$openCodeBinParam$codexBinParam$agentFlags"
     }
