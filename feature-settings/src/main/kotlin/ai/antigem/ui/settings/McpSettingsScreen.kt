@@ -65,6 +65,10 @@ internal fun McpSettingsScreen(
     cardBg: Color,
     cardBorder: BorderStroke
 ) {
+    if (usesNativeAgySettings()) {
+        AgyNativeConfigScreen(ai.antigem.data.agent.agy.AgyNativeConfigKind.MCP)
+        return
+    }
     val mcpServers by mcpManager.mcpServers.collectAsState()
     val isMcpLoading by mcpManager.isMcpLoading.collectAsState()
     val isMcpRefreshing by mcpManager.isMcpRefreshing.collectAsState()
