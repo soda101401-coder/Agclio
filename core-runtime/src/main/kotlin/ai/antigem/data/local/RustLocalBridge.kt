@@ -160,7 +160,8 @@ object RustLocalBridge {
             PosixFilePermissions.asFileAttribute(PosixFilePermissions.fromString("rwx------"))).toFile()
         val endpoint = File(directory, "endpoint.json")
         try {
-            val projects = LocalEnvironmentManager.getProjectsDir(context)
+            val projects = File(context.filesDir.canonicalFile, "home/projects")
+            check(projects.canonicalFile == projects) { "Shared projects directory must not be redirected" }
             check(projects.isDirectory || projects.mkdirs()) { "Cannot prepare shared projects directory" }
             return startBridge(context, workspace = projects, projectsDir = projects,
                 opencodeEndpointFile = endpoint, hostMode = true)
