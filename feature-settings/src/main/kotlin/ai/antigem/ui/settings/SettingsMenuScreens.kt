@@ -202,7 +202,7 @@ internal fun AgyCliSettingsRoute(
         Modifier.fillMaxSize().bouncyVerticalScroll(rememberScrollState()).padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        ai.antigem.ui.agents.AgyCliCard()
+        if (!acpMode) ai.antigem.ui.agents.AgyCliCard()
         ai.antigem.ui.designsystem.DsSettingsGroup(1) {
             ai.antigem.ui.designsystem.DsSettingsRow(
                 title = stringResource(R.string.agy_native_tools_title),
