@@ -45,14 +45,14 @@ object RustLocalBridge {
                 }
             }
 
-        internal fun publishOpenCodeEndpoint(port: Int, password: String) {
+        internal fun publishOpenCodeEndpoint(port: Int, password: String, generation: String) {
             check(isAlive && "opencode-proxy" in capabilities)
             require(port in 1..65535 && password.isNotBlank())
             val endpoint = checkNotNull(ownedOpenCodeEndpoint)
             val temporary = Files.createTempFile(endpoint.parentFile!!.toPath(), ".endpoint-", ".json",
                 PosixFilePermissions.asFileAttribute(PosixFilePermissions.fromString("rw-------")))
             try {
-                Files.writeString(temporary, JSONObject().put("port", port).put("password", password).toString())
+                Files.writeString(temporary, JSONObject().put("port", port).put("password", password).put("generation", generation).toString())
                 Files.move(temporary, endpoint.toPath(), StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
             } finally {
                 Files.deleteIfExists(temporary)
