@@ -2,13 +2,12 @@ package ai.antigem.data.local
 
 import ai.antigem.data.preferences.AuthPreferences
 import android.content.Context
+import android.util.Log
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withTimeoutOrNull
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.Protocol
@@ -73,7 +72,7 @@ object LocalCliJobs {
         val runtime = RuntimeEnvironments.current(context)
         if (request.method == "GET" && action == "job") {
             val job = synchronized(lock) { jobs[agent] }
-            if (job?.running != true && !supported(context, runtime, agent)) return null
+            if (job == null && !supported(context, runtime, agent)) return null
             return response(request, JSONObject().put("success", true).put("job", job?.json() ?: JSONObject.NULL))
         }
         if (!supported(context, runtime, agent)) return null
@@ -97,37 +96,35 @@ object LocalCliJobs {
     }
 
     private suspend fun runJob(context: Context, origin: RuntimeEnvironmentIdentity, agent: String, action: String) {
-        var code = 1
-        try {
+        val previous = try {
             val previous = SharedTools.portableCliVersion(context, agent)
-            SharedTools.installPortableCli(context, agent, reuseInstalled = action == "install") { line ->
+            val version = SharedTools.installPortableCli(context, agent, reuseInstalled = action == "install") { line ->
                 append(agent, line)
             }
-            // A Crest mount is a per-launch snapshot. Rebind only the same
-            // local runtime; never restart a remote or newly selected runtime.
-            val changed = previous != SharedTools.portableCliVersion(context, agent)
-            if ((changed || action == "install") && !AuthPreferences.isRemoteEndpoint() && RuntimeEnvironments.current(context).identity == origin) {
-                append(agent, "Refreshing local bridge binding.")
-                val rebound = LocalServerManager.rebindManagedCli(context, origin)
-                if (rebound) {
-                    val state = withTimeoutOrNull(60_000L) {
-                        LocalServerManager.status.first {
-                            it is LocalServerStatus.Running || it is LocalServerStatus.Error || it is LocalServerStatus.Stopped
-                        }
-                    }
-                    if (state !is LocalServerStatus.Running &&
-                        !AuthPreferences.isRemoteEndpoint() && RuntimeEnvironments.current(context).identity == origin) {
-                        error("CLI saved in app component store; local bridge could not be rebound")
-                    }
-                } else append(agent, "Release saved; the next local bridge launch will bind it.")
-            }
-            code = 0
+            append(agent, "CLI $version saved in the app component store.")
+            finish(agent, 0)
+            previous
         } catch (cancelled: CancellationException) {
+            finish(agent, 1)
             throw cancelled
         } catch (failure: Exception) {
             append(agent, failure.message ?: "CLI operation failed")
-        } finally {
-            finish(agent, code)
+            finish(agent, 1)
+            return
+        }
+
+        // Installation is already terminal. Refreshing a legacy guest binding
+        // is a separate service operation; its outcome must not change the job.
+        try {
+            val changed = previous != SharedTools.portableCliVersion(context, agent)
+            if ((changed || action == "install") && !AuthPreferences.isRemoteEndpoint() &&
+                RuntimeEnvironments.current(context).identity == origin) {
+                LocalServerManager.rebindManagedCli(context, origin)
+            }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (failure: Exception) {
+            Log.w("LocalCliJobs", "CLI installed; runtime binding refresh failed", failure)
         }
     }
 }

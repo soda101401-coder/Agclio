@@ -155,7 +155,7 @@ object RustLocalBridge {
         }
     }
 
-    private fun executable(context: Context): File = File(context.applicationInfo.nativeLibraryDir, LIBRARY)
+    internal fun executable(context: Context): File = File(context.applicationInfo.nativeLibraryDir, LIBRARY)
 
     private fun readReady(process: Process, nonce: String, timeoutMs: Long): JSONObject {
         val deadline = SystemClock.elapsedRealtime() + timeoutMs

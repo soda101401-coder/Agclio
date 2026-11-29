@@ -301,7 +301,8 @@ object SharedTools {
         val app = context.applicationContext
         if (!supported(app)) return
         startJob(tool) {
-            val binary = TermuxBridgeAssets.componentCommandBinary(app)
+            check(RustLocalBridge.packaged(app)) { "Rust component manager is unavailable in this APK" }
+            val binary = RustLocalBridge.executable(app)
             val handle = AndroidHostRuntime.startStdio(app,
                 listOf(binary.absolutePath, "component-tool", root(app).absolutePath, tool.id, "--clear-cache"),
                 redirectErrorStream = true)

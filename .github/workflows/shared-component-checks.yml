@@ -10,6 +10,9 @@ on:
       - '.github/workflows/shared-component-checks.yml'
   pull_request:
     paths:
+      - 'native/local-bridge/**'
+      - 'core-runtime/src/main/kotlin/ai/antigem/data/local/SharedTools.kt'
+      - 'core-runtime/src/main/kotlin/ai/antigem/data/local/LocalCliJobs.kt'
       - 'agy_ide_bridge/pkg/components/**'
       - 'agy_ide_bridge/pkg/plugins/**'
       - 'agy_ide_bridge/pkg/codex/**'
@@ -29,6 +32,10 @@ jobs:
       - uses: actions/setup-go@v5
         with:
           go-version-file: agy_ide_bridge/go.mod
+      - name: Verify Rust component workspace
+        run: |
+          rustup toolchain install 1.92.0 --profile minimal
+          cargo +1.92.0 test --locked --manifest-path native/local-bridge/Cargo.toml component_workspace
       - name: Verify component store and archive handlers
         working-directory: agy_ide_bridge
         run: go test ./pkg/components

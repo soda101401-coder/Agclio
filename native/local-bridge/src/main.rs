@@ -3,6 +3,7 @@ mod codex_account;
 mod codex_attachment;
 mod codex_stdio;
 mod codex_turn_meta;
+mod component_workspace;
 mod legacy_go;
 mod legacy_ws;
 mod loopback_proxy;
@@ -103,6 +104,12 @@ struct Ready {
 #[tokio::main(flavor = "current_thread")]
 async fn main() -> Result<(), Box<dyn Error>> {
     let args: Vec<_> = env::args().skip(1).collect();
+    if let [command, root, tool, action] = args.as_slice() {
+        if command == "component-tool" && action == "--clear-cache" {
+            component_workspace::clear_cache(Path::new(root), tool)?;
+            return Ok(());
+        }
+    }
     let (base_args, direct_codex) = match args.as_slice() {
         [base @ .., flag, core, executable] if flag == "--codex-stdio" => (
             base,
