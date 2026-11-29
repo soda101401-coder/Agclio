@@ -3,6 +3,8 @@ package ai.antigem.ui.agents
 import android.app.Application
 import ai.antigem.data.agent.acp.AcpChatBackend
 import ai.antigem.data.local.LocalPtySession
+import ai.antigem.data.local.LocalCliJobs
+import ai.antigem.data.local.RuntimeLibc
 import ai.antigem.data.local.RuntimeEnvironmentType
 import ai.antigem.data.local.RuntimeEnvironments
 import ai.antigem.data.preferences.AuthPreferences
@@ -41,6 +43,12 @@ private fun AgyAcpAccountPage(onBack: () -> Unit) {
     val scope = rememberCoroutineScope()
     val runtime by remember(context) { RuntimeEnvironments.observeCurrent(context) }
         .collectAsState(initial = RuntimeEnvironments.current(context))
+    val jobs by LocalCliJobs.states.collectAsState()
+    val installJob = jobs["agy"]
+    val installing = installJob?.running == true
+    val managedInstall = LocalCliJobs.available(context) &&
+        RuntimeEnvironments.independentDistro(runtime)?.libc == RuntimeLibc.GLIBC
+    var cliAvailable by remember(runtime.id) { mutableStateOf<Boolean?>(null) }
     var account by remember(runtime.id) { mutableStateOf<AcpChatBackend.AgyAcpAccount?>(null) }
     var operation by remember { mutableStateOf<Job?>(null) }
     var busy by remember { mutableStateOf(false) }
@@ -52,7 +60,7 @@ private fun AgyAcpAccountPage(onBack: () -> Unit) {
     var confirmLogout by remember { mutableStateOf(false) }
 
     fun run(login: Boolean = false, action: suspend () -> Unit) {
-        if (busy || terminal != null) return
+        if (busy || terminal != null || installing) return
         busy = true
         signingIn = login
         failure = null
@@ -78,17 +86,35 @@ private fun AgyAcpAccountPage(onBack: () -> Unit) {
     }
 
     fun refresh(verify: Boolean = false) = run {
-        account = backend.probeAgyAccount(verifySession = verify)
+        val selected = RuntimeEnvironments.requireRustStdio(RuntimeEnvironments.current(context))
+        if (!selected.isInstalled || !selected.supportsStdio || AuthPreferences.currentRemoteMode) {
+            cliAvailable = null
+            account = null
+            failure = "当前运行环境不可用，请先安装或选择支持 Rust 执行的环境。"
+            return@run
+        }
+        cliAvailable = withContext(Dispatchers.IO) {
+            try {
+                selected.resolveExecutable("agy", selected.homePath)
+                true
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: java.io.IOException) {
+                false
+            }
+        }
+        if (cliAvailable == true) account = backend.probeAgyAccount(verifySession = verify)
+        else account = null
     }
 
-    LaunchedEffect(runtime.id) {
+    LaunchedEffect(runtime.id, runtime.isInstalled, installing, installJob?.exitCode) {
         operation?.cancel()
         operation?.join()
         terminal?.close()
         terminal = null
         terminalOperation?.let(backend::finishAgyTerminalLogin)
         terminalOperation = null
-        refresh()
+        if (!installing) refresh()
     }
     DisposableEffect(Unit) {
         onDispose {
@@ -106,10 +132,35 @@ private fun AgyAcpAccountPage(onBack: () -> Unit) {
                 account?.state == "unauthenticated" -> "未登录"
                 else -> "待验证"
             })
-            else DsSettingsRow(title = "CLI", trailingText = account?.version ?: "AGY")
+            else DsSettingsRow(title = "CLI", trailingText = when {
+                installing -> "安装中"
+                cliAvailable == false -> "当前环境未安装"
+                cliAvailable == true -> account?.version ?: "已安装"
+                else -> "待检查"
+            })
         }
         account?.email?.let { email ->
             DsSettingsGroup(1) { DsSettingsRow(title = "当前账户", trailingText = email) }
+        }
+        if (managedInstall && (cliAvailable == false || installing)) {
+            DsSettingsGroup(1) {
+                DsSettingsRow(title = if (installing) "取消安装" else "安装 AGY CLI",
+                    icon = DsRoundedIcons.Download,
+                    enabled = !busy && terminal == null,
+                    onClick = {
+                        if (installing) LocalCliJobs.cancel("agy")
+                        else if (LocalCliJobs.start(context, "agy", "install") == null)
+                            failure = "已有组件任务正在进行，请稍后重试。"
+                    })
+            }
+        }
+        if (installing) {
+            DsLoadingRow(label = installJob?.downloadedBytes?.let { "已下载 ${it / (1024 * 1024)} MB" } ?: "正在安装 AGY CLI")
+        }
+        installJob?.let { job ->
+            if (!job.running && job.exitCode != 0 && job.exitCode != 130) {
+                DsHintBanner(text = job.log.takeLast(512).ifBlank { "AGY 安装失败，请重试。" }, tone = DsStatusTone.DANGER)
+            }
         }
         if (busy) {
             DsLoadingRow(label = if (signingIn) "请在浏览器中完成 Google 授权" else "正在检查 AGY")
@@ -124,7 +175,7 @@ private fun AgyAcpAccountPage(onBack: () -> Unit) {
         DsSettingsGroup(3) { index ->
             when (index) {
             0 -> DsSettingsRow(title = "使用 Google 登录", icon = DsRoundedIcons.Login,
-                enabled = !busy && terminal == null && account?.offersGoogleLogin != false &&
+                enabled = !busy && !installing && cliAvailable == true && terminal == null && account?.offersGoogleLogin != false &&
                     !AuthPreferences.currentRemoteMode && RuntimeEnvironments.requireRustStdio(runtime).supportsStdio,
                 showChevron = true,
                 onClick = { run(login = true) {
@@ -132,7 +183,7 @@ private fun AgyAcpAccountPage(onBack: () -> Unit) {
                     if (account?.verifiedSession != true) failure = account?.verificationError ?: "授权尚未通过连接验证，请重试。"
                 } })
             1 -> DsSettingsRow(title = "终端验证码登录", icon = DsRoundedIcons.Terminal,
-                enabled = !busy && terminal == null && runtime.isInstalled &&
+                enabled = !busy && !installing && cliAvailable == true && terminal == null && runtime.isInstalled &&
                     runtime.capabilities.supportsPty && RuntimeEnvironments.requireRustStdio(runtime).supportsStdio &&
                     !AuthPreferences.currentRemoteMode &&
                     runtime.identity.type in setOf(RuntimeEnvironmentType.TERMUX, RuntimeEnvironmentType.INDEPENDENT_LINUX), showChevron = true,
@@ -162,7 +213,7 @@ private fun AgyAcpAccountPage(onBack: () -> Unit) {
                     }
                 })
             else -> DsSettingsRow(title = "验证 ACP 连接", icon = DsRoundedIcons.Refresh,
-                enabled = !busy, showChevron = true, onClick = { refresh(verify = true) })
+                enabled = !busy && !installing, showChevron = true, onClick = { refresh(verify = true) })
             }
         }
         if (account?.canLogout == true && account?.state != "unauthenticated") {
