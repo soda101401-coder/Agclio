@@ -22,12 +22,16 @@ internal fun AgyNativeExtensionsScreen() {
     var tab by remember { mutableStateOf(0) }
     Column(Modifier.fillMaxSize()) {
         DsSlidingSelector(
-            options = listOf(DsSegmentOption(0, "Skills / Rules / Hooks"), DsSegmentOption(1, "插件")),
+            options = listOf(DsSegmentOption(0, "扩展"), DsSegmentOption(1, "插件"), DsSegmentOption(2, "Agent")),
             selected = tab, onSelect = { tab = it }, equalWidth = true,
             modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
         )
         Box(Modifier.weight(1f)) {
-            if (tab == 0) AgyNativeCustomizationsScreen() else AgyNativePluginsScreen()
+            when (tab) {
+                0 -> AgyNativeCustomizationsScreen()
+                1 -> AgyNativePluginsScreen()
+                else -> AgyNativeAgentDefinitionsScreen()
+            }
         }
     }
 }
@@ -132,6 +136,61 @@ private fun AgyNativeCustomizationsScreen() {
                     adding = null
                     selected = AgyNativeConfigTarget(kind, value, workspace)
                 }, content = { DsTextField(value = name, onValueChange = { name = it }, label = "名称（不含文件扩展名）") })
+        }
+    }
+}
+
+
+/** Read-only native inventory; never selects a custom primary agent. */
+@Composable
+private fun AgyNativeAgentDefinitionsScreen() {
+    val context = LocalContext.current
+    val manager = remember(context) { AgyNativeConfigManager(context) }
+    val runtime by remember(context) { RuntimeEnvironments.observeCurrent(context) }
+        .collectAsState(initial = RuntimeEnvironments.current(context))
+    val project by IdeDaemonManager.activeProject.collectAsState()
+    val projectPath = project?.path?.takeIf { it.isNotBlank() }
+    key(runtime.id, projectPath) {
+        var workspaceScope by remember { mutableStateOf(projectPath != null) }
+        val workspace = if (workspaceScope) projectPath else null
+        var revision by remember { mutableIntStateOf(0) }
+        var busy by remember(workspace) { mutableStateOf(true) }
+        var output by remember(workspace) { mutableStateOf<String?>(null) }
+        var error by remember(workspace) { mutableStateOf<String?>(null) }
+        LaunchedEffect(workspace, revision) {
+            busy = true
+            output = null
+            error = null
+            try {
+                output = manager.listAgentDefinitions(workspace)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                error = failure.message ?: "无法读取官方 Agent 定义。"
+            } finally {
+                busy = false
+            }
+        }
+        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(12.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            DsSlidingSelector(
+                options = listOf(DsSegmentOption(false, "主目录"), DsSegmentOption(true, "当前工作区")),
+                selected = workspaceScope, onSelect = { if (!it || projectPath != null) workspaceScope = it },
+                equalWidth = true
+            )
+            DsHintBanner(text = "由官方 agy agents 命令返回可用 Agent 定义。不调用模型，不启动自定义 Agent；运行中的子 Agent 由当前会话事件和原生 /agents 面板管理。")
+            DsSettingsGroup(1) {
+                DsSettingsRow(title = "刷新官方 Agent 列表", icon = DsRoundedIcons.Refresh,
+                    enabled = !busy, onClick = { revision++ })
+            }
+            if (busy) DsLoadingRow(label = "正在读取 AGY CLI…")
+            error?.let { DsHintBanner(text = it, tone = DsStatusTone.DANGER) }
+            output?.let { value ->
+                DsGroupedCard {
+                    Text(value.ifBlank { "CLI 未返回定义内容" }, modifier = Modifier.padding(12.dp),
+                        style = MaterialTheme.typography.bodySmall)
+                }
+            }
         }
     }
 }
