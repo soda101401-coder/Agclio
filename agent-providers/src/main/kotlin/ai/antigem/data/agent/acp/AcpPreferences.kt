@@ -66,7 +66,11 @@ class AcpPreferences private constructor(context: Context) {
         prefs.getString(agent.name, null)?.let { saved ->
             // Preserve Hub; previously selected custom AGY providers no longer
             // determine the launch of a new AGY conversation.
-            return if (agent == AgentKind.AGY && saved !in setOf("", "acp")) "acp" else saved
+            return when {
+                agent == AgentKind.AGY && saved !in setOf("", "acp") -> "acp"
+                registered(saved)?.usesManagedAgyAccount == true -> ""
+                else -> saved
+            }
         }
         // Prefer Google's official ACP in the supported independent Linux
         // runtime, regardless of whether the APK retains a legacy Hub asset.
@@ -88,6 +92,7 @@ class AcpPreferences private constructor(context: Context) {
     @Synchronized
     fun select(agent: AgentKind, provider: String) {
         require(agent != AgentKind.AGY || provider in setOf("", "acp")) { "AGY supports official ACP or Hub only" }
+        require(registered(provider)?.usesManagedAgyAccount != true) { "Use the built-in AGY ACP provider" }
         prefs.edit().putString(agent.name, provider).apply()
     }
 
