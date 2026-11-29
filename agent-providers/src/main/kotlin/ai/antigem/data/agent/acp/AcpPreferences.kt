@@ -64,13 +64,15 @@ class AcpPreferences private constructor(context: Context) {
     fun selection(agent: AgentKind): String {
         // Keep an explicitly chosen protocol, including the old native Hub.
         prefs.getString(agent.name, null)?.let { return it }
-        // A fresh Rust-only Linux installation has no Hub to connect to.
-        // Use the already supported built-in AGY ACP, not a new adapter.
+        // Prefer Google's official ACP in the supported independent Linux
+        // runtime, regardless of whether the APK retains a legacy Hub asset.
+        // Explicit protocol preferences and existing conversation ownership
+        // remain unchanged.
         if (agent == AgentKind.AGY &&
             ai.antigem.data.local.LocalServerManager.rustHostAvailable(app) &&
             ai.antigem.data.local.RuntimeEnvironments.independentDistro(
-                ai.antigem.data.local.RuntimeEnvironments.current(app)) != null &&
-            !ai.antigem.data.local.LocalServerManager.hasServerScript(app)) return "acp"
+                ai.antigem.data.local.RuntimeEnvironments.current(app))?.libc ==
+                ai.antigem.data.local.RuntimeLibc.GLIBC) return "acp"
         return ""
     }
 
