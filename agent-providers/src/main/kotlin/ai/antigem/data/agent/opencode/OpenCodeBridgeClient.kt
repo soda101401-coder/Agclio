@@ -129,8 +129,14 @@ class OpenCodeBridgeClient(private val bridge: AgyBridgeService = AgyBridgeServi
             .header(session.authHeaderName, "1").build()
     }
 
+    private fun nativeContext(): Context = checkNotNull(app).also {
+        if (!RustOpenCodeRuntime.isAgentEnabled(it)) {
+            throw OpenCodeUnavailableException("OpenCode 已在智能体设置中停用。", disabled = true)
+        }
+    }
+
     private suspend fun nativeSession(): RustLocalBridge.Session =
-        RustOpenCodeRuntime.session(checkNotNull(app))
+        RustOpenCodeRuntime.session(nativeContext())
     private val jsonType = "application/json".toMediaType()
 
     private fun url(path: String) = AuthPreferences.currentBridgeHttpUrl.trimEnd('/') + "/api/opencode" + path
@@ -237,7 +243,7 @@ class OpenCodeBridgeClient(private val bridge: AgyBridgeService = AgyBridgeServi
 
     suspend fun status(): Result<OpenCodeStatus> = runCatching {
         if (usesRustRuntime()) {
-            val status = RustOpenCodeRuntime.status(checkNotNull(app))
+            val status = RustOpenCodeRuntime.status(nativeContext())
             if (status.installed && !status.running) nativeSession()
             OpenCodeStatus(success = true, installed = status.installed, running = status.installed,
                 binary = status.binary, version = status.version, error = status.error)
@@ -246,7 +252,7 @@ class OpenCodeBridgeClient(private val bridge: AgyBridgeService = AgyBridgeServi
 
     suspend fun restart(): Result<Unit> = runCatching {
         if (usesRustRuntime()) {
-            RustOpenCodeRuntime.session(checkNotNull(app), restart = true)
+            RustOpenCodeRuntime.session(nativeContext(), restart = true)
             return@runCatching
         }
         val r = OpenCodeJson.decodeFromString<SimpleResponse>(execute(Request.Builder().url(url("/restart")).post("{}".toRequestBody(jsonType)).build()))
