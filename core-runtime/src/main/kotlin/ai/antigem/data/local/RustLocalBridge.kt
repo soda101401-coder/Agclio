@@ -9,6 +9,7 @@ import java.io.IOException
 import java.util.UUID
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
+import org.json.JSONArray
 import org.json.JSONObject
 
 /** Explicit local probe for the Rust bridge before switching any existing server routes. */
@@ -53,13 +54,42 @@ object RustLocalBridge {
         }
     }
 
-    /** Blocking startup. The caller owns the session and closes it on a worker thread. */
     fun start(
         context: Context,
         workspace: File? = null,
         opencode: OpenCodeUpstream? = null,
         opencodeEndpointFile: File? = null,
         legacyGo: LegacyGoUpstream? = null
+    ): Session = startBridge(context, workspace, opencode, opencodeEndpointFile, legacyGo, null)
+
+    internal fun startCodex(
+        context: Context, plan: LocalPtyLaunch, executable: String, guestCodexHome: String, hostCodexHome: File,
+    ): Session {
+        val file = File.createTempFile("codex-launch-", ".json", context.cacheDir)
+        try {
+            file.writeText(JSONObject()
+                .put("argv", JSONArray(listOf(plan.executable) + plan.args.drop(1)))
+                .put("cwd", plan.cwd)
+                .put("env", JSONObject(plan.environment.associate {
+                    it.substringBefore('=') to it.substringAfter('=')
+                }))
+                .put("label", executable)
+                .put("rollout", JSONObject().put("guest", guestCodexHome).put("host", hostCodexHome.absolutePath))
+                .toString())
+            return startBridge(context, codexLaunch = file)
+        } finally {
+            file.delete()
+        }
+    }
+
+    /** Blocking startup. The caller owns the session and closes it on a worker thread. */
+    private fun startBridge(
+        context: Context,
+        workspace: File? = null,
+        opencode: OpenCodeUpstream? = null,
+        opencodeEndpointFile: File? = null,
+        legacyGo: LegacyGoUpstream? = null,
+        codexLaunch: File? = null
     ): Session {
         val app = context.applicationContext
         check(packaged(app)) { "Rust local bridge is unavailable in this APK" }
@@ -84,6 +114,10 @@ object RustLocalBridge {
                 opencode?.let {
                     addAll(listOf("--opencode-port", it.port.toString(), "--opencode-password-file", it.passwordFile.absolutePath))
                 }
+                codexLaunch?.let {
+                    val supervisor = checkNotNull(RustProcessRuntime.executable(app))
+                    addAll(listOf("--codex-launch-plan", supervisor.absolutePath, it.absolutePath))
+                }
                 legacyGo?.let {
                     addAll(listOf("--legacy-go-port", it.port.toString(), "--legacy-go-token-file", it.tokenFile.absolutePath))
                 }
@@ -95,8 +129,17 @@ object RustLocalBridge {
                     app.filesDir, env, redirectErrorStream = false, ownedTree = true
                 )
             }
+            val process = handle.process
+            if (codexLaunch != null) {
+                Thread({
+                    runCatching { process.errorStream.use { input ->
+                        val buffer = ByteArray(4096)
+                        while (input.read(buffer) >= 0) Unit
+                    } }
+                }, "codex-bridge-stderr").apply { isDaemon = true }.start()
+            }
             try {
-                val ready = readReady(handle.process, nonce)
+                val ready = readReady(handle.process, nonce, if (codexLaunch == null) 5_000 else 50_000)
                 val upstreamPid = ready.optLong("upstreamPid").takeIf { it > 1 }
                 if (legacyGo != null && upstreamPid == null) {
                     throw IOException("Rust local bridge did not confirm the Go process")
@@ -114,8 +157,8 @@ object RustLocalBridge {
 
     private fun executable(context: Context): File = File(context.applicationInfo.nativeLibraryDir, LIBRARY)
 
-    private fun readReady(process: Process, nonce: String): JSONObject {
-        val deadline = SystemClock.elapsedRealtime() + 5_000
+    private fun readReady(process: Process, nonce: String, timeoutMs: Long): JSONObject {
+        val deadline = SystemClock.elapsedRealtime() + timeoutMs
         val stream = process.inputStream
         val line = ByteArrayOutputStream()
         while (line.size() < READY_LIMIT) {

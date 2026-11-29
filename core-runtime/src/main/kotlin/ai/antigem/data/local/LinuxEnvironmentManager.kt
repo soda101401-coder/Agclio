@@ -149,7 +149,9 @@ object LinuxEnvironmentManager {
                 "Image is not Linux ARM64"
             }
             val archive = stage.resolve("layer.tar.gz").toFile()
-            download("$registry/blobs/${layer.first}", token, layer.first, layer.second, archive, distro)
+            downloadVerified("$registry/blobs/${layer.first}", token, layer.first, layer.second, archive) { percent ->
+                update(distro, LinuxInstallStatus(LinuxInstallPhase.DOWNLOADING, percent))
+            }
             update(distro, LinuxInstallStatus(LinuxInstallPhase.EXTRACTING))
             val root = Files.createDirectory(stage.resolve("rootfs"))
             extract(archive, root)
@@ -202,7 +204,10 @@ object LinuxEnvironmentManager {
         return sha to size
     }
 
-    private suspend fun download(url: String, token: String, expected: String, size: Long, file: File, distro: LinuxTerminalRuntime) {
+    internal suspend fun downloadVerified(
+        url: String, token: String?, expected: String, size: Long, file: File, progress: (Int) -> Unit
+    ) {
+        require(size > 0 && validDigest(expected))
         val hash = MessageDigest.getInstance("SHA-256")
         var received = 0L
         var lastPercent = -1
@@ -222,7 +227,7 @@ object LinuxEnvironmentManager {
                         output.write(buffer, 0, count)
                         val percent = (received * 100 / size).toInt()
                         if (percent != lastPercent) {
-                            update(distro, LinuxInstallStatus(LinuxInstallPhase.DOWNLOADING, percent))
+                            progress(percent)
                             lastPercent = percent
                         }
                     }

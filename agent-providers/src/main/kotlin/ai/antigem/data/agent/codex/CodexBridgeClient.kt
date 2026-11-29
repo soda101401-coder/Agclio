@@ -1,5 +1,10 @@
 package ai.antigem.data.agent.codex
 
+import ai.antigem.data.local.RustBridgeRelay
+import ai.antigem.data.local.RustCodexRuntime
+import ai.antigem.data.local.RustLocalBridge
+import android.content.Context
+
 import ai.antigem.data.agent.opencode.bool
 import ai.antigem.data.agent.opencode.long
 import ai.antigem.data.agent.opencode.o
@@ -22,6 +27,8 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
+import okhttp3.HttpUrl.Companion.toHttpUrl
+import okhttp3.OkHttpClient
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
@@ -89,7 +96,10 @@ sealed class CodexSocketEvent {
  * the one the VSCode extension speaks) for every Codex chat: [rpc] calls one of its methods, [events] follows every
  * notification and request it sends, and [reply] answers a request (approval, question).
  */
-class CodexBridgeClient(private val bridge: AgyBridgeService = AgyBridgeService.instance) {
+class CodexBridgeClient(
+    private val bridge: AgyBridgeService = AgyBridgeService.instance,
+    private val context: Context? = null,
+) {
     private val jsonType = "application/json".toMediaType()
 
     private fun url(path: String) = AuthPreferences.currentBridgeHttpUrl.trimEnd('/') + "/api/codex" + path
@@ -97,8 +107,36 @@ class CodexBridgeClient(private val bridge: AgyBridgeService = AgyBridgeService.
     /** A cold app-server start can take a while on a phone (the bridge waits up to 45 s). */
     private val client by lazy { bridge.client.newBuilder().readTimeout(150, TimeUnit.SECONDS).build() }
 
-    private suspend fun execute(request: Request, http: okhttp3.OkHttpClient = client): String = withContext(Dispatchers.IO) {
-        http.newCall(request).execute().use { resp ->
+    private val directClient by lazy {
+        OkHttpClient.Builder().proxy(java.net.Proxy.NO_PROXY)
+            .retryOnConnectionFailure(false).readTimeout(150, TimeUnit.SECONDS)
+            .pingInterval(15, TimeUnit.SECONDS).build()
+    }
+
+    private suspend fun directEligible(): Boolean = withContext(Dispatchers.IO) {
+        context?.let(RustCodexRuntime::canRun) == true
+    }
+
+    private suspend fun direct(restart: Boolean = false) =
+        context?.let { RustCodexRuntime.session(it, restart) }
+
+    private suspend fun directOrRequireInstalled(restart: Boolean = false): RustLocalBridge.Session? =
+        direct(restart).also { if (it == null && directEligible()) error("请先安装 Codex CLI") }
+
+    private fun directRequest(request: Request, session: RustLocalBridge.Session): Request {
+        val target = session.baseUrl.toHttpUrl()
+        return request.newBuilder()
+            .url(request.url.newBuilder().scheme(target.scheme).host(target.host).port(target.port).build())
+            .header(session.authHeaderName, "1")
+            .build()
+    }
+
+    private suspend fun execute(request: Request, http: OkHttpClient = client): String = withContext(Dispatchers.IO) {
+        val path = request.url.encodedPath
+        val local = if (path in setOf("/api/codex/status", "/api/codex/rpc", "/api/codex/requests", "/api/codex/turns-meta") ||
+            (path.startsWith("/api/codex/requests/") && path.endsWith("/reply"))) directOrRequireInstalled() else null
+        val call = if (local == null) http.newCall(request) else directClient.newCall(directRequest(request, local))
+        call.execute().use { resp ->
             val text = resp.body?.string().orEmpty()
             val isJson = text.trimStart().let { it.startsWith("{") || it.startsWith("[") }
             if (resp.code == 404 && !isJson) throw CodexUnavailableException("这个服务器还不支持 Codex，请更新并重启服务器。", outdated = true)
@@ -118,6 +156,10 @@ class CodexBridgeClient(private val bridge: AgyBridgeService = AgyBridgeService.
         .callTimeout(110, TimeUnit.SECONDS).build() }
 
     suspend fun cloud(body: JsonObject): CodexCloudResult {
+        context?.let { RustCodexRuntime.binding(it) }?.let { binding ->
+            return LocalCodexCloud.execute(binding, body)
+        }
+        check(!directEligible()) { "请先安装 Codex CLI" }
         val reply = CodexJson.parseToJsonElement(execute(post("/cloud", body), cloudHttp)).obj()
             ?: error("Invalid Codex Cloud response")
         if (reply.bool("success") != true) error(reply.str("error") ?: "Codex Cloud unavailable")
@@ -126,6 +168,8 @@ class CodexBridgeClient(private val bridge: AgyBridgeService = AgyBridgeService.
 
     // ---- Codex protocol (relayed)
 
+    private val accountHttp by lazy { client.newBuilder().retryOnConnectionFailure(false).build() }
+
     /** Calls one app-server method; its result (JsonNull when it has none). */
     suspend fun rpc(method: String, params: JsonElement? = null, timeoutMs: Long? = null): Result<JsonElement> = runCatching {
         val body = buildJsonObject {
@@ -133,7 +177,17 @@ class CodexBridgeClient(private val bridge: AgyBridgeService = AgyBridgeService.
             put("params", params ?: JsonObject(emptyMap()))
             timeoutMs?.let { put("timeout_ms", it) }
         }
-        val o = CodexJson.parseToJsonElement(execute(post("/rpc", body))).obj() ?: error("bad answer from the server")
+        val request = post("/rpc", body)
+        val account = method == "account/login/start" || method == "account/login/cancel" || method == "account/logout"
+        val reply = if (account) {
+            val marked = request.newBuilder().tag(
+                RustBridgeRelay.CodexAccountRequest::class.java, RustBridgeRelay.CodexAccountRequest
+            ).build()
+            execute(marked, accountHttp)
+        } else {
+            execute(request)
+        }
+        val o = CodexJson.parseToJsonElement(reply).obj() ?: error("bad answer from the server")
         if (o.bool("success") != true) {
             throw CodexRpcException(
                 o.str("error")?.take(400) ?: "Codex 没有响应",
@@ -182,7 +236,18 @@ class CodexBridgeClient(private val bridge: AgyBridgeService = AgyBridgeService.
                 close()
             }
         }
-        val ws = bridge.wsClient.newWebSocket(Request.Builder().url(wsUrl).build(), listener)
+        val request = Request.Builder().url(wsUrl).build()
+        val local = try {
+            directOrRequireInstalled()
+        } catch (cancelled: kotlinx.coroutines.CancellationException) {
+            throw cancelled
+        } catch (failure: Exception) {
+            trySend(CodexSocketEvent.Closed(failure.message))
+            close()
+            return@callbackFlow
+        }
+        val ws = if (local == null) bridge.wsClient.newWebSocket(request, listener)
+        else directClient.newWebSocket(directRequest(request, local), listener)
         awaitClose { ws.close(1000, null) }
         // never drop a frame: a lost turn/completed would leave the chat running forever
     }.buffer(Channel.UNLIMITED)
@@ -225,27 +290,49 @@ class CodexBridgeClient(private val bridge: AgyBridgeService = AgyBridgeService.
     // ---- bridge endpoints
 
     suspend fun status(): Result<CodexStatus> = runCatching {
+        if (directEligible() && direct() == null) {
+            return@runCatching CodexStatus(success = true, installed = false)
+        }
         CodexJson.decodeFromString<CodexStatus>(execute(Request.Builder().url(url("/status")).get().build()))
     }
 
     suspend fun restart(): Result<Unit> = runCatching {
+        if (directOrRequireInstalled(restart = true) != null) return@runCatching
         val r = CodexJson.decodeFromString<SimpleResponse>(execute(post("/restart", JsonObject(emptyMap()))))
         if (!r.success) error(r.error ?: "无法重启 Codex")
     }
 
     /** Starts installing ("install") or updating ("update") Codex on the server. */
     suspend fun startCliJob(action: String): Result<CodexCliJob> = runCatching {
+        withContext(Dispatchers.IO) { context?.let { RustCodexRuntime.startInstall(it, action) } }?.let { job ->
+            return@runCatching CodexCliJob(job.kind, job.running, job.exitCode, job.log)
+        }
         val r = CodexJson.decodeFromString<CliJobResponse>(execute(post("/cli/$action", JsonObject(emptyMap()))))
         if (!r.success) error(r.error ?: "无法开始 $action")
         r.job ?: CodexCliJob(kind = action, running = true)
     }
 
     suspend fun cliJob(): Result<CodexCliJob?> = runCatching {
+        if (directEligible()) {
+            return@runCatching context?.let(RustCodexRuntime::installStatus)?.let {
+                CodexCliJob(it.kind, it.running, it.exitCode, it.log)
+            }
+        }
         CodexJson.decodeFromString<CliJobResponse>(execute(Request.Builder().url(url("/cli/job")).get().build())).job
     }
 
-    /** Saves a file on the server (the bridge's `/api/upload`: `<project>/.gemini/attachments`); its path there. */
+    /** Stores the attachment in the active Codex runtime and returns its CLI-visible path. */
     suspend fun upload(fileName: String, base64: String, projectPath: String): Result<String> = runCatching {
+        val local = directOrRequireInstalled()
+        if (local != null) {
+            val target = local.baseUrl.toHttpUrl().newBuilder()
+                .encodedPath("/api/codex/attachment").addQueryParameter("filename", fileName).build()
+            val request = Request.Builder().url(target).header(local.authHeaderName, "1")
+                .post(android.util.Base64.decode(base64, android.util.Base64.DEFAULT)
+                    .toRequestBody("application/octet-stream".toMediaType())).build()
+            val json = CodexJson.parseToJsonElement(execute(request, directClient)).obj()
+            return@runCatching json.str("path") ?: error(json.str("error") ?: "无法保存 Codex 附件")
+        }
         val body = buildJsonObject {
             put("filename", JsonPrimitive(fileName))
             put("base64Data", JsonPrimitive(base64))

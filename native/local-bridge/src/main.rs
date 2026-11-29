@@ -1,4 +1,8 @@
 mod auth;
+mod codex_account;
+mod codex_attachment;
+mod codex_stdio;
+mod codex_turn_meta;
 mod legacy_go;
 mod legacy_ws;
 mod loopback_proxy;
@@ -99,7 +103,18 @@ struct Ready {
 #[tokio::main(flavor = "current_thread")]
 async fn main() -> Result<(), Box<dyn Error>> {
     let args: Vec<_> = env::args().skip(1).collect();
-    let (port, auth, mut opencode, mut legacy_go) = match args.as_slice() {
+    let (base_args, direct_codex) = match args.as_slice() {
+        [base @ .., flag, core, executable] if flag == "--codex-stdio" => (
+            base,
+            Some((core.as_str(), codex_stdio::LaunchPlan::direct(executable)?)),
+        ),
+        [base @ .., flag, core, plan] if flag == "--codex-launch-plan" => (
+            base,
+            Some((core.as_str(), codex_stdio::LaunchPlan::read(plan)?)),
+        ),
+        _ => (args.as_slice(), None),
+    };
+    let (port, auth, mut opencode, mut legacy_go) = match base_args {
         [flag, port] if flag == "--port" => (port, None, None, None),
         [flag, port, token_flag, token_file, rest @ ..]
             if flag == "--port" && token_flag == "--token-file" =>
@@ -126,9 +141,15 @@ async fn main() -> Result<(), Box<dyn Error>> {
             };
             (port, Some(auth::Auth::from_file(Path::new(token_file))?), upstream, legacy)
         }
-        _ => return Err("usage: agclio-local-bridge --port PORT [--token-file PATH [--opencode-endpoint-file PATH | --opencode-port PORT --opencode-password-file PATH] [--legacy-go-port PORT --legacy-go-token-file PATH]]".into()),
+        _ => return Err("usage: agclio-local-bridge --port PORT [--token-file PATH [--opencode-endpoint-file PATH | --opencode-port PORT --opencode-password-file PATH] [--legacy-go-port PORT --legacy-go-token-file PATH] [--codex-stdio RUNTIME_CORE CODEX | --codex-launch-plan RUNTIME_CORE FILE]]".into()),
     };
 
+    if direct_codex.is_some() && (auth.is_none() || legacy_go.is_some()) {
+        return Err(
+            "direct Codex requires bridge authentication and cannot share its routes with Go"
+                .into(),
+        );
+    }
     let listener = TcpListener::bind(SocketAddrV4::new(Ipv4Addr::LOCALHOST, port.parse()?)).await?;
     let address = listener.local_addr()?;
     if let Some(upstream) = &mut opencode {
@@ -151,6 +172,21 @@ async fn main() -> Result<(), Box<dyn Error>> {
     let (shutdown_requested, shutdown) = watch::channel(false);
     let mut terminate = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())?;
     let mut interrupt = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::interrupt())?;
+    let parent_closed = shutdown_requested.clone();
+    std::thread::Builder::new()
+        .name("parent-pipe".to_owned())
+        .spawn(move || {
+            let _ = io::copy(&mut io::stdin().lock(), &mut io::sink());
+            parent_closed.send_replace(true);
+        })?;
+    let signals = shutdown_requested.clone();
+    tokio::spawn(async move {
+        tokio::select! {
+            _ = terminate.recv() => {},
+            _ = interrupt.recv() => {},
+        }
+        signals.send_replace(true);
+    });
     let mut app = Router::new().route("/api/health", any(health));
     if let Some(auth) = auth {
         let mut protected = Router::new().route("/api/shutdown", any(request_shutdown));
@@ -164,6 +200,13 @@ async fn main() -> Result<(), Box<dyn Error>> {
                 .route("/api/server/info", any(server_info::info))
                 .route("/api/status", any(status));
         }
+        if let Some((core, plan)) = direct_codex {
+            protected = protected.merge(
+                codex_stdio::Codex::start(core, plan, shutdown_requested.clone())
+                    .await?
+                    .routes(),
+            );
+        }
         app = app
             .merge(protected.route_layer(middleware::from_fn_with_state(auth, auth::require_auth)));
     }
@@ -172,20 +215,6 @@ async fn main() -> Result<(), Box<dyn Error>> {
         started: Instant::now(),
         info: Arc::new(server_info::ServerInfo::new(address)),
         shutdown_requested: shutdown_requested.clone(),
-    });
-    let parent_closed = shutdown_requested.clone();
-    std::thread::Builder::new()
-        .name("parent-pipe".to_owned())
-        .spawn(move || {
-            let _ = io::copy(&mut io::stdin().lock(), &mut io::sink());
-            parent_closed.send_replace(true);
-        })?;
-    tokio::spawn(async move {
-        tokio::select! {
-            _ = terminate.recv() => {},
-            _ = interrupt.recv() => {},
-        }
-        shutdown_requested.send_replace(true);
     });
     let ready = Ready {
         protocol: "agclio-bridge-v1",

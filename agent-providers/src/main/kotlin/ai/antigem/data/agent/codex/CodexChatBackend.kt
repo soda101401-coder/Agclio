@@ -1,5 +1,7 @@
 package ai.antigem.data.agent.codex
 
+import ai.antigem.data.local.RuntimeEnvironmentType
+import ai.antigem.data.local.RustCodexRuntime
 import ai.antigem.core.resources.R
 import ai.antigem.data.local.LocalEnvironmentManager
 import ai.antigem.data.local.chroot.ChrootManager
@@ -99,7 +101,7 @@ class CodexChatBackend(
     private val backendScope: CoroutineScope,
     private val store: ChatSessionStore,
     val prefs: CodexPreferences,
-    val client: CodexBridgeClient = CodexBridgeClient(),
+    val client: CodexBridgeClient = CodexBridgeClient(context = application),
 ) : AgentChatBackend {
 
     override val kind = AgentKind.CODEX
@@ -271,7 +273,10 @@ class CodexChatBackend(
         eventsJob?.cancel(); eventsJob = null
         detach()
         _conversations.value = emptyList()
-        backendScope.launch(worker) { localConversations.clear() }
+        backendScope.launch(worker) {
+            localConversations.clear()
+            runCatching { RustCodexRuntime.stop() }
+        }
     }
 
     /** Leaves the chat on screen (another agent's chat opens). */
@@ -343,7 +348,7 @@ class CodexChatBackend(
     }
 
     /** Reads the account (starts Codex on the server if needed); READY or SIGNED_OUT. */
-    suspend fun refreshAccount() {
+    suspend fun refreshAccount(ignoreTransientFailure: Boolean = false) {
         client.rpc("account/read", buildJsonObject { put("refreshToken", false) })
             .onSuccess { res ->
                 val o = res.obj()
@@ -354,6 +359,7 @@ class CodexChatBackend(
                 if (acc != null) refreshRateLimits()
             }
             .onFailure { e ->
+                if (ignoreTransientFailure) return@onFailure
                 // Codex did not start (or answer): the status shows why
                 _state.value = CodexState.ERROR
                 _status.value = (_status.value ?: CodexStatus()).copy(error = e.message)
@@ -423,33 +429,102 @@ class CodexChatBackend(
 
     // ------------------------------------------------------------------ account
 
+    // Accessed on worker together with the Codex event stream.
+    private var startingLogin = false
+    private val earlyLoginCompletions = mutableMapOf<String, JsonObject>()
+
     /**
      * Starts a ChatGPT sign-in. [deviceCode]: a code to type on any device (works with a remote server too);
      * otherwise a browser sign-in that comes back to Codex on this device (local server only).
      */
     fun startLogin(deviceCode: Boolean) {
-        backendScope.launch {
-            val params = buildJsonObject { put("type", if (deviceCode) "chatgptDeviceCode" else "chatgpt") }
-            client.rpc("account/login/start", params)
-                .onSuccess { res ->
-                    val o = res.obj()
-                    val id = o.str("loginId")?.takeIf(String::isNotBlank)
-                    val url = listOfNotNull(o.str("verificationUrl"), o.str("authUrl"))
-                        .firstOrNull(String::isNotBlank)
-                    if (id == null || url == null) {
-                        _toasts.tryEmit("无法启动登录：Codex 未返回完整的浏览器授权信息。")
-                        return@onSuccess
+        backendScope.launch(worker) {
+            if (startingLogin) return@launch
+            startingLogin = true
+            try {
+                val type = if (deviceCode) "chatgptDeviceCode" else "chatgpt"
+                client.rpc("account/login/start", buildJsonObject { put("type", type) })
+                    .onSuccess { res ->
+                        val o = res.obj()
+                        val id = o.str("loginId")?.takeIf(String::isNotBlank)
+                        val url = o.str(if (deviceCode) "verificationUrl" else "authUrl")
+                            ?.takeIf(String::isNotBlank)
+                        val code = if (deviceCode) o.str("userCode")?.takeIf(String::isNotBlank) else null
+                        if (id == null || url == null || (deviceCode && code == null)) {
+                            _toasts.tryEmit("无法启动登录：Codex 未返回完整的授权信息。")
+                            return@onSuccess
+                        }
+                        _login.value = CodexLogin(id, url, code)
+                        val completion = earlyLoginCompletions.remove(id)
+                        if (completion != null) {
+                            completeLogin(id, completion)
+                        } else if (_account.value == null) {
+                            watchLoginAccount(id)
+                        }
                     }
-                    _login.value = CodexLogin(id, url, o.str("userCode"))
+                    .onFailure { _toasts.tryEmit("无法启动登录：${it.message}") }
+            } finally {
+                startingLogin = false
+                earlyLoginCompletions.clear()
+            }
+        }
+    }
+
+    // The account can change while Android has paused the app or its event socket is reconnecting.
+    private fun watchLoginAccount(id: String) {
+        backendScope.launch(worker) {
+            repeat(180) {
+                delay(5_000)
+                if (_login.value?.loginId != id) return@launch
+                refreshAccount(ignoreTransientFailure = true)
+                if (_account.value != null && _login.value?.loginId == id) {
+                    finishSuccessfulLogin()
+                    return@launch
                 }
-                .onFailure { _toasts.tryEmit("无法启动登录：${it.message}") }
+            }
         }
     }
 
     fun cancelLogin() {
-        val l = _login.value ?: return
+        val login = _login.value ?: return
+        backendScope.launch(worker) {
+            if (_login.value?.loginId != login.loginId) return@launch
+            client.rpc("account/login/cancel", buildJsonObject { put("loginId", login.loginId) })
+                .onSuccess { result ->
+                    if (_login.value?.loginId != login.loginId) return@onSuccess
+                    when (result.obj().str("status")) {
+                        "canceled", "notFound" -> _login.value = null
+                        else -> _toasts.tryEmit("无法确认 Codex 登录已取消。")
+                    }
+                }
+                .onFailure {
+                    if (_login.value?.loginId == login.loginId) _toasts.tryEmit("无法取消登录：${it.message}")
+                }
+        }
+    }
+
+    private fun completeLogin(id: String, params: JsonObject) {
+        if (_login.value?.loginId != id) {
+            if (startingLogin && earlyLoginCompletions.size < 16) earlyLoginCompletions[id] = params
+            return
+        }
         _login.value = null
-        backendScope.launch { client.rpc("account/login/cancel", buildJsonObject { put("loginId", l.loginId) }) }
+        if (params.str("success") == "true") {
+            finishSuccessfulLogin(refresh = true)
+        } else {
+            params.str("error")?.takeIf { it != "Login was not completed" }
+                ?.let { _toasts.tryEmit("Codex 登录失败：$it") }
+        }
+    }
+
+    private fun finishSuccessfulLogin(refresh: Boolean = false) {
+        _login.value = null
+        _toasts.tryEmit("已登录 Codex")
+        backendScope.launch {
+            if (refresh) refreshAccount()
+            refreshModels()
+            refreshThreads()
+        }
     }
 
     fun logout() {
@@ -657,6 +732,11 @@ class CodexChatBackend(
 
     private fun executionDirectory(conversation: Conversation): String? {
         val project = workspacePath(conversation)
+        val runtime = RustCodexRuntime.runtimeForPaths(application)
+        if (runtime != null) {
+            return RustCodexRuntime.workingDirectory(application, runtime,
+                conversation.workingDirectory ?: project)
+        }
         if (!canChangeWorkingDirectory()) return project
         return (conversation.workingDirectory ?: project).orEmpty()
             .ifEmpty { LocalEnvironmentManager.getHomeDir(application).absolutePath }
@@ -664,6 +744,10 @@ class CodexChatBackend(
 
     private fun validateExecutionDirectory(conversation: Conversation): String? {
         if (!canChangeWorkingDirectory()) return null
+        val runtime = RustCodexRuntime.runtimeForPaths(application)
+        if (runtime != null) {
+            return runCatching { executionDirectory(conversation) }.exceptionOrNull()?.message
+        }
         val path = executionDirectory(conversation) ?: return null
         val directory = java.io.File(path)
         return if (directory.isAbsolute && directory.isDirectory && directory.canExecute()) null
@@ -1512,13 +1596,7 @@ class CodexChatBackend(
             "thread/name/updated" -> if (tid != null) p.str("threadName")?.let { applyTitle(tid, it) }
             "account/rateLimits/updated" -> limitsOf(p.o("rateLimits"))?.let { _rateLimits.value = it }
             "account/updated" -> backendScope.launch { refreshAccount() }
-            "account/login/completed" -> {
-                if (_login.value?.loginId == p.str("loginId")) _login.value = null
-                if (p.str("success") == "true") {
-                    _toasts.tryEmit("已登录 Codex")
-                    backendScope.launch { refreshAccount(); refreshModels(); refreshThreads() }
-                } else p.str("error")?.takeIf { it != "Login was not completed" }?.let { _toasts.tryEmit("Codex 登录失败：$it") }
-            }
+            "account/login/completed" -> p.str("loginId")?.let { completeLogin(it, p) }
             "thread/queue/changed" -> if (tid != null && tid == attachedId) refreshQueue(tid)
             "model/rerouted" -> if (tid == attachedId) _toasts.tryEmit("Codex 已从 ${p.str("fromModel")} 切换到 ${p.str("toModel")}")
         }
@@ -1724,6 +1802,8 @@ class CodexChatBackend(
     }
 
     private fun defaultWorkspaceUri(): String {
+        if (RustCodexRuntime.runtimeForPaths(application)?.identity?.type ==
+            RuntimeEnvironmentType.INDEPENDENT_LINUX) return ""
         val path = ai.antigem.data.daemon.IdeDaemonManager.activeProject.value?.path.orEmpty()
         return if (path.isBlank()) "" else if (path.startsWith("file://")) path else "file://$path"
     }

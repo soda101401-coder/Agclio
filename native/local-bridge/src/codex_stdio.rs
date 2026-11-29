@@ -1,0 +1,516 @@
+//! Standalone Codex transport. The runtime core owns the CLI process tree.
+use crate::codex_turn_meta::RolloutPaths;
+use axum::{
+    body::Bytes,
+    extract::{
+        ws::{Message, WebSocketUpgrade},
+        DefaultBodyLimit, Path, Query, State,
+    },
+    http::StatusCode,
+    routing::{get, post},
+    Json, Router,
+};
+use serde::Deserialize;
+use serde_json::{json, Value};
+use std::{
+    collections::{BTreeMap, VecDeque},
+    io,
+    process::Stdio,
+    sync::Arc,
+    time::Duration,
+};
+use tokio::{
+    io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader},
+    process::{ChildStdin, Command},
+    sync::{broadcast, oneshot, watch, Mutex},
+    time::timeout,
+};
+
+const MAX_LINE: usize = 16 * 1024 * 1024;
+const EVENT_BYTES: usize = 4 * 1024 * 1024;
+
+#[derive(Clone)]
+pub(crate) struct Codex {
+    inner: Arc<Mutex<Session>>,
+    writer: Arc<Mutex<Option<ChildStdin>>>,
+    events: broadcast::Sender<Arc<str>>,
+    binary: Arc<str>,
+    rollout: Option<RolloutPaths>,
+}
+
+#[derive(Default)]
+struct Session {
+    running: bool,
+    next_id: u64,
+    next_seq: u64,
+    events: VecDeque<(u64, Arc<str>)>,
+    event_bytes: usize,
+    calls: BTreeMap<u64, oneshot::Sender<Value>>,
+    pending: BTreeMap<String, (Value, Value)>,
+}
+
+#[derive(Deserialize)]
+pub(crate) struct LaunchPlan {
+    argv: Vec<String>,
+    cwd: String,
+    env: BTreeMap<String, String>,
+    label: String,
+    rollout: Option<RolloutPaths>,
+}
+
+impl LaunchPlan {
+    pub(crate) fn direct(binary: &str) -> io::Result<Self> {
+        Ok(Self {
+            argv: vec![binary.into(), "app-server".into()],
+            cwd: std::env::current_dir()?.to_string_lossy().into_owned(),
+            env: std::env::vars_os()
+                .filter_map(|(key, value)| {
+                    Some((key.into_string().ok()?, value.into_string().ok()?))
+                })
+                .collect(),
+            label: binary.into(),
+            rollout: std::env::var_os("CODEX_HOME")
+                .filter(|home| !home.is_empty())
+                .map(std::path::PathBuf::from)
+                .or_else(|| {
+                    std::env::var_os("HOME")
+                        .map(|home| std::path::PathBuf::from(home).join(".codex"))
+                })
+                .filter(|home| home.is_absolute())
+                .map(|home| RolloutPaths {
+                    guest: home.clone(),
+                    host: home,
+                }),
+        })
+    }
+
+    pub(crate) fn read(path: &str) -> io::Result<Self> {
+        use std::io::Read;
+        let mut bytes = Vec::new();
+        std::fs::File::open(path)?
+            .take(256 * 1024 + 1)
+            .read_to_end(&mut bytes)?;
+        if bytes.len() > 256 * 1024 {
+            return Err(io::Error::other("Codex launch plan is too large"));
+        }
+        Ok(serde_json::from_slice(&bytes)?)
+    }
+}
+
+#[derive(Deserialize)]
+struct Rpc {
+    method: String,
+    #[serde(default)]
+    params: Value,
+    timeout_ms: Option<u64>,
+}
+
+fn failed(message: &str) -> Value {
+    json!({"success": false, "error": message, "codex_unavailable": true})
+}
+
+impl Codex {
+    pub(crate) async fn start(
+        core: &str,
+        plan: LaunchPlan,
+        shutdown: watch::Sender<bool>,
+    ) -> io::Result<Self> {
+        if !std::path::Path::new(core).is_absolute()
+            || !plan
+                .argv
+                .first()
+                .is_some_and(|exe| std::path::Path::new(exe).is_absolute())
+            || !std::path::Path::new(&plan.cwd).is_absolute()
+        {
+            return Err(io::Error::other(
+                "runtime core and Codex paths must be absolute",
+            ));
+        }
+        // The startup pipe is private, and only the child can answer this handshake.
+        let parent = std::process::id();
+        let nonce = format!("{parent:032x}");
+        let mut child = Command::new(core)
+            .args(["stdio-v1", &nonce, &parent.to_string()])
+            .current_dir(&plan.cwd)
+            .env_clear()
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::inherit())
+            .spawn()?;
+        let mut writer = child.stdin.take().expect("piped runtime input");
+        let mut reader = BufReader::new(child.stdout.take().expect("piped runtime output"));
+        let expected = format!("AGCLIO/1 {nonce} {parent}\n");
+        let mut handshake = vec![0; expected.len()];
+        timeout(Duration::from_secs(3), reader.read_exact(&mut handshake)).await??;
+        if handshake != expected.as_bytes() {
+            return Err(io::Error::other("invalid runtime core handshake"));
+        }
+        let launch = serde_json::to_vec(&json!({
+            "argv": plan.argv, "env": plan.env, "owned_tree": true,
+        }))?;
+        if launch.len() > 256 * 1024 {
+            return Err(io::Error::other("Codex launch request is too large"));
+        }
+        writer
+            .write_all(&(launch.len() as u32).to_be_bytes())
+            .await?;
+        writer.write_all(&launch).await?;
+
+        let (events, _) = broadcast::channel(64);
+        let server = Self {
+            inner: Arc::new(Mutex::new(Session {
+                running: true,
+                ..Session::default()
+            })),
+            writer: Arc::new(Mutex::new(Some(writer))),
+            events,
+            binary: plan.label.into(),
+            rollout: plan.rollout,
+        };
+        let receiver = server.clone();
+        let stopping = shutdown.subscribe();
+        tokio::spawn(async move {
+            let mut line = Vec::new();
+            loop {
+                line.clear();
+                let mut bounded = (&mut reader).take(MAX_LINE as u64 + 1);
+                let read = tokio::select! {
+                    _ = crate::wait_for_shutdown(stopping.clone()) => break,
+                    result = bounded.read_until(b'\n', &mut line) => result,
+                };
+                match read {
+                    Ok(1..=MAX_LINE) => {
+                        if let Ok(value) = serde_json::from_slice::<Value>(&line) {
+                            receiver.receive(value).await;
+                        }
+                    }
+                    _ => break,
+                }
+            }
+            {
+                let mut session = receiver.inner.lock().await;
+                session.running = false;
+                session.calls.clear();
+                session.pending.clear();
+                let frame = receiver.state_frame(&session, "exited");
+                let _ = receiver.events.send(frame);
+            }
+            // Keep the supervisor alive to reap the owned process tree.
+            if let Some(pid) = child.id() {
+                unsafe { libc::kill(pid as libc::pid_t, libc::SIGTERM) };
+            }
+            drop(reader);
+            // The Android owner can now detect that this sidecar generation is gone.
+            shutdown.send_replace(true);
+            let _ = child.wait().await;
+        });
+        let init = server.call("initialize", json!({
+            "clientInfo": {"name": "antigem", "title": "Agclio", "version": crate::version()},
+            "capabilities": {"experimentalApi": true, "requestAttestation": false}
+        }), Duration::from_secs(45)).await;
+        if init["success"] != true {
+            return Err(io::Error::other("Codex app-server initialization failed"));
+        }
+        server.write(&json!({"method": "initialized"})).await?;
+        Ok(server)
+    }
+
+    async fn write(&self, value: &Value) -> io::Result<()> {
+        let mut bytes = serde_json::to_vec(value)?;
+        bytes.push(b'\n');
+        let mut writer = self.writer.lock().await;
+        let Some(pipe) = writer.as_mut() else {
+            return Err(io::Error::other("Codex input is closed"));
+        };
+        match timeout(Duration::from_secs(10), pipe.write_all(&bytes)).await {
+            Ok(Ok(())) => Ok(()),
+            _ => {
+                // A partially written line cannot share the pipe with a later RPC.
+                writer.take();
+                Err(io::Error::other("Codex input failed or timed out"))
+            }
+        }
+    }
+
+    async fn call(&self, method: &str, params: Value, limit: Duration) -> Value {
+        let (id, rx) = {
+            let mut session = self.inner.lock().await;
+            if !session.running || session.calls.len() >= 64 {
+                return failed("Codex app-server is unavailable or busy");
+            }
+            session.next_id += 1;
+            let id = session.next_id;
+            let (tx, rx) = oneshot::channel();
+            session.calls.insert(id, tx);
+            (id, rx)
+        };
+        // A disconnected HTTP client must not interrupt a partial stdio write.
+        let request = if params.is_null() {
+            json!({"id": id, "method": method})
+        } else {
+            json!({"id": id, "method": method, "params": params})
+        };
+        let server = self.clone();
+        let operation = tokio::spawn(async move {
+            let result = match server.write(&request).await {
+                Ok(()) => match timeout(limit, rx).await {
+                    Ok(Ok(reply)) => match reply.get("error") {
+                        Some(error) => json!({
+                            "success": false, "error": error["message"], "code": error["code"],
+                            "data": error["data"],
+                        }),
+                        None => json!({"success": true, "result": reply["result"]}),
+                    },
+                    _ => failed("Codex app-server exited or timed out"),
+                },
+                Err(_) => failed("Could not write to Codex app-server"),
+            };
+            server.inner.lock().await.calls.remove(&id);
+            result
+        });
+        operation
+            .await
+            .unwrap_or_else(|_| failed("Codex app-server transport stopped"))
+    }
+
+    async fn receive(&self, value: Value) {
+        let mut session = self.inner.lock().await;
+        let Some(method) = value["method"].as_str() else {
+            if let Some(tx) = value["id"]
+                .as_u64()
+                .and_then(|id| session.calls.remove(&id))
+            {
+                let _ = tx.send(value);
+            }
+            return;
+        };
+        let seq = session.next_seq;
+        let mut frame = json!({"type": "bridge_line", "seq": seq, "data": value});
+        if let Some(id) = value.get("id") {
+            let supported = matches!(
+                method,
+                "item/commandExecution/requestApproval"
+                    | "item/fileChange/requestApproval"
+                    | "item/permissions/requestApproval"
+                    | "item/tool/requestUserInput"
+                    | "mcpServer/elicitation/request"
+                    | "applyPatchApproval"
+                    | "execCommandApproval"
+            );
+            if !supported || session.pending.len() >= 64 {
+                drop(session);
+                let _ = self
+                    .write(&json!({"id": id, "error": {
+                        "code": -32601, "message": "Unsupported or busy Codex request",
+                    }}))
+                    .await;
+                return;
+            }
+            let key = format!("r{seq}");
+            frame["key"] = json!(key);
+            let pending = json!({
+                "key": key, "method": method, "params": value["params"], "seq": seq,
+            });
+            session.pending.insert(key, (id.clone(), pending));
+        } else if method == "serverRequest/resolved" {
+            let id = &value["params"]["requestId"];
+            session
+                .pending
+                .retain(|_, (pending_id, _)| pending_id != id);
+        }
+        session.next_seq += 1;
+        let frame: Arc<str> = frame.to_string().into();
+        session.event_bytes += frame.len();
+        session.events.push_back((seq, frame.clone()));
+        while session.events.len() > 128 || session.event_bytes > EVENT_BYTES {
+            if let Some((_, old)) = session.events.pop_front() {
+                session.event_bytes -= old.len();
+            }
+        }
+        let _ = self.events.send(frame);
+    }
+
+    fn state_frame(&self, state: &Session, event: &str) -> Arc<str> {
+        json!({"type": "bridge_state", "event": event, "state": {
+            "running": state.running, "generation": 1, "next_seq": state.next_seq,
+            "buffer_start": state.events.front().map_or(state.next_seq, |entry| entry.0),
+            "pending": state.pending.values().map(|(_, pending)| pending).collect::<Vec<_>>(),
+        }})
+        .to_string()
+        .into()
+    }
+
+    pub(crate) fn routes<S: Clone + Send + Sync + 'static>(self) -> Router<S> {
+        Router::new()
+            .route("/api/codex/status", get(status))
+            .route("/api/codex/rpc", post(rpc))
+            .route("/api/codex/account/rpc", post(rpc))
+            .route("/api/codex/turns-meta", get(turns_meta))
+            .route(
+                "/api/codex/attachment",
+                post(save_attachment).layer(DefaultBodyLimit::max(24 * 1024 * 1024)),
+            )
+            .route("/api/codex/requests", get(requests))
+            .route("/api/codex/requests/{key}/reply", post(reply))
+            .route("/api/codex/ws", get(websocket))
+            .with_state(self)
+    }
+}
+
+async fn status(State(codex): State<Codex>) -> Json<Value> {
+    let session = codex.inner.lock().await;
+    Json(
+        json!({"success": true, "installed": true, "running": session.running, "binary": codex.binary.as_ref()}),
+    )
+}
+
+#[derive(Deserialize)]
+struct AttachmentQuery {
+    filename: String,
+}
+
+async fn save_attachment(
+    State(codex): State<Codex>,
+    Query(query): Query<AttachmentQuery>,
+    bytes: Bytes,
+) -> (StatusCode, Json<Value>) {
+    let Some(home) = codex.rollout else {
+        return (
+            StatusCode::SERVICE_UNAVAILABLE,
+            Json(json!({"error": "Codex home is unavailable"})),
+        );
+    };
+    match tokio::task::spawn_blocking(move || {
+        crate::codex_attachment::save(&home, &query.filename, &bytes)
+    })
+    .await
+    {
+        Ok(Ok(path)) => (StatusCode::OK, Json(json!({"path": path}))),
+        Ok(Err(error)) if error.kind() == io::ErrorKind::InvalidInput => (
+            StatusCode::BAD_REQUEST,
+            Json(json!({"error": "Missing attachment filename or content"})),
+        ),
+        _ => (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            Json(json!({"error": "Could not save attachment in Codex home"})),
+        ),
+    }
+}
+
+#[derive(Deserialize)]
+struct ThreadMetaQuery {
+    thread: Option<String>,
+}
+
+async fn turns_meta(
+    State(codex): State<Codex>,
+    Query(query): Query<ThreadMetaQuery>,
+) -> (axum::http::StatusCode, Json<Value>) {
+    use axum::http::StatusCode;
+    let Some(thread) = query.thread.filter(|id| !id.is_empty()) else {
+        return (
+            StatusCode::BAD_REQUEST,
+            Json(json!({"success": false, "error": "thread is required"})),
+        );
+    };
+    let reply = codex
+        .call(
+            "thread/read",
+            json!({"threadId": thread}),
+            Duration::from_secs(30),
+        )
+        .await;
+    if reply["success"] != true {
+        return (StatusCode::OK, Json(reply));
+    }
+    let path = reply["result"]["thread"]["path"]
+        .as_str()
+        .map(std::path::PathBuf::from);
+    let turns = if let (Some(rollout), Some(path)) = (codex.rollout, path) {
+        tokio::task::spawn_blocking(move || rollout.read(&path))
+            .await
+            .ok()
+            .and_then(Result::ok)
+            .unwrap_or_default()
+    } else {
+        BTreeMap::new()
+    };
+    (
+        StatusCode::OK,
+        Json(json!({"success": true, "turns": turns})),
+    )
+}
+
+async fn rpc(State(codex): State<Codex>, Json(request): Json<Rpc>) -> Json<Value> {
+    if request.method.is_empty() || matches!(request.method.as_str(), "initialize" | "initialized")
+    {
+        return Json(json!({"success": false, "error": "Invalid Codex RPC method"}));
+    }
+    let limit = Duration::from_millis(request.timeout_ms.unwrap_or(120_000).clamp(1, 600_000));
+    Json(codex.call(&request.method, request.params, limit).await)
+}
+
+async fn requests(State(codex): State<Codex>) -> Json<Value> {
+    let session = codex.inner.lock().await;
+    Json(
+        json!({"success": true, "requests": session.pending.values().map(|(_, value)| value).collect::<Vec<_>>()}),
+    )
+}
+
+async fn reply(
+    State(codex): State<Codex>,
+    Path(key): Path<String>,
+    Json(body): Json<Value>,
+) -> Json<Value> {
+    let (field, value) = match (body.get("result"), body.get("error")) {
+        (Some(value), None) => ("result", value),
+        (None, Some(value)) if value.is_object() => ("error", value),
+        _ => return Json(json!({"success": false, "error": "Expected result or error"})),
+    };
+    let Some((id, _)) = codex.inner.lock().await.pending.remove(&key) else {
+        return Json(json!({"success": false, "error": "Unknown Codex request"}));
+    };
+    let mut frame = json!({"id": id});
+    frame[field] = value.clone();
+    let sent = tokio::spawn(async move { codex.write(&frame).await }).await;
+    Json(match sent {
+        Ok(Ok(())) => json!({"success": true}),
+        _ => failed("Could not reply to Codex app-server"),
+    })
+}
+
+async fn websocket(
+    State(codex): State<Codex>,
+    Query(query): Query<BTreeMap<String, String>>,
+    upgrade: WebSocketUpgrade,
+) -> axum::response::Response {
+    let since = query
+        .get("since")
+        .and_then(|since| since.parse::<u64>().ok());
+    upgrade.max_message_size(1024 * 1024).on_upgrade(move |mut socket| async move {
+        let (mut live, frames) = {
+            let session = codex.inner.lock().await;
+            let live = codex.events.subscribe();
+            let mut frames = vec![codex.state_frame(&session, "attached")];
+            if let Some(since) = since {
+                frames.extend(session.events.iter().filter(|(seq, _)| *seq >= since).map(|(_, frame)| frame.clone()));
+            }
+            (live, frames)
+        };
+        for frame in frames {
+            if socket.send(Message::Text(frame.as_ref().into())).await.is_err() { return; }
+        }
+        loop {
+            tokio::select! {
+                incoming = socket.recv() => match incoming {
+                    None | Some(Err(_)) | Some(Ok(Message::Close(_))) => return,
+                    _ => {}
+                },
+                frame = live.recv() => {
+                    let Ok(frame) = frame else { return; };
+                    if socket.send(Message::Text(frame.as_ref().into())).await.is_err() { return; }
+                }
+            }
+        }
+    })
+}

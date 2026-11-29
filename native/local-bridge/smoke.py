@@ -430,6 +430,232 @@ def shutdown_during_stream(binary, token):
         process.terminate()
         assert process.wait(timeout=2) == 0
 
+
+def codex_account(binary, token):
+    go_token = token.with_name("account-go-token")
+    go_token.write_text("go0000000001")
+    auth = {"X-AgABCD01234567_9QX": "1"}
+    seen = []
+    pending = Event()
+    release = Event()
+    result = {}
+
+    class CodexFixture(BaseHTTPRequestHandler):
+        def log_message(self, *_):
+            pass
+
+        def respond(self, body, status=200):
+            self.send_response(status)
+            self.send_header("Content-Type", "application/json")
+            self.end_headers()
+            self.wfile.write(json.dumps(body).encode())
+
+        def do_GET(self):
+            assert self.path == "/api/server/info"
+            self.respond({"pid": 413, "port": str(self.server.server_port)})
+
+        def do_POST(self):
+            assert self.path == "/api/codex/rpc"
+            assert self.headers.get("X-AgGo0000000001_9QX") == "1"
+            envelope = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+            seen.append(envelope)
+            if len(seen) == 8:
+                self.respond({"success": False, "error": "login failed", "code": -32602})
+            elif envelope["method"] == "account/login/start":
+                if envelope["params"]["type"] == "chatgpt":
+                    pending.set()
+                    release.wait(3)
+                    data = {"type": "chatgpt", "loginId": "browser-id", "authUrl": "https://auth.example.invalid/signin"}
+                else:
+                    data = {"type": "chatgptDeviceCode", "loginId": "device-id", "verificationUrl": "https://auth.example.invalid/device",
+                            "userCode": "FIXTURE"}
+                if len(seen) == 5:
+                    data["authUrl"] = "http://unsafe.example.invalid"
+                if len(seen) == 6:
+                    data.pop("userCode")
+                if len(seen) == 7:
+                    data["type"] = "chatgpt"
+                self.respond({"success": True, "result": data})
+            elif envelope["method"] == "account/login/cancel":
+                self.respond({"success": True, "result": {"status": "canceled"}})
+            else:
+                self.respond({"success": True, "result": {}})
+
+    def call(port, method, params, headers=auth):
+        return request(port, "/api/codex/account/rpc", headers, "POST",
+                       json.dumps({"method": method, "params": params}).encode())
+
+    with ThreadingHTTPServer(("127.0.0.1", 0), CodexFixture) as upstream:
+        worker = Thread(target=upstream.serve_forever)
+        worker.start()
+        try:
+            with start(binary, "--token-file", str(token), "--legacy-go-port", str(upstream.server_port),
+                       "--legacy-go-token-file", str(go_token)) as (port, _):
+                assert call(port, "account/login/start", {"type": "chatgpt"}, {})[0] == 401
+                assert call(port, "account/login/start", {"type": "apiKey"})[0] == 400
+                assert call(port, "account/login/cancel", {"loginId": " "})[0] == 400
+                assert not seen
+                browser = Thread(target=lambda: result.update(answer=call(
+                    port, "account/login/start", {"type": "chatgpt"}
+                )))
+                browser.start()
+                try:
+                    assert pending.wait(2)
+                    assert call(port, "account/login/start", {"type": "chatgpt"})[0] == 409
+                finally:
+                    release.set()
+                    browser.join(timeout=3)
+                status, _, body = result["answer"]
+                assert status == 200 and json.loads(body)["result"]["loginId"] == "browser-id"
+                status, _, body = call(port, "account/login/start", {"type": "chatgptDeviceCode"})
+                assert status == 200 and json.loads(body)["result"]["userCode"] == "FIXTURE"
+                status, _, body = call(port, "account/login/cancel", {"loginId": "device-id"})
+                assert status == 200 and json.loads(body)["result"]["status"] == "canceled"
+                assert call(port, "account/logout", {})[0] == 200
+                assert call(port, "account/login/start", {"type": "chatgpt"})[0] == 502
+                assert call(port, "account/login/start", {"type": "chatgptDeviceCode"})[0] == 502
+                assert call(port, "account/login/start", {"type": "chatgptDeviceCode"})[0] == 502
+                status, _, body = call(port, "account/login/start", {"type": "chatgpt"})
+                assert status == 200 and json.loads(body) == {
+                    "success": False, "error": "login failed", "code": -32602,
+                }
+                assert len(seen) == 8 and seen[0]["params"]["type"] == "chatgpt"
+        finally:
+            upstream.shutdown()
+            worker.join(timeout=3)
+
+def direct_codex(binary, core, cli):
+    """Exercise a real, signed-out Codex app-server without a Go upstream."""
+    with tempfile.TemporaryDirectory() as work:
+        token = Path(work) / "token"
+        token.write_text("Abcd01234567\n")
+        auth = {"X-AgABCD01234567_9QX": "1"}
+        plan = Path(work) / "launch.json"
+        plan.write_text(json.dumps({
+            "argv": [cli, "app-server"], "cwd": work, "label": cli,
+            "env": {**os.environ, "CODEX_HOME": work},
+            "rollout": {"guest": work, "host": work},
+        }))
+        args = ("--token-file", str(token), "--codex-launch-plan", core, str(plan))
+        with start(binary, *args) as (port, _):
+            assert request(port, "/api/codex/status")[0] == 401
+            assert json.loads(request(port, "/api/codex/status", auth)[2])["running"]
+
+            def rpc(method, params=None):
+                status, _, payload = request(
+                    port, "/api/codex/rpc", {**auth, "Content-Type": "application/json"},
+                    "POST", json.dumps({"method": method, "params": params}).encode(),
+                )
+                result = json.loads(payload)
+                assert status == 200 and result["success"], (method, result.get("code"))
+                return result["result"]
+
+            attachment = "/api/codex/attachment?filename=sample.txt"
+            data = b"Agclio attachment fixture"
+            assert request(port, attachment, method="POST", body=data)[0] == 401
+            status, _, payload = request(port, attachment, auth, "POST", data)
+            assert status == 200
+            saved = json.loads(payload)["path"]
+            assert Path(saved).parent == Path(work) / "agclio-attachments"
+            assert base64.b64decode(rpc("fs/readFile", {"path": saved})["dataBase64"]) == data
+            assert request(port, attachment, auth, "POST", b"")[0] == 400
+            assert rpc("account/read", {"refreshToken": False})["account"] is None
+            assert isinstance(rpc("model/list", {"limit": 1})["data"], list)
+            thread = rpc("thread/start", {"cwd": work, "approvalPolicy": "never", "sandbox": "read-only"})
+            assert thread["thread"]["id"]
+            with socket.create_connection(("127.0.0.1", port), timeout=5) as connection:
+                headers = {
+                    **auth, "Host": f"127.0.0.1:{port}", "Connection": "Upgrade",
+                    "Upgrade": "websocket", "Sec-WebSocket-Version": "13",
+                    "Sec-WebSocket-Key": base64.b64encode(os.urandom(16)).decode(),
+                }
+                opening = "GET /api/codex/ws HTTP/1.1\r\n"
+                opening += "".join(f"{key}: {value}\r\n" for key, value in headers.items())
+                connection.sendall((opening + "\r\n").encode())
+                with connection.makefile("rb") as stream:
+                    assert stream.readline().split()[1] == b"101"
+                    for line in stream:
+                        if line == b"\r\n":
+                            break
+                    else:
+                        raise AssertionError("Incomplete WebSocket handshake")
+
+                    def frame():
+                        first, size = stream.read(2)
+                        assert first == 0x81
+                        if size in (126, 127):
+                            size = int.from_bytes(stream.read(2 if size == 126 else 8), "big")
+                        return json.loads(stream.read(size))
+
+                    assert frame()["event"] == "attached"
+                    login = rpc("account/login/start", {"type": "chatgpt"})
+                    assert login["authUrl"].startswith("https://")
+                    login_id = login["loginId"]
+                    assert rpc("account/login/cancel", {"loginId": login_id})["status"] == "canceled"
+                    while True:
+                        data = frame().get("data", {})
+                        if data.get("method") == "account/login/completed":
+                            assert data["params"]["loginId"] == login_id
+                            assert data["params"]["success"] is False
+                            break
+            assert rpc("account/logout") == {}
+    print("Standalone bridge checks passed with real Codex and no Go upstream")
+
+
+def direct_codex_exit(binary, core):
+    cli = """
+import json
+import sys
+for line in sys.stdin:
+    request = json.loads(line)
+    if request["method"] == "fixture/exit":
+        sys.exit(1)
+    if "id" in request:
+        result = {}
+        if request["method"] == "thread/read":
+            name = request["params"]["threadId"]
+            result = {"thread": {"path": "/root/.codex/sessions/" + name + ".jsonl"}}
+        print(json.dumps({"id": request["id"], "result": result}), flush=True)
+"""
+    with tempfile.TemporaryDirectory() as work:
+        token = Path(work) / "token"
+        token.write_text("Abcd01234567\n")
+        plan = Path(work) / "launch.json"
+        plan.write_text(json.dumps({
+            "argv": [sys.executable, "-u", "-c", cli], "cwd": work,
+            "label": "exit fixture", "env": dict(os.environ),
+            "rollout": {"guest": "/root/.codex", "host": work},
+        }))
+        sessions = Path(work) / "sessions"
+        sessions.mkdir()
+        (sessions / "fixture.jsonl").write_text(json.dumps({
+            "type": "turn_context", "payload": {"turn_id": "t1", "model": "codex"},
+        }))
+        (Path(work) / "private.jsonl").write_text((sessions / "fixture.jsonl").read_text())
+        (sessions / "link.jsonl").symlink_to(Path(work) / "private.jsonl")
+        auth = {"X-AgABCD01234567_9QX": "1", "Content-Type": "application/json"}
+        with start(binary, "--token-file", str(token), "--codex-launch-plan", core, str(plan)) as (port, process):
+            def turns(name):
+                status, _, body = request(port, "/api/codex/turns-meta?thread=" + name, auth)
+                assert status == 200
+                return json.loads(body)["turns"]
+
+            assert turns("fixture") == {"t1": {"model": "codex"}}
+            assert turns("link") == {}
+            assert turns("..%2Fprivate") == {}
+            path = "/api/codex/attachment?filename=..%2Ffixture.bin"
+            status, _, body = request(port, path, auth, "POST", b"guest mapping")
+            assert status == 200
+            mapped = Path(json.loads(body)["path"])
+            assert mapped.parent == Path("/root/.codex/agclio-attachments")
+            assert (Path(work) / "agclio-attachments" / mapped.name).read_bytes() == b"guest mapping"
+            status, _, body = request(port, "/api/codex/rpc", auth, "POST", b'{"method":"fixture/exit"}')
+            assert status == 200 and json.loads(body)["codex_unavailable"]
+            assert not process.stdin.closed
+            assert process.wait(timeout=3) == 0
+    print("Standalone bridge retires its generation after Codex exits")
+
+
 def main(binary):
     with start(binary) as (port, _):
         for path in ("/api/status", "/api/server/info", "/api/shutdown"):
@@ -501,8 +727,12 @@ def main(binary):
         legacy_go_transport(binary, token)
         legacy_websockets(binary, token)
         shutdown_during_stream(binary, token)
+        codex_account(binary, token)
     print("Rust bridge smoke checks passed")
 
 
 if __name__ == "__main__":
     main(sys.argv[1])
+    if len(sys.argv) == 4:
+        direct_codex(sys.argv[1], sys.argv[2], sys.argv[3])
+        direct_codex_exit(sys.argv[1], sys.argv[2])
