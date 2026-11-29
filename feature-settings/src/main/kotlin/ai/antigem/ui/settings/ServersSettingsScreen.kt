@@ -723,13 +723,20 @@ internal fun ServersSubScreen(
                 coroutineScope.launch {
                     try {
                     val switchingLocalRuntime = !AuthPreferences.currentRemoteMode && runtime != activeRuntime
-                    if (!remote && phoneLinux != null && runtime != activeRuntime) {
-                        val target = RuntimeEnvironments.independentLinux(context, checkNotNull(phoneLinux))
-                        when (val health = target.health()) {
-                            RuntimeEnvironmentHealth.Available -> Unit
-                            RuntimeEnvironmentHealth.Missing -> error("所选独立 Linux 环境尚未安装。")
-                            is RuntimeEnvironmentHealth.Unavailable -> error(health.reason)
+                    if (!remote && phoneLinux != null) {
+                        val distro = checkNotNull(phoneLinux)
+                        val target = RuntimeEnvironments.independentLinux(context, distro)
+                        if (runtime != activeRuntime) {
+                            when (val health = target.health()) {
+                                RuntimeEnvironmentHealth.Available -> Unit
+                                RuntimeEnvironmentHealth.Missing -> error("所选独立 Linux 环境尚未安装。")
+                                is RuntimeEnvironmentHealth.Unavailable -> error(health.reason)
+                            }
                         }
+                        check(target.supportsStdio) { "所选环境不支持当前执行引擎。" }
+                        // Prepare the target before stopping the current environment
+                        // or writing connection preferences.
+                        LinuxEnvironmentManager.prepareCliReuse(context, distro)
                     }
                     suspend fun applySettings() {
                     onSaveServerUrls(hub, bridge)
@@ -740,8 +747,6 @@ internal fun ServersSubScreen(
                     if (!remote) {
                         val independent = phoneLinux
                         if (independent != null) {
-                            check(RuntimeEnvironments.independentLinux(context, independent).supportsStdio)
-                            LinuxEnvironmentManager.prepareCliReuse(context, independent)
                             authPrefs.setEnvironmentType(RuntimeEnvironments.independentSelection(independent))
                             authPrefs.applyLocalRuntimeUrls(chroot = false)
                         } else if (phoneChroot) ai.antigem.data.local.chroot.ChrootManager.activeInstall(context)?.let {
@@ -766,7 +771,13 @@ internal fun ServersSubScreen(
                     }
                     }
                     if (switchingLocalRuntime) {
+                        val previousRuntime = RuntimeEnvironments.current(context).identity
                         LocalServerManager.applyLocalRuntimeSelection { applySettings() }
+                        if (AuthPreferences.currentRemoteMode || RuntimeEnvironments.current(context).identity != previousRuntime) {
+                            ai.antigem.data.local.LocalTerminalManager.sessions.value
+                                .filter { !it.isSsh && it.runtime?.identity == previousRuntime }
+                                .forEach { ai.antigem.data.local.LocalTerminalManager.closeSession(it.id) }
+                        }
                     } else applySettings()
                     savedSnapshot = snapshot()
                     saveFeedback = if (switchingLocalRuntime) "运行环境已保存，旧服务已停止。重新打开应用以连接新环境。"
