@@ -167,6 +167,7 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
         var connectionRevision = 0L
         var lastCheckpoint = 0L
         var backgroundMessageId: String? = null
+        var pendingSessionUpdates: List<JsonObject>? = null
     }
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
@@ -1147,11 +1148,7 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
             )
             executor.restoring = conversation.sessionId.isNotBlank() && !newNativeSession
             executor.backgroundMessageId = null
-            if (newNativeSession) change(id) { state ->
-                state.copy(transcript = state.transcript.copy(
-                    conversation = state.transcript.conversation.copy(sessionId = ""),
-                    updates = emptyList(), contextUsageAtMs = 0L))
-            }
+            if (newNativeSession) executor.pendingSessionUpdates = emptyList()
             executor.replay.clear()
             val metadata = if (record.provider.id == "agy") record.agyDisabledTools?.let {
                 ai.antigem.data.agent.agy.AgyNativeToolsManager.sessionMetadata(it)
@@ -1190,7 +1187,14 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
                     nativeSessionDirectory = directoryIdentity,
                     previousMessageCount = previousCount,
                     continuationPending = newNativeSession || transcript.continuationPending,
+                    updates = if (newNativeSession) emptyList() else transcript.updates,
+                    contextUsageAtMs = if (newNativeSession) 0L else transcript.contextUsageAtMs,
                 ))
+            }
+            val pendingUpdates = executor.pendingSessionUpdates.orEmpty()
+            executor.pendingSessionUpdates = null
+            for (envelope in pendingUpdates) {
+                if (envelope.obj("params")?.str("sessionId") == sessionId) update(id, executor, envelope)
             }
             executor.client = client
             return client
@@ -1206,6 +1210,7 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
             throw failure
         } finally {
             executor.restoring = false
+            executor.pendingSessionUpdates = null
             executor.replay.clear()
         }
     }
@@ -1273,6 +1278,15 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
         }
         val params = envelope.obj("params")
         val update = params?.obj("update")
+        if (envelope.str("method") == "session/update" && executor.pendingSessionUpdates != null) {
+            // Session setup may emit usage/config updates before returning its ID.
+            // Keep them separate until the replacement session actually succeeds.
+            if (update?.str("sessionUpdate") in setOf("usage_update", "config_option_update",
+                    "available_commands_update", "current_mode_update", "session_info_update")) {
+                executor.pendingSessionUpdates = recentAcpUpdates(executor.pendingSessionUpdates.orEmpty() + envelope)
+            }
+            return
+        }
         change(id) { state ->
             val transcript = state.transcript
             val sessionId = transcript.conversation.sessionId
