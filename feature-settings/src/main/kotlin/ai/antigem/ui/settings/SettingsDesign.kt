@@ -83,6 +83,7 @@ import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.produceState
 import androidx.compose.ui.platform.LocalContext
 import ai.antigem.data.local.LocalCliJobs
@@ -449,28 +450,43 @@ internal fun managedCliVersion(agent: String, jobRunning: Boolean): String? {
 }
 
 @Composable
-internal fun AgentCliJobFeedback(kind: String, running: Boolean, exitCode: Int?, log: String) {
-    var expanded by remember(kind) { mutableStateOf(false) }
-    val title = stringResource(if (kind == "update") R.string.agclio_cli_update else R.string.agclio_cli_install)
+internal fun AgentCliJobFeedback(kind: String?, running: Boolean, exitCode: Int?, log: String, agent: String? = null) {
+    val context = LocalContext.current
+    val nativeJobs by LocalCliJobs.states.collectAsState()
+    val local = agent?.takeIf { LocalCliJobs.available(context) }?.let { nativeJobs[it] }
+    val action = local?.kind ?: kind ?: return
+    val active = local?.running ?: running
+    val result = if (local != null) local.exitCode else exitCode
+    val output = local?.log ?: log
+    var expanded by remember(action) { mutableStateOf(false) }
+    val title = stringResource(if (action == "update") R.string.agclio_cli_update else R.string.agclio_cli_install)
     Column(Modifier.fillMaxWidth().padding(vertical = AntiGemDesign.spacing.sm)) {
-        if (running) {
+        if (active) {
             DsIndeterminateProgress(stringResource(R.string.agclio_cli_running, title))
+            local?.downloadedBytes?.let { bytes ->
+                Text("已下载 ${bytes / (1024 * 1024)} MB", style = AntiGemDesign.typography.rowSubtitle)
+            }
+            if (local != null && agent != null) {
+                DsButton(text = stringResource(R.string.accounts_ui_cancel), kind = DsButtonKind.TEXT,
+                    onClick = { LocalCliJobs.cancel(agent) })
+            }
         } else {
-            val status = when (exitCode) {
+            val status = when (result) {
                 0 -> stringResource(R.string.agclio_cli_complete, title)
                 null -> stringResource(R.string.agclio_cli_finished, title)
-                else -> stringResource(R.string.main_ui_finished_exit, exitCode.toString())
+                130 -> if (local != null) "已取消" else stringResource(R.string.main_ui_finished_exit, result.toString())
+                else -> stringResource(R.string.main_ui_finished_exit, result.toString())
             }
-            if (exitCode != null && exitCode != 0) DsHintBanner(text = status, tone = DsStatusTone.DANGER)
+            if (result != null && result != 0 && !(local != null && result == 130)) DsHintBanner(text = status, tone = DsStatusTone.DANGER)
             else Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.sm)) {
-                if (exitCode == 0) DsSelectionCheck()
+                if (result == 0) DsSelectionCheck()
                 Text(status, style = AntiGemDesign.typography.rowSubtitle)
             }
         }
-        if (log.isNotBlank()) {
+        if (output.isNotBlank()) {
             DsDisclosureHeader(stringResource(R.string.agclio_cli_log), expanded, { expanded = !expanded }, compact = true)
             DsExpandableContent(expanded) {
-                DsTextLogPanel(text = log)
+                DsTextLogPanel(text = output)
             }
         }
     }
