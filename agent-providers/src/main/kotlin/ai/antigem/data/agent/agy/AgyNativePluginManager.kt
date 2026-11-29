@@ -1,0 +1,103 @@
+package ai.antigem.data.agent.agy
+
+import android.content.Context
+import ai.antigem.data.local.RuntimeEnvironments
+import ai.antigem.data.preferences.AuthPreferences
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.serialization.json.*
+
+data class AgyNativePlugin(
+    val name: String,
+    val version: String?,
+    val enabled: Boolean?,
+    val source: String?,
+    val components: Map<String, List<String>>
+)
+
+data class AgyNativePluginSnapshot(val runtimeId: String, val plugins: List<AgyNativePlugin>)
+
+/** Official CLI administration only. No prompt, custom agent or injected MCP. */
+class AgyNativePluginManager(context: Context) {
+    private val app = context.applicationContext
+    private fun quote(value: String) = "'" + value.replace("'", "'\\''") + "'"
+    private fun runtime() = RuntimeEnvironments.requireRustStdio(RuntimeEnvironments.current(app)).also {
+        check(!AuthPreferences.currentRemoteMode && it.isInstalled && it.supportsStdio) { "本地 AGY CLI 运行环境不可用。" }
+    }
+    private suspend fun run(args: List<String>, expectedRuntime: String? = null): Pair<String, String> {
+        val runtime = runtime()
+        check(expectedRuntime == null || expectedRuntime == runtime.id) { "运行环境已变化，请刷新后重试。" }
+        val binary = runtime.resolveExecutable("agy", runtime.homePath, emptyMap())
+        val result = runtime.executeCommand((listOf(binary) + args).joinToString(" ", transform = ::quote),
+            timeoutSeconds = 120, workingDir = runtime.homePath)
+        check(RuntimeEnvironments.current(app).id == runtime.id && !AuthPreferences.currentRemoteMode) {
+            "运行环境已变化，请重新刷新。"
+        }
+        check(result.exitCode == 0) { "AGY 原生命令失败（退出码 ${result.exitCode}）。请在官方终端检查。" }
+        return runtime.id to result.output
+    }
+    private suspend fun list(expectedRuntime: String? = null): AgyNativePluginSnapshot {
+        val (id, output) = run(listOf("plugin", "list", "--json"), expectedRuntime)
+        return AgyNativePluginSnapshot(id, parseNativePlugins(output))
+    }
+    suspend fun inspect(): AgyNativePluginSnapshot = withContext(Dispatchers.IO) {
+        gate.withLock { list() }
+    }
+    suspend fun change(snapshot: AgyNativePluginSnapshot, name: String, action: String): AgyNativePluginSnapshot =
+        withContext(Dispatchers.IO) {
+            gate.withLock {
+                require(validName(name) && action in setOf("enable", "disable", "uninstall"))
+                val before = list(snapshot.runtimeId)
+                val expected = snapshot.plugins.singleOrNull { it.name == name }
+                check(expected != null && before.plugins.singleOrNull { it.name == name } == expected) {
+                    "插件状态已改变，请刷新后重试。"
+                }
+                run(listOf("plugin", action, name), snapshot.runtimeId)
+                val after = list(snapshot.runtimeId)
+                val actual = after.plugins.singleOrNull { it.name == name }
+                check(when (action) {
+                    "enable" -> actual?.enabled == true
+                    "disable" -> actual?.enabled == false
+                    else -> actual == null
+                }) { "CLI 未确认插件操作结果，请刷新检查。" }
+                after
+            }
+        }
+    suspend fun installOfficial(snapshot: AgyNativePluginSnapshot, name: String): AgyNativePluginSnapshot =
+        withContext(Dispatchers.IO) {
+            gate.withLock {
+                require(validName(name))
+                check(list(snapshot.runtimeId).plugins.none { it.name == name }) { "插件已安装，请刷新。" }
+                run(listOf("plugin", "install", "$name@antigravity-plugins-official"), snapshot.runtimeId)
+                val after = list(snapshot.runtimeId)
+                check(after.plugins.any { it.name == name }) { "CLI 未确认安装结果，请刷新检查。" }
+                after
+            }
+        }
+
+    companion object {
+        private val gate = Mutex()
+        fun validName(value: String) = value.matches(Regex("[A-Za-z0-9][A-Za-z0-9_.-]{0,127}"))
+    }
+}
+
+internal fun parseNativePlugins(output: String): List<AgyNativePlugin> {
+    val array = Json.parseToJsonElement(output.trim()) as? JsonArray ?: error("AGY 未返回官方插件 JSON 列表。")
+    fun JsonObject.text(key: String) = (get(key) as? JsonPrimitive)?.takeIf { it.isString }?.content
+    return array.map { raw ->
+        val item = raw as? JsonObject ?: error("无效的 AGY 插件记录。")
+        val name = item.text("name")?.takeIf(AgyNativePluginManager::validName) ?: error("AGY 插件缺少有效名称。")
+        val components = listOf("skills", "agents", "rules", "mcpServers", "hooks").mapNotNull { kind ->
+            val values = item[kind] ?: return@mapNotNull null
+            val names = (values as? JsonArray ?: error("无效的插件组件列表。")).map {
+                (it as? JsonPrimitive)?.takeIf { value -> value.isString }?.content
+                    ?: error("无效的插件组件名称。")
+            }
+            kind to names
+        }.toMap()
+        AgyNativePlugin(name, item.text("version"), (item["enabled"] as? JsonPrimitive)?.booleanOrNull,
+            item.text("source"), components)
+    }.also { check(it.map { plugin -> plugin.name }.distinct().size == it.size) { "AGY 返回重复插件名称。" } }
+}
