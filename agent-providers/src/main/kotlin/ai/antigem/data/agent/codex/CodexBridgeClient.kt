@@ -227,7 +227,18 @@ class CodexBridgeClient(
             }
 
             override fun onMessage(webSocket: WebSocket, text: String) {
-                runCatching { CodexJson.parseToJsonElement(text).obj() }.getOrNull()?.let { trySend(CodexSocketEvent.Frame(it)) }
+                val frame = runCatching { CodexJson.parseToJsonElement(text).obj() }.getOrNull()
+                if (frame == null) {
+                    trySend(CodexSocketEvent.Closed("Codex 事件协议解析失败，正在重新连接"))
+                    close()
+                    webSocket.cancel()
+                    return
+                }
+                trySend(CodexSocketEvent.Frame(frame))
+            }
+
+            override fun onClosing(webSocket: WebSocket, code: Int, reason: String) {
+                webSocket.close(code, null)
             }
 
             override fun onClosed(webSocket: WebSocket, code: Int, reason: String) {
@@ -259,7 +270,7 @@ class CodexBridgeClient(
         }
         val ws = if (local == null) bridge.wsClient.newWebSocket(request, listener)
         else directClient.newWebSocket(directRequest(request, local), listener)
-        awaitClose { ws.close(1000, null) }
+        awaitClose { ws.cancel() }
         // never drop a frame: a lost turn/completed would leave the chat running forever
     }.buffer(Channel.UNLIMITED)
 
