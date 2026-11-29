@@ -1032,10 +1032,23 @@ class CodexChatBackend(
 
     /** Stops a chat's turn, open or not. */
     suspend fun interrupt(threadId: String): Result<Unit> {
-        val turnId = (if (threadId == attachedId) transcript.activeTurnId else null)
-            ?: client.rpc("thread/turns/list", buildJsonObject { put("threadId", threadId); put("limit", 1); put("sortDirection", "desc") })
-                .getOrNull().obj().a("data").orEmpty().firstOrNull().obj()?.takeIf { it.str("status") == "inProgress" }?.str("id")
-        if (turnId == null) return Result.success(Unit)
+        val knownTurn = if (threadId == attachedId) transcript.activeTurnId else null
+        val turnId = knownTurn ?: run {
+            val result = client.rpc("thread/turns/list", buildJsonObject {
+                put("threadId", threadId); put("limit", 1); put("sortDirection", "desc")
+            }).getOrElse { return Result.failure(it) }
+            val turns = result.obj().a("data")
+                ?: return Result.failure(java.io.IOException("无法确认 Codex 当前任务状态"))
+            val turn = turns.firstOrNull().obj()
+            if (turn?.str("status") == "inProgress") {
+                turn.str("id") ?: return Result.failure(java.io.IOException("Codex 未返回活动任务 ID"))
+            } else {
+                if (turns.isNotEmpty() && turn?.str("status") !in setOf("completed", "interrupted", "failed")) {
+                    return Result.failure(java.io.IOException("无法确认 Codex 当前任务已停止"))
+                }
+                return Result.success(Unit)
+            }
+        }
         return client.rpc("turn/interrupt", buildJsonObject { put("threadId", threadId); put("turnId", turnId) }).map { }
     }
 
