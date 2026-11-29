@@ -166,7 +166,9 @@ class AgyNativeConfigManager(context: Context) {
             require(bytes.size <= MAX_BYTES) { "配置文件超过 128 KiB，请使用终端。" }
             if (!expected.kind.markdown) validateNativeAgyConfig(expected.kind, text)
             val before = read(runtime, expected.target)
-            check(before.fingerprint == expected.fingerprint) { "原生配置已被其他客户端修改，请重新读取。" }
+            check(before.path == expected.path && before.fingerprint == expected.fingerprint) {
+                "原生配置路径或内容已变化，请重新读取。"
+            }
             if (before.exists && before.text == text) return@withLock before
             val sh = runtime.resolveExecutable("sh", runtime.homePath)
             val handle = runtime.startStdioProcess(listOf(sh, "-c", WRITE, "agy-config", expected.path, expected.fingerprint),
@@ -190,7 +192,7 @@ class AgyNativeConfigManager(context: Context) {
             }
             verify(runtime)
             val after = read(runtime, expected.target)
-            check(after.exists && after.fingerprint == fingerprint(bytes)) { "无法确认配置保存结果，请重新读取。" }
+            check(after.path == expected.path && after.exists && after.fingerprint == fingerprint(bytes)) { "无法确认配置保存结果，请重新读取。" }
             after
         }
     }
