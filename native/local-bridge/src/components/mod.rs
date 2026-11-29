@@ -20,7 +20,7 @@ use crate::components::{
     workspace::{archive_digest, ToolWorkspace},
 };
 use axum::{
-    extract::{Path as AxumPath, Query, State},
+    extract::{rejection::JsonRejection, Path as AxumPath, Query, State},
     http::StatusCode,
     response::{IntoResponse, Response},
     routing::{get, post},
@@ -592,10 +592,22 @@ struct SelectRequest {
     version: serde_json::Value,
 }
 
+fn invalid_body(error: JsonRejection) -> Response {
+    (
+        error.status(),
+        Json(serde_json::json!({"success": false, "error": error.body_text()})),
+    )
+        .into_response()
+}
+
 async fn http_select(
     State(state): State<ComponentsState>,
-    Json(req): Json<SelectRequest>,
+    body: Result<Json<SelectRequest>, JsonRejection>,
 ) -> Response {
+    let Json(req) = match body {
+        Ok(body) => body,
+        Err(error) => return invalid_body(error),
+    };
     if !known_tool(&req.tool) {
         return (
             StatusCode::BAD_REQUEST,
@@ -633,8 +645,12 @@ struct ClearCacheRequest {
 
 async fn http_clear_cache(
     State(state): State<ComponentsState>,
-    Json(req): Json<ClearCacheRequest>,
+    body: Result<Json<ClearCacheRequest>, JsonRejection>,
 ) -> Response {
+    let Json(req) = match body {
+        Ok(body) => body,
+        Err(error) => return invalid_body(error),
+    };
     if !known_tool(&req.tool) {
         return (
             StatusCode::BAD_REQUEST,
@@ -668,8 +684,12 @@ struct InstallRequest {
 
 async fn http_install(
     State(state): State<ComponentsState>,
-    Json(req): Json<InstallRequest>,
+    body: Result<Json<InstallRequest>, JsonRejection>,
 ) -> Response {
+    let Json(req) = match body {
+        Ok(body) => body,
+        Err(error) => return invalid_body(error),
+    };
     if !known_tool(&req.tool) {
         return (
             StatusCode::BAD_REQUEST,

@@ -704,7 +704,9 @@ for line in sys.stdin:
             assert len(inventory()["releases"]) == 2
             select = "/api/components/select"
             assert post(select, {"tool": "node", "version": "../bad"})[0] == 400
-            assert post(select, {"tool": "node"})[0] == 422
+            status_code, error = post(select, {"tool": "node"})
+            assert status_code == 422 and error["success"] is False
+            assert inventory()["active"] == "v1.0.0"
             assert post(select, {"tool": "node", "version": "v2.0.0"})[1]["success"]
             assert inventory()["active"] == "v2.0.0"
             assert post(select, {"tool": "node", "version": None})[1]["success"]
