@@ -319,7 +319,7 @@ async fn main() -> Result<(), Box<dyn Error>> {
         ]);
     }
     if host_core.is_some() {
-        capabilities.extend(["codex-stdio", "codex-dynamic-binding"]);
+        capabilities.extend(["codex-stdio", "codex-dynamic-binding", "git-runtime-binding"]);
     }
     if opencode.is_some() {
         capabilities.push("opencode-proxy");
