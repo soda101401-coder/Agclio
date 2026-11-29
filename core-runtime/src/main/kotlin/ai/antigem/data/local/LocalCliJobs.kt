@@ -6,9 +6,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withTimeoutOrNull
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.Protocol
@@ -41,8 +39,14 @@ object LocalCliJobs {
 
     fun initialize(context: Context) { app = context.applicationContext }
 
-    private fun supported(context: Context, runtime: RuntimeEnvironment, agent: String): Boolean {
-        if (!SharedTools.supported(context) || !runtime.isInstalled) return false
+    fun available(context: Context): Boolean =
+        !AuthPreferences.isRemoteEndpoint() && SharedTools.supported(context)
+
+    fun installedVersion(context: Context, agent: String): String? =
+        if (agent in supportedAgents && available(context)) SharedTools.portableCliVersion(context, agent) else null
+
+    private fun canRebind(context: Context, runtime: RuntimeEnvironment, agent: String): Boolean {
+        if (!runtime.isInstalled) return false
         if (runtime is RuntimeEnvironment.IndependentLinux) {
             return runtime.distro.libc == RuntimeLibc.GLIBC && runtime.supportsStdio
         }
@@ -70,20 +74,19 @@ object LocalCliJobs {
         if (path.size != 4 || path[0] != "api" || path[2] != "cli" || path[1] !in supportedAgents) return null
         val agent = path[1]
         val action = path[3]
-        val runtime = RuntimeEnvironments.current(context)
+        if (!available(context)) return null
         if (request.method == "GET" && action == "job") {
             val job = synchronized(lock) { jobs[agent] }
-            if (job?.running != true && !supported(context, runtime, agent)) return null
             return response(request, JSONObject().put("success", true).put("job", job?.json() ?: JSONObject.NULL))
         }
-        if (!supported(context, runtime, agent)) return null
         if (request.method != "POST" || action !in setOf("install", "update")) return null
 
+        val origin = RuntimeEnvironments.current(context).identity
         val initial = synchronized(lock) {
             if (jobs.values.any { it.running }) null
             else JobState(action).also { jobs[agent] = it }
         } ?: return response(request, JSONObject().put("success", false).put("error", "CLI install/update already running"))
-        scope.launch { runJob(context, runtime.identity, agent, action) }
+        scope.launch { runJob(context, origin, agent, action) }
         return response(request, JSONObject().put("success", true).put("managed_by", "app").put("job", initial.json()))
     }
 
@@ -103,29 +106,22 @@ object LocalCliJobs {
             SharedTools.installPortableCli(context, agent, reuseInstalled = action == "install") { line ->
                 append(agent, line)
             }
-            // A Crest mount is a per-launch snapshot. Rebind only the same
-            // local runtime; never restart a remote or newly selected runtime.
-            val changed = previous != SharedTools.portableCliVersion(context, agent)
-            if ((changed || action == "install") && !AuthPreferences.isRemoteEndpoint() && RuntimeEnvironments.current(context).identity == origin) {
-                append(agent, "Refreshing local bridge binding.")
-                val rebound = LocalServerManager.rebindManagedCli(context, origin)
-                if (rebound) {
-                    val state = withTimeoutOrNull(60_000L) {
-                        LocalServerManager.status.first {
-                            it is LocalServerStatus.Running || it is LocalServerStatus.Error || it is LocalServerStatus.Stopped
-                        }
-                    }
-                    if (state !is LocalServerStatus.Running &&
-                        !AuthPreferences.isRemoteEndpoint() && RuntimeEnvironments.current(context).identity == origin) {
-                        error("CLI saved in app component store; local bridge could not be rebound")
-                    }
-                } else append(agent, "Release saved; the next local bridge launch will bind it.")
-            }
             code = 0
+
+            val changed = previous != SharedTools.portableCliVersion(context, agent)
+            val runtime = RuntimeEnvironments.current(context)
+            if ((changed || action == "install") && runtime.identity == origin &&
+                available(context) && canRebind(context, runtime, agent)
+            ) {
+                if (LocalServerManager.rebindManagedCli(context, origin)) {
+                    append(agent, "Refreshing local bridge binding.")
+                }
+            }
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (failure: Exception) {
-            append(agent, failure.message ?: "CLI operation failed")
+            val detail = failure.message ?: failure.javaClass.simpleName
+            append(agent, if (code == 0) "CLI saved. Could not refresh the running bridge: $detail" else detail)
         } finally {
             finish(agent, code)
         }

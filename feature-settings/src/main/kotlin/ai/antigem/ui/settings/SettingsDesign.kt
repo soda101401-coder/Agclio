@@ -83,6 +83,11 @@ import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.produceState
+import androidx.compose.ui.platform.LocalContext
+import ai.antigem.data.local.LocalCliJobs
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
@@ -434,6 +439,15 @@ internal fun AgentMcpHeader(count: Int, loading: Boolean, onRefresh: () -> Unit,
 }
 
 /** CLI presentation only; native jobs own execution and log state. */
+@Composable
+internal fun managedCliVersion(agent: String, jobRunning: Boolean): String? {
+    val context = LocalContext.current
+    val version by produceState<String?>(null, context, agent, jobRunning) {
+        value = withContext(Dispatchers.IO) { LocalCliJobs.installedVersion(context, agent) }
+    }
+    return version
+}
+
 @Composable
 internal fun AgentCliJobFeedback(kind: String, running: Boolean, exitCode: Int?, log: String) {
     var expanded by remember(kind) { mutableStateOf(false) }

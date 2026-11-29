@@ -1,6 +1,7 @@
 package ai.antigem.data.agent.claude
 
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -365,7 +366,16 @@ class ClaudeConfigManager(
     /** Called when an install/update finishes. */
     var onCliChanged: () -> Unit = {}
 
+    private var cliJobMonitor: Job? = null
+
+    fun refreshCliJob() {
+        if (cliJobMonitor?.isActive != true) {
+            cliJobMonitor = scope.launch { monitorCliJob() }
+        }
+    }
+
     fun startCliJob(action: String) {
+        if (_cliJob.value?.running == true) return
         scope.launch {
             client.startCliJob(action)
                 .onSuccess { resp ->
@@ -374,18 +384,31 @@ class ClaudeConfigManager(
                         return@onSuccess
                     }
                     _cliJob.value = resp.job
-                    while (true) {
-                        delay(1500)
-                        val job = client.cliJob().getOrNull()?.job ?: break
-                        _cliJob.value = job
-                        if (!job.running) {
-                            _messages.tryEmit(if (job.exit_code == 0) "Claude Code ${actionZh(action)}完成" else "Claude Code ${actionZh(action)}失败（退出码 ${job.exit_code}）")
-                            onCliChanged()
-                            break
-                        }
-                    }
+                    cliJobMonitor?.cancel()
+                    cliJobMonitor = scope.launch { monitorCliJob() }
                 }
                 .onFailure { _messages.tryEmit("${actionZh(action)}失败：${it.message}") }
+        }
+    }
+
+    private suspend fun monitorCliJob() {
+        while (true) {
+            val previous = _cliJob.value
+            val response = client.cliJob().getOrNull()
+            if (response?.success == true) {
+                val job = response.job
+                _cliJob.value = job
+                if (job?.running != true) {
+                    if (previous?.running == true && job != null) {
+                        _messages.tryEmit(if (job.exit_code == 0) "Claude Code ${actionZh(job.kind)}完成" else "Claude Code ${actionZh(job.kind)}失败（退出码 ${job.exit_code}）")
+                        onCliChanged()
+                    }
+                    return
+                }
+            } else if (previous?.running != true) {
+                return
+            }
+            delay(1500)
         }
     }
 }

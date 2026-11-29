@@ -304,20 +304,12 @@ class CodexBridgeClient(
 
     /** Starts installing ("install") or updating ("update") Codex on the server. */
     suspend fun startCliJob(action: String): Result<CodexCliJob> = runCatching {
-        withContext(Dispatchers.IO) { context?.let { RustCodexRuntime.startInstall(it, action) } }?.let { job ->
-            return@runCatching CodexCliJob(job.kind, job.running, job.exitCode, job.log)
-        }
         val r = CodexJson.decodeFromString<CliJobResponse>(execute(post("/cli/$action", JsonObject(emptyMap()))))
         if (!r.success) error(r.error ?: "无法开始 $action")
         r.job ?: CodexCliJob(kind = action, running = true)
     }
 
     suspend fun cliJob(): Result<CodexCliJob?> = runCatching {
-        if (directEligible()) {
-            return@runCatching context?.let(RustCodexRuntime::installStatus)?.let {
-                CodexCliJob(it.kind, it.running, it.exitCode, it.log)
-            }
-        }
         CodexJson.decodeFromString<CliJobResponse>(execute(Request.Builder().url(url("/cli/job")).get().build())).job
     }
 

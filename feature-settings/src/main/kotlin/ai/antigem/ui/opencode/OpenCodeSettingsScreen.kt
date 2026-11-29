@@ -246,33 +246,20 @@ fun OpenCodeSettingsScreen(
                     onClick = { scope.launch { reload() } }, enabled = !loading, loading = loading)
             }
             AgentCliPath(status?.binary)
-            if (state == OpenCodeState.NOT_INSTALLED) {
-                Spacer(Modifier.height(8.dp))
-                Text(
-                    "服务器上未安装 OpenCode（使用本地服务器时即为本机）。" +
-                        "在此安装：应用会把官方版本（约 250 MB）下载到 ~/.opencode/bin。",
-                    style = AntiGemDesign.typography.rowSubtitle
-                )
-            }
-            if (state == OpenCodeState.NOT_INSTALLED || state == OpenCodeState.READY) {
+            val managed = ai.antigem.data.local.LocalCliJobs.available(androidx.compose.ui.platform.LocalContext.current)
+            val managedVersion = ai.antigem.ui.settings.managedCliVersion("opencode", jobRunning)
+            if (managed || state == OpenCodeState.NOT_INSTALLED || state == OpenCodeState.READY) {
                 Spacer(Modifier.height(10.dp))
-                if (state == OpenCodeState.NOT_INSTALLED) {
+                if (status?.installed != true && managedVersion == null && state != OpenCodeState.READY) {
                     AgentSettingAction(stringResource(R.string.open_code_settings_screen_install_opencode), DsRoundedIcons.Download,
                         enabled = !jobRunning, busy = jobRunning) { backend.startCliJob("install") }
                 } else {
                     AgentSettingAction(stringResource(R.string.bridge_ui_check_for_updates), DsRoundedIcons.Download,
                         enabled = !jobRunning && !restarting, busy = jobRunning) { backend.startCliJob("update") }
                 }
-                job?.let { j ->
-                    ai.antigem.ui.settings.AgentCliJobFeedback(j.kind, j.running, j.exit_code, j.log)
-                }
-                if (state == OpenCodeState.NOT_INSTALLED) {
-                    Text(
-                        stringResource(R.string.open_code_settings_screen_or_in_a_terminal_on_the_server),
-                        style = AntiGemDesign.typography.codeInline,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 6.dp)
-                    )
-                }
+            }
+            job?.let { j ->
+                ai.antigem.ui.settings.AgentCliJobFeedback(j.kind, j.running, j.exit_code, j.log)
             }
             status?.error?.takeIf { state != OpenCodeState.READY || status?.running == false }?.let {
                 Spacer(Modifier.height(6.dp))

@@ -137,7 +137,12 @@ fun AgyCliCard(modifier: Modifier = Modifier) {
                 DsIconButton(icon = DsRoundedIcons.Refresh, label = stringResource(R.string.agent_sheet_ui_refresh), loading = checking, onClick = { BridgeInfo.refreshAgyCli() })
             }
             val running = job?.running == true
+            val context = LocalContext.current
+            val managed = ai.antigem.data.local.LocalCliJobs.available(context)
+            val managedVersion = ai.antigem.ui.settings.managedCliVersion("agy", running)
             when {
+                managedVersion != null && cli?.installed != true ->
+                    Text(managedVersion, style = AntiGemDesign.typography.rowSubtitle, color = subtle)
                 error != null -> DsHintBanner(text = error!!, tone = DsStatusTone.DANGER)
                 cli == null -> DsLoadingRow(stringResource(R.string.bridge_ui_checking))
                 cli!!.installed -> {
@@ -150,7 +155,8 @@ fun AgyCliCard(modifier: Modifier = Modifier) {
                     )
                 }
             }
-            if (cli?.installed == false && error == null) {
+            val installed = cli?.installed == true || managedVersion != null
+            if (!installed && (managed || (cli?.installed == false && error == null))) {
                 Spacer(Modifier.height(8.dp))
                 DsButton(
                     text = stringResource(R.string.bridge_ui_install_agy),
@@ -160,8 +166,7 @@ fun AgyCliCard(modifier: Modifier = Modifier) {
                     loading = running
                 )
             }
-            if (cli?.installed == true) {
-                val context = LocalContext.current
+            if (installed) {
                 val updatedTo by BridgeInfo.agyUpdatedTo.collectAsState()
                 Spacer(Modifier.height(8.dp))
                 AgentSettingAction(stringResource(R.string.bridge_ui_check_for_updates), DsRoundedIcons.Download,
