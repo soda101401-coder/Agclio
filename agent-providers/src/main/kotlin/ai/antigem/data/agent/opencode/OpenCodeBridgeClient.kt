@@ -2,7 +2,6 @@ package ai.antigem.data.agent.opencode
 
 import ai.antigem.data.preferences.AuthPreferences
 import ai.antigem.data.local.RustOpenCodeRuntime
-import ai.antigem.data.local.RustLocalBridge
 import android.content.Context
 import okhttp3.OkHttpClient
 import okhttp3.HttpUrl.Companion.toHttpUrl
@@ -122,11 +121,13 @@ class OpenCodeBridgeClient(private val bridge: AgyBridgeService = AgyBridgeServi
         directClient.newBuilder().readTimeout(60, TimeUnit.SECONDS).build()
     }
 
-    private fun directRequest(request: Request, session: RustLocalBridge.Session): Request {
+    private fun directRequest(request: Request, connection: RustOpenCodeRuntime.Connection): Request {
+        val session = connection.host
         val target = session.baseUrl.toHttpUrl()
         return request.newBuilder().url(request.url.newBuilder()
             .scheme(target.scheme).host(target.host).port(target.port).build())
-            .header(session.authHeaderName, "1").build()
+            .header(session.authHeaderName, "1")
+            .header("X-Agclio-OpenCode-Generation", connection.generation).build()
     }
 
     private fun nativeContext(): Context = checkNotNull(app).also {
@@ -135,7 +136,7 @@ class OpenCodeBridgeClient(private val bridge: AgyBridgeService = AgyBridgeServi
         }
     }
 
-    private suspend fun nativeSession(): RustLocalBridge.Session =
+    private suspend fun nativeSession(): RustOpenCodeRuntime.Connection =
         RustOpenCodeRuntime.session(nativeContext())
     private val jsonType = "application/json".toMediaType()
 
