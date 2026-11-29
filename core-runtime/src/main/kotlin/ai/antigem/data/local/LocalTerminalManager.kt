@@ -72,7 +72,8 @@ class LocalPtySession(
     superviseOwnedTerminal: Boolean = false,
     internal val persistentTerminalId: String? = null,
     restoringTerminal: Boolean = false,
-    val hostTarget: HostTerminalTarget? = null
+    val hostTarget: HostTerminalTarget? = null,
+    initialEnvironment: Map<String, String> = emptyMap()
 ) : TerminalSessionClient {
     private val TAG = "AntiGemTerminal"
 
@@ -139,6 +140,9 @@ class LocalPtySession(
     private var debouncedInfoJob: Job? = null
 
     init {
+        require(initialEnvironment.isEmpty() || (!isSsh && this.runtime is RuntimeEnvironment.Owned)) {
+            "Dedicated environment overrides require an owned local runtime"
+        }
         Log.d(
             TAG,
             "[$id] Initializing session: name=$name, isSsh=$isSsh, winIdx=$tmuxWindowIndex, paneId=$initialPaneId, dir=$workingDirectory"
@@ -171,10 +175,10 @@ class LocalPtySession(
             val baseLaunch = when (activeRuntime) {
                 is RuntimeEnvironment.Native -> activeRuntime.plan(RuntimeLaunchRequest(
                     initialCommand?.let { listOf("/system/bin/sh", "-c", it) } ?: listOf("/system/bin/sh", "-i"),
-                    workingDirectory))
+                    workingDirectory, initialEnvironment))
                 is RuntimeEnvironment.IndependentLinux -> activeRuntime.plan(RuntimeLaunchRequest(
                     initialCommand?.let { listOf("/bin/sh", "-c", it) } ?: activeRuntime.terminalArgv(),
-                    workingDirectory))
+                    workingDirectory, initialEnvironment))
                 else -> activeRuntime.ptyLaunch(
                     workingDirectory.takeIf { initialWorkingDir != null }, initialCommand, execShellAfterCommand, forceShell, safeCols, safeRows, bridgeLog
                 )
@@ -1109,10 +1113,13 @@ object LocalTerminalManager {
         title: String,
         tmuxSessionName: String,
         workingDirectory: String?,
-        command: String
+        command: String,
+        localRuntime: RuntimeEnvironment? = null,
+        environment: Map<String, String> = emptyMap()
     ): LocalPtySession {
         val app = context.applicationContext
-        val ssh = SshPtyEnvironment.selected(app)
+        require(environment.isEmpty() || localRuntime is RuntimeEnvironment.Owned)
+        val ssh = if (localRuntime == null) SshPtyEnvironment.selected(app) else null
         return withContext(Dispatchers.Main.immediate) {
             LocalPtySession(
                 id = id,
@@ -1128,6 +1135,8 @@ object LocalTerminalManager {
                 initialCommand = command,
                 execShellAfterCommand = false,
                 superviseOwnedTerminal = true,
+                runtime = localRuntime,
+                initialEnvironment = environment,
                 initialCols = lastKnownCols,
                 initialRows = lastKnownRows,
                 initialWidthPx = lastKnownWidthPx,
