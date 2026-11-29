@@ -54,6 +54,7 @@ private fun AgyAcpAccountPage(onBack: () -> Unit) {
     var busy by remember { mutableStateOf(false) }
     var signingIn by remember { mutableStateOf(false) }
     var failure by remember { mutableStateOf<String?>(null) }
+    var historyResult by remember(runtime.id, account?.email) { mutableStateOf<String?>(null) }
     var terminal by remember { mutableStateOf<LocalPtySession?>(null) }
     var terminalOperation by remember { mutableStateOf<String?>(null) }
     val loginUrl by backend.agyLoginUrl.collectAsState()
@@ -215,6 +216,26 @@ private fun AgyAcpAccountPage(onBack: () -> Unit) {
             else -> DsSettingsRow(title = "验证 ACP 连接", icon = DsRoundedIcons.Refresh,
                 enabled = !busy && !installing, showChevron = true, onClick = { refresh(verify = true) })
             }
+        }
+        if (cliAvailable == true && account?.state == "authenticated") {
+            DsSettingsGroup(1) {
+                DsSettingsRow(title = "同步 CLI 历史会话",
+                    enabled = !busy && !installing && terminal == null,
+                    showChevron = true, onClick = {
+                        run {
+                            historyResult = null
+                            try {
+                                val result = backend.syncAgyNativeHistory()
+                                historyResult = "新增 ${result.imported} 个，已有 ${result.existing} 个，跳过 ${result.skipped} 个。请在历史对话中打开。"
+                            } catch (cancelled: CancellationException) {
+                                throw cancelled
+                            } catch (failure: Exception) {
+                                historyResult = failure.message ?: "无法同步 CLI 历史会话。"
+                            }
+                        }
+                    })
+            }
+            historyResult?.let { DsHintBanner(text = it) }
         }
         if (account?.canLogout == true && account?.state != "unauthenticated") {
             DsSettingsGroup(1) {
