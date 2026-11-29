@@ -72,12 +72,21 @@ object RustCodexRuntime {
         return "/" + root.toPath().relativize(host.toPath()).toString()
     }
 
+    private fun stopLocked() {
+        val binding = active
+        if (binding?.session?.isAlive == true) binding.session.stopCodex()
+        active = null
+    }
+
     suspend fun stop() = withContext(Dispatchers.IO) {
+        lock.withLock { stopLocked() }
+    }
+
+    /** Hold the same lease as binding() until the selected environment is committed. */
+    internal suspend fun applyRuntimeSelection(apply: suspend () -> Unit) {
         lock.withLock {
-            val binding = active
-            if (binding?.session?.isAlive == true) binding.session.stopCodex()
-            active = null
-            Unit
+            withContext(Dispatchers.IO) { stopLocked() }
+            apply()
         }
     }
 
