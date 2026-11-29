@@ -27,6 +27,9 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
@@ -270,19 +273,23 @@ class OpenCodeChatBackend(
         eventsJob = backendScope.launch(worker) {
             client.events(
                 onConnected = {
-                    backendScope.launch(worker) {
+                    withContext(worker) {
                         connected = true
                         if (_state.value != OpenCodeState.READY) refreshStatus()
                         resync()
                     }
                 },
                 onDisconnected = { e ->
-                    connected = false
-                    if (e is OpenCodeUnavailableException) {
-                        _state.value = if (e.disabled) OpenCodeState.DISABLED else OpenCodeState.OUTDATED
-                    } else if (_state.value == OpenCodeState.READY) {
-                        // the stream dropped (bridge stopped?): READY is never re-checked otherwise, so the dot stayed green
-                        backendScope.launch(worker) { if (_state.value == OpenCodeState.READY) refreshStatus() }
+                    withContext(worker) {
+                        connected = false
+                        if (e is OpenCodeUnavailableException) {
+                            _state.value = if (e.disabled) OpenCodeState.DISABLED else OpenCodeState.OUTDATED
+                        } else if (_state.value == OpenCodeState.READY) {
+                            _state.value = OpenCodeState.OFFLINE
+                        }
+                        if (transcript.isTurnActive) {
+                            _notice.value = "事件连接中断，正在重新同步 CLI 状态…"
+                        }
                     }
                 }
             ).collect { handleEvent(it) }
@@ -293,10 +300,19 @@ class OpenCodeChatBackend(
     fun stop() {
         loopJob?.cancel(); loopJob = null
         eventsJob?.cancel(); eventsJob = null
+        watchdogJob?.cancel(); watchdogJob = null
+        connected = false
+        _state.value = OpenCodeState.DISABLED
+        _status.value = null
         detach()
         _conversations.value = emptyList()
         backendScope.launch(worker) {
+            if (ai.antigem.data.local.RustOpenCodeRuntime.isAgentEnabled(application)) return@launch
             localConversations.clear()
+            lastServerList = emptyList()
+            running.clear()
+            retriesBySession.clear()
+            synchronized(created) { created.clear() }
             runCatching { ai.antigem.data.local.RustOpenCodeRuntime.stopIfDisabled(application) }
         }
     }
@@ -585,10 +601,14 @@ class OpenCodeChatBackend(
         val roots = res.obj().a("data").orEmpty().mapNotNull { it.obj() }
         val children = all.obj().a("data").orEmpty().mapNotNull { it.obj() }.filter { !it.str("parentID").isNullOrBlank() }
         val list = (roots + children).mapNotNull { s -> conversationOf(s, active) }.distinctBy { it.id }
-        backendScope.launch(worker) {
+        withContext(worker) {
+            currentCoroutineContext().ensureActive()
             synchronized(created) { list.forEach { created.add(it.id) } }
-            running.clear()
-            active?.keys?.let { running.addAll(it) }
+            // A failed active-status request is not evidence that all turns stopped.
+            if (active != null) {
+                running.clear()
+                running.addAll(active.keys)
+            }
             val serverIds = list.map { it.id }.toSet()
             localConversations.keys.removeAll(serverIds)
             publishConversations(list)
@@ -704,19 +724,26 @@ class OpenCodeChatBackend(
             if (page.isEmpty() || next.isNullOrBlank() || ++pages >= 10) break
             res = client.get("/session/$id/message?limit=200&cursor=${java.net.URLEncoder.encode(next, "UTF-8")}")
         }
-        val active = client.get("/session/active").getOrNull().obj().o("data")?.containsKey(id) == true
+        val activeStatus = client.get("/session/active").getOrNull().obj().o("data")
+        if (activeStatus == null) {
+            if (attachedId == id) _notice.value = "暂无法确认 CLI 任务状态，等待重新同步。"
+            return
+        }
+        val active = activeStatus.containsKey(id)
         val sessionInfo = client.get("/session/$id").getOrNull().obj().o("data")
-        val perms = client.get("/session/$id/permission").getOrNull().obj().a("data").orEmpty().mapNotNull { it.obj() }
-        val forms = client.get("/session/$id/form").getOrNull().obj().a("data").orEmpty().mapNotNull { it.obj() }
+        val perms = client.get("/session/$id/permission").getOrNull().obj().a("data")?.mapNotNull { it.obj() }
+        val forms = client.get("/session/$id/form").getOrNull().obj().a("data")?.mapNotNull { it.obj() }
         if (attachedId != id) return
         // a turn started while this was loading (a message sent right after the last reply): the snapshot is older than
         // what is on screen, and the turn's end loads it again
         if (!active && transcript.isTurnActive && turnStartedAt > reloadStartedAt) return
         transcript.loadHistory(items, active)
-        transcript.pendingPermissions.clear()
-        transcript.pendingForms.clear()
-        for (p in perms) permissionOf(p)?.let { transcript.addPermission(it) }
-        for (f in forms) {
+        if (perms != null) {
+            transcript.pendingPermissions.clear()
+            for (p in perms) permissionOf(p)?.let { transcript.addPermission(it) }
+        }
+        if (forms != null) transcript.pendingForms.clear()
+        for (f in forms.orEmpty()) {
             if (f.o("state").str("status")?.let { it != "pending" } == true) continue
             val fid = f.str("id") ?: continue
             transcript.addForm(OpenCodeTranscript.Form(fid, id, f.str("title").orEmpty(), f.a("fields").orEmpty().mapNotNull { it.obj() },
@@ -1348,7 +1375,9 @@ class OpenCodeChatBackend(
         return if (path.isBlank()) "" else if (path.startsWith("file://")) path else "file://$path"
     }
 
-    private fun workspacePath(conv: Conversation): String? = conv.workspaceUri.removePrefix("file://").takeIf { it.startsWith("/") }
+    private fun workspacePath(conv: Conversation): String? =
+        (conv.workingDirectory ?: conv.workspaceUri.removePrefix("file://")).takeIf { it.startsWith("/") }
+            ?.let { ai.antigem.data.local.RuntimeEnvironments.projectPathForCurrent(application, it) }
 
     /** OpenCode's model reference: {id, providerID, variant}; no variant = the model's default thinking. */
     private fun modelRefJson(modelId: String, variant: String? = null): JsonObject? {
