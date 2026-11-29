@@ -103,7 +103,11 @@ object LocalServerManager {
     }
 
     private fun stopRustHostLocked() {
-        val session = rustHost ?: return
+        val session = rustHost
+        if (session == null) {
+            _rustHostStatus.value = LocalServerStatus.Stopped()
+            return
+        }
         _rustHostStatus.value = LocalServerStatus.Stopping
         rustHost = null
         try {
@@ -116,7 +120,7 @@ object LocalServerManager {
 
     private fun startRustHostLocked(context: Context): RustLocalBridge.Session {
         check(rustHostAvailable(context)) { "Rust host is unavailable for this connection" }
-        rustHost?.takeIf { it.isAlive }?.let { return it }
+        rustHost?.takeIf { it.isAlive && _rustHostStatus.value is LocalServerStatus.Running }?.let { return it }
         _rustHostStatus.value = LocalServerStatus.Starting
         try {
             rustHost?.close()
@@ -125,11 +129,32 @@ object LocalServerManager {
             check(session.healthy()) { "Rust host did not pass its health check" }
             _rustHostStatus.value = LocalServerStatus.Running()
             managerScope.launch {
-                while (session.isAlive) delay(500)
+                var failures = 0
+                while (session.isAlive && rustHost === session) {
+                    delay(5_000)
+                    if (!session.isAlive || rustHost !== session) break
+                    val healthy = try {
+                        session.healthy()
+                    } catch (cancelled: CancellationException) {
+                        throw cancelled
+                    } catch (failure: Exception) {
+                        false
+                    }
+                    failures = if (healthy) 0 else failures + 1
+                    rustHostLock.withLock {
+                        if (rustHost === session && session.isAlive) {
+                            if (failures >= 2) {
+                                _rustHostStatus.value = LocalServerStatus.Error("Rust host health check failed")
+                            } else if (healthy && _rustHostStatus.value is LocalServerStatus.Error) {
+                                _rustHostStatus.value = LocalServerStatus.Running()
+                            }
+                        }
+                    }
+                }
                 rustHostLock.withLock {
                     if (rustHost === session) {
                         rustHost = null
-                        _rustHostStatus.value = LocalServerStatus.Stopped()
+                        _rustHostStatus.value = LocalServerStatus.Error("Rust host exited unexpectedly")
                     }
                 }
             }
