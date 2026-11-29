@@ -165,12 +165,7 @@ class SharedMcpManager(
                 def.id to AgentKind.entries.associateWith { agent ->
                     when {
                         scope == null -> SharedMcpState.UNAVAILABLE
-                        agent == AgentKind.AGY && agyAcpSelected() -> when {
-                            !available(agent) || def.remote ||
-                                !AcpPreferences.get(app).agySessionMcpCompatibility -> SharedMcpState.UNAVAILABLE
-                            agyAcpAssignment(scope) in def.assignments -> SharedMcpState.PENDING_SESSION
-                            else -> SharedMcpState.OFF
-                        }
+                        agent == AgentKind.AGY && agyAcpSelected() -> SharedMcpState.UNAVAILABLE
                         else -> state(def, agent, scope, configs[agent])
                     }
                 }
@@ -216,17 +211,13 @@ class SharedMcpManager(
             val list = load()
             val def = list.single { it.id == id }
             if (agent == AgentKind.AGY && agyAcpSelected()) {
-                check(!enable || AcpPreferences.get(app).agySessionMcpCompatibility) {
-                    "AGY 默认由 CLI 原生管理 MCP，请使用 /mcp 或原生 mcp_config.json；如确需软件侧注入，请启用 ACP 兼容设置。"
-                }
-                check(available(agent) && !def.remote) {
-                    "AGY ACP HTTP MCP capability is not verified; only stdio assignment is currently available"
+                check(!enable) {
+                    "AGY 由 CLI 原生管理 MCP，请使用 /mcp 或原生 mcp_config.json。"
                 }
                 checkScope(scope)
                 check(agyAcpSelected()) { "AGY protocol changed; reopen shared MCP settings" }
                 val key = agyAcpAssignment(scope)
-                val next = if (enable) def.assignments + key else def.assignments - key
-                save(list.map { if (it.id == id) def.copy(assignments = next) else it })
+                save(list.map { if (it.id == id) def.copy(assignments = def.assignments - key) else it })
                 return@withLock
             }
             check(agent != AgentKind.AGY || !agyOtherAcpSelected()) { "Custom ACP provider is not the native AGY target" }
@@ -318,17 +309,6 @@ class SharedMcpManager(
             }
         }
 
-        /** Resolve only explicit ACP assignments for this guest. Never persist credentials in a transcript. */
-        internal suspend fun agyAcpServers(context: Context, runtimeId: String, privateServers: JsonArray): JsonArray =
-            withContext(Dispatchers.IO) {
-                mutex.withLock {
-                    check(!AuthPreferences.isRemoteEndpoint() && RuntimeEnvironments.current(context).id == runtimeId) {
-                        "AGY runtime changed before MCP session setup"
-                    }
-                    if (!AcpPreferences.get(context).agySessionMcpCompatibility) JsonArray(emptyList())
-                    else mergeAgyAcpServers(loadCatalog(context), runtimeId, privateServers)
-                }
-            }
     }
 }
 
