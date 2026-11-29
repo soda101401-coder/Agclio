@@ -13,7 +13,7 @@ use axum::{
 use serde::Deserialize;
 use serde_json::{json, Value};
 use std::{
-    collections::{BTreeMap, VecDeque},
+    collections::{BTreeMap, BTreeSet, VecDeque},
     io,
     process::Stdio,
     sync::{Arc, atomic::{AtomicU64, Ordering}},
@@ -47,6 +47,7 @@ pub(crate) struct Codex {
     binary: Arc<str>,
     rollout: Option<RolloutPaths>,
     generation: u64,
+    subscription_gate: Arc<Mutex<()>>,
     stop_requested: watch::Sender<bool>,
     reaped: watch::Receiver<bool>,
 }
@@ -60,6 +61,36 @@ struct Session {
     event_bytes: usize,
     calls: BTreeMap<u64, oneshot::Sender<Value>>,
     pending: BTreeMap<String, (Value, Value)>,
+    subscribed: BTreeSet<String>,
+}
+
+fn thread_id(value: &Value) -> Option<&str> {
+    value["threadId"].as_str().or_else(|| value["thread"]["id"].as_str()).filter(|id| !id.is_empty())
+}
+
+// Same contract as the old Go manager: reading stored history is not a subscription.
+fn needs_subscription(method: &str) -> bool {
+    matches!(method, "turn/start" | "thread/queue/add" | "thread/queue/start" |
+        "thread/compact/start" | "thread/shellCommand" | "review/start" | "thread/settings/update")
+}
+
+fn changes_subscription(method: &str) -> bool {
+    matches!(method, "thread/start" | "thread/resume" | "thread/fork" |
+        "thread/unsubscribe" | "thread/archive" | "thread/delete" | "thread/revert")
+}
+
+fn track_subscription(session: &mut Session, method: &str, params: &Value, result: &Value) {
+    match method {
+        "thread/start" | "thread/resume" | "thread/fork" => {
+            if let Some(id) = thread_id(result) {
+                session.subscribed.insert(id.to_owned());
+            }
+        }
+        "thread/unsubscribe" | "thread/archive" | "thread/delete" | "thread/revert" => {
+            if let Some(id) = thread_id(params) { session.subscribed.remove(id); }
+        }
+        _ => {}
+    }
 }
 
 #[derive(Deserialize)]
@@ -182,6 +213,7 @@ impl Codex {
             binary: plan.label.into(),
             rollout: plan.rollout,
             generation: next_generation(),
+            subscription_gate: Arc::new(Mutex::new(())),
             stop_requested: shutdown.clone(),
             reaped,
         };
@@ -215,6 +247,7 @@ impl Codex {
                 session.running = false;
                 session.calls.clear();
                 session.pending.clear();
+                session.subscribed.clear();
                 let frame = receiver.state_frame(&session, "exited", reason);
                 let _ = receiver.events.send(frame);
             }
@@ -230,7 +263,8 @@ impl Codex {
         });
         let init = server.call("initialize", json!({
             "clientInfo": {"name": "antigem", "title": "Agclio", "version": crate::version()},
-            "capabilities": {"experimentalApi": true, "requestAttestation": false}
+            "capabilities": {"experimentalApi": true, "requestAttestation": false,
+                "optOutNotificationMethods": ["turn/moderationMetadata", "rawResponseItem/completed", "rawResponse/completed"]}
         }), Duration::from_secs(45)).await;
         if init["success"] != true {
             server.stop().await?;
@@ -311,6 +345,34 @@ impl Codex {
             .unwrap_or_else(|_| failed("Codex app-server transport stopped"))
     }
 
+    async fn call_subscribed(&self, method: &str, params: Value, limit: Duration) -> Value {
+        if changes_subscription(method) || needs_subscription(method) {
+            let gate = self.subscription_gate.lock().await;
+            if needs_subscription(method) {
+                if let Some(id) = thread_id(&params) {
+                    let subscribed = self.inner.lock().await.subscribed.contains(id);
+                    if !subscribed {
+                        let resume_params = json!({"threadId": id, "excludeTurns": true});
+                        let resumed = self.call("thread/resume", resume_params.clone(), limit).await;
+                        if resumed["success"] != true { return resumed; }
+                        let mut session = self.inner.lock().await;
+                        track_subscription(&mut session, "thread/resume", &resume_params, &resumed["result"]);
+                    }
+                }
+                // The actual work must not hold the subscription lock:
+                // approvals, cancellation and other threads remain independent.
+                drop(gate);
+                return self.call(method, params, limit).await;
+            }
+            let result = self.call(method, params.clone(), limit).await;
+            if result["success"] == true {
+                track_subscription(&mut *self.inner.lock().await, method, &params, &result["result"]);
+            }
+            return result;
+        }
+        self.call(method, params, limit).await
+    }
+
     async fn receive(&self, value: Value) {
         let mut session = self.inner.lock().await;
         let Some(method) = value["method"].as_str() else {
@@ -352,9 +414,18 @@ impl Codex {
             session.pending.insert(key, (id.clone(), pending));
         } else if method == "serverRequest/resolved" {
             let id = &value["params"]["requestId"];
-            session
-                .pending
-                .retain(|_, (pending_id, _)| pending_id != id);
+            let key = session.pending.iter()
+                .find(|(_, (pending_id, _))| pending_id == id).map(|(key, _)| key.clone());
+            if let Some(key) = key {
+                session.pending.remove(&key);
+                frame["key"] = json!(key);
+            }
+        } else if method == "thread/started" {
+            if let Some(id) = thread_id(&value["params"]) {
+                session.subscribed.insert(id.to_owned());
+            }
+        } else if matches!(method, "thread/closed" | "thread/deleted") {
+            if let Some(id) = thread_id(&value["params"]) { session.subscribed.remove(id); }
         }
         session.next_seq += 1;
         let frame: Arc<str> = frame.to_string().into();
@@ -488,7 +559,7 @@ async fn rpc(Extension(codex): Extension<Codex>, Json(request): Json<Rpc>) -> Js
         return Json(json!({"success": false, "error": "Invalid Codex RPC method"}));
     }
     let limit = Duration::from_millis(request.timeout_ms.unwrap_or(120_000).clamp(1, 600_000));
-    Json(codex.call(&request.method, request.params, limit).await)
+    Json(codex.call_subscribed(&request.method, request.params, limit).await)
 }
 
 async fn requests(Extension(codex): Extension<Codex>) -> Json<Value> {
@@ -556,4 +627,25 @@ async fn websocket(
             }
         }
     })
+}
+
+#[cfg(test)]
+mod subscription_tests {
+    use super::*;
+
+    #[test]
+    fn historical_reads_do_not_subscribe_but_execution_requires_resume() {
+        let mut state = Session::default();
+        let params = json!({"threadId": "stored"});
+        let result = json!({"thread": {"id": "stored"}});
+        assert!(!needs_subscription("thread/read"));
+        assert!(needs_subscription("turn/start"));
+        assert!(needs_subscription("thread/shellCommand"));
+        track_subscription(&mut state, "thread/read", &params, &result);
+        assert!(!state.subscribed.contains("stored"));
+        track_subscription(&mut state, "thread/resume", &params, &result);
+        assert!(state.subscribed.contains("stored"));
+        track_subscription(&mut state, "thread/revert", &params, &Value::Null);
+        assert!(!state.subscribed.contains("stored"));
+    }
 }
