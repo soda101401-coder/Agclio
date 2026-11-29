@@ -1379,6 +1379,117 @@ class CodexChatBackend(
         return writeNativeHookState(hook, "trusted_hash", JsonPrimitive(hash))
     }
 
+    data class NativeFeature(
+        val name: String, val stage: String, val title: String, val description: String,
+        val enabled: Boolean, val defaultEnabled: Boolean
+    )
+    data class NativeFeatureWrite(val features: List<NativeFeature>, val overridden: Boolean)
+
+    /** Server-advertised feature inventory, scoped to the server's defaults for new threads. */
+    suspend fun nativeFeatures(): Result<List<NativeFeature>> = runCatching {
+        val result = linkedMapOf<String, NativeFeature>()
+        val seen = mutableSetOf<String>()
+        var cursor: String? = null
+        repeat(10) {
+            val response = client.rpc("experimentalFeature/list", buildJsonObject {
+                put("limit", 100)
+                cursor?.let { put("cursor", it) }
+            }).getOrThrow()
+            val page = response.obj().a("data") ?: error("Invalid Codex features response")
+            check(page.size <= 100) { "Unexpected feature page size" }
+            for (entry in page.mapNotNull { it.obj() }) {
+                val name = entry.str("name") ?: continue
+                val enabled = entry.str("enabled")?.toBooleanStrictOrNull() ?: continue
+                val defaultEnabled = entry.str("defaultEnabled")?.toBooleanStrictOrNull() ?: continue
+                result[name] = NativeFeature(name, entry.str("stage").orEmpty(),
+                    entry.str("displayName") ?: name, entry.str("description").orEmpty(), enabled, defaultEnabled)
+            }
+            val next = response.obj().str("nextCursor")
+            if (next.isNullOrBlank() || next == "null") return@runCatching result.values.toList()
+            check(seen.add(next)) { "Repeated feature pagination cursor" }
+            cursor = next
+        }
+        error("Feature discovery exceeded 10 pages")
+    }.onFailure { if (it is kotlinx.coroutines.CancellationException) throw it }
+
+    /** Persist only advertised beta features using the official TUI's config write/readback contract. */
+    suspend fun setNativeFeature(name: String, enabled: Boolean): Result<NativeFeatureWrite> = runCatching {
+        val feature = nativeFeatures().getOrThrow().singleOrNull { it.name == name && it.stage == "beta" }
+            ?: error("This feature is no longer advertised as beta.")
+        val value = if (enabled || feature.defaultEnabled || name == "daemon_auto_start") JsonPrimitive(enabled) else JsonNull
+        val response = client.rpc("config/batchWrite", buildJsonObject {
+            put("edits", buildJsonArray {
+                add(buildJsonObject {
+                    put("keyPath", "features." + JsonPrimitive(name).toString())
+                    put("value", value)
+                    put("mergeStrategy", "replace")
+                })
+            })
+            put("reloadUserConfig", true)
+        }).getOrThrow()
+        val status = response.obj().str("status")
+        check(status == "ok" || status == "okOverridden") { "Unknown config write outcome; refresh before retrying." }
+        val features = nativeFeatures().getOrThrow()
+        NativeFeatureWrite(features, status == "okOverridden" ||
+            features.none { it.name == name && it.enabled == enabled })
+    }.onFailure { if (it is kotlinx.coroutines.CancellationException) throw it }
+
+    data class NativePermissionProfile(val id: String, val description: String?, val allowed: Boolean)
+    data class NativePolicy(
+        val profiles: List<NativePermissionProfile>?,
+        val restrictions: Map<String, String>,
+        val featureRequirements: Map<String, Boolean>,
+        val diagnostics: List<String>
+    )
+
+    /** Read effective policy; expose only safe, relevant fields, never provider credentials/config dumps. */
+    suspend fun nativePolicy(): Result<NativePolicy> = runCatching {
+        val cwd = store.currentConversation.value?.takeIf { it.agent == AgentKind.CODEX }?.let { executionDirectory(it) }
+        val diagnostics = mutableListOf<String>()
+        val restrictions = linkedMapOf<String, String>()
+        val featureRequirements = linkedMapOf<String, Boolean>()
+        val response = client.rpc("configRequirements/read", buildJsonObject {})
+        response.onSuccess { raw ->
+            val requirements = raw.obj().o("requirements")
+            listOf("allowedApprovalPolicies", "allowedSandboxModes", "allowedPermissionProfiles",
+                "defaultPermissions", "allowManagedHooksOnly", "allowRemoteControl",
+                "allowLoginShell", "allowedWebSearchModes", "allowBrowserAndComputerUse").forEach { key ->
+                requirements?.get(key)?.takeUnless { it == JsonNull }?.let { restrictions[key] = it.toString() }
+            }
+            requirements?.o("featureRequirements")?.forEach { (key, value) ->
+                (value as? JsonPrimitive)?.content?.toBooleanStrictOrNull()?.let { featureRequirements[key] = it }
+            }
+        }.onFailure { diagnostics.add("configRequirements/read: " + it.message) }
+        val profiles = runCatching {
+            val values = linkedMapOf<String, NativePermissionProfile>()
+            val seen = mutableSetOf<String>()
+            var cursor: String? = null
+            repeat(10) {
+                val raw = client.rpc("permissionProfile/list", buildJsonObject {
+                    put("limit", 100)
+                    cwd?.let { put("cwd", it) }
+                    cursor?.let { put("cursor", it) }
+                }).getOrThrow()
+                val page = raw.obj().a("data") ?: error("Invalid permission profile response")
+                check(page.size <= 100)
+                for (item in page.mapNotNull { it.obj() }) {
+                    val id = item.str("id") ?: continue
+                    val allowed = item.str("allowed")?.toBooleanStrictOrNull() ?: continue
+                    values[id] = NativePermissionProfile(id, item.str("description"), allowed)
+                }
+                val next = raw.obj().str("nextCursor")
+                if (next.isNullOrBlank() || next == "null") return@runCatching values.values.toList()
+                check(seen.add(next)) { "Repeated permission profile cursor" }
+                cursor = next
+            }
+            error("Permission profile discovery exceeded 10 pages")
+        }.onFailure {
+            if (it is kotlinx.coroutines.CancellationException) throw it
+            diagnostics.add("permissionProfile/list: " + it.message)
+        }.getOrNull()
+        NativePolicy(profiles, restrictions, featureRequirements, diagnostics)
+    }.onFailure { if (it is kotlinx.coroutines.CancellationException) throw it }
+
     private var skillsJob: Job? = null
 
     data class NativeSkill(

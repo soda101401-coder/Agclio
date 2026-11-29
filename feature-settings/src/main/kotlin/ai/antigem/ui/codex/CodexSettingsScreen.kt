@@ -92,6 +92,7 @@ enum class CodexSettingsPage(val titleRes: Int, val subtitleRes: Int) {
     PLUGINS(R.string.android_dev_screen_plugins, R.string.agent_settings_install_plugins_from_codex_catalog_or_any_github_marketplace),
     SKILLS(R.string.agent_settings_skills, R.string.agent_settings_add_skills_from_github_update_or_remove_them),
     HOOKS(R.string.codex_hooks_title, R.string.codex_hooks_subtitle),
+    FEATURES(R.string.codex_features_title, R.string.codex_features_subtitle),
     SERVER(R.string.codex_settings_screen_server_install, R.string.agent_settings_install_update_and_restart_codex)
 }
 
@@ -126,7 +127,8 @@ fun CodexSettingsGroup(backend: CodexChatBackend, cardBg: Color, onOpen: (CodexS
                 row(CodexSettingsPage.MCP, DsRoundedIcons.Mcp, mcp?.takeIf { it > 0 }?.let { "$it 个服务" }),
                 row(CodexSettingsPage.PLUGINS, DsRoundedIcons.Extensions),
                 row(CodexSettingsPage.SKILLS, DsRoundedIcons.Skills),
-                row(CodexSettingsPage.HOOKS, DsRoundedIcons.Security)
+                row(CodexSettingsPage.HOOKS, DsRoundedIcons.Security),
+                row(CodexSettingsPage.FEATURES, DsRoundedIcons.Extensions)
             ),
             listOf(
                 row(CodexSettingsPage.SERVER, DsRoundedIcons.Server,
@@ -153,6 +155,10 @@ fun CodexSettingsScreen(
     }
     if (page == CodexSettingsPage.PLUGINS) {
         CodexPluginsPage(backend)
+        return
+    }
+    if (page == CodexSettingsPage.FEATURES) {
+        CodexFeaturesPage(backend)
         return
     }
     if (page == CodexSettingsPage.HOOKS) {

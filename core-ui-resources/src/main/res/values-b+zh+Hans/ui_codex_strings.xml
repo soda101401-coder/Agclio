@@ -62,4 +62,6 @@
     <string name="codex_chat_ui_continue">"继续"</string>
     <string name="codex_hooks_title">Hooks</string>
     <string name="codex_hooks_subtitle">原生生命周期钩子与信任管理</string>
+    <string name="codex_features_title">原生功能</string>
+    <string name="codex_features_subtitle">实验功能与有效权限策略</string>
 </resources>

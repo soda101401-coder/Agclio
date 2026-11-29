@@ -62,4 +62,6 @@
     <string name="codex_chat_ui_continue">"Continue"</string>
     <string name="codex_hooks_title">Hooks</string>
     <string name="codex_hooks_subtitle">Native lifecycle hooks and trust</string>
+    <string name="codex_features_title">Native features</string>
+    <string name="codex_features_subtitle">Experimental features and effective policy</string>
 </resources>
