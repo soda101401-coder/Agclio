@@ -31,6 +31,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
@@ -47,7 +48,9 @@ import androidx.compose.ui.unit.sp
 import ai.antigem.data.agent.acp.AcpChatBackend
 import ai.antigem.data.agent.acp.AcpPreferences
 import ai.antigem.data.agent.acp.AcpProvider
+import ai.antigem.data.local.LocalCliJobs
 import ai.antigem.data.local.RuntimeEnvironments
+import ai.antigem.data.remote.BridgeInfo
 import ai.antigem.domain.model.AgentKind
 import ai.antigem.theme.AntiGemDesign
 import ai.antigem.theme.AppColors
@@ -70,6 +73,8 @@ import ai.antigem.ui.designsystem.dsHighContrastFill
 import ai.antigem.ui.designsystem.dsOnHighContrastFill
 import ai.antigem.ui.designsystem.dsSoftSelectedFill
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
@@ -178,13 +183,24 @@ internal fun AcpSettings(enabled: Set<AgentKind>) {
                     .collectAsState(initial = RuntimeEnvironments.current(context))
                 enabledList.forEachIndexed { index, agent ->
                     val builtIn = AcpPreferences.builtIn(agent)
-                    val builtInInstalled = remember(builtIn, runtime) {
-                        val bin = builtIn?.command?.firstOrNull() ?: return@remember false
-                        runtime.isInstalled && runtime.supportsStdio && runCatching {
-                            runtime.resolveExecutable(bin, runtime.homePath)
-                        }.isSuccess
-                    }
                     var selected by remember(preferences, agent) { mutableStateOf(preferences.selection(agent)) }
+                    val agyJob by BridgeInfo.job.collectAsState()
+                    val agyCompletion = agyJob?.takeUnless { it.running }.takeIf { agent == AgentKind.AGY }
+                    val builtInInstalled by produceState<Boolean?>(null, builtIn, runtime, selected, agyCompletion) {
+                        value = null
+                        val bin = builtIn?.command?.firstOrNull()
+                        if (selected == "acp" && bin != null) {
+                            value = withContext(Dispatchers.IO) {
+                                val executor = if (agent == AgentKind.AGY) RuntimeEnvironments.requireRustStdio(runtime) else runtime
+                                executor.isInstalled && executor.supportsStdio && try {
+                                    executor.resolveExecutable(bin, executor.homePath)
+                                    true
+                                } catch (_: java.io.IOException) {
+                                    false
+                                }
+                            }
+                        }
+                    }
                     val options = buildList {
                         add("" to "原生")
                         if (builtIn != null) add("acp" to "ACP")
@@ -225,7 +241,11 @@ internal fun AcpSettings(enabled: Set<AgentKind>) {
                             AgyAcpAccountEntry()
                         }
 
-                        if (selected == "acp" && builtIn != null && !builtInInstalled) {
+                        if (selected == "acp" && builtInInstalled == false && agent == AgentKind.AGY &&
+                            LocalCliJobs.available(context)
+                        ) {
+                            AgyCliCard()
+                        } else if (selected == "acp" && builtInInstalled == false) {
                             val guide = builtInAcpDownloadInfo(agent)
                             if (guide != null) {
                                 Spacer(Modifier.height(8.dp))

@@ -5,6 +5,8 @@ import ai.antigem.ui.designsystem.dsGroupedCanvasColor
 import ai.antigem.ui.designsystem.DsRoundedIcons
 
 import ai.antigem.core.resources.R
+import ai.antigem.data.agent.acp.AcpPreferences
+import ai.antigem.domain.model.AgentKind
 import ai.antigem.data.local.BootstrapSource
 import ai.antigem.data.local.InstallMode
 import ai.antigem.data.local.LinuxEnvironmentManager
@@ -176,6 +178,7 @@ fun FullScreenLocalToolsInstaller(
                                     LinuxEnvironmentManager.prepareCliReuse(context, ubuntu)
                                     authPreferences.setEnvironmentType(RuntimeEnvironments.independentSelection(ubuntu))
                                     authPreferences.applyLocalRuntimeUrls(chroot = false)
+                                    AcpPreferences.get(context).selectIfUnset(AgentKind.AGY, "acp")
                                 }
                                 onComplete()
                             } catch (cancelled: CancellationException) {

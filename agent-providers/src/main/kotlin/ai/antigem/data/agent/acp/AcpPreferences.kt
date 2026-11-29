@@ -62,6 +62,12 @@ class AcpPreferences private constructor(context: Context) {
 
     fun selection(agent: AgentKind): String = prefs.getString(agent.name, null).orEmpty()
 
+    @Synchronized
+    fun selectIfUnset(agent: AgentKind, provider: String) {
+        if (!prefs.contains(agent.name)) select(agent, provider)
+    }
+
+    @Synchronized
     fun select(agent: AgentKind, provider: String) {
         prefs.edit().putString(agent.name, provider).apply()
     }
