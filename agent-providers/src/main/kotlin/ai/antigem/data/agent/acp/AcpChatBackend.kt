@@ -23,6 +23,10 @@ import ai.antigem.domain.model.ChatMessage
 import ai.antigem.domain.model.Conversation
 import ai.antigem.domain.model.MessageRole
 import ai.antigem.domain.model.TokenUsage
+import ai.antigem.domain.model.SessionUsageSummary
+import ai.antigem.domain.model.MetricSource
+import ai.antigem.domain.model.ContextWindowState
+import ai.antigem.domain.model.MetricValue
 import ai.antigem.domain.model.ToolCall
 import ai.antigem.domain.model.ToolType
 import ai.antigem.protocol.acp.AcpClient
@@ -72,6 +76,7 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
         val continuationPending: Boolean = false,
         val selectedMode: String? = null,
         val agyDisabledTools: List<String>? = null,
+        val contextUsageAtMs: Long = 0L,
     )
 
     data class Approval(val request: JsonObject, val reply: CompletableDeferred<JsonObject>, val id: String = UUID.randomUUID().toString())
@@ -87,6 +92,49 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
         val turnPhase: AgentRunPhase = AgentRunPhase.IDLE,
     ) {
         val approval: Approval? get() = approvals.firstOrNull()
+
+        fun contextSnapshot(): ContextWindowState {
+            val ctx = mapControls(connected).controls.context ?: return ContextWindowState.EMPTY
+            val used = ctx.used.takeIf { it in 0..Int.MAX_VALUE.toLong() }?.toInt()
+            val limit = ctx.limit.takeIf { it in 1..Int.MAX_VALUE.toLong() }?.toInt()
+            val source = if (connected) MetricSource.EXACT else MetricSource.LAST_KNOWN
+            return ContextWindowState(
+                currentTokens = MetricValue(used, if (used == null) MetricSource.UNKNOWN else source, transcript.contextUsageAtMs),
+                maxContextTokens = MetricValue(limit, if (limit == null) MetricSource.UNKNOWN else source, transcript.contextUsageAtMs),
+                modelId = mapControls(connected).controls.modelId.takeIf { it.isNotBlank() },
+                updatedAtMs = transcript.contextUsageAtMs
+            )
+        }
+
+        fun sessionUsageSnapshot(): SessionUsageSummary {
+            // AGY's current prompt reply describes that turn (including its
+            // background wake-ups). Other ACP agents can have different scope.
+            if (transcript.provider.id != "agy") return SessionUsageSummary.EMPTY
+            val replies = transcript.messages.filter { it.role == MessageRole.ASSISTANT && it.tokenUsage != null }
+            val usages = replies.mapNotNull { it.tokenUsage }
+            if (usages.isEmpty()) return SessionUsageSummary.EMPTY
+            // ACP implementations have differed in whether input includes cache
+            // and output includes thought. Only aggregate non-overlapping
+            // reported components, never infer missing request counts.
+            val valid = usages.filter { u ->
+                listOf(u.promptTokens, u.outputTokens, u.reasoningTokens, u.cachedTokens,
+                    u.cacheCreationTokens, u.totalTokens).all { it >= 0 } &&
+                    u.promptTokens.toLong() + u.outputTokens + u.reasoningTokens +
+                        u.cachedTokens + u.cacheCreationTokens == u.totalTokens.toLong()
+            }
+            if (valid.isEmpty()) return SessionUsageSummary.EMPTY
+            return SessionUsageSummary(
+                conversationId = transcript.conversation.id,
+                totalInputTokens = valid.sumOf { it.promptTokens.toLong() },
+                totalOutputTokens = valid.sumOf { it.outputTokens.toLong() },
+                totalReasoningTokens = valid.sumOf { it.reasoningTokens.toLong() },
+                totalCacheReadTokens = valid.sumOf { it.cachedTokens.toLong() },
+                totalCacheWriteTokens = valid.sumOf { it.cacheCreationTokens.toLong() },
+                source = if (valid.size == usages.size && transcript.messages.count { it.role == MessageRole.USER } == usages.size)
+                    MetricSource.EXACT else MetricSource.LAST_KNOWN,
+                updatedAtMs = replies.maxOf { it.createdAt }
+            )
+        }
 
         fun runSnapshot(): AgentRunSnapshot {
             val conversation = transcript.conversation
@@ -1098,6 +1146,12 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
                 record.provider.usesManagedAgyAccount || record.provider.id == "opencode" || !client.canRestoreSession
             )
             executor.restoring = conversation.sessionId.isNotBlank() && !newNativeSession
+            executor.backgroundMessageId = null
+            if (newNativeSession) change(id) { state ->
+                state.copy(transcript = state.transcript.copy(
+                    conversation = state.transcript.conversation.copy(sessionId = ""),
+                    updates = emptyList(), contextUsageAtMs = 0L))
+            }
             executor.replay.clear()
             val metadata = if (record.provider.id == "agy") record.agyDisabledTools?.let {
                 ai.antigem.data.agent.agy.AgyNativeToolsManager.sessionMetadata(it)
@@ -1244,7 +1298,8 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
                 else -> transcript.messages
             }
             transcriptStore.append(id, envelope)
-            val next = transcript.copy(setup = setup, messages = messages, updates = recentAcpUpdates(transcript.updates + envelope))
+            val next = transcript.copy(setup = setup, messages = messages, updates = recentAcpUpdates(transcript.updates + envelope),
+                contextUsageAtMs = if (update?.str("sessionUpdate") == "usage_update") System.currentTimeMillis() else transcript.contextUsageAtMs)
             val now = android.os.SystemClock.elapsedRealtime()
             if (messages !== transcript.messages && (!state.generating || now - executor.lastCheckpoint >= 3_000)) {
                 executor.lastCheckpoint = now
