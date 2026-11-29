@@ -1,6 +1,20 @@
 name: Build zh-CN ARM64 APK
 
 on:
+  push:
+    branches: [refactor/rust-local-backend]
+    paths:
+      - 'native/**'
+      - 'core-runtime/**'
+      - 'core-bridge/**'
+      - 'core-bridge-api/**'
+      - 'agent-providers/**'
+      - 'agent-paseo/**'
+      - 'feature-settings/**'
+      - 'feature-files/**'
+      - 'feature-chat/**'
+      - 'app/**'
+      - '.github/workflows/build-zh-cn-apk.yml'
   workflow_dispatch:
     inputs:
       isolated_preview:
@@ -57,7 +71,7 @@ jobs:
           rustc --version
           bash native/runtime-core/build-android.sh "$RUNNER_TEMP/agclio-rust-jni"
           cargo build --locked --manifest-path native/local-bridge/Cargo.toml
-          python3 native/local-bridge/smoke.py native/local-bridge/target/debug/agclio-local-bridge
+          python3 native/local-bridge/smoke.py native/local-bridge/target/debug/agclio-local-bridge native/runtime-core/target/debug/agclio-runtime-core
           cp version.json agy_ide_bridge/pkg/buildinfo/version.json
           (cd agy_ide_bridge && CGO_ENABLED=0 go build -o "$RUNNER_TEMP/agclio-go-bridge-parity" main.go)
           python3 native/local-bridge/go_parity.py native/local-bridge/target/debug/agclio-local-bridge "$RUNNER_TEMP/agclio-go-bridge-parity"

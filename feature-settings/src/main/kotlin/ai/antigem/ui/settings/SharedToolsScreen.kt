@@ -129,7 +129,7 @@ internal fun SharedToolsScreen(cardBg: Color) {
         inventoryResult?.exceptionOrNull()?.let { error ->
             DsHintBanner(text = error.message.orEmpty(), tone = DsStatusTone.DANGER)
             DsSettingsGroup(1, containerColor = cardBg) {
-                DsSettingsRow(title = stringResource(R.string.shared_tools_loading), onClick = { inventoryRetry++ })
+                DsSettingsRow(title = stringResource(R.string.shared_tools_retry), onClick = { inventoryRetry++ })
             }
         }
         inventory?.let { data ->
