@@ -4,14 +4,8 @@ import ai.antigem.data.preferences.AuthPreferences
 import android.content.Context
 import android.util.Log
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.CoroutineStart
-import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.launch
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.Protocol
@@ -26,12 +20,10 @@ import org.json.JSONObject
  * so existing Agent settings can poll while the bridge is being rebound.
  */
 object LocalCliJobs {
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-    private val lock = Any()
+    private val lock = ComponentTasks.lock
     @Volatile private var app: Context? = null
     private val _states = MutableStateFlow<Map<String, JobState>>(emptyMap())
     val states = _states.asStateFlow()
-    private val tasks = mutableMapOf<String, Job>()
     private val jobs get() = _states.value
     private val supportedAgents = setOf("claude", "codex", "opencode", "agy")
 
@@ -74,33 +66,23 @@ object LocalCliJobs {
         val app = context.applicationContext
         if (!available(app) || agent !in supportedAgents || action !in setOf("install", "update")) return null
         val origin = RuntimeEnvironments.current(app).identity
-        return synchronized(lock) {
-            if (tasks.isNotEmpty()) return@synchronized null
-            val initial = JobState(action)
-            _states.value = jobs + (agent to initial)
-            val task = scope.launch(start = CoroutineStart.LAZY) { runJob(app, origin, agent, action, refreshLegacyBinding) }
-            tasks[agent] = task
-            task.invokeOnCompletion { failure ->
-                synchronized(lock) {
-                    if (tasks[agent] === task) {
-                        if (jobs[agent]?.running == true) {
-                            append(agent, if (failure is CancellationException) "Cancelled" else "CLI operation ended unexpectedly")
-                            finish(agent, if (failure is CancellationException) 130 else 1)
-                        }
-                        tasks.remove(agent)
-                    }
+        val initial = JobState(action)
+        val started = ComponentTasks.start(
+            id = agent, exclusiveGroup = "agent-cli",
+            onStart = { _states.value = jobs + (agent to initial) },
+            onComplete = { failure ->
+                if (jobs[agent]?.running == true) {
+                    append(agent, if (failure is CancellationException) "Cancelled" else "CLI operation ended unexpectedly")
+                    finish(agent, if (failure is CancellationException) 130 else 1)
                 }
             }
-            task.start()
-            initial
-        }
+        ) { runJob(app, origin, agent, action, refreshLegacyBinding) }
+        return initial.takeIf { started }
     }
 
     fun cancel(agent: String): Boolean = synchronized(lock) {
         if (jobs[agent]?.running != true) return@synchronized false
-        val task = tasks[agent] ?: return@synchronized false
-        task.cancel()
-        true
+        ComponentTasks.cancel(agent)
     }
 
     private fun response(request: Request, data: JSONObject): Response = Response.Builder()
@@ -135,8 +117,7 @@ object LocalCliJobs {
 
     private fun append(agent: String, text: String) = synchronized(lock) {
         val job = jobs.getValue(agent)
-        val bytes = text.takeIf { it.startsWith("AGCLIO_DOWNLOAD_BYTES ") }
-            ?.substringAfter(' ')?.toLongOrNull()
+        val bytes = ComponentTasks.downloadedBytes(text)
         _states.value = jobs + (agent to if (bytes != null) job.copy(downloadedBytes = bytes)
             else job.copy(log = (job.log + text + "\n").takeLast(64 * 1024)))
     }
