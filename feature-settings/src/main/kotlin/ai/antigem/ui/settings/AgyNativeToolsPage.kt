@@ -1,134 +1,72 @@
 package ai.antigem.ui.settings
 
 import ai.antigem.core.resources.R
-import ai.antigem.data.agent.agy.AgyNativeToolsManager
-import ai.antigem.data.agent.agy.AgyToolCatalog
+import ai.antigem.data.agent.acp.AcpPreferences
+import ai.antigem.data.agent.agy.AgyNativeConfigKind
+import ai.antigem.data.local.RuntimeEnvironments
 import ai.antigem.ui.designsystem.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.res.stringResource
-import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.launch
 
+/** Native permission management; no model probe or client-defined tool registry. */
 @Composable
 internal fun AgyNativeToolsPage(onDismiss: () -> Unit) {
     val context = LocalContext.current
-    val manager = remember(context) { AgyNativeToolsManager(context) }
-    val scope = rememberCoroutineScope()
-    var current by remember { mutableStateOf<AgyToolCatalog?>(null) }
-    var draft by remember { mutableStateOf(emptySet<String>()) }
-    var busy by remember { mutableStateOf(false) }
-    var failed by remember { mutableStateOf(false) }
-    var confirmDiscover by remember { mutableStateOf(false) }
-    var showNative by remember { mutableStateOf(false) }
-    var extraName by remember { mutableStateOf("") }
-    var showExtra by remember { mutableStateOf(false) }
+    val uri = LocalUriHandler.current
+    val preferences = remember(context) { AcpPreferences.get(context) }
+    val runtime by remember(context) { RuntimeEnvironments.observeCurrent(context) }
+        .collectAsState(initial = RuntimeEnvironments.current(context))
+    var showSettings by remember { mutableStateOf(false) }
+    key(runtime.id) {
+        var acknowledged by remember { mutableStateOf(preferences.agyLegacyToolFilterAcknowledged(runtime.id)) }
+        var confirm by remember { mutableStateOf(false) }
+        var failed by remember { mutableStateOf(false) }
+        val legacy = remember(runtime.id) { preferences.agyDisabledTools(runtime.id).sorted() }
 
-    fun perform(operation: Int) {
-        if (busy) return
-        busy = true
-        failed = false
-        scope.launch {
-            try {
-                val next = when (operation) {
-                    1 -> manager.discover(checkNotNull(current))
-                    2 -> manager.save(checkNotNull(current), draft)
-                    else -> manager.inspect()
+        SettingsSubPage(
+            title = stringResource(R.string.agy_native_tools_title),
+            onBack = onDismiss
+        ) {
+            DsHintBanner(text = "工具定义和执行由 AGY 管理。通过官方权限规则和 MCP 配置控制访问，不发送额外模型请求。")
+            DsSettingsGroup(2) { index ->
+                if (index == 0) DsSettingsRow(title = "官方权限与执行设置", showChevron = true,
+                    onClick = { showSettings = true })
+                else DsSettingsRow(title = "官方权限定义", icon = DsRoundedIcons.External,
+                    onClick = { uri.openUri("https://antigravity.google/docs/cli-permissions") })
+            }
+            if (!acknowledged) {
+                DsHintBanner(text = "旧版应用工具过滤已停用。若曾使用该功能，请先核对官方权限设置，再确认迁移；旧规则不会自动转换为官方权限。")
+                if (legacy.isNotEmpty()) {
+                    DsSectionHeader("旧版禁用工具（仅供核对）")
+                    DsSettingsGroup(legacy.size) { index -> DsSettingsRow(title = legacy[index]) }
                 }
-                current = next
-                if (operation != 1) draft = next.disabled
-            } catch (cancelled: CancellationException) {
-                throw cancelled
-            } catch (_: Exception) {
-                failed = true
-                if (operation != 1) current = null
-            } finally { busy = false }
+                DsSettingsGroup(1) {
+                    DsSettingsRow(title = "确认改用官方权限", showChevron = true,
+                        onClick = { confirm = true })
+                }
+            }
+            if (failed) DsHintBanner(text = "无法保存迁移确认，请重试。", tone = DsStatusTone.DANGER)
         }
+        if (confirm) DsConfirmDialog(
+            title = "确认迁移旧版工具过滤？",
+            message = "当前运行环境中所有旧会话的应用自定义禁用列表将不再生效，包括未显示的历史会话规则。请先确认已在 AGY 原生权限中设置所需限制；原始旧配置仍保留供核对。",
+            confirmLabel = "确认改用官方权限",
+            dismissLabel = "取消",
+            onDismiss = { confirm = false },
+            onConfirm = {
+                confirm = false
+                failed = runCatching {
+                    check(RuntimeEnvironments.current(context).id == runtime.id)
+                    preferences.acknowledgeAgyLegacyToolFilter(runtime.id)
+                    acknowledged = true
+                }.isFailure
+            }
+        )
     }
-    LaunchedEffect(manager) { perform(0) }
-
-    SettingsSubPage(title = stringResource(R.string.agy_native_tools_title), onBack = onDismiss,
-        onSave = { perform(2) }, canSave = !busy && current != null && current?.disabled != draft) {
-        val state = current
-        DsSettingsGroup(2) { index ->
-            if (index == 0) DsSettingsRow(title = stringResource(R.string.agy_native_tools_version),
-                trailingText = state?.version, icon = DsRoundedIcons.Refresh, enabled = !busy, onClick = { perform(0) })
-            else DsSettingsRow(title = stringResource(R.string.agy_native_tools_discover),
-                trailingText = state?.nativeTools?.size?.takeIf { it > 0 }?.toString(),
-                showChevron = true, enabled = state != null && !busy, onClick = { confirmDiscover = true })
-        }
-        if (busy) DsLoadingRow(label = stringResource(R.string.shared_mcp_loading))
-        if (failed) DsHintBanner(text = stringResource(R.string.agy_native_tools_failure), tone = DsStatusTone.DANGER,
-            actionLabel = stringResource(R.string.agent_sheet_ui_refresh), onAction = { perform(0) })
-        if (state != null) {
-            val model = state.modelReference
-            val native = state.nativeTools.filterNot { it in model }
-            val other = draft.filterNot { it in model || it in native }.sorted()
-            val names = (model + native + other).distinct()
-            DsHintBanner(text = stringResource(R.string.agy_native_tools_scope))
-            DsSettingsGroup(3) { index ->
-                when (index) {
-                    0 -> DsSettingsRow(title = stringResource(R.string.agy_native_tools_restore), enabled = !busy,
-                        onClick = { draft = emptySet() })
-                    1 -> DsSettingsRow(title = stringResource(R.string.agy_native_tools_filter_listed), enabled = !busy && names.isNotEmpty(),
-                        onClick = { draft = draft + names })
-                    else -> DsSettingsRow(title = stringResource(R.string.agy_native_tools_add), icon = DsRoundedIcons.Add,
-                        enabled = !busy, onClick = { extraName = ""; showExtra = true })
-                }
-            }
-            if (model.isNotEmpty()) {
-                DsSectionHeader(stringResource(R.string.agy_native_tools_model_reference))
-                DsSettingsGroup(model.size) { index ->
-                    val name = model[index]
-                    DsSettingsRow(title = name, trailing = {
-                        DsSwitch(checked = name !in draft, enabled = !busy, onCheckedChange = { next ->
-                            draft = if (next) draft - name else draft + name
-                        })
-                    })
-                }
-            }
-            if (native.isNotEmpty()) {
-                DsGroupedCard {
-                    DsSettingsRow(title = stringResource(R.string.agy_native_tools_catalog),
-                        trailingText = native.size.toString(), expanded = showNative,
-                        onClick = { showNative = !showNative })
-                    DsExpandableContent(expanded = showNative) {
-                        native.forEach { name ->
-                            DsSettingsRow(title = name, trailing = {
-                                DsSwitch(checked = name !in draft, enabled = !busy, onCheckedChange = { next ->
-                                    draft = if (next) draft - name else draft + name
-                                })
-                            })
-                        }
-                    }
-                }
-            }
-            if (other.isNotEmpty()) {
-                DsSectionHeader(stringResource(R.string.agy_native_tools_other))
-                DsSettingsGroup(other.size) { index ->
-                    val name = other[index]
-                    DsSettingsRow(title = name, trailing = {
-                        DsSwitch(checked = false, enabled = !busy, onCheckedChange = { if (it) draft = draft - name })
-                    })
-                }
-            }
-        }
+    if (showSettings) SettingsSubPage(title = "官方权限与执行设置",
+        onBack = { showSettings = false }, scrollContent = false) {
+        AgyNativeConfigScreen(AgyNativeConfigKind.SETTINGS)
     }
-    if (confirmDiscover) DsConfirmDialog(
-        title = stringResource(R.string.agy_native_tools_discover),
-        message = stringResource(R.string.agy_native_tools_discover_cost),
-        confirmLabel = stringResource(R.string.agy_native_tools_discover),
-        dismissLabel = stringResource(R.string.accounts_ui_cancel),
-        onConfirm = { confirmDiscover = false; perform(1) },
-        onDismiss = { confirmDiscover = false }
-    )
-    if (showExtra) DsConfirmDialog(
-        title = stringResource(R.string.agy_native_tools_add),
-        confirmLabel = stringResource(R.string.agy_native_tools_add),
-        dismissLabel = stringResource(R.string.accounts_ui_cancel),
-        confirmEnabled = AgyNativeToolsManager.validName(extraName.trim()) && draft.size < 512,
-        onConfirm = { draft = draft + extraName.trim(); showExtra = false },
-        onDismiss = { showExtra = false },
-        content = { DsTextField(value = extraName, onValueChange = { extraName = it }, label = stringResource(R.string.agy_native_tools_name)) }
-    )
 }
