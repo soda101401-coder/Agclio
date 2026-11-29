@@ -345,8 +345,16 @@ pub struct FilePatchReq {
     #[serde(default)]
     pub project: Option<String>,
     pub path: String,
-    pub old_text: String,
-    pub new_text: String,
+    #[serde(default)]
+    pub old_text: Option<String>,
+    #[serde(default)]
+    pub new_text: Option<String>,
+    #[serde(default)]
+    pub start_line: Option<usize>,
+    #[serde(default)]
+    pub end_line: Option<usize>,
+    #[serde(default)]
+    pub replacement: Option<String>,
 }
 
 pub async fn file_patch(State(state): State<FsState>, Json(req): Json<FilePatchReq>) -> Response {
@@ -360,6 +368,7 @@ pub async fn file_patch(State(state): State<FsState>, Json(req): Json<FilePatchR
                 .into_response()
         }
     };
+    let _guard = FILE_WRITES.lock().unwrap_or_else(|e| e.into_inner());
     let content = match fs::read_to_string(&path) {
         Ok(c) => c,
         Err(e) => {
@@ -370,15 +379,22 @@ pub async fn file_patch(State(state): State<FsState>, Json(req): Json<FilePatchR
                 .into_response()
         }
     };
-    if !content.contains(&req.old_text) {
-        return (
-            StatusCode::CONFLICT,
-            Json(json!({"success": false, "error": "target text not found"})),
-        )
-            .into_response();
-    }
-    let updated = content.replacen(&req.old_text, &req.new_text, 1);
-    match fs::write(&path, updated.as_bytes()) {
+    let updated = match (req.start_line, req.end_line, req.replacement, req.old_text, req.new_text) {
+        (Some(start), Some(end), Some(replacement), None, None) => {
+            let mut lines: Vec<&str> = content.split('\n').collect();
+            if start == 0 || start > end || end > lines.len() {
+                return (StatusCode::BAD_REQUEST, Json(json!({"success": false, "error": "invalid line range"}))).into_response();
+            }
+            lines.splice(start - 1..end, replacement.split('\n'));
+            lines.join("\n")
+        }
+        (None, None, None, Some(old), Some(new)) if !old.is_empty() && content.contains(&old) =>
+            content.replacen(&old, &new, 1),
+        (None, None, None, Some(_), Some(_)) =>
+            return (StatusCode::CONFLICT, Json(json!({"success": false, "error": "target text not found"}))).into_response(),
+        _ => return (StatusCode::BAD_REQUEST, Json(json!({"success": false, "error": "invalid patch parameters"}))).into_response(),
+    };
+    match atomic_save(&path, updated.as_bytes()) {
         Ok(()) => Json(json!({"success": true, "path": path.to_string_lossy()})).into_response(),
         Err(e) => (
             StatusCode::INTERNAL_SERVER_ERROR,
@@ -534,6 +550,9 @@ pub async fn file_rename(State(state): State<FsState>, Json(req): Json<FileRenam
 
 fn copy_recursive(src: &Path, dst: &Path) -> io::Result<()> {
     let meta = fs::symlink_metadata(src)?;
+    if meta.file_type().is_symlink() || fs::symlink_metadata(dst).is_ok_and(|m| m.file_type().is_symlink()) {
+        return Err(io::Error::other("copying through symlinks is not supported"));
+    }
     if meta.is_dir() {
         fs::create_dir_all(dst)?;
         for entry in fs::read_dir(src)? {
@@ -570,6 +589,9 @@ pub async fn file_copy(State(state): State<FsState>, Json(req): Json<FileRenameR
                 .into_response()
         }
     };
+    if to.starts_with(&from) {
+        return (StatusCode::BAD_REQUEST, Json(json!({"success": false, "error": "cannot copy into the source"}))).into_response();
+    }
     match copy_recursive(&from, &to) {
         Ok(()) => Json(json!({"success": true, "path": to.to_string_lossy()})).into_response(),
         Err(e) => (
@@ -1116,5 +1138,36 @@ fn guess_mime(path: &Path) -> &'static str {
         "txt" | "md" | "rs" | "kt" | "go" | "py" => "text/plain; charset=utf-8",
         "pdf" => "application/pdf",
         _ => "application/octet-stream",
+    }
+}
+
+#[cfg(test)]
+mod editor_tests {
+    use super::*;
+    use axum::body::to_bytes;
+    use tempfile::TempDir;
+
+    #[tokio::test]
+    async fn editor_save_conflicts_and_preserves_existing_content() {
+        let dir = TempDir::new().unwrap();
+        let file = dir.path().join("sample.txt");
+        fs::write(&file, "disk").unwrap();
+        let state = FsState { home_dir: dir.path().into(), workspace_dir: dir.path().into(), projects_dir: dir.path().into() };
+        let response = file_save(State(state.clone()), Json(FileSaveReq {
+            project: None, path: file.to_string_lossy().into_owned(), content: "new".into(),
+            expected_hash: Some(digest(b"old")), force: false,
+        })).await;
+        assert_eq!(response.status(), StatusCode::CONFLICT);
+        assert_eq!(fs::read_to_string(&file).unwrap(), "disk");
+        let response = file_save(State(state.clone()), Json(FileSaveReq {
+            project: None, path: file.to_string_lossy().into_owned(), content: "new".into(),
+            expected_hash: Some(digest(b"disk")), force: false,
+        })).await;
+        assert_eq!(response.status(), StatusCode::OK);
+        let response = file_read(State(state), Query(FileReadQuery {
+            project: None, path: file.to_string_lossy().into_owned(), android_compat: true,
+        })).await;
+        assert_eq!(response.headers()["X-File-Category"], "text");
+        assert_eq!(&to_bytes(response.into_body(), 1024).await.unwrap()[..], b"new");
     }
 }
