@@ -1101,7 +1101,7 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
             // Built-in AGY receives explicitly assigned MCPs from the existing
             // catalog via ACP, using the same supervised runtime as this Agent.
             // Keep the projection transient: do not copy credentials into history.
-            val mcpServers = if (record.provider.id == "agy") {
+            val mcpServers = if (record.provider.id == "agy" && !AuthPreferences.isRemoteEndpoint()) {
                 ai.antigem.data.agent.extensions.SharedMcpManager.agyAcpServers(app, runtime.id, record.provider.mcpServers)
             } else record.provider.mcpServers
             var setup = if (executor.restoring) client.restoreSession(conversation.sessionId, directory, mcpServers, metadata)

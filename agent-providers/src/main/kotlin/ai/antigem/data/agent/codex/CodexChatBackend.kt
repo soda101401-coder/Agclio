@@ -1321,24 +1321,68 @@ class CodexChatBackend(
 
     // ------------------------------------------------------------------ MCP servers (Codex's config.toml)
 
-    /** One MCP server of Codex's config, with its live state (null until a chat connected it). */
-    data class McpServer(val name: String, val config: JsonObject, val status: String?, val error: String?, val toolCount: Int)
+    /** Native configuration, connection and authentication are separate observations. */
+    data class McpServer(val name: String, val config: JsonObject, val status: String?, val error: String?,
+        val toolCount: Int, val authStatus: String? = null)
 
-    /** The MCP servers in Codex's config (`mcp_servers`), with their state. */
+    private val _mcpAuthEvents = MutableSharedFlow<Unit>(extraBufferCapacity = 8)
+    val mcpAuthEvents: SharedFlow<Unit> = _mcpAuthEvents
+
+    private fun mcpThreadId(): String? = attachedId?.takeIf { it in createdSnapshot() }
+
+    /** Read all pages of the native status snapshot. A returned row is not proof of connection. */
     suspend fun mcpList(): Result<List<McpServer>> = runCatching {
         val cfg = configuredMcpServers().getOrThrow()
-        val live = client.rpc("mcpServerStatus/list", buildJsonObject { put("detail", "toolsAndAuthOnly") }, timeoutMs = 60_000).getOrNull()
-            .obj().a("data").orEmpty().mapNotNull { it.obj() }.associateBy { it.str("name").orEmpty() }
+        val live = mutableMapOf<String, JsonObject>()
+        val cursors = mutableSetOf<String>()
+        val threadId = mcpThreadId()
+        var cursor: String? = null
+        do {
+            val page = client.rpc("mcpServerStatus/list", buildJsonObject {
+                put("detail", "toolsAndAuthOnly")
+                threadId?.let { put("threadId", it) }
+                cursor?.let { put("cursor", it) }
+            }, timeoutMs = 60_000).getOrThrow().obj() ?: error("Invalid MCP status response")
+            val rows = page.a("data") ?: error("Missing MCP status data")
+            rows.mapNotNull { it.obj() }.forEach { row ->
+                val name = row.str("name") ?: return@forEach
+                // Multiple environment registrations with the same name are
+                // ambiguous in this user-configuration view; don't claim a connection.
+                if (name in live) live[name] = JsonObject(emptyMap()) else live[name] = row
+            }
+            cursor = page.str("nextCursor")?.takeIf { it.isNotBlank() }
+            cursor?.let { check(cursors.size < 100 && cursors.add(it)) { "Invalid MCP status pagination" } }
+        } while (cursor != null)
         cfg.keys.sorted().map { name ->
             val st = live[name]
+            val config = cfg[name].obj() ?: JsonObject(emptyMap())
             McpServer(
                 name = name,
-                config = cfg[name].obj() ?: JsonObject(emptyMap()),
-                status = st.str("runtimeStatus") ?: if (st != null && st.str("toolsError") == null) "connected" else if (st?.str("toolsError") != null) "failed" else null,
+                config = config,
+                status = if (config["enabled"] == JsonPrimitive(false)) "disabled" else st.str("runtimeStatus"),
                 error = st.str("toolsError"),
-                toolCount = st.o("tools")?.size ?: 0
+                toolCount = st.o("tools")?.size ?: 0,
+                authStatus = st.str("authStatus")
             )
         }
+    }
+
+    /** Start the Agent's own OAuth flow, not an application-owned MCP client. */
+    suspend fun startMcpOAuth(name: String): Result<String> = runCatching {
+        val config = configuredMcpServers().getOrThrow()[name].obj()
+            ?: error("MCP server is not in the native configuration")
+        check(!config.str("url").isNullOrBlank()) { "Only configured HTTP MCP servers can use OAuth" }
+        val response = client.rpc("mcpServer/oauth/login", buildJsonObject {
+            put("name", name)
+            mcpThreadId()?.let { put("threadId", it) }
+        }, timeoutMs = 60_000).getOrThrow().obj() ?: error("Invalid MCP authorization response")
+        val url = response.str("authorizationUrl") ?: response.str("authorization_url")
+            ?: error("Codex did not return an authorization URL")
+        val uri = java.net.URI(url)
+        check(uri.scheme in listOf("http", "https") && !uri.host.isNullOrBlank() && uri.userInfo == null) {
+            "Invalid MCP authorization URL"
+        }
+        url
     }
 
     /** Names of the MCP servers in Codex's config. */
@@ -1599,6 +1643,7 @@ class CodexChatBackend(
             "account/rateLimits/updated" -> limitsOf(p.o("rateLimits"))?.let { _rateLimits.value = it }
             "account/updated" -> backendScope.launch { refreshAccount() }
             "account/login/completed" -> p.str("loginId")?.let { completeLogin(it, p) }
+            "mcpServer/oauthLogin/completed" -> _mcpAuthEvents.tryEmit(Unit)
             "thread/queue/changed" -> if (tid != null && tid == attachedId) refreshQueue(tid)
             "model/rerouted" -> if (tid == attachedId) _toasts.tryEmit("Codex 已从 ${p.str("fromModel")} 切换到 ${p.str("toModel")}")
         }

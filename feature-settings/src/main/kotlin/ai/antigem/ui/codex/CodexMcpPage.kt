@@ -118,6 +118,9 @@ fun CodexMcpPage(backend: CodexChatBackend) {
         loading = false
     }
     LaunchedEffect(Unit) { reload() }
+    // Completion is a native event; always query the actual auth/connection
+    // state again rather than inferring success from opening a browser.
+    LaunchedEffect(backend) { backend.mcpAuthEvents.collect { reload() } }
 
     val deviceId = remember(context) {
         runCatching { android.provider.Settings.Secure.getString(context.contentResolver, android.provider.Settings.Secure.ANDROID_ID) }.getOrNull().orEmpty()
@@ -151,13 +154,22 @@ fun CodexMcpPage(backend: CodexChatBackend) {
                     "failed" -> "失败" to MaterialTheme.colorScheme.error
                     "disabled" -> "已停用" to MaterialTheme.colorScheme.onSurface.copy(alpha = 0.5f)
                     "authenticationRequired" -> "需要登录" to ai.antigem.theme.AppColors.warning
-                    "starting", "notStarted" -> "连接中…" to ai.antigem.theme.AppColors.warning
-                    null -> "下次聊天时连接" to MaterialTheme.colorScheme.onSurface.copy(alpha = 0.5f)
+                    "starting" -> "连接中…" to ai.antigem.theme.AppColors.warning
+                    "notStarted" -> "未启动" to MaterialTheme.colorScheme.onSurface.copy(alpha = 0.5f)
+                    "cancelled" -> "已取消" to MaterialTheme.colorScheme.onSurface.copy(alpha = 0.5f)
+                    null -> "连接状态未知" to MaterialTheme.colorScheme.onSurface.copy(alpha = 0.5f)
                     else -> srv.status to MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f)
                 }
                 val c = srv.config
+                val authLabel = when (srv.authStatus) {
+                    "notLoggedIn" -> "未授权"
+                    "oAuth" -> "OAuth"
+                    "bearerToken" -> "令牌认证"
+                    "unsupported" -> "不支持认证"
+                    else -> "认证状态未知"
+                }
                 DsSettingsRow(
-                    title = srv.name, leading = { Icon(DsRoundedIcons.Mcp, contentDescription = null, tint = color) }, subtitle = label.orEmpty(),
+                    title = srv.name, leading = { Icon(DsRoundedIcons.Mcp, contentDescription = null, tint = color) }, subtitle = listOfNotNull(label, authLabel).joinToString(" · "),
                     trailing = { Row(verticalAlignment = Alignment.CenterVertically) {
                         DsButton(
                         text = stringResource(R.string.chat_screen_edit),
@@ -191,6 +203,25 @@ fun CodexMcpPage(backend: CodexChatBackend) {
                     )
                     } }
                 )
+                if (!c.str("url").isNullOrBlank() &&
+                    (srv.authStatus == "notLoggedIn" || srv.status == "authenticationRequired")) {
+                    DsSettingsRow(title = "授权", trailing = {
+                        DsButton(text = "打开浏览器", kind = DsButtonKind.TEXT, onClick = {
+                            scope.launch {
+                                backend.startMcpOAuth(srv.name).onSuccess { url ->
+                                    runCatching {
+                                        context.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW,
+                                            android.net.Uri.parse(url)))
+                                    }.onFailure {
+                                        AppToastHelper.showToast("无法打开授权页面", ChatToastType.ERROR)
+                                    }
+                                }.onFailure {
+                                    AppToastHelper.showToast("无法启动 MCP 授权", ChatToastType.ERROR)
+                                }
+                            }
+                        })
+                    })
+                }
                 srv.error?.takeIf { it.isNotBlank() }?.let {
                     DsHintBanner(text = it, tone = DsStatusTone.DANGER)
                 }

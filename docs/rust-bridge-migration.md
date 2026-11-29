@@ -60,3 +60,5 @@ Rust APK 在本地模式下由 LocalServerManager 持有 Android 宿主进程，
 内置 AGY ACP 的分配标识使用 runtimeId|AGY|acp，与既有 AGY 文件配置分配隔离。SharedMcpManager 继续维护同一目录和互斥锁，ACP 新建/恢复读取临时 stdio 投影，保留原有 provider 私有条目且名称冲突时拒绝覆盖。当前仅支持 stdio；HTTP 能力、原生工具发现与认证、已连接会话动态更新需实测。Codex reload RPC 失败向调用方传播。Rust MCP 配置处理兼容既有 IDE content 结构，对损坏配置拒绝读写、选择单一原有路径并原子保存。宿主 HOME 与 guest HOME 尚未完成绑定；不将旧 Rust 配置接口视作已接通的 AGY ACP 配置。
 
 后续在统一服务连接和作用域绑定完成后迁移同一目录至 Rust，保留原有 ID、分配和配置格式，独立安全存储凭据；接通 Codex OAuth 与真实状态、OpenCode MCP 能力，并验证环境切换与共享工具。不得覆盖非应用管理配置。源码测试用例已增加，未运行构建、专项测试或设备验收。
+
+Codex 原生 MCP 状态读取不再把存在配置或空错误推断为已连接；接通分页、认证字段、原生 OAuth 启动与完成事件刷新。远程端点继续保留原 ACP provider 参数，不读取本机共享分配。未执行构建或真实 CLI 授权验证。

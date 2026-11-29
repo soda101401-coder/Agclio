@@ -157,3 +157,5 @@ Android 提供配置、导入、分配、授权入口与真实状态；Rust Brid
 公共定义与原生投影应有稳定管理标识，分配至少按运行环境、Agent、协议区分；已有私有配置不自动接管或覆盖。凭据应独立安全存储，原生 OAuth 交由 Agent 管理，不进入日志、会话历史或公共状态。配置存在、分配、依赖、连接和认证是独立状态；未知能力不得显示成功。环境切换不自动重放其他环境的分配。
 
 本轮过渡：保留既有 SharedMcpManager 的 noBackupFilesDir/shared-mcp.json 真源和原生适配器，增加内置 AGY ACP 的独立作用域分配及会话 stdio 投影；新建和恢复会话通过 ACP mcpServers 参数传递，不依赖 Hub。HTTP MCP 需待实际 AGY 版本能力和状态验证后启用。现有会话不强制重启；分配只表示下次连接加载，不表示已连接。Rust 旧 IDE 配置路由只修正契约与原子存储，尚未绑定选中运行环境的真实 HOME。公共目录迁移与独立凭据存储尚未完成，不得创建第二个目录真源。Codex 继续复用 config/read、config/batchWrite、config/mcpServer/reload 和 mcpServerStatus/list；OpenCode 使用现有 HTTP API；Claude Code 保留旧实现。
+
+Codex MCP 状态按原生分页响应读取，只有明确 runtimeStatus 才展示连接结果；authStatus 单列保留，重复名称的不同环境注册不推断连接。原生 HTTP MCP OAuth 通过 mcpServer/oauth/login 启动，由系统浏览器打开授权 URL，收到 mcpServer/oauthLogin/completed 后重新读取状态。此入口尚未验证目标 CLI 版本，授权尝试 loginId 关联及超时/取消管理仍待补齐。协议参考：https://github.com/openai/codex/tree/main/codex-rs/app-server-protocol/schema/json/v2 。
