@@ -9,9 +9,11 @@ use base64::Engine as _;
 use flate2::{read::GzDecoder, write::GzEncoder, Compression};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
+use sha2::{Digest, Sha256};
 use std::{
-    fs::{self, File},
-    io::{self, Read},
+    fs::{self, File, OpenOptions},
+    io::{self, Read, Write},
+    sync::atomic::{AtomicU64, Ordering},
     os::unix::fs::PermissionsExt,
     path::{Component, Path, PathBuf},
     time::UNIX_EPOCH,
@@ -93,8 +95,10 @@ fn node_from_path(path: &Path) -> Option<FsItemNode> {
 pub struct TreeQuery {
     #[serde(default)]
     pub project: Option<String>,
-    #[serde(default)]
+    #[serde(default, alias = "dir")]
     pub path: Option<String>,
+    #[serde(default)]
+    pub android_compat: bool,
     #[serde(default = "default_depth")]
     pub depth: usize,
 }
@@ -174,6 +178,9 @@ pub async fn file_tree(State(state): State<FsState>, Query(q): Query<TreeQuery>)
     };
     let mut count = 0;
     let tree = build_tree(&root, q.depth.min(6), &mut count);
+    if q.android_compat {
+        return Json(tree).into_response();
+    }
     Json(json!({
         "success": true,
         "root": root.to_string_lossy(),
@@ -187,6 +194,8 @@ pub struct FileReadQuery {
     #[serde(default)]
     pub project: Option<String>,
     pub path: String,
+    #[serde(default)]
+    pub android_compat: bool,
 }
 
 pub async fn file_read(State(state): State<FsState>, Query(q): Query<FileReadQuery>) -> Response {
@@ -200,7 +209,12 @@ pub async fn file_read(State(state): State<FsState>, Query(q): Query<FileReadQue
                 .into_response()
         }
     };
-    match fs::read(&path) {
+    let read = File::open(&path).and_then(|file| {
+        let mut bytes = Vec::new();
+        file.take((16 << 20) + 1).read_to_end(&mut bytes)?;
+        Ok(bytes)
+    });
+    match read {
         Ok(bytes) => {
             if bytes.len() > 16 << 20 {
                 return (
@@ -208,6 +222,21 @@ pub async fn file_read(State(state): State<FsState>, Query(q): Query<FileReadQue
                     Json(json!({"success": false, "error": "file too large"})),
                 )
                     .into_response();
+            }
+            if q.android_compat {
+                let mime = guess_mime(&path);
+                let category = if mime.starts_with("image/") { "image" }
+                    else if mime.starts_with("audio/") { "audio" }
+                    else if mime.starts_with("video/") { "video" }
+                    else if mime == "application/pdf" { "pdf" }
+                    else if std::str::from_utf8(&bytes).is_ok() && !bytes.contains(&0) { "text" }
+                    else { "binary" };
+                return Response::builder()
+                    .header(header::CONTENT_TYPE, if category == "text" { "text/plain; charset=utf-8" } else { mime })
+                    .header("X-File-Category", category)
+                    .header("X-File-Mime", mime)
+                    .body(Body::from(bytes))
+                    .unwrap_or_else(|_| StatusCode::INTERNAL_SERVER_ERROR.into_response());
             }
             let content = String::from_utf8_lossy(&bytes).into_owned();
             Json(json!({
@@ -227,11 +256,42 @@ pub async fn file_read(State(state): State<FsState>, Query(q): Query<FileReadQue
 }
 
 #[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct FileSaveReq {
     #[serde(default)]
     pub project: Option<String>,
     pub path: String,
     pub content: String,
+    #[serde(default)]
+    pub expected_hash: Option<String>,
+    #[serde(default)]
+    pub force: bool,
+}
+
+// Serialize competing app writes and publish through a private unique sibling.
+// External processes can still race the final comparison and rename.
+static FILE_WRITES: std::sync::Mutex<()> = std::sync::Mutex::new(());
+static TEMP_ID: AtomicU64 = AtomicU64::new(0);
+
+fn digest(bytes: &[u8]) -> String {
+    hex::encode(Sha256::digest(bytes))
+}
+
+fn atomic_save(path: &Path, content: &[u8]) -> io::Result<()> {
+    let parent = path.parent().ok_or_else(|| io::Error::other("missing parent"))?;
+    fs::create_dir_all(parent)?;
+    let mode = fs::metadata(path).map(|m| m.permissions().mode() & 0o777).unwrap_or(0o644);
+    let temp = parent.join(format!(".agclio-save-{}-{}", std::process::id(),
+        TEMP_ID.fetch_add(1, Ordering::Relaxed)));
+    let mut file = OpenOptions::new().write(true).create_new(true).open(&temp)?;
+    let result = (|| {
+        file.set_permissions(fs::Permissions::from_mode(mode))?;
+        file.write_all(content)?;
+        file.sync_all()?;
+        fs::rename(&temp, path)
+    })();
+    if result.is_err() { let _ = fs::remove_file(&temp); }
+    result
 }
 
 pub async fn file_save(State(state): State<FsState>, Json(req): Json<FileSaveReq>) -> Response {
@@ -245,14 +305,30 @@ pub async fn file_save(State(state): State<FsState>, Json(req): Json<FileSaveReq
                 .into_response()
         }
     };
-    if let Some(parent) = path.parent() {
-        let _ = fs::create_dir_all(parent);
+    let _guard = FILE_WRITES.lock().unwrap_or_else(|e| e.into_inner());
+    if !req.force {
+        if let Some(expected) = req.expected_hash.as_deref().filter(|v| !v.is_empty()) {
+            match fs::read(&path) {
+                Ok(bytes) if digest(&bytes).eq_ignore_ascii_case(expected) => {},
+                Ok(bytes) => return (StatusCode::CONFLICT, Json(json!({
+                    "status": "conflict", "error": "CONFLICT",
+                    "message": "File on disk has been modified externally",
+                    "diskHash": digest(&bytes), "diskContent": String::from_utf8_lossy(&bytes)
+                }))).into_response(),
+                Err(e) if e.kind() == io::ErrorKind::NotFound => return (StatusCode::CONFLICT, Json(json!({
+                    "status": "conflict", "error": "CONFLICT",
+                    "message": "File on disk was removed", "diskHash": "", "diskContent": ""
+                }))).into_response(),
+                Err(e) => return (StatusCode::INTERNAL_SERVER_ERROR, Json(json!({"error": e.to_string()}))).into_response(),
+            }
+        }
     }
-    match fs::write(&path, req.content.as_bytes()) {
+    match atomic_save(&path, req.content.as_bytes()) {
         Ok(()) => Json(json!({
             "success": true,
             "path": path.to_string_lossy(),
             "size": req.content.len(),
+            "hash": digest(req.content.as_bytes()),
         }))
         .into_response(),
         Err(e) => (
@@ -341,7 +417,8 @@ pub async fn file_create(State(state): State<FsState>, Json(req): Json<FileCreat
         if let Some(parent) = path.parent() {
             let _ = fs::create_dir_all(parent);
         }
-        fs::write(&path, req.content.unwrap_or_default().as_bytes())
+        OpenOptions::new().write(true).create_new(true).open(&path)
+            .and_then(|mut file| file.write_all(req.content.unwrap_or_default().as_bytes()))
     };
     match res {
         Ok(()) => Json(json!({"success": true, "path": path.to_string_lossy()})).into_response(),
@@ -415,9 +492,9 @@ pub async fn file_delete(State(state): State<FsState>, Json(req): Json<FileDelet
 pub struct FileRenameReq {
     #[serde(default)]
     pub project: Option<String>,
-    #[serde(alias = "from", alias = "oldPath")]
+    #[serde(alias = "from", alias = "path", alias = "sourcePath")]
     pub old_path: String,
-    #[serde(alias = "to", alias = "newPath")]
+    #[serde(alias = "to", alias = "targetPath")]
     pub new_path: String,
 }
 
@@ -667,7 +744,7 @@ pub async fn fs_roots(State(state): State<FsState>) -> impl IntoResponse {
 
 #[derive(Deserialize)]
 pub struct PathQuery {
-    #[serde(default)]
+    #[serde(default, alias = "dir")]
     pub path: Option<String>,
 }
 
@@ -697,6 +774,10 @@ pub async fn fs_browse(State(state): State<FsState>, Query(q): Query<PathQuery>)
         "success": true,
         "path": dir.to_string_lossy(),
         "parent": parent,
+        "currentPath": dir.to_string_lossy(),
+        "parentPath": parent,
+        "homePath": state.home_dir.to_string_lossy(),
+        "directories": items.iter().filter(|item| item.is_dir).collect::<Vec<_>>(),
         "items": items,
     }))
     .into_response()
