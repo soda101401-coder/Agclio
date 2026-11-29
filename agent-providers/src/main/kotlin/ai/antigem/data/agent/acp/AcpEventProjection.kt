@@ -1,0 +1,130 @@
+package ai.antigem.data.agent.acp
+
+import ai.antigem.domain.model.ChatMessage
+import ai.antigem.domain.model.ExecutionState
+import ai.antigem.domain.model.FileDiffEntry
+import ai.antigem.domain.model.PlanStepItem
+import ai.antigem.domain.model.StructuredBlock
+import ai.antigem.domain.model.ToolCall
+import kotlinx.serialization.json.*
+
+private fun JsonObject.text(key: String) = (get(key) as? JsonPrimitive)?.contentOrNull
+private fun JsonObject.obj(key: String) = get(key) as? JsonObject
+private fun JsonObject.objects(key: String) = (get(key) as? JsonArray).orEmpty().filterIsInstance<JsonObject>()
+
+internal fun projectAcpBlocks(before: ChatMessage, after: ChatMessage, event: JsonObject): ChatMessage {
+    val type = event.text("sessionUpdate")
+    val blocks = before.structuredBlocks.toMutableList()
+    // Preserve old cached messages when an in-flight legacy transcript is upgraded.
+    if (blocks.isEmpty()) {
+        before.thoughtText?.takeIf { it.isNotEmpty() }?.let {
+            blocks += StructuredBlock.Thinking("${before.id}:0", text = it)
+        }
+        if (before.content.isNotEmpty()) {
+            blocks += StructuredBlock.Text("${before.id}:${blocks.size}", sequence = blocks.size, markdown = before.content)
+        }
+        before.toolCalls.forEach { tool ->
+            blocks += StructuredBlock.ToolExecution("${before.id}:tool:${tool.id}", sequence = blocks.size,
+                status = ExecutionState.fromLegacyStatus(tool.status), toolCallId = tool.id, toolCall = tool)
+        }
+    }
+    fun key() = "${before.id}:${blocks.size}"
+    fun put(block: StructuredBlock) {
+        val index = blocks.indexOfFirst { it.id == block.id }
+        if (index < 0) blocks += block else blocks[index] = block
+    }
+    fun closeNarration(intermediate: Boolean) {
+        val index = blocks.lastIndex
+        when (val last = blocks.lastOrNull()) {
+            is StructuredBlock.Text -> blocks[index] = last.copy(isStreaming = false,
+                isIntermediate = last.isIntermediate || intermediate, status = ExecutionState.SUCCESS)
+            is StructuredBlock.Thinking -> blocks[index] = last.copy(isStreaming = false, status = ExecutionState.SUCCESS)
+            else -> Unit
+        }
+    }
+    val delta = event.obj("content")?.text("text").orEmpty()
+    when (type) {
+        "agent_message_chunk" -> if (delta.isNotEmpty()) {
+            val last = blocks.lastOrNull()
+            if (last is StructuredBlock.Text && last.isStreaming) {
+                put(last.copy(markdown = last.markdown + delta))
+            } else {
+                closeNarration(false)
+                blocks += StructuredBlock.Text(key(), sequence = blocks.size, markdown = delta,
+                    isStreaming = true, status = ExecutionState.RUNNING)
+            }
+        }
+        "agent_thought_chunk" -> if (delta.isNotEmpty()) {
+            val last = blocks.lastOrNull()
+            if (last is StructuredBlock.Thinking && last.isStreaming) {
+                put(last.copy(text = last.text + delta))
+            } else {
+                closeNarration(true)
+                blocks += StructuredBlock.Thinking(key(), sequence = blocks.size, text = delta,
+                    isStreaming = true, status = ExecutionState.RUNNING)
+            }
+        }
+        "tool_call", "tool_call_update" -> {
+            val id = event.text("toolCallId") ?: return after
+            val tool = after.toolCalls.firstOrNull { it.id == id } ?: return after
+            val blockId = "${before.id}:tool:$id"
+            val old = blocks.firstOrNull { it.id == blockId } as? StructuredBlock.ToolExecution
+            if (old == null) closeNarration(true)
+            put(StructuredBlock.ToolExecution(blockId, sequence = old?.sequence ?: blocks.size,
+                nativeEventId = id, status = ExecutionState.fromLegacyStatus(tool.status),
+                toolCallId = id, toolCall = tool, argumentsRaw = tool.inputRaw))
+            // ACP tool content is structured. Preserve the actual old/new text, not an invented edit count.
+            val diffs = event.objects("content").filter { it.text("type") == "diff" }
+                .mapNotNull { diff ->
+                    val path = diff.text("path") ?: return@mapNotNull null
+                    val oldText = diff.text("oldText")
+                    val newText = diff.text("newText") ?: return@mapNotNull null
+                    FileDiffEntry(path, changeType = if (oldText == null) "add" else "modify",
+                        diffPreview = buildString {
+                            if (oldText != null) append(oldText.lineSequence().joinToString("\n") { "-$it" }).append('\n')
+                            append(newText.lineSequence().joinToString("\n") { "+$it" })
+                        })
+                }
+            if (diffs.isNotEmpty()) {
+                val diffId = "${before.id}:diff:$id"
+                val previous = blocks.firstOrNull { it.id == diffId } as? StructuredBlock.FileDiff
+                put(StructuredBlock.FileDiff(diffId, sequence = previous?.sequence ?: blocks.size,
+                    nativeEventId = id, status = ExecutionState.fromLegacyStatus(tool.status), entries = diffs))
+            }
+        }
+        "plan" -> {
+            val steps = event.objects("entries").mapNotNull { entry ->
+                val text = entry.text("content") ?: return@mapNotNull null
+                PlanStepItem(text, entry.text("status") ?: "unknown")
+            }
+            val id = "${before.id}:plan"
+            val previous = blocks.firstOrNull { it.id == id }
+            put(StructuredBlock.PlanProgress(id, sequence = previous?.sequence ?: blocks.size,
+                status = if (steps.isNotEmpty() && steps.all { it.status == "completed" })
+                    ExecutionState.SUCCESS else ExecutionState.RUNNING, steps = steps))
+        }
+        else -> return after
+    }
+    return after.copy(structuredBlocks = blocks)
+}
+
+internal fun finishAcpMessage(message: ChatMessage): ChatMessage {
+    val tools = message.toolCalls.map { tool ->
+        if (ExecutionState.fromLegacyStatus(tool.status).isActive) tool.copy(status = "TERMINATED") else tool
+    }
+    return message.copy(isStreaming = false, toolCalls = tools, structuredBlocks = message.structuredBlocks.map { block ->
+        when (block) {
+            is StructuredBlock.Text -> block.copy(isStreaming = false, status = ExecutionState.SUCCESS)
+            is StructuredBlock.Thinking -> block.copy(isStreaming = false, status = ExecutionState.SUCCESS)
+            is StructuredBlock.ToolExecution -> {
+                val tool = tools.firstOrNull { it.id == block.toolCallId } ?: block.toolCall
+                block.copy(toolCall = tool, status = ExecutionState.fromLegacyStatus(tool.status))
+            }
+            is StructuredBlock.PlanProgress -> if (block.status.isActive)
+                block.copy(status = ExecutionState.TERMINATED) else block
+            is StructuredBlock.FileDiff -> if (block.status.isActive)
+                block.copy(status = ExecutionState.TERMINATED) else block
+            else -> block
+        }
+    })
+}
