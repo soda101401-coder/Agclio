@@ -118,6 +118,7 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
         var authRevision = 0L
         var connectionRevision = 0L
         var lastCheckpoint = 0L
+        var backgroundMessageId: String? = null
     }
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
@@ -700,6 +701,7 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
                 ),
             ))
         }
+        executor.backgroundMessageId = null
         change(id) { it.copy(canSteer = client.supportsSteeringExtension) }
         val result = client.prompt(current.conversation.sessionId, blocks)
         transcriptStore.append(id, buildJsonObject { put("method", "session/prompt"); put("result", result) })
@@ -708,13 +710,14 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
             val usage = result.obj("usage")
             it.copy(transcript = transcript.copy(
                 messages = transcript.messages.replaceLast { message ->
-                    message.copy(isStreaming = false, rawPayload = result.toString(), tokenUsage = usage?.let { data ->
+                    finishAcpMessage(message).copy(rawPayload = result.toString(), tokenUsage = usage?.let { data ->
                         TokenUsage(
                             promptTokens = data.int("inputTokens"),
                             outputTokens = data.int("outputTokens"),
                             cachedTokens = data.int("cachedReadTokens"),
                             cacheCreationTokens = data.int("cachedWriteTokens"),
                             totalTokens = data.int("totalTokens"),
+                            reasoningTokens = data.int("thoughtTokens"),
                         )
                     })
                 },
@@ -1034,7 +1037,7 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
             busy = false, generating = false, connecting = false, connected = connected, canSteer = false, approvals = emptyList(),
             turnPhase = if (state.turnPhase.isActive) AgentRunPhase.INTERRUPTED else state.turnPhase,
             transcript = state.transcript.copy(messages = state.transcript.messages.replaceLast { message ->
-                if (message.isStreaming) message.copy(isStreaming = false) else message
+                if (message.isStreaming) finishAcpMessage(message) else message
             }),
         )
     }
@@ -1122,7 +1125,7 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
                     if (message.role == MessageRole.USER && content.startsWith(CONTINUATION_PREFIX)) {
                         content.substringAfter('\n', "").trimStart().takeIf(String::isNotEmpty)
                             ?.let { message.copy(content = it, isStreaming = false) }
-                    } else message.copy(isStreaming = false)
+                    } else finishAcpMessage(message)
                 }
                 it.copy(transcript = transcript.copy(
                     conversation = transcript.conversation.copy(sessionId = sessionId),
@@ -1224,11 +1227,26 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
                 JsonObject(transcript.setup.orEmpty() + ("configOptions" to update.getValue("configOptions")))
             } else transcript.setup
             if (executor.restoring && update != null) replay(id, executor.replay, update)
-            val messages = if (executor.restoring || update == null) transcript.messages else reduce(transcript.messages, update)
+            val messages = when {
+                executor.restoring || update == null -> transcript.messages
+                state.generating -> reduce(transcript.messages, update)
+                transcript.provider.id == "agy" && !state.connecting &&
+                    update.str("sessionUpdate") in setOf("agent_message_chunk", "agent_thought_chunk", "tool_call", "tool_call_update", "plan") -> {
+                    // AGY can report background work after the foreground prompt has ended.
+                    // Do not reopen or overwrite its completed prompt/usage.
+                    val last = transcript.messages.lastOrNull()
+                    val existing = last?.takeIf { it.role == MessageRole.ASSISTANT && it.id == executor.backgroundMessageId }
+                    val target = existing ?: ChatMessage(conversationId = id, role = MessageRole.ASSISTANT, content = "")
+                    executor.backgroundMessageId = target.id
+                    val next = reduceMessage(target.copy(isStreaming = true), update).copy(isStreaming = false)
+                    if (existing == null) transcript.messages + next else transcript.messages.dropLast(1) + next
+                }
+                else -> transcript.messages
+            }
             transcriptStore.append(id, envelope)
             val next = transcript.copy(setup = setup, messages = messages, updates = recentAcpUpdates(transcript.updates + envelope))
             val now = android.os.SystemClock.elapsedRealtime()
-            if (messages !== transcript.messages && now - executor.lastCheckpoint >= 3_000) {
+            if (messages !== transcript.messages && (!state.generating || now - executor.lastCheckpoint >= 3_000)) {
                 executor.lastCheckpoint = now
                 transcriptStore.save(next)
             }
@@ -1254,7 +1272,7 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
         val type = update.str("sessionUpdate")
         val role = when (type) {
             "user_message_chunk" -> MessageRole.USER
-            "agent_message_chunk", "agent_thought_chunk", "tool_call", "tool_call_update" -> MessageRole.ASSISTANT
+            "agent_message_chunk", "agent_thought_chunk", "tool_call", "tool_call_update", "plan" -> MessageRole.ASSISTANT
             else -> return
         }
         if (history.lastOrNull()?.role != role) {
@@ -1275,7 +1293,7 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
     private fun reduceMessage(message: ChatMessage, event: JsonObject): ChatMessage {
         if (message.role != MessageRole.ASSISTANT || !message.isStreaming) return message
         val text = event.obj("content")?.str("text").orEmpty()
-        return when (event.str("sessionUpdate")) {
+        val updated = when (event.str("sessionUpdate")) {
             "agent_message_chunk" -> message.copy(content = message.content + text)
             "agent_thought_chunk" -> message.copy(thoughtText = message.thoughtText.orEmpty() + text)
             "tool_call", "tool_call_update" -> {
@@ -1288,7 +1306,7 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
                     "pending", "in_progress" -> "RUNNING"
                     else -> old?.status ?: "RUNNING"
                 }
-                val input = event["rawInput"]
+                val input = event["rawInput"]?.takeUnless { it == JsonNull }
                 val rawOutput = event["rawOutput"]
                 val raw = rawOutput as? JsonObject
                 val blocks = event["content"] as? JsonArray
@@ -1302,7 +1320,7 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
                     raw?.str("stdout") != null || raw?.str("stderr") != null ->
                         listOfNotNull(raw?.str("stdout"), raw?.str("stderr")).joinToString("\n")
                     textOutput != null -> textOutput
-                    rawOutput != null -> rawOutput.toString()
+                    rawOutput != null && rawOutput != JsonNull -> rawOutput.toString()
                     blocks != null && blocks.isNotEmpty() -> blocks.toString()
                     else -> old?.output.orEmpty()
                 }.orEmpty()
@@ -1329,7 +1347,7 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
             }
             else -> message
         }
-
+        return projectAcpBlocks(message, updated, event)
     }
 
     private suspend fun refreshAgentAccount(id: String, executor: Executor, client: AcpClient) {
