@@ -2,6 +2,7 @@ package ai.antigem.ui.settings
 
 import ai.antigem.data.agent.agy.AgyNativePluginManager
 import ai.antigem.data.agent.agy.AgyNativePluginSnapshot
+import ai.antigem.data.agent.agy.AgyPluginMarketplace
 import ai.antigem.ui.designsystem.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -29,6 +30,7 @@ internal fun AgyNativePluginsScreen() {
     var error by remember(runtime.id) { mutableStateOf<String?>(null) }
     var install by remember(runtime.id) { mutableStateOf(false) }
     var name by remember(runtime.id) { mutableStateOf("") }
+    var marketplace by remember(runtime.id) { mutableStateOf(AgyPluginMarketplace.GOOGLE) }
     var pending by remember(runtime.id) { mutableStateOf<Pair<String, String>?>(null) }
 
     fun perform(operation: suspend () -> AgyNativePluginSnapshot) {
@@ -52,13 +54,16 @@ internal fun AgyNativePluginsScreen() {
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(12.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)) {
         DsHintBanner(text = "使用 AGY 官方插件管理。插件中的自定义 Agent 可能增加额度消耗；建议优先使用内置 Agent、Rules 和 Skills。")
-        DsSettingsGroup(3) { index ->
+        DsSettingsGroup(4) { index ->
             when (index) {
                 0 -> DsSettingsRow(title = "刷新已安装插件", icon = DsRoundedIcons.Refresh,
                     enabled = !busy, trailingText = snapshot?.plugins?.size?.toString(), onClick = { perform { manager.inspect() } })
                 1 -> DsSettingsRow(title = "安装 Google 官方插件", icon = DsRoundedIcons.Add,
                     enabled = !busy && snapshot != null, showChevron = true,
-                    onClick = { name = ""; install = true })
+                    onClick = { name = ""; marketplace = AgyPluginMarketplace.GOOGLE; install = true })
+                2 -> DsSettingsRow(title = "安装官方目录合作伙伴插件", icon = DsRoundedIcons.Add,
+                    enabled = !busy && snapshot != null, showChevron = true,
+                    onClick = { name = ""; marketplace = AgyPluginMarketplace.PARTNER; install = true })
                 else -> DsSettingsRow(title = "查看官方插件目录", icon = DsRoundedIcons.External,
                     onClick = { uri.openUri("https://antigravity.google/docs/marketplace/") })
             }
@@ -92,15 +97,16 @@ internal fun AgyNativePluginsScreen() {
         }
         DsHintBanner(text = "本页管理 CLI 已安装插件。独立 Skills、Rules、Hooks 在扩展管理另一页编辑；实际加载和任务面板仍由 AGY CLI 确认。")
     }
-    if (install) DsConfirmDialog(title = "安装 Google 官方插件",
-        message = "仅从 antigravity-plugins-official 安装，不自动启用额外 Agent。",
+    if (install) DsConfirmDialog(title = if (marketplace == AgyPluginMarketplace.GOOGLE) "安装 Google 官方插件" else "安装合作伙伴插件",
+        message = "从 ${marketplace.source} 安装。插件可能包含可执行 Hooks、MCP 服务及额外 Agent，请先核对来源和权限。",
         confirmLabel = "安装", dismissLabel = "取消",
         confirmEnabled = !busy && AgyNativePluginManager.validName(name.trim()),
         onDismiss = { install = false }, onConfirm = {
             val before = snapshot
             val target = name.trim()
+            val source = marketplace
             install = false
-            if (before != null) perform { manager.installOfficial(before, target) }
+            if (before != null) perform { manager.installOfficial(before, target, source) }
         }, content = { DsTextField(value = name, onValueChange = { name = it }, label = "官方插件名称") })
     pending?.let { (target, action) ->
         DsConfirmDialog(title = when (action) { "enable" -> "启用 $target？"; "disable" -> "停用 $target？"; else -> "卸载 $target？" },
