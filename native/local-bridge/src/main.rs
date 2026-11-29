@@ -2,6 +2,7 @@ mod auth;
 mod codex_account;
 mod codex_attachment;
 mod codex_stdio;
+mod codex_host;
 mod codex_turn_meta;
 mod component_workspace;
 mod legacy_go;
@@ -151,6 +152,10 @@ async fn main() -> Result<(), Box<dyn Error>> {
         _ => return Err("usage: agclio-local-bridge --port PORT [--token-file PATH [--opencode-endpoint-file PATH | --opencode-port PORT --opencode-password-file PATH] [--legacy-go-port PORT --legacy-go-token-file PATH] [--codex-stdio RUNTIME_CORE CODEX | --codex-launch-plan RUNTIME_CORE FILE]]".into()),
     };
 
+    let host_mode = env::var_os("AGCLIO_RUNTIME_CORE").is_some();
+    if host_mode && (auth.is_none() || legacy_go.is_some() || direct_codex.is_some()) {
+        return Err("host mode requires authentication and cannot share legacy or sidecar routes".into());
+    }
     if direct_codex.is_some() && (auth.is_none() || legacy_go.is_some()) {
         return Err(
             "direct Codex requires bridge authentication and cannot share its routes with Go"
@@ -213,6 +218,8 @@ async fn main() -> Result<(), Box<dyn Error>> {
                     .await?
                     .routes(),
             );
+        } else if let Some(core) = env::var_os("AGCLIO_RUNTIME_CORE") {
+            protected = protected.merge(codex_host::routes(core.into(), shutdown_requested.subscribe())?);
         }
         app = app
             .merge(protected.route_layer(middleware::from_fn_with_state(auth, auth::require_auth)));

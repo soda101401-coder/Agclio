@@ -1,0 +1,112 @@
+//! One independently running host; Codex is a replaceable child binding.
+use crate::codex_stdio::{self, Codex, LaunchPlan};
+use axum::{
+    extract::{Request, State},
+    http::StatusCode,
+    middleware::{self, Next},
+    response::{IntoResponse, Response},
+    routing::post,
+    Json, Router,
+};
+use serde_json::{json, Value};
+use std::{io, path::PathBuf, sync::Arc};
+use tokio::sync::{Mutex, watch};
+
+#[derive(Clone)]
+struct Host {
+    core: Arc<str>,
+    active: Arc<Mutex<Option<Codex>>>,
+    operations: Arc<Mutex<()>>,
+    shutdown: watch::Receiver<bool>,
+}
+
+impl Host {
+    async fn stop_locked(&self) -> io::Result<()> {
+        let current = self.active.lock().await.clone();
+        if let Some(codex) = current {
+            codex.stop().await?;
+            self.active.lock().await.take();
+        }
+        Ok(())
+    }
+
+    async fn bind(&self, plan: LaunchPlan) -> io::Result<()> {
+        let _operation = self.operations.lock().await;
+        if *self.shutdown.borrow() {
+            return Err(io::Error::other("Bridge is stopping"));
+        }
+        self.stop_locked().await?;
+        let (stop, _) = watch::channel(false);
+        let codex = Codex::start(&self.core, plan, stop).await?;
+        if *self.shutdown.borrow() {
+            codex.stop().await?;
+            return Err(io::Error::other("Bridge is stopping"));
+        }
+        *self.active.lock().await = Some(codex);
+        Ok(())
+    }
+
+    async fn stop(&self) -> io::Result<()> {
+        let _operation = self.operations.lock().await;
+        self.stop_locked().await
+    }
+}
+
+fn outcome(result: io::Result<()>) -> (StatusCode, Json<Value>) {
+    match result {
+        Ok(()) => (StatusCode::OK, Json(json!({"success": true}))),
+        Err(error) => (StatusCode::SERVICE_UNAVAILABLE,
+            Json(json!({"success": false, "error": error.to_string()}))),
+    }
+}
+
+async fn bind(State(host): State<Host>, Json(plan): Json<LaunchPlan>) -> (StatusCode, Json<Value>) {
+    // A disconnected Android request must not cancel a partially started process.
+    outcome(tokio::spawn(async move { host.bind(plan).await }).await
+        .unwrap_or_else(|_| Err(io::Error::other("Codex binding task stopped"))))
+}
+
+async fn stop(State(host): State<Host>) -> (StatusCode, Json<Value>) {
+    outcome(tokio::spawn(async move { host.stop().await }).await
+        .unwrap_or_else(|_| Err(io::Error::other("Codex stop task stopped"))))
+}
+
+async fn select(State(host): State<Host>, mut request: Request, next: Next) -> Response {
+    let current = host.active.lock().await.clone();
+    if let Some(codex) = current {
+        request.extensions_mut().insert(codex);
+        return next.run(request).await;
+    }
+    if request.uri().path() == "/api/codex/status" {
+        return Json(json!({"success": true, "running": false, "bound": false})).into_response();
+    }
+    (StatusCode::SERVICE_UNAVAILABLE, Json(json!({
+        "success": false, "codex_unavailable": true, "error": "Codex has no active runtime binding"
+    }))).into_response()
+}
+
+pub(crate) fn routes<S: Clone + Send + Sync + 'static>(
+    core: PathBuf, shutdown: watch::Receiver<bool>,
+) -> io::Result<Router<S>> {
+    if !core.is_absolute() || !core.is_file() {
+        return Err(io::Error::other("Invalid runtime core path"));
+    }
+    let core: Arc<str> = core.into_os_string().into_string()
+        .map_err(|_| io::Error::other("Invalid runtime core path encoding"))?.into();
+    let host = Host {
+        core, active: Arc::new(Mutex::new(None)),
+        operations: Arc::new(Mutex::new(())), shutdown,
+    };
+    let stopping = host.clone();
+    tokio::spawn(async move {
+        crate::wait_for_shutdown(stopping.shutdown.clone()).await;
+        let _ = stopping.stop().await;
+    });
+    Ok(codex_stdio::protocol_routes()
+        .route_layer(middleware::from_fn_with_state(host.clone(), select))
+        .merge(Router::new()
+            .route("/api/local/codex/bind", post(bind))
+            .route("/api/local/codex/stop", post(stop))
+            .layer(axum::extract::DefaultBodyLimit::max(256 * 1024))
+            .with_state(host)))
+}

@@ -656,6 +656,61 @@ for line in sys.stdin:
     print("Standalone bridge retires its generation after Codex exits")
 
 
+
+def host_codex_lifecycle(binary, core):
+    """The host stays available across missing CLI, child exits, and binding changes."""
+    import time
+    with tempfile.TemporaryDirectory() as work:
+        token = Path(work) / "token"
+        token.write_text("Abcd01234567\n")
+        auth = {"X-AgABCD01234567_9QX": "1", "Content-Type": "application/json"}
+        cli = """import sys, json
+for line in sys.stdin:
+    request = json.loads(line)
+    if request["method"] == "fixture/exit":
+        sys.exit(1)
+    if "id" in request:
+        print(json.dumps({"id": request["id"], "result": {}}), flush=True)
+"""
+        plan = {"argv": [sys.executable, "-u", "-c", cli], "cwd": work,
+                "label": "fixture", "env": dict(os.environ)}
+        with start(binary, "--token-file", str(token),
+                   env=dict(os.environ, AGCLIO_RUNTIME_CORE=core)) as (port, process):
+            def post(path, body):
+                status, _, payload = request(port, path, auth, "POST", json.dumps(body))
+                return status, json.loads(payload)
+            def status():
+                return json.loads(request(port, "/api/codex/status", auth)[2])
+            def healthy():
+                assert process.poll() is None
+                assert request(port, "/api/health")[0] == 200
+
+            assert request(port, "/api/local/codex/bind", method="POST")[0] == 401
+            assert status()["bound"] is False
+            assert post("/api/codex/rpc", {"method": "account/read"})[0] == 503
+            bad = dict(plan, argv=["/nonexistent-agclio-cli"])
+            assert post("/api/local/codex/bind", bad)[0] == 503
+            healthy()
+            assert post("/api/local/codex/bind", plan)[1]["success"]
+            assert status()["running"]
+            assert post("/api/codex/rpc", {"method": "account/read"})[1]["success"]
+            assert not post("/api/codex/rpc", {"method": "fixture/exit"})[1]["success"]
+            for _ in range(30):
+                if not status()["running"]:
+                    break
+                time.sleep(.1)
+            assert not status()["running"]
+            healthy()
+            assert post("/api/local/codex/bind", plan)[1]["success"]
+            assert status()["running"]
+            assert post("/api/local/codex/stop", {})[1]["success"]
+            assert status()["bound"] is False
+            healthy()
+            assert post("/api/local/codex/bind", plan)[1]["success"]
+            assert status()["running"]
+    print("Host Codex binding lifecycle passed without Go")
+
+
 def main(binary):
     with start(binary) as (port, _):
         for path in ("/api/status", "/api/server/info", "/api/shutdown"):
@@ -733,6 +788,8 @@ def main(binary):
 
 if __name__ == "__main__":
     main(sys.argv[1])
+    if len(sys.argv) >= 3:
+        host_codex_lifecycle(sys.argv[1], str(Path(sys.argv[2]).resolve()))
     if len(sys.argv) == 4:
         direct_codex(sys.argv[1], sys.argv[2], sys.argv[3])
         direct_codex_exit(sys.argv[1], sys.argv[2])

@@ -35,7 +35,10 @@ jobs:
       - name: Verify Rust component workspace
         run: |
           rustup toolchain install 1.92.0 --profile minimal
-          cargo +1.92.0 test --locked --manifest-path native/local-bridge/Cargo.toml component_workspace
+          cargo +1.92.0 test --locked --manifest-path native/local-bridge/Cargo.toml
+          cargo +1.92.0 build --locked --manifest-path native/runtime-core/Cargo.toml
+          cargo +1.92.0 build --locked --manifest-path native/local-bridge/Cargo.toml
+          python3 native/local-bridge/smoke.py native/local-bridge/target/debug/agclio-local-bridge native/runtime-core/target/debug/agclio-runtime-core
       - name: Verify component store and archive handlers
         working-directory: agy_ide_bridge
         run: go test ./pkg/components

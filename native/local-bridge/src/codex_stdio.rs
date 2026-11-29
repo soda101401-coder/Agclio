@@ -4,11 +4,11 @@ use axum::{
     body::Bytes,
     extract::{
         ws::{Message, WebSocketUpgrade},
-        DefaultBodyLimit, Path, Query, State,
+        DefaultBodyLimit, Path, Query,
     },
     http::StatusCode,
     routing::{get, post},
-    Json, Router,
+    Extension, Json, Router,
 };
 use serde::Deserialize;
 use serde_json::{json, Value};
@@ -16,7 +16,7 @@ use std::{
     collections::{BTreeMap, VecDeque},
     io,
     process::Stdio,
-    sync::Arc,
+    sync::{Arc, atomic::{AtomicU64, Ordering}},
     time::Duration,
 };
 use tokio::{
@@ -28,6 +28,7 @@ use tokio::{
 
 const MAX_LINE: usize = 16 * 1024 * 1024;
 const EVENT_BYTES: usize = 4 * 1024 * 1024;
+static NEXT_GENERATION: AtomicU64 = AtomicU64::new(1);
 
 #[derive(Clone)]
 pub(crate) struct Codex {
@@ -36,6 +37,9 @@ pub(crate) struct Codex {
     events: broadcast::Sender<Arc<str>>,
     binary: Arc<str>,
     rollout: Option<RolloutPaths>,
+    generation: u64,
+    stop_requested: watch::Sender<bool>,
+    reaped: watch::Receiver<bool>,
 }
 
 #[derive(Default)]
@@ -157,6 +161,7 @@ impl Codex {
         writer.write_all(&launch).await?;
 
         let (events, _) = broadcast::channel(64);
+        let (reaped_tx, reaped) = watch::channel(false);
         let server = Self {
             inner: Arc::new(Mutex::new(Session {
                 running: true,
@@ -166,6 +171,9 @@ impl Codex {
             events,
             binary: plan.label.into(),
             rollout: plan.rollout,
+            generation: NEXT_GENERATION.fetch_add(1, Ordering::Relaxed),
+            stop_requested: shutdown.clone(),
+            reaped,
         };
         let receiver = server.clone();
         let stopping = shutdown.subscribe();
@@ -203,16 +211,30 @@ impl Codex {
             // The Android owner can now detect that this sidecar generation is gone.
             shutdown.send_replace(true);
             let _ = child.wait().await;
+            reaped_tx.send_replace(true);
         });
         let init = server.call("initialize", json!({
             "clientInfo": {"name": "antigem", "title": "Agclio", "version": crate::version()},
             "capabilities": {"experimentalApi": true, "requestAttestation": false}
         }), Duration::from_secs(45)).await;
         if init["success"] != true {
+            server.stop().await?;
             return Err(io::Error::other("Codex app-server initialization failed"));
         }
-        server.write(&json!({"method": "initialized"})).await?;
+        if let Err(error) = server.write(&json!({"method": "initialized"})).await {
+            server.stop().await?;
+            return Err(error);
+        }
         Ok(server)
+    }
+
+    pub(crate) async fn stop(&self) -> io::Result<()> {
+        self.stop_requested.send_replace(true);
+        let mut reaped = self.reaped.clone();
+        timeout(Duration::from_secs(5), reaped.wait_for(|done| *done))
+            .await.map_err(|_| io::Error::other("Codex process did not exit"))?
+            .map_err(|_| io::Error::other("Codex process supervisor lost"))?;
+        Ok(())
     }
 
     async fn write(&self, value: &Value) -> io::Result<()> {
@@ -332,7 +354,7 @@ impl Codex {
 
     fn state_frame(&self, state: &Session, event: &str) -> Arc<str> {
         json!({"type": "bridge_state", "event": event, "state": {
-            "running": state.running, "generation": 1, "next_seq": state.next_seq,
+            "running": state.running, "generation": self.generation, "next_seq": state.next_seq,
             "buffer_start": state.events.front().map_or(state.next_seq, |entry| entry.0),
             "pending": state.pending.values().map(|(_, pending)| pending).collect::<Vec<_>>(),
         }})
@@ -341,6 +363,11 @@ impl Codex {
     }
 
     pub(crate) fn routes<S: Clone + Send + Sync + 'static>(self) -> Router<S> {
+        protocol_routes().layer(Extension(self))
+    }
+}
+
+pub(crate) fn protocol_routes<S: Clone + Send + Sync + 'static>() -> Router<S> {
         Router::new()
             .route("/api/codex/status", get(status))
             .route("/api/codex/rpc", post(rpc))
@@ -353,11 +380,9 @@ impl Codex {
             .route("/api/codex/requests", get(requests))
             .route("/api/codex/requests/{key}/reply", post(reply))
             .route("/api/codex/ws", get(websocket))
-            .with_state(self)
-    }
 }
 
-async fn status(State(codex): State<Codex>) -> Json<Value> {
+async fn status(Extension(codex): Extension<Codex>) -> Json<Value> {
     let session = codex.inner.lock().await;
     Json(
         json!({"success": true, "installed": true, "running": session.running, "binary": codex.binary.as_ref()}),
@@ -370,7 +395,7 @@ struct AttachmentQuery {
 }
 
 async fn save_attachment(
-    State(codex): State<Codex>,
+    Extension(codex): Extension<Codex>,
     Query(query): Query<AttachmentQuery>,
     bytes: Bytes,
 ) -> (StatusCode, Json<Value>) {
@@ -403,7 +428,7 @@ struct ThreadMetaQuery {
 }
 
 async fn turns_meta(
-    State(codex): State<Codex>,
+    Extension(codex): Extension<Codex>,
     Query(query): Query<ThreadMetaQuery>,
 ) -> (axum::http::StatusCode, Json<Value>) {
     use axum::http::StatusCode;
@@ -441,7 +466,7 @@ async fn turns_meta(
     )
 }
 
-async fn rpc(State(codex): State<Codex>, Json(request): Json<Rpc>) -> Json<Value> {
+async fn rpc(Extension(codex): Extension<Codex>, Json(request): Json<Rpc>) -> Json<Value> {
     if request.method.is_empty() || matches!(request.method.as_str(), "initialize" | "initialized")
     {
         return Json(json!({"success": false, "error": "Invalid Codex RPC method"}));
@@ -450,7 +475,7 @@ async fn rpc(State(codex): State<Codex>, Json(request): Json<Rpc>) -> Json<Value
     Json(codex.call(&request.method, request.params, limit).await)
 }
 
-async fn requests(State(codex): State<Codex>) -> Json<Value> {
+async fn requests(Extension(codex): Extension<Codex>) -> Json<Value> {
     let session = codex.inner.lock().await;
     Json(
         json!({"success": true, "requests": session.pending.values().map(|(_, value)| value).collect::<Vec<_>>()}),
@@ -458,7 +483,7 @@ async fn requests(State(codex): State<Codex>) -> Json<Value> {
 }
 
 async fn reply(
-    State(codex): State<Codex>,
+    Extension(codex): Extension<Codex>,
     Path(key): Path<String>,
     Json(body): Json<Value>,
 ) -> Json<Value> {
@@ -480,7 +505,7 @@ async fn reply(
 }
 
 async fn websocket(
-    State(codex): State<Codex>,
+    Extension(codex): Extension<Codex>,
     Query(query): Query<BTreeMap<String, String>>,
     upgrade: WebSocketUpgrade,
 ) -> axum::response::Response {
@@ -500,6 +525,7 @@ async fn websocket(
         for frame in frames {
             if socket.send(Message::Text(frame.as_ref().into())).await.is_err() { return; }
         }
+        if !codex.inner.lock().await.running { return; }
         loop {
             tokio::select! {
                 incoming = socket.recv() => match incoming {
@@ -509,6 +535,7 @@ async fn websocket(
                 frame = live.recv() => {
                     let Ok(frame) = frame else { return; };
                     if socket.send(Message::Text(frame.as_ref().into())).await.is_err() { return; }
+                    if !codex.inner.lock().await.running { return; }
                 }
             }
         }
