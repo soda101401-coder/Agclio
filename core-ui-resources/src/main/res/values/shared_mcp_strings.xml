@@ -9,6 +9,7 @@
     <string name="shared_mcp_empty">No shared MCP servers</string>
     <string name="shared_mcp_off">Not assigned</string>
     <string name="shared_mcp_assigned">Assigned to native configuration</string>
+    <string name="shared_mcp_pending_session">Assigned · applied when ACP session connects</string>
     <string name="shared_mcp_missing">Configuration missing · detach record</string>
     <string name="shared_mcp_conflict">Native configuration differs · manage in Agent settings</string>
     <string name="shared_mcp_unavailable">Agent unavailable</string>

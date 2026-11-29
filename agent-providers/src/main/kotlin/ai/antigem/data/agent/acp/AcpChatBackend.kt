@@ -1098,8 +1098,14 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
             val metadata = if (record.provider.id == "agy") record.agyDisabledTools?.let {
                 ai.antigem.data.agent.agy.AgyNativeToolsManager.sessionMetadata(it)
             } else null
-            var setup = if (executor.restoring) client.restoreSession(conversation.sessionId, directory, record.provider.mcpServers, metadata)
-                else client.newSession(directory, record.provider.mcpServers, metadata)
+            // Built-in AGY receives explicitly assigned MCPs from the existing
+            // catalog via ACP, using the same supervised runtime as this Agent.
+            // Keep the projection transient: do not copy credentials into history.
+            val mcpServers = if (record.provider.id == "agy") {
+                ai.antigem.data.agent.extensions.SharedMcpManager.agyAcpServers(app, runtime.id, record.provider.mcpServers)
+            } else record.provider.mcpServers
+            var setup = if (executor.restoring) client.restoreSession(conversation.sessionId, directory, mcpServers, metadata)
+                else client.newSession(directory, mcpServers, metadata)
             val sessionId = setup.str("sessionId") ?: conversation.sessionId.takeIf { executor.restoring }
             require(!sessionId.isNullOrBlank()) { "ACP Agent 未返回会话标识" }
             setup = restoreMode(client, record, sessionId, setup)

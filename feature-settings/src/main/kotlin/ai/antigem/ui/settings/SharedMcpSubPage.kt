@@ -109,13 +109,14 @@ internal fun SharedMcpSubPage(
                         val label = stringResource(when (state) {
                             SharedMcpState.OFF -> R.string.shared_mcp_off
                             SharedMcpState.ASSIGNED -> R.string.shared_mcp_assigned
+                            SharedMcpState.PENDING_SESSION -> R.string.shared_mcp_pending_session
                             SharedMcpState.MISSING -> R.string.shared_mcp_missing
                             SharedMcpState.CONFLICT -> R.string.shared_mcp_conflict
                             SharedMcpState.UNAVAILABLE -> R.string.shared_mcp_unavailable
                         })
                         DsSettingsRow(title = agentName(agent), subtitle = label, trailing = {
-                            DsSwitch(checked = state == SharedMcpState.ASSIGNED || state == SharedMcpState.MISSING,
-                                enabled = !busy && state in listOf(SharedMcpState.OFF, SharedMcpState.ASSIGNED, SharedMcpState.MISSING),
+                            DsSwitch(checked = state == SharedMcpState.ASSIGNED || state == SharedMcpState.PENDING_SESSION || state == SharedMcpState.MISSING,
+                                enabled = !busy && state in listOf(SharedMcpState.OFF, SharedMcpState.ASSIGNED, SharedMcpState.PENDING_SESSION, SharedMcpState.MISSING),
                                 onCheckedChange = { next -> perform { manager.assign(def.id, agent, next) } })
                         })
                     }

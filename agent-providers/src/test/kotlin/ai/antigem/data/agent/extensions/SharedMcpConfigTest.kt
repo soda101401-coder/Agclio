@@ -31,4 +31,23 @@ class SharedMcpConfigTest {
         assertTrue(matchesMcpConfig(expected, JsonObject(mapOf("command" to JsonPrimitive("server")))))
         assertFalse(matchesMcpConfig(expected, JsonObject(mapOf("command" to JsonPrimitive("other")))))
     }
+
+    @Test fun acpProjectionPreservesPrivateEntriesAndScopesAssignments() {
+        val privateServer = buildJsonObject { put("name", "private"); put("command", "private-command") }
+        val local = SharedMcpDefinition("demo", command = listOf("node", "server.js"),
+            env = mapOf("KEY" to "value"), assignments = setOf(agyAcpAssignment("ubuntu")))
+        val legacy = SharedMcpDefinition("legacy", command = listOf("server"),
+            assignments = setOf("ubuntu|AGY"))
+        val privateServers = JsonArray(listOf(privateServer))
+        val result = mergeAgyAcpServers(listOf(local, legacy), "ubuntu", privateServers)
+        assertEquals(2, result.size)
+        assertEquals(privateServer, result[0])
+        val server = result[1].jsonObject
+        assertEquals(JsonPrimitive(local.nativeName), server["name"])
+        assertEquals(JsonPrimitive("node"), server["command"])
+        assertEquals(JsonArray(listOf(buildJsonObject { put("name", "KEY"); put("value", "value") })), server["env"])
+        assertEquals(privateServers, mergeAgyAcpServers(listOf(local, legacy), "termux", privateServers))
+        val collision = JsonArray(listOf(buildJsonObject { put("name", local.nativeName) }))
+        assertTrue(runCatching { mergeAgyAcpServers(listOf(local), "ubuntu", collision) }.isFailure)
+    }
 }

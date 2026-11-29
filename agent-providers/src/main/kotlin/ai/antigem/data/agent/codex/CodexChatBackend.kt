@@ -1354,7 +1354,8 @@ class CodexChatBackend(
             put("edits", JsonArray(listOf(buildJsonObject { put("keyPath", "mcp_servers.$name"); put("value", value); put("mergeStrategy", "replace") })))
             put("reloadUserConfig", true)
         }).getOrThrow()
-        client.rpc("config/mcpServer/reload")
+        client.rpc("config/mcpServer/reload").getOrThrow()
+        Unit
     }
 
     /** Adds (or replaces) a local MCP server (a command Codex starts) for every Codex chat. */

@@ -53,3 +53,10 @@ Rust APK 在本地模式下由 LocalServerManager 持有 Android 宿主进程，
 ## 本地组件管理职责整改
 
 基于 e884ad7，Android SharedTools 的库存、版本选择和缓存清理改走现有宿主 stdio 安装器，不再调用 LocalServerManager.ensureRustHost。Rust 安装器复用 Store、ToolWorkspace 和现有 HTTP 兼容实现的存储操作；不新增仓库或下载逻辑。新增源码级 smoke 用例覆盖直接库存、非法版本、切换、停用和清缓存。未执行编译、smoke 或设备验收。公共服务生命周期、各 Agent 完整调用链和其余验收项仍待整改。
+
+
+## 公共 MCP 过渡整改
+
+内置 AGY ACP 的分配标识使用 runtimeId|AGY|acp，与既有 AGY 文件配置分配隔离。SharedMcpManager 继续维护同一目录和互斥锁，ACP 新建/恢复读取临时 stdio 投影，保留原有 provider 私有条目且名称冲突时拒绝覆盖。当前仅支持 stdio；HTTP 能力、原生工具发现与认证、已连接会话动态更新需实测。Codex reload RPC 失败向调用方传播。Rust MCP 配置处理兼容既有 IDE content 结构，对损坏配置拒绝读写、选择单一原有路径并原子保存。宿主 HOME 与 guest HOME 尚未完成绑定；不将旧 Rust 配置接口视作已接通的 AGY ACP 配置。
+
+后续在统一服务连接和作用域绑定完成后迁移同一目录至 Rust，保留原有 ID、分配和配置格式，独立安全存储凭据；接通 Codex OAuth 与真实状态、OpenCode MCP 能力，并验证环境切换与共享工具。不得覆盖非应用管理配置。源码测试用例已增加，未运行构建、专项测试或设备验收。

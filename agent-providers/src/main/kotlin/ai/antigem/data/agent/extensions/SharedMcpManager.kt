@@ -3,6 +3,7 @@ package ai.antigem.data.agent.extensions
 import android.content.Context
 import android.util.AtomicFile
 import ai.antigem.data.agent.agy.AgyMcpManager
+import ai.antigem.data.agent.acp.AcpPreferences
 import ai.antigem.data.agent.claude.ClaudeConfigManager
 import ai.antigem.data.agent.claude.ClaudeMcpAddRequest
 import ai.antigem.data.agent.codex.CodexChatBackend
@@ -48,7 +49,7 @@ data class SharedMcpDefinition(
     }
 }
 
-enum class SharedMcpState { OFF, ASSIGNED, MISSING, CONFLICT, UNAVAILABLE }
+enum class SharedMcpState { OFF, ASSIGNED, PENDING_SESSION, MISSING, CONFLICT, UNAVAILABLE }
 
 data class SharedMcpSnapshot(
     val definitions: List<SharedMcpDefinition>,
@@ -72,16 +73,7 @@ class SharedMcpManager(
 
     private data class Native(val config: JsonObject?, val writable: Boolean = true)
 
-    private fun load(): List<SharedMcpDefinition> {
-        val data = try { file.readFully() } catch (_: java.io.FileNotFoundException) {
-            if (file.baseFile.exists()) error("Cannot read shared MCP catalog")
-            return emptyList()
-        }
-        return json.decodeFromString<List<SharedMcpDefinition>>(data.toString(Charsets.UTF_8)).also { list ->
-            list.forEach { it.validate() }
-            require(list.map { it.nativeName }.distinct().size == list.size)
-        }
-    }
+    private fun load(): List<SharedMcpDefinition> = loadCatalog(app)
 
     private fun save(list: List<SharedMcpDefinition>) {
         val stream = file.startWrite()
@@ -104,6 +96,11 @@ class SharedMcpManager(
     }
 
     private fun targetKey(scope: String, agent: AgentKind): String = scope + "|" + agent.name
+
+    // Native file assignments must not silently become ACP session assignments.
+    private fun agyAcpSelected(): Boolean = AcpPreferences.get(app).provider(AgentKind.AGY)?.id == "agy"
+    private fun agyOtherAcpSelected(): Boolean =
+        AcpPreferences.get(app).provider(AgentKind.AGY)?.let { it.id != "agy" } == true
 
     private fun available(agent: AgentKind): Boolean = agent in enabledAgents && when (agent) {
         AgentKind.AGY -> true
@@ -156,7 +153,8 @@ class SharedMcpManager(
             val configs = if (scope == null) emptyMap() else coroutineScope {
                 AgentKind.entries.associateWith { agent ->
                     async {
-                        if (!available(agent)) null else try { read(agent) }
+                        if (!available(agent) || (agent == AgentKind.AGY &&
+                            (agyAcpSelected() || agyOtherAcpSelected()))) null else try { read(agent) }
                         catch (cancelled: CancellationException) { throw cancelled }
                         catch (_: Exception) { null }
                     }
@@ -165,7 +163,15 @@ class SharedMcpManager(
             if (scope != null) checkScope(scope)
             SharedMcpSnapshot(defs, defs.associate { def ->
                 def.id to AgentKind.entries.associateWith { agent ->
-                    if (scope == null) SharedMcpState.UNAVAILABLE else state(def, agent, scope, configs[agent])
+                    when {
+                        scope == null -> SharedMcpState.UNAVAILABLE
+                        agent == AgentKind.AGY && agyAcpSelected() -> when {
+                            !available(agent) || def.remote -> SharedMcpState.UNAVAILABLE
+                            agyAcpAssignment(scope) in def.assignments -> SharedMcpState.PENDING_SESSION
+                            else -> SharedMcpState.OFF
+                        }
+                        else -> state(def, agent, scope, configs[agent])
+                    }
                 }
             })
         }
@@ -208,6 +214,18 @@ class SharedMcpManager(
             val scope = scopeId()
             val list = load()
             val def = list.single { it.id == id }
+            if (agent == AgentKind.AGY && agyAcpSelected()) {
+                check(available(agent) && !def.remote) {
+                    "AGY ACP HTTP MCP capability is not verified; only stdio assignment is currently available"
+                }
+                checkScope(scope)
+                check(agyAcpSelected()) { "AGY protocol changed; reopen shared MCP settings" }
+                val key = agyAcpAssignment(scope)
+                val next = if (enable) def.assignments + key else def.assignments - key
+                save(list.map { if (it.id == id) def.copy(assignments = next) else it })
+                return@withLock
+            }
+            check(agent != AgentKind.AGY || !agyOtherAcpSelected()) { "Custom ACP provider is not the native AGY target" }
             val key = targetKey(scope, agent)
             val entry = read(agent)[def.nativeName]
             checkScope(scope)
@@ -280,7 +298,33 @@ class SharedMcpManager(
         }
     }
 
-    private companion object { val mutex = Mutex() }
+    companion object {
+        private val mutex = Mutex()
+
+        private fun loadCatalog(context: Context): List<SharedMcpDefinition> {
+            val file = AtomicFile(File(context.noBackupFilesDir, "shared-mcp.json"))
+            val json = Json { ignoreUnknownKeys = false; encodeDefaults = true }
+            val data = try { file.readFully() } catch (_: java.io.FileNotFoundException) {
+                if (file.baseFile.exists()) error("Cannot read shared MCP catalog")
+                return emptyList()
+            }
+            return json.decodeFromString<List<SharedMcpDefinition>>(data.toString(Charsets.UTF_8)).also { list ->
+                list.forEach { it.validate() }
+                require(list.map { it.nativeName }.distinct().size == list.size)
+            }
+        }
+
+        /** Resolve only explicit ACP assignments for this guest. Never persist credentials in a transcript. */
+        internal suspend fun agyAcpServers(context: Context, runtimeId: String, privateServers: JsonArray): JsonArray =
+            withContext(Dispatchers.IO) {
+                mutex.withLock {
+                    check(!AuthPreferences.isRemoteEndpoint() && RuntimeEnvironments.current(context).id == runtimeId) {
+                        "AGY runtime changed before MCP session setup"
+                    }
+                    mergeAgyAcpServers(loadCatalog(context), runtimeId, privateServers)
+                }
+            }
+    }
 }
 
 /** Produce the native configuration contract without inventing a new MCP transport. */
@@ -316,4 +360,28 @@ internal fun matchesMcpConfig(expected: JsonObject, actual: JsonObject): Boolean
     val remote = "url" in expected || "serverUrl" in expected
     return if (remote) actual["command"].let { it == null || it == JsonNull }
     else listOf("url", "serverUrl").all { actual[it] == null || actual[it] == JsonNull }
+}
+
+/** Separate from the legacy AGY file projection: no Hub or config-file write. */
+internal fun agyAcpAssignment(runtimeId: String): String = "$runtimeId|AGY|acp"
+
+internal fun mergeAgyAcpServers(
+    definitions: List<SharedMcpDefinition>, runtimeId: String, privateServers: JsonArray
+): JsonArray {
+    val assigned = definitions.filter { agyAcpAssignment(runtimeId) in it.assignments }
+    val existingNames = privateServers.mapNotNull { ((it as? JsonObject)?.get("name") as? JsonPrimitive)?.contentOrNull }.toSet()
+    val managed = assigned.map { def ->
+        def.validate()
+        check(!def.remote) { "Shared AGY ACP HTTP MCP is not enabled until transport capability is verified" }
+        check(def.nativeName !in existingNames) { "ACP MCP name conflict; private server was not overwritten" }
+        buildJsonObject {
+            put("name", def.nativeName)
+            put("command", def.command.first())
+            put("args", JsonArray(def.command.drop(1).map { JsonPrimitive(it) }))
+            put("env", JsonArray(def.env.toSortedMap().map { (name, value) ->
+                buildJsonObject { put("name", name); put("value", value) }
+            }))
+        }
+    }
+    return JsonArray(privateServers + managed)
 }

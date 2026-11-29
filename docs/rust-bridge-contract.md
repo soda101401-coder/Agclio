@@ -107,7 +107,7 @@ Android 宿主拥有组件操作入口、任务生命周期及仓库。以上为
 | 资源管理器 | `/api/fs/roots`, `/api/fs/browse`, `/api/fs/stat`, `/api/fs/mkdir`, `/api/fs/new`, `/api/fs/rename`, `/api/fs/chmod`, `/api/fs/transfer`, `/api/fs/delete`, `/api/fs/compress`, `/api/fs/extract`, `/api/fs/archive/list`, `/api/fs/search`, `/api/fs/raw`, `/api/fs/upload` | GET / POST | 通用文件浏览器、归档压缩/解压/预览、原始流读取 |
 | 静态资源 | `/attachments/{*path}`, `/artifacts/{*path}` | GET | 读取 `~/.antigem/attachments` 与 `~/.antigem/artifacts` |
 | Git 服务 | `/api/git/status`, `/init`, `/clone`, `/config`, `/branches`, `/checkout`, `/branch/create`, `/stage`, `/unstage`, `/discard`, `/commit`, `/push`, `/pull`, `/stash`, `/stash/pop`, `/diff`, `/log`, `/commit/details`, `/commit/diff`, `/commit/content` | GET / POST | 基于系统/托管 `git` 的完整仓库管理接口 |
-| MCP 配置 | `/api/mcp/config` | GET / POST | 读写 `~/.gemini/antigravity/mcp_config.json` |
+| MCP 配置 | `/api/mcp/config` | GET / POST | 兼容 IDE 的 content 字符串契约；在明确绑定的 HOME 中优先 config 路径、仅缺失时回退 antigravity 路径，原子写入选中配置 |
 | Memory | `/api/memory/{list,save,delete,search,context,sync,applied,undo,history/*}` | GET / POST | 已接入 Go 格式的只读列表（global/project、front matter）；其他接口明确返回 501 |
 | Checkpoints | `/api/checkpoints/{settings,projects,project,history,lookup,turn,bind,preview,restore,diff,delete}` | GET / POST | 读取原 Go `~/.antigem_bridge/checkpoints/settings.json`；快照及写入接口返回 501 |
 | Skills | `/api/agent-skills/{list}` | GET | 扫描 `~/.antigem/skills/*/SKILL.md` |
@@ -148,3 +148,12 @@ Android 宿主拥有组件操作入口、任务生命周期及仓库。以上为
 4. **`SharedTools`**（外部签名零变更，内部实现切换）
    - `supported(context)` 增加 `RustLocalBridge.packaged(context)` 检查。
    - `installPortableCli`、`onlineVersions`、`install` 使用 `RustLocalBridge.componentExecutable(...)`；库存、选择和清缓存使用同一一次性 `component-tool` 子命令，本地组件下载与 CLI 安装更新不再调用 Go 二进制。
+
+
+## 公共 MCP、Skills 与外部工具职责
+
+Android 提供配置、导入、分配、授权入口与真实状态；Rust Bridge 持有公共目录、作用域、分配及配置投影契约，Rust Runtime 提供所选环境的执行计划及共享工具绑定；Agent CLI 原生 MCP Client 负责连接、认证、发现工具、执行、生命周期。不得另建通用 MCP Client 或强制 HTTP 请求代理。外部工具安装更新由 Android 宿主发起，不依赖 Agent 或公共服务。
+
+公共定义与原生投影应有稳定管理标识，分配至少按运行环境、Agent、协议区分；已有私有配置不自动接管或覆盖。凭据应独立安全存储，原生 OAuth 交由 Agent 管理，不进入日志、会话历史或公共状态。配置存在、分配、依赖、连接和认证是独立状态；未知能力不得显示成功。环境切换不自动重放其他环境的分配。
+
+本轮过渡：保留既有 SharedMcpManager 的 noBackupFilesDir/shared-mcp.json 真源和原生适配器，增加内置 AGY ACP 的独立作用域分配及会话 stdio 投影；新建和恢复会话通过 ACP mcpServers 参数传递，不依赖 Hub。HTTP MCP 需待实际 AGY 版本能力和状态验证后启用。现有会话不强制重启；分配只表示下次连接加载，不表示已连接。Rust 旧 IDE 配置路由只修正契约与原子存储，尚未绑定选中运行环境的真实 HOME。公共目录迁移与独立凭据存储尚未完成，不得创建第二个目录真源。Codex 继续复用 config/read、config/batchWrite、config/mcpServer/reload 和 mcpServerStatus/list；OpenCode 使用现有 HTTP API；Claude Code 保留旧实现。

@@ -7,7 +7,9 @@ use axum::{
 use serde::Serialize;
 use serde_json::{json, Value};
 use std::{
-    fs,
+    fs::{self, OpenOptions},
+    io::{self, Write},
+    os::unix::fs::OpenOptionsExt,
     path::{Path, PathBuf},
     time::UNIX_EPOCH,
 };
@@ -18,8 +20,8 @@ pub struct SharedStoreState {
 }
 
 impl SharedStoreState {
-    fn mcp_config_path(&self) -> PathBuf {
-        self.home_dir.join(".gemini").join("antigravity").join("mcp_config.json")
+    fn mcp_config_paths(&self) -> [PathBuf; 2] {
+        ["config", "antigravity"].map(|dir| self.home_dir.join(".gemini").join(dir).join("mcp_config.json"))
     }
 
     fn memory_root(&self) -> PathBuf {
@@ -39,40 +41,117 @@ impl SharedStoreState {
 // MCP Config (/api/mcp/config)
 // ============================================================================
 
+// Existing IDE clients exchange a JSON-encoded content string. Resolve the
+// legacy path only when the primary file is absent, not when it is corrupt.
+fn valid_mcp_config(value: &Value) -> bool {
+    value.as_object().is_some_and(|obj| obj.get("mcpServers").is_none_or(Value::is_object))
+}
+
+fn read_mcp_config(state: &SharedStoreState) -> io::Result<(PathBuf, Value)> {
+    let paths = state.mcp_config_paths();
+    for path in &paths {
+        match fs::symlink_metadata(path) {
+            Ok(meta) if !meta.is_file() => return Err(io::Error::other("MCP configuration is not a regular file")),
+            Ok(_) => {
+                let content = fs::read_to_string(path)?;
+                let value: Value = serde_json::from_str(&content).map_err(io::Error::other)?;
+                if !valid_mcp_config(&value) {
+                    return Err(io::Error::other("Invalid MCP configuration"));
+                }
+                return Ok((path.clone(), value));
+            }
+            Err(e) if e.kind() == io::ErrorKind::NotFound => {}
+            Err(e) => return Err(e),
+        }
+    }
+    Ok((paths[0].clone(), json!({"mcpServers": {}})))
+}
+
+fn decode_mcp_config(body: Value) -> io::Result<Value> {
+    let value = if let Some(content) = body.get("content") {
+        let text = content.as_str().ok_or_else(|| io::Error::other("content must be a JSON string"))?;
+        serde_json::from_str(text).map_err(io::Error::other)?
+    } else if let Some(config) = body.get("config") {
+        config.clone()
+    } else {
+        body
+    };
+    if !valid_mcp_config(&value) {
+        return Err(io::Error::other("Invalid MCP configuration"));
+    }
+    Ok(value)
+}
+
+fn write_mcp_config(path: &Path, value: &Value) -> io::Result<()> {
+    let parent = path.parent().ok_or_else(|| io::Error::other("Missing MCP config directory"))?;
+    fs::create_dir_all(parent)?;
+    let bytes = serde_json::to_vec_pretty(value).map_err(io::Error::other)?;
+    let stamp = std::time::SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_nanos();
+    let temporary = parent.join(format!(".mcp-config-{}-{stamp}.tmp", std::process::id()));
+    let mut file = OpenOptions::new().write(true).create_new(true).mode(0o600).open(&temporary)?;
+    let result = (|| {
+        file.write_all(&bytes)?;
+        file.sync_all()?;
+        drop(file);
+        fs::rename(&temporary, path)?;
+        Ok(())
+    })();
+    if result.is_err() { let _ = fs::remove_file(&temporary); }
+    result
+}
+
 pub async fn mcp_config(
     State(state): State<SharedStoreState>,
     method: Method,
     body: Option<Json<Value>>,
 ) -> Response {
-    let path = state.mcp_config_path();
-    if method == Method::GET {
-        let cfg = fs::read_to_string(&path)
-            .ok()
-            .and_then(|s| serde_json::from_str::<Value>(&s).ok())
-            .unwrap_or_else(|| json!({"mcpServers": {}}));
-        return Json(json!({"success": true, "config": cfg})).into_response();
+    if method != Method::GET && method != Method::POST {
+        return StatusCode::METHOD_NOT_ALLOWED.into_response();
     }
-    let Some(Json(val)) = body else {
-        return (
-            StatusCode::BAD_REQUEST,
-            Json(json!({"success": false, "error": "missing JSON body"})),
-        )
-            .into_response();
+    let (path, current) = match read_mcp_config(&state) {
+        Ok(value) => value,
+        Err(_) => return (StatusCode::INTERNAL_SERVER_ERROR,
+            Json(json!({"success": false, "error": "Cannot read existing MCP configuration"}))).into_response(),
     };
-    let to_save = val.get("config").cloned().unwrap_or(val);
-    if let Some(parent) = path.parent() {
-        let _ = fs::create_dir_all(parent);
+    if method == Method::GET {
+        return Json(json!({"success": true, "path": path, "content": current.to_string(), "config": current})).into_response();
     }
-    match serde_json::to_string_pretty(&to_save)
-        .map_err(|e| e.to_string())
-        .and_then(|s| fs::write(&path, s).map_err(|e| e.to_string()))
-    {
-        Ok(()) => Json(json!({"success": true, "config": to_save})).into_response(),
-        Err(e) => (
-            StatusCode::INTERNAL_SERVER_ERROR,
-            Json(json!({"success": false, "error": e})),
-        )
-            .into_response(),
+    let Some(Json(body)) = body else {
+        return (StatusCode::BAD_REQUEST, Json(json!({"success": false, "error": "Missing JSON body"}))).into_response();
+    };
+    let value = match decode_mcp_config(body) {
+        Ok(value) => value,
+        Err(_) => return (StatusCode::BAD_REQUEST, Json(json!({"success": false, "error": "Invalid MCP configuration"}))).into_response(),
+    };
+    // Never mirror writes across independent primary/legacy configurations.
+    match write_mcp_config(&path, &value) {
+        Ok(()) => Json(json!({"success": true, "path": path})).into_response(),
+        Err(_) => (StatusCode::INTERNAL_SERVER_ERROR,
+            Json(json!({"success": false, "error": "Cannot save MCP configuration"}))).into_response(),
+    }
+}
+
+#[cfg(test)]
+mod mcp_config_tests {
+    use super::*;
+
+    #[test]
+    fn legacy_content_round_trip_and_corrupt_primary_are_safe() {
+        let home = tempfile::tempdir().unwrap();
+        let state = SharedStoreState { home_dir: home.path().to_path_buf() };
+        let [primary, legacy] = state.mcp_config_paths();
+        let config = json!({"mcpServers": {"private": {"command": "server"}}, "other": true});
+        let parsed = decode_mcp_config(json!({"content": config.to_string()})).unwrap();
+        assert_eq!(parsed, config);
+        assert!(decode_mcp_config(json!({"content": "{invalid"})).is_err());
+        write_mcp_config(&legacy, &parsed).unwrap();
+        assert_eq!(read_mcp_config(&state).unwrap(), (legacy.clone(), config.clone()));
+        assert!(!primary.exists());
+        fs::create_dir_all(primary.parent().unwrap()).unwrap();
+        fs::write(&primary, "{corrupt").unwrap();
+        assert!(read_mcp_config(&state).is_err());
+        assert_eq!(fs::read_to_string(&primary).unwrap(), "{corrupt");
+        assert_eq!(serde_json::from_str::<Value>(&fs::read_to_string(legacy).unwrap()).unwrap(), config);
     }
 }
 
