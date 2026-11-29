@@ -4,6 +4,7 @@ import ai.antigem.data.agent.acp.AcpPreferences
 import ai.antigem.data.agent.agy.AgyNativeConfigKind
 import ai.antigem.data.agent.agy.AgyNativeConfigManager
 import ai.antigem.data.agent.agy.AgyNativeConfigSnapshot
+import ai.antigem.data.agent.agy.AgyNativeConfigTarget
 import ai.antigem.data.local.RuntimeEnvironments
 import ai.antigem.data.preferences.AuthPreferences
 import ai.antigem.domain.model.AgentKind
@@ -28,13 +29,16 @@ internal fun usesNativeAgySettings(): Boolean {
 }
 
 @Composable
-internal fun AgyNativeConfigScreen(kind: AgyNativeConfigKind) {
+internal fun AgyNativeConfigScreen(
+    kind: AgyNativeConfigKind,
+    target: AgyNativeConfigTarget = AgyNativeConfigTarget(kind)
+) {
     val context = LocalContext.current
     val uri = LocalUriHandler.current
     val manager = remember(context) { AgyNativeConfigManager(context) }
     val runtime by remember(context) { RuntimeEnvironments.observeCurrent(context) }
         .collectAsState(initial = RuntimeEnvironments.current(context))
-    key(runtime.id, kind) {
+    key(runtime.id, target) {
         val scope = rememberCoroutineScope()
         var snapshot by remember { mutableStateOf<AgyNativeConfigSnapshot?>(null) }
         var draft by remember { mutableStateOf("") }
@@ -43,7 +47,7 @@ internal fun AgyNativeConfigScreen(kind: AgyNativeConfigKind) {
         var saved by remember { mutableStateOf(false) }
         var confirmSave by remember { mutableStateOf(false) }
         var confirmReload by remember { mutableStateOf(false) }
-        var showEditor by remember { mutableStateOf(false) }
+        var showEditor by remember { mutableStateOf(kind.markdown) }
 
         fun perform(save: Boolean) {
             if (busy) return
@@ -54,7 +58,7 @@ internal fun AgyNativeConfigScreen(kind: AgyNativeConfigKind) {
             saved = false
             scope.launch {
                 try {
-                    val result = if (save) manager.save(checkNotNull(before), text) else manager.inspect(kind)
+                    val result = if (save) manager.save(checkNotNull(before), text) else manager.inspect(target)
                     snapshot = result
                     draft = result.text
                     saved = save
@@ -68,23 +72,32 @@ internal fun AgyNativeConfigScreen(kind: AgyNativeConfigKind) {
         LaunchedEffect(Unit) { perform(false) }
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            DsHintBanner(text = if (kind == AgyNativeConfigKind.MCP)
-                "直接管理 AGY 全局 MCP 原生配置。不会通过 ACP 注入工具，也不会测试连接或调用模型。工作区与插件配置仍由 CLI 自己加载。"
-            else "直接管理 AGY 官方全局 settings.json。权限规则、沙箱、执行模式及额度相关配置由 CLI 自己解释；不修改 Android 或 Hub 权限。")
+            DsHintBanner(text = when {
+                kind == AgyNativeConfigKind.MCP -> "直接管理 AGY 原生 MCP 配置，不注入工具、不调用模型。"
+                kind == AgyNativeConfigKind.SETTINGS -> "权限规则、沙箱、执行模式及额度相关配置由 CLI 自己解释。"
+                kind == AgyNativeConfigKind.HOOKS -> "Hook 由 AGY 在指定生命周期执行。这里只编辑配置，不运行脚本。"
+                kind.markdown -> "原生 Markdown 文件。由 AGY 自行发现和加载，不通过应用扩展提示词。"
+                else -> "官方发现清单，路径解析和优先级由 AGY 处理。"
+            })
             snapshot?.let { state ->
                 val entries = remember(state) {
-                    ai.antigem.data.agent.agy.nativeAgyConfigEntries(kind, state.text)
+                    if (kind.markdown) emptyList()
+                    else ai.antigem.data.agent.agy.nativeAgyConfigEntries(kind, state.text)
                 }
                 if (entries == null) {
                     DsHintBanner(text = "现有配置无法解析。可在原生编辑区修正，不会自动覆盖文件。", tone = DsStatusTone.DANGER)
                 } else if (entries.isNotEmpty()) {
-                    DsSectionHeader(if (kind == AgyNativeConfigKind.MCP) "已配置服务器" else "当前原生设置")
+                    DsSectionHeader(when (kind) {
+                        AgyNativeConfigKind.MCP -> "已配置服务器"
+                        AgyNativeConfigKind.HOOKS -> "已配置 Hooks"
+                        else -> "当前原生设置"
+                    })
                     DsSettingsGroup(entries.size) { index ->
                         val entry = entries[index]
                         DsSettingsRow(title = entry.name, subtitle = entry.detail)
                     }
                 } else if (kind == AgyNativeConfigKind.MCP) {
-                    DsHintBanner(text = "全局配置中没有 MCP 服务器。项目及插件自带的服务器不在此列表中。")
+                    DsHintBanner(text = "该作用域的配置中没有 MCP 服务器。其他来源不在此列表中。")
                 }
                 DsGroupedCard {
                     Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -94,11 +107,15 @@ internal fun AgyNativeConfigScreen(kind: AgyNativeConfigKind) {
                         DsSettingsRow(title = "编辑原生配置", expanded = showEditor,
                             onClick = { showEditor = !showEditor })
                         DsExpandableContent(expanded = showEditor) {
-                            Text("配置可能包含密钥，请勿共享。只保存你明确修改的内容。",
+                            if (kind.skill && !state.exists) Text("按官方格式添加 YAML frontmatter（description 必填）及 Markdown 指令。",
+                                style = MaterialTheme.typography.bodySmall)
+                            else if (kind.named && kind.markdown && !state.exists) Text("按官方规则格式添加 YAML frontmatter 和 trigger。",
+                                style = MaterialTheme.typography.bodySmall)
+                            else if (!kind.markdown) Text("配置可能包含密钥，请勿共享。",
                                 style = MaterialTheme.typography.bodySmall)
                             DsTextField(value = draft, onValueChange = { draft = it; saved = false },
                                 enabled = !busy, singleLine = false, minLines = 8, maxLines = 22,
-                                placeholder = "{}")
+                                placeholder = if (kind.markdown) "Markdown" else "{}")
                             DsActionPair(secondaryLabel = "重新读取", primaryLabel = "保存",
                                 onSecondary = { if (draft != state.text) confirmReload = true else perform(false) },
                                 onPrimary = { confirmSave = true },
@@ -114,11 +131,19 @@ internal fun AgyNativeConfigScreen(kind: AgyNativeConfigKind) {
                         if (snapshot?.text != draft && snapshot != null) confirmReload = true else perform(false)
                     })
             }
-            if (saved) DsHintBanner(text = "文件已保存并重新读取核对。CLI 是否已重新加载，请在下次连接或原生终端确认。")
+            if (saved) DsHintBanner(text = if (kind.markdown)
+                "文件已保存并核对。Skills 列表可通过官方 /skills reload 刷新；加载结果由 CLI 确认。"
+                else "文件已保存并核对。CLI 是否重新加载，请在原生终端或下次连接时确认。")
             DsSettingsGroup(1) {
                 DsSettingsRow(title = "官方配置定义", icon = DsRoundedIcons.External,
-                    onClick = { uri.openUri(if (kind == AgyNativeConfigKind.MCP)
-                        "https://antigravity.google/docs/mcp?tab=cli" else "https://antigravity.google/docs/settings?tab=cli") })
+                    onClick = { uri.openUri(when {
+                        kind == AgyNativeConfigKind.MCP -> "https://antigravity.google/docs/mcp?tab=cli"
+                        kind == AgyNativeConfigKind.SETTINGS -> "https://antigravity.google/docs/settings?tab=cli"
+                        kind == AgyNativeConfigKind.HOOKS -> "https://antigravity.google/docs/hooks?tab=cli"
+                        kind.skill -> "https://antigravity.google/docs/skills"
+                        kind.markdown -> "https://antigravity.google/docs/rules/"
+                        else -> "https://antigravity.google/docs/customization-discovery?tab=cli"
+                    }) })
             }
         }
         if (confirmSave) DsConfirmDialog(title = "保存原生配置？",
