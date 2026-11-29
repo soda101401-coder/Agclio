@@ -971,7 +971,7 @@ class CodexChatBackend(
      */
     private fun switchTo(id: String?) {
         val left = attachedId
-        if (left != id) _goal.value = null
+        if (left != id) { _goal.value = null; _goalError.value = null }
         if (left != null && left != id && transcript.isTurnActive && !left.startsWith("codex-new-")) shadows[left] = transcript
         transcript = id?.let { shadows.remove(it) } ?: CodexTranscript(id.orEmpty())
         transcript.threadId = id.orEmpty()
@@ -1181,13 +1181,14 @@ class CodexChatBackend(
     // ------------------------------------------------------------------ commands, skills
 
     /** What a "/" command opens in the app instead of being sent (the chat screen handles it). */
-    enum class AppCommand { MODEL_PICKER, SETTINGS, MCP, NEW_CHAT }
+    enum class AppCommand { MODEL_PICKER, SETTINGS, MCP, NEW_CHAT, GOAL }
 
     /** The app action of [text] ("/model", "/status"…), or null when it is not one. */
     fun appCommand(text: String): AppCommand? = when (text.trim().lowercase()) {
         "/model", "/models" -> AppCommand.MODEL_PICKER
         "/status", "/usage", "/limits", "/account", "/login", "/logout" -> AppCommand.SETTINGS
         "/mcp" -> AppCommand.MCP
+        "/goal" -> AppCommand.GOAL
         "/new", "/clear" -> AppCommand.NEW_CHAT
         else -> null
     }
@@ -1199,6 +1200,10 @@ class CodexChatBackend(
 
     private val _goal = MutableStateFlow<NativeGoal?>(null)
     val goal: StateFlow<NativeGoal?> = _goal.asStateFlow()
+    private val _goalBusy = MutableStateFlow(false)
+    val goalBusy: StateFlow<Boolean> = _goalBusy.asStateFlow()
+    private val _goalError = MutableStateFlow<String?>(null)
+    val goalError: StateFlow<String?> = _goalError.asStateFlow()
 
     private fun parseGoal(raw: JsonObject?): NativeGoal? {
         val id = raw.str("threadId") ?: return null
@@ -1219,62 +1224,79 @@ class CodexChatBackend(
             if (raw == JsonNull) null else parseGoal(raw.obj()) ?: error("Invalid Codex goal")
         }.onSuccess { publishGoal(id, it) }
 
-    /** Only explicit user actions mutate goals. The native server owns continuation and accounting. */
-    private fun runGoalCommand(conv: Conversation, arg: String) {
+    /** UI and slash commands share native goal operations. No synthetic prompts or retry loop. */
+    fun goalAction(argument: String, objective: Boolean = false, tokenBudget: Long? = null, quiet: Boolean = false) {
+        val conv = store.currentConversation.value?.takeIf { it.agent == AgentKind.CODEX } ?: return
+        runGoalCommand(conv, argument.trim(), objective, tokenBudget, quiet)
+    }
+
+    private fun runGoalCommand(
+        conv: Conversation, arg: String, forceObjective: Boolean = false,
+        initialBudget: Long? = null, quiet: Boolean = false
+    ) {
         backendScope.launch(worker) {
-            if (wantedId != conv.id || store.currentConversation.value?.id != conv.id) return@launch
-            if (_state.value.isBlocking) {
-                _toasts.tryEmit("Codex 不可用：${_state.value.label}")
-                return@launch
-            }
-            val op = arg.substringBefore(' ').lowercase()
-            val isStatus = arg.isBlank() || arg.equals("status", ignoreCase = true)
-            val isPause = arg.equals("pause", ignoreCase = true)
-            val isResume = arg.equals("resume", ignoreCase = true)
-            val isClear = arg.equals("clear", ignoreCase = true)
-            val isBudget = op == "budget"
-            val budget = if (isBudget) arg.substringAfter(' ', "").trim().toLongOrNull() else null
-            if (isBudget && (budget == null || budget <= 0)) {
-                _toasts.tryEmit("用法：/goal budget <正整数 Token>")
-                return@launch
-            }
-            val isObjective = !isStatus && !isPause && !isResume && !isClear && !isBudget
+            if (wantedId != conv.id || store.currentConversation.value?.id != conv.id || _goalBusy.value) return@launch
             var id = conv.id
-            if (id !in createdSnapshot()) {
-                if (!isObjective) {
-                    _toasts.tryEmit("当前聊天没有目标。使用 /goal 目标 创建。")
+            fun fail(message: String) {
+                if (wantedId == id) _goalError.value = message
+                _toasts.tryEmit(message)
+            }
+            _goalBusy.value = true
+            _goalError.value = null
+            try {
+                if (_state.value.isBlocking) {
+                    fail("Codex 不可用：${_state.value.label}")
                     return@launch
                 }
-                if (attachedId != id) switchTo(id)
-                id = createThread(conv) ?: return@launch
-            }
-            if (isStatus) {
-                readGoal(id).onSuccess { goal ->
-                    _toasts.tryEmit(if (goal == null) "当前聊天没有目标" else
-                        "${goal.status} · ${goal.tokensUsed}/${goal.tokenBudget ?: "不限"} Token · ${goal.timeUsedSeconds}s · ${goal.objective}")
-                }.onFailure { _toasts.tryEmit("无法读取 Codex Goal：${it.message}") }
-                return@launch
-            }
-            if (isClear) {
-                client.rpc("thread/goal/clear", buildJsonObject { put("threadId", id); put("origin", "user") })
-                    .onSuccess { publishGoal(id, null); _toasts.tryEmit("目标已清除") }
-                    .onFailure { _toasts.tryEmit("无法清除目标：${it.message}") }
-                return@launch
-            }
-            if (isObjective || isResume) sentTo.add(id)
-            client.rpc("thread/goal/set", buildJsonObject {
-                put("threadId", id)
-                put("origin", "user")
-                if (isObjective) put("objective", arg)
-                if (isObjective || isResume) put("status", "active")
-                if (isPause) put("status", "paused")
-                if (budget != null) put("tokenBudget", budget)
-            }).mapCatching { result ->
-                parseGoal(result.obj().o("goal")) ?: error("Invalid Codex goal response")
-            }.onSuccess {
-                publishGoal(id, it)
-                _toasts.tryEmit("Goal · ${it.status} · ${it.tokensUsed}/${it.tokenBudget ?: "不限"} Token")
-            }.onFailure { _toasts.tryEmit("无法更新目标：${it.message}") }
+                val op = arg.substringBefore(' ').lowercase()
+                val isStatus = !forceObjective && (arg.isBlank() || arg.equals("status", ignoreCase = true))
+                val isPause = !forceObjective && arg.equals("pause", ignoreCase = true)
+                val isResume = !forceObjective && arg.equals("resume", ignoreCase = true)
+                val isClear = !forceObjective && arg.equals("clear", ignoreCase = true)
+                val isBudget = !forceObjective && op == "budget"
+                val budget = if (isBudget) arg.substringAfter(' ', "").trim().toLongOrNull() else initialBudget
+                if ((isBudget && budget == null) || (budget != null && budget <= 0)) {
+                    fail("用法：/goal budget <正整数 Token>")
+                    return@launch
+                }
+                val isObjective = !isStatus && !isPause && !isResume && !isClear && !isBudget
+                if (isObjective && arg.isBlank()) { fail("请输入目标"); return@launch }
+                if (id !in createdSnapshot()) {
+                    if (!isObjective) {
+                        if (!quiet) _toasts.tryEmit("当前聊天没有目标。使用 /goal 目标 创建。")
+                        return@launch
+                    }
+                    if (attachedId != id) switchTo(id)
+                    id = createThread(conv) ?: return@launch
+                }
+                if (isStatus) {
+                    readGoal(id).onSuccess { goal ->
+                        if (!quiet) _toasts.tryEmit(if (goal == null) "当前聊天没有目标" else
+                            "${goal.status} · ${goal.tokensUsed}/${goal.tokenBudget ?: "不限"} Token · ${goal.timeUsedSeconds}s · ${goal.objective}")
+                    }.onFailure { fail("无法读取 Codex Goal：${it.message}") }
+                    return@launch
+                }
+                if (isClear) {
+                    client.rpc("thread/goal/clear", buildJsonObject { put("threadId", id); put("origin", "user") })
+                        .onSuccess { publishGoal(id, null); _toasts.tryEmit("目标已清除") }
+                        .onFailure { fail("无法清除目标：${it.message}") }
+                    return@launch
+                }
+                if (isObjective || isResume) sentTo.add(id)
+                client.rpc("thread/goal/set", buildJsonObject {
+                    put("threadId", id)
+                    put("origin", "user")
+                    if (isObjective) put("objective", arg)
+                    if (isObjective || isResume) put("status", "active")
+                    if (isPause) put("status", "paused")
+                    if (budget != null) put("tokenBudget", budget)
+                }).mapCatching { result ->
+                    parseGoal(result.obj().o("goal")) ?: error("Invalid Codex goal response")
+                }.onSuccess {
+                    publishGoal(id, it)
+                    _toasts.tryEmit("Goal · ${it.status} · ${it.tokensUsed}/${it.tokenBudget ?: "不限"} Token")
+                }.onFailure { fail("无法更新目标：${it.message}") }
+            } finally { _goalBusy.value = false }
         }
     }
 
@@ -2039,7 +2061,7 @@ class CodexChatBackend(
 
         /** Codex's own commands in the "/" menu of a Codex chat. */
         val BUILTIN_COMMANDS = listOf(
-            ai.antigem.data.remote.SlashCommandItem("goal", "/goal", "原生持续目标：目标描述 / status / pause / resume / clear / budget 数量", "command"),
+            ai.antigem.data.remote.SlashCommandItem("goal", "/goal", "原生持续目标、预算与进度管理", "app"),
             ai.antigem.data.remote.SlashCommandItem("compact", "/compact", "总结此前的对话以释放上下文", "command"),
             ai.antigem.data.remote.SlashCommandItem("review", "/review", "检查尚未提交的改动（或：/review 要检查什么）", "command"),
             ai.antigem.data.remote.SlashCommandItem("plan", "/plan", "计划模式：动手前先规划（或：/plan 任务）", "command"),
