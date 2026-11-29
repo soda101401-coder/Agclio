@@ -171,6 +171,9 @@ internal fun ChatComposerArea(
     val currentConv = state.currentConv
     val routedControls by viewModel.activeControls.collectAsState()
     val activeControls = routedControls?.takeIf { it.conversationId == currentConv?.id }
+    val activeAcp by viewModel.activeAcp.collectAsState()
+    val acpQuestion = activeAcp?.takeIf { it.transcript.conversation.id == currentConv?.id }
+        ?.elicitations?.firstOrNull()
     val hasBackendControls = activeControls != null || currentConv?.acpProvider != null
     val draftAgent by viewModel.newChatAgent.collectAsState()
     val registeredAgents by viewModel.acpProviders.collectAsState()
@@ -308,7 +311,7 @@ internal fun ChatComposerArea(
                     )
                 }
                 AnimatedVisibility(
-                    visible = pendingQuestion != null && approvalItems.isEmpty(),
+                    visible = pendingQuestion != null && acpQuestion == null && approvalItems.isEmpty(),
                     enter = AppMotion.Transitions.expand(reducedMotion),
                     exit = AppMotion.Transitions.collapse(reducedMotion)
                 ) {
@@ -319,6 +322,15 @@ internal fun ChatComposerArea(
                             onSkip = { responses -> viewModel.skipUserChoices(q.toolCall, q.messageId, responses) },
                             onCancel = { viewModel.cancelUserChoices(q.toolCall, q.messageId) }
                         )
+                    }
+                }
+
+                if (approvalItems.isEmpty() && !isReadOnlyChat) {
+                    acpQuestion?.let { question ->
+                        val id = currentConv?.id
+                        if (id != null) AcpElicitationPanel(question) { action, content ->
+                            viewModel.acpBackend.answerElicitation(id, question.id, action, content)
+                        }
                     }
                 }
 
@@ -392,7 +404,7 @@ internal fun ChatComposerArea(
                     val runSnapshot = state.activeRunState.takeIf { it.conversationId == conversationId }
                     val fallbackPhase = when {
                         approvalItems.isNotEmpty() -> AgentRunPhase.WAITING_APPROVAL
-                        pendingQuestion != null -> AgentRunPhase.WAITING_INPUT
+                        pendingQuestion != null || acpQuestion != null -> AgentRunPhase.WAITING_INPUT
                         isActivelyRunning || isBackgroundActive -> {
                             val last = messages.lastOrNull()
                             if (last?.role == MessageRole.ASSISTANT && last.isStreaming &&
