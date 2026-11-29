@@ -54,6 +54,19 @@ object RustCodexRuntime {
             require(path.isDirectory && path.canExecute()) { "Codex directory is unavailable: $requested" }
             return path.canonicalPath
         }
+        val guestPath = RuntimeEnvironments.projectPathForRuntime(context, runtime, requested)
+        val projectsMount = LinuxEnvironmentManager.GUEST_PROJECTS
+        if (guestPath == projectsMount || guestPath.startsWith("$projectsMount/")) {
+            val hostPath = RuntimeEnvironments.projectPathForRuntime(
+                context, RuntimeEnvironments.appRuntime(context), guestPath
+            )
+            val hostProjects = LocalEnvironmentManager.getProjectsDir(context).canonicalFile
+            val host = java.io.File(hostPath).canonicalFile
+            require(host.toPath().startsWith(hostProjects.toPath()) && host.isDirectory && host.canExecute()) {
+                "Codex project directory is unavailable: $requested"
+            }
+            return guestPath
+        }
         val root = LinuxEnvironmentManager.rootfs(context, runtime.distro).canonicalFile
         val hostSelection = path.canonicalFile
         val host = if (hostSelection.toPath().startsWith(root.toPath())) hostSelection
@@ -76,7 +89,9 @@ object RustCodexRuntime {
             installJob = initial
             installScope.launch {
                 installJob = try {
-                    val version = CodexComponentInstaller.install(app) { log -> installJob = initial.copy(log = log) }
+                    val version = SharedTools.installPortableCli(app, "codex", reuseInstalled = kind == "install") { log ->
+                        installJob = initial.copy(log = log)
+                    }
                     InstallJob(kind, false, 0, "Codex $version · restart Codex to use the selected release")
                 } catch (failure: Exception) {
                     InstallJob(kind, false, 1, failure.message ?: "Codex installation failed")
@@ -115,7 +130,10 @@ object RustCodexRuntime {
                 val path = defaults["PATH"].orEmpty()
                 val home = runtime.homePath
                 val environment = mapOf("PATH" to "$path:$home/.local/bin:$home/.npm-global/bin")
-                val nativeCodex = if (runtime is RuntimeEnvironment.Native) CodexComponentInstaller.activeBinary(context) else null
+                val nativeCodex = if (runtime is RuntimeEnvironment.Native) {
+                    SharedTools.portableCodexBinary(context, RuntimeLibc.BIONIC)
+                        ?: LegacyCodexComponent.activeBinary(context)
+                } else null
                 val executable = sequenceOf(nativeCodex?.absolutePath, "codex", "$home/.codex/packages/standalone/current/bin/codex")
                     .filterNotNull()
                     .firstNotNullOfOrNull { candidate ->

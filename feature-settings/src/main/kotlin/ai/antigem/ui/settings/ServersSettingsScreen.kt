@@ -741,6 +741,7 @@ internal fun ServersSubScreen(
                         val independent = phoneLinux
                         if (independent != null) {
                             check(RuntimeEnvironments.independentLinux(context, independent).supportsStdio)
+                            LinuxEnvironmentManager.prepareCliReuse(context, independent)
                             authPrefs.setEnvironmentType(RuntimeEnvironments.independentSelection(independent))
                             authPrefs.applyLocalRuntimeUrls(chroot = false)
                         } else if (phoneChroot) ai.antigem.data.local.chroot.ChrootManager.activeInstall(context)?.let {

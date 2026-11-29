@@ -100,19 +100,8 @@ object LocalCliJobs {
         var code = 1
         try {
             val previous = SharedTools.portableCliVersion(context, agent)
-            if (action == "install" && previous != null) {
-                append(agent, "Reusing the app's existing compatible CLI release.")
-            } else {
-                val binary = TermuxBridgeAssets.componentCommandBinary(context)
-                val handle = AndroidHostRuntime.startStdio(context,
-                    listOf(binary.absolutePath, "component-tool", SharedTools.root(context).absolutePath, agent),
-                    redirectErrorStream = true)
-                val result = collectRuntimeCommand(handle, System.nanoTime(), 3600, false) { line ->
-                    append(agent, line)
-                }
-                if (result.exitCode != 0 || !SharedTools.hasPortableCli(context, agent)) {
-                    error(result.output.takeLast(2048).ifBlank { "CLI installation failed" })
-                }
+            SharedTools.installPortableCli(context, agent, reuseInstalled = action == "install") { line ->
+                append(agent, line)
             }
             // A Crest mount is a per-launch snapshot. Rebind only the same
             // local runtime; never restart a remote or newly selected runtime.

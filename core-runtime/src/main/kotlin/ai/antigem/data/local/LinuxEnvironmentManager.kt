@@ -72,6 +72,9 @@ object LinuxEnvironmentManager {
         return directory.takeIf { it.canonicalFile == it.absoluteFile }
     }
 
+    suspend fun prepareCliReuse(context: Context, distro: LinuxTerminalRuntime) =
+        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { SharedCliReuse.prepare(context, distro) }
+
     // Installation is independent of the currently packaged compatibility executor.
     fun canInstall(): Boolean = Build.SUPPORTED_ABIS.contains("arm64-v8a")
 
@@ -488,6 +491,7 @@ object LinuxEnvironmentManager {
         require(installed(context, distro) && RustProcessRuntime.packaged(context)) {
             "Linux environment or host supervisor unavailable"
         }
+        if (policy == LinuxExecPolicy.KERNEL_EXEC) SharedCliReuse.prepare(context, distro, kernelExec = true)
         val root = rootfs(context, distro)
         val workspace = request.workspace?.canonicalFile?.also {
             require(it.parentFile != null && it.isDirectory && it.canExecute() &&

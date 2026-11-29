@@ -124,6 +124,28 @@ object SharedTools {
 
     internal fun hasPortableCli(context: Context, id: String): Boolean = portableCliVersion(context, id) != null
 
+    internal fun portableCodexBinary(context: Context, libc: RuntimeLibc): File? =
+        bindCli(root(context), "codex", libc)?.let { File(it.source, "bin/codex") }
+
+    internal suspend fun installPortableCli(
+        context: Context, agent: String, reuseInstalled: Boolean, onOutput: (String) -> Unit
+    ): String {
+        if (reuseInstalled) portableCliVersion(context, agent)?.let {
+            onOutput("Reusing the app's existing compatible CLI release.")
+            return it
+        }
+        val binary = TermuxBridgeAssets.componentCommandBinary(context)
+        val handle = AndroidHostRuntime.startStdio(context,
+            listOf(binary.absolutePath, "component-tool", root(context).absolutePath, agent),
+            redirectErrorStream = true)
+        val result = collectRuntimeCommand(handle, System.nanoTime(), 3600, false, onOutput)
+        val version = portableCliVersion(context, agent)
+        check(result.exitCode == 0 && version != null) {
+            result.output.takeLast(2048).ifBlank { "CLI installation failed" }
+        }
+        return version
+    }
+
     fun version(context: Context, tool: SharedTool): String? = activeRelease(root(context), tool)?.name
 
     private fun releaseBytes(release: File): Long {
