@@ -35,7 +35,7 @@ object RustLocalBridge {
         val isAlive: Boolean get() = !closing.get() && handle.process.isAlive
 
         internal fun healthy(): Boolean =
-            hostClient.newCall(Request.Builder().url("$baseUrl/api/health").build()).execute().use { response ->
+            healthClient.newCall(Request.Builder().url("$baseUrl/api/health").build()).execute().use { response ->
                 response.isSuccessful && JSONObject(response.body?.string().orEmpty()).let {
                     it.optString("backend") == "rust" && it.optString("status") == "ok"
                 }
@@ -86,6 +86,11 @@ object RustLocalBridge {
     private val hostClient by lazy {
         OkHttpClient.Builder().proxy(Proxy.NO_PROXY).retryOnConnectionFailure(false)
             .callTimeout(65, TimeUnit.SECONDS).build()
+    }
+
+    // Health probes must not inherit the long app-server RPC timeout.
+    private val healthClient by lazy {
+        hostClient.newBuilder().callTimeout(3, TimeUnit.SECONDS).build()
     }
 
     fun packaged(context: Context): Boolean = RustProcessRuntime.packaged(context) && executable(context).canExecute()
