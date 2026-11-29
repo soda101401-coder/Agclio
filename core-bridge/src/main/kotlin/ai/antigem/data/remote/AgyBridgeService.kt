@@ -115,6 +115,7 @@ class AgyBridgeService(
         .retryOnConnectionFailure(true)
         .addInterceptor { chain ->
             ai.antigem.data.local.LocalCliJobs.handle(chain.request())?.let { return@addInterceptor it }
+            ai.antigem.data.local.RustPublicServices.route(chain.request())?.let { return@addInterceptor chain.proceed(it) }
             RustBridgeRelay.route(chain.request())?.let { return@addInterceptor chain.proceed(it) }
             val b = chain.request().newBuilder()
                 .header(AuthPreferences.currentFramedHeader, "true")
