@@ -1,0 +1,68 @@
+package ai.antigem.data.local
+
+import android.content.Context
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
+
+/**
+ * App-owned component operations. The tool and Agent UI adapters retain their
+ * existing result contracts, but share task ownership, cancellation and the
+ * standalone component worker. Never depend on a guest or public Bridge.
+ */
+internal object ComponentTasks {
+    internal val lock = Any()
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private data class Task(val job: Job, val group: String?)
+    private val tasks = mutableMapOf<String, Task>()
+
+    fun start(
+        id: String,
+        exclusiveGroup: String? = null,
+        onStart: () -> Unit,
+        onComplete: (Throwable?) -> Unit,
+        operation: suspend () -> Unit
+    ): Boolean = synchronized(lock) {
+        if (id in tasks || (exclusiveGroup != null && tasks.values.any { it.group == exclusiveGroup })) {
+            return@synchronized false
+        }
+        onStart()
+        val job = scope.launch(start = CoroutineStart.LAZY) { operation() }
+        tasks[id] = Task(job, exclusiveGroup)
+        job.invokeOnCompletion { failure ->
+            synchronized(lock) {
+                if (tasks[id]?.job === job) {
+                    tasks.remove(id)
+                    onComplete(failure)
+                }
+            }
+        }
+        job.start()
+        true
+    }
+
+    fun cancel(id: String): Boolean = synchronized(lock) {
+        val task = tasks[id] ?: return@synchronized false
+        task.job.cancel()
+        true
+    }
+
+    fun downloadedBytes(line: String): Long? =
+        line.takeIf { it.startsWith("AGCLIO_DOWNLOAD_BYTES ") }
+            ?.substringAfter(' ')?.toLongOrNull()?.takeIf { it >= 0 }
+
+    suspend fun execute(
+        context: Context, args: List<String>, timeoutSeconds: Long,
+        trimOutput: Boolean = false, onOutput: suspend (String) -> Unit = {}
+    ): LocalCommandResult {
+        val app = context.applicationContext
+        val binary = RustLocalBridge.componentExecutable(app)
+        val handle = AndroidHostRuntime.startStdio(app,
+            listOf(binary.absolutePath, "component-tool", SharedTools.root(app).absolutePath) + args,
+            redirectErrorStream = true)
+        return collectRuntimeCommand(handle, System.nanoTime(), timeoutSeconds, trimOutput, onOutput)
+    }
+}
