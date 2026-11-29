@@ -10,4 +10,6 @@
     <string name="linux_independent_failed">Failed: %1$s · Tap to retry</string>
     <string name="linux_independent_cancelled">Cancelled · Tap to retry</string>
     <string name="runtime_linux_acp">Local ACP CLI</string>
+    <string name="linux_independent_no_root">ARM64 · No root</string>
+    <string name="linux_independent_setup_description">Install Ubuntu as the local environment for the terminal and compatible agents.</string>
 </resources>
