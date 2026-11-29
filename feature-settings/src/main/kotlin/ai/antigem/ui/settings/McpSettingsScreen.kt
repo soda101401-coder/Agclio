@@ -112,10 +112,8 @@ internal fun SkillsAndPluginsSettingsScreen(
     cardBg: Color,
     cardBorder: BorderStroke
 ) {
-    val context = LocalContext.current
-    if (!ai.antigem.data.preferences.AuthPreferences.currentRemoteMode &&
-        ai.antigem.data.agent.acp.AcpPreferences.get(context).selection(ai.antigem.domain.model.AgentKind.AGY) == "acp") {
-        AgyNativePluginsScreen()
+    if (usesNativeAgySettings()) {
+        AgyNativeExtensionsScreen()
         return
     }
     val allSkills by pluginsManager.allSkills.collectAsState()
