@@ -603,7 +603,8 @@ class AgyChatBackend(
                                 syncAgyConversations(force = true)
                                 val curConv = _currentConversation.value
                                 val curId = curConv?.id
-                                if (!curId.isNullOrBlank() && curId != "new" && curConv.title != "New Chat") {
+                                if (!curId.isNullOrBlank() && curId != "new" && curConv.agent == AgentKind.AGY &&
+                                    curConv.acpProvider == null && !curConv.paseo && curConv.title != "New Chat") {
                                     _conversationError.value = null
                                     _isLoadingConversation.value = true
                                     startPersistentStream(curId)
@@ -628,9 +629,9 @@ class AgyChatBackend(
                                 if (_conversations.value.any { it.isRunning }) {
                                     _conversations.value = _conversations.value.map { if (it.isRunning) it.copy(isRunning = false) else it }
                                 }
-                                if (_currentConversation.value?.isRunning == true) {
-                                    _currentConversation.value = _currentConversation.value?.copy(isRunning = false)
-                                }
+                                _currentConversation.value?.takeIf {
+                                    it.agent == AgentKind.AGY && it.acpProvider == null && !it.paseo && it.isRunning
+                                }?.let { _currentConversation.value = it.copy(isRunning = false) }
                             }
                         }
                     }
@@ -680,7 +681,10 @@ class AgyChatBackend(
             // the start-up chat: only when nothing is open yet or it is still an empty Antigravity chat (a Claude
             // chat opened meanwhile must not be replaced)
             val cur = _currentConversation.value
-            if (cur == null || (cur.agent == AgentKind.AGY && cur.title == "New Chat" && _messages.value.isEmpty())) {
+            val acpSelected = !AuthPreferences.currentRemoteMode &&
+                ai.antigem.data.agent.acp.AcpPreferences.get(application).provider(AgentKind.AGY) != null
+            if (!acpSelected && (cur == null || (cur.agent == AgentKind.AGY && cur.acpProvider == null &&
+                    !cur.paseo && cur.title == "New Chat" && _messages.value.isEmpty()))) {
                 startNewChat()
             }
         }
@@ -1157,7 +1161,9 @@ class AgyChatBackend(
         if (conversationId.isBlank()) return
 
         // Another agent's chat is on screen: never stream it from the AGY hub
-        if (_currentConversation.value?.let { it.id == conversationId && it.agent != AgentKind.AGY } == true) return
+        if (_currentConversation.value?.let {
+            it.id == conversationId && (it.agent != AgentKind.AGY || it.acpProvider != null || it.paseo)
+        } == true) return
 
         // Brand new unsaved conversation: do not fetch trajectory from backend
         val isNewUnsaved = (_currentConversation.value?.id == conversationId && _currentConversation.value?.title == "New Chat" && _messages.value.isEmpty()) && !_conversations.value.any { it.id == conversationId }
