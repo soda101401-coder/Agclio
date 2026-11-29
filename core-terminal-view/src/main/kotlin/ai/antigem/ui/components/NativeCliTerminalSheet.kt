@@ -47,6 +47,12 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.snapshotFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -103,13 +109,22 @@ fun NativeCliTerminalDialog(
     var ptySession by remember { mutableStateOf<LocalPtySession?>(null) }
     var launchFailed by remember { mutableStateOf(false) }
     var dismissed by remember { mutableStateOf(false) }
+    var launchError by remember { mutableStateOf<String?>(null) }
+    val latestTurnActive by rememberUpdatedState(isFrontendTurnActive)
+    val scope = rememberCoroutineScope()
 
     val cleanupAndDismiss: () -> Unit = {
         if (!dismissed) {
             dismissed = true
-            ptySession?.close()
-            ptySession = null
-            onDismissAndRefresh()
+            val closing = ptySession
+            scope.launch {
+                closing?.close()
+                if (closing != null) {
+                    withTimeoutOrNull(8_000) { closing.isExited.first { it } }
+                }
+                ptySession = null
+                onDismissAndRefresh()
+            }
         }
     }
 
@@ -118,6 +133,15 @@ fun NativeCliTerminalDialog(
         ptySession?.close()
         ptySession = null
         launchFailed = false
+        launchError = null
+        if (attachSameSession && canResumeSameSession && latestTurnActive) {
+            val stopped = withTimeoutOrNull(15_000) { snapshotFlow { latestTurnActive }.first { !it } }
+            if (stopped == null) {
+                launchError = "当前任务尚未确认停止，请停止后重试，或打开独立终端。"
+                launchFailed = true
+                return@LaunchedEffect
+            }
+        }
 
         val targetSessionId = if (attachSameSession && canResumeSameSession) conversationId else null
         val created = NativeCliTuiLauncher.openSession(
@@ -316,7 +340,7 @@ fun NativeCliTerminalDialog(
                             DsEmptyState(
                                 icon = DsRoundedIcons.Warning,
                                 title = "无法启动 ${capability.displayName} 终端会话",
-                                subtitle = capability.handoffNote
+                                subtitle = launchError ?: capability.handoffNote
                             )
                             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                                 DsButton(
