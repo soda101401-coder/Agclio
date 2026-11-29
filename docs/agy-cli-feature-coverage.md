@@ -10,7 +10,7 @@ AGY Hub 是长期保留的可选兼容协议，既有会话与用户明确选择
 - 官方 AGY 本身管理模型调用、原生工具、子 Agent、后台任务、上下文和权限。前端呈现真实事件、传送用户操作，不自行编排额外模型请求。
 - MCP 优先通过官方 `/mcp`、`~/.gemini/config/mcp_config.json`、工作区 `.agents/mcp_config.json` 和原生插件管理；不删除用户原生配置。已有共享 MCP 分配仍保存在目录内，不再通过软件侧 ACP 注入；内置 AGY 的 session/new、load、resume 始终传递空 mcpServers，由 CLI 加载原生配置。未迁移到原生文件的分配不自动生效。
 - 原样传递用户输入和官方斜杠命令，不展开应用自定义命令，不自动重发旧历史。原生会话保持工作目录绑定；扩展工作目录依实际支持的官方命令处理，或新建独立会话。曾由旧版自动建立替代会话的本地历史仍保留，不伪装为当前原生上下文。
-- 配置发现优先无模型调用的官方 CLI 子命令或文件；已有工具目录探测需要实际模型请求的功能只允许用户明确确认，不自动调用。现有内置权限及工具过滤保留，不能以降低消耗为由自动放宽权限。
+- 配置发现只使用无模型调用的官方 CLI 子命令、原生文件或实际会话声明。已移除通过额外模型请求探测工具目录及第三方工具过滤 metadata；权限由官方规则处理。旧过滤记录仅供核对，涉及旧限制的会话需用户确认改用原生权限后方可执行，不能静默放宽权限。
 - 原生插件、Skills、Rules、Hooks 和子 Agent 仍须逐项核对官方接口与前端入口。没有结构化接口的功能保留真实 TUI，不通过模型代执行配置操作。
 - 官方仓库 issue #1890 中，协作者于 2026-11-27 确认自定义 Agent（包括插件 Agent 及其子 Agent）的较高额度计费是有意设计，默认与内置 Agent 计费不变，建议使用 Rules（AGENTS.md/GEMINI.md）或 Skills 扩展默认 Agent。报告中的约 4 倍为特定版本、模型与测试条件下的实测，不将其视为所有请求的固定倍率。禁止为实现功能改走自定义主 Agent 或自定义 Agent 编排。
 
@@ -24,10 +24,11 @@ AGY Hub 是长期保留的可选兼容协议，既有会话与用户明确选择
 ## 官方管理接口优先级
 
 1. 优先使用 ACP 的能力声明、结构化事件和标准会话操作。
-2. ACP 不提供的能力，调用官方 CLI 非模型子命令、原生配置或交互 TUI。不得通过额外 prompt 模拟配置或后台管理。
-3. 上述接口不能满足时使用现有 Hub 兼容服务，不转换未经验证的会话身份。
+2. ACP 不提供的能力，调用官方 CLI 非模型子命令或原生配置，将真实结果接入前端。不得通过额外 prompt 模拟配置或后台管理。
+3. 官方结构化接口不能满足时，使用已有 Hub 兼容能力（仅限身份及功能可确认的会话，不为调用而转换会话或另启模型）。
+4. Hub 也不能提供时，开放官方 TUI。
 
-插件：本地 AGY ACP 的 Skills & Plugins 入口改为官方 `agy plugin list --json`，展示实际版本、来源、启用状态及 skills/agents/rules/mcpServers/hooks 名称；安装限定 `@antigravity-plugins-official`，启停和卸载通过官方子命令，操作前后读取实际清单核对结果。其他协议继续使用已有 Hub 页面。独立 Skills、Rules、Hooks 已接入原生文件编辑；CLI 有效列表仍使用官方接口或终端；不能把插件内组件清单当作全部工具目录。尚无证据表明 ACP 提供完整工具定义枚举，不能通过猜测工具名或额外模型请求补齐。现有手动工具探测仍属旧功能，不自动运行。
+插件：本地 AGY ACP 的 Skills & Plugins 入口改为官方 `agy plugin list --json`，展示实际版本、来源、启用状态及 skills/agents/rules/mcpServers/hooks 名称；安装限定 `@antigravity-plugins-official`，启停和卸载通过官方子命令，操作前后读取实际清单核对结果。其他协议继续使用已有 Hub 页面。独立 Skills、Rules、Hooks 已接入原生文件编辑；CLI 有效列表仍使用官方接口或终端；不能把插件内组件清单当作全部工具目录。尚无证据表明 ACP 提供完整工具定义枚举，不能通过猜测工具名或额外模型请求补齐。已删除手动模型探测入口及其实现。
 
 TUI：依据官方 CLI Reference，启动指定会话使用 `--conversation <id>`；AGY ACP 与 TUI 同会话交接仍待设备验证，当前 ACP 入口仍启动独立 TUI。不要在 ACP 活跃时并行接管同一原生会话。
 
@@ -35,7 +36,7 @@ TUI：依据官方 CLI Reference，启动指定会话使用 `--conversation <id>
 
 原生配置：本地 AGY ACP 的 MCP 与 Commands & Permissions 入口读取当前运行环境官方全局 `~/.gemini/config/mcp_config.json` 和 `~/.gemini/antigravity-cli/settings.json`。展示配置服务器、传输类型、启用配置（不冒充实时连接状态），以及官方权限/执行模式/沙箱/AI Credits/队列等键和权限规则数量。完整文件编辑经用户确认、语法校验、版本指纹检查、私有临时文件替换及重新读取验证；MCP 支持 JSONC，不重写注释或未知字段，不通过模型修改配置，不启动额外 MCP 客户端。保存后是否加载由 CLI 确认。当前支持全局与明确选择的当前工作区 MCP 配置、原生文件编辑与摘要；逐项结构化编辑和实时 MCP 状态仍待接入，保留官方 TUI；Hub 模式继续使用原页面。
 
-原生工具定义：官方 headless stream-json 的 init.tools 是 CLI 实际工具名称，不是完整参数 schema；既有手动探测会产生模型请求，不能用于自动刷新。官方 MCP 的 disabled/disabledTools/enabledTools 与权限规则分别管理服务器工具可见性和执行授权，不能当成内置工具全局关闭接口。尚未找到官方 ACP 内置工具定义枚举；现有工具过滤 vendor metadata 保持原状，不扩大其用法，后续以官方声明为准。
+原生工具定义：官方 headless stream-json 的 init.tools 是工具名称，不是完整参数 schema。删除 agy -p 'ping' 探测、静态工具名称及第三方 _meta.antigravity.disabledTools 注入。官方 MCP 的 disabled/disabledTools/enabledTools 与权限规则分别管理服务器工具可见性和执行授权，不能当成内置工具全局关闭接口。尚未找到官方 ACP 内置工具定义枚举；不构造替代目录。原生工具入口复用 settings.json 权限配置和官方文档；旧过滤存储及历史会话字段保留供核对，按运行环境明确确认迁移，未确认的旧限制阻止 ACP 执行。官方权限面板 /permissions 作为原生交互入口。
 
 官方定义：https://antigravity.google/docs/settings?tab=cli 、https://antigravity.google/docs/mcp?tab=cli 、https://antigravity.google/docs/permissions?tab=cli 、https://antigravity.google/docs/cli/headless/ 、https://antigravity.google/docs/customization-discovery?tab=cli 。
 
@@ -53,7 +54,7 @@ TUI：依据官方 CLI Reference，启动指定会话使用 `--conversation <id>
 | 上下文管理 | 实时窗口使用已映射；/compact、/context 只依据动态声明及原生返回 | 待核实压缩通知、阈值、详细 token 分类；不能用独立新会话的数据替代当前会话 |
 | 用户问答 | session/request_permission 保留；AGY 交互会话声明 elicitation.form，通过 elicitation/create 接入公共请求框架及单选、多选、文本、数字、布尔表单，提交前验证并按原请求返回 accept/decline/cancel | 不声明 URL 模式；暂不处理请求级表单或含 pattern 的 schema，拒绝不支持及凭据字段；真实 AGY ask_question 与后台取消待验收 |
 | Agent 与后台任务 | 现有工具输出与后台唤醒事件已接入 | 待查实际 subagent/task 协议、状态、日志、切换、取消；/agents、/tasks、/swarm board 原生 TUI 保底 |
-| 配置与权限 | 复用现有运行环境、Agent 设置与权限、AGY native tools 过滤；不注入软件侧 MCP，仅使用原生配置 | 原生全局 settings.json 摘要及确认编辑已接入；逐项控件、作用域、实际权限效果与 CLI 加载待验证 |
+| 配置与权限 | 复用现有运行环境、官方 Agent 设置与权限；删除客户端工具过滤及探测，不注入软件侧 MCP，仅使用原生配置 | 原生全局 settings.json 摘要及确认编辑已接入；逐项控件、作用域、实际权限效果与 CLI 加载待验证 |
 | 扩展 | 原生插件及 Skills/Rules/Hook 管理优先；SharedMcpManager 保留已有目录与 Hub 配置兼容，不向 AGY ACP 注入工具；插件 Agent 不作为应用功能执行路线 | 官方插件命令、全局及当前工作区 MCP、Skills/Rules/Hooks 标准路径和发现清单已接入；有效加载列表、逐项控件及实际运行状态待验收；保留用户私有设置 |
 | 文件与工作区 | ACP 工具路径、附件及文件差异，复用 IDE/Git 和工作区 | 待验收 /add-dir、/open、/codesearch、/diff、/artifact；原生审阅能力不等同于文件浏览 |
 | 推理与任务命令 | /plan、/goal、/grill-me、/boost、/btw、/learn、/schedule、/swarm、/teamwork、/run-workflow、/browser、/agy-customizations、/antigravity-guide | 按实际 ACP 命令及能力逐一接入；需要终端专属面板的保留真实终端入口；不能自行模拟调度、团队或浏览器 |
@@ -74,4 +75,4 @@ TUI：依据官方 CLI Reference，启动指定会话使用 `--conversation <id>
 - https://github.com/agentclientprotocol/agent-client-protocol/tree/main/docs/protocol/v1
 - https://github.com/agentclientprotocol/acp-tck
 
-本轮新增结构化事件投影及回归测试源码，未构建、未运行测试、未完成真机验收；不宣称 AGY 全功能已完成。
+已接入结构化事件投影及原生扩展管理源码，移除旧工具探测、静态目录及第三方过滤协议。未构建、未运行测试、未完成真机验收；不宣称 AGY 全功能已完成。
