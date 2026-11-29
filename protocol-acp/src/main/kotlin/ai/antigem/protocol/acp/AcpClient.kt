@@ -155,7 +155,11 @@ class AcpClient private constructor(
             try {
                 val result = connection.request("initialize", buildJsonObject {
                     put("protocolVersion", 1)
-                    put("clientCapabilities", buildJsonObject {})
+                    put("clientCapabilities", buildJsonObject {
+                        if (connection.supportsFormElicitation) put("elicitation", buildJsonObject {
+                            put("form", buildJsonObject {})
+                        })
+                    })
                 }) as? JsonObject ?: throw IOException("Invalid ACP initialize response")
                 if (result["protocolVersion"] != JsonPrimitive(1)) {
                     throw IOException("Unsupported ACP version: ${result["protocolVersion"]}")
