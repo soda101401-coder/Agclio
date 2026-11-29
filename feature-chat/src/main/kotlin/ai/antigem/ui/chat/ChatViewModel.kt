@@ -169,9 +169,13 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
         if (agents.isEmpty()) return
         val before = enabledAgents.value
         val firstChoice = !hasChosenAgents.value
-        val onlyRustCodexChanged = !firstChoice &&
-            ai.antigem.data.local.RustCodexRuntime.managesLocal(getApplication()) &&
-            (before - AgentKind.CODEX) == (agents - AgentKind.CODEX)
+        val app = getApplication<Application>()
+        val independentAgents = buildSet {
+            if (ai.antigem.data.local.RustCodexRuntime.managesLocal(app)) add(AgentKind.CODEX)
+            if (ai.antigem.data.local.RustOpenCodeRuntime.managesLocal(app)) add(AgentKind.OPENCODE)
+        }
+        val onlyIndependentAgentsChanged = !firstChoice &&
+            (before - independentAgents) == (agents - independentAgents)
         agentPrefs.setEnabled(agents)
         if (newChatAgent.value !in agents) claudePrefs.setNewChatAgent(if (AgentKind.AGY in agents) AgentKind.AGY else agents.first())
         if (AgentKind.CLAUDE in agents) {
@@ -184,7 +188,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
         if (AgentKind.CODEX in agents) codexBackend.start() else codexBackend.stop()
         val cur = store.currentConversation.value
         if (cur == null || (cur.acpProvider == null && cur.agent !in agents)) startNewChat()
-        if (onlyRustCodexChanged) return
+        if (onlyIndependentAgentsChanged) return
         if (firstChoice) {
             // first launch: the server waited for this choice and now starts with it. If something started it already
             // (with the default agents, i.e. Antigravity only), restart it so the chosen agents run.
