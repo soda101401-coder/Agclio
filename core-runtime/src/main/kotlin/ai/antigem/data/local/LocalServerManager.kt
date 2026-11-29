@@ -46,14 +46,18 @@ object LocalServerManager {
     private val operationLock = Mutex()
     private val rustHostLock = Mutex()
     @Volatile private var rustHost: RustLocalBridge.Session? = null
+    private var rustHostPaused = false
 
     // Host ownership is independent of the selected guest and Agent. Existing
     // legacy status remains separate until its remaining callers are migrated.
     private val _rustHostStatus = MutableStateFlow<LocalServerStatus>(LocalServerStatus.Idle)
     val rustHostStatus: StateFlow<LocalServerStatus> = _rustHostStatus.asStateFlow()
 
+    fun rustHostAvailable(context: Context): Boolean =
+        !AuthPreferences.isRemoteEndpoint() && RustLocalBridge.packaged(context)
+
     fun initializeRustHost(context: Context) {
-        if (AuthPreferences.currentRemoteMode || !RustLocalBridge.packaged(context)) return
+        if (!rustHostAvailable(context)) return
         val app = context.applicationContext
         managerScope.launch {
             try {
@@ -68,28 +72,73 @@ object LocalServerManager {
 
     internal suspend fun ensureRustHost(context: Context): RustLocalBridge.Session = withContext(Dispatchers.IO) {
         rustHostLock.withLock {
-            rustHost?.takeIf { it.isAlive }?.let { return@withLock it }
-            _rustHostStatus.value = LocalServerStatus.Starting
-            try {
-                rustHost?.close()
-                val session = RustLocalBridge.startHost(context.applicationContext)
-                rustHost = session
-                _rustHostStatus.value = LocalServerStatus.Running()
-                managerScope.launch {
-                    while (session.isAlive) delay(500)
-                    rustHostLock.withLock {
-                        if (rustHost === session) {
-                            rustHost = null
-                            _rustHostStatus.value = LocalServerStatus.Stopped()
-                        }
+            check(!rustHostPaused) { "Rust host was stopped. Start it from the connection settings." }
+            startRustHostLocked(context)
+        }
+    }
+
+    fun startRustHost(context: Context, restart: Boolean = false) {
+        val app = context.applicationContext
+        if (!rustHostAvailable(app)) return
+        managerScope.launch {
+            rustHostLock.withLock {
+                rustHostPaused = false
+                try {
+                    if (restart) stopRustHostLocked()
+                    startRustHostLocked(app)
+                } catch (failure: Exception) {
+                    Log.e(TAG, "Rust host could not start", failure)
+                }
+            }
+        }
+    }
+
+    fun stopRustHost() {
+        managerScope.launch {
+            rustHostLock.withLock {
+                rustHostPaused = true
+                stopRustHostLocked()
+            }
+        }
+    }
+
+    private fun stopRustHostLocked() {
+        val session = rustHost ?: return
+        _rustHostStatus.value = LocalServerStatus.Stopping
+        rustHost = null
+        try {
+            session.close()
+            _rustHostStatus.value = LocalServerStatus.Stopped()
+        } catch (failure: Exception) {
+            _rustHostStatus.value = LocalServerStatus.Error(failure.message ?: "Rust host shutdown failed")
+        }
+    }
+
+    private fun startRustHostLocked(context: Context): RustLocalBridge.Session {
+        check(rustHostAvailable(context)) { "Rust host is unavailable for this connection" }
+        rustHost?.takeIf { it.isAlive }?.let { return it }
+        _rustHostStatus.value = LocalServerStatus.Starting
+        try {
+            rustHost?.close()
+            val session = RustLocalBridge.startHost(context.applicationContext)
+            rustHost = session
+            check(session.healthy()) { "Rust host did not pass its health check" }
+            _rustHostStatus.value = LocalServerStatus.Running()
+            managerScope.launch {
+                while (session.isAlive) delay(500)
+                rustHostLock.withLock {
+                    if (rustHost === session) {
+                        rustHost = null
+                        _rustHostStatus.value = LocalServerStatus.Stopped()
                     }
                 }
-                session
-            } catch (failure: Exception) {
-                rustHost = null
-                _rustHostStatus.value = LocalServerStatus.Error(failure.message ?: "Rust host startup failed")
-                throw failure
             }
+            return session
+        } catch (failure: Exception) {
+            runCatching { rustHost?.close() }
+            rustHost = null
+            _rustHostStatus.value = LocalServerStatus.Error(failure.message ?: "Rust host startup failed")
+            throw failure
         }
     }
     @Volatile private var activeBridgeUrl: String? = null

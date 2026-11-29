@@ -34,6 +34,13 @@ object RustLocalBridge {
         private val closing = AtomicBoolean()
         val isAlive: Boolean get() = !closing.get() && handle.process.isAlive
 
+        internal fun healthy(): Boolean =
+            hostClient.newCall(Request.Builder().url("$baseUrl/api/health").build()).execute().use { response ->
+                response.isSuccessful && JSONObject(response.body?.string().orEmpty()).let {
+                    it.optString("backend") == "rust" && it.optString("status") == "ok"
+                }
+            }
+
         internal fun codexRunning(): Boolean =
             call("/api/codex/status").optBoolean("running")
 
@@ -199,8 +206,8 @@ object RustLocalBridge {
                         caps.optString(i).takeIf { it.isNotBlank() }?.let(::add)
                     }
                 }
-                if (codexLaunch != null && "codex-stdio" !in capabilities) {
-                    throw IOException(ready.optString("codexError").ifBlank { "Codex did not start in the Rust bridge" })
+                if (hostMode && "codex-dynamic-binding" !in capabilities) {
+                    throw IOException("Rust host did not advertise dynamic Codex binding")
                 }
                 return Session("http://127.0.0.1:${ready.getInt("port")}", header, upstreamPid, handle, mode, capabilities)
             } catch (failure: Exception) {

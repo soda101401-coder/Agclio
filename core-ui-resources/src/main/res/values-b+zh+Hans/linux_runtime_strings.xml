@@ -12,4 +12,10 @@
     <string name="runtime_linux_acp">本地 ACP 命令行</string>
     <string name="linux_independent_no_root">ARM64 · 无需 Root</string>
     <string name="linux_independent_setup_description">安装 Ubuntu，供终端和兼容的 Agent 作为本地运行环境使用。</string>
+    <string name="rust_host_title">本地 Rust 宿主</string>
+    <string name="rust_host_running">运行中</string>
+    <string name="rust_host_starting">启动中</string>
+    <string name="rust_host_stopping">停止中</string>
+    <string name="rust_host_failed">启动或停止失败</string>
+    <string name="rust_host_stopped">已停止</string>
 </resources>

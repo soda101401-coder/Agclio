@@ -12,4 +12,10 @@
     <string name="runtime_linux_acp">Local ACP CLI</string>
     <string name="linux_independent_no_root">ARM64 · No root</string>
     <string name="linux_independent_setup_description">Install Ubuntu as the local environment for the terminal and compatible agents.</string>
+    <string name="rust_host_title">Local Rust host</string>
+    <string name="rust_host_running">Running</string>
+    <string name="rust_host_starting">Starting</string>
+    <string name="rust_host_stopping">Stopping</string>
+    <string name="rust_host_failed">Startup or shutdown failed</string>
+    <string name="rust_host_stopped">Stopped</string>
 </resources>

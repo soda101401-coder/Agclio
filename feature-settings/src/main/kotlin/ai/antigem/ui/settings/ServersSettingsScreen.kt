@@ -803,6 +803,7 @@ internal fun ServersSubScreen(
             when (page) {
                 RuntimePage.BRIDGE_EXPORT, RuntimePage.LINUX -> Unit // Separate pages handled above.
                 RuntimePage.CONNECTION -> {
+            if (!remote && LocalServerManager.rustHostAvailable(context)) RustHostControls()
             if (remote && tunnel) Hint("SSH 隧道使用 127.0.0.1 与服务端监听端口。")
             RuntimeFormCard {
                 Text("IDE Bridge", style = AntiGemDesign.typography.rowTitle)
@@ -1433,6 +1434,35 @@ private fun PortForwardsCard(cardBg: Color, subtle: Color, reservedPorts: Set<In
         DsConfirmDialog(title = "删除端口转发？", confirmLabel = "删除", dismissLabel = "取消", destructive = true,
             onConfirm = { persist(list.filterIndexed { i, _ -> i != index }); deleting = null },
             onDismiss = { deleting = null })
+    }
+}
+
+@Composable
+private fun RustHostControls() {
+    val context = LocalContext.current
+    val status by LocalServerManager.rustHostStatus.collectAsState()
+    val label = when (status) {
+        is LocalServerStatus.Running -> R.string.rust_host_running
+        is LocalServerStatus.Starting -> R.string.rust_host_starting
+        is LocalServerStatus.Stopping -> R.string.rust_host_stopping
+        is LocalServerStatus.Error -> R.string.rust_host_failed
+        else -> R.string.rust_host_stopped
+    }
+    val running = status is LocalServerStatus.Running
+    val busy = status is LocalServerStatus.Starting || status is LocalServerStatus.Stopping
+    RuntimeFormCard {
+        Text(stringResource(R.string.rust_host_title), style = AntiGemDesign.typography.rowTitle)
+        DsStatusPill(label = stringResource(label),
+            tone = if (running) DsStatusTone.SUCCESS else DsStatusTone.NEUTRAL)
+        (status as? LocalServerStatus.Error)?.let {
+            DsHintBanner(text = it.message, tone = DsStatusTone.DANGER)
+        }
+        DsActionGroup(actions = listOf(
+            DsAction(stringResource(if (running) R.string.codex_settings_screen_restart else R.string.servers_settings_screen_start),
+                onClick = { LocalServerManager.startRustHost(context, restart = running) }, enabled = !busy),
+            DsAction(stringResource(R.string.chat_input_bar_stop),
+                onClick = LocalServerManager::stopRustHost, enabled = running)
+        ))
     }
 }
 
