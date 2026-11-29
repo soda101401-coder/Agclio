@@ -56,6 +56,19 @@ class AcpPreferences private constructor(context: Context) {
     fun agyDisabledTools(runtimeId: String): Set<String> =
         prefs.getStringSet("agy_disabled_tools:" + runtimeId, emptySet()).orEmpty().toSet()
 
+    /** Legacy filters are retained for review, never sent to the official ACP server. */
+    fun agyLegacyToolFilterAcknowledged(runtimeId: String): Boolean =
+        prefs.getBoolean("agy_legacy_tool_filter_ack:" + runtimeId, false)
+
+    fun acknowledgeAgyLegacyToolFilter(runtimeId: String) {
+        check(prefs.edit().putBoolean("agy_legacy_tool_filter_ack:" + runtimeId, true).commit())
+    }
+
+    internal fun requiresAgyToolFilterMigration(runtimeId: String, saved: List<String>?): Boolean =
+        !agyLegacyToolFilterAcknowledged(runtimeId) &&
+            (agyDisabledTools(runtimeId).isNotEmpty() || !saved.isNullOrEmpty())
+
+    // Kept temporarily for source compatibility until the old page is removed.
     fun setAgyDisabledTools(runtimeId: String, tools: Set<String>) {
         require(tools.size <= 512 && tools.all { ai.antigem.data.agent.agy.AgyNativeToolsManager.validName(it) })
         prefs.edit().putStringSet("agy_disabled_tools:" + runtimeId, tools.toSet()).apply()
