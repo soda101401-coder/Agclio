@@ -1,6 +1,8 @@
 package ai.antigem.data.local
 
 import ai.antigem.data.preferences.AuthPreferences
+import ai.antigem.data.agent.AgentPreferences
+import ai.antigem.domain.model.AgentKind
 import android.content.Context
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
@@ -82,6 +84,13 @@ object RustCodexRuntime {
         lock.withLock { stopLocked() }
     }
 
+    fun isAgentEnabled(context: Context): Boolean =
+        !AgentPreferences.hasChosenSync(context) || AgentKind.CODEX in AgentPreferences.enabledSync(context)
+
+    suspend fun stopIfDisabled(context: Context) = withContext(Dispatchers.IO) {
+        lock.withLock { if (!isAgentEnabled(context)) stopLocked() }
+    }
+
     /** Hold the same lease as binding() until the selected environment is committed. */
     internal suspend fun applyRuntimeSelection(apply: suspend () -> Unit) {
         lock.withLock {
@@ -97,6 +106,7 @@ object RustCodexRuntime {
         withContext(Dispatchers.IO) {
             lock.withLock {
                 if (!managesLocal(context)) return@withLock null
+                check(isAgentEnabled(context)) { "Codex is disabled in Agent settings." }
                 val runtime = selectedRuntime(context)
                 val componentVersion = SharedTools.portableCliVersion(context, "codex")
                 active?.let { binding ->
