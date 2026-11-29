@@ -15,9 +15,56 @@ import java.security.MessageDigest
 import java.util.concurrent.TimeUnit
 import android.util.Base64
 
-enum class AgyNativeConfigKind(val relativePath: String) {
-    MCP(".gemini/config/mcp_config.json"),
-    SETTINGS(".gemini/antigravity-cli/settings.json")
+enum class AgyNativeConfigKind(val relativePath: String, val title: String, val markdown: Boolean = false) {
+    MCP(".gemini/config/mcp_config.json", "MCP"),
+    SETTINGS(".gemini/antigravity-cli/settings.json", "CLI 设置"),
+    HOOKS(".gemini/config/hooks.json", "Hooks"),
+    SKILLS_MANIFEST(".gemini/config/skills.json", "Skills 发现清单"),
+    RULES_MANIFEST(".gemini/config/rules.json", "Rules 发现清单"),
+    AGENTS_MD(".gemini/AGENTS.md", "AGENTS.md", true),
+    GEMINI_MD(".gemini/GEMINI.md", "GEMINI.md", true),
+    CONFIG_AGENTS_MD(".gemini/config/AGENTS.md", "config/AGENTS.md", true),
+    CONFIG_GEMINI_MD(".gemini/config/GEMINI.md", "config/GEMINI.md", true),
+    SKILL(".gemini/config/skills", "共享 Skills", true),
+    CLI_SKILL(".gemini/antigravity-cli/skills", "CLI Skills", true),
+    LEGACY_SKILL(".gemini/skills", "旧版共享 Skills", true),
+    RULE(".gemini/config/rules", "Rules", true),
+    CLI_RULE(".gemini/antigravity-cli/rules", "CLI Rules", true);
+
+    val named: Boolean get() = this in setOf(SKILL, CLI_SKILL, LEGACY_SKILL, RULE, CLI_RULE)
+    val skill: Boolean get() = this in setOf(SKILL, CLI_SKILL, LEGACY_SKILL)
+}
+
+/** Only documented paths and a single filename component can be edited. */
+data class AgyNativeConfigTarget(
+    val kind: AgyNativeConfigKind,
+    val name: String? = null,
+    val workspace: String? = null
+) {
+    init {
+        require(if (kind.named) validName(name.orEmpty()) else name == null) { "无效的配置名称。" }
+        require(workspace == null || kind in setOf(AgyNativeConfigKind.MCP, AgyNativeConfigKind.HOOKS,
+            AgyNativeConfigKind.SKILLS_MANIFEST, AgyNativeConfigKind.RULES_MANIFEST,
+            AgyNativeConfigKind.AGENTS_MD, AgyNativeConfigKind.GEMINI_MD, AgyNativeConfigKind.SKILL,
+            AgyNativeConfigKind.RULE)) { "该配置仅支持全局作用域。" }
+    }
+    internal fun path(home: String, project: String?): String {
+        val relative = if (project == null) kind.relativePath else when (kind) {
+            AgyNativeConfigKind.AGENTS_MD -> "AGENTS.md"
+            AgyNativeConfigKind.GEMINI_MD -> "GEMINI.md"
+            else -> ".agents/" + kind.relativePath.removePrefix(".gemini/config/")
+        }
+        val suffix = when {
+            kind.skill -> "/$name/SKILL.md"
+            kind.named -> "/$name.md"
+            else -> ""
+        }
+        return (project ?: home).trimEnd('/') + "/" + relative + suffix
+    }
+    companion object {
+        fun validName(name: String) = name.isNotBlank() && name.length <= 128 &&
+            !name.startsWith('.') && name.none { it == '/' || it == '\\' || it.isISOControl() }
+    }
 }
 
 /** A native file snapshot, not a second configuration store. Never log its contents. */
@@ -27,7 +74,8 @@ class AgyNativeConfigSnapshot internal constructor(
     val path: String,
     val text: String,
     val exists: Boolean,
-    internal val fingerprint: String
+    internal val fingerprint: String,
+    val target: AgyNativeConfigTarget
 )
 
 class AgyNativeConfigManager(context: Context) {
@@ -44,38 +92,80 @@ class AgyNativeConfigManager(context: Context) {
         }
     }
 
-    private suspend fun read(runtime: RuntimeEnvironment, kind: AgyNativeConfigKind): AgyNativeConfigSnapshot {
+    private suspend fun targetPath(runtime: RuntimeEnvironment, target: AgyNativeConfigTarget): String {
+        val project = target.workspace?.let {
+            val path = RuntimeEnvironments.projectPathForRuntime(app, runtime, it.removePrefix("file://"))
+            require(path.startsWith("/") && path != "/" && path.split('/').none { part -> part == ".." } &&
+                path.none { ch -> ch.isISOControl() }) { "无效的工作区路径。" }
+            val sh = runtime.resolveExecutable("sh", runtime.homePath)
+            val result = runtime.executeArgv(listOf(sh, "-c", "test -d \"\$1\" && cd \"\$1\" && pwd -P", "agy-project", path),
+                timeoutSeconds = 10)
+            check(result.exitCode == 0 && result.output.startsWith("/") && result.output != "/" &&
+                !result.output.contains('\n')) { "当前运行环境无法访问该工作区。" }
+            result.output
+        }
+        return target.path(runtime.homePath, project)
+    }
+
+    private suspend fun read(runtime: RuntimeEnvironment, target: AgyNativeConfigTarget): AgyNativeConfigSnapshot {
         verify(runtime)
-        val path = runtime.homePath + "/" + kind.relativePath
+        val kind = target.kind
+        val path = targetPath(runtime, target)
         val sh = runtime.resolveExecutable("sh", runtime.homePath)
         val result = runtime.executeArgv(listOf(sh, "-c", READ, "agy-config", path), timeoutSeconds = 15)
         verify(runtime)
         check(result.exitCode == 0) { "无法读取 AGY 原生配置（退出码 ${result.exitCode}）。符号链接或超限文件请使用终端。" }
         if (result.output == "MISSING") return AgyNativeConfigSnapshot(runtime.id, kind, path,
-            if (kind == AgyNativeConfigKind.MCP) "{\n  \"mcpServers\": {}\n}\n" else "{}\n",
-            false, "MISSING")
+            when {
+                kind == AgyNativeConfigKind.MCP -> "{\n  \"mcpServers\": {}\n}\n"
+                kind == AgyNativeConfigKind.SKILLS_MANIFEST || kind == AgyNativeConfigKind.RULES_MANIFEST -> "{\n  \"entries\": []\n}\n"
+                kind.markdown -> ""
+                else -> "{}\n"
+            }, false, "MISSING", target)
         check(result.output.startsWith("FILE:")) { "AGY 配置读取结果无效。" }
         val bytes = Base64.decode(result.output.removePrefix("FILE:"), Base64.DEFAULT)
         check(bytes.size <= MAX_BYTES) { "配置文件过大，请使用终端。" }
         val text = bytes.toString(Charsets.UTF_8)
         check(text.toByteArray(Charsets.UTF_8).contentEquals(bytes)) { "配置不是 UTF-8，请使用终端。" }
-        return AgyNativeConfigSnapshot(runtime.id, kind, path, text, true, fingerprint(bytes))
+        return AgyNativeConfigSnapshot(runtime.id, kind, path, text, true, fingerprint(bytes), target)
     }
 
-    suspend fun inspect(kind: AgyNativeConfigKind): AgyNativeConfigSnapshot = withContext(Dispatchers.IO) {
-        gate.withLock { read(runtime(), kind) }
+    suspend fun inspect(kind: AgyNativeConfigKind): AgyNativeConfigSnapshot = inspect(AgyNativeConfigTarget(kind))
+
+    suspend fun inspect(target: AgyNativeConfigTarget): AgyNativeConfigSnapshot = withContext(Dispatchers.IO) {
+        gate.withLock { read(runtime(), target) }
+    }
+
+    /** Discover standard direct child files only. Manifests and inherited paths
+     * are interpreted by the CLI, not by an alternative discovery engine. */
+    suspend fun listNames(kind: AgyNativeConfigKind, workspace: String? = null): List<String> = withContext(Dispatchers.IO) {
+        gate.withLock {
+            require(kind.named)
+            val runtime = runtime()
+            val target = AgyNativeConfigTarget(kind, "agclio-probe", workspace)
+            val base = targetPath(runtime, target).removeSuffix(if (kind.skill) "/agclio-probe/SKILL.md" else "/agclio-probe.md")
+            val sh = runtime.resolveExecutable("sh", runtime.homePath)
+            val result = runtime.executeArgv(listOf(sh, "-c", LIST, "agy-customizations", base,
+                if (kind.skill) "skill" else "rule"), timeoutSeconds = 15)
+            verify(runtime)
+            check(result.exitCode == 0) { "无法读取原生目录（退出码 ${result.exitCode}）。" }
+            result.output.lineSequence().filter { it.isNotEmpty() }.map { line ->
+                check(line.startsWith("NAME:")) { "原生目录返回无效记录。" }
+                Base64.decode(line.removePrefix("NAME:"), Base64.DEFAULT).toString(Charsets.UTF_8)
+            }.filter { AgyNativeConfigTarget.validName(it) }.distinct().sorted().toList()
+        }
     }
 
     suspend fun save(expected: AgyNativeConfigSnapshot, text: String): AgyNativeConfigSnapshot = withContext(Dispatchers.IO) {
         gate.withLock {
             val runtime = runtime()
-            check(runtime.id == expected.runtimeId && expected.path == runtime.homePath + "/" + expected.kind.relativePath) {
+            check(runtime.id == expected.runtimeId && expected.path == targetPath(runtime, expected.target)) {
                 "运行环境已切换，请刷新配置。"
             }
             val bytes = text.toByteArray(Charsets.UTF_8)
             require(bytes.size <= MAX_BYTES) { "配置文件超过 128 KiB，请使用终端。" }
-            validateNativeAgyConfig(expected.kind, text)
-            val before = read(runtime, expected.kind)
+            if (!expected.kind.markdown) validateNativeAgyConfig(expected.kind, text)
+            val before = read(runtime, expected.target)
             check(before.fingerprint == expected.fingerprint) { "原生配置已被其他客户端修改，请重新读取。" }
             if (before.exists && before.text == text) return@withLock before
             val sh = runtime.resolveExecutable("sh", runtime.homePath)
@@ -99,7 +189,7 @@ class AgyNativeConfigManager(context: Context) {
                 runCatching { process.outputStream.close() }
             }
             verify(runtime)
-            val after = read(runtime, expected.kind)
+            val after = read(runtime, expected.target)
             check(after.exists && after.fingerprint == fingerprint(bytes)) { "无法确认配置保存结果，请重新读取。" }
             after
         }
@@ -108,6 +198,7 @@ class AgyNativeConfigManager(context: Context) {
     companion object {
         private val gate = Mutex()
         private const val MAX_BYTES = 128 * 1024
+        private const val LIST = "set -eu\nbase=\"\$1\"\nmode=\"\$2\"\nn=0\nif [ ! -e \"\$base\" ]; then exit 0; fi\n[ -d \"\$base\" ] || exit 41\nif [ \"\$mode\" = skill ]; then\n  set -- \"\$base\"/*/SKILL.md\nelse\n  set -- \"\$base\"/*.md\nfi\nfor f do\n  [ -f \"\$f\" ] || continue\n  n=\$((n+1))\n  [ \"\$n\" -le 512 ] || exit 42\n  if [ \"\$mode\" = skill ]; then\n    dir=\${f%/SKILL.md}\n    name=\${dir##*/}\n  else\n    name=\${f##*/}\n    name=\${name%.md}\n  fi\n  encoded=\$(printf '%s' \"\$name\" | base64) || exit 41\n  printf 'NAME:'\n  printf '%s' \"\$encoded\" | tr -d '\\n'\n  printf '\\n'\ndone"
         private fun fingerprint(bytes: ByteArray): String =
             MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it.toInt() and 255) }
         private const val READ = "set -eu\np=\"\$1\"\nif [ -L \"\$p\" ]; then exit 41; fi\nif [ ! -e \"\$p\" ]; then printf 'MISSING\\n'; exit 0; fi\n[ -f \"\$p\" ] || exit 41\n[ \"\$(wc -c < \"\$p\")\" -le 131072 ] || exit 42\nprintf 'FILE:'\nencoded=\$(base64 < \"\$p\") || exit 41\nprintf '%s' \"\$encoded\" | tr -d '\\n'\nprintf '\\n'"
@@ -138,6 +229,17 @@ internal fun validateNativeAgyConfig(kind: AgyNativeConfigKind, text: String): J
 data class AgyNativeConfigEntry(val name: String, val detail: String)
 fun nativeAgyConfigEntries(kind: AgyNativeConfigKind, text: String): List<AgyNativeConfigEntry>? {
     val root = runCatching { validateNativeAgyConfig(kind, text) }.getOrNull() ?: return null
+    if (kind == AgyNativeConfigKind.HOOKS) {
+        return root.map { (name, raw) ->
+            val hook = raw as? JsonObject
+            val events = listOf("SessionStart", "PreToolUse", "PostToolUse", "PreInvocation", "PostInvocation", "Stop")
+                .filter { hook?.get(it) is JsonArray }
+            val enabled = (hook?.get("enabled") as? JsonPrimitive)?.booleanOrNull
+            AgyNativeConfigEntry(name, listOf(if (hook == null) "配置未知" else if (enabled == false) "配置停用" else "配置启用",
+                events.joinToString(", ")).filter { it.isNotBlank() }.joinToString(" · "))
+        }
+    }
+    if (kind != AgyNativeConfigKind.MCP && kind != AgyNativeConfigKind.SETTINGS) return emptyList()
     if (kind == AgyNativeConfigKind.MCP) {
         return (root["mcpServers"] as? JsonObject).orEmpty().map { (name, raw) ->
             val server = raw as JsonObject
