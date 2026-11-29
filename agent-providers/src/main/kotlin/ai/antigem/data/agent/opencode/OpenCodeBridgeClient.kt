@@ -7,6 +7,14 @@ import okhttp3.OkHttpClient
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import java.net.Proxy
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.flow.buffer
+import okhttp3.Call
+import okhttp3.Response
 import ai.antigem.data.remote.AgyBridgeService
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
@@ -148,12 +156,25 @@ class OpenCodeBridgeClient(private val bridge: AgyBridgeService = AgyBridgeServi
     /** The event stream: OpenCode sends a heartbeat every 15 s, so a minute of silence means the connection is dead. */
     private val streamClient by lazy { bridge.client.newBuilder().readTimeout(60, TimeUnit.SECONDS).retryOnConnectionFailure(true).build() }
 
+    /** Close the actual socket when the calling coroutine is cancelled, even
+     * while the IO thread is blocked in a native response or SSE read. */
+    private suspend fun <T> readCall(call: Call, block: suspend (Response) -> T): T = coroutineScope {
+        val cancelWatch = launch(Dispatchers.Default, start = CoroutineStart.UNDISPATCHED) {
+            try { awaitCancellation() } finally { call.cancel() }
+        }
+        try {
+            call.execute().use { response -> block(response) }
+        } finally {
+            cancelWatch.cancel()
+        }
+    }
+
     private suspend fun execute(request: Request): String = withContext(Dispatchers.IO) {
         val path = request.url.encodedPath
         val direct = usesRustRuntime() && (path == "/api/opencode/x" || path.startsWith("/api/opencode/x/"))
         val call = if (direct) directClient.newCall(directRequest(request, nativeSession()))
             else client.newCall(request)
-        call.execute().use { resp ->
+        readCall(call) { resp ->
             val text = resp.body?.string().orEmpty()
             val isJson = text.trimStart().let { it.startsWith("{") || it.startsWith("[") }
             if (resp.code == 404 && !isJson) throw OpenCodeUnavailableException("这个服务器还不支持 OpenCode，请更新并重启服务器。", outdated = true)
@@ -181,7 +202,7 @@ class OpenCodeBridgeClient(private val bridge: AgyBridgeService = AgyBridgeServi
         }
         val text = execute(Request.Builder().url(url("/x$path")).method(method, rb).build())
         if (text.isBlank()) JsonNull else OpenCodeJson.parseToJsonElement(text)
-    }
+    }.onFailure { if (it is CancellationException) throw it }
 
     suspend fun get(path: String) = api("GET", path)
     suspend fun post(path: String, body: JsonElement? = null) = api("POST", path, body)
@@ -190,7 +211,7 @@ class OpenCodeBridgeClient(private val bridge: AgyBridgeService = AgyBridgeServi
      * OpenCode's live events (every session), reconnecting until the collector stops. [onConnected] runs after each
      * (re)connection so the caller can resync what it may have missed.
      */
-    fun events(onConnected: suspend () -> Unit, onDisconnected: (Throwable?) -> Unit): Flow<JsonObject> = flow {
+    fun events(onConnected: suspend () -> Unit, onDisconnected: suspend (Throwable?) -> Unit): Flow<JsonObject> = flow {
         var backoff = 1_000L
         while (currentCoroutineContext().isActive) {
             var failure: Throwable? = null
@@ -198,7 +219,7 @@ class OpenCodeBridgeClient(private val bridge: AgyBridgeService = AgyBridgeServi
                 val req = Request.Builder().url(url("/x/event")).header("Accept", "text/event-stream").get().build()
                 val call = if (usesRustRuntime()) directStreamClient.newCall(directRequest(req, nativeSession()))
                     else streamClient.newCall(req)
-                call.execute().use { resp ->
+                readCall(call) { resp ->
                     if (resp.code == 503 && resp.peekBody(4096).string().contains("\"disabled\":true")) {
                         throw OpenCodeUnavailableException("服务器上的 OpenCode 已停用。", disabled = true)
                     }
@@ -212,13 +233,16 @@ class OpenCodeBridgeClient(private val bridge: AgyBridgeService = AgyBridgeServi
                         when {
                             line.isEmpty() -> {
                                 if (data.isNotEmpty()) {
-                                    runCatching { OpenCodeJson.parseToJsonElement(data.toString()).obj() }.getOrNull()?.let { emit(it) }
+                                    val event = OpenCodeJson.parseToJsonElement(data.toString()).obj()
+                                        ?: throw java.io.IOException("Invalid OpenCode event payload")
+                                    emit(event)
                                     data.setLength(0)
                                 }
                             }
                             line.startsWith("data:") -> {
                                 if (data.isNotEmpty()) data.append('\n')
                                 data.append(line.removePrefix("data:").removePrefix(" "))
+                                if (data.length > 16 * 1024 * 1024) throw java.io.IOException("OpenCode event exceeds limit")
                             }
                             // ": heartbeat" comments and other fields are ignored
                         }
@@ -231,14 +255,14 @@ class OpenCodeBridgeClient(private val bridge: AgyBridgeService = AgyBridgeServi
                 if (e.disabled || e.outdated) delay(60_000) else delay(backoff)
                 continue
             } catch (e: Exception) {
-                if (!currentCoroutineContext().isActive) break
+                currentCoroutineContext().ensureActive()
                 failure = e
             }
             onDisconnected(failure)
             delay(backoff)
             backoff = (backoff * 2).coerceAtMost(15_000L)
         }
-    }.flowOn(Dispatchers.IO)
+    }.flowOn(Dispatchers.IO).buffer(0)
 
     // ---- bridge endpoints
 
