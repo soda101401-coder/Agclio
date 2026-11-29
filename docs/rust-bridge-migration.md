@@ -36,7 +36,7 @@ Rust APK 在本地模式下由 LocalServerManager 持有 Android 宿主进程，
 | /api/checkpoints/{settings,project,projects,history,turn,bind,lookup,preview,restore,diff,delete} | ProjectCheckpoints | 待迁移存储和恢复；不重建既有历史。 |
 | /api/memory/{context,sync,applied,undo,list,save,delete,search,history/list,history/get,history/save,history/delete,history/clear} | MemoryBridgeClient | 待核对本地历史/记忆的现行产品策略及存储兼容性。 |
 | /api/mcp/config, /api/agent-skills/** | MCP 配置、AgentSkillsClient、各 Agent 配置页 | 待迁移共享配置、来源记录、下载、安装、更新、移除及 AGY 插件动作。 |
-| component-tool | SharedTools、LocalCliJobs、RustCodexRuntime | 统一为 GET /api/components/inventory、POST /api/components/select、POST /api/components/clear-cache；下载、版本查询与 CLI 安装切换到 Rust component-tool，共用同一目录和文件锁。HTTP 安装任务状态已实现但 Android 仍使用可取消的 stdio 任务；待验证并统一。 |
+| component-tool | SharedTools、LocalCliJobs、RustCodexRuntime | Android 宿主通过一次性 component-tool 执行库存、选择、清缓存、下载、版本查询与 CLI 安装，共用同一目录和文件锁；不再启动或连接公共服务。HTTP 安装任务仍存在，待清理重复入口；Android CLI 与开发工具任务统一、进度和取消仍待验收。 |
 | 本地安装器、环境适配层、终端、Paseo | RuntimeEnvironments、AndroidHostRuntime、LocalTerminalManager 及相关设置 | 现有执行规划和 Rust Runtime 可复用；全部环境管理 API 尚未接入宿主。Paseo 独立运行需要实测。 |
 
 未迁移的本地 Go 路径包括 LocalServerManager 旧启动和 RustBridgeRelay、TermuxBridgeAssets.componentCommandBinary、现有 Go APK 产物、Go 内的 relocate 和各 Agent/共享服务。必须在相应功能闭环验证后删除；不得把当前分支当作无 Go APK 发布。远程旧协议不属于删除范围。
@@ -49,3 +49,7 @@ Rust APK 在本地模式下由 LocalServerManager 持有 Android 宿主进程，
 以 `bbd7d82` 的 components/services/Cargo 实现为基础，保留 `473afc9` 的动态宿主 Codex、Android 生命周期和安装状态。删除旧 component_store/component_sources/component_workspace；公共服务已挂载到 Rust standalone，但未完成 Android 所有调用方切换。Claude、AGY、OpenCode 运行绑定、公共服务路由/存储兼容、Go 打包和启动清理仍需独立验收。当前未执行编译、APK 打包或设备测试。
 
 独立静态核查确认 Go Memory 需要 front matter、INDEX.md 和 `.antigem_bridge/memory/state.json`；Checkpoint 实际根目录为 `.antigem_bridge/checkpoints`，原 Rust 实现存在空成功响应。现仅暴露符合既有格式的 Memory 列表和 Checkpoint 设置读取，其余操作明确返回 501，避免覆盖真实数据或把未完成操作报告为成功。尚需迁移完整写入、历史和快照语义；未进行构建或运行验证。
+
+## 本地组件管理职责整改
+
+基于 e884ad7，Android SharedTools 的库存、版本选择和缓存清理改走现有宿主 stdio 安装器，不再调用 LocalServerManager.ensureRustHost。Rust 安装器复用 Store、ToolWorkspace 和现有 HTTP 兼容实现的存储操作；不新增仓库或下载逻辑。新增源码级 smoke 用例覆盖直接库存、非法版本、切换、停用和清缓存。未执行编译、smoke 或设备验收。公共服务生命周期、各 Agent 完整调用链和其余验收项仍待整改。

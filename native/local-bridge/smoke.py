@@ -702,6 +702,21 @@ for line in sys.stdin:
             (target / "active").write_text("v1.0.0\n")
             assert inventory()["active"] == "v1.0.0"
             assert len(inventory()["releases"]) == 2
+            # App-owned commands do not need a bridge endpoint or guest.
+            def component_command(*args, check=True):
+                return subprocess.run([binary, "component-tool", str(root), *args],
+                                      capture_output=True, text=True, check=check, timeout=20)
+            def cli_inventory():
+                return next(item for item in json.loads(component_command("--inventory").stdout)["components"]
+                            if item["tool"] == "node")
+            assert cli_inventory() == inventory()
+            assert component_command("node", "--select=../bad", check=False).returncode != 0
+            assert cli_inventory()["active"] == "v1.0.0"
+            component_command("node", "--select=v2.0.0")
+            assert cli_inventory()["active"] == "v2.0.0"
+            component_command("node", "--deactivate")
+            assert cli_inventory()["active"] is None
+            component_command("node", "--select=v1.0.0")
             select = "/api/components/select"
             assert post(select, {"tool": "node", "version": "../bad"})[0] == 400
             status_code, error = post(select, {"tool": "node"})
@@ -715,6 +730,9 @@ for line in sys.stdin:
             cache = root / ".tool-work" / "node" / "archive-test"
             cache.write_bytes(b"cache")
             assert inventory()["cacheBytes"] == 5
+            component_command("node", "--clear-cache")
+            assert cli_inventory()["cacheBytes"] == 0
+            cache.write_bytes(b"cache")
             assert post("/api/components/clear-cache", {"tool": "node"})[1]["success"]
             assert inventory()["cacheBytes"] == 0
             assert len(inventory()["releases"]) == 2

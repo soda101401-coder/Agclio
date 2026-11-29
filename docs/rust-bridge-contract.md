@@ -61,6 +61,7 @@ agclio-local-bridge \
 
 ```text
 agclio-local-bridge component-tool <ABS_STORE_ROOT> <TOOL_ID> [FLAG]
+agclio-local-bridge component-tool <ABS_STORE_ROOT> --inventory
 ```
 
 | 参数 | 行为 | 输出约定 | 退出码 |
@@ -70,6 +71,10 @@ agclio-local-bridge component-tool <ABS_STORE_ROOT> <TOOL_ID> [FLAG]
 | `--version=<VER>` | 按官方索引解析并安装指定版本（`node` / `go`） | `AGCLIO_DOWNLOAD_BYTES <bytes>` / 日志 | `0` / `1` / `2` |
 | `--accept-android-sdk-license` | Google SDK/NDK 数据包显式授权下载 | `AGCLIO_DOWNLOAD_BYTES <bytes>` / 日志 | `0` / `1` / `2` |
 | `--clear-cache` | 清理该组件下载缓存（不删除已安装版本） | `Download cache cleared` | `0` / `1` |
+| `--inventory`（不传 TOOL_ID） | 读取同一仓库的组件与 CLI 清单 | 单行 JSON，结构同库存 HTTP 接口 | `0` / `1` |
+| `--select=VERSION` / `--deactivate` | 在同一文件锁下选择或停用已校验版本 | 退出码；失败输出错误 | `0` / `1` / `2` |
+
+Android 宿主拥有组件操作入口、任务生命周期及仓库。以上为一次性安装器子命令，复用原有下载校验、版本索引和文件锁，不要求公共 Rust 服务、运行环境、Agent 或登录状态可用。HTTP 接口仅保留现有兼容用途，Android 本地组件管理不再调用它。
 
 ### 2.2 存储格式、锁与安全校验（完全复用既有约定）
 
@@ -142,4 +147,4 @@ agclio-local-bridge component-tool <ABS_STORE_ROOT> <TOOL_ID> [FLAG]
    - 新增 `val mode: String`（`"standalone"` / `"relay"`）与 `val capabilities: List<String>`。
 4. **`SharedTools`**（外部签名零变更，内部实现切换）
    - `supported(context)` 增加 `RustLocalBridge.packaged(context)` 检查。
-   - `installPortableCli`、`onlineVersions`、`install` 使用 `RustLocalBridge.componentExecutable(...)`；库存、选择和清缓存使用同一 Rust 宿主 `/api/components/*` 接口，本地组件下载与 CLI 安装更新不再调用 Go 二进制。
+   - `installPortableCli`、`onlineVersions`、`install` 使用 `RustLocalBridge.componentExecutable(...)`；库存、选择和清缓存使用同一一次性 `component-tool` 子命令，本地组件下载与 CLI 安装更新不再调用 Go 二进制。

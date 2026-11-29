@@ -145,9 +145,23 @@ object SharedTools {
 
     fun version(context: Context, tool: SharedTool): String? = activeRelease(root(context), tool)?.name
 
-    /** Management reads the host inventory; the launch planner retains read-only binding resolution. */
+    /** A one-shot app-owned operation; never start or connect the public Bridge. */
+    private suspend fun componentCommand(context: Context, vararg args: String): String {
+        val app = context.applicationContext
+        val handle = AndroidHostRuntime.startStdio(app,
+            listOf(RustLocalBridge.componentExecutable(app).absolutePath, "component-tool", root(app).absolutePath) +
+                args.toList(), redirectErrorStream = true)
+        val result = collectRuntimeCommand(handle, System.nanoTime(), 120, true) { }
+        if (result.exitCode != 0) throw IOException(result.output.takeLast(2048).ifBlank {
+            "Component operation failed (exit ${result.exitCode})"
+        })
+        return result.output
+    }
+
     suspend fun inventory(context: Context): Map<SharedTool, SharedToolInventory> = withContext(Dispatchers.IO) {
-        val items = LocalServerManager.ensureRustHost(context).call("/api/components/inventory").getJSONArray("components")
+        val payload = JSONObject(componentCommand(context, "--inventory"))
+        check(payload.optBoolean("success")) { payload.optString("error", "Component inventory failed") }
+        val items = payload.getJSONArray("components")
         val components = (0 until items.length()).associate { i ->
             val item = items.getJSONObject(i)
             item.getString("tool") to item
@@ -204,8 +218,7 @@ object SharedTools {
     fun select(context: Context, tool: SharedTool, version: String?) {
         val app = context.applicationContext
         startJob(tool) {
-            LocalServerManager.ensureRustHost(app).call("/api/components/select",
-                JSONObject().put("tool", tool.id).put("version", version ?: JSONObject.NULL))
+            componentCommand(app, tool.id, version?.let { "--select=$it" } ?: "--deactivate")
             update(tool, SharedToolState())
         }
     }
@@ -265,7 +278,7 @@ object SharedTools {
         val app = context.applicationContext
         if (!supported(app)) return
         startJob(tool) {
-            LocalServerManager.ensureRustHost(app).call("/api/components/clear-cache", JSONObject().put("tool", tool.id))
+            componentCommand(app, tool.id, "--clear-cache")
             update(tool, SharedToolState())
         }
     }

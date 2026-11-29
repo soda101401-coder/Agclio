@@ -387,17 +387,62 @@ where
     Ok(key.version)
 }
 
-/// CLI entrypoint: `agclio-local-bridge component-tool <absolute-store> <tool> [flag]`
-/// 100% compatible with the legacy Go `component-tool` subcommand.
+fn select_release(store: &Store, tool: &str, version: Option<&str>) -> io::Result<()> {
+    let _lock = ToolWorkspace::open(store, tool)?;
+    match version {
+        Some(version) => store.activate(&Key {
+            name: tool.to_owned(),
+            target: TOOL_TARGET.to_owned(),
+            version: version.to_owned(),
+        }),
+        None => store.deactivate(tool, TOOL_TARGET),
+    }
+}
+
+fn inventory_payload(store: &Store) -> serde_json::Value {
+    let components: Vec<_> = ALL_SHARED_TOOLS.iter().chain(ALL_CLI_TOOLS.iter())
+        .map(|&tool| store.inventory_tool(tool))
+        .collect();
+    serde_json::json!({
+        "success": true,
+        "storeRoot": store.root.to_string_lossy(),
+        "target": TOOL_TARGET,
+        "components": components,
+    })
+}
+
+/// App-owned one-shot component operations; no daemon, guest or Agent required.
+/// Existing Go-compatible install flags retain their behavior.
 pub async fn tool_main(args: &[String]) -> i32 {
+    if args.len() == 2 && args[1] == "--inventory" && Path::new(&args[0]).is_absolute() {
+        println!("{}", inventory_payload(&Store::new(&args[0])));
+        return 0;
+    }
     if args.len() < 2 || args.len() > 3 || !known_tool(&args[1]) || !Path::new(&args[0]).is_absolute() {
         eprintln!(
-            "usage: component-tool <absolute-store> <tool> [--accept-android-sdk-license|--clear-cache|--list-versions|--version=VERSION]"
+            "usage: component-tool <absolute-store> <tool> [--accept-android-sdk-license|--clear-cache|--list-versions|--version=VERSION|--select=VERSION|--deactivate] or component-tool <absolute-store> --inventory"
         );
         return 2;
     }
     let store = Store::new(&args[0]);
     let tool = &args[1];
+
+    if let Some(flag) = args.get(2) {
+        if flag == "--deactivate" || flag.starts_with("--select=") {
+            let version = flag.strip_prefix("--select=");
+            if version.is_some_and(|v| !is_valid_segment(v)) {
+                eprintln!("invalid tool version");
+                return 2;
+            }
+            return match select_release(&store, tool, version) {
+                Ok(()) => 0,
+                Err(e) => {
+                    eprintln!("{e}");
+                    1
+                }
+            };
+        }
+    }
 
     if args.len() == 3 && args[2] == "--clear-cache" {
         match ToolWorkspace::open(&store, tool).and_then(|ws| ws.clear_archives()) {
@@ -524,22 +569,13 @@ impl ComponentsState {
 
 async fn http_inventory(State(state): State<ComponentsState>) -> Json<serde_json::Value> {
     let store = state.store.clone();
-    let result = tokio::task::spawn_blocking(move || {
-        let mut tools = Vec::new();
-        for &tool in ALL_SHARED_TOOLS.iter().chain(ALL_CLI_TOOLS.iter()) {
-            tools.push(store.inventory_tool(tool));
-        }
-        tools
-    })
-    .await
-    .unwrap_or_default();
-
-    Json(serde_json::json!({
-        "success": true,
-        "storeRoot": state.store.root.to_string_lossy(),
-        "target": TOOL_TARGET,
-        "components": result,
-    }))
+    match tokio::task::spawn_blocking(move || inventory_payload(&store)).await {
+        Ok(payload) => Json(payload),
+        Err(error) => Json(serde_json::json!({
+            "success": false,
+            "error": error.to_string(),
+        })),
+    }
 }
 
 #[derive(Deserialize)]
@@ -615,15 +651,11 @@ async fn http_select(
         )
             .into_response();
     }
-    let res = ToolWorkspace::open(&state.store, &req.tool).and_then(|_lock| match req.version {
-        serde_json::Value::Null => state.store.deactivate(&req.tool, TOOL_TARGET),
-        serde_json::Value::String(v) => state.store.activate(&Key {
-            name: req.tool.clone(),
-            target: TOOL_TARGET.to_owned(),
-            version: v,
-        }),
+    let res = match &req.version {
+        serde_json::Value::Null => select_release(&state.store, &req.tool, None),
+        serde_json::Value::String(v) => select_release(&state.store, &req.tool, Some(v.as_str())),
         _ => Err(io::Error::other("version must be a string or null")),
-    });
+    };
     match res {
         Ok(()) => Json(serde_json::json!({
             "success": true,
