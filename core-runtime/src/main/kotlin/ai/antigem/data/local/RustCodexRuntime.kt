@@ -106,11 +106,18 @@ object RustCodexRuntime {
                     SharedTools.portableCodexBinary(context, RuntimeLibc.BIONIC)
                         ?: LegacyCodexComponent.activeBinary(context)
                 } else null
-                val executable = sequenceOf(nativeCodex?.absolutePath, "codex", "$home/.codex/packages/standalone/current/bin/codex")
-                    .filterNotNull()
-                    .firstNotNullOfOrNull { candidate ->
-                        runCatching { runtime.resolveExecutable(candidate, home, environment) }.getOrNull()
-                    } ?: return@withLock null
+                val managedExecutable = (runtime as? RuntimeEnvironment.IndependentLinux)?.sharedCliPath("codex")
+                val executable = managedExecutable
+                    ?: sequenceOf(nativeCodex?.absolutePath, "codex", "$home/.codex/packages/standalone/current/bin/codex")
+                        .filterNotNull()
+                        .firstNotNullOfOrNull { candidate ->
+                            try {
+                                runtime.resolveExecutable(candidate, home, environment)
+                            } catch (_: java.io.IOException) {
+                                null
+                            }
+                        }
+                    ?: return@withLock null
                 val plan = runtime.plan(RuntimeLaunchRequest(
                     argv = listOf(executable, "app-server"), workingDirectory = home, environment = environment
                 ))
