@@ -90,7 +90,7 @@ internal fun AgyNativePluginsScreen() {
                 }
             }
         }
-        DsHintBanner(text = "本页仅管理 CLI 已安装插件。独立 Skills、Rules、Hooks 和原生任务面板仍由 AGY 官方终端管理；修改后请在下次连接时确认生效。")
+        DsHintBanner(text = "本页管理 CLI 已安装插件。独立 Skills、Rules、Hooks 在扩展管理另一页编辑；实际加载和任务面板仍由 AGY CLI 确认。")
     }
     if (install) DsConfirmDialog(title = "安装 Google 官方插件",
         message = "仅从 antigravity-plugins-official 安装，不自动启用额外 Agent。",
