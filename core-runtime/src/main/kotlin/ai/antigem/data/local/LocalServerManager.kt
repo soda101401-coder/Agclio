@@ -430,8 +430,9 @@ object LocalServerManager {
             return
         }
         val command = resolveServerCommand(appContext, runtime.executables, bridgeUrl)
-        val openCodeEndpoint = if (environment is RuntimeEnvironment.Termux ||
-            environment is RuntimeEnvironment.IndependentLinux
+        val nativeOpenCode = RustOpenCodeRuntime.managesLocal(appContext)
+        val openCodeEndpoint = if (!nativeOpenCode && (environment is RuntimeEnvironment.Termux ||
+            environment is RuntimeEnvironment.IndependentLinux)
         ) {
             RustBridgeRelay.newOpenCodeEndpoint(appContext)
         } else null
@@ -444,7 +445,8 @@ object LocalServerManager {
             launchRuntime.withBridgeHandoff(checkNotNull(openCodeEndpoint.parentFile))
         } else launchRuntime
         val bridgeEnvironment = foreground.launchEnvironment +
-            (endpointPath?.let { mapOf("AGCLIO_OPENCODE_ENDPOINT_FILE" to it) } ?: emptyMap())
+            (endpointPath?.let { mapOf("AGCLIO_OPENCODE_ENDPOINT_FILE" to it) } ?: emptyMap()) +
+            (if (nativeOpenCode) mapOf("AGCLIO_OPENCODE_CONFIG_ONLY" to "1") else emptyMap())
         val launchEnvironment = bridgeEnvironment.entries.joinToString(" ", prefix = "env ", postfix = " ") {
             "${it.key}='${it.value.replace("'", "'\"'\"'")}'"
         }
