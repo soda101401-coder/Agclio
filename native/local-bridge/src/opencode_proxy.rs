@@ -23,6 +23,8 @@ const PREFIX: &str = "/api/opencode/x";
 struct Endpoint {
     port: u16,
     password: String,
+    #[serde(default)]
+    generation: Option<String>,
 }
 
 impl Endpoint {
@@ -75,6 +77,7 @@ impl OpenCodeProxy {
         Self::with_upstream(Upstream::Fixed(Arc::new(Endpoint {
             port,
             password: password.to_owned(),
+            generation: None,
         })))
     }
 
@@ -144,6 +147,11 @@ async fn forward(State(upstream): State<OpenCodeProxy>, request: Request) -> Res
     let Some(endpoint) = upstream.endpoint() else {
         return failure(StatusCode::SERVICE_UNAVAILABLE, "OpenCode is not ready");
     };
+    if let Some(generation) = endpoint.generation.as_deref() {
+        if request.headers().get("x-agclio-opencode-generation").and_then(|v| v.to_str().ok()) != Some(generation) {
+            return failure(StatusCode::CONFLICT, "OpenCode runtime binding changed; retry the request");
+        }
+    }
     let Some(target) = target(&request, endpoint.port) else {
         return failure(StatusCode::BAD_REQUEST, "Invalid OpenCode API path");
     };
