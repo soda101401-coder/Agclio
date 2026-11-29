@@ -68,10 +68,15 @@ pub async fn git_status(Query(q): Query<ProjectQuery>) -> Response {
         )
             .into_response();
     }
-    let (ok, out, _) = match run_git(&q.project, &["rev-parse", "--is-inside-work-tree"]).await {
+    let (ok, out, error) = match run_git(&q.project, &["rev-parse", "--is-inside-work-tree"]).await {
         Ok(result) => result,
         Err(error) => return (StatusCode::SERVICE_UNAVAILABLE, Json(json!({"success": false, "error": error}))).into_response(),
     };
+    if !ok && !error.contains("not a git repository") {
+        return (StatusCode::SERVICE_UNAVAILABLE, Json(json!({
+            "success": false, "error": if error.is_empty() { "Git execution failed".to_owned() } else { error }
+        }))).into_response();
+    }
     if !ok || out.trim() != "true" {
         return Json(json!({
             "isGitRepo": false,
@@ -87,9 +92,10 @@ pub async fn git_status(Query(q): Query<ProjectQuery>) -> Response {
         .into_response();
     }
 
-    let (_, branch_out, _) = run_git(&q.project, &["status", "--porcelain=v1", "-b"])
-        .await
-        .unwrap_or((false, String::new(), String::new()));
+    let branch_out = match run_git(&q.project, &["status", "--porcelain=v1", "-z", "-b"]).await {
+        Ok((true, out, _)) => out,
+        other => return action_response(other),
+    };
 
     let mut branch = String::new();
     let mut tracking = String::new();
@@ -99,7 +105,8 @@ pub async fn git_status(Query(q): Query<ProjectQuery>) -> Response {
     let mut unstaged_files = Vec::new();
     let mut untracked_files = Vec::new();
 
-    for line in branch_out.lines() {
+    let mut records = branch_out.split('\0');
+    while let Some(line) = records.next() {
         if let Some(rest) = line.strip_prefix("## ") {
             let (head_part, bracket) = match rest.split_once(" [") {
                 Some((l, r)) => (l, Some(r.trim_end_matches(']'))),
@@ -131,12 +138,12 @@ pub async fn git_status(Query(q): Query<ProjectQuery>) -> Response {
         let bytes = line.as_bytes();
         let x = bytes[0] as char;
         let y = bytes[1] as char;
-        let path_part = line[3..].trim();
-        let (old_path, path) = if let Some((old, new)) = path_part.split_once(" -> ") {
-            (Some(old.to_owned()), new.to_owned())
-        } else {
-            (None, path_part.to_owned())
-        };
+        let path = line[3..].to_owned();
+        // porcelain -z emits the new name first, then the old name in a
+        // separate record. It does not quote spaces or non-ASCII names.
+        let old_path = if matches!(x, 'R' | 'C') || matches!(y, 'R' | 'C') {
+            records.next().map(str::to_owned)
+        } else { None };
 
         if x == '?' && y == '?' {
             untracked_files.push(GitFileStatus {
