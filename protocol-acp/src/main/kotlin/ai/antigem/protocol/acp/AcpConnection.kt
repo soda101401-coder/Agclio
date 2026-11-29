@@ -54,14 +54,22 @@ class AcpConnection(
             terminateTree()
         }
         scope.launch {
+            var failureReason: String? = null
             try {
                 process.inputStream.bufferedReader(Charsets.UTF_8).use { reader ->
                     while (true) receive(reader.readLine() ?: break)
                 }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
             } catch (failure: Exception) {
-                if (!closed.get()) onDiagnostic("ACP stdout: ${failure.message}")
+                // Do not include malformed raw protocol payloads (which may
+                // include credentials) in the chat or diagnostic log.
+                failureReason = "ACP protocol stream failed (${failure.javaClass.simpleName})"
             } finally {
-                close()
+                val exit = runCatching { process.exitValue() }.getOrNull()
+                val reason = failureReason ?: exit?.let { "ACP CLI exited (code $it)" }
+                    ?: "ACP CLI closed its protocol output"
+                shutdown(force = true, reason = reason)
             }
         }
         scope.launch {
@@ -81,6 +89,7 @@ class AcpConnection(
         params: JsonObject,
         timeoutMillis: Long? = 30_000,
     ): JsonElement {
+        if (closed.get()) throw EOFException("ACP connection is closed")
         val id = nextId.incrementAndGet()
         val reply = CompletableDeferred<JsonElement>()
         pending[id] = reply
@@ -94,7 +103,7 @@ class AcpConnection(
             return if (timeoutMillis == null) reply.await()
             else withTimeout(timeoutMillis) { reply.await() }
         } catch (failure: TimeoutCancellationException) {
-            shutdown(force = true)
+            shutdown(force = true, reason = "ACP request timed out: $method")
             throw IOException("ACP request timed out: $method", failure)
         } finally {
             writeDeadline.cancel()
@@ -210,9 +219,9 @@ class AcpConnection(
 
     override fun close() = shutdown(force = false)
 
-    private fun shutdown(force: Boolean) {
+    private fun shutdown(force: Boolean, reason: String = "ACP process stopped") {
         if (!closed.compareAndSet(false, true)) return
-        pending.values.forEach { it.completeExceptionally(EOFException("ACP process stopped")) }
+        pending.values.forEach { it.completeExceptionally(EOFException(reason)) }
         scope.cancel()
         onClosed()
         if (force) {
