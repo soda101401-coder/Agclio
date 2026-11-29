@@ -1,13 +1,13 @@
 # Go Bridge 迁移验收
 
-最终以移除本地 APK 的 Go 执行依赖为准。旧版远程 Go 服务仍可使用现有协议。每个阶段须用现有前端、真实 CLI 和独立测试验证，再从本地 Go 路由移除已迁移的调用。
+目标是 Rust 独立承接公共执行、进程监管与已迁移 Agent 的原生协议。AGY Hub（包括本地 Go 兼容服务及旧远程服务）作为明确可选的长期兼容协议保留，不以删除 Hub 或彻底移除 APK 内 Go 产物作为交付条件。ACP 为受支持本地环境的新会话优先路径，既有 Hub 会话及用户明确选择继续使用原协议。每个阶段须用现有前端、真实 CLI 和独立测试验证，再收口已迁移调用；不得为去除兼容代码而损失现有能力。
 
 | 阶段 | 职责与目前状态 | 验收 |
 | --- | --- | --- |
 | 1 | Rust Runtime Core 负责 PTY、stdio、子进程回收，Rust Bridge 负责本地服务生命周期和事件传输。Codex 核心路径已有 Android 预览入口。 | 禁止启动本地 Go 后验证启动状态、RPC、事件恢复、CLI 异常退出与重启。 |
 | 2 | Codex 历史用量、上传附件、Cloud 及 CLI 安装更新已接入独立路径。Cloud 复用官方 CLI 和已绑定的 Rust 进程监管。带两份 ARM64 Rust 二进制的构建可在已安装独立 Linux 被选中时使用此路径。参考 `pkg/codex` 与 `pkg/handlers`，复用现有组件索引和文件系统映射。 | 用预览 APK 完成官方授权，从前端发送并结束真实任务，验证审批、附件及重启后历史。 |
 | 3 | 逐个接通 OpenCode、Claude Code 和 AGY，复用同一进程监管、连接与错误契约。AGY 由并行任务负责，在单独验收后接入。 | 每个 Agent 独立验证已安装组件、账号、任务及进程回收。 |
-| 4 | 收口仍由 Go 提供的文件、Git、检查点、会话和其他共享服务。用路由清单和实际调用方核对覆盖，清理本地启动和打包依赖。 | 在本地构建中移除 Go 产物，回归启用的 Agent 和公共功能后再切换默认启动路径。 |
+| 4 | 收口仍由 Go 提供的文件、Git、检查点、会话和其他共享服务。用路由清单和实际调用方核对覆盖，清理本地启动和打包依赖。 | 在不启动 Go 的 ACP/Codex/OpenCode 原生执行路径上验收，并单独回归启用 Hub 兼容模式及其他尚未迁移功能。 |
 
 OpenCode Mobile 的 `engine/phone` 提供独立 Rust 守护进程，按模块管理启动、持久状态、调度和上游客户端。`startup.rs` 使用父进程管道监测所有者，并有独立生命周期测试。Agclio 复用自己的 Runtime Core 与运行环境规划，按职责迁移 Go 接口。参考 [OpenCode Mobile 的 Rust 引擎](https://github.com/Eslamasabry/opencode-mobile-next/tree/master/engine/phone)。
 
@@ -60,7 +60,7 @@ Rust APK 在本地模式下由 LocalServerManager 持有 Android 宿主进程，
 | component-tool | SharedTools、LocalCliJobs、RustCodexRuntime | Android 宿主通过一次性 component-tool 执行库存、选择、清缓存、下载、版本查询与 CLI 安装，共用同一目录和文件锁；不再启动或连接公共服务。HTTP 安装任务由 Android 拦截，SharedTools 与 LocalCliJobs 复用 ComponentTasks 任务注册、取消及独立安装进程；进度、取消、更新和实际安装仍待验收。 |
 | 本地安装器、环境适配层、终端、Paseo | RuntimeEnvironments、AndroidHostRuntime、LocalTerminalManager 及相关设置 | 现有执行规划和 Rust Runtime 可复用；全部环境管理 API 尚未接入宿主。Paseo 独立运行需要实测。 |
 
-未迁移的本地 Go 路径包括 LocalServerManager 旧启动和 RustBridgeRelay、TermuxBridgeAssets.componentCommandBinary、现有 Go APK 产物、Go 内的 relocate 和各 Agent/共享服务。必须在相应功能闭环验证后删除；不得把当前分支当作无 Go APK 发布。远程旧协议不属于删除范围。
+未迁移的本地 Go 路径包括 LocalServerManager 旧启动和 RustBridgeRelay、TermuxBridgeAssets.componentCommandBinary、现有 Go APK 产物、Go 内的 relocate 和各 Agent/共享服务。已迁移的公共执行依赖在相应功能闭环验证后收口；AGY Hub 本地及远程兼容能力保留，不再以无 Go APK 为最终目标。
 
 本轮组件库存和选择、清缓存通过实际 Rust HTTP fixture 检查；APK 构建与发布工作流保持仅手动触发，产物依然包含旧 Go，不能作为最终交付。设备验收应记录 APK SHA、环境/ABI/libc、CLI 来源及版本、认证与真实任务、切换及进程回收、公共文件/Git/检查点操作、无 Go 产物和进程证据。
 
