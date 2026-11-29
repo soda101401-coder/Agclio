@@ -189,6 +189,13 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
         val cur = store.currentConversation.value
         if (cur == null || (cur.acpProvider == null && cur.agent !in agents)) startNewChat()
         if (onlyIndependentAgentsChanged) return
+        // A local installation without a legacy executable cannot require a
+        // Go restart to apply the selected agents.
+        if (ai.antigem.data.local.LocalServerManager.rustHostAvailable(app) &&
+            !ai.antigem.data.local.LocalServerManager.hasServerScript(app)) {
+            ai.antigem.data.local.LocalServerManager.initializeRustHost(app)
+            return
+        }
         if (firstChoice) {
             // first launch: the server waited for this choice and now starts with it. If something started it already
             // (with the default agents, i.e. Antigravity only), restart it so the chosen agents run.
@@ -683,7 +690,10 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
         if (switching) restoreAttachmentsFor(id)
     }
     fun startPersistentStream(conversationId: String) {
-        if (!backendRegistry.ownsAcp(conversationId)) agyBackend.startPersistentStream(conversationId)
+        if (!backendRegistry.ownsAcp(conversationId) && agentOf(conversationId) == AgentKind.AGY &&
+            store.currentConversation.value?.takeIf { it.id == conversationId }?.paseo != true) {
+            agyBackend.startPersistentStream(conversationId)
+        }
     }
     fun deleteConversation(id: String) {
         if (allConversations.value.any { it.id == id && it.paseo }) {
