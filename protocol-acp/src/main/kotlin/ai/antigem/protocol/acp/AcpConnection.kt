@@ -38,7 +38,9 @@ class AcpConnection(
     private val onDiagnostic: (String) -> Unit,
     private val terminateTree: () -> Unit = { if (process.isAlive) process.destroyForcibly() },
     private val onClosed: () -> Unit = {},
+    private val onElicitation: (suspend (JsonObject) -> JsonObject)? = null,
 ) : Closeable {
+    val supportsFormElicitation: Boolean get() = onElicitation != null
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val pending = ConcurrentHashMap<Long, CompletableDeferred<JsonElement>>()
     private val incoming = ConcurrentHashMap<JsonElement, Job>()
@@ -186,20 +188,31 @@ class AcpConnection(
         val response = buildJsonObject {
             put("jsonrpc", "2.0")
             put("id", id)
-            if (method != "session/request_permission") {
+            val handler = when (method) {
+                "session/request_permission" -> onPermission
+                "elicitation/create" -> onElicitation
+                else -> null
+            }
+            if (handler == null) {
                 put("error", buildJsonObject {
                     put("code", -32601)
                     put("message", "Method not supported")
                 })
+            } else if (method == "elicitation/create" &&
+                (message["params"] as? JsonObject)?.get("mode") != JsonPrimitive("form")) {
+                put("error", buildJsonObject {
+                    put("code", -32602)
+                    put("message", "Unsupported elicitation mode")
+                })
             } else {
                 try {
-                    put("result", onPermission(message))
+                    put("result", handler(message))
                 } catch (failure: CancellationException) {
                     throw failure
                 } catch (failure: Exception) {
                     put("error", buildJsonObject {
                         put("code", -32603)
-                        put("message", "Permission handler failed")
+                        put("message", "Client interaction handler failed")
                     })
                 }
             }
