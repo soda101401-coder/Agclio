@@ -30,6 +30,36 @@ class AcpEventProjectionTest {
     }
 
     @Test
+    fun nativePromptEndPreservesRunningToolAndLateUpdateFindsOriginalMessage() {
+        val tool = ToolCall(id = "daemon", command = "server", status = "RUNNING")
+        val initial = message()
+        val running = projectAcpBlocks(initial, initial.copy(toolCalls = listOf(tool)),
+            event("""{"sessionUpdate":"tool_call","toolCallId":"daemon"}"""))
+        val ended = finishAcpMessage(running, terminateUnfinishedWork = false)
+        assertEquals(false, ended.isStreaming)
+        assertEquals("RUNNING", ended.toolCalls.single().status)
+        assertEquals(ExecutionState.RUNNING, (ended.structuredBlocks.single() as StructuredBlock.ToolExecution).status)
+        val late = event("""{"sessionUpdate":"tool_call_update","toolCallId":"daemon","status":"completed"}""")
+        val messages = listOf(ended, message())
+        assertEquals(0, acpToolUpdateOwnerIndex(messages, late, 0))
+        assertEquals(-1, acpToolUpdateOwnerIndex(messages, late, 1))
+        assertEquals(-1, acpToolUpdateOwnerIndex(messages, event("""{"sessionUpdate":"tool_call_update","toolCallId":"other"}"""), 0))
+    }
+
+    @Test
+    fun terminalToolUpdateWithoutDiffKeepsOriginalDiffAndUpdatesStatus() {
+        val initial = message()
+        val tool = ToolCall(id = "edit", command = "edit", status = "RUNNING")
+        val running = projectAcpBlocks(initial, initial.copy(toolCalls = listOf(tool)),
+            event("""{"sessionUpdate":"tool_call","toolCallId":"edit","content":[{"type":"diff","path":"/a","newText":"new"}]}"""))
+        val done = projectAcpBlocks(running, running.copy(toolCalls = listOf(tool.copy(status = "SUCCESS"))),
+            event("""{"sessionUpdate":"tool_call_update","toolCallId":"edit","status":"completed"}"""))
+        val diff = done.structuredBlocks.filterIsInstance<StructuredBlock.FileDiff>().single()
+        assertEquals(ExecutionState.SUCCESS, diff.status)
+        assertEquals("/a", diff.entries.single().path)
+    }
+
+    @Test
     fun planUpdatesReplaceSnapshotAndDiffPreservesReportedText() {
         var m = message()
         m = projectAcpBlocks(m, m, event("""{"sessionUpdate":"plan","entries":[{"content":"edit","status":"in_progress","priority":"high"}]}"""))

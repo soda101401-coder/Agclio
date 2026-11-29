@@ -2,6 +2,7 @@ package ai.antigem.data.agent.acp
 
 import ai.antigem.domain.model.ChatMessage
 import ai.antigem.domain.model.ExecutionState
+import ai.antigem.domain.model.MessageRole
 import ai.antigem.domain.model.FileDiffEntry
 import ai.antigem.domain.model.PlanStepItem
 import ai.antigem.domain.model.StructuredBlock
@@ -85,11 +86,14 @@ internal fun projectAcpBlocks(before: ChatMessage, after: ChatMessage, event: Js
                             append(newText.lineSequence().joinToString("\n") { "+$it" })
                         })
                 }
+            val diffId = "${before.id}:diff:$id"
+            val previous = blocks.firstOrNull { it.id == diffId } as? StructuredBlock.FileDiff
             if (diffs.isNotEmpty()) {
-                val diffId = "${before.id}:diff:$id"
-                val previous = blocks.firstOrNull { it.id == diffId } as? StructuredBlock.FileDiff
                 put(StructuredBlock.FileDiff(diffId, sequence = previous?.sequence ?: blocks.size,
                     nativeEventId = id, status = ExecutionState.fromLegacyStatus(tool.status), entries = diffs))
+            } else if (previous != null) {
+                // A terminal update can omit the original diff content.
+                put(previous.copy(status = ExecutionState.fromLegacyStatus(tool.status)))
             }
         }
         "plan" -> {
@@ -108,9 +112,21 @@ internal fun projectAcpBlocks(before: ChatMessage, after: ChatMessage, event: Js
     return after.copy(structuredBlocks = blocks)
 }
 
-internal fun finishAcpMessage(message: ChatMessage): ChatMessage {
+/** Resolve a late tool update only within the current native session's transcript. */
+internal fun acpToolUpdateOwnerIndex(messages: List<ChatMessage>, event: JsonObject, previousMessageCount: Int): Int {
+    if (event.text("sessionUpdate") !in setOf("tool_call", "tool_call_update")) return -1
+    val toolId = event.text("toolCallId")?.takeIf { it.isNotBlank() } ?: return -1
+    return (messages.lastIndex downTo previousMessageCount.coerceIn(0, messages.size)).firstOrNull { index ->
+        val message = messages[index]
+        message.role == MessageRole.ASSISTANT && message.toolCalls.any { it.id == toolId }
+    } ?: -1
+}
+
+/** Ending narration need not end a native tool (e.g. an AGY daemon). */
+internal fun finishAcpMessage(message: ChatMessage, terminateUnfinishedWork: Boolean = true): ChatMessage {
     val tools = message.toolCalls.map { tool ->
-        if (ExecutionState.fromLegacyStatus(tool.status).isActive) tool.copy(status = "TERMINATED") else tool
+        if (terminateUnfinishedWork && ExecutionState.fromLegacyStatus(tool.status).isActive)
+            tool.copy(status = "TERMINATED") else tool
     }
     return message.copy(isStreaming = false, toolCalls = tools, structuredBlocks = message.structuredBlocks.map { block ->
         when (block) {
@@ -120,9 +136,9 @@ internal fun finishAcpMessage(message: ChatMessage): ChatMessage {
                 val tool = tools.firstOrNull { it.id == block.toolCallId } ?: block.toolCall
                 block.copy(toolCall = tool, status = ExecutionState.fromLegacyStatus(tool.status))
             }
-            is StructuredBlock.PlanProgress -> if (block.status.isActive)
+            is StructuredBlock.PlanProgress -> if (terminateUnfinishedWork && block.status.isActive)
                 block.copy(status = ExecutionState.TERMINATED) else block
-            is StructuredBlock.FileDiff -> if (block.status.isActive)
+            is StructuredBlock.FileDiff -> if (terminateUnfinishedWork && block.status.isActive)
                 block.copy(status = ExecutionState.TERMINATED) else block
             else -> block
         }

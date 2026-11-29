@@ -761,7 +761,8 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
 
     override fun sendPrompt(conversationId: String, content: String, attachments: List<ChatAttachment>): Boolean {
         val session = stateOrNull(conversationId) ?: return false
-        if (session.elicitations.isNotEmpty() || executionUnavailable(conversationId) != null || (content.isBlank() && attachments.isEmpty())) return false
+        if (session.elicitations.isNotEmpty() || (session.transcript.provider.id == "agy" && session.approvals.isNotEmpty()) ||
+            executionUnavailable(conversationId) != null || (content.isBlank() && attachments.isEmpty())) return false
         if (session.transcript.provider.usesManagedAgyAccount && agyAuthOperation != null) return false
         val executor = executors[conversationId]
         if (session.busy) {
@@ -864,7 +865,10 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
             val usage = result.obj("usage")
             it.copy(transcript = transcript.copy(
                 messages = transcript.messages.replaceLast { message ->
-                    finishAcpMessage(message).copy(rawPayload = result.toString(), tokenUsage = usage?.let { data ->
+                    // AGY may end a prompt while native daemon work is still alive.
+                    finishAcpMessage(message, terminateUnfinishedWork =
+                        current.provider.id != "agy" || result.str("stopReason") != "end_turn"
+                    ).copy(rawPayload = result.toString(), tokenUsage = usage?.let { data ->
                         TokenUsage(
                             promptTokens = data.int("inputTokens"),
                             outputTokens = data.int("outputTokens"),
@@ -1179,6 +1183,7 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
                 turnPhase = if (generating) AgentRunPhase.WAITING_MODEL else it.turnPhase,
             ) }
             executor.lastCheckpoint = android.os.SystemClock.elapsedRealtime()
+            var completedNormally = false
             try {
                 if (state(id).transcript.provider.usesManagedAgyAccount && state(id).transcript.provider.id != "agy") checkAccount(id, refreshAgy = true)
                 resolveDirectory(selectedDirectory(state(id).transcript.conversation))
@@ -1188,6 +1193,7 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
                 checkAccount(id)
                 executionUnavailable(id)?.let { error(it) }
                 block(executor, client)
+                completedNormally = true
             } catch (cancelled: CancellationException) {
                 if (generating && executors[id] === executor) {
                     change(id) { it.copy(turnPhase = AgentRunPhase.CANCELED) }
@@ -1214,8 +1220,12 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
                 }
             } finally {
                 if (executors[id] === executor) {
-                    cancelApprovals(id)
-                    finishTurn(id, connected = executor.client?.isOpen == true)
+                    val connected = executor.client?.isOpen == true
+                    val current = state(id)
+                    val preserveNativeWork = completedNormally && connected && current.transcript.provider.id == "agy" &&
+                        current.turnPhase !in setOf(AgentRunPhase.CANCELED, AgentRunPhase.FAILED, AgentRunPhase.INTERRUPTED)
+                    if (!preserveNativeWork) cancelApprovals(id)
+                    finishTurn(id, connected = connected, preserveNativeWork = preserveNativeWork)
                 }
             }
         }
@@ -1223,12 +1233,14 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
         job.start()
     }
 
-    private fun finishTurn(id: String, connected: Boolean) = change(id, persist = true) { state ->
+    private fun finishTurn(id: String, connected: Boolean, preserveNativeWork: Boolean = false) = change(id, persist = true) { state ->
         state.copy(
-            busy = false, generating = false, connecting = false, connected = connected, canSteer = false, approvals = emptyList(), elicitations = emptyList(),
-            turnPhase = if (state.turnPhase.isActive) AgentRunPhase.INTERRUPTED else state.turnPhase,
+            busy = false, generating = false, connecting = false, connected = connected, canSteer = false,
+            approvals = if (preserveNativeWork) state.approvals else emptyList(),
+            elicitations = if (preserveNativeWork) state.elicitations else emptyList(),
+            turnPhase = if (!preserveNativeWork && state.turnPhase.isActive) AgentRunPhase.INTERRUPTED else state.turnPhase,
             transcript = state.transcript.copy(messages = state.transcript.messages.replaceLast { message ->
-                if (message.isStreaming) finishAcpMessage(message) else message
+                if (message.isStreaming) finishAcpMessage(message, terminateUnfinishedWork = !preserveNativeWork) else message
             }),
         )
     }
@@ -1495,8 +1507,15 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
                 )
             } else transcript.conversation
             if (executor.restoring && update != null) replay(id, executor.replay, update)
+            val toolOwner = if (!executor.restoring && transcript.provider.id == "agy" && update != null)
+                acpToolUpdateOwnerIndex(transcript.messages, update, transcript.previousMessageCount) else -1
             val messages = when {
                 executor.restoring || update == null -> transcript.messages
+                toolOwner >= 0 -> transcript.messages.toMutableList().apply {
+                    val original = this[toolOwner]
+                    this[toolOwner] = reduceMessage(original.copy(isStreaming = true), update)
+                        .copy(isStreaming = original.isStreaming)
+                }
                 state.generating -> reduce(transcript.messages, update)
                 transcript.provider.id == "agy" && !state.connecting &&
                     update.str("sessionUpdate") in setOf("agent_message_chunk", "agent_thought_chunk", "tool_call", "tool_call_update", "plan") -> {
