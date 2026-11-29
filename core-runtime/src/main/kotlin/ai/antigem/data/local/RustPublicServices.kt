@@ -34,7 +34,7 @@ object RustPublicServices {
 
     private val reads = setOf("/api/health", "/api/projects", "/api/tree", "/api/file/read", "/api/fs/browse")
     private val writes = setOf("/api/projects/add", "/api/projects/remove", "/api/projects/create",
-        "/api/file/save", "/api/file/create", "/api/file/delete", "/api/file/rename", "/api/file/copy", "/api/fs/mkdir")
+        "/api/file/save", "/api/file/patch", "/api/file/create", "/api/file/delete", "/api/file/rename", "/api/file/copy", "/api/fs/mkdir")
 
     private fun projectPath(context: Context, input: String, allowRoot: Boolean): String {
         val root = File(context.filesDir.canonicalFile, "home/projects")
@@ -179,7 +179,7 @@ object RustPublicServices {
                 val identity = runtime.identity
                 val executable = runtime.resolveExecutable("git", runtime.homePath)
                 val plan = runtime.plan(RuntimeLaunchRequest(listOf(executable), runtime.homePath,
-                    mapOf("GIT_TERMINAL_PROMPT" to "0")))
+                    mapOf("GIT_TERMINAL_PROMPT" to "0", "LC_ALL" to "C")))
                 val session = LocalServerManager.ensureRustHost(context)
                 check("git-runtime-binding" in session.capabilities) { "Rust 宿主缺少 Git 运行绑定能力。" }
                 check(managesLocal(context) && RuntimeEnvironments.current(context).identity == identity) {
