@@ -173,19 +173,7 @@ internal fun AcpSettings(enabled: Set<AgentKind>) {
                         backend.disconnectProvider("agy")
                     })
                 }
-                var sessionMcp by remember { mutableStateOf(preferences.agySessionMcpCompatibility) }
-                Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f)) {
-                        Text("软件侧 MCP 兼容")
-                        Text("默认关闭，优先使用 AGY 原生 /mcp 与插件配置。切换后在下次建立连接时生效，保留已有分配记录。",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
-                    SettingsSwitch(sessionMcp, onCheckedChange = {
-                        preferences.agySessionMcpCompatibility = it
-                        sessionMcp = it
-                    })
-                }
+
             }
 
             if (enabledList.isNotEmpty()) {
@@ -219,7 +207,9 @@ internal fun AcpSettings(enabled: Set<AgentKind>) {
                     val options = buildList {
                         add("" to "原生")
                         if (builtIn != null) add("acp" to "ACP")
-                        providers.firstOrNull { it.id == "custom" && it.enabled }?.let { add(it.id to it.name) }
+                        if (agent != AgentKind.AGY) providers.firstOrNull {
+                            it.id == "custom" && it.enabled && !it.usesAgyAccount
+                        }?.let { add(it.id to it.name) }
                     }
 
                     Column(modifier = Modifier.fillMaxWidth().padding(vertical = 10.dp)) {
@@ -373,7 +363,8 @@ internal fun AcpSettings(enabled: Set<AgentKind>) {
                 )
             }
 
-            discovered.filterNot { found -> providers.any { it.command == found.command } }.forEach { candidate ->
+            discovered.filterNot { found -> found.id == "agy" || found.usesAgyAccount ||
+                providers.any { it.command == found.command } }.forEach { candidate ->
                 DsButton(
                     text = "添加 ${candidate.name} · ${candidate.command.first()}",
                     kind = DsButtonKind.TEXT,
