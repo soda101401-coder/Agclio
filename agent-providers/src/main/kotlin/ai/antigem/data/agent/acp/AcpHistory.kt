@@ -97,5 +97,7 @@ private fun restoreMessage(local: ChatMessage, remote: ChatMessage): ChatMessage
     content = replayedText(local, remote),
     thoughtText = remote.thoughtText ?: local.thoughtText,
     toolCalls = remote.toolCalls.ifEmpty { local.toolCalls },
+    structuredBlocks = if (remote.structuredBlocks.isNotEmpty()) remote.structuredBlocks
+        else local.structuredBlocks.takeIf { local.content == remote.content }.orEmpty(),
     isStreaming = false,
 )
