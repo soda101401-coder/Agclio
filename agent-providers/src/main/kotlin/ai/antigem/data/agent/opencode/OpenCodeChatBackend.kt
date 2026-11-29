@@ -86,7 +86,7 @@ class OpenCodeChatBackend(
     private val backendScope: CoroutineScope,
     private val store: ChatSessionStore,
     val prefs: OpenCodePreferences,
-    val client: OpenCodeBridgeClient = OpenCodeBridgeClient(),
+    val client: OpenCodeBridgeClient = OpenCodeBridgeClient(context = application),
 ) : AgentChatBackend {
 
     override val kind = AgentKind.OPENCODE
@@ -341,15 +341,16 @@ class OpenCodeChatBackend(
      */
     suspend fun refreshStatus(showProgress: Boolean = false) {
         if (showProgress && _state.value != OpenCodeState.READY) _state.value = OpenCodeState.CHECKING
+        val native = client.usesRustRuntime()
         var result = client.status()
-        while (result.exceptionOrNull()?.isBridgeUnreachable() == true &&
+        while (!native && result.exceptionOrNull()?.isBridgeUnreachable() == true &&
             ai.antigem.data.agent.claude.BridgeStartup.isStartingUp()
         ) {
             if (_state.value != OpenCodeState.READY) _state.value = OpenCodeState.CHECKING
             delay(2_000)
             result = client.status()
         }
-        if (result.isSuccess) ai.antigem.data.agent.claude.BridgeStartup.markReached()
+        if (!native && result.isSuccess) ai.antigem.data.agent.claude.BridgeStartup.markReached()
         result
             .onSuccess { st ->
                 _status.value = st
