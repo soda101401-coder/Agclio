@@ -6,6 +6,7 @@ import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.put
 
 /** ACP v1 operations. Keep the full negotiated and session payloads available to the caller. */
@@ -100,11 +101,17 @@ class AcpClient private constructor(
         if (metadata != null) put("_meta", metadata)
     })
 
-    suspend fun prompt(sessionId: String, content: JsonArray): JsonObject =
+    suspend fun prompt(sessionId: String, content: JsonArray, onDispatched: (() -> Unit)? = null): JsonObject =
         requestObject("session/prompt", buildJsonObject {
             put("sessionId", sessionId)
             put("prompt", content)
-        }, timeoutMillis = null)
+        }, timeoutMillis = null, onDispatched = onDispatched)
+
+    /** AGY 1.5+ documents another prompt as its native in-flight steering operation. */
+    val supportsAgyPromptSteering: Boolean
+        get() = supportsNativeAgyPromptSteering(
+            ((initialization["agentInfo"] as? JsonObject)?.get("version") as? JsonPrimitive)?.contentOrNull
+        )
 
     val supportsSteeringExtension: Boolean
         get() = ((initialization["_meta"] as? JsonObject)?.get("steering") as? JsonObject)
@@ -145,7 +152,8 @@ class AcpClient private constructor(
         method: String,
         params: JsonObject,
         timeoutMillis: Long? = 30_000,
-    ) = connection.request(method, params, timeoutMillis) as? JsonObject
+        onDispatched: (() -> Unit)? = null,
+    ) = connection.request(method, params, timeoutMillis, onDispatched) as? JsonObject
         ?: throw IOException("Expected a JSON object from $method")
 
     override fun close() = connection.close()
@@ -175,4 +183,13 @@ class AcpClient private constructor(
             put("sessionId", sessionId)
         }
     }
+}
+
+/** Unknown and pre-1.5 versions must not be assumed to implement native prompt steering. */
+internal fun supportsNativeAgyPromptSteering(version: String?): Boolean {
+    val match = Regex("""^(?:v|agy_acp_server_)?(\d+)\.(\d+)\.(\d+)""")
+        .find(version?.trim().orEmpty()) ?: return false
+    val major = match.groupValues[1].toIntOrNull() ?: return false
+    val minor = match.groupValues[2].toIntOrNull() ?: return false
+    return major > 1 || (major == 1 && minor >= 5)
 }

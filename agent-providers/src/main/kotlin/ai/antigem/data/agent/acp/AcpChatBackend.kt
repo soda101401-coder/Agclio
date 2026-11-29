@@ -41,6 +41,7 @@ import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.SupervisorJob
@@ -159,6 +160,7 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
 
     private class Executor {
         var steering: Job? = null
+        var nativePromptChain: AgyAcpPromptChain? = null
         var idleClose: Job? = null
         var client: AcpClient? = null
         var turn: Job? = null
@@ -765,8 +767,9 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
             executionUnavailable(conversationId) != null || (content.isBlank() && attachments.isEmpty())) return false
         if (session.transcript.provider.usesManagedAgyAccount && agyAuthOperation != null) return false
         val executor = executors[conversationId]
+        if (executor?.cancel?.isActive == true) return false
         if (session.busy) {
-            if (!session.canSteer || attachments.isNotEmpty()) return false
+            if (!session.canSteer || attachments.isNotEmpty() || executor?.steering?.isActive == true) return false
             steer(conversationId, content)
         } else {
             if (executor?.turn?.isActive == true || executor?.steering?.isActive == true) return false
@@ -857,8 +860,38 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
             ))
         }
         executor.backgroundMessageId = null
-        change(id) { it.copy(canSteer = client.supportsSteeringExtension) }
-        val result = client.prompt(current.conversation.sessionId, blocks)
+        val result = if (current.provider.id == "agy" && client.supportsAgyPromptSteering) coroutineScope {
+            val chain = AgyAcpPromptChain(
+                scope = this,
+                send = { content, dispatched -> client.prompt(current.conversation.sessionId, content, dispatched) },
+                onReady = { ready ->
+                    if (executors[id] === executor) change(id) {
+                        it.copy(canSteer = ready && executor.cancel?.isActive != true)
+                    }
+                },
+                onSuperseded = { response ->
+                    // Preserve native replies for diagnostics, without summing ambiguous usage scopes.
+                    transcriptStore.append(id, buildJsonObject {
+                        put("method", "session/prompt")
+                        put("superseded", true)
+                        val result = response.getOrNull()
+                        if (result != null) put("result", result)
+                        else put("error", (response.exceptionOrNull() as? AcpRpcException)?.error
+                            ?: JsonPrimitive("Superseded ACP request failed"))
+                    })
+                },
+            )
+            executor.nativePromptChain = chain
+            try {
+                check(chain.start(blocks))
+                chain.awaitFinal()
+            } finally {
+                executor.nativePromptChain = null
+            }
+        } else {
+            change(id) { it.copy(canSteer = client.supportsSteeringExtension) }
+            client.prompt(current.conversation.sessionId, blocks)
+        }
         transcriptStore.append(id, buildJsonObject { put("method", "session/prompt"); put("result", result) })
         change(id, persist = true) {
             val transcript = it.transcript
@@ -900,8 +933,10 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
         val executor = executors[id] ?: return
         val client = executor.client ?: return
         val session = stateOrNull(id) ?: return
-        if (!session.canSteer || text.isBlank() || executor.steering?.isActive == true) return
+        if (!session.canSteer || text.isBlank() || executor.steering?.isActive == true ||
+            executor.cancel?.isActive == true || session.approvals.isNotEmpty() || session.elicitations.isNotEmpty()) return
         val turn = executor.turn
+        val chain = executor.nativePromptChain
         change(id) { it.copy(canSteer = false) }
         executor.steering = scope.launch {
             val conversation = session.transcript.conversation
@@ -913,11 +948,17 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
                     checkAccount(id)
                 }
                 executionUnavailable(id)?.let { error(it) }
-                val result = client.steer(conversation.sessionId, content)
-                when (result.str("outcome")) {
-                    "injected" -> Unit
-                    "promptRequired" -> error("当前回合已结束，请重新发送")
-                    else -> error("Agent 未确认追加指令")
+                check(executors[id] === executor && executor.turn === turn && turn?.isActive == true &&
+                    executor.cancel?.isActive != true && state(id).generating) { "当前回合已结束，请重新发送" }
+                if (chain != null) {
+                    check(executor.nativePromptChain === chain && chain.start(content)) { "当前回合已结束，请重新发送" }
+                } else {
+                    val result = client.steer(conversation.sessionId, content)
+                    when (result.str("outcome")) {
+                        "injected" -> Unit
+                        "promptRequired" -> error("当前回合已结束，请重新发送")
+                        else -> error("Agent 未确认追加指令")
+                    }
                 }
                 change(id, persist = true) { current ->
                     val messages = current.transcript.messages
@@ -931,7 +972,10 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
             } catch (failure: Exception) {
                 change(id) { it.copy(error = failure.message ?: "追加指令失败") }
             } finally {
-                if (executor.turn === turn && turn?.isActive == true) change(id) { it.copy(canSteer = true) }
+                if (executors[id] === executor && executor.turn === turn && turn?.isActive == true) change(id) {
+                    it.copy(canSteer = executor.cancel?.isActive != true && it.generating &&
+                        (chain?.canSteer ?: client.supportsSteeringExtension))
+                }
             }
         }
     }
@@ -1034,7 +1078,9 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
         val executor = executors[id] ?: return
         val turn = executor.turn?.takeIf { it.isActive } ?: return
         if (executor.cancel?.isActive == true) return
-        executor.cancel = scope.launch {
+        val cancellation = scope.launch(start = CoroutineStart.LAZY) {
+            change(id) { it.copy(canSteer = false) }
+            executor.steering?.cancel()
             cancelApprovals(id)
             val client = executor.client
             try {
@@ -1042,14 +1088,21 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
                     client.cancel(state(id).transcript.conversation.sessionId)
                     delay(5_000)
                 }
-            } finally {
-                if (executor.turn === turn && turn.isActive) {
-                    executor.client?.close()
-                    executor.client = null
-                    turn.cancel()
-                }
+            } catch (cancelled: CancellationException) {
+                // The prompt already settled, or the executor was disconnected.
+                // Cancelling this watchdog must not kill a healthy native session.
+                throw cancelled
+            } catch (_: Exception) {
+                // A failed native cancel uses the existing connection shutdown fallback.
+            }
+            if (executors[id] === executor && executor.turn === turn && turn.isActive) {
+                executor.client?.close()
+                executor.client = null
+                turn.cancel()
             }
         }
+        executor.cancel = cancellation
+        cancellation.start()
     }
 
     fun rename(id: String, title: String) = editConversation(id) { it.copy(title = title) }

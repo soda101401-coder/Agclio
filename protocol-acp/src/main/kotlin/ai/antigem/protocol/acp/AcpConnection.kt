@@ -90,6 +90,7 @@ class AcpConnection(
         method: String,
         params: JsonObject,
         timeoutMillis: Long? = 30_000,
+        onDispatched: (() -> Unit)? = null,
     ): JsonElement {
         if (closed.get()) throw EOFException("ACP connection is closed")
         val id = nextId.incrementAndGet()
@@ -102,6 +103,7 @@ class AcpConnection(
         try {
             write(message(method, params, id))
             writeDeadline.cancel()
+            onDispatched?.invoke()
             return if (timeoutMillis == null) reply.await()
             else withTimeout(timeoutMillis) { reply.await() }
         } catch (failure: TimeoutCancellationException) {

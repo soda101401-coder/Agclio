@@ -94,7 +94,8 @@ internal fun AcpChatBackend.SessionState.mapControls(connected: Boolean): AcpCha
             commands = commands,
             approval = approval,
             canSteer = canSteer,
-            canSend = elicitations.isEmpty() && (!busy || canSteer) && (connected || error == null),
+            canSend = elicitations.isEmpty() && (transcript.provider.id != "agy" || approvals.isEmpty()) &&
+                (!busy || canSteer) && (connected || error == null),
         ),
         modelOption,
         values,

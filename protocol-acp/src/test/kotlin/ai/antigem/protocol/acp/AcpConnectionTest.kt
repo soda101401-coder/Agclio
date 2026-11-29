@@ -208,5 +208,15 @@ class AcpConnectionTest {
         }
     }
 
+    @Test
+    fun nativeAgyPromptSteeringVersionIsConservative() {
+        assertTrue(supportsNativeAgyPromptSteering("agy_acp_server_1.5.0"))
+        assertTrue(supportsNativeAgyPromptSteering("v1.5.20"))
+        assertTrue(supportsNativeAgyPromptSteering("2.0.0"))
+        assertTrue(!supportsNativeAgyPromptSteering("1.4.9"))
+        assertTrue(!supportsNativeAgyPromptSteering(null))
+        assertTrue(!supportsNativeAgyPromptSteering("unreported"))
+    }
+
     private fun shell(script: String): Process = ProcessBuilder("sh", "-c", script.trimIndent()).start()
 }
