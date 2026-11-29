@@ -4,6 +4,10 @@ import android.content.Context
 import android.util.Log
 import ai.antigem.data.preferences.AuthPreferences
 import ai.antigem.data.local.RuntimeEnvironments
+import ai.antigem.data.local.RustPublicServices
+import ai.antigem.data.local.LocalServerManager
+import ai.antigem.data.local.LocalServerStatus
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -77,7 +81,7 @@ object IdeDaemonManager {
 
     suspend fun loadProjects(conversations: List<ai.antigem.domain.model.Conversation> = emptyList()): List<ProjectItem> = withContext(Dispatchers.IO) {
         var daemonList = IdeApiClient.getProjects()
-        if (daemonList.isEmpty()) {
+        if (daemonList.isEmpty() && !RustPublicServices.active()) {
             val httpUrl = AuthPreferences.currentBridgeHttpUrl
             val res = ai.antigem.data.remote.AgyBridgeService().fetchProjects(httpUrl)
             if (res.isSuccess) {
@@ -117,7 +121,27 @@ object IdeDaemonManager {
 
         // Reactively observe unified bridge system connection state (zero polling)
         scope.launch {
-            ai.antigem.data.remote.AgyBridgeService.instance.systemConnectionState.collect { state ->
+            combine(
+                ai.antigem.data.remote.AgyBridgeService.instance.systemConnectionState,
+                LocalServerManager.rustHostStatus,
+                RuntimeEnvironments.observeCurrent(context),
+                AuthPreferences.getInstance(context).observeRemoteMode()
+            ) { state, host, _, _ -> state to host }.collect { (state, host) ->
+                if (RustPublicServices.active()) {
+                    _status.value = when (host) {
+                        is LocalServerStatus.Running -> DaemonStatus.RUNNING
+                        LocalServerStatus.Starting -> DaemonStatus.STARTING
+                        is LocalServerStatus.Error -> DaemonStatus.ERROR
+                        else -> DaemonStatus.STOPPED
+                    }
+                    _statusMessage.value = when (host) {
+                        is LocalServerStatus.Running -> "本地 Rust 公共服务运行中"
+                        LocalServerStatus.Starting -> "本地 Rust 公共服务启动中"
+                        is LocalServerStatus.Error -> host.message
+                        else -> "本地 Rust 公共服务已停止"
+                    }
+                    return@collect
+                }
                 when (state) {
                     is ai.antigem.data.remote.SystemConnectionState.Connected -> {
                         _status.value = DaemonStatus.RUNNING
@@ -330,7 +354,7 @@ object IdeDaemonManager {
         if (isHealthy) {
             _status.value = DaemonStatus.RUNNING
             val ep = AuthPreferences.currentBridgeHttpUrl.removePrefix("http://").removePrefix("https://")
-            _statusMessage.value = "运行于 $ep"
+            _statusMessage.value = if (RustPublicServices.active()) "本地 Rust 公共服务运行中" else "运行于 $ep"
             if (previousStatus != DaemonStatus.RUNNING) {
                 log("✅ Unified Bridge & IDE Daemon is online on ${AuthPreferences.currentBridgeHttpUrl}!")
                 _serverReconnectedEvent.tryEmit(Unit)
