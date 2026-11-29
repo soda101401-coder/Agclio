@@ -2,6 +2,8 @@
 
 基准：官方 AGY CLI 1.5.20 发布说明（2026-11-29）、当前 CLI Reference、ACP v1 协议；实际设备安装版本必须另行记录，不把文档能力视为已验证返回值。目标是完整功能可达，优先在统一前端呈现原生数据和操作；仅当 CLI 无结构化接口时保留真实 TUI。不得模拟模型、权限、执行结果、历史或额度；不为终端专属交互重复实现 TUI。
 
+AGY Hub 是长期保留的可选兼容协议，既有会话与用户明确选择保持原所有权；ACP 与 Hub 各自按真实协议管理会话，不合并或转换未经验证的历史。新会话优先采用官方 ACP（在受支持的本地环境）。
+
 ## 路径与状态
 
 | 功能域 | 当前实现 / 下一步 | 交付边界 |
@@ -10,7 +12,7 @@
 | 消息与执行 | ACP prompt/cancel/steering、文本/思考、工具输入输出、审批、附件能力协商 | 已有源码，原生错误、停止、后台工作与输出完整性待实测 |
 | 计划、差异、用量 | ACP plan、tool content diff、有序结构化块、usage_update 与 prompt usage、会话累计接统一组件 | 本轮接入，按返回字段区分未知值；单轮累计范围和缓存/思考重叠待实测 |
 | 动态命令 | available_commands_update 提供名称、描述、参数提示；只将已协商命令送当前 ACP 会话 | 本轮补全元数据，逐命令确认官方支持；未声明命令不视作 ACP 可执行 |
-| 会话管理 | 新建、已有会话 load/resume、应用本地归档/名称及记录；官方 1.5.20 已确认 session/list，尚未接入前端目录 | 待接入原生历史列表、标题同步、真实 fork/rewind/delete 与 conversations list/clean/compact，危险操作需确认，不将本地删除当原生删除 |
+| 会话管理 | 新建、已有会话 load/resume、应用本地归档/名称及记录；官方 session/list 分页读取已接入 AGY ACP 账号页的主动同步，导入到现有历史列表；session_info_update 标题与时间、current_mode_update 已接入 | 仅导入支持 load 且账号、环境与 cwd 可确认的会话；真实历史恢复待验收，fork/rewind/delete 与 conversations list/clean/compact 待核查，危险操作需确认，不将本地删除当原生删除 |
 | 上下文管理 | 实时窗口使用已映射；/compact、/context 只依据动态声明及原生返回 | 待核实压缩通知、阈值、详细 token 分类；不能用独立新会话的数据替代当前会话 |
 | 用户问答 | session/request_permission 已接入；elicitation/create 的表单尚未接入 | 待按官方能力协商、复用现有问答卡，处理多选、文本、取消；未实现前不得声明能力 |
 | Agent 与后台任务 | 现有工具输出与后台唤醒事件已接入 | 待查实际 subagent/task 协议、状态、日志、切换、取消；/agents、/tasks、/swarm board 原生 TUI 保底 |
