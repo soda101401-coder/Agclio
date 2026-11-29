@@ -76,6 +76,9 @@ import ai.antigem.data.agent.codex.CodexChatBackend
 import ai.antigem.data.agent.codex.CodexLimitWindow
 import ai.antigem.data.agent.codex.CodexPreferences
 import ai.antigem.data.agent.codex.CodexState
+import ai.antigem.data.local.LocalServerManager
+import ai.antigem.data.local.LocalServerStatus
+import ai.antigem.data.local.RustCodexRuntime
 import ai.antigem.domain.model.AgentKind
 import kotlinx.coroutines.launch
 
@@ -112,7 +115,7 @@ fun CodexSettingsGroup(backend: CodexChatBackend, cardBg: Color, onOpen: (CodexS
         groups = listOf(
             listOf(
                 row(CodexSettingsPage.ACCOUNT, DsRoundedIcons.Account,
-                    if (account != null) account?.plan?.replaceFirstChar { it.uppercase() }?.let { "$it 套餐" } ?: "已登录" else state.label,
+                    if (state == CodexState.READY && account != null) account?.plan?.replaceFirstChar { it.uppercase() }?.let { "$it 套餐" } ?: "已登录" else state.label,
                     agentStatusColor(state)),
                 row(CodexSettingsPage.USAGE, DsRoundedIcons.Usage, limits?.primary?.let { "已用 ${it.usedPercent.toInt()}%" }),
                 row(CodexSettingsPage.CLOUD, DsRoundedIcons.Cloud)
@@ -173,10 +176,25 @@ fun CodexSettingsScreen(
     var restarting by remember { mutableStateOf(false) }
     val remote = ai.antigem.data.preferences.AuthPreferences.currentRemoteMode
 
+    val managedLocal = RustCodexRuntime.managesLocal(context)
+    val hostStatus by LocalServerManager.rustHostStatus.collectAsState()
+    var waitingForHost by remember { mutableStateOf(false) }
+
     suspend fun reload() {
         loading = true
-        backend.refreshStatus()
-        loading = false
+        try {
+            backend.refreshStatus()
+        } finally {
+            loading = false
+        }
+    }
+    LaunchedEffect(waitingForHost, hostStatus) {
+        if (waitingForHost && hostStatus is LocalServerStatus.Running) {
+            waitingForHost = false
+            reload()
+        } else if (waitingForHost && hostStatus is LocalServerStatus.Error) {
+            waitingForHost = false
+        }
     }
     LaunchedEffect(Unit) {
         backend.refreshCliJob()
@@ -200,7 +218,7 @@ fun CodexSettingsScreen(
                     Text("Codex", style = AntiGemDesign.typography.rowTitle)
                     Text(
                         when {
-                            account != null -> listOfNotNull(account?.email, account?.plan?.replaceFirstChar { it.uppercase() }?.let { "$it 套餐" }).joinToString(" · ").ifBlank { "已登录" }
+                            state == CodexState.READY && account != null -> listOfNotNull(account?.email, account?.plan?.replaceFirstChar { it.uppercase() }?.let { "$it 套餐" }).joinToString(" · ").ifBlank { "已登录" }
                             else -> state.label
                         },
                         style = AntiGemDesign.typography.rowSubtitle,
@@ -267,10 +285,43 @@ fun CodexSettingsScreen(
                         modifier = Modifier.padding(top = 6.dp)
                     )
                 }
-                account != null -> {
+                state == CodexState.READY && account != null -> {
                     Spacer(Modifier.height(8.dp))
                     AgentSettingAction(stringResource(R.string.accounts_ui_sign_out), DsRoundedIcons.Logout, destructive = true) { backend.logout() }
                 }
+                state == CodexState.NOT_INSTALLED -> {
+                    Spacer(Modifier.height(8.dp))
+                    AgentSettingAction(stringResource(R.string.codex_settings_screen_install_codex), DsRoundedIcons.Download,
+                        enabled = !jobRunning, busy = jobRunning) { backend.startCliJob("install") }
+                }
+                state != CodexState.READY && state != CodexState.CHECKING -> {
+                    Spacer(Modifier.height(8.dp))
+                    val failure = (hostStatus as? LocalServerStatus.Error)?.message.takeIf { managedLocal }
+                        ?: status?.error
+                    failure?.let { DsHintBanner(text = it, tone = DsStatusTone.DANGER) }
+                    if (managedLocal && hostStatus !is LocalServerStatus.Running) {
+                        DsButton(
+                            text = stringResource(R.string.servers_settings_screen_start),
+                            kind = DsButtonKind.PRIMARY,
+                            enabled = !loading && !waitingForHost && hostStatus !is LocalServerStatus.Starting && hostStatus !is LocalServerStatus.Stopping,
+                            onClick = {
+                                waitingForHost = true
+                                LocalServerManager.startRustHost(context)
+                            }
+                        )
+                    } else {
+                        DsButton(
+                            text = stringResource(R.string.agent_sheet_ui_refresh),
+                            kind = DsButtonKind.PRIMARY,
+                            enabled = !loading,
+                            loading = loading,
+                            onClick = { scope.launch { reload() } }
+                        )
+                    }
+                }
+            }
+            job?.let { j ->
+                ai.antigem.ui.settings.AgentCliJobFeedback(j.kind, j.running, j.exit_code, j.log)
             }
         }
 
