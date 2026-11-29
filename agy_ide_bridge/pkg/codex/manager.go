@@ -591,9 +591,12 @@ func (m *Manager) Call(ctx context.Context, method string, params json.RawMessag
 	}
 	var head struct {
 		ThreadID string `json:"threadId"`
+		Status   string `json:"status"`
 	}
 	_ = json.Unmarshal(params, &head)
-	if needsSubscription[method] && head.ThreadID != "" && !m.subscribed(head.ThreadID) {
+	// Active goals may start turns immediately. Read, pause and clear do not need a subscription.
+	subscribe := needsSubscription[method] || (method == "thread/goal/set" && head.Status == "active")
+	if subscribe && head.ThreadID != "" && !m.subscribed(head.ThreadID) {
 		if _, err := m.call(ctx, p, "thread/resume", map[string]interface{}{"threadId": head.ThreadID, "excludeTurns": true}); err != nil {
 			return nil, err
 		}

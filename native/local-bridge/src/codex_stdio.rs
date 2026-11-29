@@ -346,9 +346,12 @@ impl Codex {
     }
 
     async fn call_subscribed(&self, method: &str, params: Value, limit: Duration) -> Value {
-        if changes_subscription(method) || needs_subscription(method) {
+        // An active goal can immediately start a native turn; reads, pause and clear must not load a thread.
+        let subscribe = needs_subscription(method)
+            || (method == "thread/goal/set" && params["status"].as_str() == Some("active"));
+        if changes_subscription(method) || subscribe {
             let gate = self.subscription_gate.lock().await;
-            if needs_subscription(method) {
+            if subscribe {
                 if let Some(id) = thread_id(&params) {
                     let subscribed = self.inner.lock().await.subscribed.contains(id);
                     if !subscribed {
