@@ -68,12 +68,6 @@ class AcpPreferences private constructor(context: Context) {
         !agyLegacyToolFilterAcknowledged(runtimeId) &&
             (agyDisabledTools(runtimeId).isNotEmpty() || !saved.isNullOrEmpty())
 
-    // Kept temporarily for source compatibility until the old page is removed.
-    fun setAgyDisabledTools(runtimeId: String, tools: Set<String>) {
-        require(tools.size <= 512 && tools.all { ai.antigem.data.agent.agy.AgyNativeToolsManager.validName(it) })
-        prefs.edit().putStringSet("agy_disabled_tools:" + runtimeId, tools.toSet()).apply()
-    }
-
     fun selection(agent: AgentKind): String {
         // Keep an explicitly chosen protocol, including the old native Hub.
         prefs.getString(agent.name, null)?.let { saved ->
