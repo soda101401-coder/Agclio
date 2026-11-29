@@ -871,7 +871,10 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
         }
         origin.conversationId?.let { id ->
             backendRegistry.controlBackend(id)?.let { backend ->
-                val ok = runCatching { backend.sendPrompt(id, PromptExpansion.expand(content), batchAttachments) }.getOrDefault(false)
+                val nativeAgy = acpBackend.sessions.value[id]?.transcript?.provider?.id == "agy"
+                // Native AGY owns slash commands and skills, including their arguments.
+                val prompt = if (nativeAgy) content else PromptExpansion.expand(content)
+                val ok = runCatching { backend.sendPrompt(id, prompt, batchAttachments) }.getOrDefault(false)
                 if (!ok) return SendMessageResult.REJECTED
                 val sentIds = batchAttachments.map { it.id }.toSet()
                 _attachments.update { list -> list.filterNot { it.id in sentIds } }
