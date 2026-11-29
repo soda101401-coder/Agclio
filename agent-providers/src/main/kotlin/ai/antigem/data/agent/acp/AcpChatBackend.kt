@@ -1052,15 +1052,16 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
             AcpConnection(
                 launch.process,
                 onNotification = { envelope -> withContext(Dispatchers.Main.immediate) {
-                    if (executors[id] === executor) update(id, executor, envelope)
+                    if (executors[id] === executor && executor.connectionRevision == revision) update(id, executor, envelope)
                 } },
-                onPermission = { request -> requestApproval(id, executor, request) },
-                // AGY writes its own diagnostics; do not copy possible OAuth URLs into logcat.
-                onDiagnostic = { line -> if (record.provider.id != "agy") android.util.Log.d("AcpProcess", line) },
+                onPermission = { request -> requestApproval(id, executor, revision, request) },
+                // Diagnostics are not protocol events and can contain credentials.
+                onDiagnostic = {},
                 terminateTree = launch::terminateTree,
                 onClosed = { scope.launch {
                     if (executors[id] === executor && executor.connectionRevision == revision) {
-                        change(id) { it.copy(connected = false) }
+                        cancelApprovals(id)
+                        change(id) { it.copy(connected = false, canSteer = false) }
                     }
                 } },
             )
@@ -1176,12 +1177,12 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
         return JsonObject(setup + ("modes" to JsonObject(modes + ("currentModeId" to JsonPrimitive(preferred)))))
     }
 
-    private suspend fun requestApproval(id: String, executor: Executor, request: JsonObject): JsonObject {
+    private suspend fun requestApproval(id: String, executor: Executor, revision: Long, request: JsonObject): JsonObject {
         val reply = CompletableDeferred<JsonObject>()
         val approval = Approval(request, reply)
         val accepted = withContext(Dispatchers.Main.immediate) {
             val current = stateOrNull(id)
-            if (executors[id] !== executor || current == null ||
+            if (executors[id] !== executor || executor.connectionRevision != revision || current == null ||
                 request.obj("params")?.str("sessionId") != current.transcript.conversation.sessionId
             ) false
             else {
@@ -1287,10 +1288,42 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
                     "pending", "in_progress" -> "RUNNING"
                     else -> old?.status ?: "RUNNING"
                 }
-                val output = event["rawOutput"] ?: event["content"]
-                val tool = ToolCall(id = id, name = title, toolType = ToolType.UNKNOWN,
-                    command = event["rawInput"]?.toString() ?: old?.command ?: title,
-                    status = status, output = output?.toString() ?: old?.output.orEmpty())
+                val input = event["rawInput"]
+                val rawOutput = event["rawOutput"]
+                val raw = rawOutput as? JsonObject
+                val blocks = event["content"] as? JsonArray
+                val textOutput = blocks?.mapNotNull { block ->
+                    val item = block as? JsonObject ?: return@mapNotNull null
+                    item.obj("content")?.str("text")
+                }?.takeIf { it.isNotEmpty() }?.joinToString("\n")
+                val output = when {
+                    rawOutput is JsonPrimitive && rawOutput.isString -> rawOutput.content
+                    raw?.str("output") != null -> raw.str("output")
+                    raw?.str("stdout") != null || raw?.str("stderr") != null ->
+                        listOfNotNull(raw?.str("stdout"), raw?.str("stderr")).joinToString("\n")
+                    textOutput != null -> textOutput
+                    rawOutput != null -> rawOutput.toString()
+                    blocks != null && blocks.isNotEmpty() -> blocks.toString()
+                    else -> old?.output.orEmpty()
+                }.orEmpty()
+                val type = when (event.str("kind")) {
+                    "execute" -> ToolType.BASH
+                    "read" -> ToolType.VIEW_FILE
+                    "edit", "delete", "move" -> ToolType.EDIT_FILE
+                    "search" -> ToolType.GREP_SEARCH
+                    "fetch" -> ToolType.READ_URL
+                    else -> old?.toolType ?: ToolType.UNKNOWN
+                }
+                val locations = (event["locations"] as? JsonArray)?.mapNotNull {
+                    (it as? JsonObject)?.str("path")
+                }
+                val tool = ToolCall(id = id, name = title, toolType = type,
+                    command = (input as? JsonObject)?.str("command") ?: input?.toString() ?: old?.command ?: title,
+                    status = status, output = output,
+                    exitCode = (raw?.get("exitCode") as? JsonPrimitive)?.content?.toIntOrNull() ?: old?.exitCode,
+                    inputRaw = input?.toString() ?: old?.inputRaw,
+                    filePaths = locations ?: old?.filePaths.orEmpty(),
+                    interactionType = "acp")
                 message.copy(toolCalls = if (old == null) message.toolCalls + tool
                     else message.toolCalls.map { if (it.id == id) tool else it })
             }
