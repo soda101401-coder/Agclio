@@ -36,9 +36,14 @@ Rust APK 在本地模式下由 LocalServerManager 持有 Android 宿主进程，
 | /api/checkpoints/{settings,project,projects,history,turn,bind,lookup,preview,restore,diff,delete} | ProjectCheckpoints | 待迁移存储和恢复；不重建既有历史。 |
 | /api/memory/{context,sync,applied,undo,list,save,delete,search,history/list,history/get,history/save,history/delete,history/clear} | MemoryBridgeClient | 待核对本地历史/记忆的现行产品策略及存储兼容性。 |
 | /api/mcp/config, /api/agent-skills/** | MCP 配置、AgentSkillsClient、各 Agent 配置页 | 待迁移共享配置、来源记录、下载、安装、更新、移除及 AGY 插件动作。 |
-| component-tool | SharedTools、LocalCliJobs、RustCodexRuntime | GET /api/local/components、POST /api/local/components/{tool}/select、POST /api/local/components/{tool}/clear-cache 已接入同一 Rust 宿主；复用 linux-arm64 目录、active 索引、checksum marker、flock。在线版本、下载、校验、解包、发布、任务持久化仍待迁移。 |
+| component-tool | SharedTools、LocalCliJobs、RustCodexRuntime | 统一为 GET /api/components/inventory、POST /api/components/select、POST /api/components/clear-cache；下载、版本查询与 CLI 安装切换到 Rust component-tool，共用同一目录和文件锁。HTTP 安装任务状态已实现但 Android 仍使用可取消的 stdio 任务；待验证并统一。 |
 | 本地安装器、环境适配层、终端、Paseo | RuntimeEnvironments、AndroidHostRuntime、LocalTerminalManager 及相关设置 | 现有执行规划和 Rust Runtime 可复用；全部环境管理 API 尚未接入宿主。Paseo 独立运行需要实测。 |
 
 未迁移的本地 Go 路径包括 LocalServerManager 旧启动和 RustBridgeRelay、TermuxBridgeAssets.componentCommandBinary、现有 Go APK 产物、Go 内的 relocate 和各 Agent/共享服务。必须在相应功能闭环验证后删除；不得把当前分支当作无 Go APK 发布。远程旧协议不属于删除范围。
 
-本轮组件库存和选择、清缓存通过实际 Rust HTTP fixture 检查；Android 构建工作流现对迁移分支相关提交触发，产物依然包含旧 Go，不能作为最终交付。设备验收应记录 APK SHA、环境/ABI/libc、CLI 来源及版本、认证与真实任务、切换及进程回收、公共文件/Git/检查点操作、无 Go 产物和进程证据。
+本轮组件库存和选择、清缓存通过实际 Rust HTTP fixture 检查；APK 构建与发布工作流保持仅手动触发，产物依然包含旧 Go，不能作为最终交付。设备验收应记录 APK SHA、环境/ABI/libc、CLI 来源及版本、认证与真实任务、切换及进程回收、公共文件/Git/检查点操作、无 Go 产物和进程证据。
+
+
+## 双分支整合阶段
+
+以 `bbd7d82` 的 components/services/Cargo 实现为基础，保留 `473afc9` 的动态宿主 Codex、Android 生命周期和安装状态。删除旧 component_store/component_sources/component_workspace；公共服务已挂载到 Rust standalone，但未完成 Android 所有调用方切换。Claude、AGY、OpenCode 运行绑定、公共服务路由/存储兼容、Go 打包和启动清理仍需独立验收。当前未执行编译、APK 打包或设备测试。

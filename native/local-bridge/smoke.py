@@ -687,10 +687,10 @@ for line in sys.stdin:
 
             assert request(port, "/api/local/codex/bind", method="POST")[0] == 401
             assert status()["bound"] is False
-            assert request(port, "/api/local/components")[0] == 401
+            assert request(port, "/api/components/inventory")[0] == 401
             def inventory():
-                return json.loads(request(port, "/api/local/components", auth)[2])["components"]["node"]
-            assert inventory() == {"active": None, "releases": [], "cache_bytes": 0}
+                return next(item for item in json.loads(request(port, "/api/components/inventory", auth)[2])["components"] if item["tool"] == "node")
+            assert inventory() == {"tool": "node", "active": None, "releases": [], "bytes": 0, "cacheBytes": 0}
             root = Path(work) / "components"
             target = root / "node" / "linux-arm64"
             for version in ("v1.0.0", "v2.0.0"):
@@ -702,19 +702,19 @@ for line in sys.stdin:
             (target / "active").write_text("v1.0.0\n")
             assert inventory()["active"] == "v1.0.0"
             assert len(inventory()["releases"]) == 2
-            select = "/api/local/components/node/select"
-            assert post(select, {"version": "../bad"})[0] == 400
-            assert post(select, {})[0] == 400
-            assert post(select, {"version": "v2.0.0"})[1]["success"]
+            select = "/api/components/select"
+            assert post(select, {"tool": "node", "version": "../bad"})[0] == 400
+            assert post(select, {"tool": "node"})[0] == 422
+            assert post(select, {"tool": "node", "version": "v2.0.0"})[1]["success"]
             assert inventory()["active"] == "v2.0.0"
-            assert post(select, {"version": None})[1]["success"]
+            assert post(select, {"tool": "node", "version": None})[1]["success"]
             assert inventory()["active"] is None
             assert len(inventory()["releases"]) == 2
             cache = root / ".tool-work" / "node" / "archive-test"
             cache.write_bytes(b"cache")
-            assert inventory()["cache_bytes"] == 5
-            assert post("/api/local/components/node/clear-cache", {})[1]["success"]
-            assert inventory()["cache_bytes"] == 0
+            assert inventory()["cacheBytes"] == 5
+            assert post("/api/components/clear-cache", {"tool": "node"})[1]["success"]
+            assert inventory()["cacheBytes"] == 0
             assert len(inventory()["releases"]) == 2
             healthy()
             assert post("/api/codex/rpc", {"method": "account/read"})[0] == 503
@@ -747,7 +747,7 @@ def main(binary):
             assert request(port, path)[0] == 404
         status, _, body = request(port, "/api/health")
         assert status == 200
-        assert set(json.loads(body)) == {"status", "timestamp", "version"}
+        assert set(json.loads(body)) == {"status", "timestamp", "version", "backend"}
         partial = socket.create_connection(("127.0.0.1", port), timeout=3)
         partial.sendall(b"GET /api/health HTTP/1.1\r\n")
 
@@ -772,7 +772,7 @@ def main(binary):
             info = json.loads(body)
             assert set(info) == {
                 "version", "os", "arch", "hostname", "pid", "home", "workspaceDir",
-                "bind", "port", "hubPort", "uptime", "viaProxy", "publicBase"
+                "bind", "port", "hubPort", "uptime", "viaProxy", "publicBase", "backend", "mode", "capabilities"
             }
             assert info["pid"] == process.pid and info["uptime"] >= 0
             assert info["home"] == directory and info["workspaceDir"] == config["WORKSPACE_DIR"]

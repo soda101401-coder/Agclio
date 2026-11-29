@@ -1,0 +1,578 @@
+use axum::{
+    extract::Query,
+    http::StatusCode,
+    response::{IntoResponse, Response},
+    Json,
+};
+use serde::{Deserialize, Serialize};
+use serde_json::json;
+use std::path::Path;
+use tokio::process::Command;
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct GitFileStatus {
+    path: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    old_path: Option<String>,
+    status: String,
+    staged: bool,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct GitBranchInfo {
+    name: String,
+    is_current: bool,
+    is_remote: bool,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct GitCommitLog {
+    hash: String,
+    short_hash: String,
+    author: String,
+    date: String,
+    message: String,
+    is_unpushed: bool,
+}
+
+async fn run_git(dir: &str, args: &[&str]) -> Result<(bool, String, String), String> {
+    let output = Command::new("git")
+        .arg("-C")
+        .arg(dir)
+        .args(args)
+        .env("GIT_TERMINAL_PROMPT", "0")
+        .output()
+        .await
+        .map_err(|e| format!("failed to execute git: {e}"))?;
+    let stdout = String::from_utf8_lossy(&output.stdout).into_owned();
+    let stderr = String::from_utf8_lossy(&output.stderr).into_owned();
+    Ok((output.status.success(), stdout, stderr))
+}
+
+#[derive(Deserialize)]
+pub struct ProjectQuery {
+    pub project: String,
+}
+
+pub async fn git_status(Query(q): Query<ProjectQuery>) -> Response {
+    if !Path::new(&q.project).is_dir() {
+        return (
+            StatusCode::BAD_REQUEST,
+            Json(json!({"success": false, "error": "project directory not found"})),
+        )
+            .into_response();
+    }
+    let Ok((ok, out, _)) = run_git(&q.project, &["rev-parse", "--is-inside-work-tree"]).await else {
+        return Json(json!({
+            "isGitRepo": false,
+            "branch": "",
+            "ahead": 0,
+            "behind": 0,
+            "unpushedCount": 0,
+            "stagedFiles": [],
+            "unstagedFiles": [],
+            "untrackedFiles": [],
+            "hasStash": false,
+        }))
+        .into_response();
+    };
+    if !ok || out.trim() != "true" {
+        return Json(json!({
+            "isGitRepo": false,
+            "branch": "",
+            "ahead": 0,
+            "behind": 0,
+            "unpushedCount": 0,
+            "stagedFiles": [],
+            "unstagedFiles": [],
+            "untrackedFiles": [],
+            "hasStash": false,
+        }))
+        .into_response();
+    }
+
+    let (_, branch_out, _) = run_git(&q.project, &["status", "--porcelain=v1", "-b"])
+        .await
+        .unwrap_or((false, String::new(), String::new()));
+
+    let mut branch = String::new();
+    let mut tracking = String::new();
+    let mut ahead = 0i32;
+    let mut behind = 0i32;
+    let mut staged_files = Vec::new();
+    let mut unstaged_files = Vec::new();
+    let mut untracked_files = Vec::new();
+
+    for line in branch_out.lines() {
+        if let Some(rest) = line.strip_prefix("## ") {
+            let (head_part, bracket) = match rest.split_once(" [") {
+                Some((l, r)) => (l, Some(r.trim_end_matches(']'))),
+                None => (rest, None),
+            };
+            if let Some((b, t)) = head_part.split_once("...") {
+                branch = b.to_owned();
+                tracking = t.to_owned();
+            } else {
+                branch = head_part
+                    .strip_prefix("No commits yet on ")
+                    .unwrap_or(head_part)
+                    .to_owned();
+            }
+            if let Some(b) = bracket {
+                for part in b.split(", ") {
+                    if let Some(n) = part.strip_prefix("ahead ") {
+                        ahead = n.parse().unwrap_or(0);
+                    } else if let Some(n) = part.strip_prefix("behind ") {
+                        behind = n.parse().unwrap_or(0);
+                    }
+                }
+            }
+            continue;
+        }
+        if line.len() < 4 {
+            continue;
+        }
+        let bytes = line.as_bytes();
+        let x = bytes[0] as char;
+        let y = bytes[1] as char;
+        let path_part = line[3..].trim();
+        let (old_path, path) = if let Some((old, new)) = path_part.split_once(" -> ") {
+            (Some(old.to_owned()), new.to_owned())
+        } else {
+            (None, path_part.to_owned())
+        };
+
+        if x == '?' && y == '?' {
+            untracked_files.push(GitFileStatus {
+                path,
+                old_path: None,
+                status: "U".to_owned(),
+                staged: false,
+            });
+            continue;
+        }
+        if x != ' ' && x != '?' {
+            staged_files.push(GitFileStatus {
+                path: path.clone(),
+                old_path: old_path.clone(),
+                status: x.to_string(),
+                staged: true,
+            });
+        }
+        if y != ' ' && y != '?' {
+            unstaged_files.push(GitFileStatus {
+                path,
+                old_path,
+                status: y.to_string(),
+                staged: false,
+            });
+        }
+    }
+
+    let (_, stash_out, _) = run_git(&q.project, &["stash", "list"])
+        .await
+        .unwrap_or((false, String::new(), String::new()));
+
+    Json(json!({
+        "isGitRepo": true,
+        "branch": branch,
+        "tracking": tracking,
+        "ahead": ahead,
+        "behind": behind,
+        "unpushedCount": ahead,
+        "stagedFiles": staged_files,
+        "unstagedFiles": unstaged_files,
+        "untrackedFiles": untracked_files,
+        "hasStash": !stash_out.trim().is_empty(),
+    }))
+    .into_response()
+}
+
+#[derive(Deserialize)]
+pub struct GitActionReq {
+    pub project: String,
+    #[serde(default)]
+    pub paths: Vec<String>,
+    #[serde(default)]
+    pub branch: String,
+    #[serde(default)]
+    pub message: String,
+    #[serde(default)]
+    pub create: bool,
+}
+
+fn action_response(res: Result<(bool, String, String), String>) -> Response {
+    match res {
+        Ok((true, stdout, stderr)) => Json(json!({
+            "success": true,
+            "output": if stdout.is_empty() { stderr } else { stdout },
+        }))
+        .into_response(),
+        Ok((false, stdout, stderr)) => Json(json!({
+            "success": false,
+            "output": stdout,
+            "error": if stderr.is_empty() { "git command failed".to_owned() } else { stderr },
+        }))
+        .into_response(),
+        Err(e) => (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            Json(json!({"success": false, "error": e})),
+        )
+            .into_response(),
+    }
+}
+
+pub async fn git_init(Json(req): Json<GitActionReq>) -> Response {
+    action_response(run_git(&req.project, &["init"]).await)
+}
+
+#[derive(Deserialize)]
+pub struct GitCloneReq {
+    pub url: String,
+    pub destination: String,
+}
+
+pub async fn git_clone(Json(req): Json<GitCloneReq>) -> Response {
+    let output = Command::new("git")
+        .args(["clone", "--", &req.url, &req.destination])
+        .env("GIT_TERMINAL_PROMPT", "0")
+        .output()
+        .await;
+    match output {
+        Ok(o) => action_response(Ok((
+            o.status.success(),
+            String::from_utf8_lossy(&o.stdout).into_owned(),
+            String::from_utf8_lossy(&o.stderr).into_owned(),
+        ))),
+        Err(e) => action_response(Err(e.to_string())),
+    }
+}
+
+pub async fn git_config_get(Query(q): Query<ProjectQuery>) -> Response {
+    let get = |key: &'static str| {
+        let project = q.project.clone();
+        async move {
+            run_git(&project, &["config", "--get", key])
+                .await
+                .ok()
+                .filter(|(ok, _, _)| *ok)
+                .map(|(_, s, _)| s.trim().to_owned())
+                .unwrap_or_default()
+        }
+    };
+    let (user_name, user_email, pull_rebase, remote_url) = tokio::join!(
+        get("user.name"),
+        get("user.email"),
+        get("pull.rebase"),
+        get("remote.origin.url")
+    );
+    Json(json!({
+        "userName": user_name,
+        "userEmail": user_email,
+        "pullRebase": pull_rebase,
+        "remoteUrl": remote_url,
+    }))
+    .into_response()
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GitSetConfigReq {
+    pub project: String,
+    #[serde(default)]
+    pub user_name: Option<String>,
+    #[serde(default)]
+    pub user_email: Option<String>,
+    #[serde(default)]
+    pub pull_rebase: Option<String>,
+    #[serde(default)]
+    pub remote_url: Option<String>,
+    #[serde(default)]
+    pub is_global: bool,
+}
+
+pub async fn git_config_set(Json(req): Json<GitSetConfigReq>) -> Response {
+    let scope = if req.is_global { "--global" } else { "--local" };
+    let pairs = [
+        ("user.name", req.user_name),
+        ("user.email", req.user_email),
+        ("pull.rebase", req.pull_rebase),
+    ];
+    for (k, v) in pairs {
+        if let Some(val) = v {
+            let res = run_git(&req.project, &["config", scope, k, &val]).await;
+            if let Ok((false, _, err)) = res {
+                return Json(json!({"success": false, "error": err})).into_response();
+            }
+        }
+    }
+    if let Some(url) = req.remote_url {
+        let _ = run_git(&req.project, &["remote", "set-url", "origin", &url]).await;
+    }
+    Json(json!({"success": true})).into_response()
+}
+
+pub async fn git_branches(Query(q): Query<ProjectQuery>) -> Response {
+    let (_, out, _) = run_git(
+        &q.project,
+        &["branch", "-a", "--format=%(HEAD)|%(refname:short)|%(refname)"],
+    )
+    .await
+    .unwrap_or((false, String::new(), String::new()));
+    let mut branches = Vec::new();
+    for line in out.lines() {
+        let mut parts = line.splitn(3, '|');
+        let head = parts.next().unwrap_or("");
+        let name = parts.next().unwrap_or("");
+        let full = parts.next().unwrap_or("");
+        if name.is_empty() || name.ends_with("/HEAD") {
+            continue;
+        }
+        branches.push(GitBranchInfo {
+            name: name.to_owned(),
+            is_current: head == "*",
+            is_remote: full.starts_with("refs/remotes/"),
+        });
+    }
+    Json(json!({"success": true, "branches": branches})).into_response()
+}
+
+pub async fn git_checkout(Json(req): Json<GitActionReq>) -> Response {
+    if req.branch.trim().is_empty() {
+        return (
+            StatusCode::BAD_REQUEST,
+            Json(json!({"success": false, "error": "missing branch"})),
+        )
+            .into_response();
+    }
+    let res = if req.create {
+        run_git(&req.project, &["checkout", "-b", &req.branch]).await
+    } else {
+        run_git(&req.project, &["checkout", &req.branch]).await
+    };
+    action_response(res)
+}
+
+pub async fn git_stage(Json(req): Json<GitActionReq>) -> Response {
+    if req.paths.is_empty() {
+        return action_response(run_git(&req.project, &["add", "-A"]).await);
+    }
+    let mut args = vec!["add", "--"];
+    for p in &req.paths {
+        args.push(p.as_str());
+    }
+    action_response(run_git(&req.project, &args).await)
+}
+
+pub async fn git_unstage(Json(req): Json<GitActionReq>) -> Response {
+    if req.paths.is_empty() {
+        return action_response(run_git(&req.project, &["reset", "HEAD"]).await);
+    }
+    let mut args = vec!["reset", "HEAD", "--"];
+    for p in &req.paths {
+        args.push(p.as_str());
+    }
+    action_response(run_git(&req.project, &args).await)
+}
+
+pub async fn git_discard(Json(req): Json<GitActionReq>) -> Response {
+    if req.paths.is_empty() {
+        return action_response(run_git(&req.project, &["checkout", "--", "."]).await);
+    }
+    let mut args = vec!["checkout", "--"];
+    for p in &req.paths {
+        args.push(p.as_str());
+    }
+    action_response(run_git(&req.project, &args).await)
+}
+
+pub async fn git_commit(Json(req): Json<GitActionReq>) -> Response {
+    if req.message.trim().is_empty() {
+        return (
+            StatusCode::BAD_REQUEST,
+            Json(json!({"success": false, "error": "commit message required"})),
+        )
+            .into_response();
+    }
+    action_response(run_git(&req.project, &["commit", "-m", &req.message]).await)
+}
+
+pub async fn git_push(Json(req): Json<GitActionReq>) -> Response {
+    action_response(run_git(&req.project, &["push"]).await)
+}
+
+pub async fn git_pull(Json(req): Json<GitActionReq>) -> Response {
+    action_response(run_git(&req.project, &["pull"]).await)
+}
+
+pub async fn git_stash(Json(req): Json<GitActionReq>) -> Response {
+    if req.message.trim().is_empty() {
+        action_response(run_git(&req.project, &["stash", "push"]).await)
+    } else {
+        action_response(run_git(&req.project, &["stash", "push", "-m", &req.message]).await)
+    }
+}
+
+pub async fn git_stash_pop(Json(req): Json<GitActionReq>) -> Response {
+    action_response(run_git(&req.project, &["stash", "pop"]).await)
+}
+
+#[derive(Deserialize)]
+pub struct GitDiffQuery {
+    pub project: String,
+    #[serde(default)]
+    pub path: String,
+    #[serde(default)]
+    pub staged: bool,
+}
+
+pub async fn git_diff(Query(q): Query<GitDiffQuery>) -> Response {
+    let mut args = vec!["diff"];
+    if q.staged {
+        args.push("--cached");
+    }
+    if !q.path.is_empty() {
+        args.push("--");
+        args.push(&q.path);
+    }
+    let (_, diff, _) = run_git(&q.project, &args)
+        .await
+        .unwrap_or((false, String::new(), String::new()));
+    let additions = diff
+        .lines()
+        .filter(|l| l.starts_with('+') && !l.starts_with("+++"))
+        .count();
+    let deletions = diff
+        .lines()
+        .filter(|l| l.starts_with('-') && !l.starts_with("---"))
+        .count();
+    Json(json!({
+        "path": q.path,
+        "staged": q.staged,
+        "diff": diff,
+        "additions": additions,
+        "deletions": deletions,
+    }))
+    .into_response()
+}
+
+#[derive(Deserialize)]
+pub struct GitLogQuery {
+    pub project: String,
+    #[serde(default = "default_log_limit")]
+    pub limit: usize,
+}
+
+fn default_log_limit() -> usize {
+    50
+}
+
+pub async fn git_log(Query(q): Query<GitLogQuery>) -> Response {
+    let limit = q.limit.clamp(1, 200).to_string();
+    let (_, out, _) = run_git(
+        &q.project,
+        &[
+            "log",
+            "-n",
+            &limit,
+            "--format=%H%x1f%h%x1f%an%x1f%aI%x1f%s",
+        ],
+    )
+    .await
+    .unwrap_or((false, String::new(), String::new()));
+    let mut logs = Vec::new();
+    for line in out.lines() {
+        let parts: Vec<&str> = line.split('\x1f').collect();
+        if parts.len() == 5 {
+            logs.push(GitCommitLog {
+                hash: parts[0].to_owned(),
+                short_hash: parts[1].to_owned(),
+                author: parts[2].to_owned(),
+                date: parts[3].to_owned(),
+                message: parts[4].to_owned(),
+                is_unpushed: false,
+            });
+        }
+    }
+    Json(json!({"success": true, "commits": logs})).into_response()
+}
+
+#[derive(Deserialize)]
+pub struct GitCommitQuery {
+    pub project: String,
+    pub hash: String,
+    #[serde(default)]
+    pub path: String,
+}
+
+pub async fn git_commit_details(Query(q): Query<GitCommitQuery>) -> Response {
+    let (_, meta, _) = run_git(
+        &q.project,
+        &["show", "-s", "--format=%H%x1f%h%x1f%an%x1f%aI%x1f%s%x1f%b", &q.hash],
+    )
+    .await
+    .unwrap_or((false, String::new(), String::new()));
+    let parts: Vec<&str> = meta.splitn(6, '\x1f').collect();
+    if parts.len() < 5 {
+        return (
+            StatusCode::NOT_FOUND,
+            Json(json!({"success": false, "error": "commit not found"})),
+        )
+            .into_response();
+    }
+    let (_, files_out, _) = run_git(
+        &q.project,
+        &["diff-tree", "--no-commit-id", "--name-status", "-r", &q.hash],
+    )
+    .await
+    .unwrap_or((false, String::new(), String::new()));
+    let changed_files: Vec<serde_json::Value> = files_out
+        .lines()
+        .filter_map(|line| {
+            let mut it = line.split('\t');
+            let status = it.next()?.chars().next()?.to_string();
+            let path = it.next()?;
+            Some(json!({"path": path, "status": status}))
+        })
+        .collect();
+    Json(json!({
+        "hash": parts[0],
+        "shortHash": parts[1],
+        "author": parts[2],
+        "date": parts[3],
+        "subject": parts[4],
+        "body": parts.get(5).copied().unwrap_or("").trim(),
+        "changedFiles": changed_files,
+    }))
+    .into_response()
+}
+
+pub async fn git_commit_diff(Query(q): Query<GitCommitQuery>) -> Response {
+    let mut args = vec!["show", "--format=", &q.hash];
+    if !q.path.is_empty() {
+        args.push("--");
+        args.push(&q.path);
+    }
+    let (_, diff, _) = run_git(&q.project, &args)
+        .await
+        .unwrap_or((false, String::new(), String::new()));
+    Json(json!({"success": true, "diff": diff})).into_response()
+}
+
+pub async fn git_commit_content(Query(q): Query<GitCommitQuery>) -> Response {
+    let spec = format!("{}:{}", q.hash, q.path);
+    let (ok, content, err) = run_git(&q.project, &["show", &spec])
+        .await
+        .unwrap_or((false, String::new(), "git failed".to_owned()));
+    if !ok {
+        return (
+            StatusCode::NOT_FOUND,
+            Json(json!({"success": false, "error": err})),
+        )
+            .into_response();
+    }
+    Json(json!({"success": true, "content": content})).into_response()
+}

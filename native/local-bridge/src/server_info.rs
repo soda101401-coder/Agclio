@@ -10,14 +10,23 @@ use std::{env, ffi::CStr, net::SocketAddr, path::Path};
 pub(crate) struct ServerInfo {
     address: SocketAddr,
     hostname: String,
-    home: String,
-    workspace: String,
+    pub(crate) home: String,
+    pub(crate) workspace: String,
 }
 
 impl ServerInfo {
-    pub(crate) fn new(address: SocketAddr) -> Self {
-        let home = nonempty_env("HOME").unwrap_or_else(|| ".".to_owned());
-        let workspace = nonempty_env("WORKSPACE_DIR")
+    pub(crate) fn new_with_overrides(
+        address: SocketAddr,
+        home_override: Option<&Path>,
+        workspace_override: Option<&Path>,
+    ) -> Self {
+        let home = home_override
+            .map(|p| p.to_string_lossy().into_owned())
+            .or_else(|| nonempty_env("HOME"))
+            .unwrap_or_else(|| ".".to_owned());
+        let workspace = workspace_override
+            .map(|p| p.to_string_lossy().into_owned())
+            .or_else(|| nonempty_env("WORKSPACE_DIR"))
             .or_else(|| {
                 ["extra", "projects/gemini", "projects"]
                     .into_iter()
@@ -103,6 +112,9 @@ pub(crate) async fn info(State(state): State<BridgeState>, headers: HeaderMap) -
 
     Json(json!({
         "version": state.version,
+        "backend": "rust",
+        "mode": "standalone",
+        "capabilities": state.capabilities,
         "os": env::consts::OS,
         "arch": arch,
         "hostname": info.hostname,

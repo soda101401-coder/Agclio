@@ -130,7 +130,7 @@ object SharedTools {
             onOutput("Reusing the app's existing compatible CLI release.")
             return it
         }
-        val binary = TermuxBridgeAssets.componentCommandBinary(context)
+        val binary = RustLocalBridge.componentExecutable(context)
         val handle = AndroidHostRuntime.startStdio(context,
             listOf(binary.absolutePath, "component-tool", root(context).absolutePath, agent),
             redirectErrorStream = true)
@@ -146,9 +146,13 @@ object SharedTools {
 
     /** Management reads the host inventory; the launch planner retains read-only binding resolution. */
     suspend fun inventory(context: Context): Map<SharedTool, SharedToolInventory> = withContext(Dispatchers.IO) {
-        val components = LocalServerManager.ensureRustHost(context).call("/api/local/components").getJSONObject("components")
+        val items = LocalServerManager.ensureRustHost(context).call("/api/components/inventory").getJSONArray("components")
+        val components = (0 until items.length()).associate { i ->
+            val item = items.getJSONObject(i)
+            item.getString("tool") to item
+        }
         SharedTool.entries.associateWith { tool ->
-            val item = components.getJSONObject(tool.id)
+            val item = checkNotNull(components[tool.id]) { "Missing component ${tool.id}" }
             val releases = item.getJSONArray("releases")
             SharedToolInventory(
                 item.optString("active").takeUnless { item.isNull("active") || it.isBlank() },
@@ -156,7 +160,7 @@ object SharedTools {
                     val release = releases.getJSONObject(index)
                     SharedToolRelease(release.getString("version"), release.getLong("bytes"))
                 },
-                item.getLong("cache_bytes")
+                item.getLong("cacheBytes")
             )
         }
     }
@@ -195,8 +199,8 @@ object SharedTools {
     fun select(context: Context, tool: SharedTool, version: String?) {
         val app = context.applicationContext
         startJob(tool) {
-            LocalServerManager.ensureRustHost(app).call("/api/local/components/${tool.id}/select",
-                JSONObject().put("version", version ?: JSONObject.NULL))
+            LocalServerManager.ensureRustHost(app).call("/api/components/select",
+                JSONObject().put("tool", tool.id).put("version", version ?: JSONObject.NULL))
             update(tool, SharedToolState())
         }
     }
@@ -204,7 +208,7 @@ object SharedTools {
     suspend fun onlineVersions(context: Context, tool: SharedTool): List<String> = withContext(Dispatchers.IO) {
         require(tool.onlineVersions && supported(context))
         val app = context.applicationContext
-        val binary = TermuxBridgeAssets.componentCommandBinary(app)
+        val binary = RustLocalBridge.componentExecutable(app)
         val handle = AndroidHostRuntime.startStdio(app,
             listOf(binary.absolutePath, "component-tool", root(app).absolutePath, tool.id, "--list-versions"),
             redirectErrorStream = true)
@@ -222,7 +226,7 @@ object SharedTools {
         if (!supported(app) || (tool.sdkData && !acceptedSdkLicense)) return
         if (requestedVersion != null && (!tool.onlineVersions || !segment.matches(requestedVersion))) return
         startJob(tool) {
-            val binary = TermuxBridgeAssets.componentCommandBinary(app)
+            val binary = RustLocalBridge.componentExecutable(app)
             val handle = AndroidHostRuntime.startStdio(app,
                 listOf(binary.absolutePath, "component-tool", root(app).absolutePath, tool.id) +
                     when {
@@ -253,7 +257,7 @@ object SharedTools {
         val app = context.applicationContext
         if (!supported(app)) return
         startJob(tool) {
-            LocalServerManager.ensureRustHost(app).call("/api/local/components/${tool.id}/clear-cache", JSONObject())
+            LocalServerManager.ensureRustHost(app).call("/api/components/clear-cache", JSONObject().put("tool", tool.id))
             update(tool, SharedToolState())
         }
     }
