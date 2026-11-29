@@ -169,27 +169,36 @@ object NativeCliTuiLauncher {
         val resolvedDir = workingDir?.trim()?.takeIf { it.isNotEmpty() }?.let {
             ai.antigem.data.local.RuntimeEnvironments.projectPathForCurrent(context, it)
         }
-        val launchCommand = buildLaunchCommand(
-            agent = agent,
-            sessionId = effectiveSessionId,
-            workingDir = resolvedDir,
-            binaryOverride = binaryOverride
-        )
+        val nativeOpenCode = agent == AgentKind.OPENCODE &&
+            ai.antigem.data.local.RustOpenCodeRuntime.managesLocal(context)
         val ptyId = "native-cli-${agent.name.lowercase()}-${UUID.randomUUID().toString().take(8)}"
 
         return try {
+            val target = if (nativeOpenCode)
+                ai.antigem.data.local.RustOpenCodeRuntime.terminalTarget(context) else null
+            val launchCommand = buildLaunchCommand(
+                agent = agent,
+                sessionId = effectiveSessionId,
+                workingDir = resolvedDir,
+                serverUrl = target?.serverUrl,
+                binaryOverride = target?.executable ?: binaryOverride
+            )
             LocalTerminalManager.openDedicatedSession(
                 context = context,
                 id = ptyId,
                 title = capability.displayName,
                 tmuxSessionName = "antigem_cli_${agent.name.lowercase()}_${System.currentTimeMillis() % 100000}",
                 workingDirectory = resolvedDir,
-                command = launchCommand
+                command = launchCommand,
+                localRuntime = target?.runtime,
+                environment = target?.environment.orEmpty()
             )
         } catch (cancellation: CancellationException) {
             throw cancellation
         } catch (e: Exception) {
-            Log.e(TAG, "Failed to open native CLI PTY session for $agent", e)
+            // A native launch plan contains private process environment.
+            if (nativeOpenCode) Log.e(TAG, "Failed to attach OpenCode TUI: ${e.javaClass.simpleName}")
+            else Log.e(TAG, "Failed to open native CLI PTY session for $agent", e)
             null
         }
     }
