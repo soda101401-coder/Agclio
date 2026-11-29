@@ -17,6 +17,7 @@ import java.io.IOException
  * A guest-private path is not an Android host path. Never forward it by accident.
  */
 object RustPublicServices {
+    object IdeRequest
     @Volatile private var app: Context? = null
     fun initialize(context: Context) { app = context.applicationContext }
 
@@ -47,6 +48,7 @@ object RustPublicServices {
 
     /** Returns null only when the route is not owned by this service. */
     fun route(request: Request): Request? {
+        if (request.tag(IdeRequest::class.java) == null) return null
         val context = app ?: return null
         if (!managesLocal(context)) return null
         val configured = AuthPreferences.currentBridgeHttpUrl.toHttpUrlOrNull() ?: return null
