@@ -4,6 +4,23 @@
 
 AGY Hub 是长期保留的可选兼容协议，既有会话与用户明确选择保持原所有权；ACP 与 Hub 各自按真实协议管理会话，不合并或转换未经验证的历史。新会话优先采用官方 ACP（在受支持的本地环境）。
 
+## 原生优先与额度约束
+
+- 默认使用官方 `agy acp`，不附加自定义主 Agent、软件侧工具或系统提示；用户主动选择的自定义 ACP provider 与 Hub 兼容模式独立保留。
+- 官方 AGY 本身管理模型调用、原生工具、子 Agent、后台任务、上下文和权限。前端呈现真实事件、传送用户操作，不自行编排额外模型请求。
+- MCP 优先通过官方 `/mcp`、`~/.gemini/config/mcp_config.json`、工作区 `.agents/mcp_config.json` 和原生插件管理；不删除用户原生配置。已有共享 MCP 分配仍保存在目录内，软件侧 ACP 注入仅在用户启用兼容开关后于下次连接生效；未迁移到原生文件的分配不自动生效。
+- 原样传递用户输入和官方斜杠命令，不展开应用自定义命令，不自动重发旧历史。原生会话保持工作目录绑定；扩展工作目录依实际支持的官方命令处理，或新建独立会话。曾由旧版自动建立替代会话的本地历史仍保留，不伪装为当前原生上下文。
+- 配置发现优先无模型调用的官方 CLI 子命令或文件；已有工具目录探测需要实际模型请求的功能只允许用户明确确认，不自动调用。现有内置权限及工具过滤保留，不能以降低消耗为由自动放宽权限。
+- 原生插件、Skills、Rules、Hooks 和子 Agent 仍须逐项核对官方接口与前端入口。没有结构化接口的功能保留真实 TUI，不通过模型代执行配置操作。
+- 社区报告 custom agent 在部分 AGY 1.5.17+ 版本中出现额度异常（官方仓库 issue #1890），不把该报告当成已确认的普遍计费规则。实际节省比例须同账号、同版本、同任务进行原生对照验收。
+
+依据：
+- https://antigravity.google/docs/ide/extensions/acp
+- https://antigravity.google/docs/cli/mcp/
+- https://antigravity.google/docs/customization-discovery/
+- https://antigravity.google/docs/learn/context-and-tokens/
+- https://github.com/google-antigravity/antigravity-cli/issues/1890
+
 ## 路径与状态
 
 | 功能域 | 当前实现 / 下一步 | 交付边界 |
@@ -16,8 +33,8 @@ AGY Hub 是长期保留的可选兼容协议，既有会话与用户明确选择
 | 上下文管理 | 实时窗口使用已映射；/compact、/context 只依据动态声明及原生返回 | 待核实压缩通知、阈值、详细 token 分类；不能用独立新会话的数据替代当前会话 |
 | 用户问答 | session/request_permission 保留；AGY 交互会话声明 elicitation.form，通过 elicitation/create 接入公共请求框架及单选、多选、文本、数字、布尔表单，提交前验证并按原请求返回 accept/decline/cancel | 不声明 URL 模式；暂不处理请求级表单或含 pattern 的 schema，拒绝不支持及凭据字段；真实 AGY ask_question 与后台取消待验收 |
 | Agent 与后台任务 | 现有工具输出与后台唤醒事件已接入 | 待查实际 subagent/task 协议、状态、日志、切换、取消；/agents、/tasks、/swarm board 原生 TUI 保底 |
-| 配置与权限 | 复用现有运行环境、Agent 设置与权限、共享 MCP，AGY native tools 过滤 | 待逐项核对 settings.json 官方 schema、权限规则、sandbox、customModels、持久配置与会话覆盖；保留用户私有设置 |
-| 扩展 | 复用 SharedMcpManager、原生插件及 Skills/Rules/Hook 管理能力；旧 Hub 接口需逐项核实 | 待接通本地 CLI 原生插件操作、MCP/Skills/Rules/Hook 清单与状态；禁止覆盖用户未授权配置 |
+| 配置与权限 | 复用现有运行环境、Agent 设置与权限、AGY native tools 过滤；软件侧 MCP 默认关闭，原生配置优先 | 待逐项核对 settings.json 官方 schema、权限规则、sandbox、customModels、持久配置与会话覆盖；保留用户私有设置 |
+| 扩展 | 原生插件及 Skills/Rules/Hook 管理优先；SharedMcpManager 仅保留可选 ACP 注入兼容，旧 Hub 接口需逐项核实 | 待接通本地 CLI 原生插件操作、MCP/Skills/Rules/Hook 清单与状态；禁止覆盖用户未授权配置 |
 | 文件与工作区 | ACP 工具路径、附件及文件差异，复用 IDE/Git 和工作区 | 待验收 /add-dir、/open、/codesearch、/diff、/artifact；原生审阅能力不等同于文件浏览 |
 | 推理与任务命令 | /plan、/goal、/grill-me、/boost、/btw、/learn、/schedule、/swarm、/teamwork、/run-workflow、/browser、/agy-customizations、/antigravity-guide | 按实际 ACP 命令及能力逐一接入；需要终端专属面板的保留真实终端入口；不能自行模拟调度、团队或浏览器 |
 | 交互与外观 | 官方 TUI 的 /help、/config、/keybindings、/statusline、/title、/copy、/voice、/feedback、/changelog、/remote-control、/exit、全屏/编辑快捷键 | 现有 Android 同义操作优先复用；终端专属配置及操作保留 TUI，前端缺失能力必须明确标记；远程控制、语音、信用额度等另按实际原生接口核实 |
