@@ -130,6 +130,25 @@ class AgyNativeConfigManager(context: Context) {
         return AgyNativeConfigSnapshot(runtime.id, kind, path, text, true, fingerprint(bytes), target)
     }
 
+    /** Official definition inventory, not a list of currently running subagents. */
+    suspend fun listAgentDefinitions(workspace: String? = null): String = withContext(Dispatchers.IO) {
+        gate.withLock {
+            val runtime = runtime()
+            val cwd = if (workspace == null) runtime.homePath else
+                targetPath(runtime, AgyNativeConfigTarget(AgyNativeConfigKind.AGENTS_MD,
+                    workspace = workspace)).removeSuffix("/AGENTS.md")
+            verify(runtime)
+            val executable = runtime.resolveExecutable("agy", cwd, emptyMap())
+            val result = runtime.executeCommand(
+                "'" + executable.replace("'", "'\\''") + "' agents",
+                timeoutSeconds = 20, workingDir = cwd)
+            verify(runtime)
+            check(result.exitCode == 0) { "AGY Agent 定义查询失败（退出码 ${result.exitCode}）。请在原生终端检查。" }
+            check(result.output.length <= 128 * 1024) { "Agent 定义列表过大，请使用原生终端。" }
+            result.output
+        }
+    }
+
     suspend fun inspect(kind: AgyNativeConfigKind): AgyNativeConfigSnapshot = inspect(AgyNativeConfigTarget(kind))
 
     suspend fun inspect(target: AgyNativeConfigTarget): AgyNativeConfigSnapshot = withContext(Dispatchers.IO) {
