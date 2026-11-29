@@ -155,6 +155,7 @@ object LocalCliJobs {
             // The Rust Codex binding checks the selected component version on
             // its next use. Do not restart the unrelated legacy Go service.
             if (agent == "codex" && RustCodexRuntime.managesLocal(context)) return
+            if (agent == "opencode" && RustOpenCodeRuntime.managesLocal(context)) return
             val runtime = RuntimeEnvironments.current(context)
             if ((changed || action == "install") && !AuthPreferences.isRemoteEndpoint() &&
                 runtime.identity == origin && canRebind(context, runtime, agent)) {
