@@ -21,6 +21,18 @@ AGY Hub 是长期保留的可选兼容协议，既有会话与用户明确选择
 - https://antigravity.google/docs/learn/context-and-tokens/
 - https://github.com/google-antigravity/antigravity-cli/issues/1890
 
+## 官方管理接口优先级
+
+1. 优先使用 ACP 的能力声明、结构化事件和标准会话操作。
+2. ACP 不提供的能力，调用官方 CLI 非模型子命令、原生配置或交互 TUI。不得通过额外 prompt 模拟配置或后台管理。
+3. 上述接口不能满足时使用现有 Hub 兼容服务，不转换未经验证的会话身份。
+
+插件：本地 AGY ACP 的 Skills & Plugins 入口改为官方 `agy plugin list --json`，展示实际版本、来源、启用状态及 skills/agents/rules/mcpServers/hooks 名称；安装限定 `@antigravity-plugins-official`，启停和卸载通过官方子命令，操作前后读取实际清单核对结果。其他协议继续使用已有 Hub 页面。独立 Skills、Rules、Hooks 尚未接入原生配置编辑器，仍使用官方终端；不能把插件内组件清单当作全部工具目录。尚无证据表明 ACP 提供完整工具定义枚举，不能通过猜测工具名或额外模型请求补齐。现有手动工具探测仍属旧功能，不自动运行。
+
+TUI：依据官方 CLI Reference，启动指定会话使用 `--conversation <id>`；AGY ACP 与 TUI 同会话交接仍待设备验证，当前 ACP 入口仍启动独立 TUI。不要在 ACP 活跃时并行接管同一原生会话。
+
+官方参考：https://antigravity.google/docs/plugins 、https://antigravity.google/docs/cli/reference 、https://antigravity.google/docs/ide/extensions/acp 。
+
 ## 路径与状态
 
 | 功能域 | 当前实现 / 下一步 | 交付边界 |
