@@ -80,6 +80,8 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
     )
 
     data class Approval(val request: JsonObject, val reply: CompletableDeferred<JsonObject>, val id: String = UUID.randomUUID().toString())
+    data class Elicitation(val form: AcpElicitationForm, val reply: CompletableDeferred<JsonObject>,
+        val id: String = UUID.randomUUID().toString())
     data class SessionState(
         val transcript: Transcript,
         val busy: Boolean = false,
@@ -90,6 +92,7 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
         val error: String? = null,
         val approvals: List<Approval> = emptyList(),
         val turnPhase: AgentRunPhase = AgentRunPhase.IDLE,
+        val elicitations: List<Elicitation> = emptyList(),
     ) {
         val approval: Approval? get() = approvals.firstOrNull()
 
@@ -140,6 +143,7 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
             val conversation = transcript.conversation
             val phase = when {
                 approval != null -> AgentRunPhase.WAITING_APPROVAL
+                elicitations.isNotEmpty() -> AgentRunPhase.WAITING_INPUT
                 generating && connecting && !turnPhase.isTerminal -> AgentRunPhase.RECONNECTING
                 else -> turnPhase
             }
@@ -964,6 +968,7 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
 
     private fun cancelApprovals(id: String) {
         stateOrNull(id)?.approvals?.forEach { it.reply.complete(permissionResult(null)) }
+        stateOrNull(id)?.elicitations?.forEach { it.reply.complete(elicitationResult("cancel")) }
     }
 
     fun cancel(id: String) {
@@ -1162,7 +1167,7 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
 
     private fun finishTurn(id: String, connected: Boolean) = change(id, persist = true) { state ->
         state.copy(
-            busy = false, generating = false, connecting = false, connected = connected, canSteer = false, approvals = emptyList(),
+            busy = false, generating = false, connecting = false, connected = connected, canSteer = false, approvals = emptyList(), elicitations = emptyList(),
             turnPhase = if (state.turnPhase.isActive) AgentRunPhase.INTERRUPTED else state.turnPhase,
             transcript = state.transcript.copy(messages = state.transcript.messages.replaceLast { message ->
                 if (message.isStreaming) finishAcpMessage(message) else message
@@ -1186,6 +1191,9 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
                     if (executors[id] === executor && executor.connectionRevision == revision) update(id, executor, envelope)
                 } },
                 onPermission = { request -> requestApproval(id, executor, revision, request) },
+                onElicitation = if (record.provider.id == "agy") { request ->
+                    requestElicitation(id, executor, revision, request)
+                } else null,
                 // Diagnostics are not protocol events and can contain credentials.
                 onDiagnostic = {},
                 terminateTree = launch::terminateTree,
@@ -1339,6 +1347,45 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
                 change(id) { it.copy(approvals = it.approvals.filterNot { pending -> pending === approval }) }
             }
         }
+    }
+
+    private suspend fun requestElicitation(id: String, executor: Executor, revision: Long, request: JsonObject): JsonObject {
+        val params = request.obj("params") ?: return elicitationResult("cancel")
+        val form = AcpElicitationForm.parse(params) ?: return elicitationResult("decline")
+        val pending = Elicitation(form, CompletableDeferred())
+        val accepted = withContext(Dispatchers.Main.immediate) {
+            val current = stateOrNull(id)
+            if (executors[id] !== executor || executor.connectionRevision != revision ||
+                current == null || current.transcript.provider.id != "agy" ||
+                params.str("sessionId").isNullOrBlank() ||
+                params.str("sessionId") != current.transcript.conversation.sessionId ||
+                executionUnavailable(id) != null || agyAuthOperation != null ||
+                current.elicitations.size >= 16) false
+            else {
+                change(id) { it.copy(elicitations = it.elicitations + pending) }
+                true
+            }
+        }
+        if (!accepted) return elicitationResult("cancel")
+        return try {
+            pending.reply.await()
+        } finally {
+            withContext(Dispatchers.Main.immediate + NonCancellable) {
+                change(id) { it.copy(elicitations = it.elicitations.filterNot { item -> item === pending }) }
+            }
+        }
+    }
+
+    fun answerElicitation(conversationId: String, requestId: String, action: String, content: JsonObject? = null): Boolean {
+        val current = stateOrNull(conversationId) ?: return false
+        val pending = current.elicitations.firstOrNull()?.takeIf { it.id == requestId } ?: return false
+        if (executionUnavailable(conversationId) != null || agyAuthOperation != null) {
+            pending.reply.complete(elicitationResult("cancel"))
+            return false
+        }
+        if (action !in setOf("accept", "decline", "cancel") ||
+            (action == "accept" && (content == null || !pending.form.accepts(content)))) return false
+        return pending.reply.complete(elicitationResult(action, content))
     }
 
     private fun update(id: String, executor: Executor, envelope: JsonObject) {
