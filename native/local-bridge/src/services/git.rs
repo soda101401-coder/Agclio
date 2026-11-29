@@ -39,6 +39,9 @@ struct GitCommitLog {
 }
 
 async fn run_git(dir: &str, args: &[&str]) -> Result<(bool, String, String), String> {
+    if let Some(result) = super::git_runtime::run_bound(dir, args).await {
+        return result;
+    }
     let output = Command::new("git")
         .arg("-C")
         .arg(dir)
@@ -65,19 +68,9 @@ pub async fn git_status(Query(q): Query<ProjectQuery>) -> Response {
         )
             .into_response();
     }
-    let Ok((ok, out, _)) = run_git(&q.project, &["rev-parse", "--is-inside-work-tree"]).await else {
-        return Json(json!({
-            "isGitRepo": false,
-            "branch": "",
-            "ahead": 0,
-            "behind": 0,
-            "unpushedCount": 0,
-            "stagedFiles": [],
-            "unstagedFiles": [],
-            "untrackedFiles": [],
-            "hasStash": false,
-        }))
-        .into_response();
+    let (ok, out, _) = match run_git(&q.project, &["rev-parse", "--is-inside-work-tree"]).await {
+        Ok(result) => result,
+        Err(error) => return (StatusCode::SERVICE_UNAVAILABLE, Json(json!({"success": false, "error": error}))).into_response(),
     };
     if !ok || out.trim() != "true" {
         return Json(json!({
@@ -236,6 +229,9 @@ pub struct GitCloneReq {
 }
 
 pub async fn git_clone(Json(req): Json<GitCloneReq>) -> Response {
+    if std::env::var_os("AGCLIO_RUNTIME_CORE").is_some() {
+        return (StatusCode::NOT_IMPLEMENTED, Json(json!({"success": false, "error": "Clone is not yet migrated to the selected runtime"}))).into_response();
+    }
     let output = Command::new("git")
         .args(["clone", "--", &req.url, &req.destination])
         .env("GIT_TERMINAL_PROMPT", "0")
@@ -304,13 +300,17 @@ pub async fn git_config_set(Json(req): Json<GitSetConfigReq>) -> Response {
     for (k, v) in pairs {
         if let Some(val) = v {
             let res = run_git(&req.project, &["config", scope, k, &val]).await;
-            if let Ok((false, _, err)) = res {
-                return Json(json!({"success": false, "error": err})).into_response();
+            match res {
+                Ok((true, _, _)) => {},
+                other => return action_response(other),
             }
         }
     }
     if let Some(url) = req.remote_url {
-        let _ = run_git(&req.project, &["remote", "set-url", "origin", &url]).await;
+        match run_git(&req.project, &["remote", "set-url", "origin", &url]).await {
+            Ok((true, _, _)) => {},
+            other => return action_response(other),
+        }
     }
     Json(json!({"success": true})).into_response()
 }
@@ -341,7 +341,7 @@ pub async fn git_branches(Query(q): Query<ProjectQuery>) -> Response {
 }
 
 pub async fn git_checkout(Json(req): Json<GitActionReq>) -> Response {
-    if req.branch.trim().is_empty() {
+    if req.branch.trim().is_empty() || req.branch.starts_with('-') {
         return (
             StatusCode::BAD_REQUEST,
             Json(json!({"success": false, "error": "missing branch"})),
@@ -423,7 +423,7 @@ pub async fn git_stash_pop(Json(req): Json<GitActionReq>) -> Response {
 #[derive(Deserialize)]
 pub struct GitDiffQuery {
     pub project: String,
-    #[serde(default)]
+    #[serde(default, alias = "file")]
     pub path: String,
     #[serde(default)]
     pub staged: bool,
@@ -464,6 +464,8 @@ pub struct GitLogQuery {
     pub project: String,
     #[serde(default = "default_log_limit")]
     pub limit: usize,
+    #[serde(default)]
+    pub skip: usize,
 }
 
 fn default_log_limit() -> usize {
@@ -472,12 +474,15 @@ fn default_log_limit() -> usize {
 
 pub async fn git_log(Query(q): Query<GitLogQuery>) -> Response {
     let limit = q.limit.clamp(1, 200).to_string();
+    let skip = q.skip.to_string();
     let (_, out, _) = run_git(
         &q.project,
         &[
             "log",
             "-n",
             &limit,
+            "--skip",
+            &skip,
             "--format=%H%x1f%h%x1f%an%x1f%aI%x1f%s",
         ],
     )
@@ -504,7 +509,7 @@ pub async fn git_log(Query(q): Query<GitLogQuery>) -> Response {
 pub struct GitCommitQuery {
     pub project: String,
     pub hash: String,
-    #[serde(default)]
+    #[serde(default, alias = "file")]
     pub path: String,
 }
 
