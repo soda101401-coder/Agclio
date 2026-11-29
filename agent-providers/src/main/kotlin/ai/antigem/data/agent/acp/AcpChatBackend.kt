@@ -288,6 +288,9 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
         record?.provider?.id != "agy" && !runtime.supportsStdio -> "当前运行环境不支持 ACP 所需的独立标准输入输出及进程清理。"
         record != null && (record.runtimeId ?: RuntimeEnvironments.appRuntime(app).id) != runtime.id ->
             "此 ACP 会话属于其他运行环境，请切换回原环境后重试。"
+        record?.provider?.id == "agy" &&
+            AcpPreferences.get(app).requiresAgyToolFilterMigration(runtime.id, record.agyDisabledTools) ->
+            "旧版工具过滤已停用。请在 AGY 原生工具页面核对旧配置并确认迁移到官方权限规则。"
         else -> null
     }
 
@@ -524,8 +527,7 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
             val directoryIdentity = if (runtime.identity.type == RuntimeEnvironmentType.INDEPENDENT_LINUX)
                 hostWorkspace(cwd)?.absolutePath ?: cwd else cwd
             val transcript = Transcript(conversation, provider, accountIdentity = account,
-                runtimeId = runtimeId, nativeSessionDirectory = directoryIdentity,
-                agyDisabledTools = AcpPreferences.get(app).agyDisabledTools(runtimeId).sorted())
+                runtimeId = runtimeId, nativeSessionDirectory = directoryIdentity)
             imported[conversation.id] = SessionState(transcript)
         }
         imported.values.forEach { transcriptStore.save(it.transcript) }
@@ -710,9 +712,7 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
             sessionId = "",
             workingDirectory = provider.directory.ifBlank { project },
         )
-        val toolFilter = if (provider.id == "agy") AcpPreferences.get(app).agyDisabledTools(runtime.id).sorted() else null
-        mutableSessions.value += conversation.id to SessionState(Transcript(conversation, provider, runtimeId = runtime.id,
-            agyDisabledTools = toolFilter))
+        mutableSessions.value += conversation.id to SessionState(Transcript(conversation, provider, runtimeId = runtime.id))
         return conversation
     }
 
@@ -1252,15 +1252,12 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
             executor.backgroundMessageId = null
             if (newNativeSession) executor.pendingSessionUpdates = emptyList()
             executor.replay.clear()
-            val metadata = if (record.provider.id == "agy") record.agyDisabledTools?.let {
-                ai.antigem.data.agent.agy.AgyNativeToolsManager.sessionMetadata(it)
-            } else null
-            // AGY owns its native MCP configuration and plugins. No client
-            // tools are injected, including from old saved provider records.
+            // AGY owns its tools, MCP configuration and permissions. Do not send
+            // third-party filter metadata or inject client tools, even on restore.
             val mcpServers = if (record.provider.id == "agy") JsonArray(emptyList())
                 else record.provider.mcpServers
-            var setup = if (executor.restoring) client.restoreSession(conversation.sessionId, directory, mcpServers, metadata)
-                else client.newSession(directory, mcpServers, metadata)
+            var setup = if (executor.restoring) client.restoreSession(conversation.sessionId, directory, mcpServers)
+                else client.newSession(directory, mcpServers)
             val sessionId = setup.str("sessionId") ?: conversation.sessionId.takeIf { executor.restoring }
             require(!sessionId.isNullOrBlank()) { "ACP Agent 未返回会话标识" }
             setup = restoreMode(client, record, sessionId, setup)
