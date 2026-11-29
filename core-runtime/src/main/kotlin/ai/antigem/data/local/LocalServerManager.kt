@@ -44,6 +44,55 @@ object LocalServerManager {
     private var exitObserverJob: Job? = null
     @Volatile private var activeJob: Job? = null
     private val operationLock = Mutex()
+    private val rustHostLock = Mutex()
+    @Volatile private var rustHost: RustLocalBridge.Session? = null
+
+    // Host ownership is independent of the selected guest and Agent. Existing
+    // legacy status remains separate until its remaining callers are migrated.
+    private val _rustHostStatus = MutableStateFlow<LocalServerStatus>(LocalServerStatus.Idle)
+    val rustHostStatus: StateFlow<LocalServerStatus> = _rustHostStatus.asStateFlow()
+
+    fun initializeRustHost(context: Context) {
+        if (AuthPreferences.currentRemoteMode || !RustLocalBridge.packaged(context)) return
+        val app = context.applicationContext
+        managerScope.launch {
+            try {
+                ensureRustHost(app)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                Log.e(TAG, "Rust host startup failed", failure)
+            }
+        }
+    }
+
+    internal suspend fun ensureRustHost(context: Context): RustLocalBridge.Session = withContext(Dispatchers.IO) {
+        rustHostLock.withLock {
+            check(!AuthPreferences.currentRemoteMode) { "Rust host is local only" }
+            rustHost?.takeIf { it.isAlive }?.let { return@withLock it }
+            _rustHostStatus.value = LocalServerStatus.Starting
+            try {
+                rustHost?.close()
+                val session = RustLocalBridge.startHost(context.applicationContext)
+                rustHost = session
+                _rustHostStatus.value = LocalServerStatus.Running()
+                managerScope.launch {
+                    while (session.isAlive) delay(500)
+                    rustHostLock.withLock {
+                        if (rustHost === session) {
+                            rustHost = null
+                            _rustHostStatus.value = LocalServerStatus.Stopped()
+                        }
+                    }
+                }
+                session
+            } catch (failure: Exception) {
+                rustHost = null
+                _rustHostStatus.value = LocalServerStatus.Error(failure.message ?: "Rust host startup failed")
+                throw failure
+            }
+        }
+    }
     @Volatile private var activeBridgeUrl: String? = null
 
     @Synchronized
@@ -569,6 +618,8 @@ object LocalServerManager {
         activeJob?.cancelAndJoin()
         operationLock.withLock {
             check(!AuthPreferences.currentRemoteMode)
+            // Release only the old Agent binding; the Android host stays alive.
+            RustCodexRuntime.stop()
             val previousUrl = activeBridgeUrl
             if (previousUrl != null || detachedRuntime != null || _serverSession.value != null) {
                 stopServerInternal()

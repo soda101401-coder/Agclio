@@ -10,7 +10,7 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
-/** The Codex sidecar starts independently of LocalServerManager and owns one runtime binding. */
+/** Codex owns a runtime binding inside the shared Android Rust host, not the host process. */
 object RustCodexRuntime {
     private val lock = Mutex()
     class Binding internal constructor(
@@ -33,8 +33,11 @@ object RustCodexRuntime {
     private val installLock = Any()
     @Volatile private var installJob: InstallJob? = null
 
+    fun managesLocal(context: Context): Boolean =
+        enabled && !AuthPreferences.currentRemoteMode && RustLocalBridge.packaged(context)
+
     private fun selectedRuntime(context: Context): RuntimeEnvironment.Owned? {
-        if (!enabled || AuthPreferences.currentRemoteMode || !RustLocalBridge.packaged(context)) return null
+        if (!managesLocal(context)) return null
         val runtime = RuntimeEnvironments.current(context) as? RuntimeEnvironment.Owned ?: return null
         return runtime.takeIf { it.isInstalled && it.supportsStdio }
     }
@@ -77,7 +80,7 @@ object RustCodexRuntime {
         return "/" + root.toPath().relativize(host.toPath()).toString()
     }
 
-    fun installStatus(context: Context): InstallJob? = installJob.takeIf { canRun(context) }
+    fun installStatus(context: Context): InstallJob? = installJob.takeIf { managesLocal(context) }
 
     fun startInstall(context: Context, kind: String): InstallJob? {
         if (!canRun(context)) return null
@@ -103,9 +106,9 @@ object RustCodexRuntime {
 
     suspend fun stop() = withContext(Dispatchers.IO) {
         lock.withLock {
-            val session = active
+            val binding = active
+            if (binding?.session?.isAlive == true) binding.session.stopCodex()
             active = null
-            session?.session?.close()
             Unit
         }
     }
@@ -116,15 +119,15 @@ object RustCodexRuntime {
     suspend fun binding(context: Context, restart: Boolean = false): Binding? =
         withContext(Dispatchers.IO) {
             lock.withLock {
-                if (!enabled || AuthPreferences.currentRemoteMode || !RustLocalBridge.packaged(context)) {
-                    return@withLock null
-                }
+                if (!managesLocal(context)) return@withLock null
+                val runtime = selectedRuntime(context)
                 active?.let { binding ->
-                    if (binding.session.isAlive && !restart) return@withLock binding
+                    if (runtime != null && binding.runtime.identity == runtime.identity &&
+                        binding.session.isAlive && !restart && binding.session.codexRunning()) return@withLock binding
+                    if (binding.session.isAlive) binding.session.stopCodex()
                     active = null
-                    binding.session.close()
                 }
-                val runtime = selectedRuntime(context) ?: return@withLock null
+                if (runtime == null) return@withLock null
 
                 val defaults = runtime.processEnvironmentDefaults()
                 val path = defaults["PATH"].orEmpty()
@@ -148,7 +151,8 @@ object RustCodexRuntime {
                         java.io.File(LinuxEnvironmentManager.rootfs(context, runtime.distro), codexHome.removePrefix("/"))
                     is RuntimeEnvironment.Native -> java.io.File(codexHome)
                 }
-                val session = RustLocalBridge.startCodex(context, plan, executable, codexHome, hostCodexHome)
+                val session = LocalServerManager.ensureRustHost(context)
+                session.bindCodex(plan, executable, codexHome, hostCodexHome)
                 Binding(session, runtime, executable, environment).also { active = it }
             }
         }

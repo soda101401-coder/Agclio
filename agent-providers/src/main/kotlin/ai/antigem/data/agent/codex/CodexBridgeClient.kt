@@ -114,7 +114,7 @@ class CodexBridgeClient(
     }
 
     private suspend fun directEligible(): Boolean = withContext(Dispatchers.IO) {
-        context?.let(RustCodexRuntime::canRun) == true
+        context?.let(RustCodexRuntime::managesLocal) == true
     }
 
     private suspend fun direct(restart: Boolean = false) =
@@ -307,6 +307,7 @@ class CodexBridgeClient(
         withContext(Dispatchers.IO) { context?.let { RustCodexRuntime.startInstall(it, action) } }?.let { job ->
             return@runCatching CodexCliJob(job.kind, job.running, job.exitCode, job.log)
         }
+        check(!directEligible()) { "当前运行环境尚不支持 Codex CLI 安装，请先配置兼容的运行环境。" }
         val r = CodexJson.decodeFromString<CliJobResponse>(execute(post("/cli/$action", JsonObject(emptyMap()))))
         if (!r.success) error(r.error ?: "无法开始 $action")
         r.job ?: CodexCliJob(kind = action, running = true)

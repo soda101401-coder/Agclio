@@ -74,6 +74,8 @@ class AntiGemApplication : Application(), coil.ImageLoaderFactory {
         // loads the saved server addresses, Remote mode and the SSH key into memory before anything connects
         ai.antigem.data.preferences.AuthPreferences.getInstance(this)
         ai.antigem.data.local.LocalCliJobs.initialize(this)
+        ai.antigem.data.local.RustCodexRuntime.configure(BuildConfig.RUST_CODEX_PACKAGED)
+        ai.antigem.data.local.LocalServerManager.initializeRustHost(this)
         ai.antigem.data.remote.DataUiBridge.showToast = { message, isError, isSuccess ->
             val type = when {
                 isError -> ai.antigem.ui.components.ChatToastType.ERROR
@@ -139,7 +141,6 @@ class AntiGemApplication : Application(), coil.ImageLoaderFactory {
         // the rooted Ubuntu chroot runtime: its installs and which one is in use (no root call here)
         runStartupStep("RuntimeEnvironments") { ai.antigem.data.local.RuntimeEnvironments.initialize(this) }
         ai.antigem.data.local.RustBridgeRelay.configurePreview(BuildConfig.RUST_BRIDGE_RELAY_PREVIEW)
-        ai.antigem.data.local.RustCodexRuntime.configure(BuildConfig.RUST_CODEX_PACKAGED)
         runStartupStep("SshSessionFactory") { ai.antigem.data.ssh.SshSessionFactory.init(this) }
         // the cloud project new Antigravity chats start in (Remote Agents), before the first chat is created
         runStartupStep("AgyCloud") { ai.antigem.data.agent.agy.AgyCloud.init(this) }

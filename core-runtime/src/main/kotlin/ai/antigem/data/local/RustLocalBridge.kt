@@ -11,6 +11,11 @@ import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import org.json.JSONArray
 import org.json.JSONObject
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.RequestBody.Companion.toRequestBody
+import java.net.Proxy
 
 /** Explicit local probe for the Rust bridge before switching any existing server routes. */
 object RustLocalBridge {
@@ -27,6 +32,37 @@ object RustLocalBridge {
         private val closing = AtomicBoolean()
         val isAlive: Boolean get() = !closing.get() && handle.process.isAlive
 
+        internal fun codexRunning(): Boolean =
+            call("/api/codex/status").optBoolean("running")
+
+        internal fun bindCodex(plan: LocalPtyLaunch, executable: String, guestHome: String, hostHome: File) {
+            call("/api/local/codex/bind", JSONObject()
+                .put("argv", JSONArray(listOf(plan.executable) + plan.args.drop(1)))
+                .put("cwd", plan.cwd)
+                .put("env", JSONObject(plan.environment.associate {
+                    it.substringBefore('=') to it.substringAfter('=')
+                }))
+                .put("label", executable)
+                .put("rollout", JSONObject().put("guest", guestHome).put("host", hostHome.absolutePath)))
+        }
+
+        internal fun stopCodex() {
+            call("/api/local/codex/stop", JSONObject())
+        }
+
+        private fun call(path: String, body: JSONObject? = null): JSONObject {
+            check(isAlive) { "Rust host is unavailable" }
+            val request = Request.Builder().url(baseUrl + path).header(authHeaderName, "1")
+            if (body != null) request.post(body.toString().toRequestBody("application/json".toMediaType()))
+            return hostClient.newCall(request.build()).execute().use { response ->
+                val result = JSONObject(response.body?.string().orEmpty())
+                check(response.isSuccessful && result.optBoolean("success")) {
+                    result.optString("error").ifBlank { "Rust host request failed: ${response.code}" }
+                }
+                result
+            }
+        }
+
         override fun close() {
             if (!closing.compareAndSet(false, true)) return
             try {
@@ -36,6 +72,11 @@ object RustLocalBridge {
                 if (handle.process.isAlive) handle.terminateTree()
             }
         }
+    }
+
+    private val hostClient by lazy {
+        OkHttpClient.Builder().proxy(Proxy.NO_PROXY).retryOnConnectionFailure(false)
+            .callTimeout(65, TimeUnit.SECONDS).build()
     }
 
     fun packaged(context: Context): Boolean = RustProcessRuntime.packaged(context) && executable(context).canExecute()
@@ -60,27 +101,9 @@ object RustLocalBridge {
         opencode: OpenCodeUpstream? = null,
         opencodeEndpointFile: File? = null,
         legacyGo: LegacyGoUpstream? = null
-    ): Session = startBridge(context, workspace, opencode, opencodeEndpointFile, legacyGo, null)
+    ): Session = startBridge(context, workspace, opencode, opencodeEndpointFile, legacyGo)
 
-    internal fun startCodex(
-        context: Context, plan: LocalPtyLaunch, executable: String, guestCodexHome: String, hostCodexHome: File,
-    ): Session {
-        val file = File.createTempFile("codex-launch-", ".json", context.cacheDir)
-        try {
-            file.writeText(JSONObject()
-                .put("argv", JSONArray(listOf(plan.executable) + plan.args.drop(1)))
-                .put("cwd", plan.cwd)
-                .put("env", JSONObject(plan.environment.associate {
-                    it.substringBefore('=') to it.substringAfter('=')
-                }))
-                .put("label", executable)
-                .put("rollout", JSONObject().put("guest", guestCodexHome).put("host", hostCodexHome.absolutePath))
-                .toString())
-            return startBridge(context, codexLaunch = file)
-        } finally {
-            file.delete()
-        }
-    }
+    internal fun startHost(context: Context): Session = startBridge(context, hostMode = true)
 
     /** Blocking startup. The caller owns the session and closes it on a worker thread. */
     private fun startBridge(
@@ -89,10 +112,11 @@ object RustLocalBridge {
         opencode: OpenCodeUpstream? = null,
         opencodeEndpointFile: File? = null,
         legacyGo: LegacyGoUpstream? = null,
-        codexLaunch: File? = null
+        hostMode: Boolean = false
     ): Session {
         val app = context.applicationContext
         check(packaged(app)) { "Rust local bridge is unavailable in this APK" }
+        require(!hostMode || legacyGo == null) { "Host cannot use a legacy Go upstream" }
         require(workspace == null || (workspace.isAbsolute && workspace.isDirectory)) { "Invalid bridge workspace" }
         require(opencodeEndpointFile == null || (opencode == null && opencodeEndpointFile.isAbsolute)) {
             "OpenCode requires one upstream source and an absolute endpoint path"
@@ -107,16 +131,13 @@ object RustLocalBridge {
                 put("PATH", "/system/bin")
                 put("AGCLIO_BRIDGE_READY_NONCE", nonce)
                 workspace?.let { put("WORKSPACE_DIR", it.absolutePath) }
+                if (hostMode) put("AGCLIO_RUNTIME_CORE", checkNotNull(RustProcessRuntime.executable(app)).absolutePath)
             }
             val argv = buildList {
                 addAll(listOf(executable(app).absolutePath, "--port", "0", "--token-file", tokenFile.absolutePath))
                 opencodeEndpointFile?.let { addAll(listOf("--opencode-endpoint-file", it.absolutePath)) }
                 opencode?.let {
                     addAll(listOf("--opencode-port", it.port.toString(), "--opencode-password-file", it.passwordFile.absolutePath))
-                }
-                codexLaunch?.let {
-                    val supervisor = checkNotNull(RustProcessRuntime.executable(app))
-                    addAll(listOf("--codex-launch-plan", supervisor.absolutePath, it.absolutePath))
                 }
                 legacyGo?.let {
                     addAll(listOf("--legacy-go-port", it.port.toString(), "--legacy-go-token-file", it.tokenFile.absolutePath))
@@ -130,16 +151,14 @@ object RustLocalBridge {
                 )
             }
             val process = handle.process
-            if (codexLaunch != null) {
-                Thread({
-                    runCatching { process.errorStream.use { input ->
-                        val buffer = ByteArray(4096)
-                        while (input.read(buffer) >= 0) Unit
-                    } }
-                }, "codex-bridge-stderr").apply { isDaemon = true }.start()
-            }
+            Thread({
+                runCatching { process.errorStream.use { input ->
+                    val buffer = ByteArray(4096)
+                    while (input.read(buffer) >= 0) Unit
+                } }
+            }, "rust-bridge-stderr").apply { isDaemon = true }.start()
             try {
-                val ready = readReady(handle.process, nonce, if (codexLaunch == null) 5_000 else 50_000)
+                val ready = readReady(handle.process, nonce, 5_000)
                 val upstreamPid = ready.optLong("upstreamPid").takeIf { it > 1 }
                 if (legacyGo != null && upstreamPid == null) {
                     throw IOException("Rust local bridge did not confirm the Go process")
