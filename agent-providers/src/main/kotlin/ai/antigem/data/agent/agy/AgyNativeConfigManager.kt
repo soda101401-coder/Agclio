@@ -110,7 +110,7 @@ class AgyNativeConfigManager(context: Context) {
         private const val MAX_BYTES = 128 * 1024
         private fun fingerprint(bytes: ByteArray): String =
             MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it.toInt() and 255) }
-        private const val READ = "set -eu\np=\"\$1\"\nif [ -L \"\$p\" ]; then exit 41; fi\nif [ ! -e \"\$p\" ]; then printf 'MISSING\\n'; exit 0; fi\n[ -f \"\$p\" ] || exit 41\n[ \"\$(wc -c < \"\$p\")\" -le 131072 ] || exit 42\nprintf 'FILE:'\nbase64 < \"\$p\" | tr -d '\\n'\nprintf '\\n'"
+        private const val READ = "set -eu\np=\"\$1\"\nif [ -L \"\$p\" ]; then exit 41; fi\nif [ ! -e \"\$p\" ]; then printf 'MISSING\\n'; exit 0; fi\n[ -f \"\$p\" ] || exit 41\n[ \"\$(wc -c < \"\$p\")\" -le 131072 ] || exit 42\nprintf 'FILE:'\nencoded=\$(base64 < \"\$p\") || exit 41\nprintf '%s' \"\$encoded\" | tr -d '\\n'\nprintf '\\n'"
         private const val WRITE = "set -eu\numask 077\np=\"\$1\"\nexpected=\"\$2\"\ncheck_original() {\n  [ ! -L \"\$p\" ] || return 1\n  if [ \"\$expected\" = MISSING ]; then [ ! -e \"\$p\" ]; else\n    [ -f \"\$p\" ] || return 1\n    actual=\$(sha256sum < \"\$p\") || return 1\n    [ \"\${actual%% *}\" = \"\$expected\" ]\n  fi\n}\ncheck_original || exit 43\nmkdir -p \"\$(dirname \"\$p\")\"\ntmp=\$(mktemp \"\$p.agclio.XXXXXX\")\ntrap 'rm -f \"\$tmp\"' 0\ncat > \"\$tmp\"\n[ \"\$(wc -c < \"\$tmp\")\" -le 131072 ] || exit 42\ncheck_original || exit 43\nmv -f \"\$tmp\" \"\$p\""
     }
 }
@@ -132,4 +132,43 @@ internal fun validateNativeAgyConfig(kind: AgyNativeConfigKind, text: String): J
         }
     }
     return root
+}
+
+/** Read-only projection of native values; no guessed server health or tool availability. */
+data class AgyNativeConfigEntry(val name: String, val detail: String)
+fun nativeAgyConfigEntries(kind: AgyNativeConfigKind, text: String): List<AgyNativeConfigEntry>? {
+    val root = runCatching { validateNativeAgyConfig(kind, text) }.getOrNull() ?: return null
+    if (kind == AgyNativeConfigKind.MCP) {
+        return (root["mcpServers"] as? JsonObject).orEmpty().map { (name, raw) ->
+            val server = raw as JsonObject
+            val disabled = (server["disabled"] as? JsonPrimitive)?.takeUnless { it.isString }?.booleanOrNull
+            val transport = when {
+                server["command"] is JsonPrimitive -> "stdio"
+                server["serverUrl"] is JsonPrimitive || server["url"] is JsonPrimitive -> "HTTP"
+                else -> "传输类型未知"
+            }
+            val detail = when {
+                disabled == true -> "已停用"
+                disabled == false || server["disabled"] == null -> "配置启用 · 连接状态未知"
+                else -> "配置状态未知"
+            }
+            AgyNativeConfigEntry(name, "$transport · $detail")
+        }
+    }
+    val labels = linkedMapOf(
+        "agentMode" to "执行模式", "toolPermission" to "工具权限",
+        "artifactReviewPolicy" to "Artifact 审阅", "enableTerminalSandbox" to "终端沙箱",
+        "allowNonWorkspaceAccess" to "非工作区访问", "useG1Credits" to "AI Credits",
+        "queuedMessages" to "消息队列", "verbosity" to "输出详细度"
+    )
+    val entries = labels.map { (id, label) ->
+        AgyNativeConfigEntry(label, (root[id] as? JsonPrimitive)?.contentOrNull
+            ?: if (root[id] == null) "CLI 默认值" else "无法解析")
+    }.toMutableList()
+    val permissions = root["permissions"] as? JsonObject
+    for (key in listOf("allow", "ask", "deny")) {
+        val rules = permissions?.get(key) as? JsonArray
+        if (rules != null) entries += AgyNativeConfigEntry("权限 · $key", "${rules.size} 条原生规则")
+    }
+    return entries
 }
