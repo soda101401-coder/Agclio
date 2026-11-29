@@ -16,7 +16,6 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -189,7 +188,11 @@ private fun AgyAcpAccountPage(onBack: () -> Unit) {
             terminalOperation = null
             refresh(verify = true)
         }
-        Dialog(onDismissRequest = { closeTerminal() }, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+        DsContentDialog(
+            onDismiss = ::closeTerminal,
+            modifier = Modifier.fillMaxSize(),
+            properties = DialogProperties(usePlatformDefaultWidth = false)
+        ) {
             Column(Modifier.fillMaxSize()) {
                 Box(Modifier.weight(1f).fillMaxWidth()) {
                     LocalTerminalContent(onClose = { closeTerminal() }, customSession = session,
