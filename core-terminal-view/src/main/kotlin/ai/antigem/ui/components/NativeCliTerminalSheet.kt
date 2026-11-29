@@ -204,6 +204,15 @@ fun NativeCliTerminalDialog(
         } else {
             false
         }
+        val exitCode = activePty?.exitCode?.collectAsState()?.value
+        val statusText = when {
+            launchFailed -> "启动失败"
+            isExited && exitCode == 0 -> "正常退出"
+            isExited && exitCode != null -> "退出码：$exitCode"
+            isExited -> "已结束"
+            activePty == null -> "启动中"
+            else -> "运行中"
+        }
         val isSameSessionMode = attachSameSession && canResumeSameSession
         val badgeText = if (isSameSessionMode) "同一会话衔接" else "共享工作区"
         val badgeColor = if (isSameSessionMode) AppColors.success else AppColors.primary
@@ -238,7 +247,8 @@ fun NativeCliTerminalDialog(
                                 .clip(CircleShape)
                                 .background(
                                     when {
-                                        launchFailed || isExited -> AppColors.danger
+                                        launchFailed || (isExited && exitCode != null && exitCode != 0) -> AppColors.danger
+                                        isExited || activePty == null -> AppColors.editorText.copy(alpha = 0.45f)
                                         else -> AppColors.success
                                     }
                                 )
@@ -298,7 +308,7 @@ fun NativeCliTerminalDialog(
                     }
 
                     Text(
-                        text = displayDir,
+                        text = "$statusText · $displayDir",
                         color = AppColors.editorText.copy(alpha = 0.65f),
                         fontSize = 11.sp,
                         fontFamily = FontFamily.Monospace,
