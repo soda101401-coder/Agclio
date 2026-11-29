@@ -188,7 +188,8 @@ fun CodexSettingsScreen(
             loading = false
         }
     }
-    LaunchedEffect(waitingForHost, hostStatus) {
+    // React to the new host status, not the old error when the user presses Start.
+    LaunchedEffect(hostStatus) {
         if (waitingForHost && hostStatus is LocalServerStatus.Running) {
             waitingForHost = false
             reload()
