@@ -219,6 +219,7 @@ class CodexChatBackend(
     private var lastServerList: List<Conversation> = emptyList()
     /** Last bridge event sequence number seen (-1: none yet). */
     private var lastSeq = -1L
+    private var eventGeneration: Long? = null
     private var turnStartedAt = 0L
     private var loopJob: Job? = null
     private var eventsJob: Job? = null
@@ -288,6 +289,7 @@ class CodexChatBackend(
                 sentTo.clear()
                 synchronized(created) { created.clear() }
                 lastSeq = -1L
+                eventGeneration = null
                 runCatching { RustCodexRuntime.stopIfDisabled(application) }
             }
         }
@@ -1593,10 +1595,23 @@ class CodexChatBackend(
                 val bufStart = st.long("buffer_start") ?: 0L
                 when (f.str("event")) {
                     "attached" -> {
+                        val generation = st.long("generation")
+                        val changed = eventGeneration != null && generation != null && eventGeneration != generation
                         val since = lastSeq + 1
                         val missed = lastSeq >= 0 && (bufStart > since || next < since)
-                        lastSeq = next - 1
-                        if (missed) resync()
+                        eventGeneration = generation
+                        // On an intact reconnect the bridge replays frames from
+                        // since. Do not advance past them before they are applied.
+                        // On a new process or missing buffer, reload native history
+                        // and skip the obsolete replay prefix instead.
+                        if (lastSeq < 0 || changed || missed) {
+                            lastSeq = next - 1
+                            if (changed || missed) {
+                                running.clear()
+                                publishConversations()
+                                resync()
+                            }
+                        }
                         if (_state.value != CodexState.READY) backendScope.launch { refreshStatus() }
                     }
                     "exited" -> {
@@ -1610,7 +1625,16 @@ class CodexChatBackend(
                 emitNow()
             }
             "bridge_line" -> {
-                f.long("seq")?.let { if (it > lastSeq) lastSeq = it }
+                val seq = f.long("seq")
+                if (seq != null) {
+                    if (seq <= lastSeq) return
+                    if (lastSeq >= 0 && seq > lastSeq + 1) {
+                        lastSeq = seq
+                        resync()
+                        return
+                    }
+                    lastSeq = seq
+                }
                 val d = f.o("data") ?: return
                 val method = d.str("method") ?: return
                 val params = d.o("params") ?: JsonObject(emptyMap())
