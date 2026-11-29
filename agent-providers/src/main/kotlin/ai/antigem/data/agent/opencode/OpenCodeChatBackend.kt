@@ -295,7 +295,10 @@ class OpenCodeChatBackend(
         eventsJob?.cancel(); eventsJob = null
         detach()
         _conversations.value = emptyList()
-        backendScope.launch(worker) { localConversations.clear() }
+        backendScope.launch(worker) {
+            localConversations.clear()
+            runCatching { ai.antigem.data.local.RustOpenCodeRuntime.stopIfDisabled(application) }
+        }
     }
 
     /** Leaves the chat on screen (another agent's chat opens). */
