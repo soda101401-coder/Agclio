@@ -113,7 +113,15 @@ object IdeApiClient {
         set(value) { AuthPreferences.currentBridgeHttpUrl = value }
 
     val okHttpClient: OkHttpClient get() = ai.antigem.data.remote.AgyBridgeService.instance.client
-    private val client: OkHttpClient get() = okHttpClient
+    private val client: OkHttpClient by lazy {
+        okHttpClient.newBuilder().apply {
+            interceptors().add(0, okhttp3.Interceptor { chain ->
+                chain.proceed(chain.request().newBuilder()
+                    .tag(ai.antigem.data.local.RustPublicServices.IdeRequest::class.java,
+                        ai.antigem.data.local.RustPublicServices.IdeRequest).build())
+            })
+        }.build()
+    }
 
     private val JSON_MEDIA_TYPE = "application/json; charset=utf-8".toMediaType()
 
@@ -228,7 +236,8 @@ object IdeApiClient {
                 if (!response.isSuccessful) return@withContext null
                 val bodyStr = response.body?.string() ?: return@withContext null
                 val obj = JSONObject(bodyStr)
-                ProjectItem(name = obj.getString("name"), path = obj.getString("path"))
+                val project = obj.optJSONObject("project") ?: obj
+                ProjectItem(name = project.getString("name"), path = project.getString("path"))
             }
         } catch (e: Exception) {
             Log.e(TAG, "Error creating project", e)
