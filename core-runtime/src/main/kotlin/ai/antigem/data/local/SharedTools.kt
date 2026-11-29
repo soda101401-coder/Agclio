@@ -190,7 +190,19 @@ object SharedTools {
                     ))
                 }
             },
-            operation = operation
+            operation = {
+                try {
+                    operation()
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (failure: Exception) {
+                    // The UI owns this failure; do not let a root launch's
+                    // uncaught exception escape into the Android process.
+                    update(tool, failureState.copy(
+                        message = failure.message ?: failure.javaClass.simpleName, failed = true
+                    ))
+                }
+            }
         )
     }
 
