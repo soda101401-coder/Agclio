@@ -166,7 +166,8 @@ class SharedMcpManager(
                     when {
                         scope == null -> SharedMcpState.UNAVAILABLE
                         agent == AgentKind.AGY && agyAcpSelected() -> when {
-                            !available(agent) || def.remote -> SharedMcpState.UNAVAILABLE
+                            !available(agent) || def.remote ||
+                                !AcpPreferences.get(app).agySessionMcpCompatibility -> SharedMcpState.UNAVAILABLE
                             agyAcpAssignment(scope) in def.assignments -> SharedMcpState.PENDING_SESSION
                             else -> SharedMcpState.OFF
                         }
@@ -215,6 +216,9 @@ class SharedMcpManager(
             val list = load()
             val def = list.single { it.id == id }
             if (agent == AgentKind.AGY && agyAcpSelected()) {
+                check(!enable || AcpPreferences.get(app).agySessionMcpCompatibility) {
+                    "AGY 默认由 CLI 原生管理 MCP，请使用 /mcp 或原生 mcp_config.json；如确需软件侧注入，请启用 ACP 兼容设置。"
+                }
                 check(available(agent) && !def.remote) {
                     "AGY ACP HTTP MCP capability is not verified; only stdio assignment is currently available"
                 }
@@ -321,7 +325,8 @@ class SharedMcpManager(
                     check(!AuthPreferences.isRemoteEndpoint() && RuntimeEnvironments.current(context).id == runtimeId) {
                         "AGY runtime changed before MCP session setup"
                     }
-                    mergeAgyAcpServers(loadCatalog(context), runtimeId, privateServers)
+                    if (!AcpPreferences.get(context).agySessionMcpCompatibility) JsonArray(emptyList())
+                    else mergeAgyAcpServers(loadCatalog(context), runtimeId, privateServers)
                 }
             }
     }
