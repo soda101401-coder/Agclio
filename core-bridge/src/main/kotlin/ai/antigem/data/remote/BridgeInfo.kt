@@ -70,7 +70,7 @@ object BridgeInfo {
     }
 
     private fun parseJob(o: JSONObject?): Job? = o?.let {
-        Job(it.optString("kind"), it.optBoolean("running"), if (it.has("exit_code")) it.optInt("exit_code") else null, cleanAgyLog(it.optString("log")))
+        Job(it.optString("kind"), it.optBoolean("running"), if (it.isNull("exit_code")) null else it.getInt("exit_code"), cleanAgyLog(it.optString("log")))
     }
 
     /**

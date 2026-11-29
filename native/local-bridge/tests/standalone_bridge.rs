@@ -250,3 +250,48 @@ async fn standalone_bridge_end_to_end_lifecycle_and_public_services() {
     let status = child.wait().unwrap();
     assert!(status.success());
 }
+
+#[tokio::test]
+async fn standalone_public_services_survive_codex_start_failure() {
+    let tmp = TempDir::new().unwrap();
+    let token_path = tmp.path().join("bridge.token");
+    let token = "abcdef123456";
+    fs::write(&token_path, token).unwrap();
+    let missing_core = tmp.path().join("missing-runtime-core");
+    let mut child = Command::new(env!("CARGO_BIN_EXE_agclio-local-bridge"))
+        .args([
+            "--port",
+            "0",
+            "--token-file",
+            token_path.to_str().unwrap(),
+            "--home-dir",
+            tmp.path().to_str().unwrap(),
+            "--codex-stdio",
+            missing_core.to_str().unwrap(),
+            "/missing-codex",
+        ])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap();
+
+    let mut line = String::new();
+    BufReader::new(child.stdout.take().unwrap())
+        .read_line(&mut line)
+        .unwrap();
+    let ready: serde_json::Value = serde_json::from_str(&line).unwrap();
+    assert!(ready["codexError"].as_str().unwrap().contains("startup failed"));
+    let capabilities = ready["capabilities"].as_array().unwrap();
+    assert!(capabilities.iter().any(|value| value == "components"));
+    assert!(!capabilities.iter().any(|value| value == "codex-stdio"));
+    let port = ready["port"].as_u64().unwrap();
+    let response = reqwest::Client::new()
+        .get(format!("http://127.0.0.1:{port}/api/components/jobs"))
+        .header(format!("x-ag{token}_9qx"), "1")
+        .timeout(std::time::Duration::from_secs(5))
+        .send()
+        .await;
+    drop(child.stdin.take());
+    assert!(child.wait().unwrap().success());
+    assert!(response.unwrap().status().is_success());
+}

@@ -40,8 +40,14 @@ object LocalCliJobs {
 
     fun initialize(context: Context) { app = context.applicationContext }
 
-    private fun supported(context: Context, runtime: RuntimeEnvironment, agent: String): Boolean {
-        if (!SharedTools.supported(context) || !runtime.isInstalled) return false
+    fun available(context: Context): Boolean =
+        !AuthPreferences.isRemoteEndpoint() && SharedTools.supported(context)
+
+    fun installedVersion(context: Context, agent: String): String? =
+        if (agent in supportedAgents && available(context)) SharedTools.portableCliVersion(context, agent) else null
+
+    private fun canRebind(context: Context, runtime: RuntimeEnvironment, agent: String): Boolean {
+        if (!runtime.isInstalled) return false
         if (runtime is RuntimeEnvironment.IndependentLinux) {
             return runtime.distro.libc == RuntimeLibc.GLIBC && runtime.supportsStdio
         }
@@ -69,20 +75,19 @@ object LocalCliJobs {
         if (path.size != 4 || path[0] != "api" || path[2] != "cli" || path[1] !in supportedAgents) return null
         val agent = path[1]
         val action = path[3]
-        val runtime = RuntimeEnvironments.current(context)
+        if (!available(context)) return null
         if (request.method == "GET" && action == "job") {
             val job = synchronized(lock) { jobs[agent] }
-            if (job == null && !supported(context, runtime, agent)) return null
             return response(request, JSONObject().put("success", true).put("job", job?.json() ?: JSONObject.NULL))
         }
-        if (!supported(context, runtime, agent)) return null
         if (request.method != "POST" || action !in setOf("install", "update")) return null
 
+        val origin = RuntimeEnvironments.current(context).identity
         val initial = synchronized(lock) {
             if (jobs.values.any { it.running }) null
             else JobState(action).also { jobs[agent] = it }
         } ?: return response(request, JSONObject().put("success", false).put("error", "CLI install/update already running"))
-        scope.launch { runJob(context, runtime.identity, agent, action) }
+        scope.launch { runJob(context, origin, agent, action) }
         return response(request, JSONObject().put("success", true).put("managed_by", "app").put("job", initial.json()))
     }
 
@@ -117,8 +122,9 @@ object LocalCliJobs {
         // is a separate service operation; its outcome must not change the job.
         try {
             val changed = previous != SharedTools.portableCliVersion(context, agent)
+            val runtime = RuntimeEnvironments.current(context)
             if ((changed || action == "install") && !AuthPreferences.isRemoteEndpoint() &&
-                RuntimeEnvironments.current(context).identity == origin) {
+                runtime.identity == origin && canRebind(context, runtime, agent)) {
                 LocalServerManager.rebindManagedCli(context, origin)
             }
         } catch (cancelled: CancellationException) {

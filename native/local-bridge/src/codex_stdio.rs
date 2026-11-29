@@ -140,6 +140,7 @@ impl Codex {
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::inherit())
+            .kill_on_drop(true)
             .spawn()?;
         let mut writer = child.stdin.take().expect("piped runtime input");
         let mut reader = BufReader::new(child.stdout.take().expect("piped runtime output"));

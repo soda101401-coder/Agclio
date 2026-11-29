@@ -334,14 +334,20 @@ fun CodexSettingsScreen(
             }
             Spacer(Modifier.height(10.dp))
             var confirmRestart by remember { mutableStateOf(false) }
-            if (state == CodexState.NOT_INSTALLED) {
+            val managed = ai.antigem.data.local.LocalCliJobs.available(context)
+            val managedVersion = ai.antigem.ui.settings.managedCliVersion("codex", jobRunning)
+            if (status?.installed != true && managedVersion == null &&
+                (managed || state == CodexState.NOT_INSTALLED)
+            ) {
                 AgentSettingAction(stringResource(R.string.codex_settings_screen_install_codex), DsRoundedIcons.Download,
                     enabled = !jobRunning, busy = jobRunning) { backend.startCliJob("install") }
-            } else {
+            } else if (managed || status?.installed == true) {
                 AgentSettingAction(stringResource(R.string.bridge_ui_check_for_updates), DsRoundedIcons.Download,
                     enabled = !jobRunning && !restarting, busy = jobRunning) { backend.startCliJob("update") }
-                AgentSettingAction(stringResource(R.string.codex_settings_screen_restart), DsRoundedIcons.Refresh,
-                    enabled = !restarting && !jobRunning, busy = restarting) { confirmRestart = true }
+                if (status?.installed == true) {
+                    AgentSettingAction(stringResource(R.string.codex_settings_screen_restart), DsRoundedIcons.Refresh,
+                        enabled = !restarting && !jobRunning, busy = restarting) { confirmRestart = true }
+                }
             }
             if (confirmRestart) DsConfirmDialog(
                 title = stringResource(R.string.codex_settings_screen_restart),

@@ -5,8 +5,15 @@ import ai.antigem.ui.designsystem.dsGroupedCanvasColor
 import ai.antigem.ui.designsystem.DsRoundedIcons
 
 import ai.antigem.core.resources.R
+import ai.antigem.data.agent.acp.AcpPreferences
+import ai.antigem.domain.model.AgentKind
 import ai.antigem.data.local.BootstrapSource
 import ai.antigem.data.local.InstallMode
+import ai.antigem.data.local.LinuxEnvironmentManager
+import ai.antigem.data.local.LinuxInstallPhase
+import ai.antigem.data.local.LinuxTerminalRuntime
+import ai.antigem.data.local.RuntimeEnvironmentHealth
+import ai.antigem.data.local.RuntimeEnvironments
 import ai.antigem.data.local.LocalEnvironmentManager
 import ai.antigem.data.local.LocalInstallerState
 import ai.antigem.data.local.RootfsMirror
@@ -66,6 +73,12 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+private const val INDEPENDENT_UBUNTU_SOURCE = 3
 
 /** First-launch setup of the local Linux environment (bootstrap / rootfs): pick a source, then watch it install. */
 @Composable
@@ -77,11 +90,21 @@ fun FullScreenLocalToolsInstaller(
     val context = LocalContext.current
     val installerState by LocalEnvironmentManager.installerState.collectAsState()
     val installerLogs by LocalEnvironmentManager.installerLogs.collectAsState()
+    val scope = rememberCoroutineScope()
+    val ubuntu = LinuxTerminalRuntime.UBUNTU
+    val linuxStates by LinuxEnvironmentManager.states.collectAsState()
+    val ubuntuStatus = linuxStates[ubuntu]
+    val ubuntuInstalled = remember(context, ubuntuStatus) { LinuxEnvironmentManager.installed(context, ubuntu) }
+    val ubuntuAvailable = remember(context) { LinuxEnvironmentManager.supported(context) }
+    val ubuntuInstalling = ubuntuStatus?.phase in setOf(LinuxInstallPhase.DOWNLOADING, LinuxInstallPhase.EXTRACTING)
+    var checkingUbuntu by remember { mutableStateOf(false) }
+    var ubuntuError by remember { mutableStateOf<String?>(null) }
+    val missingUbuntu = stringResource(R.string.linux_independent_install)
 
     val isInstalling = installerState is LocalInstallerState.Downloading ||
         installerState is LocalInstallerState.Extracting ||
         installerState is LocalInstallerState.Configuring ||
-        installerState is LocalInstallerState.Verifying
+        installerState is LocalInstallerState.Verifying || ubuntuInstalling || checkingUbuntu
 
     val activity = (context as? android.app.Activity) ?: ((context as? android.content.ContextWrapper)?.baseContext as? android.app.Activity)
     DisposableEffect(isInstalling) {
@@ -96,10 +119,11 @@ fun FullScreenLocalToolsInstaller(
         }
     }
 
-    // 0: Auto GitHub, 1: Base minimum, 2: Local ZIP File
-    var selectedSourceType by remember { mutableStateOf(0) }
-    var selectedFileUri by remember { mutableStateOf<Uri?>(null) }
-    val hasExistingEnv = remember { LocalEnvironmentManager.isTermuxInstalled(context) }
+    val hasExistingEnv = remember(context) { LocalEnvironmentManager.isTermuxInstalled(context) }
+    var selectedSourceType by androidx.compose.runtime.saveable.rememberSaveable {
+        mutableStateOf(if (ubuntuAvailable && !hasExistingEnv) INDEPENDENT_UBUNTU_SOURCE else 0)
+    }
+    var selectedFileUri by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf<Uri?>(null) }
     var overwriteHomeFromZip by remember { mutableStateOf(false) }
     var showChrootSetup by remember { mutableStateOf(false) }
     if (showChrootSetup) {
@@ -136,6 +160,38 @@ fun FullScreenLocalToolsInstaller(
                 lastMirror = null
                 LocalEnvironmentManager.launchInstall(context, authPreferences, BootstrapSource.BaseMinimum)
             }
+            INDEPENDENT_UBUNTU_SOURCE -> {
+                ubuntuError = null
+                when {
+                    ubuntuInstalling -> LinuxEnvironmentManager.cancel(ubuntu)
+                    !ubuntuInstalled -> LinuxEnvironmentManager.start(context, ubuntu)
+                    !checkingUbuntu -> {
+                        checkingUbuntu = true
+                        scope.launch {
+                            try {
+                                withContext(Dispatchers.IO) {
+                                    when (val health = RuntimeEnvironments.independentLinux(context, ubuntu).health()) {
+                                        RuntimeEnvironmentHealth.Available -> Unit
+                                        RuntimeEnvironmentHealth.Missing -> error(missingUbuntu)
+                                        is RuntimeEnvironmentHealth.Unavailable -> error(health.reason)
+                                    }
+                                    LinuxEnvironmentManager.prepareCliReuse(context, ubuntu)
+                                    authPreferences.setEnvironmentType(RuntimeEnvironments.independentSelection(ubuntu))
+                                    authPreferences.applyLocalRuntimeUrls(chroot = false)
+                                    AcpPreferences.get(context).selectIfUnset(AgentKind.AGY, "acp")
+                                }
+                                onComplete()
+                            } catch (cancelled: CancellationException) {
+                                throw cancelled
+                            } catch (failure: Exception) {
+                                ubuntuError = failure.message ?: failure.javaClass.simpleName
+                            } finally {
+                                checkingUbuntu = false
+                            }
+                        }
+                    }
+                }
+            }
             2 -> {
                 val uri = selectedFileUri
                 when {
@@ -152,7 +208,7 @@ fun FullScreenLocalToolsInstaller(
     }
 
     val canSkipTop = installerState !is LocalInstallerState.Downloading && installerState !is LocalInstallerState.Extracting &&
-        installerState !is LocalInstallerState.Success
+        installerState !is LocalInstallerState.Success && !checkingUbuntu
 
     DsPageFrame(
         insets = WindowInsets.safeDrawing,
@@ -189,12 +245,22 @@ fun FullScreenLocalToolsInstaller(
                             text = when (selectedSourceType) {
                                 0 -> stringResource(R.string.settings_install_full, LocalEnvironmentManager.ROOTFS_SIZE_LABEL)
                                 1 -> stringResource(R.string.settings_install_minimal)
+                                INDEPENDENT_UBUNTU_SOURCE -> stringResource(when {
+                                    checkingUbuntu -> R.string.bridge_ui_checking
+                                    ubuntuInstalling -> R.string.accounts_ui_cancel
+                                    ubuntuInstalled -> R.string.settings_start_using
+                                    ubuntuStatus?.phase in setOf(LinuxInstallPhase.FAILED, LinuxInstallPhase.CANCELLED) ->
+                                        R.string.checkpoint_restore_sheet_try_again
+                                    else -> R.string.linux_independent_install
+                                })
                                 else -> if (selectedFileUri != null) stringResource(R.string.settings_install_zip) else stringResource(R.string.settings_choose_zip)
                             },
-                            icon = DsRoundedIcons.Download,
+                            icon = if (selectedSourceType == INDEPENDENT_UBUNTU_SOURCE && ubuntuInstalling)
+                                DsRoundedIcons.Stop else DsRoundedIcons.Download,
+                            enabled = !checkingUbuntu,
                             onClick = { installSelected(fallbackToAuto = false) }
                         )
-                        SecondaryButton(stringResource(R.string.settings_skip_for_now), onClick = onSkip)
+                        if (!checkingUbuntu) SecondaryButton(stringResource(R.string.settings_skip_for_now), onClick = onSkip)
                     }
 
                     is LocalInstallerState.AwaitingConfirmation -> {
@@ -215,7 +281,7 @@ fun FullScreenLocalToolsInstaller(
                     is LocalInstallerState.Configuring,
                     is LocalInstallerState.Verifying -> SecondaryButton(stringResource(R.string.settings_continue_background), onClick = onSkip)
 
-                    is LocalInstallerState.Success -> PrimaryButton(stringResource(R.string.settings_start_using), DsRoundedIcons.Check, onComplete)
+                    is LocalInstallerState.Success -> PrimaryButton(stringResource(R.string.settings_start_using), DsRoundedIcons.Check, onClick = onComplete)
 
                     is LocalInstallerState.Error -> {
                         val failedMirror = lastMirror
@@ -257,9 +323,18 @@ fun FullScreenLocalToolsInstaller(
                         overwriteHomeFromZip = overwriteHomeFromZip,
                         onOverwriteHomeChange = { overwriteHomeFromZip = it },
                         onSelectMirror = { selectedMirror = it },
-                        onSelect = { selectedSourceType = it },
-                        onPickZip = { zipPickerLauncher.launch("*/*") },
-                        onOpenChroot = { showChrootSetup = true }
+                        onSelect = { if (!checkingUbuntu) selectedSourceType = it },
+                        onPickZip = { if (!checkingUbuntu) zipPickerLauncher.launch("*/*") },
+                        onOpenChroot = { if (!checkingUbuntu) showChrootSetup = true },
+                        showIndependentUbuntu = ubuntuAvailable,
+                        independentUbuntuStatus = when (ubuntuStatus?.phase) {
+                            LinuxInstallPhase.DOWNLOADING ->
+                                stringResource(R.string.linux_independent_downloading, ubuntuStatus.percent)
+                            LinuxInstallPhase.EXTRACTING -> stringResource(R.string.linux_independent_extracting)
+                            LinuxInstallPhase.FAILED -> stringResource(R.string.linux_independent_failed, ubuntuStatus.error.orEmpty())
+                            LinuxInstallPhase.CANCELLED -> stringResource(R.string.linux_independent_cancelled)
+                            else -> ubuntuError
+                        }
                     )
 
                     is LocalInstallerState.Discovering -> InstallerCard {
@@ -374,7 +449,9 @@ private fun SourcePicker(
     onSelectMirror: (RootfsMirror) -> Unit,
     onSelect: (Int) -> Unit,
     onPickZip: () -> Unit,
-    onOpenChroot: () -> Unit
+    onOpenChroot: () -> Unit,
+    showIndependentUbuntu: Boolean,
+    independentUbuntuStatus: String?
 ) {
     Column(Modifier.selectableGroup(), verticalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.md)) {
         SourceOption(
@@ -398,6 +475,14 @@ private fun SourcePicker(
             description = stringResource(R.string.settings_minimal_environment_desc, LocalEnvironmentManager.getBootstrapArch()),
             selected = selected == 1,
             onClick = { onSelect(1) }
+        )
+        if (showIndependentUbuntu) SourceOption(
+            icon = DsRoundedIcons.Runtime,
+            title = LinuxTerminalRuntime.UBUNTU.title,
+            tag = stringResource(R.string.linux_independent_no_root),
+            description = independentUbuntuStatus ?: stringResource(R.string.linux_independent_setup_description),
+            selected = selected == INDEPENDENT_UBUNTU_SOURCE,
+            onClick = { onSelect(INDEPENDENT_UBUNTU_SOURCE) }
         )
         SourceOption(
             icon = DsRoundedIcons.Runtime,
@@ -624,11 +709,12 @@ internal fun InstallerLog(lines: List<String>, expanded: Boolean, onToggle: () -
 }
 
 @Composable
-private fun PrimaryButton(text: String, icon: ImageVector?, onClick: () -> Unit) {
+private fun PrimaryButton(text: String, icon: ImageVector?, enabled: Boolean = true, onClick: () -> Unit) {
     DsButton(
         text = text,
         onClick = onClick,
         kind = DsButtonKind.PRIMARY,
+        enabled = enabled,
         leadingIcon = icon,
         modifier = Modifier.fillMaxWidth(),
         minHeight = AntiGemDesign.sizes.touchTarget

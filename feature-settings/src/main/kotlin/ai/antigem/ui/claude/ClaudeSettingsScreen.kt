@@ -263,6 +263,7 @@ private fun AccountPage(deps: ClaudeSettingsDeps) {
     var showLogin by remember { mutableStateOf(false) }
 
     LaunchedEffect(Unit) {
+        deps.config.refreshCliJob()
         deps.account.refreshStatus()
         deps.account.refreshUsage(force = true)
     }
@@ -288,10 +289,14 @@ private fun AccountPage(deps: ClaudeSettingsDeps) {
         }
         Spacer(Modifier.height(8.dp))
         val running = job?.running == true
-        if (state == ClaudeStatus.NOT_INSTALLED) {
+        val managed = ai.antigem.data.local.LocalCliJobs.available(LocalContext.current)
+        val managedVersion = ai.antigem.ui.settings.managedCliVersion("claude", running)
+        if (status?.installed != true && managedVersion == null &&
+            (managed || state == ClaudeStatus.NOT_INSTALLED)
+        ) {
             AgentSettingAction(stringResource(R.string.claude_settings_screen_install_claude_code), DsRoundedIcons.Download,
                 enabled = !running, busy = running) { deps.config.startCliJob("install") }
-        } else if (status?.installed == true) {
+        } else if (managed || status?.installed == true) {
             AgentSettingAction(stringResource(R.string.bridge_ui_check_for_updates), DsRoundedIcons.Download,
                 enabled = !running, busy = running) { deps.config.startCliJob("update") }
         }

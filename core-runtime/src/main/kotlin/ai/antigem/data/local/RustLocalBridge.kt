@@ -199,6 +199,9 @@ object RustLocalBridge {
                         caps.optString(i).takeIf { it.isNotBlank() }?.let(::add)
                     }
                 }
+                if (codexLaunch != null && "codex-stdio" !in capabilities) {
+                    throw IOException(ready.optString("codexError").ifBlank { "Codex did not start in the Rust bridge" })
+                }
                 return Session("http://127.0.0.1:${ready.getInt("port")}", header, upstreamPid, handle, mode, capabilities)
             } catch (failure: Exception) {
                 handle.terminateTree()

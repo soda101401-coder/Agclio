@@ -112,6 +112,8 @@ struct Ready {
     #[serde(rename = "upstreamPid", skip_serializing_if = "Option::is_none")]
     upstream_pid: Option<u32>,
     capabilities: Vec<&'static str>,
+    #[serde(rename = "codexError", skip_serializing_if = "Option::is_none")]
+    codex_error: Option<String>,
 }
 
 #[tokio::main(flavor = "multi_thread", worker_threads = 2)]
@@ -223,8 +225,8 @@ async fn main() -> Result<(), Box<dyn Error>> {
         _ => return Err("invalid OpenCode upstream arguments".into()),
     };
     let direct_codex = match (codex_stdio_arg, codex_plan_arg) {
-        (Some((core, exe)), None) => Some((core, codex_stdio::LaunchPlan::direct(&exe)?)),
-        (None, Some((core, plan))) => Some((core, codex_stdio::LaunchPlan::read(&plan)?)),
+        (Some((core, exe)), None) => Some((core, codex_stdio::LaunchPlan::direct(&exe))),
+        (None, Some((core, plan))) => Some((core, codex_stdio::LaunchPlan::read(&plan))),
         (None, None) => None,
         _ => return Err("cannot combine --codex-stdio and --codex-launch-plan".into()),
     };
@@ -316,9 +318,6 @@ async fn main() -> Result<(), Box<dyn Error>> {
             "ws-hub",
         ]);
     }
-    if direct_codex.is_some() {
-        capabilities.push("codex-stdio");
-    }
     if host_core.is_some() {
         capabilities.extend(["codex-stdio", "codex-dynamic-binding"]);
     }
@@ -329,6 +328,7 @@ async fn main() -> Result<(), Box<dyn Error>> {
         capabilities.retain(|cap| *cap == "health");
     }
 
+    let mut codex_error = None;
     let mut app = Router::new().route("/api/health", any(health));
     if let Some(auth) = auth {
         let mut protected = Router::new()
@@ -348,11 +348,31 @@ async fn main() -> Result<(), Box<dyn Error>> {
                 );
         }
         if let Some((core, plan)) = direct_codex {
-            protected = protected.merge(
-                codex_stdio::Codex::start(&core, plan, shutdown_requested.clone())
-                    .await?
-                    .routes(),
-            );
+            let (stop_codex, codex_exited) = watch::channel(false);
+            let started = match plan {
+                Ok(plan) => codex_stdio::Codex::start(&core, plan, stop_codex.clone()).await,
+                Err(error) => Err(error),
+            };
+            match started {
+                Ok(codex) => {
+                    capabilities.push("codex-stdio");
+                    protected = protected.merge(codex.routes());
+                    let stop_bridge = shutdown_requested.clone();
+                    let bridge_exited = shutdown.clone();
+                    tokio::spawn(async move {
+                        tokio::select! {
+                            _ = wait_for_shutdown(bridge_exited) => { stop_codex.send_replace(true); }
+                            _ = wait_for_shutdown(codex_exited) => { stop_bridge.send_replace(true); }
+                        }
+                    });
+                }
+                Err(error) => {
+                    stop_codex.send_replace(true);
+                    let message = format!("Codex startup failed: {error}");
+                    eprintln!("{message}");
+                    codex_error = Some(message);
+                }
+            }
         } else if let Some(core) = host_core {
             protected = protected.merge(codex_host::routes(core.into(), shutdown_requested.subscribe())?);
         }
@@ -375,6 +395,7 @@ async fn main() -> Result<(), Box<dyn Error>> {
         nonce,
         upstream_pid,
         capabilities,
+        codex_error,
     };
     {
         let mut stdout = io::stdout().lock();

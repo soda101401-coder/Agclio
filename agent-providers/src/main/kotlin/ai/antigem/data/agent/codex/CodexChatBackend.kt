@@ -318,15 +318,16 @@ class CodexChatBackend(
      */
     suspend fun refreshStatus(showProgress: Boolean = false) {
         if (showProgress && _state.value != CodexState.READY) _state.value = CodexState.CHECKING
+        val usesRust = client.usesRustRuntime()
         var result = client.status()
-        while (result.exceptionOrNull()?.isBridgeUnreachable() == true &&
+        while (!usesRust && result.exceptionOrNull()?.isBridgeUnreachable() == true &&
             ai.antigem.data.agent.claude.BridgeStartup.isStartingUp()
         ) {
             if (_state.value != CodexState.READY) _state.value = CodexState.CHECKING
             delay(2_000)
             result = client.status()
         }
-        if (result.isSuccess) ai.antigem.data.agent.claude.BridgeStartup.markReached()
+        if (!usesRust && result.isSuccess) ai.antigem.data.agent.claude.BridgeStartup.markReached()
         result
             .onSuccess { st ->
                 _status.value = st

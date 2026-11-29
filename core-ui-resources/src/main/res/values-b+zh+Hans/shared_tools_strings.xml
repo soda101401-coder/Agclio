@@ -4,6 +4,7 @@
     <string name="shared_tools_description">独立安装和更新开发工具；兼容 Linux 会话启动时挂载已安装版本。</string>
     <string name="shared_tools_install">安装</string>
     <string name="shared_tools_update">%1$s · 检查更新</string>
+    <string name="shared_tools_retry">重试</string>
     <string name="shared_tools_cancel">正在安装 · 点击取消</string>
     <string name="shared_tools_scope">实验阶段：仅独立 Linux glibc 的 Crest 会话（ARM64）。Termux、PRoot、Alpine 和现有 Agent 默认路径不变。</string>
     <string name="shared_tools_languages">语言与运行时</string>

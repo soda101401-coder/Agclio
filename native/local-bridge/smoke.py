@@ -747,7 +747,9 @@ def main(binary):
             assert request(port, path)[0] == 404
         status, _, body = request(port, "/api/health")
         assert status == 200
-        assert set(json.loads(body)) == {"status", "timestamp", "version", "backend"}
+        health = json.loads(body)
+        assert set(health) == {"status", "timestamp", "version", "backend"}
+        assert health["status"] == "ok" and health["backend"] == "rust"
         partial = socket.create_connection(("127.0.0.1", port), timeout=3)
         partial.sendall(b"GET /api/health HTTP/1.1\r\n")
 
@@ -772,8 +774,11 @@ def main(binary):
             info = json.loads(body)
             assert set(info) == {
                 "version", "os", "arch", "hostname", "pid", "home", "workspaceDir",
-                "bind", "port", "hubPort", "uptime", "viaProxy", "publicBase", "backend", "mode", "capabilities"
+                "bind", "port", "hubPort", "uptime", "viaProxy", "publicBase",
+                "backend", "mode", "capabilities"
             }
+            assert info["backend"] == "rust" and info["mode"] == "standalone"
+            assert "components" in info["capabilities"]
             assert info["pid"] == process.pid and info["uptime"] >= 0
             assert info["home"] == directory and info["workspaceDir"] == config["WORKSPACE_DIR"]
             assert not info["viaProxy"] and info["bind"] == "127.0.0.1"
@@ -805,7 +810,7 @@ def main(binary):
             status, _, body = request(port, "/api/shutdown", auth, method="POST")
             assert status == 200
             assert json.loads(body) == {
-                "success": True, "message": "antiGem Go server is shutting down..."
+                "success": True, "message": "Agclio Rust local bridge is shutting down..."
             }
             assert process.wait(timeout=3) == 0
         opencode_proxy(binary, token)

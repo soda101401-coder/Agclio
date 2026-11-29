@@ -113,7 +113,7 @@ class CodexBridgeClient(
             .pingInterval(15, TimeUnit.SECONDS).build()
     }
 
-    private suspend fun directEligible(): Boolean = withContext(Dispatchers.IO) {
+    internal suspend fun usesRustRuntime(): Boolean = withContext(Dispatchers.IO) {
         context?.let(RustCodexRuntime::managesLocal) == true
     }
 
@@ -121,7 +121,7 @@ class CodexBridgeClient(
         context?.let { RustCodexRuntime.session(it, restart) }
 
     private suspend fun directOrRequireInstalled(restart: Boolean = false): RustLocalBridge.Session? =
-        direct(restart).also { if (it == null && directEligible()) error("请先安装 Codex CLI") }
+        direct(restart).also { if (it == null && usesRustRuntime()) error("请先安装 Codex CLI") }
 
     private fun directRequest(request: Request, session: RustLocalBridge.Session): Request {
         val target = session.baseUrl.toHttpUrl()
@@ -159,7 +159,7 @@ class CodexBridgeClient(
         context?.let { RustCodexRuntime.binding(it) }?.let { binding ->
             return LocalCodexCloud.execute(binding, body)
         }
-        check(!directEligible()) { "请先安装 Codex CLI" }
+        check(!usesRustRuntime()) { "请先安装 Codex CLI" }
         val reply = CodexJson.parseToJsonElement(execute(post("/cloud", body), cloudHttp)).obj()
             ?: error("Invalid Codex Cloud response")
         if (reply.bool("success") != true) error(reply.str("error") ?: "Codex Cloud unavailable")
@@ -290,7 +290,7 @@ class CodexBridgeClient(
     // ---- bridge endpoints
 
     suspend fun status(): Result<CodexStatus> = runCatching {
-        if (directEligible() && direct() == null) {
+        if (usesRustRuntime() && direct() == null) {
             return@runCatching CodexStatus(success = true, installed = false)
         }
         CodexJson.decodeFromString<CodexStatus>(execute(Request.Builder().url(url("/status")).get().build()))
@@ -304,21 +304,12 @@ class CodexBridgeClient(
 
     /** Starts installing ("install") or updating ("update") Codex on the server. */
     suspend fun startCliJob(action: String): Result<CodexCliJob> = runCatching {
-        withContext(Dispatchers.IO) { context?.let { RustCodexRuntime.startInstall(it, action) } }?.let { job ->
-            return@runCatching CodexCliJob(job.kind, job.running, job.exitCode, job.log)
-        }
-        check(!directEligible()) { "当前运行环境尚不支持 Codex CLI 安装，请先配置兼容的运行环境。" }
         val r = CodexJson.decodeFromString<CliJobResponse>(execute(post("/cli/$action", JsonObject(emptyMap()))))
         if (!r.success) error(r.error ?: "无法开始 $action")
         r.job ?: CodexCliJob(kind = action, running = true)
     }
 
     suspend fun cliJob(): Result<CodexCliJob?> = runCatching {
-        if (directEligible()) {
-            return@runCatching context?.let(RustCodexRuntime::installStatus)?.let {
-                CodexCliJob(it.kind, it.running, it.exitCode, it.log)
-            }
-        }
         CodexJson.decodeFromString<CliJobResponse>(execute(Request.Builder().url(url("/cli/job")).get().build())).job
     }
 

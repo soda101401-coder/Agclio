@@ -2,10 +2,7 @@ package ai.antigem.data.local
 
 import ai.antigem.data.preferences.AuthPreferences
 import android.content.Context
-import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -18,6 +15,7 @@ object RustCodexRuntime {
         val runtime: RuntimeEnvironment,
         val executable: String,
         val environment: Map<String, String>,
+        internal val componentVersion: String?,
     )
 
     @Volatile private var active: Binding? = null
@@ -27,14 +25,8 @@ object RustCodexRuntime {
         this.enabled = enabled
     }
 
-    data class InstallJob(val kind: String, val running: Boolean, val exitCode: Int?, val log: String)
-
-    private val installScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-    private val installLock = Any()
-    @Volatile private var installJob: InstallJob? = null
-
     fun managesLocal(context: Context): Boolean =
-        enabled && !AuthPreferences.currentRemoteMode && RustLocalBridge.packaged(context)
+        enabled && !AuthPreferences.isRemoteEndpoint() && RustLocalBridge.packaged(context)
 
     private fun selectedRuntime(context: Context): RuntimeEnvironment.Owned? {
         if (!managesLocal(context)) return null
@@ -46,7 +38,7 @@ object RustCodexRuntime {
 
     fun runtimeForPaths(context: Context): RuntimeEnvironment? {
         if (!enabled || AuthPreferences.currentRemoteMode) return null
-        return active?.takeIf { it.session.isAlive }?.runtime ?: selectedRuntime(context)
+        return selectedRuntime(context)
     }
 
     fun workingDirectory(context: Context, runtime: RuntimeEnvironment, requested: String?): String {
@@ -80,30 +72,6 @@ object RustCodexRuntime {
         return "/" + root.toPath().relativize(host.toPath()).toString()
     }
 
-    fun installStatus(context: Context): InstallJob? = installJob.takeIf { managesLocal(context) }
-
-    fun startInstall(context: Context, kind: String): InstallJob? {
-        if (!canRun(context)) return null
-        require(kind == "install" || kind == "update")
-        val app = context.applicationContext
-        return synchronized(installLock) {
-            installJob?.takeIf { it.running }?.let { return@synchronized it }
-            val initial = InstallJob(kind, true, null, "Checking official Codex releases")
-            installJob = initial
-            installScope.launch {
-                installJob = try {
-                    val version = SharedTools.installPortableCli(app, "codex", reuseInstalled = kind == "install") { log ->
-                        installJob = initial.copy(log = log)
-                    }
-                    InstallJob(kind, false, 0, "Codex $version · restart Codex to use the selected release")
-                } catch (failure: Exception) {
-                    InstallJob(kind, false, 1, failure.message ?: "Codex installation failed")
-                }
-            }
-            initial
-        }
-    }
-
     suspend fun stop() = withContext(Dispatchers.IO) {
         lock.withLock {
             val binding = active
@@ -121,8 +89,10 @@ object RustCodexRuntime {
             lock.withLock {
                 if (!managesLocal(context)) return@withLock null
                 val runtime = selectedRuntime(context)
+                val componentVersion = SharedTools.portableCliVersion(context, "codex")
                 active?.let { binding ->
                     if (runtime != null && binding.runtime.identity == runtime.identity &&
+                        binding.componentVersion == componentVersion &&
                         binding.session.isAlive && !restart && binding.session.codexRunning()) return@withLock binding
                     if (binding.session.isAlive) binding.session.stopCodex()
                     active = null
@@ -137,11 +107,18 @@ object RustCodexRuntime {
                     SharedTools.portableCodexBinary(context, RuntimeLibc.BIONIC)
                         ?: LegacyCodexComponent.activeBinary(context)
                 } else null
-                val executable = sequenceOf(nativeCodex?.absolutePath, "codex", "$home/.codex/packages/standalone/current/bin/codex")
-                    .filterNotNull()
-                    .firstNotNullOfOrNull { candidate ->
-                        runCatching { runtime.resolveExecutable(candidate, home, environment) }.getOrNull()
-                    } ?: return@withLock null
+                val managedExecutable = (runtime as? RuntimeEnvironment.IndependentLinux)?.sharedCliPath("codex")
+                val executable = managedExecutable
+                    ?: sequenceOf(nativeCodex?.absolutePath, "codex", "$home/.codex/packages/standalone/current/bin/codex")
+                        .filterNotNull()
+                        .firstNotNullOfOrNull { candidate ->
+                            try {
+                                runtime.resolveExecutable(candidate, home, environment)
+                            } catch (_: java.io.IOException) {
+                                null
+                            }
+                        }
+                    ?: return@withLock null
                 val plan = runtime.plan(RuntimeLaunchRequest(
                     argv = listOf(executable, "app-server"), workingDirectory = home, environment = environment
                 ))
@@ -153,7 +130,7 @@ object RustCodexRuntime {
                 }
                 val session = LocalServerManager.ensureRustHost(context)
                 session.bindCodex(plan, executable, codexHome, hostCodexHome)
-                Binding(session, runtime, executable, environment).also { active = it }
+                Binding(session, runtime, executable, environment, componentVersion).also { active = it }
             }
         }
 }
