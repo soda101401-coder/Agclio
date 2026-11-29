@@ -43,7 +43,8 @@ enum class SharedTool(val id: String, val title: String, val source: String, val
 }
 
 data class SharedToolState(val running: Boolean = false, val message: String = "", val failed: Boolean = false,
-    val downloadedBytes: Long? = null, val inventoryRevision: Long = 0)
+    val downloadedBytes: Long? = null, val inventoryRevision: Long = 0,
+    val retryInstall: Boolean = false, val requestedVersion: String? = null)
 
 data class SharedToolRelease(val version: String, val bytes: Long)
 data class SharedToolInventory(val active: String?, val releases: List<SharedToolRelease>, val cacheBytes: Long = 0) {
@@ -218,7 +219,9 @@ object SharedTools {
         _states.value = _states.value + (tool to state.copy(inventoryRevision = revision))
     }
 
-    private fun startJob(tool: SharedTool, operation: suspend () -> Unit) {
+    private fun startJob(
+        tool: SharedTool, failureState: SharedToolState = SharedToolState(), operation: suspend () -> Unit
+    ) {
         synchronized(lock) {
             if (jobs.containsKey(tool)) return
             update(tool, SharedToolState(running = true))
@@ -229,7 +232,9 @@ object SharedTools {
                     update(tool, SharedToolState())
                     throw cancelled
                 } catch (failure: Exception) {
-                    update(tool, SharedToolState(message = failure.message.orEmpty(), failed = true))
+                    update(tool, failureState.copy(
+                        message = failure.message ?: failure.javaClass.simpleName, failed = true
+                    ))
                 }
             }
             jobs[tool] = job
@@ -271,7 +276,8 @@ object SharedTools {
         val app = context.applicationContext
         if (!supported(app) || (tool.sdkData && !acceptedSdkLicense)) return
         if (requestedVersion != null && (!tool.onlineVersions || !segment.matches(requestedVersion))) return
-        startJob(tool) {
+        val failureState = SharedToolState(retryInstall = true, requestedVersion = requestedVersion)
+        startJob(tool, failureState) {
             val binary = RustLocalBridge.componentExecutable(app)
             val handle = AndroidHostRuntime.startStdio(app,
                 listOf(binary.absolutePath, "component-tool", root(app).absolutePath, tool.id) +
@@ -281,21 +287,23 @@ object SharedTools {
                         else -> emptyList()
                     },
                 redirectErrorStream = true)
+            var progress = SharedToolState(running = true)
             val result = collectRuntimeCommand(handle, System.nanoTime(), 1800, false) { line ->
                 val bytes = line.takeIf { it.startsWith("AGCLIO_DOWNLOAD_BYTES ") }
                     ?.substringAfter(' ')?.toLongOrNull()
-                if (bytes != null) {
-                    update(tool, SharedToolState(running = true, downloadedBytes = bytes))
-                } else {
-                    update(tool, SharedToolState(running = true, message = line.take(512)))
-                }
+                progress = if (bytes != null) progress.copy(downloadedBytes = bytes)
+                    else progress.copy(message = line.take(512))
+                update(tool, progress)
             }
             val selected = version(app, tool)
             val ok = result.exitCode == 0 && selected != null &&
                 (requestedVersion == null || selected == requestedVersion)
             val message = result.output.lineSequence().filterNot { it.startsWith("AGCLIO_DOWNLOAD_BYTES ") }
                 .joinToString("\n").takeLast(512)
-            update(tool, SharedToolState(message = message, failed = !ok))
+            val outcome = if (ok) SharedToolState() else failureState.copy(failed = true)
+            update(tool, outcome.copy(message = message.ifBlank {
+                if (ok) "" else "Component installation failed (exit ${result.exitCode})"
+            }))
         }
     }
 

@@ -61,7 +61,8 @@ internal fun SharedToolsScreen(cardBg: Color) {
     var licenseTool by remember { mutableStateOf<SharedTool?>(null) }
     var versionTool by remember { mutableStateOf<SharedTool?>(null) }
     versionTool?.let { tool ->
-        val choices by produceState<Result<List<String>>?>(null, tool) {
+        var attempts by remember(tool) { mutableStateOf(0) }
+        val choices by produceState<Result<List<String>>?>(null, tool, attempts) {
             value = null
             try {
                 value = Result.success(SharedTools.onlineVersions(context, tool))
@@ -79,7 +80,11 @@ internal fun SharedToolsScreen(cardBg: Color) {
             val result = choices
             when {
                 result == null -> DsLoadingRow(stringResource(R.string.shared_tools_loading), modifier = Modifier.padding(horizontal = SettingsDesign.PageGutter))
-                result.isFailure -> DsHintBanner(text = result.exceptionOrNull()?.message.orEmpty(), tone = DsStatusTone.DANGER)
+                result.isFailure -> {
+                    DsHintBanner(text = result.exceptionOrNull()?.message.orEmpty(), tone = DsStatusTone.DANGER)
+                    DsActionItem(text = { Text(stringResource(R.string.shared_tools_retry)) },
+                        onClick = { attempts++ })
+                }
                 result.getOrNull().isNullOrEmpty() -> DsEmptyState(icon = DsRoundedIcons.Download, title = stringResource(R.string.shared_tools_no_online_versions))
                 else -> result.getOrThrow().forEach { release ->
                     val local = installed?.releases?.any { it.version == release } == true
@@ -190,7 +195,9 @@ internal fun SharedToolsScreen(cardBg: Color) {
                                     onClick = { SharedTools.select(context, tool, release.version) })
                             }
                         }
+                        val retry = state?.retryInstall == true
                         DsSettingsRow(title = stringResource(if (busy) R.string.shared_tools_cancel
+                            else if (retry) R.string.shared_tools_retry
                             else if (info?.releases?.isNotEmpty() == true) R.string.shared_tools_check_updates
                             else R.string.shared_tools_install),
                             icon = if (busy) DsRoundedIcons.Stop else DsRoundedIcons.Download,
@@ -198,7 +205,7 @@ internal fun SharedToolsScreen(cardBg: Color) {
                             onClick = {
                                 if (busy) SharedTools.cancel(tool)
                                 else if (tool.sdkData) licenseTool = tool
-                                else SharedTools.install(context, tool)
+                                else SharedTools.install(context, tool, requestedVersion = state?.requestedVersion)
                             })
                         if (tool.onlineVersions) {
                             DsSettingsRow(title = stringResource(R.string.shared_tools_choose_version),
