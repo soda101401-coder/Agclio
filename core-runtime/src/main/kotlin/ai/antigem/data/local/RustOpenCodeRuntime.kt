@@ -1,0 +1,167 @@
+package ai.antigem.data.local
+
+import ai.antigem.data.agent.AgentPreferences
+import ai.antigem.domain.model.AgentKind
+import android.content.Context
+import android.os.SystemClock
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
+import okhttp3.Credentials
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import java.io.File
+import java.io.IOException
+import java.net.InetAddress
+import java.net.Proxy
+import java.net.ServerSocket
+import java.security.SecureRandom
+import java.util.concurrent.TimeUnit
+
+/**
+ * Independent OpenCode process, supervised by the selected Rust runtime.
+ * The shared host forwards the native HTTP/SSE protocol to a private endpoint.
+ * Until compatibility settings are migrated, existing Go installations retain
+ * their original route; no second OpenCode server shares their configuration.
+ */
+object RustOpenCodeRuntime {
+    private val lock = Mutex()
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val healthClient = OkHttpClient.Builder().proxy(Proxy.NO_PROXY)
+        .followRedirects(false).followSslRedirects(false).retryOnConnectionFailure(false)
+        .callTimeout(2, TimeUnit.SECONDS).build()
+
+    data class Status(val installed: Boolean, val running: Boolean, val binary: String? = null,
+        val version: String? = null, val error: String? = null)
+
+    private data class Binding(val runtime: RuntimeEnvironmentIdentity, val componentVersion: String?,
+        val executable: String, val host: RustLocalBridge.Session, val handle: RuntimeExecutionHandle)
+    private var active: Binding? = null
+
+    fun managesLocal(context: Context): Boolean =
+        LocalServerManager.rustHostAvailable(context) &&
+            RuntimeEnvironments.independentDistro(RuntimeEnvironments.current(context))?.libc == RuntimeLibc.GLIBC &&
+            !LocalServerManager.hasServerScript(context)
+
+    private fun enabled(context: Context): Boolean =
+        !AgentPreferences.hasChosenSync(context) || AgentKind.OPENCODE in AgentPreferences.enabledSync(context)
+
+    private fun selected(context: Context): RuntimeEnvironment.IndependentLinux {
+        check(managesLocal(context)) { "Independent OpenCode is unavailable for this connection" }
+        check(enabled(context)) { "OpenCode is disabled in Agent settings" }
+        val runtime = RuntimeEnvironments.current(context) as RuntimeEnvironment.IndependentLinux
+        check(runtime.isInstalled && runtime.supportsStdio) { "当前运行环境未安装或不支持执行 OpenCode。" }
+        return runtime
+    }
+
+    private fun environment(runtime: RuntimeEnvironment): Map<String, String> =
+        mapOf("PATH" to (runtime.processEnvironmentDefaults()["PATH"].orEmpty() +
+            ":${runtime.homePath}/.opencode/bin:${runtime.homePath}/.local/bin:${runtime.homePath}/.bun/bin:${runtime.homePath}/.npm-global/bin"))
+
+    private fun resolve(runtime: RuntimeEnvironment.IndependentLinux): String? =
+        runtime.sharedCliPath("opencode") ?: try {
+            runtime.resolveExecutable("opencode", runtime.homePath, environment(runtime))
+        } catch (_: IOException) { null }
+
+    private fun stopLocked() {
+        val binding = active ?: return
+        active = null
+        binding.host.clearOpenCodeEndpoint()
+        binding.handle.terminateTree()
+    }
+
+    suspend fun stop() = withContext(Dispatchers.IO) { lock.withLock { stopLocked() } }
+
+    internal suspend fun applyRuntimeSelection(apply: suspend () -> Unit) {
+        lock.withLock {
+            withContext(Dispatchers.IO) { stopLocked() }
+            apply()
+        }
+    }
+
+    suspend fun status(context: Context): Status = withContext(Dispatchers.IO) {
+        lock.withLock {
+            val runtime = selected(context)
+            val version = SharedTools.portableCliVersion(context, "opencode")
+            val binary = resolve(runtime)
+            val binding = active
+            val running = binding != null && binding.runtime == runtime.identity &&
+                binding.componentVersion == version && binding.host.isAlive && binding.handle.process.isAlive
+            Status(binary != null, running, binary,
+                version.takeIf { runtime.sharedCliPath("opencode") == binary },
+                if (binary == null) "请先安装 OpenCode CLI。" else null)
+        }
+    }
+
+    suspend fun session(context: Context, restart: Boolean = false): RustLocalBridge.Session = withContext(Dispatchers.IO) {
+        lock.withLock {
+            val app = context.applicationContext
+            val runtime = selected(app)
+            val version = SharedTools.portableCliVersion(app, "opencode")
+            active?.let {
+                if (!restart && it.runtime == runtime.identity && it.componentVersion == version &&
+                    it.handle.process.isAlive && it.host.isAlive) return@withLock it.host
+                stopLocked()
+            }
+            val executable = resolve(runtime) ?: error("请先安装 OpenCode CLI。")
+            val host = LocalServerManager.ensureRustHost(app)
+            check("opencode-proxy" in host.capabilities) { "Rust host lacks OpenCode proxy support" }
+            val port = ServerSocket(0, 1, InetAddress.getByName("127.0.0.1")).use { it.localPort }
+            val password = ByteArray(32).also { SecureRandom().nextBytes(it) }.joinToString("") { "%02x".format(it.toInt() and 255) }
+            val env = environment(runtime) + mapOf(
+                "OPENCODE_SERVER_USERNAME" to "opencode",
+                "OPENCODE_SERVER_PASSWORD" to password,
+                "OPENCODE_DISABLE_AUTOUPDATE" to "1"
+            )
+            val config = File(LinuxEnvironmentManager.rootfs(app, runtime.distro), "root/.antigem_bridge/opencode/opencode.json")
+            val launchEnv = if (config.isFile) env + ("OPENCODE_CONFIG" to "${runtime.homePath}/.antigem_bridge/opencode/opencode.json") else env
+            val handle = runtime.start(RuntimeLaunchRequest(
+                listOf(executable, "serve", "--hostname", "127.0.0.1", "--port", port.toString()),
+                runtime.homePath, launchEnv, redirectErrorStream = true
+            ))
+            try {
+                handle.process.outputStream.close()
+                // CLI output can contain the listener password or provider data.
+                // Drain it without persisting or displaying unredacted text.
+                Thread({
+                    runCatching { handle.process.inputStream.use { input ->
+                        val buffer = ByteArray(4096)
+                        while (input.read(buffer) >= 0) Unit
+                    } }
+                }, "opencode-stdio-drain").apply { isDaemon = true }.start()
+                val deadline = SystemClock.elapsedRealtime() + 45_000
+                val probe = Request.Builder().url("http://127.0.0.1:$port/api/info")
+                    .header("Authorization", Credentials.basic("opencode", password)).build()
+                var ready = false
+                while (SystemClock.elapsedRealtime() < deadline && handle.process.isAlive && host.isAlive) {
+                    ready = try { healthClient.newCall(probe).execute().use { it.isSuccessful } }
+                        catch (_: IOException) { false }
+                    if (ready) break
+                    delay(300)
+                }
+                check(ready && handle.process.isAlive && host.isAlive && enabled(app)) {
+                    "OpenCode 未能通过启动健康检查。"
+                }
+                host.publishOpenCodeEndpoint(port, password)
+                val binding = Binding(runtime.identity, version, executable, host, handle)
+                active = binding
+                scope.launch {
+                    while (handle.process.isAlive && host.isAlive && enabled(app) &&
+                        RuntimeEnvironments.current(app).identity == binding.runtime && managesLocal(app)) delay(1_000)
+                    lock.withLock { if (active === binding) stopLocked() }
+                }
+                host
+            } catch (failure: Exception) {
+                host.clearOpenCodeEndpoint()
+                handle.terminateTree()
+                throw failure
+            }
+        }
+    }
+}
