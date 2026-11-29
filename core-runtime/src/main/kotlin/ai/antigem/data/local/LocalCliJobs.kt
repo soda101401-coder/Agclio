@@ -44,6 +44,7 @@ object LocalCliJobs {
     ) {
         fun json() = JSONObject().put("kind", kind).put("running", running)
             .put("exit_code", exitCode ?: JSONObject.NULL).put("log", log)
+            .put("downloaded_bytes", downloadedBytes ?: JSONObject.NULL)
     }
 
     fun initialize(context: Context) { app = context.applicationContext }
@@ -69,7 +70,7 @@ object LocalCliJobs {
     }
 
     /** One app-owned task entry for native UI and the established HTTP compatibility contract. */
-    fun start(context: Context, agent: String, action: String): JobState? {
+    fun start(context: Context, agent: String, action: String, refreshLegacyBinding: Boolean = true): JobState? {
         val app = context.applicationContext
         if (!available(app) || agent !in supportedAgents || action !in setOf("install", "update")) return null
         val origin = RuntimeEnvironments.current(app).identity
@@ -77,7 +78,7 @@ object LocalCliJobs {
             if (tasks.isNotEmpty()) return@synchronized null
             val initial = JobState(action)
             _states.value = jobs + (agent to initial)
-            val task = scope.launch(start = CoroutineStart.LAZY) { runJob(app, origin, agent, action) }
+            val task = scope.launch(start = CoroutineStart.LAZY) { runJob(app, origin, agent, action, refreshLegacyBinding) }
             tasks[agent] = task
             task.invokeOnCompletion { failure ->
                 synchronized(lock) {
@@ -144,7 +145,8 @@ object LocalCliJobs {
         _states.value = jobs + (agent to jobs.getValue(agent).copy(running = false, exitCode = code))
     }
 
-    private suspend fun runJob(context: Context, origin: RuntimeEnvironmentIdentity, agent: String, action: String) {
+    private suspend fun runJob(context: Context, origin: RuntimeEnvironmentIdentity, agent: String, action: String,
+        refreshLegacyBinding: Boolean) {
         val previous = try {
             val previous = SharedTools.portableCliVersion(context, agent)
             val version = SharedTools.installPortableCli(context, agent, reuseInstalled = action == "install") { line ->
@@ -162,6 +164,8 @@ object LocalCliJobs {
             finish(agent, 1)
             return
         }
+
+        if (!refreshLegacyBinding) return
 
         // Installation is already terminal. Refreshing a legacy guest binding
         // is a separate service operation; its outcome must not change the job.
