@@ -310,8 +310,8 @@ async fn main() -> Result<(), Box<dyn Error>> {
             "fs-explorer",
             "git",
             "mcp-config",
-            "memory",
-            "checkpoints",
+            "memory-list",
+            "checkpoint-settings-read",
             "agent-skills",
             "ws-hub",
         ]);

@@ -47,3 +47,5 @@ Rust APK 在本地模式下由 LocalServerManager 持有 Android 宿主进程，
 ## 双分支整合阶段
 
 以 `bbd7d82` 的 components/services/Cargo 实现为基础，保留 `473afc9` 的动态宿主 Codex、Android 生命周期和安装状态。删除旧 component_store/component_sources/component_workspace；公共服务已挂载到 Rust standalone，但未完成 Android 所有调用方切换。Claude、AGY、OpenCode 运行绑定、公共服务路由/存储兼容、Go 打包和启动清理仍需独立验收。当前未执行编译、APK 打包或设备测试。
+
+独立静态核查确认 Go Memory 需要 front matter、INDEX.md 和 `.antigem_bridge/memory/state.json`；Checkpoint 实际根目录为 `.antigem_bridge/checkpoints`，原 Rust 实现存在空成功响应。现仅暴露符合既有格式的 Memory 列表和 Checkpoint 设置读取，其余操作明确返回 501，避免覆盖真实数据或把未完成操作报告为成功。尚需迁移完整写入、历史和快照语义；未进行构建或运行验证。

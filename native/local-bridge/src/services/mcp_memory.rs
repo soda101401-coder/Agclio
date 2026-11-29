@@ -1,10 +1,10 @@
 use axum::{
-    extract::{Path as AxumPath, Query, State},
+    extract::{Path as AxumPath, State},
     http::{Method, StatusCode},
     response::{IntoResponse, Response},
     Json,
 };
-use serde::{Deserialize, Serialize};
+use serde::Serialize;
 use serde_json::{json, Value};
 use std::{
     fs,
@@ -27,7 +27,7 @@ impl SharedStoreState {
     }
 
     fn checkpoints_root(&self) -> PathBuf {
-        self.home_dir.join(".antigem").join("checkpoints")
+        self.home_dir.join(".antigem_bridge").join("checkpoints")
     }
 
     fn skills_root(&self) -> PathBuf {
@@ -80,239 +80,155 @@ pub async fn mcp_config(
 // Memory (/api/memory/*) — reuses ~/.antigem/memory/{global,projects,history}
 // ============================================================================
 
-#[derive(Serialize, Deserialize, Clone)]
+#[derive(Serialize)]
 struct MemoryItem {
     id: String,
     file: String,
     scope: String,
+    project: String,
+    project_dir: String,
     mode: String,
     description: String,
     text: String,
-    updated_at: i64,
+    updated: i64,
+    agent: String,
+    source: String,
+    path: String,
+}
+
+fn is_directory(path: &Path) -> bool {
+    fs::symlink_metadata(path).is_ok_and(|m| m.is_dir())
 }
 
 fn collect_memories(root: &Path) -> Vec<MemoryItem> {
     let mut items = Vec::new();
-    let global_dir = root.join("global");
-    if let Ok(entries) = fs::read_dir(&global_dir) {
-        for e in entries.flatten() {
-            let p = e.path();
-            if p.extension().and_then(|s| s.to_str()) == Some("md") {
-                if let Ok(text) = fs::read_to_string(&p) {
-                    let name = e.file_name().to_string_lossy().into_owned();
-                    let updated = fs::metadata(&p)
-                        .and_then(|m| m.modified())
-                        .ok()
-                        .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
-                        .map(|d| d.as_secs() as i64)
-                        .unwrap_or(0);
-                    items.push(MemoryItem {
-                        id: format!("global/{name}"),
-                        file: name,
-                        scope: "global".to_owned(),
-                        mode: "passive".to_owned(),
-                        description: String::new(),
-                        text,
-                        updated_at: updated,
-                    });
+    if !is_directory(root) { return items; }
+    let mut dirs = vec![(root.join("global"), "global".to_owned(), String::new())];
+    let projects = root.join("projects");
+    if is_directory(&projects) {
+        if let Ok(entries) = fs::read_dir(&projects) {
+            for entry in entries.flatten() {
+                if is_directory(&entry.path()) {
+                    if let Ok(name) = entry.file_name().into_string() {
+                        dirs.push((entry.path(), "project".to_owned(), name));
+                    }
                 }
             }
         }
     }
+    for (dir, scope, project_dir) in dirs {
+        if !is_directory(&dir) { continue; }
+        let Ok(entries) = fs::read_dir(dir) else { continue; };
+        for entry in entries.flatten() {
+            let p = entry.path();
+            let Ok(file) = entry.file_name().into_string() else { continue; };
+            if !file.ends_with(".md") || file.starts_with('.') { continue; }
+            let Ok(meta) = fs::symlink_metadata(&p) else { continue; };
+            if !meta.is_file() { continue; }
+            let Ok(content) = fs::read_to_string(&p) else { continue; };
+            let content = content.replace("\r\n", "\n");
+            let mut fields = std::collections::HashMap::new();
+            let mut text = content.as_str();
+            if let Some(rest) = content.strip_prefix("---\n") {
+                if let Some((header, body)) = rest.split_once("\n---\n") {
+                    for line in header.lines() {
+                        if let Some((key, value)) = line.split_once(':') {
+                            fields.insert(key.trim().to_ascii_lowercase(), value.trim());
+                        }
+                    }
+                    text = body;
+                }
+            }
+            let field = |key: &str| fields.get(key).copied().unwrap_or("").to_owned();
+            let mut description = field("description");
+            if description.is_empty() {
+                description = text.lines().map(str::trim).find(|l| !l.is_empty())
+                    .unwrap_or("").chars().take(120).collect();
+            }
+            let updated = chrono::DateTime::parse_from_rfc3339(&field("updated"))
+                .ok().map(|t| t.timestamp_millis()).unwrap_or_else(|| meta.modified().ok()
+                    .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
+                    .map(|d| d.as_millis() as i64).unwrap_or(0));
+            let mode = match field("mode").to_ascii_lowercase().as_str() {
+                "always" | "pinned" | "default" | "always-on" => "always",
+                _ => "passive",
+            };
+            let id = if scope == "project" { format!("projects/{project_dir}/{file}") }
+                else { format!("global/{file}") };
+            items.push(MemoryItem { id, file, scope: scope.clone(), project: field("project"),
+                project_dir: project_dir.clone(), mode: mode.to_owned(), description,
+                text: text.trim().to_owned(), updated, agent: field("agent"), source: field("source"),
+                path: p.to_string_lossy().into_owned() });
+        }
+    }
+    items.sort_by(|a, b| b.updated.cmp(&a.updated));
     items
+}
+
+fn pending(domain: &str, route: &str) -> Response {
+    (StatusCode::NOT_IMPLEMENTED, Json(json!({
+        "success": false, "error": format!("{domain}/{route} migration incomplete"),
+        "code": "migration_incomplete"
+    }))).into_response()
 }
 
 pub async fn memory_dispatch(
     State(state): State<SharedStoreState>,
     method: Method,
     AxumPath(route): AxumPath<String>,
-    Query(params): Query<std::collections::HashMap<String, String>>,
-    body: Option<Json<Value>>,
 ) -> Response {
     let root = state.memory_root();
     let route = route.trim_matches('/');
     match (method.as_str(), route) {
-        ("GET", "list") => {
-            let memories = collect_memories(&root);
-            Json(json!({
-                "success": true,
-                "memories": memories,
-                "root": root.to_string_lossy(),
-            }))
-            .into_response()
-        }
-        ("POST", "save") => {
-            let Some(Json(v)) = body else {
-                return (
-                    StatusCode::BAD_REQUEST,
-                    Json(json!({"success": false, "error": "missing body"})),
-                )
-                    .into_response();
-            };
-            let file = v
-                .get("file")
-                .and_then(Value::as_str)
-                .unwrap_or("")
-                .trim()
-                .to_owned();
-            let text = v.get("text").and_then(Value::as_str).unwrap_or("");
-            if file.is_empty() || file.contains('/') || file.contains("..") {
-                return (
-                    StatusCode::BAD_REQUEST,
-                    Json(json!({"success": false, "error": "invalid memory filename"})),
-                )
-                    .into_response();
-            }
-            let dir = root.join("global");
-            let _ = fs::create_dir_all(&dir);
-            let target = dir.join(&file);
-            match fs::write(&target, text) {
-                Ok(()) => Json(json!({
-                    "success": true,
-                    "memory": {
-                        "id": format!("global/{file}"),
-                        "file": file,
-                        "scope": "global",
-                        "text": text,
-                    }
-                }))
-                .into_response(),
-                Err(e) => (
-                    StatusCode::INTERNAL_SERVER_ERROR,
-                    Json(json!({"success": false, "error": e.to_string()})),
-                )
-                    .into_response(),
-            }
-        }
-        ("POST", "delete") => {
-            let id = body
-                .as_ref()
-                .and_then(|Json(v)| v.get("id").and_then(Value::as_str))
-                .unwrap_or("");
-            if id.is_empty() || id.contains("..") || id.starts_with('/') {
-                return (
-                    StatusCode::BAD_REQUEST,
-                    Json(json!({"success": false, "error": "invalid memory id"})),
-                )
-                    .into_response();
-            }
-            let _ = fs::remove_file(root.join(id));
-            Json(json!({"success": true})).into_response()
-        }
-        ("GET", "search") => {
-            let q = params.get("q").map(String::as_str).unwrap_or("").to_ascii_lowercase();
-            let matches: Vec<MemoryItem> = collect_memories(&root)
-                .into_iter()
-                .filter(|m| {
-                    q.is_empty()
-                        || m.file.to_ascii_lowercase().contains(&q)
-                        || m.text.to_ascii_lowercase().contains(&q)
-                })
-                .collect();
-            Json(json!({"success": true, "memories": matches, "history": []})).into_response()
-        }
-        ("POST", "context") => Json(json!({
-            "success": true,
-            "text": "",
-            "always": [],
-            "listed": [],
-            "more": 0,
-            "root": root.to_string_lossy(),
-        }))
-        .into_response(),
-        ("POST", "sync") => Json(json!({
-            "success": true,
-            "applied": [],
-            "history_file": "",
-        }))
-        .into_response(),
-        ("GET", "applied") => Json(json!({"success": true, "applied": Value::Null})).into_response(),
-        ("POST", "undo") => Json(json!({"success": true, "applied": Value::Null})).into_response(),
-        ("GET", "history/list") => Json(json!({"success": true, "chats": []})).into_response(),
-        ("GET", "history/get") => {
-            Json(json!({"success": true, "chat": Value::Null, "text": ""})).into_response()
-        }
-        ("POST", "history/save") => Json(json!({"success": true, "chat": Value::Null})).into_response(),
-        ("POST", "history/delete") => Json(json!({"success": true})).into_response(),
-        ("POST", "history/clear") => Json(json!({"success": true, "removed": 0})).into_response(),
-        _ => (
-            StatusCode::NOT_FOUND,
-            Json(json!({"success": false, "error": format!("unknown memory call: {route}")})),
-        )
-            .into_response(),
+        ("GET", "list") => Json(json!({
+            "success": true, "memories": collect_memories(&root), "root": root.to_string_lossy()
+        })).into_response(),
+        // These operations require the original front matter, INDEX and applied/history
+        // state semantics. Never overwrite existing memory with the incomplete port.
+        ("POST", "save" | "delete" | "context" | "sync" | "undo" | "history/save" | "history/delete" | "history/clear")
+        | ("GET", "search" | "applied" | "history/list" | "history/get") => pending("memory", route),
+        _ => (StatusCode::NOT_FOUND, Json(json!({"success": false, "error": format!("unknown memory call: {route}")}))).into_response(),
     }
 }
 
 // ============================================================================
-// Checkpoints (/api/checkpoints/*) — reuses ~/.antigem/checkpoints/
+// Checkpoints — Go-compatible settings location; snapshot migration pending.
 // ============================================================================
 
 pub async fn checkpoints_dispatch(
     State(state): State<SharedStoreState>,
     method: Method,
     AxumPath(route): AxumPath<String>,
-    body: Option<Json<Value>>,
 ) -> Response {
-    let root = state.checkpoints_root();
-    let settings_file = root.join("settings.json");
+    let settings_file = state.checkpoints_root().join("settings.json");
     let route = route.trim_matches('/');
-
-    let load_settings = || -> Value {
-        fs::read_to_string(&settings_file)
-            .ok()
-            .and_then(|s| serde_json::from_str(&s).ok())
-            .unwrap_or_else(|| {
-                json!({
-                    "mode": "ask",
-                    "retention_days": 14,
-                    "max_per_chat": 50,
-                    "max_project_mb": 512,
-                    "max_file_mb": 10,
-                })
-            })
-    };
-
     match (method.as_str(), route) {
-        ("GET", "settings") => Json(json!({
-            "success": true,
-            "settings": load_settings(),
-        }))
-        .into_response(),
-        ("POST", "settings") => {
-            let mut cur = load_settings();
-            if let Some(Json(Value::Object(patch))) = body {
-                if let Some(obj) = cur.as_object_mut() {
-                    for (k, v) in patch {
-                        obj.insert(k, v);
+        ("GET", "settings") => {
+            let mut settings = json!({
+                "mode": "off", "retention_days": 30, "max_per_chat": 100,
+                "max_project_mb": 500, "max_file_mb": 20, "projects": {}
+            });
+            match fs::read_to_string(&settings_file) {
+                Ok(raw) => match serde_json::from_str::<Value>(&raw) {
+                    Ok(Value::Object(stored)) => {
+                        if let Some(obj) = settings.as_object_mut() {
+                            for (key, value) in stored { obj.insert(key, value); }
+                        }
                     }
-                }
+                    _ => return (StatusCode::INTERNAL_SERVER_ERROR, Json(json!({
+                        "success": false, "error": "invalid checkpoint settings"
+                    }))).into_response(),
+                },
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => {},
+                Err(e) => return (StatusCode::INTERNAL_SERVER_ERROR, Json(json!({
+                    "success": false, "error": e.to_string()
+                }))).into_response(),
             }
-            let _ = fs::create_dir_all(&root);
-            let _ = fs::write(&settings_file, serde_json::to_string_pretty(&cur).unwrap_or_default());
-            Json(json!({"success": true, "settings": cur})).into_response()
+            Json(json!({"success": true, "settings": settings})).into_response()
         }
-        ("GET", "projects") => Json(json!({
-            "success": true,
-            "settings": load_settings(),
-            "projects": [],
-        }))
-        .into_response(),
-        ("GET", "project") | ("POST", "project") => Json(json!({
-            "success": true,
-            "project": {"enabled": false, "decision": ""},
-        }))
-        .into_response(),
-        ("GET", "history") => Json(json!({"success": true, "checkpoints": []})).into_response(),
-        ("POST", "lookup") => Json(json!({"success": true, "checkpoints": {}})).into_response(),
-        ("POST", "turn") | ("POST", "bind") | ("POST", "preview") | ("POST", "restore")
-        | ("POST", "diff") | ("POST", "delete") => {
-            Json(json!({"success": true, "result": {}})).into_response()
-        }
-        _ => (
-            StatusCode::NOT_FOUND,
-            Json(json!({"success": false, "error": format!("unknown checkpoints call: {route}")})),
-        )
-            .into_response(),
+        ("POST", "settings" | "project" | "lookup" | "turn" | "bind" | "preview" | "restore" | "diff" | "delete")
+        | ("GET", "project" | "projects" | "history") => pending("checkpoints", route),
+        _ => (StatusCode::NOT_FOUND, Json(json!({"success": false, "error": format!("unknown checkpoints call: {route}")}))).into_response(),
     }
 }
 

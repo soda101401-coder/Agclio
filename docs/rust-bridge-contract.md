@@ -41,7 +41,7 @@ agclio-local-bridge \
     "health", "status", "server-info", "shutdown",
     "components", "component-tool", "version-repo",
     "projects", "files", "fs-explorer", "git",
-    "mcp-config", "memory", "checkpoints", "agent-skills", "ws-hub"
+    "mcp-config", "memory-list", "checkpoint-settings-read", "agent-skills", "ws-hub"
   ]
 }
 ```
@@ -103,8 +103,8 @@ agclio-local-bridge component-tool <ABS_STORE_ROOT> <TOOL_ID> [FLAG]
 | 静态资源 | `/attachments/{*path}`, `/artifacts/{*path}` | GET | 读取 `~/.antigem/attachments` 与 `~/.antigem/artifacts` |
 | Git 服务 | `/api/git/status`, `/init`, `/clone`, `/config`, `/branches`, `/checkout`, `/branch/create`, `/stage`, `/unstage`, `/discard`, `/commit`, `/push`, `/pull`, `/stash`, `/stash/pop`, `/diff`, `/log`, `/commit/details`, `/commit/diff`, `/commit/content` | GET / POST | 基于系统/托管 `git` 的完整仓库管理接口 |
 | MCP 配置 | `/api/mcp/config` | GET / POST | 读写 `~/.gemini/antigravity/mcp_config.json` |
-| Memory | `/api/memory/{list,save,delete,search,context,sync,applied,undo,history/*}` | GET / POST | 复用 `~/.antigem/memory/` 存储结构 |
-| Checkpoints | `/api/checkpoints/{settings,projects,project,history,lookup,turn,bind,preview,restore,diff,delete}` | GET / POST | 复用 `~/.antigem/checkpoints/` 配置与状态 |
+| Memory | `/api/memory/{list,save,delete,search,context,sync,applied,undo,history/*}` | GET / POST | 已接入 Go 格式的只读列表（global/project、front matter）；其他接口明确返回 501 |
+| Checkpoints | `/api/checkpoints/{settings,projects,project,history,lookup,turn,bind,preview,restore,diff,delete}` | GET / POST | 读取原 Go `~/.antigem_bridge/checkpoints/settings.json`；快照及写入接口返回 501 |
 | Skills | `/api/agent-skills/{list}` | GET | 扫描 `~/.antigem/skills/*/SKILL.md` |
 
 ---
@@ -121,7 +121,8 @@ agclio-local-bridge component-tool <ABS_STORE_ROOT> <TOOL_ID> [FLAG]
 | 在线版本仓库（Node LTS / Go Stable） | **支持**（CLI + HTTP） | 远端 Go | 与 `SharedTools` 存储格式一致 |
 | Projects / IDE Files / Explorer / Upload | **支持** | 支持 | 路径防穿越校验 |
 | Git 完整操作 | **支持** | 支持 | 复用当前运行环境 `git` |
-| MCP Config / Memory / Checkpoints / Skills / WS | **支持** | 支持 | 复用 `~/.antigem` / `~/.gemini` 目录 |
+| MCP Config / Skills / WS | 已有初步 Rust 实现 | 支持 | 待对齐真实存储、事件和调用方 |
+| Memory / Checkpoints | 部分只读；其余明确返回 501 | 支持 | 原 Go 写入、历史、同步、快照恢复等未迁移 |
 | Codex 会话与附件 / Turn Meta | **代码已接入**（动态宿主绑定或 `--codex-launch-plan`） | 支持 | 已有独立 Rust 路径 |
 | OpenCode 代理 | **支持**（`--opencode-endpoint-file`） | 支持 | 复用已有代理路径 |
 | Claude Code / AGY 本地原生会话 | **待下一阶段接入** | 支持 | 复用同一监管与连接契约 |

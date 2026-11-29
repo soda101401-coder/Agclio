@@ -203,17 +203,24 @@ async fn standalone_bridge_end_to_end_lifecycle_and_public_services() {
         .unwrap();
     assert_eq!(mcp["success"], true);
 
+    let memory_dir = home.join(".antigem/memory/global");
+    fs::create_dir_all(&memory_dir).unwrap();
+    fs::write(memory_dir.join("note.md"), "---\nmode: always\ndescription: fixture\n---\nhello memory\n").unwrap();
     let mem: serde_json::Value = client
-        .post(format!("{base}/api/memory/save"))
+        .get(format!("{base}/api/memory/list"))
         .header(&auth_header, "1")
-        .json(&serde_json::json!({"file": "note.md", "text": "hello memory"}))
-        .send()
-        .await
-        .unwrap()
-        .json()
-        .await
-        .unwrap();
+        .send().await.unwrap().json().await.unwrap();
     assert_eq!(mem["success"], true);
+    assert_eq!(mem["memories"][0]["text"], "hello memory");
+    assert_eq!(mem["memories"][0]["mode"], "always");
+    for route in ["memory/save", "memory/sync", "memory/history/save", "checkpoints/restore"] {
+        let response = client.post(format!("{base}/api/{route}"))
+            .header(&auth_header, "1").json(&serde_json::json!({}))
+            .send().await.unwrap();
+        assert_eq!(response.status(), reqwest::StatusCode::NOT_IMPLEMENTED);
+        let value: serde_json::Value = response.json().await.unwrap();
+        assert_eq!(value["success"], false);
+    }
 
     let cp: serde_json::Value = client
         .get(format!("{base}/api/checkpoints/settings"))
@@ -225,6 +232,8 @@ async fn standalone_bridge_end_to_end_lifecycle_and_public_services() {
         .await
         .unwrap();
     assert_eq!(cp["success"], true);
+    assert_eq!(cp["settings"]["mode"], "off");
+    assert_eq!(cp["settings"]["retention_days"], 30);
 
     // 8. Graceful shutdown
     let shut: serde_json::Value = client
