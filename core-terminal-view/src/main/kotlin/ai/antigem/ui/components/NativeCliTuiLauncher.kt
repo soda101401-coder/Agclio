@@ -78,7 +78,7 @@ object NativeCliTuiLauncher {
             supportsSameSessionResume = true,
             cliBinary = "agy",
             displayName = "Antigravity CLI",
-            handoffNote = "共享当前项目目录、登录账户与 ~/.gemini/antigravity-cli/conversations 轨迹库；如存在有效会话 ID，将通过 agy --resume 衔接同一会话（已双向验证），返回后统一聊天自动刷新历史。"
+            handoffNote = "共享当前项目目录、登录账户与 ~/.gemini/antigravity-cli/conversations 轨迹库；如存在有效会话 ID，将通过 agy --conversation 打开原生会话，返回后统一聊天自动刷新历史。"
         )
     }
 
@@ -139,7 +139,7 @@ object NativeCliTuiLauncher {
 
             AgentKind.AGY -> {
                 val exe = bin ?: "agy"
-                if (trimmedId != null) "$exe --resume ${shellQuote(trimmedId)}" else exe
+                if (trimmedId != null) "$exe --conversation ${shellQuote(trimmedId)}" else exe
             }
         }
 
