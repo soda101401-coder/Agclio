@@ -3,6 +3,9 @@ package ai.antigem.data.local
 import ai.antigem.data.preferences.AuthPreferences
 import android.content.Context
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.CancellationException
+import org.json.JSONArray
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.MediaType.Companion.toMediaType
@@ -18,6 +21,7 @@ import java.io.IOException
  */
 object RustPublicServices {
     object IdeRequest
+    object GitRequest
     @Volatile private var app: Context? = null
     fun initialize(context: Context) { app = context.applicationContext }
 
@@ -39,8 +43,18 @@ object RustPublicServices {
         if (!file.isAbsolute || file.toPath().normalize() != file.toPath()) {
             throw IOException("请选择共享项目目录内的绝对路径。")
         }
-        val canonical = file.canonicalFile
-        if (!canonical.toPath().startsWith(root.toPath()) || (!allowRoot && canonical == root)) {
+        // Accept the normal /data/data alias of the app directory, but do
+        // not follow a project symlink for rename, delete or other writes.
+        val configuredRoot = LocalEnvironmentManager.getProjectsDir(context).absoluteFile.toPath()
+        val absolute = file.toPath()
+        val relative = when {
+            absolute.startsWith(configuredRoot) -> configuredRoot.relativize(absolute)
+            absolute.startsWith(root.toPath()) -> root.toPath().relativize(absolute)
+            else -> throw IOException("该路径不属于共享项目目录。")
+        }
+        val expected = root.toPath().resolve(relative).toFile()
+        val canonical = expected.canonicalFile
+        if (canonical != expected || !canonical.toPath().startsWith(root.toPath()) || (!allowRoot && canonical == root)) {
             throw IOException("该路径不属于共享项目目录，暂不支持通过 Rust 公共服务访问。")
         }
         return canonical.absolutePath
@@ -48,13 +62,16 @@ object RustPublicServices {
 
     /** Returns null only when the route is not owned by this service. */
     fun route(request: Request): Request? {
-        if (request.tag(IdeRequest::class.java) == null) return null
+        val ide = request.tag(IdeRequest::class.java) != null
+        val git = request.tag(GitRequest::class.java) != null
+        if (!ide && !git) return null
         val context = app ?: return null
         if (!managesLocal(context)) return null
         val configured = AuthPreferences.currentBridgeHttpUrl.toHttpUrlOrNull() ?: return null
         val url = request.url
         if (configured.scheme != url.scheme || configured.host != url.host || configured.port != url.port) return null
         val path = url.encodedPath
+        if (git) return gitRoute(context, request)
         val read = request.method == "GET" && path in reads
         val write = request.method == "POST" && path in writes
         if (!read && !write) return null
@@ -112,11 +129,76 @@ object RustPublicServices {
             }
             builder.method(request.method, payload.toString().toRequestBody("application/json".toMediaType()))
         }
-        val session = runBlocking { LocalServerManager.ensureRustHost(context) }
+        val session = host(context)
         val host = session.baseUrl.toHttpUrl()
         return builder.url(target.scheme(host.scheme).host(host.host).port(host.port).build())
             .removeHeader("Host").removeHeader(AuthPreferences.currentFramedHeader)
             .removeHeader("Authorization").removeHeader("Cookie")
             .header(session.authHeaderName, "1").build()
+    }
+
+    private fun host(context: Context): RustLocalBridge.Session = try {
+        runBlocking { LocalServerManager.ensureRustHost(context) }
+    } catch (e: CancellationException) { throw e }
+      catch (e: Exception) { throw IOException(e.message ?: "Rust 公共服务不可用", e) }
+
+    private val gitReads = setOf("status", "config", "branches", "diff", "log",
+        "commit/details", "commit/diff", "commit/content")
+    private val gitWrites = setOf("init", "config", "checkout", "stage", "unstage", "discard",
+        "commit", "push", "pull", "stash", "stash/pop")
+
+    private fun gitRoute(context: Context, request: Request): Request? {
+        val operation = request.url.encodedPath.removePrefix("/api/git/")
+        if (request.url.encodedPath != "/api/git/$operation" ||
+            !(request.method == "GET" && operation in gitReads ||
+              request.method == "POST" && operation in gitWrites)) return null
+        val url = request.url.newBuilder()
+        val builder = request.newBuilder()
+        if (request.method == "GET") {
+            val project = request.url.queryParameter("project") ?: throw IOException("缺少 Git 工作区。")
+            url.setQueryParameter("project", projectPath(context, project, false))
+        } else {
+            val body = request.body ?: throw IOException("缺少 Git 请求参数。")
+            if (body.contentLength() > 2 * 1024 * 1024) throw IOException("Git 请求内容过大。")
+            val buffer = Buffer()
+            body.writeTo(buffer)
+            val json = try { JSONObject(buffer.readUtf8()) } catch (e: Exception) {
+                throw IOException("无效 Git 请求。", e)
+            }
+            json.put("project", projectPath(context, json.optString("project"), false))
+            builder.method(request.method, json.toString().toRequestBody("application/json".toMediaType()))
+        }
+        // Resolve the exact selected Linux launch plan. Shared tools inject
+        // Git's exec path, templates and CA bundle into the guest environment.
+        val binding = try {
+            runBlocking(Dispatchers.IO) {
+                val runtime = RuntimeEnvironments.current(context) as? RuntimeEnvironment.IndependentLinux
+                    ?: throw IOException("当前环境不能运行 Git。")
+                check(runtime.isInstalled && runtime.supportsStdio)
+                val identity = runtime.identity
+                val executable = runtime.resolveExecutable("git", runtime.homePath)
+                val plan = runtime.plan(RuntimeLaunchRequest(listOf(executable), runtime.homePath,
+                    mapOf("GIT_TERMINAL_PROMPT" to "0")))
+                val session = LocalServerManager.ensureRustHost(context)
+                check("git-runtime-binding" in session.capabilities) { "Rust 宿主缺少 Git 运行绑定能力。" }
+                check(managesLocal(context) && RuntimeEnvironments.current(context).identity == identity) {
+                    "运行环境已切换，请重试。"
+                }
+                val generation = session.call("/api/local/git/bind", JSONObject()
+                    .put("argv", JSONArray(listOf(plan.executable) + plan.args.drop(1)))
+                    .put("cwd", plan.cwd)
+                    .put("env", JSONObject(plan.environment.associate { it.substringBefore('=') to it.substringAfter('=') }))
+                    .put("guest_root", LinuxEnvironmentManager.GUEST_PROJECTS)).getString("generation")
+                session to generation
+            }
+        } catch (e: CancellationException) { throw e }
+          catch (e: Exception) { throw IOException(e.message ?: "Git 运行环境不可用，请安装 Git 工具。", e) }
+        val (session, generation) = binding
+        val address = session.baseUrl.toHttpUrl()
+        return builder.url(url.scheme(address.scheme).host(address.host).port(address.port).build())
+            .removeHeader("Host").removeHeader(AuthPreferences.currentFramedHeader)
+            .removeHeader("Authorization").removeHeader("Cookie")
+            .header(session.authHeaderName, "1")
+            .header("X-Agclio-Git-Generation", generation).build()
     }
 }
