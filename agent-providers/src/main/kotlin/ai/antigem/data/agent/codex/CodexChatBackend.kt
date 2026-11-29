@@ -1300,6 +1300,85 @@ class CodexChatBackend(
         }
     }
 
+    data class NativeHook(
+        val key: String, val event: String, val handlerType: String, val handler: String?,
+        val source: String, val sourcePath: String, val cwd: String, val matcher: String?,
+        val timeoutSec: Long?, val enabled: Boolean?, val managed: Boolean,
+        val trustStatus: String, val currentHash: String?
+    )
+
+    data class NativeHooks(val hooks: List<NativeHook>, val diagnostics: List<String>)
+
+    /** Inspect configured hooks without executing any or granting trust. */
+    suspend fun nativeHooks(): Result<NativeHooks> = runCatching {
+        val cwd = store.currentConversation.value?.takeIf { it.agent == AgentKind.CODEX }?.let { executionDirectory(it) }
+            ?: ai.antigem.data.daemon.IdeDaemonManager.activeProject.value?.path?.removePrefix("file://")?.takeIf { it.startsWith("/") }
+        val response = client.rpc("hooks/list", buildJsonObject {
+            cwd?.let { put("cwds", JsonArray(listOf(JsonPrimitive(it)))) }
+        }).getOrThrow()
+        val entries = response.obj().a("data") ?: error("Invalid Codex hooks inventory")
+        val hooks = mutableListOf<NativeHook>()
+        val diagnostics = mutableListOf<String>()
+        for (entry in entries.mapNotNull { it.obj() }) {
+            val directory = entry.str("cwd").orEmpty()
+            entry.a("warnings").orEmpty().forEach { warning -> diagnostics.add(warning.toString()) }
+            entry.a("errors").orEmpty().mapNotNull { it.obj() }.forEach {
+                diagnostics.add(listOfNotNull(it.str("path"), it.str("message")).joinToString(": "))
+            }
+            for (hook in entry.a("hooks").orEmpty().mapNotNull { it.obj() }) {
+                val key = hook.str("key") ?: continue
+                val type = hook.str("handlerType").orEmpty()
+                val handler = when (type) {
+                    "command" -> hook.str("command")
+                    "mcpTool" -> listOfNotNull(hook.str("server"), hook.str("tool")).joinToString(" / ")
+                    else -> null
+                }
+                hooks.add(NativeHook(key, hook.str("eventName").orEmpty(), type, handler,
+                    hook.str("source").orEmpty(), hook.str("sourcePath").orEmpty(), directory,
+                    hook.str("matcher"), hook.long("timeoutSec"), hook.str("enabled")?.toBooleanStrictOrNull(),
+                    hook.str("isManaged") != "false", hook.str("trustStatus").orEmpty(), hook.str("currentHash")))
+            }
+        }
+        NativeHooks(hooks.distinctBy { it.cwd to it.key }, diagnostics)
+    }.onFailure { if (it is kotlinx.coroutines.CancellationException) throw it }
+
+    /** Match official TUI hooks_rpc.rs: merge only the selected hook state, preserving all others. */
+    private suspend fun writeNativeHookState(hook: NativeHook, field: String, value: JsonElement): Result<Unit> = runCatching {
+        val current = nativeHooks().getOrThrow().hooks.singleOrNull { it.cwd == hook.cwd && it.key == hook.key }
+            ?: error("Hook is no longer present in the selected workspace.")
+        check(!current.managed && current.currentHash == hook.currentHash && !current.currentHash.isNullOrBlank()) {
+            "Hook has changed or is managed; refresh and review it again."
+        }
+        client.rpc("config/batchWrite", buildJsonObject {
+            put("edits", buildJsonArray {
+                add(buildJsonObject {
+                    put("keyPath", "hooks.state")
+                    put("value", buildJsonObject {
+                        put(current.key, buildJsonObject { put(field, value) })
+                    })
+                    put("mergeStrategy", "upsert")
+                })
+            })
+            put("reloadUserConfig", true)
+        }).getOrThrow()
+        Unit
+    }.onFailure { if (it is kotlinx.coroutines.CancellationException) throw it }
+
+    suspend fun setNativeHookEnabled(hook: NativeHook, enabled: Boolean): Result<Unit> =
+        writeNativeHookState(hook, "enabled", JsonPrimitive(enabled))
+
+    // Only reviewed, inspectable non-plugin command hooks can be trusted in this UI.
+    // Other handler types and plugin content review remain available in official TUI.
+    suspend fun trustNativeHook(hook: NativeHook): Result<Unit> {
+        val hash = hook.currentHash
+        if (hook.managed || hook.source == "plugin" || hook.handlerType != "command" ||
+            hook.handler.isNullOrBlank() || hash.isNullOrBlank() ||
+            hook.trustStatus !in setOf("untrusted", "modified")) {
+            return Result.failure(IllegalArgumentException("Hook requires review in the official TUI."))
+        }
+        return writeNativeHookState(hook, "trusted_hash", JsonPrimitive(hash))
+    }
+
     private var skillsJob: Job? = null
 
     data class NativeSkill(
