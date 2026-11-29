@@ -736,8 +736,9 @@ fun ChatScreen(
             ai.antigem.data.remote.SlashCommandItem(
                 name = command.label,
                 command = "/" + command.id.trimStart('/'),
-                description = "",
-                type = "command"
+                description = command.description,
+                type = "command",
+                argumentHint = command.argumentHint
             )
         }
         isPaseoChat -> paseoSlashCommands
