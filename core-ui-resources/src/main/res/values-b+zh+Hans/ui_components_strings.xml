@@ -16,11 +16,10 @@
     <string name="agent_tool_call_card_download_image">"下载图片"</string>
     <string name="agent_tool_call_card_copy_output">"复制输出"</string>
     <string name="app_permissions_dialog_welcome_to_antigem">"欢迎来到 Agclio"</string>
-    <string name="app_permissions_dialog_allow_a_few_things_so_antigem_can">"允许一些事情，以便 Agclio 可以在后台运行并处理你的文件。"</string>
+    <string name="app_permissions_dialog_allow_a_few_things_so_antigem_can">"按需要授予 Agclio 以下可选权限。"</string>
     <string name="app_permissions_dialog_permissions">"权限"</string>
     <string name="app_permissions_dialog_of_3_allowed">"%1$s 允许 3 个"</string>
     <string name="app_permissions_dialog_you_can_change_these_anytime_in_android">"你可以随时在 Android 设置中更改这些设置。"</string>
-    <string name="app_permissions_dialog_allow_notifications_to_continue">"允许通知继续"</string>
     <string name="app_permissions_dialog_continue">"继续"</string>
     <string name="app_permissions_dialog_required">"必填"</string>
     <string name="app_permissions_dialog_allowed">"允许"</string>
@@ -406,7 +405,7 @@
     <string name="chat_telemetry_custom_system_prompt">"自定义系统提示词"</string>
     <string name="chat_telemetry_status_configured">"已配置"</string>
     <string name="app_permissions_notifications_title">"通知"</string>
-    <string name="app_permissions_notifications_subtitle">"保持后台服务运行并显示进度"</string>
+    <string name="app_permissions_notifications_subtitle">"显示任务进度和服务控制"</string>
     <string name="app_permissions_files_title">"文件"</string>
     <string name="app_permissions_files_subtitle">"打开设备存储中的项目和文件"</string>
     <string name="app_permissions_microphone_title">"麦克风"</string>

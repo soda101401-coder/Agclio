@@ -16,11 +16,10 @@
     <string name="agent_tool_call_card_download_image">"Download Image"</string>
     <string name="agent_tool_call_card_copy_output">"Copy Output"</string>
     <string name="app_permissions_dialog_welcome_to_antigem">"Welcome to Agclio"</string>
-    <string name="app_permissions_dialog_allow_a_few_things_so_antigem_can">"Allow a few things so Agclio can run in the background and work with your files."</string>
+    <string name="app_permissions_dialog_allow_a_few_things_so_antigem_can">"Choose which optional permissions Agclio can use."</string>
     <string name="app_permissions_dialog_permissions">"Permissions"</string>
     <string name="app_permissions_dialog_of_3_allowed">"%1$s of 3 allowed"</string>
     <string name="app_permissions_dialog_you_can_change_these_anytime_in_android">"You can change these anytime in Android settings."</string>
-    <string name="app_permissions_dialog_allow_notifications_to_continue">"Allow notifications to continue"</string>
     <string name="app_permissions_dialog_continue">"Continue"</string>
     <string name="app_permissions_dialog_required">"Required"</string>
     <string name="app_permissions_dialog_allowed">"Allowed"</string>
@@ -406,7 +405,7 @@
     <string name="chat_telemetry_custom_system_prompt">"Custom System Prompt"</string>
     <string name="chat_telemetry_status_configured">"Configured"</string>
     <string name="app_permissions_notifications_title">"Notifications"</string>
-    <string name="app_permissions_notifications_subtitle">"Keeps the background service running and shows progress"</string>
+    <string name="app_permissions_notifications_subtitle">"Shows task progress and service controls"</string>
     <string name="app_permissions_files_title">"Files"</string>
     <string name="app_permissions_files_subtitle">"Open projects and files on your storage"</string>
     <string name="app_permissions_microphone_title">"Microphone"</string>

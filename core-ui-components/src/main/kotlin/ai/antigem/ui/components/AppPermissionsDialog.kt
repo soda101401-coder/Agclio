@@ -8,7 +8,6 @@ import android.Manifest
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
-import android.net.Uri
 import android.os.Build
 import ai.antigem.data.local.TermuxStorageSetupManager
 import android.provider.Settings
@@ -89,7 +88,7 @@ fun AppPermissionsDialog(
     var hasStorage by remember { mutableStateOf(PermissionUtils.hasStoragePermission(context)) }
     var hasAudio by remember { mutableStateOf(PermissionUtils.hasAudioPermission(context)) }
 
-    BackHandler(enabled = hasNotification) {
+    BackHandler {
         onDismissOrCompleted()
     }
 
@@ -113,23 +112,6 @@ fun AppPermissionsDialog(
         contract = ActivityResultContracts.RequestPermission()
     ) { granted ->
         hasNotification = granted || PermissionUtils.hasNotificationPermission(context)
-        if (!granted && !PermissionUtils.hasNotificationPermission(context)) {
-            try {
-                val intent = Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).apply {
-                    putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
-                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                }
-                context.startActivity(intent)
-            } catch (_: Exception) {
-                try {
-                    val intent = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
-                        data = Uri.parse("package:${context.packageName}")
-                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                    }
-                    context.startActivity(intent)
-                } catch (_: Exception) {}
-            }
-        }
     }
 
     val audioLauncher = rememberLauncherForActivityResult(
@@ -245,13 +227,15 @@ fun AppPermissionsDialog(
                         icon = DsRoundedIcons.Notifications,
                         title = stringResource(R.string.app_permissions_notifications_title),
                         subtitle = stringResource(R.string.app_permissions_notifications_subtitle),
-                        required = true,
+                        required = false,
                         isGranted = hasNotification,
                         onAllow = {
                             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                                 notificationLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
                             } else {
-                                hasNotification = PermissionUtils.hasNotificationPermission(context)
+                                context.startActivity(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).apply {
+                                    putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
+                                })
                             }
                         }
                     )
@@ -292,18 +276,9 @@ fun AppPermissionsDialog(
                     .padding(top = 8.dp, bottom = 20.dp),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
-                ai.antigem.ui.designsystem.DsExpandableContent(expanded = !hasNotification) {
-                    Text(
-                        text = stringResource(R.string.app_permissions_dialog_allow_notifications_to_continue),
-                        fontSize = 12.5.sp,
-                        color = textSecondary,
-                        modifier = Modifier.padding(bottom = 10.dp)
-                    )
-                }
                 DsButton(
                     text = stringResource(R.string.app_permissions_dialog_continue),
                     onClick = onDismissOrCompleted,
-                    enabled = hasNotification,
                     modifier = Modifier.fillMaxWidth(),
                     minHeight = AntiGemDesign.sizes.primaryPillHeight
                 )

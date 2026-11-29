@@ -64,6 +64,12 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    private fun startLocalServices() {
+        // Notification visibility is optional; foreground service startup has its own Android contract.
+        runStartupStep("AntiGemService") { ai.antigem.data.service.AntiGemService.start(this) }
+        runStartupStep("LocalServerManager") { ai.antigem.data.local.LocalServerManager.autoStartOnAppLaunch(this) }
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
@@ -76,10 +82,7 @@ class MainActivity : ComponentActivity() {
         } catch (_: Exception) {
         }
 
-        if (ai.antigem.ui.components.PermissionUtils.hasNotificationPermission(this)) {
-            runStartupStep("AntiGemService") { ai.antigem.data.service.AntiGemService.start(this) }
-            runStartupStep("LocalServerManager") { ai.antigem.data.local.LocalServerManager.autoStartOnAppLaunch(this) }
-        }
+        startLocalServices()
         runStartupStep("IdeDaemonManager") { ai.antigem.data.daemon.IdeDaemonManager.init(this) }
         runStartupStep("LocalTerminalBridge") { ai.antigem.data.local.LocalTerminalBridge.instance.init(this) }
         // ExplorerPrefs initializes on demand in FileExplorer.
@@ -181,8 +184,12 @@ class MainActivity : ComponentActivity() {
             }
 
             val context = androidx.compose.ui.platform.LocalContext.current
-            var showPermissionsDialog by remember {
-                mutableStateOf(!ai.antigem.ui.components.PermissionUtils.hasNotificationPermission(context))
+            val permissionOnboarding = remember { getPreferences(android.content.Context.MODE_PRIVATE) }
+            var showPermissionsDialog by rememberSaveable {
+                mutableStateOf(
+                    !permissionOnboarding.getBoolean("permission_onboarding_completed", false) &&
+                        !ai.antigem.ui.components.PermissionUtils.hasNotificationPermission(context)
+                )
             }
 
             val isInstalledState by remember(context) { RuntimeEnvironments.observeInstalled(context) }
@@ -220,9 +227,8 @@ class MainActivity : ComponentActivity() {
                     if (showPermissionsDialog) {
                         ai.antigem.ui.components.AppPermissionsDialog(
                             onDismissOrCompleted = {
+                                permissionOnboarding.edit().putBoolean("permission_onboarding_completed", true).apply()
                                 showPermissionsDialog = false
-                                ai.antigem.data.service.AntiGemService.start(context)
-                                ai.antigem.data.local.LocalServerManager.autoStartOnAppLaunch(context)
                             }
                         )
                     } else if (showFullScreenInstaller) {
@@ -482,10 +488,7 @@ class MainActivity : ComponentActivity() {
             ai.antigem.data.local.TermuxStorageSetupManager.refreshStorageMappings(applicationContext)
         }
         instanceRef = java.lang.ref.WeakReference(this)
-        if (ai.antigem.ui.components.PermissionUtils.hasNotificationPermission(this)) {
-            ai.antigem.data.service.AntiGemService.start(this)
-            ai.antigem.data.local.LocalServerManager.autoStartOnAppLaunch(this)
-        }
+        startLocalServices()
     }
 
     override fun onNewIntent(intent: Intent) {
