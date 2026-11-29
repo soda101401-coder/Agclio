@@ -279,6 +279,9 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
 
     private fun executionUnavailable(runtime: RuntimeEnvironment, record: Transcript? = null): String? = when {
         AuthPreferences.currentRemoteMode -> "当前远程连接无法提供 ACP 所需的独立标准输入输出及进程清理。"
+        record != null && record.provider.id != "agy" &&
+            (record.conversation.agent == AgentKind.AGY || record.provider.usesManagedAgyAccount) ->
+            "此自定义 AGY 会话仅保留历史，请通过官方 ACP 新建会话。"
         !runtime.isInstalled -> "当前运行环境尚未安装。"
         record?.provider?.id == "agy" && !RuntimeEnvironments.requireRustStdio(runtime).supportsStdio ->
             "AGY ACP 需要当前运行环境支持 Rust 执行引擎，请检查 Rust 组件和 CLI 安装。"
@@ -306,7 +309,7 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
 
         // Old discovery records may contain the previous managed release's
         // private absolute path. Resolve built-in managed commands on each launch.
-        val configured = provider.command
+        val configured = if (provider.id == "agy") listOf("agy", "acp") else provider.command
         val first = configured.firstOrNull().orEmpty()
         val commandForRuntime = if (first.startsWith("/opt/agclio/") &&
             provider.id in setOf("codex", "agy") &&
@@ -331,7 +334,7 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
                     put("OPENCODE_PERMISSION", """{"*":"allow"}""")
                 }
             }
-            putAll(provider.environment)
+            if (provider.id != "agy") putAll(provider.environment)
             if (provider.id == "codex" && provider.environment["CODEX_PATH"]?.startsWith("/opt/agclio/") == true) {
                 remove("CODEX_PATH")
                 find("codex")?.let { put("CODEX_PATH", it) }
@@ -689,6 +692,9 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
     }
 
     fun create(agent: AgentKind, provider: AcpProvider, workspace: String): Conversation {
+        require(provider.id == "agy" || (agent != AgentKind.AGY && !provider.usesManagedAgyAccount)) {
+            "AGY 请使用官方 ACP 或 Hub。"
+        }
         val current = RuntimeEnvironments.current(app)
         val runtime = if (provider.id == "agy") RuntimeEnvironments.requireRustStdio(current) else current
         executionUnavailable(runtime)?.let { error(it) }
@@ -1246,12 +1252,10 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
             val metadata = if (record.provider.id == "agy") record.agyDisabledTools?.let {
                 ai.antigem.data.agent.agy.AgyNativeToolsManager.sessionMetadata(it)
             } else null
-            // Official AGY reads native MCP configuration and plugins itself.
-            // Editor-supplied MCPs are opt-in compatibility only; the default
-            // path sends no extra servers, and never copies secrets into history.
-            val mcpServers = if (record.provider.id == "agy" && !AuthPreferences.isRemoteEndpoint()) {
-                ai.antigem.data.agent.extensions.SharedMcpManager.agyAcpServers(app, runtime.id, record.provider.mcpServers)
-            } else record.provider.mcpServers
+            // AGY owns its native MCP configuration and plugins. No client
+            // tools are injected, including from old saved provider records.
+            val mcpServers = if (record.provider.id == "agy") JsonArray(emptyList())
+                else record.provider.mcpServers
             var setup = if (executor.restoring) client.restoreSession(conversation.sessionId, directory, mcpServers, metadata)
                 else client.newSession(directory, mcpServers, metadata)
             val sessionId = setup.str("sessionId") ?: conversation.sessionId.takeIf { executor.restoring }
