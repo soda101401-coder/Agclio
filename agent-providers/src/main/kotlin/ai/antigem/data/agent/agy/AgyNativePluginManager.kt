@@ -88,7 +88,7 @@ internal fun parseNativePlugins(output: String): List<AgyNativePlugin> {
     fun JsonObject.text(key: String) = (get(key) as? JsonPrimitive)?.takeIf { it.isString }?.content
     return array.map { raw ->
         val item = raw as? JsonObject ?: error("无效的 AGY 插件记录。")
-        val name = item.text("name")?.takeIf(AgyNativePluginManager::validName) ?: error("AGY 插件缺少有效名称。")
+        val name = item.text("name")?.takeIf { AgyNativePluginManager.validName(it) } ?: error("AGY 插件缺少有效名称。")
         val components = listOf("skills", "agents", "rules", "mcpServers", "hooks").mapNotNull { kind ->
             val values = item[kind] ?: return@mapNotNull null
             val names = (values as? JsonArray ?: error("无效的插件组件列表。")).map {
