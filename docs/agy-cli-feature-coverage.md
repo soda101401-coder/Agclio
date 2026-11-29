@@ -1,0 +1,38 @@
+# AGY CLI 功能覆盖与验收
+
+基准：官方 AGY CLI 1.5.20 发布说明（2026-11-29）、当前 CLI Reference、ACP v1 协议；实际设备安装版本必须另行记录，不把文档能力视为已验证返回值。目标是完整功能可达，优先在统一前端呈现原生数据和操作；仅当 CLI 无结构化接口时保留真实 TUI。不得模拟模型、权限、执行结果、历史或额度；不为终端专属交互重复实现 TUI。
+
+## 路径与状态
+
+| 功能域 | 当前实现 / 下一步 | 交付边界 |
+| --- | --- | --- |
+| 账号与模型 | ACP initialize/auth、会话 configOptions、model/mode/effort 选择、/usage JSON；复用原有账号和额度界面 | 已有源码，真实账号、全部模型、各档位、重置窗口、API key 无额度场景需实测 |
+| 消息与执行 | ACP prompt/cancel/steering、文本/思考、工具输入输出、审批、附件能力协商 | 已有源码，原生错误、停止、后台工作与输出完整性待实测 |
+| 计划、差异、用量 | ACP plan、tool content diff、有序结构化块、usage_update 与 prompt usage、会话累计接统一组件 | 本轮接入，按返回字段区分未知值；单轮累计范围和缓存/思考重叠待实测 |
+| 动态命令 | available_commands_update 提供名称、描述、参数提示；只将已协商命令送当前 ACP 会话 | 本轮补全元数据，逐命令确认官方支持；未声明命令不视作 ACP 可执行 |
+| 会话管理 | 新建、已有会话 load/resume、应用本地归档/名称及记录；官方 1.5.20 已确认 session/list，尚未接入前端目录 | 待接入原生历史列表、标题同步、真实 fork/rewind/delete 与 conversations list/clean/compact，危险操作需确认，不将本地删除当原生删除 |
+| 上下文管理 | 实时窗口使用已映射；/compact、/context 只依据动态声明及原生返回 | 待核实压缩通知、阈值、详细 token 分类；不能用独立新会话的数据替代当前会话 |
+| 用户问答 | session/request_permission 已接入；elicitation/create 的表单尚未接入 | 待按官方能力协商、复用现有问答卡，处理多选、文本、取消；未实现前不得声明能力 |
+| Agent 与后台任务 | 现有工具输出与后台唤醒事件已接入 | 待查实际 subagent/task 协议、状态、日志、切换、取消；/agents、/tasks、/swarm board 原生 TUI 保底 |
+| 配置与权限 | 复用现有运行环境、Agent 设置与权限、共享 MCP，AGY native tools 过滤 | 待逐项核对 settings.json 官方 schema、权限规则、sandbox、customModels、持久配置与会话覆盖；保留用户私有设置 |
+| 扩展 | 复用 SharedMcpManager、原生插件及 Skills/Rules/Hook 管理能力；旧 Hub 接口需逐项核实 | 待接通本地 CLI 原生插件操作、MCP/Skills/Rules/Hook 清单与状态；禁止覆盖用户未授权配置 |
+| 文件与工作区 | ACP 工具路径、附件及文件差异，复用 IDE/Git 和工作区 | 待验收 /add-dir、/open、/codesearch、/diff、/artifact；原生审阅能力不等同于文件浏览 |
+| 推理与任务命令 | /plan、/goal、/grill-me、/boost、/btw、/learn、/schedule、/swarm、/teamwork、/run-workflow、/browser、/agy-customizations、/antigravity-guide | 按实际 ACP 命令及能力逐一接入；需要终端专属面板的保留真实终端入口；不能自行模拟调度、团队或浏览器 |
+| 交互与外观 | 官方 TUI 的 /help、/config、/keybindings、/statusline、/title、/copy、/voice、/feedback、/changelog、/remote-control、/exit、全屏/编辑快捷键 | 现有 Android 同义操作优先复用；终端专属配置及操作保留 TUI，前端缺失能力必须明确标记；远程控制、语音、信用额度等另按实际原生接口核实 |
+
+## 验收次序
+
+1. ACP 真机：登录、真实模型/档位、消息、计划、工具输出、diff、审批、取消、后台唤醒、上下文和统计。
+2. 原生会话操作：目录、同一会话恢复、分叉、重命名、回退、管理；建立 ACP 与 TUI 的真实会话身份映射。
+3. 配置与扩展：优先现有 Agent 管理和官方配置/CLI 命令，不另造管理库。
+4. 官方全部命令逐项核对：能结构化执行者在统一聊天或对应设置页操作；仅 TUI 可执行者明确提供原生入口及操作说明，当前独立终端不是同会话交接的验收通过。
+5. 每项记录实际 CLI 版本、能力声明、请求与返回样本（去除凭据）、前端入口、操作结果与失败处理。源码覆盖、测试通过与真机通过分开登记。
+
+参考：
+- https://antigravity.google/docs/cli/reference
+- https://antigravity.google/docs/cli/acp/
+- https://github.com/google-antigravity/antigravity-cli/releases/tag/1.5.20
+- https://github.com/agentclientprotocol/agent-client-protocol/tree/main/docs/protocol/v1
+- https://github.com/agentclientprotocol/acp-tck
+
+本轮新增结构化事件投影及回归测试源码，未构建、未运行测试、未完成真机验收；不宣称 AGY 全功能已完成。
