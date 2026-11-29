@@ -50,7 +50,7 @@ import ai.antigem.data.agent.acp.AcpPreferences
 import ai.antigem.data.agent.acp.AcpProvider
 import ai.antigem.data.local.LocalCliJobs
 import ai.antigem.data.local.RuntimeEnvironments
-import ai.antigem.data.remote.BridgeInfo
+import ai.antigem.data.local.RuntimeLibc
 import ai.antigem.domain.model.AgentKind
 import ai.antigem.theme.AntiGemDesign
 import ai.antigem.theme.AppColors
@@ -181,11 +181,13 @@ internal fun AcpSettings(enabled: Set<AgentKind>) {
 
                 val runtime by remember(context) { RuntimeEnvironments.observeCurrent(context) }
                     .collectAsState(initial = RuntimeEnvironments.current(context))
+                val cliJobs by LocalCliJobs.states.collectAsState()
+                val managedAgy = LocalCliJobs.available(context) &&
+                    RuntimeEnvironments.independentDistro(runtime)?.libc == RuntimeLibc.GLIBC
                 enabledList.forEachIndexed { index, agent ->
                     val builtIn = AcpPreferences.builtIn(agent)
                     var selected by remember(preferences, agent) { mutableStateOf(preferences.selection(agent)) }
-                    val agyJob by BridgeInfo.job.collectAsState()
-                    val agyCompletion = agyJob?.takeUnless { it.running }.takeIf { agent == AgentKind.AGY }
+                    val agyCompletion = cliJobs["agy"]?.takeUnless { it.running }.takeIf { agent == AgentKind.AGY }
                     val builtInInstalled by produceState<Boolean?>(null, builtIn, runtime, selected, agyCompletion) {
                         value = null
                         val bin = builtIn?.command?.firstOrNull()
@@ -241,11 +243,8 @@ internal fun AcpSettings(enabled: Set<AgentKind>) {
                             AgyAcpAccountEntry()
                         }
 
-                        if (selected == "acp" && builtInInstalled == false && agent == AgentKind.AGY &&
-                            LocalCliJobs.available(context)
-                        ) {
-                            AgyCliCard()
-                        } else if (selected == "acp" && builtInInstalled == false) {
+                        if (selected == "acp" && builtInInstalled == false &&
+                            !(agent == AgentKind.AGY && managedAgy)) {
                             val guide = builtInAcpDownloadInfo(agent)
                             if (guide != null) {
                                 Spacer(Modifier.height(8.dp))
