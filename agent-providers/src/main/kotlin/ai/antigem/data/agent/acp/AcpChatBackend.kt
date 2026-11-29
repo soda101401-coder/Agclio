@@ -781,7 +781,7 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
         val prepared = withContext(Dispatchers.IO) { attachments.map { prepareAttachment(id, it, client.capabilities) } }
         require(text.isNotBlank() || prepared.isNotEmpty()) { "请输入消息或选择受支持的附件" }
         val blocks = buildJsonArray {
-            if (current.continuationPending) {
+            if (current.continuationPending && current.provider.id != "agy") {
                 val history = current.messages.take(current.previousMessageCount).takeLast(12)
                 val context = buildJsonArray {
                     for (message in history) add(buildJsonObject {
@@ -1056,6 +1056,9 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
             return failure.message
         }
         if (selectedDirectory(session.transcript.conversation) != selection) {
+            if (session.transcript.provider.id == "agy" && session.transcript.conversation.sessionId.isNotBlank()) {
+                return "AGY 原生会话绑定原工作目录。请使用官方 /add-dir（如当前 CLI 支持）或新建会话。"
+            }
             disconnect(id)
             change(id, persist = true) {
                 val record = it.transcript
@@ -1230,6 +1233,9 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
             val directoryChanged = record.nativeSessionDirectory?.let { it != directoryIdentity } == true
             // AGY accepts session/load with a different cwd but still runs commands in the original workspace.
             // OpenCode requires the original directory when loading or resuming.
+            check(record.provider.id != "agy" || !directoryChanged || conversation.sessionId.isBlank()) {
+                "AGY 原生会话工作目录已变化，请恢复原目录或新建会话。不会自动创建替代会话。"
+            }
             val newNativeSession = directoryChanged && (
                 record.provider.usesManagedAgyAccount || record.provider.id == "opencode" || !client.canRestoreSession
             )
@@ -1240,9 +1246,9 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
             val metadata = if (record.provider.id == "agy") record.agyDisabledTools?.let {
                 ai.antigem.data.agent.agy.AgyNativeToolsManager.sessionMetadata(it)
             } else null
-            // Built-in AGY receives explicitly assigned MCPs from the existing
-            // catalog via ACP, using the same supervised runtime as this Agent.
-            // Keep the projection transient: do not copy credentials into history.
+            // Official AGY reads native MCP configuration and plugins itself.
+            // Editor-supplied MCPs are opt-in compatibility only; the default
+            // path sends no extra servers, and never copies secrets into history.
             val mcpServers = if (record.provider.id == "agy" && !AuthPreferences.isRemoteEndpoint()) {
                 ai.antigem.data.agent.extensions.SharedMcpManager.agyAcpServers(app, runtime.id, record.provider.mcpServers)
             } else record.provider.mcpServers
