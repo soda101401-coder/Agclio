@@ -42,6 +42,7 @@ const startTimeout = 45 * time.Second
 type Manager struct {
 	components   components.Store
 	endpointFile string
+	configOnly   bool // Rust owns the local OpenCode process; retain only compatibility settings.
 
 	HomeDir      string
 	WorkspaceDir string
@@ -80,7 +81,8 @@ func NewManager(homeDir, workspaceDir, binPath string) *Manager {
 		binPath = filepath.Join(homeDir, strings.TrimPrefix(binPath, "~"))
 	}
 	manager := &Manager{HomeDir: homeDir, WorkspaceDir: workspaceDir, BinPath: binPath, components: components.Store{Root: os.Getenv("AGCLIO_COMPONENTS_DIR")}}
-	if path := os.Getenv("AGCLIO_OPENCODE_ENDPOINT_FILE"); filepath.IsAbs(path) {
+	manager.configOnly = os.Getenv("AGCLIO_OPENCODE_CONFIG_ONLY") == "1"
+	if path := os.Getenv("AGCLIO_OPENCODE_ENDPOINT_FILE"); !manager.configOnly && filepath.IsAbs(path) {
 		manager.endpointFile = path
 		manager.clearEndpoint()
 	}
@@ -303,6 +305,9 @@ func (m *Manager) recentLogs(n int) []string {
 
 // Ensure starts the server when it is not running and waits until it answers.
 func (m *Manager) Ensure(ctx context.Context) error {
+	if m.configOnly {
+		return errors.New("OpenCode execution is owned by the Rust runtime")
+	}
 	for {
 		m.mu.Lock()
 		if m.starting != nil {
@@ -514,6 +519,14 @@ func (m *Manager) Call(ctx context.Context, method, path string, body interface{
 //	*    /api/opencode/x/{path}           relayed to OpenCode's /api/{path} (SSE included: /x/event)
 func (m *Manager) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	path := strings.TrimPrefix(r.URL.Path, "/api/opencode")
+	if m.configOnly && !(path == "/status" || path == "/mcp" ||
+		strings.HasPrefix(path, "/mcp/") || path == "/custom-providers" ||
+		strings.HasPrefix(path, "/custom-providers/")) {
+		writeJSON(w, http.StatusServiceUnavailable, map[string]interface{}{
+			"success": false, "error": "OpenCode execution is owned by the Rust runtime",
+		})
+		return
+	}
 	switch {
 	case path == "/x" || strings.HasPrefix(path, "/x/"):
 		m.proxy(w, r, strings.TrimPrefix(path, "/x"))
@@ -550,7 +563,7 @@ func (m *Manager) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 }
 
 func (m *Manager) handleStatus(w http.ResponseWriter, r *http.Request) {
-	resp := map[string]interface{}{"success": true}
+	resp := map[string]interface{}{"success": true, "config_only": m.configOnly}
 	bin, err := m.ResolveBinary()
 	if err != nil {
 		resp["installed"] = false
