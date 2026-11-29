@@ -108,7 +108,7 @@ object NativeCliTuiLauncher {
      * local, chroot, and SSH PTY sessions all start in the same workspace.
      */
     private const val CLI_EXTRA_PATH =
-        "export PATH=\"\$HOME/.opencode/bin:\$HOME/.local/bin:\$HOME/.bun/bin:\$HOME/.npm-global/bin:\$HOME/bin:\$PATH\"; "
+        "export PATH=\"\$PATH:\$HOME/.opencode/bin:\$HOME/.local/bin:\$HOME/.bun/bin:\$HOME/.npm-global/bin:\$HOME/bin\"; "
 
     fun buildLaunchCommand(
         agent: AgentKind,
@@ -145,9 +145,9 @@ object NativeCliTuiLauncher {
 
         val resolvedDir = workingDir?.trim()?.takeIf { it.isNotEmpty() }
         return if (resolvedDir != null) {
-            "${CLI_EXTRA_PATH}cd ${shellQuote(resolvedDir)} 2>/dev/null; $cliCommand"
+            "${CLI_EXTRA_PATH}cd ${shellQuote(resolvedDir)} && exec $cliCommand"
         } else {
-            "$CLI_EXTRA_PATH$cliCommand"
+            "${CLI_EXTRA_PATH}exec $cliCommand"
         }
     }
 
@@ -166,7 +166,9 @@ object NativeCliTuiLauncher {
         if (!capability.supported) return null
 
         val effectiveSessionId = if (capability.supportsSameSessionResume) sessionId else null
-        val resolvedDir = workingDir?.trim()?.takeIf { it.isNotEmpty() }
+        val resolvedDir = workingDir?.trim()?.takeIf { it.isNotEmpty() }?.let {
+            ai.antigem.data.local.RuntimeEnvironments.projectPathForCurrent(context, it)
+        }
         val launchCommand = buildLaunchCommand(
             agent = agent,
             sessionId = effectiveSessionId,
