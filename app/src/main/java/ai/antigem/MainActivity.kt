@@ -247,15 +247,7 @@ class MainActivity : ComponentActivity() {
                                 installerPresented = false
                                 hasSkippedInstaller = true
                                 chatViewModel.paseoBackend.startOnAppLaunch()
-                                // before the first agent choice the server waits (the choice dialog starts it)
-                                if (ai.antigem.data.local.LocalServerManager.hasServerScript(context) &&
-                                    ai.antigem.data.agent.AgentPreferences.hasChosenSync(context)
-                                ) {
-                                    ai.antigem.data.local.LocalServerManager.startServer(
-                                        context,
-                                        forceRestart = false
-                                    )
-                                }
+                                ai.antigem.data.local.LocalServerManager.onLocalEnvironmentReady(context)
                             }
                         )
                     } else {
