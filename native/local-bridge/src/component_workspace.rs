@@ -7,12 +7,7 @@ use std::{
     path::{Path, PathBuf},
 };
 
-fn known_tool(tool: &str) -> bool {
-    matches!(tool, "node" | "go" | "rust" | "python" | "bun" | "java" | "git"
-        | "codex-acp" | "rg" | "jq" | "fd" | "uv" | "cmake" | "ninja" | "gradle"
-        | "android-build-tools" | "android-platform-36" | "android-platform-37-1"
-        | "android-java-tools" | "android-ndk-28" | "agy" | "claude" | "codex" | "opencode")
-}
+use crate::component_store::known_tool;
 
 fn ensure_dir(path: &Path) -> io::Result<()> {
     match DirBuilder::new().mode(0o700).create(path) {
@@ -26,7 +21,7 @@ fn ensure_dir(path: &Path) -> io::Result<()> {
     Ok(())
 }
 
-struct Workspace {
+pub(crate) struct Workspace {
     root: PathBuf,
     dir: PathBuf,
     tool: String,
@@ -35,7 +30,7 @@ struct Workspace {
 }
 
 impl Workspace {
-    fn open(root: &Path, tool: &str) -> io::Result<Self> {
+    pub(crate) fn open(root: &Path, tool: &str) -> io::Result<Self> {
         if !root.is_absolute() || !known_tool(tool) {
             return Err(io::Error::other("invalid component workspace"));
         }

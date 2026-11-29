@@ -68,7 +68,6 @@ object LocalServerManager {
 
     internal suspend fun ensureRustHost(context: Context): RustLocalBridge.Session = withContext(Dispatchers.IO) {
         rustHostLock.withLock {
-            check(!AuthPreferences.currentRemoteMode) { "Rust host is local only" }
             rustHost?.takeIf { it.isAlive }?.let { return@withLock it }
             _rustHostStatus.value = LocalServerStatus.Starting
             try {

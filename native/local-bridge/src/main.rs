@@ -5,6 +5,7 @@ mod codex_stdio;
 mod codex_host;
 mod codex_turn_meta;
 mod component_workspace;
+mod component_store;
 mod legacy_go;
 mod legacy_ws;
 mod loopback_proxy;
@@ -105,12 +106,6 @@ struct Ready {
 #[tokio::main(flavor = "current_thread")]
 async fn main() -> Result<(), Box<dyn Error>> {
     let args: Vec<_> = env::args().skip(1).collect();
-    if let [command, root, tool, action] = args.as_slice() {
-        if command == "component-tool" && action == "--clear-cache" {
-            component_workspace::clear_cache(Path::new(root), tool)?;
-            return Ok(());
-        }
-    }
     let (base_args, direct_codex) = match args.as_slice() {
         [base @ .., flag, core, executable] if flag == "--codex-stdio" => (
             base,
@@ -220,6 +215,8 @@ async fn main() -> Result<(), Box<dyn Error>> {
             );
         } else if let Some(core) = env::var_os("AGCLIO_RUNTIME_CORE") {
             protected = protected.merge(codex_host::routes(core.into(), shutdown_requested.subscribe())?);
+            let home = env::var_os("HOME").ok_or("Missing host HOME")?;
+            protected = protected.merge(component_store::routes(Path::new(&home))?);
         }
         app = app
             .merge(protected.route_layer(middleware::from_fn_with_state(auth, auth::require_auth)));

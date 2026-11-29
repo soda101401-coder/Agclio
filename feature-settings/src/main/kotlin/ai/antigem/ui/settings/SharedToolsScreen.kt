@@ -51,9 +51,18 @@ internal fun SharedToolsScreen(cardBg: Color) {
     val states by SharedTools.states.collectAsState()
     // Completion revisions survive StateFlow conflation for very short version changes.
     val revisions = states.mapValues { it.value.inventoryRevision }
-    val inventory by produceState<Map<SharedTool, ai.antigem.data.local.SharedToolInventory>?>(null, revisions) {
-        value = SharedTools.inventory(context)
+    var inventoryRetry by remember { mutableStateOf(0) }
+    val inventoryResult by produceState<Result<Map<SharedTool, ai.antigem.data.local.SharedToolInventory>>?>(null, revisions, inventoryRetry) {
+        value = null
+        try {
+            value = Result.success(SharedTools.inventory(context))
+        } catch (cancelled: kotlinx.coroutines.CancellationException) {
+            throw cancelled
+        } catch (failure: Exception) {
+            value = Result.failure(failure)
+        }
     }
+    val inventory = inventoryResult?.getOrNull()
     val sdkStatus by produceState<SharedAndroidSdk.SdkStatus?>(null, revisions) {
         value = SharedAndroidSdk.prepare(context)
     }
@@ -116,7 +125,13 @@ internal fun SharedToolsScreen(cardBg: Color) {
     Column(Modifier.fillMaxSize().bouncyVerticalScroll(rememberScrollState()).padding(SettingsDesign.PageGutter), verticalArrangement = Arrangement.spacedBy(SettingsDesign.GroupSpacing)) {
         Text(stringResource(R.string.shared_tools_description), style = AntiGemDesign.typography.rowSubtitle,
             color = MaterialTheme.colorScheme.onSurfaceVariant)
-        if (inventory == null) DsLoadingRow(stringResource(R.string.shared_tools_loading))
+        if (inventoryResult == null) DsLoadingRow(stringResource(R.string.shared_tools_loading))
+        inventoryResult?.exceptionOrNull()?.let { error ->
+            DsHintBanner(text = error.message.orEmpty(), tone = DsStatusTone.DANGER)
+            DsSettingsGroup(1, containerColor = cardBg) {
+                DsSettingsRow(title = stringResource(R.string.shared_tools_loading), onClick = { inventoryRetry++ })
+            }
+        }
         inventory?.let { data ->
             Text(stringResource(R.string.shared_tools_storage,
                 Formatter.formatFileSize(context, data.values.sumOf { it.bytes })),
@@ -167,6 +182,7 @@ internal fun SharedToolsScreen(cardBg: Color) {
                     busy && downloadedBytes != null -> stringResource(R.string.shared_tools_downloaded,
                         Formatter.formatFileSize(context, downloadedBytes))
                     busy -> stringResource(R.string.shared_tools_working)
+                    inventoryResult?.isFailure == true -> "—"
                     inventory == null -> stringResource(R.string.shared_tools_loading)
                     version != null -> version
                     info?.releases?.isNotEmpty() == true -> stringResource(R.string.shared_tools_disabled)

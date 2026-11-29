@@ -50,7 +50,7 @@ object RustLocalBridge {
             call("/api/local/codex/stop", JSONObject())
         }
 
-        private fun call(path: String, body: JSONObject? = null): JSONObject {
+        internal fun call(path: String, body: JSONObject? = null): JSONObject {
             check(isAlive) { "Rust host is unavailable" }
             val request = Request.Builder().url(baseUrl + path).header(authHeaderName, "1")
             if (body != null) request.post(body.toString().toRequestBody("application/json".toMediaType()))
@@ -174,7 +174,7 @@ object RustLocalBridge {
         }
     }
 
-    internal fun executable(context: Context): File = File(context.applicationInfo.nativeLibraryDir, LIBRARY)
+    private fun executable(context: Context): File = File(context.applicationInfo.nativeLibraryDir, LIBRARY)
 
     private fun readReady(process: Process, nonce: String, timeoutMs: Long): JSONObject {
         val deadline = SystemClock.elapsedRealtime() + timeoutMs

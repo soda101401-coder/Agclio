@@ -675,7 +675,7 @@ for line in sys.stdin:
         plan = {"argv": [sys.executable, "-u", "-c", cli], "cwd": work,
                 "label": "fixture", "env": dict(os.environ)}
         with start(binary, "--token-file", str(token),
-                   env=dict(os.environ, AGCLIO_RUNTIME_CORE=core)) as (port, process):
+                   env=dict(os.environ, AGCLIO_RUNTIME_CORE=core, HOME=work)) as (port, process):
             def post(path, body):
                 status, _, payload = request(port, path, auth, "POST", json.dumps(body))
                 return status, json.loads(payload)
@@ -687,6 +687,36 @@ for line in sys.stdin:
 
             assert request(port, "/api/local/codex/bind", method="POST")[0] == 401
             assert status()["bound"] is False
+            assert request(port, "/api/local/components")[0] == 401
+            def inventory():
+                return json.loads(request(port, "/api/local/components", auth)[2])["components"]["node"]
+            assert inventory() == {"active": None, "releases": [], "cache_bytes": 0}
+            root = Path(work) / "components"
+            target = root / "node" / "linux-arm64"
+            for version in ("v1.0.0", "v2.0.0"):
+                entry = target / version / "bin" / "node"
+                entry.parent.mkdir(parents=True)
+                entry.write_bytes(b"fixture")
+                entry.chmod(0o700)
+                (entry.parent.parent / ".agclio-source-sha256").write_text("a" * 64 + "\n")
+            (target / "active").write_text("v1.0.0\n")
+            assert inventory()["active"] == "v1.0.0"
+            assert len(inventory()["releases"]) == 2
+            select = "/api/local/components/node/select"
+            assert post(select, {"version": "../bad"})[0] == 400
+            assert post(select, {})[0] == 400
+            assert post(select, {"version": "v2.0.0"})[1]["success"]
+            assert inventory()["active"] == "v2.0.0"
+            assert post(select, {"version": None})[1]["success"]
+            assert inventory()["active"] is None
+            assert len(inventory()["releases"]) == 2
+            cache = root / ".tool-work" / "node" / "archive-test"
+            cache.write_bytes(b"cache")
+            assert inventory()["cache_bytes"] == 5
+            assert post("/api/local/components/node/clear-cache", {})[1]["success"]
+            assert inventory()["cache_bytes"] == 0
+            assert len(inventory()["releases"]) == 2
+            healthy()
             assert post("/api/codex/rpc", {"method": "account/read"})[0] == 503
             bad = dict(plan, argv=["/nonexistent-agclio-cli"])
             assert post("/api/local/codex/bind", bad)[0] == 503

@@ -4,16 +4,12 @@ import android.content.Context
 import android.os.Build
 import java.io.File
 import java.nio.file.Files
-import java.nio.file.StandardCopyOption
-import java.nio.file.Path
-import java.nio.file.SimpleFileVisitor
-import java.nio.file.FileVisitResult
-import java.nio.file.attribute.BasicFileAttributes
 import java.io.IOException
 import java.nio.file.LinkOption.NOFOLLOW_LINKS
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import org.json.JSONObject
 
 enum class SharedTool(val id: String, val title: String, val source: String, val executable: String = id,
     val sdkData: Boolean = false) {
@@ -62,7 +58,7 @@ object SharedTools {
 
     internal fun root(context: Context) = File(context.filesDir, "components")
     fun supported(context: Context): Boolean =
-        Build.SUPPORTED_ABIS.firstOrNull() == "arm64-v8a" && AndroidHostRuntime.rustAvailable(context)
+        Build.SUPPORTED_ABIS.firstOrNull() == "arm64-v8a" && RustLocalBridge.packaged(context)
 
     private fun target(root: File, componentId: String): File? = runCatching {
         val store = File(checkNotNull(root.parentFile).canonicalFile, root.name)
@@ -148,65 +144,20 @@ object SharedTools {
 
     fun version(context: Context, tool: SharedTool): String? = activeRelease(root(context), tool)?.name
 
-    private fun releaseBytes(release: File): Long {
-        var bytes = 0L
-        Files.walkFileTree(release.toPath(), object : SimpleFileVisitor<Path>() {
-            override fun visitFile(file: Path, attrs: BasicFileAttributes): FileVisitResult {
-                if (attrs.isRegularFile) bytes += attrs.size()
-                return FileVisitResult.CONTINUE
-            }
-        })
-        return bytes
-    }
-
-    /** Inventory runs off the main thread; never traverses symlinks or another component. */
-    internal fun inventory(root: File, tool: SharedTool): SharedToolInventory {
-        val active = activeRelease(root, tool)?.name
-        val cacheBytes = runCatching {
-            val store = File(checkNotNull(root.parentFile).canonicalFile, root.name)
-            val cache = File(store, ".tool-work/${tool.id}")
-            val work = File(store, ".tool-work")
-            if (store.canonicalFile != store.absoluteFile || work.canonicalFile != work.absoluteFile ||
-                cache.canonicalFile != cache.absoluteFile || !Files.isDirectory(cache.toPath(), NOFOLLOW_LINKS)) 0L
-            else cache.listFiles().orEmpty().filter {
-                (it.name.startsWith("archive-") || it.name.startsWith(".partial-")) &&
-                    Files.isRegularFile(it.toPath(), NOFOLLOW_LINKS)
-            }.sumOf { it.length() }
-        }.getOrDefault(0L)
-        val directory = target(root, tool.id) ?: return SharedToolInventory(null, emptyList(), cacheBytes)
-        val releases = directory.listFiles().orEmpty().mapNotNull { file ->
-            verifiedRelease(directory, tool, file.name)?.let {
-                runCatching { SharedToolRelease(it.name, releaseBytes(it)) }.getOrNull()
-            }
-        }.sortedByDescending { it.version }
-        return SharedToolInventory(active, releases, cacheBytes)
-    }
-
+    /** Management reads the host inventory; the launch planner retains read-only binding resolution. */
     suspend fun inventory(context: Context): Map<SharedTool, SharedToolInventory> = withContext(Dispatchers.IO) {
+        val components = LocalServerManager.ensureRustHost(context).call("/api/local/components").getJSONObject("components")
         SharedTool.entries.associateWith { tool ->
-            currentCoroutineContext().ensureActive()
-            inventory(root(context), tool)
-        }
-    }
-
-    /**
-     * Change only the active index. In-use releases are deliberately never deleted:
-     * existing processes can keep their immutable binding while new launches select another version.
-     */
-    internal fun selectRelease(root: File, tool: SharedTool, version: String?) {
-        val directory = target(root, tool.id) ?: throw IOException("Component not installed")
-        val active = File(directory, "active").toPath()
-        if (version == null) {
-            Files.deleteIfExists(active)
-            return
-        }
-        require(verifiedRelease(directory, tool, version) != null) { "Invalid component release" }
-        val tmp = Files.createTempFile(directory.toPath(), ".active-", ".tmp")
-        try {
-            Files.writeString(tmp, "$version\n")
-            Files.move(tmp, active, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
-        } finally {
-            Files.deleteIfExists(tmp)
+            val item = components.getJSONObject(tool.id)
+            val releases = item.getJSONArray("releases")
+            SharedToolInventory(
+                item.optString("active").takeUnless { item.isNull("active") || it.isBlank() },
+                List(releases.length()) { index ->
+                    val release = releases.getJSONObject(index)
+                    SharedToolRelease(release.getString("version"), release.getLong("bytes"))
+                },
+                item.getLong("cache_bytes")
+            )
         }
     }
 
@@ -244,7 +195,8 @@ object SharedTools {
     fun select(context: Context, tool: SharedTool, version: String?) {
         val app = context.applicationContext
         startJob(tool) {
-            selectRelease(root(app), tool, version)
+            LocalServerManager.ensureRustHost(app).call("/api/local/components/${tool.id}/select",
+                JSONObject().put("version", version ?: JSONObject.NULL))
             update(tool, SharedToolState())
         }
     }
@@ -301,13 +253,8 @@ object SharedTools {
         val app = context.applicationContext
         if (!supported(app)) return
         startJob(tool) {
-            check(RustLocalBridge.packaged(app)) { "Rust component manager is unavailable in this APK" }
-            val binary = RustLocalBridge.executable(app)
-            val handle = AndroidHostRuntime.startStdio(app,
-                listOf(binary.absolutePath, "component-tool", root(app).absolutePath, tool.id, "--clear-cache"),
-                redirectErrorStream = true)
-            val result = collectRuntimeCommand(handle, System.nanoTime(), 1800, false) { }
-            update(tool, SharedToolState(message = result.output.takeLast(512), failed = result.exitCode != 0))
+            LocalServerManager.ensureRustHost(app).call("/api/local/components/${tool.id}/clear-cache", JSONObject())
+            update(tool, SharedToolState())
         }
     }
 

@@ -64,9 +64,10 @@ class SharedAndroidSdkTest {
             File(view.hostRoot, "platforms/android-36/android.jar").canonicalFile)
         assertEquals(view, bound.sdk)
         assertEquals(updated, SharedTools.binding(store, LinuxTerminalRuntime.UBUNTU, LinuxExecPolicy.DEFAULT).sdk)
-        SharedTools.selectRelease(store, SharedTool.ANDROID_PLATFORM_36, null)
+        val index = File(store, "android-platform-36/linux-arm64/active")
+        assertTrue(index.delete())
         assertNull(SharedTools.binding(store, LinuxTerminalRuntime.UBUNTU, LinuxExecPolicy.DEFAULT).sdk)
-        SharedTools.selectRelease(store, SharedTool.ANDROID_PLATFORM_36, "r2")
+        index.writeText("r2\n")
         val ndkRoot = "ndk/28.2.13676358"
         release(store, SharedTool.ANDROID_NDK_28, "28.2.13676358-v1.0.0-build2-fixture",
             listOf("$ndkRoot/ndk-build", "$ndkRoot/build/cmake/android.toolchain.cmake"))

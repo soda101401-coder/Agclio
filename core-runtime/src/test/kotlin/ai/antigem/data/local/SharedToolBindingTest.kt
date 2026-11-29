@@ -38,23 +38,6 @@ class SharedToolBindingTest {
         assertTrue(SharedTools.binding(store, LinuxTerminalRuntime.UBUNTU, LinuxExecPolicy.KERNEL_EXEC).mounts.isEmpty())
     }
 
-    @Test fun inventorySwitchAndDeactivatePreserveReleases() {
-        val store = File(temp.root, "components")
-        val first = release(store, "v1.0.0")
-        val second = release(store, "v2.0.0")
-        val before = SharedTools.inventory(store, SharedTool.NODE)
-        assertEquals("v2.0.0", before.active)
-        assertEquals(setOf("v1.0.0", "v2.0.0"), before.releases.map { it.version }.toSet())
-        assertTrue(before.bytes > 0)
-        SharedTools.selectRelease(store, SharedTool.NODE, "v1.0.0")
-        assertEquals(first, SharedTools.activeRelease(store, SharedTool.NODE))
-        assertTrue(runCatching { SharedTools.selectRelease(store, SharedTool.NODE, "../bad") }.isFailure)
-        SharedTools.selectRelease(store, SharedTool.NODE, null)
-        assertNull(SharedTools.activeRelease(store, SharedTool.NODE))
-        assertTrue(first.isDirectory && second.isDirectory)
-        assertEquals(before.bytes, SharedTools.inventory(store, SharedTool.NODE).bytes)
-    }
-
     @Test fun redirectedComponentCannotBeMounted() {
         val store = File(temp.root, "components").apply { mkdirs() }
         val other = File(temp.root, "other")
