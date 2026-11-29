@@ -145,11 +145,11 @@ private fun AgyAcpAccountPage(onBack: () -> Unit) {
         if (managedInstall && (cliAvailable == false || installing)) {
             DsSettingsGroup(1) {
                 DsSettingsRow(title = if (installing) "取消安装" else "安装 AGY CLI",
-                    icon = DsRoundedIcons.Download,
+                    icon = if (installing) DsRoundedIcons.Stop else DsRoundedIcons.Download,
                     enabled = !busy && terminal == null,
                     onClick = {
                         if (installing) LocalCliJobs.cancel("agy")
-                        else if (LocalCliJobs.start(context, "agy", "install") == null)
+                        else if (LocalCliJobs.start(context, "agy", "install", refreshLegacyBinding = false) == null)
                             failure = "已有组件任务正在进行，请稍后重试。"
                     })
             }
