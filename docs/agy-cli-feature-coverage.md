@@ -6,7 +6,7 @@ AGY Hub 是长期保留的可选兼容协议，既有会话与用户明确选择
 
 ## 原生优先与额度约束
 
-- AGY 使用官方默认 `agy acp`（仅传入有明确用途的官方参数），不附加 `--agent`、软件侧工具或系统提示。官方内置 Agent、Rules、Skills 作为功能扩展路径。AGY Hub 独立保留兼容；自定义 AGY provider 不再作为执行选项，旧配置与历史保留，不自动转换原生会话。其他 Agent 的自定义 ACP 能力不受此约束。
+- AGY 使用官方 `agy acp --disable-telemetry`（仅传入有明确用途的官方参数），不附加 `--agent`、软件侧工具或系统提示。官方内置 Agent、Rules、Skills 作为功能扩展路径。AGY Hub 独立保留兼容；自定义 AGY provider 不再作为执行选项，旧配置与历史保留，不自动转换原生会话。其他 Agent 的自定义 ACP 能力不受此约束。
 - 官方 AGY 本身管理模型调用、原生工具、子 Agent、后台任务、上下文和权限。前端呈现真实事件、传送用户操作，不自行编排额外模型请求。
 - MCP 优先通过官方 `/mcp`、`~/.gemini/config/mcp_config.json`、工作区 `.agents/mcp_config.json` 和原生插件管理；不删除用户原生配置。已有共享 MCP 分配仍保存在目录内，不再通过软件侧 ACP 注入；内置 AGY 的 session/new、load、resume 始终传递空 mcpServers，由 CLI 加载原生配置。未迁移到原生文件的分配不自动生效。
 - 原样传递用户输入和官方斜杠命令，不展开应用自定义命令，不自动重发旧历史。原生会话保持工作目录绑定；扩展工作目录依实际支持的官方命令处理，或新建独立会话。曾由旧版自动建立替代会话的本地历史仍保留，不伪装为当前原生上下文。
@@ -28,7 +28,7 @@ AGY Hub 是长期保留的可选兼容协议，既有会话与用户明确选择
 3. 官方结构化接口不能满足时，使用已有 Hub 兼容能力（仅限身份及功能可确认的会话，不为调用而转换会话或另启模型）。
 4. Hub 也不能提供时，开放官方 TUI。
 
-插件：本地 AGY ACP 的 Skills & Plugins 入口改为官方 `agy plugin list --json`，展示实际版本、来源、启用状态及 skills/agents/rules/mcpServers/hooks 名称；安装限定 `@antigravity-plugins-official`，启停和卸载通过官方子命令，操作前后读取实际清单核对结果。其他协议继续使用已有 Hub 页面。独立 Skills、Rules、Hooks 已接入原生文件编辑；CLI 有效列表仍使用官方接口或终端；不能把插件内组件清单当作全部工具目录。尚无证据表明 ACP 提供完整工具定义枚举，不能通过猜测工具名或额外模型请求补齐。已删除手动模型探测入口及其实现。
+插件：本地 AGY ACP 的 Skills & Plugins 入口改为官方 `agy plugin list --json`，展示实际版本、来源、启用状态及 skills/agents/rules/mcpServers/hooks 名称；安装支持官方目录 `@antigravity-plugins-official` 与 `@antigravity-plugins-partners`，启停和卸载通过官方子命令，操作前后读取实际清单核对结果。其他协议继续使用已有 Hub 页面。独立 Skills、Rules、Hooks 已接入原生文件编辑；CLI 有效列表仍使用官方接口或终端；不能把插件内组件清单当作全部工具目录。尚无证据表明 ACP 提供完整工具定义枚举，不能通过猜测工具名或额外模型请求补齐。已删除手动模型探测入口及其实现。
 
 TUI：依据官方 CLI Reference，启动指定会话使用 `--conversation <id>`；AGY ACP 与 TUI 同会话交接仍待设备验证，当前 ACP 入口仍启动独立 TUI。不要在 ACP 活跃时并行接管同一原生会话。
 
@@ -47,7 +47,7 @@ TUI：依据官方 CLI Reference，启动指定会话使用 `--conversation <id>
 | 功能域 | 当前实现 / 下一步 | 交付边界 |
 | --- | --- | --- |
 | 账号与模型 | ACP initialize/auth、会话 configOptions、model/mode/effort 选择、/usage JSON；复用原有账号和额度界面 | 已有源码，真实账号、全部模型、各档位、重置窗口、API key 无额度场景需实测 |
-| 消息与执行 | ACP prompt/cancel/steering、文本/思考、工具输入输出、审批、附件能力协商 | 已有源码，原生错误、停止、后台工作与输出完整性待实测 |
+| 消息与执行 | ACP prompt/cancel/steering、文本/思考、工具输入输出、审批、附件能力协商（图片、音频及 AGY 声明 embeddedContext 时的 UTF-8 文本资源，总计最多 1 MiB） | 已有源码，原生错误、停止、后台工作与输出完整性待实测 |
 | 计划、差异、用量 | ACP plan、tool content diff、有序结构化块、usage_update 与 prompt usage、会话累计接统一组件 | 本轮接入，按返回字段区分未知值；单轮累计范围和缓存/思考重叠待实测 |
 | 动态命令 | available_commands_update 提供名称、描述、参数提示；只将已协商命令送当前 ACP 会话 | 本轮补全元数据，逐命令确认官方支持；未声明命令不视作 ACP 可执行 |
 | 会话管理 | 新建、已有会话 load/resume、应用本地归档/名称及记录；官方 session/list 分页读取已接入 AGY ACP 账号页的主动同步，导入到现有历史列表；session_info_update 标题与时间、current_mode_update 已接入 | 仅导入支持 load 且账号、环境与 cwd 可确认的会话；真实历史恢复待验收，fork/rewind/delete 与 conversations list/clean/compact 待核查，危险操作需确认，不将本地删除当原生删除 |
@@ -55,10 +55,28 @@ TUI：依据官方 CLI Reference，启动指定会话使用 `--conversation <id>
 | 用户问答 | session/request_permission 保留；AGY 交互会话声明 elicitation.form，通过 elicitation/create 接入公共请求框架及单选、多选、文本、数字、布尔表单，提交前验证并按原请求返回 accept/decline/cancel | 不声明 URL 模式；暂不处理请求级表单或含 pattern 的 schema，拒绝不支持及凭据字段；真实 AGY ask_question 与后台取消待验收 |
 | Agent 与后台任务 | 现有工具输出与后台唤醒事件已接入 | 待查实际 subagent/task 协议、状态、日志、切换、取消；/agents、/tasks、/swarm board 原生 TUI 保底 |
 | 配置与权限 | 复用现有运行环境、官方 Agent 设置与权限；删除客户端工具过滤及探测，不注入软件侧 MCP，仅使用原生配置 | 原生全局 settings.json 摘要及确认编辑已接入；逐项控件、作用域、实际权限效果与 CLI 加载待验证 |
-| 扩展 | 原生插件及 Skills/Rules/Hook 管理优先；SharedMcpManager 保留已有目录与 Hub 配置兼容，不向 AGY ACP 注入工具；插件 Agent 不作为应用功能执行路线 | 官方插件命令、全局及当前工作区 MCP、Skills/Rules/Hooks 标准路径和发现清单已接入；有效加载列表、逐项控件及实际运行状态待验收；保留用户私有设置 |
+| 扩展 | 原生插件及 Skills/Rules/Hook 管理优先；SharedMcpManager 保留已有目录与 Hub 配置兼容，不向 AGY ACP 注入工具；插件 Agent 不作为应用功能执行路线 | 官方插件命令（Google 与合作伙伴市场）、全局及当前工作区 MCP、Skills/Rules/Hooks 标准路径和发现清单已接入；有效加载列表、逐项控件及实际运行状态待验收；保留用户私有设置 |
 | 文件与工作区 | ACP 工具路径、附件及文件差异，复用 IDE/Git 和工作区 | 待验收 /add-dir、/open、/codesearch、/diff、/artifact；原生审阅能力不等同于文件浏览 |
 | 推理与任务命令 | /plan、/goal、/grill-me、/boost、/btw、/learn、/schedule、/swarm、/teamwork、/run-workflow、/browser、/agy-customizations、/antigravity-guide | 按实际 ACP 命令及能力逐一接入；需要终端专属面板的保留真实终端入口；不能自行模拟调度、团队或浏览器 |
 | 交互与外观 | 官方 TUI 的 /help、/config、/keybindings、/statusline、/title、/copy、/voice、/feedback、/changelog、/remote-control、/exit、全屏/编辑快捷键 | 现有 Android 同义操作优先复用；终端专属配置及操作保留 TUI，前端缺失能力必须明确标记；远程控制、语音、信用额度等另按实际原生接口核实 |
+
+## 官方 CLI 命令逐项覆盖清单（2026-11-30）
+
+依据当前 https://antigravity.google/docs/cli/reference 的 Core slash commands 表，共 48 行（别名不重复统计，/swarm board 单列）。以下按主要接入方式归类，不把动态命令框架或独立 TUI 等同于已验收的同会话功能。命令是否实际对 ACP 开放须由每个会话的 available_commands_update 确认；未声明的命令不得由应用自动发 prompt 来试探。应用本地操作不能当成官方会话操作。
+
+| 接入类别 | 数量 | 官方命令 | 已有接入及剩余边界 |
+| --- | ---: | --- | --- |
+| 前端存在对应入口或原生数据 | 12 | /clear、/model、/effort、/logout、/resume、/usage、/context、/copy、/config、/permissions、/plugin、/diff | ACP 新建、选择、认证、历史同步及统计；插件管理支持两家官方目录，配置与权限使用 settings.json。上下文、差异、复制仅已有对应组件，不宣称完全等同 TUI 面板；退出账号能力取决于实际协议声明。 |
+| 原生扩展配置部分覆盖 | 3 | /skills、/hooks、/mcp | 现有原生文件管理；缺有效加载清单、实时连接和工具详情；动态命令或 TUI 查看。 |
+| 动态命令候选（按服务器声明） | 13 | /agy-customizations、/antigravity-guide、/boost、/browser、/btw、/compact、/goal、/grill-me、/learn、/plan、/schedule、/swarm、/teamwork | 已有动态菜单和发送链路；未逐命令实测，不另写调度器、团队编排或浏览器。/plan 有 ACP 计划事件；压缩、后台执行、浏览器结果及调度状态仍需专项验收。 |
+| 原生会话及工作区缺口 | 5 | /add-dir、/fork、/rename、/rewind、/open | 当前仅本地标题编辑、工作区绑定及普通文件入口，不等于原生重命名、分叉、回退或多目录。优先查实际 ACP 声明/Hub 会话契约；回退不得自动执行。 |
+| TUI 专属或尚缺结构化面板 | 15 | /agents、/artifact、/changelog、/codesearch、/credits、/exit、/feedback、/help、/keybindings、/remote-control、/statusline、/tasks、/swarm board、/title、/voice | 独立原生终端可以尝试这些功能，但同会话交接未验收；逐项判断 Hub 是否能提供真实数据、否则开放原生 TUI。 |
+
+未列在上述官方 Core slash commands 表中的独立命令和能力（例如 /run-workflow、projects、远程 Agent、headless 和 ACP 参数）另按官方专题文档登记，不混入 48 行计数。
+
+本轮额外接入：官方 ACP --disable-telemetry 启动参数；按 embeddedContext 能力声明发送用户已选择的小型 UTF-8 文本附件为 ACP resource 内容块（总计 1 MiB，不能嵌入者仍沿用现有路径方式，未声称所有格式/环境可访问）；官方合作伙伴插件市场安装入口。参考 https://antigravity.google/docs/ide/extensions/acp/ 、https://agentclientprotocol.com/protocol/v1/content 、https://antigravity.google/docs/marketplace/ 。
+
+子 Agent：ACP v1 已定义可选 clientCapabilities.subagents、subagent_update、子会话事件与权限请求的归属以及按子会话能力取消；不能只声明 capability 就宣称支持。现有实现尚未完成子会话隔离、审批和消息归属，不能假定 AGY 当前版本会发送该事件。参考 https://agentclientprotocol.com/protocol/v1/subagents 。
 
 ## 验收次序
 
