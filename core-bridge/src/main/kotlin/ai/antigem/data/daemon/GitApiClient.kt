@@ -97,7 +97,18 @@ object GitApiClient {
         get() = AuthPreferences.currentBridgeHttpUrl
         set(value) { AuthPreferences.currentBridgeHttpUrl = value }
 
-    private val client: OkHttpClient get() = ai.antigem.data.remote.AgyBridgeService.instance.client
+    private val client: OkHttpClient by lazy {
+        ai.antigem.data.remote.AgyBridgeService.instance.client.newBuilder().apply {
+            interceptors().add(0, okhttp3.Interceptor { chain ->
+                val tagged = chain.request().newBuilder()
+                    .tag(ai.antigem.data.local.RustPublicServices.GitRequest::class.java,
+                        ai.antigem.data.local.RustPublicServices.GitRequest).build()
+                if (ai.antigem.data.local.RustPublicServices.active()) {
+                    chain.withReadTimeout(110, TimeUnit.SECONDS).proceed(tagged)
+                } else chain.proceed(tagged)
+            })
+        }.retryOnConnectionFailure(false).build()
+    }
 
     private val JSON_MEDIA_TYPE = "application/json; charset=utf-8".toMediaType()
 
