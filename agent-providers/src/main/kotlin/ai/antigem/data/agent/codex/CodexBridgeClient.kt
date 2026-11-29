@@ -117,8 +117,16 @@ class CodexBridgeClient(
         context?.let(RustCodexRuntime::managesLocal) == true
     }
 
-    private suspend fun direct(restart: Boolean = false) =
-        context?.let { RustCodexRuntime.session(it, restart) }
+    private suspend fun direct(restart: Boolean = false) = withContext(Dispatchers.IO) {
+        context?.let {
+            if (RustCodexRuntime.managesLocal(it)) {
+                check(RustCodexRuntime.canRun(it)) {
+                    "当前运行环境不可用，请先安装或选择支持 Codex 的运行环境。"
+                }
+            }
+            RustCodexRuntime.session(it, restart)
+        }
+    }
 
     private suspend fun directOrRequireInstalled(restart: Boolean = false): RustLocalBridge.Session? =
         direct(restart).also { if (it == null && usesRustRuntime()) error("请先安装 Codex CLI") }
