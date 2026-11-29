@@ -19,6 +19,12 @@ data class AgyNativePlugin(
 
 data class AgyNativePluginSnapshot(val runtimeId: String, val plugins: List<AgyNativePlugin>)
 
+/** The two marketplaces documented by Google; no arbitrary source injection. */
+enum class AgyPluginMarketplace(val source: String) {
+    GOOGLE("antigravity-plugins-official"),
+    PARTNER("antigravity-plugins-partners")
+}
+
 /** Official CLI administration only. No prompt, custom agent or injected MCP. */
 class AgyNativePluginManager(context: Context) {
     private val app = context.applicationContext
@@ -65,12 +71,13 @@ class AgyNativePluginManager(context: Context) {
                 after
             }
         }
-    suspend fun installOfficial(snapshot: AgyNativePluginSnapshot, name: String): AgyNativePluginSnapshot =
+    suspend fun installOfficial(snapshot: AgyNativePluginSnapshot, name: String,
+        marketplace: AgyPluginMarketplace = AgyPluginMarketplace.GOOGLE): AgyNativePluginSnapshot =
         withContext(Dispatchers.IO) {
             gate.withLock {
                 require(validName(name))
                 check(list(snapshot.runtimeId).plugins.none { it.name == name }) { "插件已安装，请刷新。" }
-                run(listOf("plugin", "install", "$name@antigravity-plugins-official"), snapshot.runtimeId)
+                run(listOf("plugin", "install", "$name@${marketplace.source}"), snapshot.runtimeId)
                 val after = list(snapshot.runtimeId)
                 check(after.plugins.any { it.name == name }) { "CLI 未确认安装结果，请刷新检查。" }
                 after
