@@ -221,9 +221,12 @@ fun OpenCodeSettingsScreen(
         reload()
     }
     val job by backend.cliJob.collectAsState()
-    val jobRunning = job?.running == true
+    val nativeJobs by ai.antigem.data.local.LocalCliJobs.states.collectAsState()
+    val nativeJobsAvailable = ai.antigem.data.local.LocalCliJobs.available(androidx.compose.ui.platform.LocalContext.current)
+    val nativeJob = nativeJobs["opencode"].takeIf { nativeJobsAvailable }
+    val jobRunning = nativeJob?.running ?: (job?.running == true)
     // a finished install changes everything on this page
-    LaunchedEffect(jobRunning) { if (!jobRunning && job != null) reload() }
+    LaunchedEffect(jobRunning) { if (!jobRunning && (job != null || nativeJob != null)) reload() }
 
     Column(
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(SettingsDesign.PageGutter),
@@ -258,9 +261,7 @@ fun OpenCodeSettingsScreen(
                         enabled = !jobRunning && !restarting, busy = jobRunning) { backend.startCliJob("update") }
                 }
             }
-            job?.let { j ->
-                ai.antigem.ui.settings.AgentCliJobFeedback(j.kind, j.running, j.exit_code, j.log)
-            }
+            ai.antigem.ui.settings.AgentCliJobFeedback(job?.kind, jobRunning, job?.exit_code, job?.log.orEmpty(), agent = "opencode")
             status?.error?.takeIf { state != OpenCodeState.READY || status?.running == false }?.let {
                 Spacer(Modifier.height(6.dp))
                 DsHintBanner(text = it, tone = DsStatusTone.DANGER)
