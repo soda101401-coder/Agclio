@@ -129,6 +129,10 @@ internal fun projectAcpBlocks(before: ChatMessage, after: ChatMessage, event: Js
     return after.copy(structuredBlocks = blocks)
 }
 
+/** A preparing request has no foreground assistant; native wake-ups still own their updates. */
+internal fun acpHasForegroundAssistant(messages: List<ChatMessage>): Boolean =
+    messages.lastOrNull()?.let { it.role == MessageRole.ASSISTANT && it.isStreaming } == true
+
 /** Resolve a late tool update only within the current native session's transcript. */
 internal fun acpToolUpdateOwnerIndex(messages: List<ChatMessage>, event: JsonObject, previousMessageCount: Int): Int {
     if (event.text("sessionUpdate") !in setOf("tool_call", "tool_call_update")) return -1

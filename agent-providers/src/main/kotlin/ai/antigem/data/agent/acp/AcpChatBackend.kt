@@ -848,12 +848,18 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
         executionUnavailable(id)?.let { error(it) }
         change(id, persist = true) {
             val conversation = it.transcript.conversation
+            // A native wake may have emitted narration while attachments were prepared.
+            // Close that presentation segment without terminating its native tools.
+            val history = if (current.provider.id == "agy") it.transcript.messages.map { message ->
+                if (message.id == executor.backgroundMessageId) finishAcpMessage(message, terminateUnfinishedWork = false)
+                else message
+            } else it.transcript.messages
             it.copy(transcript = it.transcript.copy(
                 conversation = conversation.copy(
                     title = if (conversation.title == "New Chat") text.take(60).ifBlank { "ACP" } else conversation.title,
                     updatedAt = System.currentTimeMillis(),
                 ),
-                messages = it.transcript.messages + listOf(
+                messages = history + listOf(
                     ChatMessage(conversationId = id, role = MessageRole.USER, content = text, attachments = prepared.map { it.copy(base64 = null) }),
                     ChatMessage(conversationId = id, role = MessageRole.ASSISTANT, content = "", isStreaming = true),
                 ),
@@ -1388,7 +1394,7 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
                     if (message.role == MessageRole.USER && content.startsWith(CONTINUATION_PREFIX)) {
                         content.substringAfter('\n', "").trimStart().takeIf(String::isNotEmpty)
                             ?.let { message.copy(content = it, isStreaming = false) }
-                    } else finishAcpMessage(message)
+                    } else finishAcpMessage(message, terminateUnfinishedWork = record.provider.id != "agy")
                 }
                 it.copy(transcript = transcript.copy(
                     conversation = transcript.conversation.copy(sessionId = sessionId),
@@ -1564,6 +1570,10 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
             if (executor.restoring && update != null) replay(id, executor.replay, update, transcript.provider.id == "agy")
             val toolOwner = if (!executor.restoring && transcript.provider.id == "agy" && update != null)
                 acpToolUpdateOwnerIndex(transcript.messages, update, transcript.previousMessageCount) else -1
+            // The run job also includes account checks and attachment preparation.
+            // Only an actual streaming assistant message owns a foreground AGY update.
+            val foreground = state.generating && (transcript.provider.id != "agy" ||
+                acpHasForegroundAssistant(transcript.messages))
             val messages = when {
                 executor.restoring || update == null -> transcript.messages
                 toolOwner >= 0 -> transcript.messages.toMutableList().apply {
@@ -1571,7 +1581,7 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
                     this[toolOwner] = reduceMessage(original.copy(isStreaming = true), update)
                         .copy(isStreaming = original.isStreaming)
                 }
-                state.generating -> reduce(transcript.messages, update)
+                foreground -> reduce(transcript.messages, update)
                 transcript.provider.id == "agy" && !state.connecting &&
                     update.str("sessionUpdate") in setOf("agent_message_chunk", "agent_thought_chunk", "tool_call", "tool_call_update", "plan") -> {
                     // AGY can report background work after the foreground prompt has ended.
@@ -1594,7 +1604,7 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
                 executor.lastCheckpoint = now
                 transcriptStore.save(next)
             }
-            val phase = if (state.generating && !executor.restoring && !state.turnPhase.isTerminal) {
+            val phase = if (foreground && !executor.restoring && !state.turnPhase.isTerminal) {
                 when (update?.str("sessionUpdate")) {
                     "agent_thought_chunk" -> AgentRunPhase.THINKING
                     "agent_message_chunk" -> AgentRunPhase.GENERATING

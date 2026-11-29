@@ -64,6 +64,32 @@ class AcpEventProjectionTest {
     }
 
     @Test
+    fun foregroundOwnershipRequiresStreamingAssistantNotPreparingRequestOrBackgroundMessage() {
+        val old = message().copy(isStreaming = false)
+        val background = message().copy(isStreaming = false)
+        val user = ChatMessage(conversationId = "session", role = MessageRole.USER, content = "next")
+        assertEquals(false, acpHasForegroundAssistant(emptyList()))
+        assertEquals(false, acpHasForegroundAssistant(listOf(old, background)))
+        assertEquals(false, acpHasForegroundAssistant(listOf(old, user)))
+        assertEquals(true, acpHasForegroundAssistant(listOf(old, background, user, message())))
+    }
+
+    @Test
+    fun closingBackgroundNarrationPreservesNativeToolState() {
+        val initial = message()
+        val tool = ToolCall(id = "scheduled", command = "schedule", status = "RUNNING")
+        val running = projectAcpBlocks(initial, initial.copy(toolCalls = listOf(tool)),
+            event("""{"sessionUpdate":"tool_call","toolCallId":"scheduled"}"""))
+        val background = projectAcpBlocks(running, running.copy(content = "wake"),
+            event("""{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"wake"}}"""))
+            .copy(isStreaming = false)
+        val closed = finishAcpMessage(background, terminateUnfinishedWork = false)
+        assertEquals(false, closed.structuredBlocks.filterIsInstance<StructuredBlock.Text>().single().isStreaming)
+        assertEquals("RUNNING", closed.toolCalls.single().status)
+        assertEquals(ExecutionState.RUNNING, closed.structuredBlocks.filterIsInstance<StructuredBlock.ToolExecution>().single().status)
+    }
+
+    @Test
     fun terminalToolUpdateWithoutDiffKeepsOriginalDiffAndUpdatesStatus() {
         val initial = message()
         val tool = ToolCall(id = "edit", command = "edit", status = "RUNNING")
