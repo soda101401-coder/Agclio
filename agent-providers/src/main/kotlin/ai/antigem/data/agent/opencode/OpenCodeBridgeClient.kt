@@ -5,6 +5,7 @@ import ai.antigem.data.local.RustOpenCodeRuntime
 import android.content.Context
 import okhttp3.OkHttpClient
 import okhttp3.HttpUrl.Companion.toHttpUrl
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import java.net.Proxy
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineStart
@@ -169,10 +170,28 @@ class OpenCodeBridgeClient(private val bridge: AgyBridgeService = AgyBridgeServi
         }
     }
 
-    private suspend fun execute(request: Request): String = withContext(Dispatchers.IO) {
+    private suspend fun requireSettingsCompatibility() {
+        val request = Request.Builder().url(url("/status")).get().build()
+        readCall(client.newCall(request)) { response ->
+            val status = OpenCodeJson.parseToJsonElement(response.body?.string().orEmpty()).obj()
+            check(response.isSuccessful && status.bool("config_only") == true) {
+                "旧配置管理服务尚未切换到兼容模式，请重启本地 Bridge 后重试。"
+            }
+        }
+    }
+
+    private suspend fun execute(
+        request: Request, binding: RustOpenCodeRuntime.Connection? = null
+    ): String = withContext(Dispatchers.IO) {
         val path = request.url.encodedPath
-        val direct = usesRustRuntime() && (path == "/api/opencode/x" || path.startsWith("/api/opencode/x/"))
-        val call = if (direct) directClient.newCall(directRequest(request, nativeSession()))
+        val native = usesRustRuntime()
+        val direct = binding != null || (native && (path == "/api/opencode/x" || path.startsWith("/api/opencode/x/")))
+        if (native && !direct && (path == "/api/opencode/mcp" ||
+                path.startsWith("/api/opencode/mcp/") || path == "/api/opencode/custom-providers" ||
+                path.startsWith("/api/opencode/custom-providers/"))) {
+            requireSettingsCompatibility()
+        }
+        val call = if (direct) directClient.newCall(directRequest(request, binding ?: nativeSession()))
             else client.newCall(request)
         readCall(call) { resp ->
             val text = resp.body?.string().orEmpty()
@@ -188,6 +207,21 @@ class OpenCodeBridgeClient(private val bridge: AgyBridgeService = AgyBridgeServi
                 error(msg.ifBlank { "HTTP ${resp.code}" })
             }
             text
+        }
+    }
+
+    /** Saved configuration is authoritative. Reload the exact running native
+     * generation, without starting a server just for settings management. */
+    private suspend fun reloadNativeConfig() {
+        if (!usesRustRuntime()) return
+        val binding = RustOpenCodeRuntime.activeConnection(nativeContext()) ?: return
+        try {
+            execute(Request.Builder().url(url("/x/location/reload"))
+                .post("{}".toRequestBody(jsonType)).build(), binding)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (failure: Exception) {
+            throw java.io.IOException("配置已保存，但 OpenCode 尚未重新加载；请重启 OpenCode 后检查。", failure)
         }
     }
 
@@ -268,9 +302,12 @@ class OpenCodeBridgeClient(private val bridge: AgyBridgeService = AgyBridgeServi
 
     suspend fun status(): Result<OpenCodeStatus> = runCatching {
         if (usesRustRuntime()) {
-            val status = RustOpenCodeRuntime.status(nativeContext())
-            if (status.installed && !status.running) nativeSession()
-            OpenCodeStatus(success = true, installed = status.installed, running = status.installed,
+            var status = RustOpenCodeRuntime.status(nativeContext())
+            if (status.installed && !status.running) {
+                nativeSession()
+                status = RustOpenCodeRuntime.status(nativeContext())
+            }
+            OpenCodeStatus(success = true, installed = status.installed, running = status.running,
                 binary = status.binary, version = status.version, error = status.error)
         } else OpenCodeJson.decodeFromString<OpenCodeStatus>(execute(Request.Builder().url(url("/status")).get().build()))
     }
@@ -356,6 +393,32 @@ class OpenCodeBridgeClient(private val bridge: AgyBridgeService = AgyBridgeServi
 
     /** Server mode: hands the 127.0.0.1 address a browser sign-in came back to over to the server (see the bridge). */
     suspend fun forwardOAuthCallback(callbackUrl: String): Result<Unit> = runCatching {
+        if (usesRustRuntime()) {
+            withContext(Dispatchers.IO) {
+                checkNotNull(RustOpenCodeRuntime.activeConnection(nativeContext())) {
+                    "OpenCode 服务已停止，请重新开始登录。"
+                }
+                // The provider callback belongs to this device, not the legacy
+                // bridge. Accept only an explicit loopback OAuth callback.
+                val raw = callbackUrl.trim()
+                val uri = java.net.URI(raw)
+                val target = raw.toHttpUrlOrNull()
+                require(target != null && uri.scheme == "http" && uri.port in 1..65535 &&
+                    uri.rawUserInfo == null && target.host in setOf("127.0.0.1", "localhost", "::1") &&
+                    target.encodedPath.contains("callback", ignoreCase = true) &&
+                    (!target.queryParameter("code").isNullOrBlank() ||
+                        !target.queryParameter("state").isNullOrBlank())) {
+                    "请粘贴浏览器返回的完整本地登录回调地址。"
+                }
+                val request = Request.Builder().url(target.newBuilder().host("127.0.0.1")
+                    .fragment(null).build()).get().build()
+                val callbackClient = directClient.newBuilder().callTimeout(20, TimeUnit.SECONDS).build()
+                readCall(callbackClient.newCall(request)) { response ->
+                    check(response.code in 200..399) { "登录回调失败：HTTP ${response.code}" }
+                }
+            }
+            return@runCatching
+        }
         val body = OpenCodeJson.encodeToString(JsonElement.serializer(), kotlinx.serialization.json.buildJsonObject {
             put("url", kotlinx.serialization.json.JsonPrimitive(callbackUrl))
         }).toRequestBody(jsonType)
@@ -378,7 +441,13 @@ class OpenCodeBridgeClient(private val bridge: AgyBridgeService = AgyBridgeServi
         val o = OpenCodeJson.parseToJsonElement(execute(Request.Builder().url(url("/mcp")).get().build())).obj()
         if (o.bool("success") == false) error(o.str("error") ?: "Could not list the MCP servers")
         val saved = o.o("servers") ?: JsonObject(emptyMap())
-        val live = o.o("status").a("data").orEmpty().mapNotNull { it.obj() }.associateBy { it.str("name").orEmpty() }
+        val liveStatus = if (usesRustRuntime()) {
+            val binding = RustOpenCodeRuntime.activeConnection(nativeContext())
+            binding?.let {
+                OpenCodeJson.parseToJsonElement(execute(Request.Builder().url(url("/x/mcp")).get().build(), it)).obj()
+            }
+        } else o.o("status")
+        val live = liveStatus.a("data").orEmpty().mapNotNull { it.obj() }.associateBy { it.str("name").orEmpty() }
         (saved.keys + live.keys).filter { it.isNotBlank() }.distinct().sorted().map { name ->
             val st = live[name]?.o("status")
             McpServer(name, name in saved.keys, saved[name]?.obj(), st.str("status"), st.str("error"))
@@ -395,11 +464,13 @@ class OpenCodeBridgeClient(private val bridge: AgyBridgeService = AgyBridgeServi
         val o = OpenCodeJson.parseToJsonElement(execute(Request.Builder().url(url("/mcp/$name"))
             .put(OpenCodeJson.encodeToString(JsonElement.serializer(), body).toRequestBody(jsonType)).build())).obj()
         if (o.bool("success") != true) error(o.str("error") ?: "Could not add the MCP server")
+        reloadNativeConfig()
     }
 
     suspend fun removeMcp(name: String): Result<Unit> = runCatching {
         val o = OpenCodeJson.parseToJsonElement(execute(Request.Builder().url(url("/mcp/$name")).delete().build())).obj()
         if (o.bool("success") != true) error(o.str("error") ?: "Could not remove the MCP server")
+        reloadNativeConfig()
     }
 
     /** Adds (or replaces) a remote MCP server for every OpenCode chat. */
@@ -412,6 +483,7 @@ class OpenCodeBridgeClient(private val bridge: AgyBridgeService = AgyBridgeServi
         val o = OpenCodeJson.parseToJsonElement(execute(Request.Builder().url(url("/mcp/$name"))
             .put(OpenCodeJson.encodeToString(JsonElement.serializer(), body).toRequestBody(jsonType)).build())).obj()
         if (o.bool("success") != true) error(o.str("error") ?: "Could not add the MCP server")
+        reloadNativeConfig()
     }
 
     suspend fun customProviders(): Result<List<OpenCodeCustomProvider>> = runCatching {
@@ -427,12 +499,14 @@ class OpenCodeBridgeClient(private val bridge: AgyBridgeService = AgyBridgeServi
         else Request.Builder().url(url("/custom-providers/${p.id}")).put(body).build()
         val r = OpenCodeJson.decodeFromString<CustomProviderResponse>(execute(req))
         if (!r.success) error(r.error ?: "无法保存提供商")
+        reloadNativeConfig()
         r.provider ?: p
     }
 
     suspend fun deleteCustomProvider(id: String): Result<Unit> = runCatching {
         val r = OpenCodeJson.decodeFromString<SimpleResponse>(execute(Request.Builder().url(url("/custom-providers/$id")).delete().build()))
         if (!r.success) error(r.error ?: "无法移除提供商")
+        reloadNativeConfig()
     }
 
     /** Saves a file on the server (the bridge's `/api/upload`: `<project>/.gemini/attachments`); its path there. */
