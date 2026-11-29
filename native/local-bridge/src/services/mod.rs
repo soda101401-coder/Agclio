@@ -1,5 +1,6 @@
 pub mod fs;
 pub mod git;
+mod git_runtime;
 pub mod mcp_memory;
 pub mod projects;
 pub mod ws_hub;
@@ -82,6 +83,7 @@ impl PublicServices {
             .route("/artifacts/{*path}", get(fs::serve_artifact))
             .with_state(fs_state);
 
+        let git_runtime = git_runtime::GitRuntime::new(self.projects_dir.clone());
         let git_router = Router::new()
             .route("/api/git/status", get(git::git_status))
             .route("/api/git/init", post(git::git_init))
@@ -105,7 +107,11 @@ impl PublicServices {
             .route("/api/git/log", get(git::git_log))
             .route("/api/git/commit/details", get(git::git_commit_details))
             .route("/api/git/commit/diff", get(git::git_commit_diff))
-            .route("/api/git/commit/content", get(git::git_commit_content));
+            .route("/api/git/commit/content", get(git::git_commit_content))
+            .route_layer(axum::middleware::from_fn_with_state(git_runtime.clone(), git_runtime::GitRuntime::route));
+        let git_binding_router = Router::new()
+            .route("/api/local/git/bind", post(git_runtime::GitRuntime::bind))
+            .with_state(git_runtime);
 
         let shared_router = Router::new()
             .route("/api/mcp/config", any(mcp_memory::mcp_config))
@@ -128,6 +134,7 @@ impl PublicServices {
             .merge(projects_router)
             .merge(fs_router)
             .merge(git_router)
+            .merge(git_binding_router)
             .merge(shared_router)
             .merge(ws_router)
     }
