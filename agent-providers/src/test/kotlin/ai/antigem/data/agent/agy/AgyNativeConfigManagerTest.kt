@@ -32,6 +32,29 @@ class AgyNativeConfigManagerTest {
     }
 
     @Test
+    fun customizationPathsFollowOfficialScopeAndDoNotAcceptTraversal() {
+        val skill = AgyNativeConfigTarget(AgyNativeConfigKind.SKILL, "review")
+        assertEquals("/root/.gemini/config/skills/review/SKILL.md", skill.path("/root", null))
+        val project = AgyNativeConfigTarget(AgyNativeConfigKind.SKILL, "review", "/work/project")
+        assertEquals("/work/project/.agents/skills/review/SKILL.md", project.path("/root", "/work/project"))
+        val hook = AgyNativeConfigTarget(AgyNativeConfigKind.HOOKS, workspace = "/work/project")
+        assertEquals("/work/project/.agents/hooks.json", hook.path("/root", "/work/project"))
+        val root = AgyNativeConfigTarget(AgyNativeConfigKind.AGENTS_MD, workspace = "/work/project")
+        assertEquals("/work/project/AGENTS.md", root.path("/root", "/work/project"))
+        assertFalse(AgyNativeConfigTarget.validName("../outside"))
+        assertFalse(AgyNativeConfigTarget.validName("a/b"))
+        assertTrue(runCatching { AgyNativeConfigTarget(AgyNativeConfigKind.SETTINGS, workspace = "/work") }.isFailure)
+    }
+
+    @Test
+    fun hookSummaryReportsConfiguredEventsNotExecution() {
+        val entries = checkNotNull(nativeAgyConfigEntries(AgyNativeConfigKind.HOOKS,
+            """{"lint":{"enabled":false,"PostToolUse":[{"matcher":"run_command","hooks":[{"command":"./lint.sh"}]}]}}"""))
+        assertEquals("配置停用 · PostToolUse", entries.single().detail)
+        assertFalse(entries.toString().contains("./lint.sh"))
+    }
+
+    @Test
     fun invalidFilesAreNotInterpretedAsEmptyConfiguration() {
         assertNull(nativeAgyConfigEntries(AgyNativeConfigKind.MCP, """{"mcpServers":[]}"""))
         assertNull(nativeAgyConfigEntries(AgyNativeConfigKind.MCP, """{"mcpServers":{"x":"invalid"}}"""))
