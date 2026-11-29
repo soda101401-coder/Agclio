@@ -54,6 +54,18 @@ class AcpClient private constructor(
     suspend fun newSession(cwd: String, mcpServers: JsonArray = JsonArray(emptyList()), metadata: JsonObject? = null) =
         sessionSetup("session/new", cwd, mcpServers, metadata = metadata)
 
+    val canListSessions: Boolean
+        get() = (capabilities["sessionCapabilities"] as? JsonObject)?.get("list") is JsonObject
+
+    suspend fun listSessions(cursor: String? = null, cwd: String? = null): JsonObject {
+        require(canListSessions) { "ACP agent does not advertise session/list" }
+        require(cwd == null || cwd.startsWith("/")) { "Session directory must be absolute" }
+        return requestObject("session/list", buildJsonObject {
+            if (cursor != null) put("cursor", cursor)
+            if (cwd != null) put("cwd", cwd)
+        })
+    }
+
     val canLoadSession: Boolean get() = capabilities["loadSession"] == JsonPrimitive(true)
 
     val canRestoreSession: Boolean
