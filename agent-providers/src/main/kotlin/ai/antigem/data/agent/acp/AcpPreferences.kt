@@ -49,11 +49,6 @@ class AcpPreferences private constructor(context: Context) {
         mutableProviders.value = providers
     }
 
-    /** Optional editor-supplied MCPs, separate from AGY's native config and plugins. */
-    var agySessionMcpCompatibility: Boolean
-        get() = prefs.getBoolean("agy_session_mcp_compatibility", false)
-        set(value) { prefs.edit().putBoolean("agy_session_mcp_compatibility", value).apply() }
-
     var agyFullAccess: Boolean
         get() = prefs.getBoolean("agy_full_access", false)
         set(value) { prefs.edit().putBoolean("agy_full_access", value).apply() }
@@ -68,7 +63,11 @@ class AcpPreferences private constructor(context: Context) {
 
     fun selection(agent: AgentKind): String {
         // Keep an explicitly chosen protocol, including the old native Hub.
-        prefs.getString(agent.name, null)?.let { return it }
+        prefs.getString(agent.name, null)?.let { saved ->
+            // Preserve Hub; previously selected custom AGY providers no longer
+            // determine the launch of a new AGY conversation.
+            return if (agent == AgentKind.AGY && saved !in setOf("", "acp")) "acp" else saved
+        }
         // Prefer Google's official ACP in the supported independent Linux
         // runtime, regardless of whether the APK retains a legacy Hub asset.
         // Explicit protocol preferences and existing conversation ownership
@@ -88,6 +87,7 @@ class AcpPreferences private constructor(context: Context) {
 
     @Synchronized
     fun select(agent: AgentKind, provider: String) {
+        require(agent != AgentKind.AGY || provider in setOf("", "acp")) { "AGY supports official ACP or Hub only" }
         prefs.edit().putString(agent.name, provider).apply()
     }
 
