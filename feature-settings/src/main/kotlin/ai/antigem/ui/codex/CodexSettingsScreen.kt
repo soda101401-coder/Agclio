@@ -171,7 +171,10 @@ fun CodexSettingsScreen(
     val login by backend.login.collectAsState()
     val mode by backend.prefs.permissionMode.collectAsState()
     val job by backend.cliJob.collectAsState()
-    val jobRunning = job?.running == true
+    val nativeJobs by ai.antigem.data.local.LocalCliJobs.states.collectAsState()
+    val nativeJobsAvailable = ai.antigem.data.local.LocalCliJobs.available(androidx.compose.ui.platform.LocalContext.current)
+    val nativeJob = nativeJobs["codex"].takeIf { nativeJobsAvailable }
+    val jobRunning = nativeJob?.running ?: (job?.running == true)
     var loading by remember { mutableStateOf(false) }
     var restarting by remember { mutableStateOf(false) }
     val remote = ai.antigem.data.preferences.AuthPreferences.currentRemoteMode
@@ -201,7 +204,7 @@ fun CodexSettingsScreen(
         backend.refreshCliJob()
         reload()
     }
-    LaunchedEffect(jobRunning) { if (!jobRunning && job != null) reload() }
+    LaunchedEffect(jobRunning) { if (!jobRunning && (job != null || nativeJob != null)) reload() }
 
     AutoOpenAgentSignIn(login?.loginId, login?.url, enabled = page == CodexSettingsPage.ACCOUNT)
 
@@ -321,9 +324,7 @@ fun CodexSettingsScreen(
                     }
                 }
             }
-            job?.let { j ->
-                ai.antigem.ui.settings.AgentCliJobFeedback(j.kind, j.running, j.exit_code, j.log)
-            }
+            ai.antigem.ui.settings.AgentCliJobFeedback(job?.kind, jobRunning, job?.exit_code, job?.log.orEmpty(), agent = "codex")
         }
 
         // ---- usage
@@ -417,9 +418,7 @@ fun CodexSettingsScreen(
                             if (err == null) ai.antigem.ui.components.ChatToastType.SUCCESS else ai.antigem.ui.components.ChatToastType.ERROR)
                     }
                 })
-            job?.let { j ->
-                ai.antigem.ui.settings.AgentCliJobFeedback(j.kind, j.running, j.exit_code, j.log)
-            }
+            ai.antigem.ui.settings.AgentCliJobFeedback(job?.kind, jobRunning, job?.exit_code, job?.log.orEmpty(), agent = "codex")
             status?.error?.takeIf { state != CodexState.READY }?.let {
                 Spacer(Modifier.height(6.dp))
                 DsHintBanner(text = it, tone = DsStatusTone.DANGER)
