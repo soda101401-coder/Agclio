@@ -78,6 +78,19 @@ TUI：依据官方 CLI Reference，启动指定会话使用 `--conversation <id>
 
 子 Agent：ACP v1 已定义可选 clientCapabilities.subagents、subagent_update、子会话事件与权限请求的归属以及按子会话能力取消；不能只声明 capability 就宣称支持。现有实现尚未完成子会话隔离、审批和消息归属，不能假定 AGY 当前版本会发送该事件。参考 https://agentclientprotocol.com/protocol/v1/subagents 。
 
+## 原生反馈面与社区实现核查（2026-11-30）
+
+- ACP 为主控制接口；Agent、工具、账户、设置和任务调度归 CLI 所有。应用接收原生事件和反馈、提供操作入口。官方 https://antigravity.google/docs/cli/acp/ 。
+- 官方 `agy agents` 是可用 Agent 定义列表，不是当前会话的后台子 Agent 列表。本轮在原生扩展管理加入只读 Agent 页，按主目录或选定工作区执行真实命令，显示原始结果和失败反馈，不启动自定义 Agent，不消耗额外模型请求。当前采用文本输出，未假定 JSON 格式；结构化解析待实际版本验证。
+- 官方 TUI Statusline 接收 JSON（conversation_id、agent_state、model、quota、context_window、subagents、task_count、pending_input_count 等）。这是由 TUI 运行状态触发的脚本接口，不是 ACP 事件订阅或任务控制 API；不假定 ACP 会触发。可研究在独立 TUI 会话使用仅会话级 settings 与本地只读采集脚本，必须确认身份、版本、生命周期、隐私和原有 statusLine 配置；不自动覆盖用户设置。https://antigravity.google/docs/cli/statusline/ 。
+- 官方 Hooks 支持 SessionStart、PreToolUse、PostToolUse、PreInvocation、PostInvocation、Stop。可补充执行反馈，不能冒充完整任务状态，也不通过 Hook 修改提示或授权。不能全局注入未经用户确认的采集脚本。https://antigravity.google/docs/hooks 。
+- Headless stream-json 输入不支持 control_request/control_response 和 CLI 自行处理的 slash commands；不把它当双向 TUI 控制协议。独立的官方本地命令可以单独查询，不额外发送模型 prompt。https://antigravity.google/docs/cli/headless/ 。
+- Remote Control 官方支持浏览器控制 CLI，和 Remote Agents（云端执行）不同。现有 Hub 不等同于官方 Remote Control；尚无已核实的公开第三方控制 API。按用户主动操作开放官方网页，保留真实会话归属。https://antigravity.google/docs/remote-control/ 。
+- 社区参考 T3 Code：https://github.com/pingdotgg/t3code/blob/main/docs/user/providers-antigravity.md 。使用官方 ACP，子 Agent 批次只读显示；其回退通过新会话重发历史，不采用该策略。参考其实际事件归属与工具更新，不盲目复制旧版后台任务补丁。
+- 社区参考 RimZ：https://github.com/rimio-ai/rimz/blob/main/docs/externals/agent-adapter/antigravity-reference.md 。其 1.5.12–1.5.17 的近期运行记录验证 TUI Statusline、Hooks、后台任务与子 Agent 的区别，task_count 不是子 Agent 数量。其私有 transcript / SQLite 及内部服务观察仅作为诊断线索，不作为稳定写入接口。
+- 官方 release notes：https://github.com/google-antigravity/antigravity-cli/releases 。新版修正 ACP 后台任务/子 Agent 尚在运行时过早结束 prompt 的问题；不通过重复发送 prompt 模拟后台唤醒。
+- 未找到官方独立 TUI widget/渲染组件 SDK；TUI 通过已有 PTY 原样承载。当前待办为 ACP 实际子 Agent 事件映射、原生 TUI 会话身份及安全交接、Statusline/Hooks 的受控只读反馈；上述社区参考不等于真机验证。
+
 ## 验收次序
 
 1. ACP 真机：登录、真实模型/档位、消息、计划、工具输出、diff、审批、取消、后台唤醒、上下文和统计。
