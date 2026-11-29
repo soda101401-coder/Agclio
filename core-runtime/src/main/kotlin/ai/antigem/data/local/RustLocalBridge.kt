@@ -160,7 +160,10 @@ object RustLocalBridge {
             PosixFilePermissions.asFileAttribute(PosixFilePermissions.fromString("rwx------"))).toFile()
         val endpoint = File(directory, "endpoint.json")
         try {
-            return startBridge(context, opencodeEndpointFile = endpoint, hostMode = true)
+            val projects = LocalEnvironmentManager.getProjectsDir(context)
+            check(projects.isDirectory || projects.mkdirs()) { "Cannot prepare shared projects directory" }
+            return startBridge(context, workspace = projects, projectsDir = projects,
+                opencodeEndpointFile = endpoint, hostMode = true)
         } catch (failure: Exception) {
             directory.delete()
             throw failure
