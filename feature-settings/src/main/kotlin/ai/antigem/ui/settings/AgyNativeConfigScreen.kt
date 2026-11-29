@@ -72,6 +72,20 @@ internal fun AgyNativeConfigScreen(kind: AgyNativeConfigKind) {
                 "直接管理 AGY 全局 MCP 原生配置。不会通过 ACP 注入工具，也不会测试连接或调用模型。工作区与插件配置仍由 CLI 自己加载。"
             else "直接管理 AGY 官方全局 settings.json。权限规则、沙箱、执行模式及额度相关配置由 CLI 自己解释；不修改 Android 或 Hub 权限。")
             snapshot?.let { state ->
+                val entries = remember(state) {
+                    ai.antigem.data.agent.agy.nativeAgyConfigEntries(kind, state.text)
+                }
+                if (entries == null) {
+                    DsHintBanner(text = "现有配置无法解析。可在原生编辑区修正，不会自动覆盖文件。", tone = DsStatusTone.DANGER)
+                } else if (entries.isNotEmpty()) {
+                    DsSectionHeader(if (kind == AgyNativeConfigKind.MCP) "已配置服务器" else "当前原生设置")
+                    DsSettingsGroup(entries.size) { index ->
+                        val entry = entries[index]
+                        DsSettingsRow(title = entry.name, subtitle = entry.detail)
+                    }
+                } else if (kind == AgyNativeConfigKind.MCP) {
+                    DsHintBanner(text = "全局配置中没有 MCP 服务器。项目及插件自带的服务器不在此列表中。")
+                }
                 DsGroupedCard {
                     Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Text(state.path, style = MaterialTheme.typography.bodySmall)
@@ -88,7 +102,7 @@ internal fun AgyNativeConfigScreen(kind: AgyNativeConfigKind) {
                             DsActionPair(secondaryLabel = "重新读取", primaryLabel = "保存",
                                 onSecondary = { if (draft != state.text) confirmReload = true else perform(false) },
                                 onPrimary = { confirmSave = true },
-                                primaryEnabled = !busy && draft != state.text)
+                                primaryEnabled = !busy && draft != state.text, secondaryEnabled = !busy)
                         }
                     }
                 }
