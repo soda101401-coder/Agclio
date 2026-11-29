@@ -171,27 +171,38 @@ object NativeCliTuiLauncher {
         }
         val nativeOpenCode = agent == AgentKind.OPENCODE &&
             ai.antigem.data.local.RustOpenCodeRuntime.managesLocal(context)
+        val nativeCodex = agent == AgentKind.CODEX &&
+            ai.antigem.data.local.RustCodexRuntime.managesLocal(context)
         val ptyId = "native-cli-${agent.name.lowercase()}-${UUID.randomUUID().toString().take(8)}"
 
         return try {
             val target = if (nativeOpenCode)
                 ai.antigem.data.local.RustOpenCodeRuntime.terminalTarget(context) else null
+            // Match the native backend's executable and runtime. This is a resume handoff,
+            // not a simultaneous app-server attachment.
+            val codex = if (nativeCodex)
+                ai.antigem.data.local.RustCodexRuntime.binding(context)
+                    ?: error("Codex is not available in the selected runtime.")
+                else null
+            val codexDir = codex?.let {
+                ai.antigem.data.local.RustCodexRuntime.workingDirectory(context, it.runtime, workingDir)
+            }
             val launchCommand = buildLaunchCommand(
                 agent = agent,
                 sessionId = effectiveSessionId,
-                workingDir = resolvedDir,
+                workingDir = codexDir ?: resolvedDir,
                 serverUrl = target?.serverUrl,
-                binaryOverride = target?.executable ?: binaryOverride
+                binaryOverride = codex?.executable ?: target?.executable ?: binaryOverride
             )
             LocalTerminalManager.openDedicatedSession(
                 context = context,
                 id = ptyId,
                 title = capability.displayName,
                 tmuxSessionName = "antigem_cli_${agent.name.lowercase()}_${System.currentTimeMillis() % 100000}",
-                workingDirectory = resolvedDir,
+                workingDirectory = codexDir ?: resolvedDir,
                 command = launchCommand,
-                localRuntime = target?.runtime,
-                environment = target?.environment.orEmpty()
+                localRuntime = codex?.runtime ?: target?.runtime,
+                environment = codex?.environment ?: target?.environment.orEmpty()
             )
         } catch (cancellation: CancellationException) {
             throw cancellation

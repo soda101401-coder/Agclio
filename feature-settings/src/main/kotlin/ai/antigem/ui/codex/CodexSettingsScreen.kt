@@ -158,7 +158,12 @@ fun CodexSettingsScreen(
             Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(SettingsDesign.PageGutter),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            ai.antigem.ui.settings.AgentSkillsPanel(ai.antigem.domain.model.AgentKind.CODEX, AppColors.primary)
+            var inventoryRevision by remember { mutableStateOf(0) }
+            CodexNativeSkillsPanel(backend, inventoryRevision)
+            ai.antigem.ui.settings.AgentSkillsPanel(AgentKind.CODEX, AppColors.primary) {
+                inventoryRevision++
+                backend.refreshSkills()
+            }
         }
         return
     }
@@ -457,4 +462,62 @@ private fun LimitRow(w: CodexLimitWindow) {
         tone = tone
     )
     resets?.let { Text(it, style = AntiGemDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 3.dp)) }
+}
+
+/** Official effective inventory; the shared panel handles file import/update/remove. */
+@Composable
+private fun CodexNativeSkillsPanel(backend: CodexChatBackend, inventoryRevision: Int) {
+    val scope = rememberCoroutineScope()
+    var skills by remember { mutableStateOf<List<CodexChatBackend.NativeSkill>>(emptyList()) }
+    var busy by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf<String?>(null) }
+    suspend fun reload() {
+        busy = true
+        error = null
+        try {
+            backend.nativeSkills().onSuccess { skills = it }.onFailure {
+                skills = emptyList()
+                error = it.message ?: "无法读取 Codex 原生技能"
+            }
+        } finally { busy = false }
+    }
+    LaunchedEffect(backend, inventoryRevision) { reload() }
+    SettingsContentCard {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("Codex 原生技能", style = AntiGemDesign.typography.rowTitle, modifier = Modifier.weight(1f))
+            DsIconButton(icon = DsRoundedIcons.Refresh, label = "刷新", enabled = !busy,
+                loading = busy, onClick = { scope.launch { reload() } })
+        }
+        error?.let { Text(it, style = AntiGemDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.error) }
+        if (!busy && error == null && skills.isEmpty()) {
+            Text("当前工作区没有发现技能", style = AntiGemDesign.typography.rowSubtitle)
+        }
+        skills.forEach { skill ->
+            Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text(skill.name, style = AntiGemDesign.typography.rowTitle)
+                    Text(listOfNotNull(skill.scope, skill.path).joinToString(" · "),
+                        style = AntiGemDesign.typography.rowSubtitle, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    if (skill.description.isNotBlank()) Text(skill.description,
+                        style = AntiGemDesign.typography.rowSubtitle, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                }
+                Spacer(Modifier.width(8.dp))
+                val enabled = skill.enabled
+                DsButton(text = when (enabled) { true -> "停用"; false -> "启用"; null -> "未知" },
+                    kind = DsButtonKind.OUTLINE, enabled = !busy && enabled != null,
+                    onClick = {
+                        if (!busy && enabled != null) {
+                            busy = true
+                            scope.launch {
+                                try {
+                                    backend.setNativeSkillEnabled(skill.path, !enabled)
+                                        .onSuccess { reload() }
+                                        .onFailure { error = it.message ?: "无法修改技能状态" }
+                                } finally { busy = false }
+                            }
+                        }
+                    })
+            }
+        }
+    }
 }

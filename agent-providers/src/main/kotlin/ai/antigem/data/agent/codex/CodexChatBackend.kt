@@ -1192,28 +1192,49 @@ class CodexChatBackend(
 
     private var skillsJob: Job? = null
 
-    /**
-     * Codex's skills (`skills/list`) for the "/" menu: the user's, the plugins' and the open chat's project ones (else the
-     * active project's). [force] makes Codex read the skill folders again (a skill was added, or the menu opened).
-     */
+    data class NativeSkill(
+        val name: String, val path: String, val description: String,
+        val scope: String?, val enabled: Boolean?
+    )
+
+    /** Effective inventory from the official server, independent of the shared file installer. */
+    suspend fun nativeSkills(force: Boolean = true): Result<List<NativeSkill>> = runCatching {
+        val cwd = store.currentConversation.value?.takeIf { it.agent == AgentKind.CODEX }?.let { executionDirectory(it) }
+            ?: ai.antigem.data.daemon.IdeDaemonManager.activeProject.value?.path?.removePrefix("file://")?.takeIf { it.startsWith("/") }
+        val res = client.rpc("skills/list", buildJsonObject {
+            cwd?.let { put("cwds", JsonArray(listOf(JsonPrimitive(it)))) }
+            if (force) put("forceReload", true)
+        }).getOrThrow()
+        val entries = res.obj().a("data") ?: error("Codex returned no skills inventory.")
+        entries.mapNotNull { it.obj() }.flatMap { entry ->
+            entry.a("skills").orEmpty().mapNotNull { it.obj() }
+        }.mapNotNull { skill ->
+            val name = skill.str("name") ?: return@mapNotNull null
+            val path = skill.str("path") ?: return@mapNotNull null
+            NativeSkill(name, path, skill.str("shortDescription")?.ifBlank { null }
+                ?: skill.str("description").orEmpty(), skill.str("scope"),
+                skill.str("enabled")?.toBooleanStrictOrNull())
+        }.distinctBy { it.path }
+    }.onFailure { if (it is kotlinx.coroutines.CancellationException) throw it }
+
+    suspend fun setNativeSkillEnabled(path: String, enabled: Boolean): Result<Unit> =
+        client.rpc("skills/config/write", buildJsonObject {
+            put("path", path)
+            put("enabled", enabled)
+        }).map { refreshSkills(force = true) }
+            .onFailure { if (it is kotlinx.coroutines.CancellationException) throw it }
+
+    /** The slash menu and settings use the same native inventory. */
     fun refreshSkills(force: Boolean = true) {
         skillsJob?.cancel()
         skillsJob = backendScope.launch {
-            val cwd = store.currentConversation.value?.takeIf { it.agent == AgentKind.CODEX }?.let { workspacePath(it) }
-                ?: ai.antigem.data.daemon.IdeDaemonManager.activeProject.value?.path?.removePrefix("file://")?.takeIf { it.startsWith("/") }
-            val res = client.rpc("skills/list", buildJsonObject {
-                cwd?.let { put("cwds", JsonArray(listOf(JsonPrimitive(it)))) }
-                if (force) put("forceReload", true)
-            }).getOrNull() ?: return@launch
-            val skills = res.obj().a("data").orEmpty().mapNotNull { it.obj() }.flatMap { e -> e.a("skills").orEmpty().mapNotNull { it.obj() } }
-                .filter { it.str("enabled") != "false" }
-                .distinctBy { it.str("name") }
-            skillPaths = skills.mapNotNull { sk -> sk.str("name")?.let { n -> sk.str("path")?.let { n to it } } }.toMap()
-            _slashCommands.value = BUILTIN_COMMANDS + skills.mapNotNull { sk ->
-                val n = sk.str("name") ?: return@mapNotNull null
+            val skills = nativeSkills(force).getOrNull()?.filter { it.enabled != false }
+                ?.distinctBy { it.name } ?: return@launch
+            skillPaths = skills.associate { it.name to it.path }
+            _slashCommands.value = BUILTIN_COMMANDS + skills.map { skill ->
                 ai.antigem.data.remote.SlashCommandItem(
-                    name = n, command = "/$n",
-                    description = sk.str("shortDescription")?.ifBlank { null } ?: sk.str("description").orEmpty(),
+                    name = skill.name, command = "/${skill.name}",
+                    description = skill.description,
                     type = "skill", argumentHint = "要做什么"
                 )
             }
