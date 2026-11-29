@@ -49,12 +49,12 @@ object RustOpenCodeRuntime {
             RuntimeEnvironments.independentDistro(RuntimeEnvironments.current(context))?.libc == RuntimeLibc.GLIBC &&
             !LocalServerManager.hasServerScript(context)
 
-    private fun enabled(context: Context): Boolean =
+    fun isAgentEnabled(context: Context): Boolean =
         !AgentPreferences.hasChosenSync(context) || AgentKind.OPENCODE in AgentPreferences.enabledSync(context)
 
     private fun selected(context: Context): RuntimeEnvironment.IndependentLinux {
         check(managesLocal(context)) { "Independent OpenCode is unavailable for this connection" }
-        check(enabled(context)) { "OpenCode is disabled in Agent settings" }
+        check(isAgentEnabled(context)) { "OpenCode is disabled in Agent settings" }
         val runtime = RuntimeEnvironments.current(context) as RuntimeEnvironment.IndependentLinux
         check(runtime.isInstalled && runtime.supportsStdio) { "当前运行环境未安装或不支持执行 OpenCode。" }
         return runtime
@@ -72,11 +72,16 @@ object RustOpenCodeRuntime {
     private fun stopLocked() {
         val binding = active ?: return
         active = null
-        binding.host.clearOpenCodeEndpoint()
-        binding.handle.terminateTree()
+        try {
+            binding.host.clearOpenCodeEndpoint()
+        } finally {
+            binding.handle.terminateTree()
+        }
     }
 
-    suspend fun stop() = withContext(Dispatchers.IO) { lock.withLock { stopLocked() } }
+    suspend fun stopIfDisabled(context: Context) = withContext(Dispatchers.IO) {
+        lock.withLock { if (!isAgentEnabled(context)) stopLocked() }
+    }
 
     internal suspend fun applyRuntimeSelection(apply: suspend () -> Unit) {
         lock.withLock {
@@ -145,21 +150,26 @@ object RustOpenCodeRuntime {
                     if (ready) break
                     delay(300)
                 }
-                check(ready && handle.process.isAlive && host.isAlive && enabled(app)) {
+                check(ready && handle.process.isAlive && host.isAlive && isAgentEnabled(app)) {
                     "OpenCode 未能通过启动健康检查。"
                 }
                 host.publishOpenCodeEndpoint(port, password)
                 val binding = Binding(runtime.identity, version, executable, host, handle)
                 active = binding
                 scope.launch {
-                    while (handle.process.isAlive && host.isAlive && enabled(app) &&
-                        RuntimeEnvironments.current(app).identity == binding.runtime && managesLocal(app)) delay(1_000)
-                    lock.withLock { if (active === binding) stopLocked() }
+                    try {
+                        while (handle.process.isAlive && host.isAlive && isAgentEnabled(app) &&
+                            RuntimeEnvironments.current(app).identity == binding.runtime && managesLocal(app)) delay(1_000)
+                    } finally {
+                        lock.withLock {
+                            if (active === binding) runCatching { stopLocked() }
+                        }
+                    }
                 }
                 host
             } catch (failure: Exception) {
-                host.clearOpenCodeEndpoint()
-                handle.terminateTree()
+                runCatching { host.clearOpenCodeEndpoint() }
+                runCatching { handle.terminateTree() }
                 throw failure
             }
         }
