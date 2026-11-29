@@ -189,11 +189,11 @@ impl Codex {
         let stopping = shutdown.subscribe();
         tokio::spawn(async move {
             let mut line = Vec::new();
-            loop {
+            let reason = loop {
                 line.clear();
                 let mut bounded = (&mut reader).take(MAX_LINE as u64 + 1);
                 let read = tokio::select! {
-                    _ = crate::wait_for_shutdown(stopping.clone()) => break,
+                    _ = crate::wait_for_shutdown(stopping.clone()) => break None,
                     result = bounded.read_until(b'\n', &mut line) => result,
                 };
                 match read {
@@ -202,18 +202,20 @@ impl Codex {
                             Ok(value) if value.is_object() => receiver.receive(value).await,
                             // Do not silently skip a corrupted protocol frame,
                             // which could have carried a completion or approval.
-                            _ => break,
+                            _ => break Some("Invalid Codex JSON-RPC frame"),
                         }
                     }
-                    _ => break,
+                    Ok(0) => break Some("Codex CLI closed its protocol output"),
+                    Ok(_) => break Some("Codex JSON-RPC frame exceeded limit"),
+                    Err(_) => break Some("Codex protocol stream read failed"),
                 }
-            }
+            };
             {
                 let mut session = receiver.inner.lock().await;
                 session.running = false;
                 session.calls.clear();
                 session.pending.clear();
-                let frame = receiver.state_frame(&session, "exited");
+                let frame = receiver.state_frame(&session, "exited", reason);
                 let _ = receiver.events.send(frame);
             }
             // Keep the supervisor alive to reap the owned process tree.
@@ -262,6 +264,7 @@ impl Codex {
             _ => {
                 // A partially written line cannot share the pipe with a later RPC.
                 writer.take();
+                self.stop_requested.send_replace(true);
                 Err(io::Error::other("Codex input failed or timed out"))
             }
         }
@@ -365,8 +368,8 @@ impl Codex {
         let _ = self.events.send(frame);
     }
 
-    fn state_frame(&self, state: &Session, event: &str) -> Arc<str> {
-        json!({"type": "bridge_state", "event": event, "state": {
+    fn state_frame(&self, state: &Session, event: &str, error: Option<&str>) -> Arc<str> {
+        json!({"type": "bridge_state", "event": event, "error": error, "state": {
             "running": state.running, "generation": self.generation, "next_seq": state.next_seq,
             "buffer_start": state.events.front().map_or(state.next_seq, |entry| entry.0),
             "pending": state.pending.values().map(|(_, pending)| pending).collect::<Vec<_>>(),
@@ -529,7 +532,7 @@ async fn websocket(
         let (mut live, frames) = {
             let session = codex.inner.lock().await;
             let live = codex.events.subscribe();
-            let mut frames = vec![codex.state_frame(&session, "attached")];
+            let mut frames = vec![codex.state_frame(&session, "attached", None)];
             if let Some(since) = since {
                 frames.extend(session.events.iter().filter(|(seq, _)| *seq >= since).map(|(_, frame)| frame.clone()));
             }
