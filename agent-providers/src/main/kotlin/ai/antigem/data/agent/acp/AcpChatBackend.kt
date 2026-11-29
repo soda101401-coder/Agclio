@@ -934,7 +934,8 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
         val client = executor.client ?: return
         val session = stateOrNull(id) ?: return
         if (!session.canSteer || text.isBlank() || executor.steering?.isActive == true ||
-            executor.cancel?.isActive == true || session.approvals.isNotEmpty() || session.elicitations.isNotEmpty()) return
+            executor.cancel?.isActive == true || session.elicitations.isNotEmpty() ||
+            (session.transcript.provider.id == "agy" && session.approvals.isNotEmpty())) return
         val turn = executor.turn
         val chain = executor.nativePromptChain
         change(id) { it.copy(canSteer = false) }
@@ -1361,7 +1362,7 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
             )
             executor.restoring = conversation.sessionId.isNotBlank() && !newNativeSession
             executor.backgroundMessageId = null
-            if (newNativeSession) executor.pendingSessionUpdates = emptyList()
+            if (newNativeSession || conversation.sessionId.isBlank()) executor.pendingSessionUpdates = emptyList()
             executor.replay.clear()
             // AGY owns its tools, MCP configuration and permissions. Do not send
             // third-party filter metadata or inject client tools, even on restore.
@@ -1371,6 +1372,9 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
                 else client.newSession(directory, mcpServers)
             val sessionId = setup.str("sessionId") ?: conversation.sessionId.takeIf { executor.restoring }
             require(!sessionId.isNullOrBlank()) { "ACP Agent 未返回会话标识" }
+            check(record.provider.id != "agy" || !executor.restoring || sessionId == conversation.sessionId) {
+                "AGY 恢复返回了不同的原生会话标识，已停止连接，不会自动替换会话。"
+            }
             setup = restoreMode(client, record, sessionId, setup)
             if (record.provider.id == "agy") {
                 publishAgyAccount(accountSnapshot(client, runtime.id,
@@ -1402,7 +1406,7 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
             val pendingUpdates = executor.pendingSessionUpdates.orEmpty()
             executor.pendingSessionUpdates = null
             for (envelope in pendingUpdates) {
-                if (envelope.obj("params")?.str("sessionId") == sessionId) update(id, executor, envelope)
+                if (acpEnvelopeHasSession(envelope, sessionId)) update(id, executor, envelope)
             }
             executor.client = client
             return client
@@ -1453,7 +1457,8 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
         val accepted = withContext(Dispatchers.Main.immediate) {
             val current = stateOrNull(id)
             if (executors[id] !== executor || executor.connectionRevision != revision || current == null ||
-                request.obj("params")?.str("sessionId") != current.transcript.conversation.sessionId
+                !acpEnvelopeHasSession(request, current.transcript.conversation.sessionId) ||
+                (current.transcript.provider.id == "agy" && (executionUnavailable(id) != null || agyAuthOperation != null))
             ) false
             else {
                 change(id) { it.copy(approvals = it.approvals + approval) }
@@ -1528,16 +1533,13 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
         if (envelope.str("method") == "session/update" && executor.pendingSessionUpdates != null) {
             // Session setup may emit usage/config updates before returning its ID.
             // Keep them separate until the replacement session actually succeeds.
-            if (update?.str("sessionUpdate") in setOf("usage_update", "config_option_update",
-                    "available_commands_update", "current_mode_update", "session_info_update")) {
-                executor.pendingSessionUpdates = recentAcpUpdates(executor.pendingSessionUpdates.orEmpty() + envelope)
-            }
+            executor.pendingSessionUpdates = stageAcpSetupUpdate(executor.pendingSessionUpdates.orEmpty(), envelope)
             return
         }
         change(id) { state ->
             val transcript = state.transcript
             val sessionId = transcript.conversation.sessionId
-            if (envelope.str("method") == "session/update" && sessionId.isNotBlank() && params?.str("sessionId") != sessionId) return@change state
+            if (envelope.str("method") == "session/update" && !acpEnvelopeHasSession(envelope, sessionId)) return@change state
             val setup = when (update?.str("sessionUpdate")) {
                 "config_option_update" -> if (update["configOptions"] is JsonArray)
                     JsonObject(transcript.setup.orEmpty() + ("configOptions" to update.getValue("configOptions")))
@@ -1559,7 +1561,7 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
                     } ?: transcript.conversation.updatedAt
                 )
             } else transcript.conversation
-            if (executor.restoring && update != null) replay(id, executor.replay, update)
+            if (executor.restoring && update != null) replay(id, executor.replay, update, transcript.provider.id == "agy")
             val toolOwner = if (!executor.restoring && transcript.provider.id == "agy" && update != null)
                 acpToolUpdateOwnerIndex(transcript.messages, update, transcript.previousMessageCount) else -1
             val messages = when {
@@ -1610,7 +1612,16 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
         }
     }
 
-    private fun replay(id: String, history: MutableList<ChatMessage>, update: JsonObject) {
+    private fun replay(id: String, history: MutableList<ChatMessage>, update: JsonObject, routeNativeTools: Boolean) {
+        if (routeNativeTools) {
+            val owner = acpToolUpdateOwnerIndex(history, update, 0)
+            if (owner >= 0) {
+                val original = history[owner]
+                history[owner] = reduceMessage(original.copy(isStreaming = true), update)
+                    .copy(isStreaming = original.isStreaming)
+                return
+            }
+        }
         val type = update.str("sessionUpdate")
         val role = when (type) {
             "user_message_chunk" -> MessageRole.USER

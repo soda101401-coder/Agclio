@@ -13,6 +13,23 @@ private fun JsonObject.text(key: String) = (get(key) as? JsonPrimitive)?.content
 private fun JsonObject.obj(key: String) = get(key) as? JsonObject
 private fun JsonObject.objects(key: String) = (get(key) as? JsonArray).orEmpty().filterIsInstance<JsonObject>()
 
+/** Identity comes from the protocol envelope, not from an ID mentioned in tool content. */
+internal fun acpEnvelopeHasSession(envelope: JsonObject, sessionId: String): Boolean =
+    sessionId.isNotBlank() && envelope.obj("params")?.text("sessionId") == sessionId
+
+/** Stage setup metadata by both native session and event type until session/new returns its ID. */
+internal fun stageAcpSetupUpdate(pending: List<JsonObject>, envelope: JsonObject): List<JsonObject> {
+    if (envelope.text("method") != "session/update") return pending
+    val params = envelope.obj("params") ?: return pending
+    val sessionId = params.text("sessionId")?.takeIf { it.isNotBlank() } ?: return pending
+    val type = params.obj("update")?.text("sessionUpdate") ?: return pending
+    if (type !in setOf("usage_update", "config_option_update", "available_commands_update",
+            "current_mode_update", "session_info_update")) return pending
+    return (pending.filterNot {
+        acpEnvelopeHasSession(it, sessionId) && it.obj("params")?.obj("update")?.text("sessionUpdate") == type
+    } + envelope).takeLast(32)
+}
+
 internal fun projectAcpBlocks(before: ChatMessage, after: ChatMessage, event: JsonObject): ChatMessage {
     val type = event.text("sessionUpdate")
     val blocks = before.structuredBlocks.toMutableList()

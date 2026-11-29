@@ -58,7 +58,9 @@ internal fun AcpChatBackend.SessionState.mapControls(connected: Boolean): AcpCha
         }
     }
     fun update(type: String) = transcript.updates.asReversed().firstNotNullOfOrNull {
-        it.obj("params")?.obj("update")?.takeIf { update -> update.text("sessionUpdate") == type }
+        if (acpEnvelopeHasSession(it, transcript.conversation.sessionId))
+            it.obj("params")?.obj("update")?.takeIf { update -> update.text("sessionUpdate") == type }
+        else null
     }
     val usage = update("usage_update")
     val used = usage?.text("used")?.toLongOrNull()

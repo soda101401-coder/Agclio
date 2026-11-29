@@ -47,8 +47,8 @@ TUI：依据官方 CLI Reference，启动指定会话使用 `--conversation <id>
 | 功能域 | 当前实现 / 下一步 | 交付边界 |
 | --- | --- | --- |
 | 账号与模型 | ACP initialize/auth、会话 configOptions、model/mode/effort 选择、/usage JSON；复用原有账号和额度界面 | 已有源码，真实账号、全部模型、各档位、重置窗口、API key 无额度场景需实测 |
-| 消息与执行 | ACP prompt/cancel/steering、文本/思考、工具输入输出、审批、附件能力协商（图片、音频及 AGY 声明 embeddedContext 时的 UTF-8 文本资源，总计最多 1 MiB） | 已有源码，原生错误、停止、后台工作与输出完整性待实测 |
-| 计划、差异、用量 | ACP plan、tool content diff、有序结构化块、usage_update 与 prompt usage、会话累计接统一组件 | 本轮接入，按返回字段区分未知值；单轮累计范围和缓存/思考重叠待实测 |
+| 消息与执行 | ACP prompt/cancel/steering、文本/思考、工具输入输出、审批、附件能力协商（图片、音频及 AGY 声明 embeddedContext 时的 UTF-8 文本资源，总计最多 1 MiB）；AGY 1.5+ 原生 prompt 追加、请求交接、取消监管及迟到工具事件归属 | 源码已接入，正常回合结束保留原生未完成状态；后台全空闲判断、无前台请求的取消、全部错误和真机输出完整性待验证 |
+| 计划、差异、用量 | ACP plan、tool content diff、有序结构化块、usage_update 与 prompt usage、会话累计接统一组件；迟到工具状态同步到原消息和 diff | 按返回字段区分未知值；追加指令前的原生请求结果保留在 trace 中，未合计未经确认的统计范围；单轮累计及缓存/思考重叠待实测 |
 | 动态命令 | available_commands_update 提供名称、描述、参数提示；只将已协商命令送当前 ACP 会话 | 本轮补全元数据，逐命令确认官方支持；未声明命令不视作 ACP 可执行 |
 | 会话管理 | 新建、已有会话 load/resume、应用本地归档/名称及记录；官方 session/list 分页读取已接入 AGY ACP 账号页的主动同步，导入到现有历史列表；session_info_update 标题与时间、current_mode_update 已接入 | 仅导入支持 load 且账号、环境与 cwd 可确认的会话；真实历史恢复待验收，fork/rewind/delete 与 conversations list/clean/compact 待核查，危险操作需确认，不将本地删除当原生删除 |
 | 上下文管理 | 实时窗口使用已映射；/compact、/context 只依据动态声明及原生返回 | 待核实压缩通知、阈值、详细 token 分类；不能用独立新会话的数据替代当前会话 |
@@ -76,7 +76,7 @@ TUI：依据官方 CLI Reference，启动指定会话使用 `--conversation <id>
 
 本轮额外接入：官方 ACP --disable-telemetry 启动参数；按 embeddedContext 能力声明发送用户已选择的小型 UTF-8 文本附件为 ACP resource 内容块（总计 1 MiB，不能嵌入者仍沿用现有路径方式，未声称所有格式/环境可访问）；官方合作伙伴插件市场安装入口。参考 https://antigravity.google/docs/ide/extensions/acp/ 、https://agentclientprotocol.com/protocol/v1/content 、https://antigravity.google/docs/marketplace/ 。
 
-子 Agent：ACP v1 已定义可选 clientCapabilities.subagents、subagent_update、子会话事件与权限请求的归属以及按子会话能力取消；不能只声明 capability 就宣称支持。现有实现尚未完成子会话隔离、审批和消息归属，不能假定 AGY 当前版本会发送该事件。参考 https://agentclientprotocol.com/protocol/v1/subagents 。
+子 Agent：ACP v1 由 Client 声明可选 clientCapabilities.subagents；没有对应的 Agent 初始化能力字段。Agent 可通过首个 subagent_update 公开子会话，以父会话外层 ID 与子会话 update.sessionId 建立归属。已有严格根会话 ID 绑定、配置/用量按已绑定会话过滤和历史工具归属整改；子会话注册、独立记录、权限/问答及 session_message 投影尚未实现，所以不提前声明 capability，也不假定 AGY 当前版本会公开子会话。子会话只能使用其实际声明的 cancel 控制，不能直接 session/load、resume 或 prompt。参考 https://agentclientprotocol.com/protocol/v1/subagents 。
 
 ## 原生反馈面与社区实现核查（2026-11-30）
 
@@ -86,7 +86,7 @@ TUI：依据官方 CLI Reference，启动指定会话使用 `--conversation <id>
 - 官方 Hooks 支持 SessionStart、PreToolUse、PostToolUse、PreInvocation、PostInvocation、Stop。可补充执行反馈，不能冒充完整任务状态，也不通过 Hook 修改提示或授权。不能全局注入未经用户确认的采集脚本。https://antigravity.google/docs/hooks 。
 - Headless stream-json 输入不支持 control_request/control_response 和 CLI 自行处理的 slash commands；不把它当双向 TUI 控制协议。独立的官方本地命令可以单独查询，不额外发送模型 prompt。https://antigravity.google/docs/cli/headless/ 。
 - Remote Control 官方支持浏览器控制 CLI，和 Remote Agents（云端执行）不同。现有 Hub 不等同于官方 Remote Control；尚无已核实的公开第三方控制 API。按用户主动操作开放官方网页，保留真实会话归属。https://antigravity.google/docs/remote-control/ 。
-- 社区参考 T3 Code：https://github.com/pingdotgg/t3code/blob/main/docs/user/providers-antigravity.md 。使用官方 ACP，子 Agent 批次只读显示；其回退通过新会话重发历史，不采用该策略。参考其实际事件归属与工具更新，不盲目复制旧版后台任务补丁。
+- 社区参考 T3 Code（df2cbe39616c51c8b41c776edbec3bd59c3e3dea）：AntigravityAcpSupport.ts、AntigravityProtocol.ts、AntigravityAdapterV2.ts、AntigravityChildWork.ts 及 provider-acp/adapter.ts。AGY 1.5+ 通过后续 session/prompt 转移执行；按请求交接保留工具状态，不复制其自定义后台等待工具、系统提示或自动重发历史。子 Agent / Swarm 依实际原生记录只读补充，不硬编码 T3 自有 profile 目录，不写原生数据库。https://github.com/pingdotgg/t3code/tree/df2cbe39616c51c8b41c776edbec3bd59c3e3dea 。
 - 社区参考 RimZ：https://github.com/rimio-ai/rimz/blob/main/docs/externals/agent-adapter/antigravity-reference.md 。其 1.5.12–1.5.17 的近期运行记录验证 TUI Statusline、Hooks、后台任务与子 Agent 的区别，task_count 不是子 Agent 数量。其私有 transcript / SQLite 及内部服务观察仅作为诊断线索，不作为稳定写入接口。
 - 官方 release notes：https://github.com/google-antigravity/antigravity-cli/releases 。新版修正 ACP 后台任务/子 Agent 尚在运行时过早结束 prompt 的问题；不通过重复发送 prompt 模拟后台唤醒。
 - 未找到官方独立 TUI widget/渲染组件 SDK；TUI 通过已有 PTY 原样承载。当前待办为 ACP 实际子 Agent 事件映射、原生 TUI 会话身份及安全交接、Statusline/Hooks 的受控只读反馈；上述社区参考不等于真机验证。
@@ -106,4 +106,4 @@ TUI：依据官方 CLI Reference，启动指定会话使用 `--conversation <id>
 - https://github.com/agentclientprotocol/agent-client-protocol/tree/main/docs/protocol/v1
 - https://github.com/agentclientprotocol/acp-tck
 
-已接入结构化事件投影及原生扩展管理源码，移除旧工具探测、静态目录及第三方过滤协议。未构建、未运行测试、未完成真机验收；不宣称 AGY 全功能已完成。
+已接入结构化事件投影及原生扩展管理源码，移除旧工具探测、静态目录及第三方过滤协议。ACP 原生请求交接、历史工具回写、取消监管、根会话身份过滤及对应回归测试源码已接入。子 Agent、Statusline/Hooks、完整 MCP 实时状态、完整额度统计及 TUI 同会话交接尚未完成。未构建、未运行测试、未完成真机验收；不宣称 AGY 全功能已完成。

@@ -36,8 +36,9 @@ class AcpChatControlsTest {
         val state = state(
             """{"models":{"currentModelId":"old","availableModels":[{"modelId":"old","name":"Legacy"}]}}""",
             listOf(
-                """{"params":{"update":{"sessionUpdate":"usage_update","used":16,"size":128}}}""",
-                """{"params":{"update":{"sessionUpdate":"available_commands_update","availableCommands":[{"name":"compact"}]}}}""",
+                """{"params":{"sessionId":"native","update":{"sessionUpdate":"usage_update","used":16,"size":128}}}""",
+                """{"params":{"sessionId":"native","update":{"sessionUpdate":"available_commands_update","availableCommands":[{"name":"compact"}]}}}""",
+                """{"params":{"sessionId":"foreign","update":{"sessionUpdate":"usage_update","used":999,"size":1000}}}""",
             ),
         ).copy(busy = true, connecting = true)
         val controls = state.mapControls(connected = false).controls
@@ -83,7 +84,7 @@ class AcpChatControlsTest {
 
     private fun state(setup: String, updates: List<String> = emptyList()) = AcpChatBackend.SessionState(
         AcpChatBackend.Transcript(
-            Conversation(),
+            Conversation(sessionId = "native"),
             AcpProvider("test", "Test", listOf("test")),
             setup = objectOf(setup),
             updates = updates.map(::objectOf),

@@ -30,6 +30,23 @@ class AcpEventProjectionTest {
     }
 
     @Test
+    fun setupMetadataCannotBeAttributedUntilNativeSessionIsKnown() {
+        val root = event("""{"method":"session/update","params":{"sessionId":"root","update":{"sessionUpdate":"usage_update","used":12}}}""")
+        val foreign = event("""{"method":"session/update","params":{"sessionId":"foreign","update":{"sessionUpdate":"usage_update","used":999}}}""")
+        val missing = event("""{"method":"session/update","params":{"update":{"sessionUpdate":"usage_update","used":999}}}""")
+        val tool = event("""{"method":"session/update","params":{"sessionId":"root","update":{"sessionUpdate":"tool_call","toolCallId":"t"}}}""")
+        var pending = stageAcpSetupUpdate(emptyList(), root)
+        pending = stageAcpSetupUpdate(pending, foreign)
+        pending = stageAcpSetupUpdate(pending, missing)
+        pending = stageAcpSetupUpdate(pending, tool)
+        assertEquals(listOf(root, foreign), pending)
+        assertEquals(listOf(root), pending.filter { acpEnvelopeHasSession(it, "root") })
+        assertTrue(pending.none { acpEnvelopeHasSession(it, "") })
+        val replacement = event("""{"method":"session/update","params":{"sessionId":"root","update":{"sessionUpdate":"usage_update","used":20}}}""")
+        assertEquals(listOf(foreign, replacement), stageAcpSetupUpdate(pending, replacement))
+    }
+
+    @Test
     fun nativePromptEndPreservesRunningToolAndLateUpdateFindsOriginalMessage() {
         val tool = ToolCall(id = "daemon", command = "server", status = "RUNNING")
         val initial = message()
