@@ -49,6 +49,11 @@ class AcpPreferences private constructor(context: Context) {
         mutableProviders.value = providers
     }
 
+    /** Optional editor-supplied MCPs, separate from AGY's native config and plugins. */
+    var agySessionMcpCompatibility: Boolean
+        get() = prefs.getBoolean("agy_session_mcp_compatibility", false)
+        set(value) { prefs.edit().putBoolean("agy_session_mcp_compatibility", value).apply() }
+
     var agyFullAccess: Boolean
         get() = prefs.getBoolean("agy_full_access", false)
         set(value) { prefs.edit().putBoolean("agy_full_access", value).apply() }
