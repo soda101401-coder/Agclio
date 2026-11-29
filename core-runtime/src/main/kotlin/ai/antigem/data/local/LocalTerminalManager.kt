@@ -90,7 +90,9 @@ class LocalPtySession(
     var workingDirectory: String = when (hostTarget) {
         HostTerminalTarget.Android -> AndroidHostRuntime.terminalLaunch(context, initialWorkingDir).cwd
         is HostTerminalTarget.Linux -> if (hostTarget.workspace == null) "/root" else "/workspace"
-        null -> initialWorkingDir ?: this.runtime?.homePath.orEmpty()
+        null -> initialWorkingDir?.let { directory ->
+            this.runtime?.let { RuntimeEnvironments.projectPathForRuntime(context, it, directory) } ?: directory
+        } ?: this.runtime?.homePath.orEmpty()
     }
         private set
 
@@ -103,6 +105,9 @@ class LocalPtySession(
 
     private val _isExited = MutableStateFlow(false)
     val isExited: StateFlow<Boolean> = _isExited.asStateFlow()
+    private val _exitCode = MutableStateFlow<Int?>(null)
+    val exitCode: StateFlow<Int?> = _exitCode.asStateFlow()
+    private val textChangedListeners = java.util.concurrent.CopyOnWriteArraySet<() -> Unit>()
 
     private val _title = MutableStateFlow(initialTitle)
     val title: StateFlow<String> = _title.asStateFlow()
@@ -165,12 +170,13 @@ class LocalPtySession(
             val activeRuntime = checkNotNull(this.runtime)
             val baseLaunch = when (activeRuntime) {
                 is RuntimeEnvironment.Native -> activeRuntime.plan(RuntimeLaunchRequest(
-                    listOf("/system/bin/sh", "-i"), workingDirectory))
+                    initialCommand?.let { listOf("/system/bin/sh", "-c", it) } ?: listOf("/system/bin/sh", "-i"),
+                    workingDirectory))
                 is RuntimeEnvironment.IndependentLinux -> activeRuntime.plan(RuntimeLaunchRequest(
                     initialCommand?.let { listOf("/bin/sh", "-c", it) } ?: activeRuntime.terminalArgv(),
                     workingDirectory))
                 else -> activeRuntime.ptyLaunch(
-                    initialWorkingDir, initialCommand, execShellAfterCommand, forceShell, safeCols, safeRows, bridgeLog
+                    workingDirectory.takeIf { initialWorkingDir != null }, initialCommand, execShellAfterCommand, forceShell, safeCols, safeRows, bridgeLog
                 )
             }
             val launch = executionId?.let {
@@ -825,8 +831,6 @@ class LocalPtySession(
         }
     }
 
-    private val textChangedListeners = java.util.concurrent.CopyOnWriteArraySet<() -> Unit>()
-
     fun addTextChangedListener(listener: () -> Unit) {
         textChangedListeners.add(listener)
     }
@@ -855,7 +859,9 @@ class LocalPtySession(
 
     override fun onSessionFinished(finishedSession: TerminalSession) {
         if (!isSsh) {
-            notifySessionClosed()
+            _exitCode.value = finishedSession.exitStatus
+            notifySessionClosed(if (finishedSession.exitStatus != 0)
+                "进程退出码：${finishedSession.exitStatus}" else null)
         }
     }
 
@@ -1120,6 +1126,8 @@ object LocalTerminalManager {
                 tmuxSessionName = tmuxSessionName,
                 initialWorkingDir = workingDirectory,
                 initialCommand = command,
+                execShellAfterCommand = false,
+                superviseOwnedTerminal = true,
                 initialCols = lastKnownCols,
                 initialRows = lastKnownRows,
                 initialWidthPx = lastKnownWidthPx,
