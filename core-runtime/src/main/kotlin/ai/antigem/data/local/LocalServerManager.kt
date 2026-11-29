@@ -725,7 +725,9 @@ object LocalServerManager {
             hasInitialAutoStarted = true
             // A concurrent Codex poll must not bind the old runtime again
             // between stopping the process and saving the new selection.
-            RustCodexRuntime.applyRuntimeSelection(apply)
+            RustCodexRuntime.applyRuntimeSelection {
+                RustOpenCodeRuntime.applyRuntimeSelection(apply)
+            }
         }
     }
 
