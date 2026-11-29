@@ -14,7 +14,7 @@ AGY Hub 是长期保留的可选兼容协议，既有会话与用户明确选择
 | 动态命令 | available_commands_update 提供名称、描述、参数提示；只将已协商命令送当前 ACP 会话 | 本轮补全元数据，逐命令确认官方支持；未声明命令不视作 ACP 可执行 |
 | 会话管理 | 新建、已有会话 load/resume、应用本地归档/名称及记录；官方 session/list 分页读取已接入 AGY ACP 账号页的主动同步，导入到现有历史列表；session_info_update 标题与时间、current_mode_update 已接入 | 仅导入支持 load 且账号、环境与 cwd 可确认的会话；真实历史恢复待验收，fork/rewind/delete 与 conversations list/clean/compact 待核查，危险操作需确认，不将本地删除当原生删除 |
 | 上下文管理 | 实时窗口使用已映射；/compact、/context 只依据动态声明及原生返回 | 待核实压缩通知、阈值、详细 token 分类；不能用独立新会话的数据替代当前会话 |
-| 用户问答 | session/request_permission 已接入；elicitation/create 的表单尚未接入 | 待按官方能力协商、复用现有问答卡，处理多选、文本、取消；未实现前不得声明能力 |
+| 用户问答 | session/request_permission 保留；AGY 交互会话声明 elicitation.form，通过 elicitation/create 接入公共请求框架及单选、多选、文本、数字、布尔表单，提交前验证并按原请求返回 accept/decline/cancel | 不声明 URL 模式；暂不处理请求级表单或含 pattern 的 schema，拒绝不支持及凭据字段；真实 AGY ask_question 与后台取消待验收 |
 | Agent 与后台任务 | 现有工具输出与后台唤醒事件已接入 | 待查实际 subagent/task 协议、状态、日志、切换、取消；/agents、/tasks、/swarm board 原生 TUI 保底 |
 | 配置与权限 | 复用现有运行环境、Agent 设置与权限、共享 MCP，AGY native tools 过滤 | 待逐项核对 settings.json 官方 schema、权限规则、sandbox、customModels、持久配置与会话覆盖；保留用户私有设置 |
 | 扩展 | 复用 SharedMcpManager、原生插件及 Skills/Rules/Hook 管理能力；旧 Hub 接口需逐项核实 | 待接通本地 CLI 原生插件操作、MCP/Skills/Rules/Hook 清单与状态；禁止覆盖用户未授权配置 |
