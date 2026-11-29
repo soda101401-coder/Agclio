@@ -33,6 +33,12 @@ TUI：依据官方 CLI Reference，启动指定会话使用 `--conversation <id>
 
 官方参考：https://antigravity.google/docs/plugins 、https://antigravity.google/docs/cli/reference 、https://antigravity.google/docs/ide/extensions/acp 。
 
+原生配置：本地 AGY ACP 的 MCP 与 Commands & Permissions 入口读取当前运行环境官方全局 `~/.gemini/config/mcp_config.json` 和 `~/.gemini/antigravity-cli/settings.json`。展示配置服务器、传输类型、启用配置（不冒充实时连接状态），以及官方权限/执行模式/沙箱/AI Credits/队列等键和权限规则数量。完整文件编辑经用户确认、语法校验、版本指纹检查、私有临时文件替换及重新读取验证；MCP 支持 JSONC，不重写注释或未知字段，不通过模型修改配置，不启动额外 MCP 客户端。保存后是否加载由 CLI 确认。当前仅全局配置、原生文件编辑与摘要；工作区配置、逐项结构化编辑和实时 MCP 状态仍待接入，保留官方 TUI；Hub 模式继续使用原页面。
+
+原生工具定义：官方 headless stream-json 的 init.tools 是 CLI 实际工具名称，不是完整参数 schema；既有手动探测会产生模型请求，不能用于自动刷新。官方 MCP 的 disabled/disabledTools/enabledTools 与权限规则分别管理服务器工具可见性和执行授权，不能当成内置工具全局关闭接口。尚未找到官方 ACP 内置工具定义枚举；现有工具过滤 vendor metadata 保持原状，不扩大其用法，后续以官方声明为准。
+
+官方定义：https://antigravity.google/docs/settings?tab=cli 、https://antigravity.google/docs/mcp?tab=cli 、https://antigravity.google/docs/permissions?tab=cli 、https://antigravity.google/docs/cli/headless/ 、https://antigravity.google/docs/customization-discovery?tab=cli 。
+
 ## 路径与状态
 
 | 功能域 | 当前实现 / 下一步 | 交付边界 |
@@ -45,8 +51,8 @@ TUI：依据官方 CLI Reference，启动指定会话使用 `--conversation <id>
 | 上下文管理 | 实时窗口使用已映射；/compact、/context 只依据动态声明及原生返回 | 待核实压缩通知、阈值、详细 token 分类；不能用独立新会话的数据替代当前会话 |
 | 用户问答 | session/request_permission 保留；AGY 交互会话声明 elicitation.form，通过 elicitation/create 接入公共请求框架及单选、多选、文本、数字、布尔表单，提交前验证并按原请求返回 accept/decline/cancel | 不声明 URL 模式；暂不处理请求级表单或含 pattern 的 schema，拒绝不支持及凭据字段；真实 AGY ask_question 与后台取消待验收 |
 | Agent 与后台任务 | 现有工具输出与后台唤醒事件已接入 | 待查实际 subagent/task 协议、状态、日志、切换、取消；/agents、/tasks、/swarm board 原生 TUI 保底 |
-| 配置与权限 | 复用现有运行环境、Agent 设置与权限、AGY native tools 过滤；不注入软件侧 MCP，仅使用原生配置 | 待逐项核对 settings.json 官方 schema、权限规则、sandbox、customModels、持久配置与会话覆盖；保留用户私有设置 |
-| 扩展 | 原生插件及 Skills/Rules/Hook 管理优先；SharedMcpManager 保留已有目录与 Hub 配置兼容，不向 AGY ACP 注入工具；插件 Agent 不作为应用功能执行路线 | 待接通本地 CLI 原生插件操作、MCP/Skills/Rules/Hook 清单与状态；禁止覆盖用户未授权配置 |
+| 配置与权限 | 复用现有运行环境、Agent 设置与权限、AGY native tools 过滤；不注入软件侧 MCP，仅使用原生配置 | 原生全局 settings.json 摘要及确认编辑已接入；逐项控件、作用域、实际权限效果与 CLI 加载待验证 |
+| 扩展 | 原生插件及 Skills/Rules/Hook 管理优先；SharedMcpManager 保留已有目录与 Hub 配置兼容，不向 AGY ACP 注入工具；插件 Agent 不作为应用功能执行路线 | 官方插件命令及全局 MCP 原生配置已接入；项目 MCP、独立 Skills/Rules/Hooks 和实际运行状态待接入；保留用户私有设置 |
 | 文件与工作区 | ACP 工具路径、附件及文件差异，复用 IDE/Git 和工作区 | 待验收 /add-dir、/open、/codesearch、/diff、/artifact；原生审阅能力不等同于文件浏览 |
 | 推理与任务命令 | /plan、/goal、/grill-me、/boost、/btw、/learn、/schedule、/swarm、/teamwork、/run-workflow、/browser、/agy-customizations、/antigravity-guide | 按实际 ACP 命令及能力逐一接入；需要终端专属面板的保留真实终端入口；不能自行模拟调度、团队或浏览器 |
 | 交互与外观 | 官方 TUI 的 /help、/config、/keybindings、/statusline、/title、/copy、/voice、/feedback、/changelog、/remote-control、/exit、全屏/编辑快捷键 | 现有 Android 同义操作优先复用；终端专属配置及操作保留 TUI，前端缺失能力必须明确标记；远程控制、语音、信用额度等另按实际原生接口核实 |
