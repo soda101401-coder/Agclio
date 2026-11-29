@@ -28,15 +28,15 @@ Rust APK 在本地模式下由 LocalServerManager 持有 Android 宿主进程，
 | /api/models{,/refresh}, /api/quotas{,/refresh}, /api/instances/**, /api/abort, /api/conversations/**, /api/system-prompt, /ws | AGY 模型、聊天、会话服务及事件连接 | 未迁移完整状态机、事件、恢复、导入导出。 |
 | /api/codex/{status,rpc,requests,requests/{key}/reply,ws,turns-meta} | CodexBridgeClient, RustCodexRuntime | 宿主动态绑定及原协议已接入；真实账号和任务未验收。start/restart 通过本地 bind/stop 完成；cloud 仍由既有独立入口处理；cli/{job,install,update} 的下载仍依赖旧 installer。 |
 | /api/claude/{session,voice,auth/**,usage,settings,providers/**,memory/**,mcp,plugins/**,cli/**,attachments/**,sandbox,status,info,sessions/**} | ClaudeBridgeClient 及 Claude 设置、会话 | 尚未迁移原生服务。 |
-| /api/opencode/{x/**,status,start,restart,oauth-callback,credentials,mcp/**,cli/**,custom-providers/**} | OpenCodeBridgeClient | 现有 Rust 代理并不等同于 OpenCode 进程、认证、配置和模型全部迁移。 |
-| /api/projects{,/add,/remove,/create} | AgyProjectService 及工作区 | 待接入现有环境路径映射，保留项目语义。 |
+| /api/opencode/{x/**,status,start,restart,oauth-callback,credentials,mcp/**,cli/**,custom-providers/**} | OpenCodeBridgeClient | 无 Go 的 glibc 独立 Linux 已接入监督进程、宿主 HTTP/SSE 转发、状态、重启及原生凭据列表；OAuth 回调兼容、旧自定义提供商、MCP 配置、全局附件和设备验收仍待完成。有 Go 环境保留原路径。 |
+| /api/projects{,/add,/remove,/create} | IdeApiClient、AgyProjectService 及工作区 | 无 Go 的独立 Linux 已接通共享项目目录及空项目管理；模板、自定义父目录和其他调用方仍待迁移。 |
 | /api/fs/{browse,mkdir,roots,stat,new,rename,chmod,transfer,delete,compress,extract,archive/list,search,raw,upload} | FileExplorerApi | 待迁移；需覆盖二进制流、权限、路径、符号链接、归档安全。 |
-| /api/tree, /api/file/{read,save,patch,create,delete,rename,copy}, /api/search, /api/upload, /artifacts/**, /attachments/** | IdeApiClient、文件及附件客户端 | 未完成。Codex 专用附件路径已存在，不能视为全局上传迁移。 |
-| /api/git/{status,init,clone,config,branches,checkout,branch/create,stage,unstage,discard,commit,push,pull,stash,stash/pop,diff,log,commit/details,commit/diff,commit/content} | GitApiClient | 待迁移；按选定环境调用 Git，保留认证与工作树语义。 |
+| /api/tree, /api/file/{read,save,patch,create,delete,rename,copy}, /api/search, /api/upload, /artifacts/**, /attachments/** | IdeApiClient、文件及附件客户端 | 无 Go 的独立 Linux 已接通共享项目内 IDE 文件树、读写、行补丁、创建、删除、重命名、复制及目录浏览；全局搜索、上传、附件和完整文件管理器仍待迁移。保存支持哈希冲突及原子替换。 |
+| /api/git/{status,init,clone,config,branches,checkout,branch/create,stage,unstage,discard,commit,push,pull,stash,stash/pop,diff,log,commit/details,commit/diff,commit/content} | GitApiClient | 无 Go 的独立 Linux 已接通现有 GitApiClient 请求：通过宿主认证绑定执行计划，以绑定代次匹配请求，调用 Runtime Core 执行所选环境 Git；clone 和其他调用方未迁移，真实仓库、推拉及凭据未验收。 |
 | /api/checkpoints/{settings,project,projects,history,turn,bind,lookup,preview,restore,diff,delete} | ProjectCheckpoints | 待迁移存储和恢复；不重建既有历史。 |
 | /api/memory/{context,sync,applied,undo,list,save,delete,search,history/list,history/get,history/save,history/delete,history/clear} | MemoryBridgeClient | 待核对本地历史/记忆的现行产品策略及存储兼容性。 |
 | /api/mcp/config, /api/agent-skills/** | MCP 配置、AgentSkillsClient、各 Agent 配置页 | 待迁移共享配置、来源记录、下载、安装、更新、移除及 AGY 插件动作。 |
-| component-tool | SharedTools、LocalCliJobs、RustCodexRuntime | Android 宿主通过一次性 component-tool 执行库存、选择、清缓存、下载、版本查询与 CLI 安装，共用同一目录和文件锁；不再启动或连接公共服务。HTTP 安装任务仍存在，待清理重复入口；Android CLI 与开发工具任务统一、进度和取消仍待验收。 |
+| component-tool | SharedTools、LocalCliJobs、RustCodexRuntime | Android 宿主通过一次性 component-tool 执行库存、选择、清缓存、下载、版本查询与 CLI 安装，共用同一目录和文件锁；不再启动或连接公共服务。HTTP 安装任务由 Android 拦截，SharedTools 与 LocalCliJobs 复用 ComponentTasks 任务注册、取消及独立安装进程；进度、取消、更新和实际安装仍待验收。 |
 | 本地安装器、环境适配层、终端、Paseo | RuntimeEnvironments、AndroidHostRuntime、LocalTerminalManager 及相关设置 | 现有执行规划和 Rust Runtime 可复用；全部环境管理 API 尚未接入宿主。Paseo 独立运行需要实测。 |
 
 未迁移的本地 Go 路径包括 LocalServerManager 旧启动和 RustBridgeRelay、TermuxBridgeAssets.componentCommandBinary、现有 Go APK 产物、Go 内的 relocate 和各 Agent/共享服务。必须在相应功能闭环验证后删除；不得把当前分支当作无 Go APK 发布。远程旧协议不属于删除范围。
