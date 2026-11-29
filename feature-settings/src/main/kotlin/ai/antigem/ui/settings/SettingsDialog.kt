@@ -436,7 +436,9 @@ fun SettingsDialog(
                             cardBorder = cardBorder
                         )
 
-                        SettingsSection.COMMANDS -> CommandsSettingsScreen(
+                        SettingsSection.COMMANDS -> if (usesNativeAgySettings()) {
+                            AgyNativeConfigScreen(ai.antigem.data.agent.agy.AgyNativeConfigKind.SETTINGS)
+                        } else CommandsSettingsScreen(
                             authPrefs = authPreferences,
                             securityManager = securityManager,
                             cardBg = cardBg,
