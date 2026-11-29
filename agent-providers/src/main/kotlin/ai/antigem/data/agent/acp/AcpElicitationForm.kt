@@ -1,0 +1,117 @@
+package ai.antigem.data.agent.acp
+
+import kotlinx.serialization.json.*
+
+private fun JsonObject.text(key: String) = (get(key) as? JsonPrimitive)?.contentOrNull
+private fun JsonObject.obj(key: String) = get(key) as? JsonObject
+private fun JsonObject.number(key: String) = (get(key) as? JsonPrimitive)?.doubleOrNull
+private fun JsonElement.stringValue() = (this as? JsonPrimitive)?.takeIf { it.isString }?.content
+
+data class AcpFormChoice(val value: String, val title: String, val description: String? = null)
+
+data class AcpFormField(
+    val id: String,
+    val title: String,
+    val description: String?,
+    val type: String,
+    val required: Boolean,
+    val choices: List<AcpFormChoice>,
+    val default: JsonElement?,
+    val schema: JsonObject,
+) {
+    fun accepts(value: JsonElement): Boolean {
+        if (type == "array") {
+            val values = (value as? JsonArray)?.map { it.stringValue() ?: return false } ?: return false
+            return values.distinct().size == values.size && values.all { v -> choices.any { it.value == v } } &&
+                values.size >= (schema.number("minItems") ?: 0.0) &&
+                values.size <= (schema.number("maxItems") ?: Double.POSITIVE_INFINITY)
+        }
+        val primitive = value as? JsonPrimitive ?: return false
+        return when (type) {
+            "string" -> {
+                val v = primitive.stringValue() ?: return false
+                val n = v.codePointCount(0, v.length)
+                (choices.isEmpty() || choices.any { it.value == v }) &&
+                    n >= (schema.number("minLength") ?: 0.0) &&
+                    n <= (schema.number("maxLength") ?: Double.POSITIVE_INFINITY) &&
+                    when (schema.text("format")) {
+                        "email" -> v.contains('@') && !v.any(Char::isWhitespace)
+                        "uri" -> runCatching { java.net.URI(v).isAbsolute }.getOrDefault(false)
+                        "date" -> runCatching { java.time.LocalDate.parse(v) }.isSuccess
+                        "date-time" -> runCatching { java.time.OffsetDateTime.parse(v) }.isSuccess
+                        else -> true
+                    }
+            }
+            "boolean" -> !primitive.isString && primitive.booleanOrNull != null
+            "integer", "number" -> {
+                val n = primitive.doubleOrNull ?: return false
+                !primitive.isString && n.isFinite() && (type != "integer" || primitive.longOrNull != null) &&
+                    n >= (schema.number("minimum") ?: Double.NEGATIVE_INFINITY) &&
+                    n <= (schema.number("maximum") ?: Double.POSITIVE_INFINITY)
+            }
+            else -> false
+        }
+    }
+}
+
+data class AcpElicitationForm(val message: String, val fields: List<AcpFormField>) {
+    fun accepts(content: JsonObject): Boolean =
+        content.keys.all { id -> fields.any { it.id == id } } &&
+            fields.all { field -> content[field.id]?.let(field::accepts) ?: !field.required }
+
+    companion object {
+        fun parse(params: JsonObject): AcpElicitationForm? {
+            if (params.text("mode") != "form") return null
+            val schema = params.obj("requestedSchema") ?: return null
+            if (schema.text("type") != "object") return null
+            val properties = schema.obj("properties") ?: return null
+            if (properties.size > 64) return null
+            val required = (schema["required"] as? JsonArray).orEmpty().map { it.stringValue() ?: return null }.toSet()
+            if (!properties.keys.containsAll(required)) return null
+            val message = params.text("message") ?: return null
+            // Form mode must never collect credentials. Do not execute agent-supplied
+            // regular expressions on the UI thread; unsupported constraints fail closed.
+            val secret = Regex("password|api[ _-]?key|access[ _-]?token|refresh[ _-]?token|private[ _-]?key|recovery[ _-]?code|credit[ _-]?card|密码|密钥|验证码", RegexOption.IGNORE_CASE)
+            if (secret.containsMatchIn(message)) return null
+            val fields = properties.map { (id, raw) ->
+                val field = raw as? JsonObject ?: return null
+                if (secret.containsMatchIn(listOf(id, field.text("title"), field.text("description")).joinToString(" "))) return null
+                if (field.containsKey("pattern")) return null
+                val type = field.text("type") ?: if (field.containsKey("oneOf")) "string" else return null
+                if (type !in setOf("string", "boolean", "number", "integer", "array")) return null
+                val optionSchema = if (type == "array") field.obj("items") ?: return null else field
+                val enumKey = if (type == "array") "anyOf" else "oneOf"
+                val choices = when {
+                    optionSchema.containsKey(enumKey) -> {
+                        val list = optionSchema[enumKey] as? JsonArray ?: return null
+                        list.map { item ->
+                            val option = item as? JsonObject ?: return null
+                            val value = option["const"]?.stringValue() ?: return null
+                            AcpFormChoice(value, option.text("title") ?: value, option.text("description"))
+                        }.also { if (it.isEmpty()) return null }
+                    }
+                    optionSchema.containsKey("enum") -> {
+                        val list = optionSchema["enum"] as? JsonArray ?: return null
+                        list.map { item ->
+                            val value = item.stringValue() ?: return null
+                            AcpFormChoice(value, value)
+                        }.also { if (it.isEmpty()) return null }
+                    }
+                    else -> emptyList()
+                }
+                if (type == "array" && choices.isEmpty()) return null
+                if (choices.isNotEmpty() && type !in setOf("array", "string")) return null
+                if (choices.map { it.value }.distinct().size != choices.size || choices.size > 128) return null
+                val item = AcpFormField(id, field.text("title") ?: id, field.text("description"), type,
+                    id in required, choices, field["default"], field)
+                item.copy(default = item.default?.takeIf(item::accepts))
+            }
+            return AcpElicitationForm(message, fields)
+        }
+    }
+}
+
+internal fun elicitationResult(action: String, content: JsonObject? = null) = buildJsonObject {
+    put("action", action)
+    if (action == "accept" && content != null) put("content", content)
+}
