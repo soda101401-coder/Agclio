@@ -752,7 +752,7 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
 
     override fun sendPrompt(conversationId: String, content: String, attachments: List<ChatAttachment>): Boolean {
         val session = stateOrNull(conversationId) ?: return false
-        if (executionUnavailable(conversationId) != null || (content.isBlank() && attachments.isEmpty())) return false
+        if (session.elicitations.isNotEmpty() || executionUnavailable(conversationId) != null || (content.isBlank() && attachments.isEmpty())) return false
         if (session.transcript.provider.usesManagedAgyAccount && agyAuthOperation != null) return false
         val executor = executors[conversationId]
         if (session.busy) {
