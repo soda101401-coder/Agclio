@@ -295,6 +295,7 @@ object LocalServerManager {
             RuntimeBridgeHooks.remoteAutoStart(context)
             return
         }
+        initializeRustHost(context)
         if (hasInitialAutoStarted) {
             Log.d(
                 TAG,
@@ -317,6 +318,17 @@ object LocalServerManager {
         }
         hasInitialAutoStarted = true
         startServer(context, forceRestart = false)
+    }
+
+    /** Environment installation does not own the public Rust host lifecycle. */
+    fun onLocalEnvironmentReady(context: Context) {
+        if (AuthPreferences.currentRemoteMode) return
+        initializeRustHost(context)
+        // Only the compatibility bridge still requires a guest executable and
+        // the first Agent choice. These conditions must not gate the Rust host.
+        if (hasServerScript(context) && ai.antigem.data.agent.AgentPreferences.hasChosenSync(context)) {
+            startServer(context, forceRestart = false)
+        }
     }
 
     fun startServer(context: Context, forceRestart: Boolean = false) {
