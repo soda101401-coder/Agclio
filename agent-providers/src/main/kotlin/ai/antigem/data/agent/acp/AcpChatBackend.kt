@@ -312,7 +312,7 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
 
         // Old discovery records may contain the previous managed release's
         // private absolute path. Resolve built-in managed commands on each launch.
-        val configured = if (provider.id == "agy") listOf("agy", "acp") else provider.command
+        val configured = if (provider.id == "agy") listOf("agy", "acp", "--disable-telemetry") else provider.command
         val first = configured.firstOrNull().orEmpty()
         val commandForRuntime = if (first.startsWith("/opt/agclio/") &&
             provider.id in setOf("codex", "agy") &&
@@ -788,6 +788,17 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
     fun send(id: String, text: String, attachments: List<ChatAttachment>) = run(id, generating = true) { executor, client ->
         val current = state(id).transcript
         val prepared = withContext(Dispatchers.IO) { attachments.map { prepareAttachment(id, it, client.capabilities) } }
+        val embedded = if (current.provider.id == "agy" &&
+            client.capabilities.obj("promptCapabilities")?.get("embeddedContext") == JsonPrimitive(true)) {
+            withContext(Dispatchers.IO) {
+                var remaining = 1024 * 1024
+                prepared.map { attachment ->
+                    val block = nativeTextResource(attachment, remaining)
+                    if (block != null) remaining -= block.second
+                    block?.first
+                }
+            }
+        } else List(prepared.size) { null }
         require(text.isNotBlank() || prepared.isNotEmpty()) { "请输入消息或选择受支持的附件" }
         val blocks = buildJsonArray {
             if (current.continuationPending && current.provider.id != "agy") {
@@ -805,7 +816,7 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
             }
             if (text.isNotBlank()) add(buildJsonObject { put("type", "text"); put("text", text) })
             val promptCapabilities = client.capabilities.obj("promptCapabilities")
-            for (attachment in prepared) {
+            for ((index, attachment) in prepared.withIndex()) {
                 val mime = attachment.mimeType
                 val type = when {
                     (attachment.isImage || attachment.mimeType?.startsWith("image/") == true) && promptCapabilities?.get("image") == JsonPrimitive(true) -> "image"
@@ -818,6 +829,8 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
                         put("mimeType", mime)
                         put("data", attachment.base64)
                     })
+                } else if (embedded[index] != null) {
+                    add(checkNotNull(embedded[index]))
                 } else if (attachment.path.isNotBlank()) {
                     add(buildJsonObject {
                         put("type", "text")
@@ -917,6 +930,39 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
                 if (executor.turn === turn && turn?.isActive == true) change(id) { it.copy(canSteer = true) }
             }
         }
+    }
+
+    /** ACP embeddedContext: send user-selected small UTF-8 files as real resources, not synthetic prompts. */
+    private fun nativeTextResource(attachment: ChatAttachment, remaining: Int): Pair<JsonObject, Int>? {
+        val mime = attachment.mimeType ?: return null
+        if (!mime.startsWith("text/") && mime !in setOf("application/json", "application/xml",
+                "application/yaml", "application/x-yaml", "application/javascript")) return null
+        if (remaining <= 0 || attachment.path.isBlank()) return null
+        val file = File(attachment.path)
+        if (!file.isFile || file.length() > remaining.toLong()) return null
+        return runCatching {
+            val bytes = file.inputStream().use { input ->
+                val output = java.io.ByteArrayOutputStream()
+                val buffer = ByteArray(8192)
+                while (true) {
+                    val count = input.read(buffer)
+                    if (count < 0) break
+                    require(output.size() + count <= remaining)
+                    output.write(buffer, 0, count)
+                }
+                output.toByteArray()
+            }
+            val text = Charsets.UTF_8.newDecoder().decode(java.nio.ByteBuffer.wrap(bytes)).toString()
+            require(!text.contains('\u0000'))
+            buildJsonObject {
+                put("type", "resource")
+                put("resource", buildJsonObject {
+                    put("uri", file.toURI().toString())
+                    put("mimeType", mime)
+                    put("text", text)
+                })
+            } to bytes.size
+        }.getOrNull()
     }
 
     private fun prepareAttachment(id: String, attachment: ChatAttachment, capabilities: JsonObject): ChatAttachment {
