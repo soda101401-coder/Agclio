@@ -1,20 +1,6 @@
 name: Build zh-CN ARM64 APK
 
 on:
-  push:
-    branches: [refactor/rust-local-backend]
-    paths:
-      - 'native/**'
-      - 'core-runtime/**'
-      - 'core-bridge/**'
-      - 'core-bridge-api/**'
-      - 'agent-providers/**'
-      - 'agent-paseo/**'
-      - 'feature-settings/**'
-      - 'feature-files/**'
-      - 'feature-chat/**'
-      - 'app/**'
-      - '.github/workflows/build-zh-cn-apk.yml'
   workflow_dispatch:
     inputs:
       isolated_preview:
