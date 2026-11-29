@@ -6,6 +6,7 @@ mod codex_host;
 mod codex_turn_meta;
 mod component_workspace;
 mod component_store;
+mod component_sources;
 mod legacy_go;
 mod legacy_ws;
 mod loopback_proxy;

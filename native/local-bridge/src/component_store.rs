@@ -42,7 +42,7 @@ fn spec(tool: &str) -> Option<(&'static str, bool)> {
 
 pub(crate) fn known_tool(tool: &str) -> bool { spec(tool).is_some() }
 
-fn valid_segment(s: &str) -> bool {
+pub(crate) fn valid_segment(s: &str) -> bool {
     let bytes = s.as_bytes();
     (1..=128).contains(&bytes.len()) && bytes[0].is_ascii_alphanumeric()
         && bytes.iter().all(|b| b.is_ascii_alphanumeric() || b"._+-".contains(b))
