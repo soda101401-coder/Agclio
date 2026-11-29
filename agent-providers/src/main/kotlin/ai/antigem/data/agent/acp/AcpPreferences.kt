@@ -25,6 +25,7 @@ data class AcpProvider(
 }
 
 class AcpPreferences private constructor(context: Context) {
+    private val app = context.applicationContext
     private val prefs = context.getSharedPreferences("acp_providers", Context.MODE_PRIVATE)
     private val mutableProviders = MutableStateFlow(
         decodeProviders(prefs.getString("providers", null), prefs.getString("custom", null))
@@ -60,7 +61,18 @@ class AcpPreferences private constructor(context: Context) {
         prefs.edit().putStringSet("agy_disabled_tools:" + runtimeId, tools.toSet()).apply()
     }
 
-    fun selection(agent: AgentKind): String = prefs.getString(agent.name, null).orEmpty()
+    fun selection(agent: AgentKind): String {
+        // Keep an explicitly chosen protocol, including the old native Hub.
+        prefs.getString(agent.name, null)?.let { return it }
+        // A fresh Rust-only Linux installation has no Hub to connect to.
+        // Use the already supported built-in AGY ACP, not a new adapter.
+        if (agent == AgentKind.AGY &&
+            ai.antigem.data.local.LocalServerManager.rustHostAvailable(app) &&
+            ai.antigem.data.local.RuntimeEnvironments.independentDistro(
+                ai.antigem.data.local.RuntimeEnvironments.current(app)) != null &&
+            !ai.antigem.data.local.LocalServerManager.hasServerScript(app)) return "acp"
+        return ""
+    }
 
     @Synchronized
     fun selectIfUnset(agent: AgentKind, provider: String) {
