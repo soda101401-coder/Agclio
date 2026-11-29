@@ -42,8 +42,16 @@ object RustOpenCodeRuntime {
 
     data class Connection(val host: RustLocalBridge.Session, val generation: String)
 
-    private data class Binding(val runtime: RuntimeEnvironmentIdentity, val componentVersion: String?,
-        val executable: String, val connection: Connection, val handle: RuntimeExecutionHandle) {
+    // This is not a data class: the short-lived server secret must never
+    // appear in a generated toString() or ordinary diagnostic log.
+    class TerminalTarget internal constructor(
+        val runtime: RuntimeEnvironment, val executable: String, val serverUrl: String,
+        val environment: Map<String, String>
+    )
+
+    private class Binding(val runtime: RuntimeEnvironmentIdentity, val componentVersion: String?,
+        val executable: String, val connection: Connection, val handle: RuntimeExecutionHandle,
+        val terminal: TerminalTarget) {
         val host get() = connection.host
     }
     private var active: Binding? = null
@@ -108,6 +116,19 @@ object RustOpenCodeRuntime {
         }
     }
 
+    /** The TUI must join the same server, not discover or spawn a second one. */
+    suspend fun terminalTarget(context: Context): TerminalTarget = withContext(Dispatchers.IO) {
+        val connection = session(context)
+        lock.withLock {
+            val binding = active ?: error("OpenCode 服务已停止，请重试。")
+            check(binding.connection == connection && binding.handle.process.isAlive &&
+                binding.host.isAlive && selected(context).identity == binding.runtime) {
+                "OpenCode 运行环境已切换，请重试。"
+            }
+            binding.terminal
+        }
+    }
+
     suspend fun session(context: Context, restart: Boolean = false): Connection = withContext(Dispatchers.IO) {
         lock.withLock {
             val app = context.applicationContext
@@ -124,7 +145,9 @@ object RustOpenCodeRuntime {
             val port = ServerSocket(0, 1, InetAddress.getByName("127.0.0.1")).use { it.localPort }
             val password = ByteArray(32).also { SecureRandom().nextBytes(it) }.joinToString("") { "%02x".format(it.toInt() and 255) }
             val env = environment(runtime) + mapOf(
-                "OPENCODE_SERVER_USERNAME" to "opencode",
+                // OpenCode v2's official variable; retain the documented old alias
+                // for already installed v2 builds.
+                "OPENCODE_PASSWORD" to password,
                 "OPENCODE_SERVER_PASSWORD" to password,
                 "OPENCODE_DISABLE_AUTOUPDATE" to "1"
             )
@@ -159,7 +182,9 @@ object RustOpenCodeRuntime {
                 }
                 val connection = Connection(host, java.util.UUID.randomUUID().toString())
                 host.publishOpenCodeEndpoint(port, password, connection.generation)
-                val binding = Binding(runtime.identity, version, executable, connection, handle)
+                val terminal = TerminalTarget(runtime, executable, "http://127.0.0.1:$port",
+                    mapOf("OPENCODE_PASSWORD" to password, "OPENCODE_SERVER_PASSWORD" to password))
+                val binding = Binding(runtime.identity, version, executable, connection, handle, terminal)
                 active = binding
                 scope.launch {
                     try {
