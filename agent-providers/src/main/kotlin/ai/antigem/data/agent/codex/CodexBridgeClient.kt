@@ -120,6 +120,9 @@ class CodexBridgeClient(
     private suspend fun direct(restart: Boolean = false) = withContext(Dispatchers.IO) {
         context?.let {
             if (RustCodexRuntime.managesLocal(it)) {
+                if (!RustCodexRuntime.isAgentEnabled(it)) {
+                    throw CodexUnavailableException("Codex 已在智能体设置中停用。", disabled = true)
+                }
                 check(RustCodexRuntime.canRun(it)) {
                     "当前运行环境不可用，请先安装或选择支持 Codex 的运行环境。"
                 }
