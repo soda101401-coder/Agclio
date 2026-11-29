@@ -40,8 +40,12 @@ object RustOpenCodeRuntime {
     data class Status(val installed: Boolean, val running: Boolean, val binary: String? = null,
         val version: String? = null, val error: String? = null)
 
+    data class Connection(val host: RustLocalBridge.Session, val generation: String)
+
     private data class Binding(val runtime: RuntimeEnvironmentIdentity, val componentVersion: String?,
-        val executable: String, val host: RustLocalBridge.Session, val handle: RuntimeExecutionHandle)
+        val executable: String, val connection: Connection, val handle: RuntimeExecutionHandle) {
+        val host get() = connection.host
+    }
     private var active: Binding? = null
 
     fun managesLocal(context: Context): Boolean =
@@ -104,14 +108,14 @@ object RustOpenCodeRuntime {
         }
     }
 
-    suspend fun session(context: Context, restart: Boolean = false): RustLocalBridge.Session = withContext(Dispatchers.IO) {
+    suspend fun session(context: Context, restart: Boolean = false): Connection = withContext(Dispatchers.IO) {
         lock.withLock {
             val app = context.applicationContext
             val runtime = selected(app)
             val version = SharedTools.portableCliVersion(app, "opencode")
             active?.let {
                 if (!restart && it.runtime == runtime.identity && it.componentVersion == version &&
-                    it.handle.process.isAlive && it.host.isAlive) return@withLock it.host
+                    it.handle.process.isAlive && it.host.isAlive) return@withLock it.connection
                 stopLocked()
             }
             val executable = resolve(runtime) ?: error("请先安装 OpenCode CLI。")
@@ -153,8 +157,9 @@ object RustOpenCodeRuntime {
                 check(ready && handle.process.isAlive && host.isAlive && isAgentEnabled(app)) {
                     "OpenCode 未能通过启动健康检查。"
                 }
-                host.publishOpenCodeEndpoint(port, password)
-                val binding = Binding(runtime.identity, version, executable, host, handle)
+                val connection = Connection(host, java.util.UUID.randomUUID().toString())
+                host.publishOpenCodeEndpoint(port, password, connection.generation)
+                val binding = Binding(runtime.identity, version, executable, connection, handle)
                 active = binding
                 scope.launch {
                     try {
@@ -166,7 +171,7 @@ object RustOpenCodeRuntime {
                         }
                     }
                 }
-                host
+                connection
             } catch (failure: Exception) {
                 runCatching { host.clearOpenCodeEndpoint() }
                 runCatching { handle.terminateTree() }
