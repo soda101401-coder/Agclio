@@ -17,6 +17,27 @@ Rust APK 在本地模式下由 LocalServerManager 持有 Android 宿主进程，
 
 本次没有迁移组件下载、其他 Agent 和公共服务路由，也没有去除旧本地 Bridge 的打包与启动。现有旧服务仍在为未迁移调用方工作，不代表 Go-free APK 已完成。新增 CI 以模拟 CLI 验证宿主存活、失败、退出、停止和重新绑定；Android 编译及真实账户、真实任务和设备环境切换须另行验证。
 
+## CLI 与终端核心链路验收边界
+
+依据现有 Go `pkg/codex/manager.go`、`pkg/opencode/manager.go` 与 Android 的 ACP、Codex、OpenCode 适配器，复用原生 CLI 协议和 Runtime Core。源码核对不代替真实设备验收。
+
+- Codex：官方 app-server 默认 stdio JSONL；沿用 initialize/initialized、thread/start、thread/resume、turn/start、turn/interrupt、事件及审批。恢复原 Go 的线程订阅契约：只读历史不订阅，在需要订阅的操作之前按需恢复；成功 start/resume/fork 记录订阅，unsubscribe/archive/delete/revert 或进程退出清理。保留原通知 opt-out，服务端撤销审批事件携带对应请求 key。暂不迁移空闲线程定时回收策略，不自动卸载活跃或未保存会话。参考 [官方 App Server](https://developers.openai.com/codex/app-server)。
+- OpenCode：保留原 Go 已使用的实验性 v2 `/api` HTTP/SSE，而非改成 v1 或自行实现模型协议；prompt 接受不等于任务结束，按 execution 事件及 active 查询确认。无 Go 的独立 glibc Linux 接入独立进程，已有 Go 环境保持兼容。参考 [官方 API](https://opencode.ai/docs/api)。
+- AGY：现有 ACP v1 stdio 实现不声明客户端 terminal/fs 能力，由 Agent 自身执行并返回 session/update、工具结果及审批。客户端代执行 terminal/* 是独立可选能力，未验证需要时不新增。AGY ACP 的原生 TUI 入口独立使用，尚未证明同会话双向恢复。参考 [ACP v1](https://agentclientprotocol.com/protocol/v1/overview)、[Terminals](https://agentclientprotocol.com/protocol/v1/terminals)。
+- 终端：复用原生 TerminalSession 与 Runtime Core PTY，传输原始字节、输入、窗口尺寸和真实退出结果；不把 ANSI 终端输出猜测为聊天协议事件。
+
+停止条件：完成以下真实验收后才确认核心链路交付；目前全部为待设备验收，不因接口或源码存在而标记通过。固定 APK、运行环境、实际 CLI 版本及账号，禁用本地 Go 后验证，不新增外围功能，不继续无证据推测式修补。
+
+| 验收对象 | 最小操作与通过条件 |
+| --- | --- |
+| AGY ACP | 真实登录、读取模型，发送请求并执行包含 stdout/stderr 的命令，收到工具调用与实际结果；需审批时可接受/拒绝；停止后收到终止结果，再打开原 ACP 会话恢复历史。 |
+| Codex | 登录、选模型、新建线程，执行有输出和退出码的命令；验证审批拒绝/接受、turn/interrupt；重启 app-server 后从已保存线程继续，确认 thread/resume 及实时输出、最终状态和历史一致。 |
+| OpenCode | 在无 Go 独立 Linux 启动 serve 并通过认证健康检查，使用支持当前 v2 API 的 CLI；发送 prompt，确认真实文本、工具进度、结果、审批和 interruption 事件；断开 SSE 后确认会话及审批恢复。 |
+| PTY | 在选定环境与项目中运行各 CLI，确认实际 HOME/PATH/cwd、输入、Unicode/ANSI、尺寸变更、Ctrl-C、最后输出和退出码；返回聊天时仅对已验证的原生会话执行恢复。 |
+| 隔离与退出 | 一个 Agent 退出不影响公共宿主及其他 Agent，旧连接审批不能进入新进程，环境切换后旧子进程已回收，错误与断线不被报告为正常完成。 |
+
+本阶段已增加 Codex 订阅状态回归测试源码。尚未构建、运行测试或设备验收；Claude 原生协议、AGY Hub、OpenCode 旧自定义提供商等不属于本阶段最小执行闭环的交付声明。
+
 ## 接口覆盖核对（基准 main 6c7d15d；分支 ebb5ab4）
 
 以下按 Go 的真实入口登记，而不是按界面数量估算。Rust 宿主与 Android 直连是已写入代码的实现；没有完成编译和设备验收前不能标记为完整交付。
@@ -26,7 +47,7 @@ Rust APK 在本地模式下由 LocalServerManager 持有 Android 宿主进程，
 | /api/health, /api/status, /api/server/info, /api/shutdown | LocalServerManager, AgyBridgeService, BridgeInfo | Rust 已提供基本宿主 HTTP 和独立存活状态；旧公共连接和状态流仍未收口。 |
 | /api/auth/{login-url,start-login,forward-callback}, /api/agy/accounts/**, /api/agy/hub/diag, /api/agy/cli/** | AgyAuthService, AgyAccounts, BridgeInfo, AGY 适配器 | 原生 AGY Hub 管理、认证和 CLI 仍有 Go 依赖。 |
 | /api/models{,/refresh}, /api/quotas{,/refresh}, /api/instances/**, /api/abort, /api/conversations/**, /api/system-prompt, /ws | AGY 模型、聊天、会话服务及事件连接 | 未迁移完整状态机、事件、恢复、导入导出。 |
-| /api/codex/{status,rpc,requests,requests/{key}/reply,ws,turns-meta} | CodexBridgeClient, RustCodexRuntime | 宿主动态绑定及原协议已接入；真实账号和任务未验收。start/restart 通过本地 bind/stop 完成；cloud 仍由既有独立入口处理；cli/{job,install,update} 的下载仍依赖旧 installer。 |
+| /api/codex/{status,rpc,requests,requests/{key}/reply,ws,turns-meta} | CodexBridgeClient, RustCodexRuntime | 宿主动态绑定及原协议已接入；真实账号和任务未验收。start/restart 通过本地 bind/stop 完成；cloud 仍由既有独立入口处理；cli/{job,install,update} 由 Android 本地任务与共享安装器接管，实际安装待验收。 |
 | /api/claude/{session,voice,auth/**,usage,settings,providers/**,memory/**,mcp,plugins/**,cli/**,attachments/**,sandbox,status,info,sessions/**} | ClaudeBridgeClient 及 Claude 设置、会话 | 尚未迁移原生服务。 |
 | /api/opencode/{x/**,status,start,restart,oauth-callback,credentials,mcp/**,cli/**,custom-providers/**} | OpenCodeBridgeClient | 无 Go 的 glibc 独立 Linux 已接入监督进程、宿主 HTTP/SSE 转发、状态、重启及原生凭据列表；OAuth 回调兼容、旧自定义提供商、MCP 配置、全局附件和设备验收仍待完成。有 Go 环境保留原路径。 |
 | /api/projects{,/add,/remove,/create} | IdeApiClient、AgyProjectService 及工作区 | 无 Go 的独立 Linux 已接通共享项目目录及空项目管理；模板、自定义父目录和其他调用方仍待迁移。 |
