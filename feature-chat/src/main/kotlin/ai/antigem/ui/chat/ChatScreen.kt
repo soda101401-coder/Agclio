@@ -401,6 +401,17 @@ fun ChatScreen(
             ai.antigem.data.agent.acp.AcpPreferences.get(context).selection(ai.antigem.domain.model.AgentKind.AGY) == "acp")
     val agyAcpRuntime by remember(context) { ai.antigem.data.local.RuntimeEnvironments.observeCurrent(context) }
         .collectAsState(initial = ai.antigem.data.local.RuntimeEnvironments.current(context))
+    val rustHostStatus by ai.antigem.data.local.LocalServerManager.rustHostStatus.collectAsState()
+    val nativeCodex = ai.antigem.data.local.RustCodexRuntime.managesLocal(context)
+    val nativeOpenCode = ai.antigem.data.local.RustOpenCodeRuntime.managesLocal(context)
+    val rustRestarting = rustHostStatus is ai.antigem.data.local.LocalServerStatus.Starting ||
+        rustHostStatus is ai.antigem.data.local.LocalServerStatus.Stopping
+    val currentRestarting = when {
+        isAcpChat -> false
+        isCodexChat && nativeCodex -> rustRestarting
+        isOpenCodeChat && nativeOpenCode -> rustRestarting
+        else -> serverRestarting
+    }
     val observedAgyAcpAccount by viewModel.acpBackend.agyAcpAccount.collectAsState()
     val agyAcpAccount = observedAgyAcpAccount?.takeIf { it.runtimeId == agyAcpRuntime.id }
     val isAgyAcpChat = currentConv?.acpProvider == "agy"
@@ -458,14 +469,18 @@ fun ChatScreen(
         ai.antigem.ui.agents.openCodeStatusEntry(
             state = openCodeState,
             status = openCodeStatus,
-            serverRestarting = serverRestarting,
+            serverRestarting = if (nativeOpenCode) rustRestarting else serverRestarting,
             // installs right away; Settings → OpenCode shows the progress
             onSetup = {
                 viewModel.openCodeBackend.startCliJob("install")
                 openCodeSettingsPage = ai.antigem.ui.opencode.OpenCodeSettingsPage.SERVER
                 showSettingsDialog = true
             },
-            onRestartServer = restartLocalServer,
+            onRestartServer = {
+                if (nativeOpenCode) viewModel.openCodeBackend.restartServer { error ->
+                    error?.let { ai.antigem.ui.components.AppToastHelper.showToast(it, ai.antigem.ui.components.ChatToastType.INFO) }
+                } else restartLocalServer()
+            },
             onRetry = { viewModel.openCodeBackend.retryConnections() }
         )
     } else null
@@ -474,7 +489,7 @@ fun ChatScreen(
             state = codexState,
             status = codexStatus,
             account = codexAccount,
-            serverRestarting = serverRestarting,
+            serverRestarting = if (nativeCodex) rustRestarting else serverRestarting,
             // installs right away; Settings → Codex shows the progress
             onSetup = {
                 codexBackend.startCliJob("install")
@@ -487,7 +502,11 @@ fun ChatScreen(
                 codexSettingsPage = ai.antigem.ui.codex.CodexSettingsPage.ACCOUNT
                 showSettingsDialog = true
             },
-            onRestartServer = restartLocalServer,
+            onRestartServer = {
+                if (nativeCodex) codexBackend.restartServer { error ->
+                    error?.let { ai.antigem.ui.components.AppToastHelper.showToast(it, ai.antigem.ui.components.ChatToastType.INFO) }
+                } else restartLocalServer()
+            },
             onRetry = { codexBackend.retryConnections() }
         )
     } else null
@@ -1430,8 +1449,8 @@ fun ChatScreen(
         isActivelyRunning = isActivelyRunning,
         isBackgroundActive = isBackgroundActive,
         isAtBottom = isAtBottom,
-        serverRestarting = serverRestarting && !isAgyAcpChat,
-        agyNotInstalled = agyNotInstalled && !isAgyAcpChat,
+        serverRestarting = currentRestarting,
+        agyNotInstalled = agyNotInstalled && isAgyChat,
         activeRunState = activeRunState,
         activeContextState = activeContextState,
         activeSessionUsage = activeSessionUsage,
