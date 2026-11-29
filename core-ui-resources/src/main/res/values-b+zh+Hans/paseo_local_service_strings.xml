@@ -4,7 +4,7 @@
     <string name="paseo_local_service_install">下载并安装</string>
     <string name="paseo_local_service_installing">正在安装 Paseo</string>
     <string name="paseo_local_service_installed">Paseo 已安装</string>
-    <string name="paseo_local_service_prerequisites">需要 Termux 的 Node.js、npm 和 bash</string>
+    <string name="paseo_local_service_prerequisites">需要服务环境中的 Node.js、npm 和 bash</string>
     <string name="paseo_local_service_legacy">检测到已有安装 · 可安装托管版本</string>
     <string name="paseo_local_service_source">官方软件包</string>
 </resources>

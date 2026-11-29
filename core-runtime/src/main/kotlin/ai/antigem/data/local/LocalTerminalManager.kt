@@ -83,7 +83,7 @@ class LocalPtySession(
         if (isSsh) null else runtime ?: when (hostTarget) {
             HostTerminalTarget.Android -> RuntimeEnvironments.native(context)
             is HostTerminalTarget.Linux -> RuntimeEnvironments.independentLinux(context, hostTarget.distro,
-                workspace = hostTarget.workspace)
+                policy = hostTarget.policy, workspace = hostTarget.workspace)
             null -> RuntimeEnvironments.current(context)
         }
 
@@ -1398,11 +1398,12 @@ object LocalTerminalManager {
     }
 
     /** Independent Linux terminal; no Termux executable or PRoot-Distro state. */
-    fun openStandaloneLinuxTerminal(context: Context, distro: LinuxTerminalRuntime) {
+    fun openStandaloneLinuxTerminal(context: Context, distro: LinuxTerminalRuntime,
+        policy: LinuxExecPolicy = LinuxExecPolicy.DEFAULT) {
         managerScope.launch {
             val app = context.applicationContext
-            if (!LinuxEnvironmentManager.installed(app, distro) || !LinuxEnvironmentManager.supported(app)) return@launch
-            openHostTerminalNow(app, HostTerminalTarget.Linux(distro))
+            if (!LinuxEnvironmentManager.installed(app, distro) || !LinuxEnvironmentManager.canExecute(app, policy)) return@launch
+            openHostTerminalNow(app, HostTerminalTarget.Linux(distro, policy = policy))
         }
     }
 
@@ -1410,7 +1411,12 @@ object LocalTerminalManager {
     private suspend fun openHostTerminalNow(app: Context, target: HostTerminalTarget, workingDir: String? = null) {
         val (id, title) = when (target) {
             HostTerminalTarget.Android -> "android-shell" to "Android · Shell"
-            is HostTerminalTarget.Linux -> "standalone-linux-${target.distro.container}" to "${target.distro.title} · Crest"
+            is HostTerminalTarget.Linux -> {
+                val proot = target.policy == LinuxExecPolicy.KERNEL_EXEC
+                val suffix = if (proot) "-proot" else ""
+                "standalone-linux-${target.distro.container}$suffix" to
+                    "${target.distro.title} · ${if (proot) "PRoot" else "Crest"}"
+            }
         }
         val existing = _sessions.value.firstOrNull { it.id == id }
         if (existing != null && !existing.isExited.value) {
@@ -1418,7 +1424,7 @@ object LocalTerminalManager {
             return
         }
         val runtime = if (target is HostTerminalTarget.Linux) withContext(Dispatchers.IO) {
-            val linux = RuntimeEnvironment.IndependentLinux(app, target.distro, LinuxExecPolicy.DEFAULT, target.workspace)
+            val linux = RuntimeEnvironment.IndependentLinux(app, target.distro, target.policy, target.workspace)
             val cwd = if (target.workspace == null) "/root" else "/workspace"
             linux.plan(RuntimeLaunchRequest(linux.terminalArgv(), cwd))
             linux
@@ -1454,7 +1460,7 @@ object LocalTerminalManager {
             val app = context.applicationContext
             if (SshPtyEnvironment.selected(app) != null || !LocalEnvironmentManager.isTermuxInstalled(app)) return@launch
             if (!android.os.Build.SUPPORTED_ABIS.contains("arm64-v8a")) return@launch
-            if (!LinuxTerminalRuntime.isExecutorPackaged(app, executor)) return@launch
+            if (!distro.legacyInstalled(app) || !LinuxTerminalRuntime.isExecutorPackaged(app, executor)) return@launch
             val id = "linux-terminal-${distro.container}-${executor.id}"
             val crest = distro.crestExecutable(app)
             val existing = _sessions.value.firstOrNull { it.id == id }
@@ -1465,7 +1471,7 @@ object LocalTerminalManager {
             existing?.close()
             val session = LocalPtySession(
                 id = id,
-                initialTitle = "${distro.title} · ${executor.title}",
+                initialTitle = "${distro.title} · ${executor.title} (旧环境)",
                 context = app,
                 runtime = RuntimeEnvironments.appRuntime(app),
                 initialCommand = distro.launchCommand(executor, crest.absolutePath),

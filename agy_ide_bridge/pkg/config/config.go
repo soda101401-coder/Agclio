@@ -64,6 +64,11 @@ func LoadConfig() *Config {
 	brain := filepath.Join(appData, "brain")
 	tokenFile := filepath.Join(appData, "antigravity-oauth-token")
 	projectsBase := filepath.Join(home, "projects")
+	if explicit := os.Getenv("AGCLIO_PROJECTS_DIR"); filepath.IsAbs(explicit) {
+		if fi, err := os.Stat(explicit); err == nil && fi.IsDir() {
+			projectsBase = explicit
+		}
+	}
 	if fi, err := os.Stat(projectsBase); err != nil || !fi.IsDir() {
 		if fi2, err2 := os.Stat(workspace); err2 == nil && fi2.IsDir() {
 			projectsBase = workspace

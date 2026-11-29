@@ -438,6 +438,8 @@ object LocalEnvironmentManager {
     }
     fun localProjectsBrowsePath(context: Context): String? {
         if (AuthPreferences.currentRemoteMode || AuthPreferences.getInstance(context).isChrootModeSync()) return null
+        val selected = RuntimeEnvironments.current(context)
+        if (selected.identity.type == RuntimeEnvironmentType.INDEPENDENT_LINUX) return selected.projectsPath
         return getProjectsDir(context).takeIf { it.isDirectory }?.absolutePath
     }
 
@@ -497,7 +499,15 @@ object LocalEnvironmentManager {
                 |GLIBC_LIB="$prefix/glibc/lib"
                 |LOADER="${'$'}GLIBC_LIB/$GLIBC_LOADER"
                 |TARGET=""
-                |if [ -d "${'$'}VERSIONS_DIR" ]; then
+                |SHARED="${context.filesDir.absolutePath}/components/claude/linux-arm64"
+                |if [ -r "${'$'}SHARED/active" ]; then
+                |    v=${'$'}(cat "${'$'}SHARED/active")
+                |    if printf '%s\n' "${'$'}v" | grep -Eq '^[0-9]+[.][0-9]+[.][0-9]+$' && [ -x "${'$'}SHARED/${'$'}v/claude" ]; then
+                |        TARGET="${'$'}SHARED/${'$'}v/claude"
+                |        export DISABLE_AUTOUPDATER=1
+                |    fi
+                |fi
+                |if [ -z "${'$'}TARGET" ] && [ -d "${'$'}VERSIONS_DIR" ]; then
                 |    for v in ${'$'}(ls -1 "${'$'}VERSIONS_DIR" 2>/dev/null | grep -E '^[0-9]+\.[0-9]+\.[0-9]+${'$'}' | sort -V -r); do
                 |        if [ -f "${'$'}VERSIONS_DIR/${'$'}v" ] && [ -s "${'$'}VERSIONS_DIR/${'$'}v" ]; then
                 |            TARGET="${'$'}VERSIONS_DIR/${'$'}v"

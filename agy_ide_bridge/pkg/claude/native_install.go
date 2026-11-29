@@ -15,6 +15,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"gemini-server/pkg/components"
 )
 
 // On Android (Termux) the official Claude Code binary is built for glibc, so it cannot run itself: the official
@@ -36,6 +38,11 @@ func (m *Manager) nativeVersionsDir() string {
 
 // hasNativeVersion: a downloaded Claude Code version is in the versions folder.
 func (m *Manager) hasNativeVersion() bool {
+	if root := os.Getenv("AGCLIO_COMPONENTS_DIR"); root != "" {
+		if target, err := nativePlatform(); err == nil {
+			if _, err := (components.Store{Root: root}).Active("claude", target); err == nil { return true }
+		}
+	}
 	entries, _ := os.ReadDir(m.nativeVersionsDir())
 	for _, e := range entries {
 		if !e.IsDir() && nativeVersionRe.MatchString(e.Name()) {

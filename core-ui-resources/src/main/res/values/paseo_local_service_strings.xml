@@ -4,7 +4,7 @@
     <string name="paseo_local_service_install">Download and install</string>
     <string name="paseo_local_service_installing">Installing Paseo</string>
     <string name="paseo_local_service_installed">Paseo installed</string>
-    <string name="paseo_local_service_prerequisites">Requires Termux Node.js, npm and bash</string>
+    <string name="paseo_local_service_prerequisites">Node.js, npm and bash are required in the service environment</string>
     <string name="paseo_local_service_legacy">Existing installation detected · install managed version</string>
     <string name="paseo_local_service_source">Official package</string>
 </resources>

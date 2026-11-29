@@ -161,16 +161,19 @@ object BridgeInfo {
             }
             _agyError.value = null
             _job.value = parseJob(o.optJSONObject("job"))
+            val managed = o.optString("managed_by") == "app"
             while (true) {
                 delay(1500)
                 val snap = runCatching {
-                    val req = Request.Builder().url("${base()}/api/agy/cli").get().build()
+                    val suffix = if (managed) "/job" else ""
+                    val req = Request.Builder().url("${base()}/api/agy/cli$suffix").get().build()
                     AgyBridgeService.instance.client.newCall(req).execute().use { r -> JSONObject(r.body?.string().orEmpty()) }
                 }.getOrNull() ?: continue
                 val j = parseJob(snap.optJSONObject("job")) ?: continue
                 _job.value = j
                 if (!j.running) {
-                    _agyCli.value = AgyCli(snap.optBoolean("installed"), snap.optString("path"), agyVersionOf(snap.optString("version")))
+                    if (managed) refreshAgyCli()
+                    else _agyCli.value = AgyCli(snap.optBoolean("installed"), snap.optString("path"), agyVersionOf(snap.optString("version")))
                     onFinished(j.exitCode == 0)
                     break
                 }

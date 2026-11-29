@@ -53,7 +53,7 @@ func (w *toolWorkspace) cleanInterrupted()error{
 }
 func (w *toolWorkspace) keepArchives(releases []toolRelease)error{
  keep:=map[string]bool{}
- for _,release:=range releases{keep["archive-"+strings.TrimPrefix(release.sha,"sha1:")]=true}
+ for _,release:=range releases{keep["archive-"+archiveDigest(release.sha)]=true}
  entries,err:=os.ReadDir(w.dir);if err!=nil{return err}
  for _,entry:=range entries{
   if strings.HasPrefix(entry.Name(),"archive-")&&!keep[entry.Name()]{

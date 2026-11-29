@@ -170,20 +170,28 @@ sealed class RuntimeEnvironment {
         context: Context, val distro: LinuxTerminalRuntime, private val policy: LinuxExecPolicy,
         private val workspace: File? = null, private val bridge: File? = null,
         private val bridgeHandoff: File? = null,
-        private val tools: SharedTools.Binding = SharedTools.binding(context, distro, policy)
+        tools: SharedTools.Binding? = null
     ) : Owned(context) {
+        // PRoot projections may require disk IO. Resolve at first execution,
+        // not while rendering settings or querying the runtime identity.
+        private val tools: SharedTools.Binding by lazy { tools ?: SharedTools.binding(context, distro, policy) }
         override val identity = RuntimeEnvironmentIdentity("app:linux:${distro.container}", RuntimeEnvironmentType.INDEPENDENT_LINUX)
         override val isInstalled get() = LinuxEnvironmentManager.installed(context, distro)
         override val homePath = "/root"
         override val temporaryPath = "/tmp"
-        override val projectsPath = "/workspace"
+        override val projectsPath = if (workspace != null) "/workspace" else LinuxEnvironmentManager.GUEST_PROJECTS
         override val shell = "/bin/sh"
+        internal fun sharedCliPath(id: String): String? = tools.cliPath(id)
+        internal fun prepareManagedAgy(): String? = tools.cliMount("agy")?.let {
+            ManagedCliProjection.prepare(context, distro, it, "managed-hub", "agy")
+        }
+
         internal fun withBridge(executable: File) = IndependentLinux(context, distro, policy, workspace, executable, tools = tools)
 
         internal fun withBridgeHandoff(directory: File) =
             IndependentLinux(context, distro, policy, workspace, checkNotNull(bridge), directory, tools)
 
-        internal fun terminalArgv(): List<String> = listOf(shell, if (tools.mounts.isEmpty()) "-l" else "-i")
+        internal fun terminalArgv(): List<String> = listOf(shell, if (tools.mounts.isEmpty() && tools.privateCliPaths.isEmpty() && tools.privateTools.isEmpty()) "-l" else "-i")
         override val capabilities get(): RuntimeCapabilities {
             val available = isInstalled && LinuxEnvironmentManager.canExecute(context, policy)
             val packageManager = when (distro) {
@@ -192,6 +200,24 @@ sealed class RuntimeEnvironment {
                 else -> "apt"
             }
             return RuntimeCapabilities("arm64-v8a", distro.libc, packageManager, false, false, available, available)
+        }
+
+        override suspend fun health(): RuntimeEnvironmentHealth {
+            if (!isInstalled) return RuntimeEnvironmentHealth.Missing
+            if (!supportsStdio) return RuntimeEnvironmentHealth.Unavailable("Linux executor unavailable")
+            return try {
+                // A real child process checks shell execution, guest cwd, writable temp
+                // and HOME. No network probes or package installation.
+                val result = executeCommand(
+                    "set -e; test -d /root; test -w /root; test -d /tmp; test -w /tmp; /bin/sh -c ':'",
+                    timeoutSeconds = 20, workingDir = homePath)
+                if (result.exitCode == 0) RuntimeEnvironmentHealth.Available
+                else RuntimeEnvironmentHealth.Unavailable(result.output.takeLast(512).ifBlank { "Linux runtime probe failed" })
+            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                RuntimeEnvironmentHealth.Unavailable(failure.message ?: "Linux runtime probe failed")
+            }
         }
 
         override fun processEnvironmentDefaults(): Map<String, String> =
@@ -351,6 +377,26 @@ object RuntimeEnvironments {
      */
     fun requireRustStdio(runtime: RuntimeEnvironment): RuntimeEnvironment =
         if (runtime is RuntimeEnvironment.Termux) RuntimeEnvironment.Termux(runtime.context, rust = true) else runtime
+
+    /** Translate only the app-owned project tree; remote and guest-private paths stay unchanged. */
+    fun projectPathForCurrent(context: Context, path: String): String {
+        if (AuthPreferences.currentRemoteMode) return path
+        return projectPathForRuntime(context, current(context), path)
+    }
+
+    /** Resolve relative to an explicit local consumer, not a mutable global selection. */
+    fun projectPathForRuntime(context: Context, runtime: RuntimeEnvironment, path: String): String {
+        val root = LocalEnvironmentManager.getProjectsDir(context)
+        val canonical = runCatching { File(context.filesDir.canonicalFile, "home/projects").absolutePath }
+            .getOrDefault(root.absolutePath)
+        return when (runtime.identity.type) {
+            RuntimeEnvironmentType.INDEPENDENT_LINUX ->
+                RuntimeProjectPaths.translate(path, root.absolutePath, toGuest = true, canonicalHostRoot = canonical)
+            RuntimeEnvironmentType.TERMUX ->
+                RuntimeProjectPaths.translate(path, root.absolutePath, toGuest = false)
+            else -> path
+        }
+    }
 
     /** App-owned environment for sidecars and persisted files that remain associated with the app UID. */
     fun appRuntime(context: Context): RuntimeEnvironment = RuntimeEnvironment.Termux(context.applicationContext)

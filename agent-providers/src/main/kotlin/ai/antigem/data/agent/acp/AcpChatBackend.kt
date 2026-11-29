@@ -250,11 +250,20 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
             runtime.resolveExecutable(name, lookupDirectory, provider.environment)
         }.getOrNull()
 
+        // Old discovery records may contain the previous managed release's
+        // private absolute path. Resolve built-in managed commands on each launch.
+        val configured = provider.command
+        val first = configured.firstOrNull().orEmpty()
+        val commandForRuntime = if (first.startsWith("/opt/agclio/") &&
+            provider.id in setOf("codex", "agy") &&
+            first.substringAfterLast('/') == if (provider.id == "codex") "codex-acp" else "agy") {
+            listOf(first.substringAfterLast('/')) + configured.drop(1)
+        } else configured
         val command = when {
-            provider.id == "opencode" -> find("$home/.opencode/bin/opencode")?.let { listOf(it, "acp") } ?: provider.command
+            provider.id == "opencode" -> (find("opencode") ?: find("$home/.opencode/bin/opencode"))?.let { listOf(it, "acp") } ?: provider.command
             applyPermissionMode && provider.id == "agy" && AcpPreferences.get(app).agyFullAccess ->
-                provider.command + "--dangerously-skip-permissions"
-            else -> provider.command
+                commandForRuntime + "--dangerously-skip-permissions"
+            else -> commandForRuntime
         }
         val environment = buildMap {
             if (provider.id == "codex") {
@@ -269,6 +278,10 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
                 }
             }
             putAll(provider.environment)
+            if (provider.id == "codex" && provider.environment["CODEX_PATH"]?.startsWith("/opt/agclio/") == true) {
+                remove("CODEX_PATH")
+                find("codex")?.let { put("CODEX_PATH", it) }
+            }
         }
         return LaunchConfig(command, environment)
     }
@@ -307,7 +320,8 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
 
     private fun cliRuntime(runtime: RuntimeEnvironment, provider: AcpProvider, selection: String): RuntimeEnvironment {
         val distro = RuntimeEnvironments.independentDistro(runtime) ?: return runtime
-        val workspace = hostWorkspace(selection)
+        val translated = RuntimeEnvironments.projectPathForRuntime(app, runtime, selection)
+        val workspace = if (translated != selection) null else hostWorkspace(selection)
         if (provider.id != "opencode" && workspace == null) return runtime
         // OpenCode ACP starts a private copy of itself. That self-exec requires PRoot.
         val policy = if (provider.id == "opencode") LinuxExecPolicy.KERNEL_EXEC else LinuxExecPolicy.DEFAULT
@@ -336,8 +350,10 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
                 selected.resolveExecutable(config.command.first(), directory, config.environment)
             }.getOrNull() ?: return@mapNotNull null
             provider.copy(
-                command = listOf(executable) + config.command.drop(1),
-                environment = config.environment,
+                command = if (provider.id in setOf("codex", "opencode", "agy") && executable.startsWith("/opt/agclio/"))
+                    listOf(executable.substringAfterLast('/')) + config.command.drop(1)
+                else listOf(executable) + config.command.drop(1),
+                environment = provider.environment,
                 usesAgyAccount = provider.usesManagedAgyAccount,
             )
         }.distinctBy { it.command }
@@ -873,6 +889,8 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
 
     private fun resolveDirectory(selection: String, runtime: RuntimeEnvironment = RuntimeEnvironments.current(app)): String {
         val path = selection.ifEmpty { runtime.homePath }
+        val translated = RuntimeEnvironments.projectPathForRuntime(app, runtime, path)
+        if (translated != path) return translated
         if (runtime.identity.type == RuntimeEnvironmentType.INDEPENDENT_LINUX && hostWorkspace(selection) != null) {
             return runtime.projectsPath
         }

@@ -6,6 +6,7 @@ import (
  "compress/gzip"
  "context"
  "crypto/sha256"
+ "crypto/sha512"
  "crypto/sha1"
  "hash"
  "encoding/hex"
@@ -45,6 +46,8 @@ func toolText(ctx context.Context,url string)(string,error){
  var b strings.Builder;err:=toolGet(ctx,url,8<<20,&b);return b.String(),err
 }
 func latestTool(ctx context.Context,name string)(toolRelease,error){
+ if name=="codex-acp"{return codexACPRelease(ctx)}
+ if cliTool(name){return cliRelease(ctx,name)}
  if versionedTool(name){return resolveToolVersion(ctx,name,"")}
  return githubTool(ctx,name)
 }
@@ -55,6 +58,7 @@ type githubSource struct {
  repo, pattern string
 }
 var githubSources = map[string]githubSource{
+ "codex":{"openai/codex", "^codex-package-aarch64-unknown-linux-musl\\.tar\\.gz$"},
  "git":{"desktop/dugite-native", "^dugite-native-v[0-9.]+-[a-f0-9]+-ubuntu-arm64\\.tar\\.gz$"},
  "cmake":{"Kitware/CMake", "^cmake-[0-9.]+-linux-aarch64\\.tar\\.gz$"},
  "ninja":{"ninja-build/ninja", "^ninja-linux-aarch64\\.zip$"},
@@ -70,7 +74,7 @@ var githubSources = map[string]githubSource{
 func knownTool(name string) bool {
  _,ok:=githubSources[name]
  _,sdk:=sdkPackages[name]
- return name=="node"||name=="go"||name=="rust"||name=="android-build-tools"||ok||sdk
+ return name=="codex-acp"||cliTool(name)||name=="node"||name=="go"||name=="rust"||name=="android-build-tools"||ok||sdk
 }
 func githubTool(ctx context.Context,name string)(toolRelease,error){
  source,ok:=githubSources[name];if !ok{return toolRelease{},fmt.Errorf("unknown tool %s",name)}
@@ -111,6 +115,8 @@ func githubTool(ctx context.Context,name string)(toolRelease,error){
 // Preserve complete SDK/runtime archives; normalize standalone commands to bin/.
 func extractTool(ctx context.Context,name string,rel toolRelease,archive,stage string)error{
  switch name{
+ case "codex-acp":
+  return extractCodexACP(ctx,rel,archive,stage)
  case "bun","ninja":
   z,err:=zip.OpenReader(archive);if err!=nil{return err};defer z.Close()
   expected:=name
@@ -249,13 +255,15 @@ func (p *toolProgress) Write(b []byte)(int,error){
 // Reuse only fully downloaded, checksum-verified archives. An interrupted
 // response is never promoted to the cache. Recheck cached bytes before use.
 func downloadAndExtract(ctx context.Context,work *toolWorkspace,rel toolRelease,log io.Writer,extract func(string)error)error{
- expected:=strings.TrimPrefix(rel.sha,"sha1:")
- if !checksum.MatchString(expected)&&!(strings.HasPrefix(rel.sha,"sha1:")&&sdkSHA1.MatchString(expected)){
+ expected:=archiveDigest(rel.sha)
+ if !checksum.MatchString(expected)&&!(strings.HasPrefix(rel.sha,"sha1:")&&sdkSHA1.MatchString(expected))&&!(strings.HasPrefix(rel.sha,"sha512:")&&len(expected)==128&&validHex(expected)){
   return fmt.Errorf("invalid publisher checksum")
  }
  var digest hash.Hash=sha256.New()
  if strings.HasPrefix(rel.sha,"sha1:"){digest=sha1.New()}
+ if strings.HasPrefix(rel.sha,"sha512:"){digest=sha512.New()}
  limit:=int64(maxToolArchive)
+ if cliTool(work.name){limit=1<<30}
  if rel.prefix=="ndk-arm64"||rel.prefix=="ndk-official"{limit=maxNDKArchive}
  cache:=filepath.Join(work.dir,"archive-"+expected)
  if info,e:=os.Lstat(cache);e==nil{
@@ -320,23 +328,29 @@ func installToolVersion(ctx context.Context,s Store,name,requested string,log io
  if len(releases)==0{return fmt.Errorf("empty release")}
  if err=work.keepArchives(releases);err!=nil{return err}
  sourceHash:=releases[0].sha
- if len(releases)>1||strings.HasPrefix(sourceHash,"sha1:"){
+ if len(releases)>1||strings.HasPrefix(sourceHash,"sha1:")||strings.HasPrefix(sourceHash,"sha512:"){
   hash:=sha256.New()
   for _,rel:=range releases{fmt.Fprintln(hash,rel.sha)}
   sourceHash=hex.EncodeToString(hash.Sum(nil))
  }
  key:=Key{Name:name,Target:toolTarget,Version:releases[0].version}
  dir,err:=s.releaseDir(key);if err!=nil{return err};bin,err:=s.Path(key);if err!=nil{return err}
- if marker,e:=os.ReadFile(filepath.Join(dir,".agclio-source-sha256"));e==nil&&strings.TrimSpace(string(marker))==sourceHash&&requireComponent(name,bin)==nil{
+ if marker,e:=os.ReadFile(filepath.Join(dir,".agclio-source-sha256"));e==nil&&strings.TrimSpace(string(marker))==sourceHash&&requireComponent(name,bin)==nil&&(!cliTool(name)||validateCliELF(bin)==nil){
   fmt.Fprintf(log,"Reusing %s %s\n",name,key.Version)
   if err=s.Activate(key);err!=nil{return err}
   if err=work.clearArchives();err!=nil{fmt.Fprintf(log,"Cache cleanup: %v\n",err)}
   return nil
  }
- if _,e:=os.Lstat(dir);!os.IsNotExist(e){return fmt.Errorf("existing unverified release; refusing overwrite")}
+ legacyOpenCode:=false
+ if _,e:=os.Lstat(dir);!os.IsNotExist(e){
+  // The original OpenCode installer verified npm integrity but did not write the marker.
+  // Adopt only after comparison with freshly verified publisher bytes.
+  if name=="opencode"&&e==nil&&validateCliELF(bin)==nil{legacyOpenCode=true}else{return fmt.Errorf("existing unverified release; refusing overwrite")}
+ }
  stage,err:=os.MkdirTemp(s.Root,work.stagePrefix());if err!=nil{return err};defer os.RemoveAll(stage)
  for _,rel:=range releases{
   err=downloadAndExtract(ctx,work,rel,log,func(archive string)error{
+   if cliTool(name){return extractCli(ctx,name,rel,archive,stage)}
    if name=="rust"{return extractRust(ctx,rel,archive,stage)}
    if name=="android-build-tools"{
     f,e:=os.Open(archive);if e!=nil{return e};defer f.Close()
@@ -363,7 +377,12 @@ func installToolVersion(ctx context.Context,s Store,name,requested string,log io
  }
  if err=os.WriteFile(filepath.Join(stage,".agclio-source-sha256"),[]byte(sourceHash+"\n"),0600);err!=nil{return err}
  if err=ctx.Err();err!=nil{return err}
- if err=s.Publish(key,stage);err!=nil{return err}
+ if legacyOpenCode{
+  same,e:=sameCliPayload(ctx,bin,filepath.Join(stage,entrypoint(name)));if e!=nil{return e}
+  if !same{return fmt.Errorf("existing OpenCode differs from the verified release; refusing overwrite")}
+  if err=os.WriteFile(filepath.Join(dir,".agclio-source-sha256"),[]byte(sourceHash+"\n"),0600);err!=nil{return err}
+  if err=s.Activate(key);err!=nil{return err}
+ }else if err=s.Publish(key,stage);err!=nil{return err}
  fmt.Fprintf(log,"Installed %s %s\n",name,key.Version)
  // Publishing succeeded; cache cleanup is best-effort, not an install failure.
  if err=work.clearArchives();err!=nil{fmt.Fprintf(log,"Cache cleanup: %v\n",err)}

@@ -60,6 +60,18 @@ object LinuxEnvironmentManager {
     private fun location(context: Context, distro: LinuxTerminalRuntime) = File(base(context), distro.container)
     internal fun rootfs(context: Context, distro: LinuxTerminalRuntime) = File(location(context, distro), "rootfs")
 
+    /**
+     * A fixed, app-managed service directory inside an independent guest.
+     * The service can retain its own data without mapping the app HOME or
+     * exposing arbitrary guest paths to Android business modules.
+     */
+    fun serviceDirectory(context: Context, distro: LinuxTerminalRuntime, name: String): File? {
+        if (!name.matches(Regex("[a-z][a-z0-9-]{0,79}")) || !installed(context, distro)) return null
+        val root = rootfs(context, distro).canonicalFile
+        val directory = File(root, "opt/agclio/services/$name")
+        return directory.takeIf { it.canonicalFile == it.absoluteFile }
+    }
+
     // Installation is independent of the currently packaged compatibility executor.
     fun canInstall(): Boolean = Build.SUPPORTED_ABIS.contains("arm64-v8a")
 
@@ -348,7 +360,21 @@ object LinuxEnvironmentManager {
         exec "${'$'}crest" "${'$'}@"
     """.trimIndent()
 
-    internal const val GUEST_PATH = "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+    // Only the existing app project directory is shared, never the entire app
+    // HOME, component store or provider credentials. A distinct reserved mount
+    // leaves old guest /workspace data and explicit ACP mappings untouched.
+    internal const val GUEST_PROJECTS = "/opt/agclio/projects"
+
+    private fun sharedProjects(context: Context): String {
+        val expected = File(context.filesDir.canonicalFile, "home/projects")
+        require(expected.canonicalFile == expected) { "App project directory must not be redirected" }
+        if (!expected.isDirectory && !expected.mkdirs()) throw IOException("Cannot prepare app projects")
+        require(expected.canonicalFile == expected && expected.canExecute() &&
+            ':' !in expected.path && '\n' !in expected.path) { "App project directory cannot be mapped" }
+        return expected.absolutePath
+    }
+
+    internal const val GUEST_PATH = "/root/.local/bin:/root/.opencode/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
 
     internal fun guestArgv(argv: List<String>): List<String> =
         if (argv.first().startsWith("/")) argv
@@ -390,14 +416,14 @@ object LinuxEnvironmentManager {
         }
     }
 
-    internal fun canExecute(context: Context, policy: LinuxExecPolicy): Boolean =
+    fun canExecute(context: Context, policy: LinuxExecPolicy): Boolean =
         RustProcessRuntime.packaged(context) && when (policy) {
             LinuxExecPolicy.DEFAULT -> supported(context)
             LinuxExecPolicy.KERNEL_EXEC -> canInstall() && prootExecutable(context) != null
         }
 
     private fun prootPlan(
-        context: Context, root: File, argv: List<String>, workspace: String, resolver: String,
+        context: Context, root: File, argv: List<String>, workspace: String, projects: String, resolver: String,
         guestCwd: String, guestEnv: Map<String, String>, compatibility: Boolean, libc: RuntimeLibc
     ): LocalPtyLaunch {
         val native = File(context.applicationInfo.nativeLibraryDir)
@@ -409,6 +435,7 @@ object LinuxEnvironmentManager {
         else guestEnv
         val args = buildList {
             addAll(listOf("proot", "-r", root.absolutePath, "-b", "/dev", "-b", "/proc"))
+            addAll(listOf("-b", "$projects:$GUEST_PROJECTS"))
             if (workspace.isNotEmpty()) addAll(listOf("-b", "$workspace:/workspace"))
             if (resolver.isNotEmpty()) addAll(listOf("-b", "$resolver:/etc/resolv.conf"))
             addAll(listOf("-w", guestCwd, "/usr/bin/env", "-i"))
@@ -462,10 +489,15 @@ object LinuxEnvironmentManager {
                 ':' !in it.path && '\n' !in it.path) { "Workspace cannot be mapped" }
         }?.path.orEmpty()
         val guestCwd = request.workingDirectory ?: if (workspace.isEmpty()) "/root" else "/workspace"
+        val projects = sharedProjects(context)
         val resolver = resolverOverride(context, root)
         val guestEnv = buildMap {
             put("HOME", "/root")
             put("PATH", tools.path(GUEST_PATH))
+            if (tools.cliPath("agy") != null || tools.privateCliPaths.any { it.startsWith("/opt/agclio/kernel-cli/agy/") })
+                put("AGY_CLI_DISABLE_AUTO_UPDATE", "true")
+            if (tools.cliPath("opencode") != null || tools.privateCliPaths.any { it.startsWith("/opt/agclio/kernel-cli/opencode/") })
+                put("OPENCODE_DISABLE_AUTOUPDATE", "1")
             put("TERM", "xterm-256color")
             put("TMPDIR", "/tmp")
             tools.guestRoot(SharedTool.JAVA).takeIf(String::isNotEmpty)?.let { put("JAVA_HOME", it) }
@@ -486,10 +518,16 @@ object LinuxEnvironmentManager {
             val executor = checkNotNull(prootExecutable(context)) { "The packaged PRoot executor is unavailable" }
             val loader = File(executor.parentFile, "libagclio_proot_loader.so")
             val compatibility = LinuxCompatibility.prootMode(context, root, executor, loader) { mode, probe ->
-                prootPlan(context, root, probe, "", resolver, "/", guestEnv, mode, distro.libc)
+                prootPlan(context, root, probe, "", projects, resolver, "/", guestEnv, mode, distro.libc)
             }
-            return prootPlan(context, root, command, workspace, resolver, guestCwd,
-                guestEnv + request.environment, compatibility, distro.libc)
+            val nodeEnvironment = tools.privateTools[SharedTool.NODE]?.let { guest ->
+                val binary = "$guest/bin/node"
+                LinuxCompatibility.nodeEnvironment(context, root, executor, File(root, binary.removePrefix("/")), binary) { probe, flags ->
+                    prootPlan(context, root, probe, "", projects, resolver, "/root", guestEnv + flags, compatibility, distro.libc)
+                }
+            }.orEmpty()
+            return prootPlan(context, root, command, workspace, projects, resolver, guestCwd,
+                guestEnv + nodeEnvironment + request.environment, compatibility, distro.libc)
         }
         require(supported(context)) { "Crest-Chroot is unavailable" }
         val crest = distro.crestExecutable(context)
@@ -498,6 +536,7 @@ object LinuxEnvironmentManager {
                 addAll(listOf("sh", "-c", crestSelectionScript, "sh",
                     crest.absolutePath, root.absolutePath, "--work-dir", cwd))
                 environment.forEach { (key, value) -> addAll(listOf("--env", "$key=$value")) }
+                addAll(listOf("--bind", "$projects:$GUEST_PROJECTS"))
                 if (mappedWorkspace.isNotEmpty()) addAll(listOf("--bind", "$mappedWorkspace:/workspace"))
                 if (resolver.isNotEmpty()) addAll(listOf("--bind", "$resolver:/etc/resolv.conf:ro"))
                 (tools.mounts + tools.sdk?.mounts.orEmpty()).forEach { addAll(listOf("--bind", "${it.source}:${it.guest}:ro")) }

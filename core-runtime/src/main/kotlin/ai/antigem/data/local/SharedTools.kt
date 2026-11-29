@@ -24,6 +24,7 @@ enum class SharedTool(val id: String, val title: String, val source: String, val
     RUST("rust", "Rust / Cargo", "static.rust-lang.org", "rustc"),
     JAVA("java", "Java 21 / JDK", "Eclipse Adoptium"),
     GIT("git", "Git / Git LFS", "GitHub Desktop · Dugite"),
+    CODEX_ACP("codex-acp", "Codex ACP", "Agent Client Protocol"),
     RIPGREP("rg", "ripgrep", "BurntSushi/ripgrep"),
     JQ("jq", "jq", "jqlang/jq"),
     FD("fd", "fd", "sharkdp/fd"),
@@ -75,6 +76,11 @@ object SharedTools {
         val release = File(target, version)
         val executable = File(release, tool.entryPath)
         val marker = File(release, ".agclio-source-sha256")
+        if (tool == SharedTool.CODEX_ACP && listOf("lib/index.mjs", "lib/codex-version").any { path ->
+                val file = File(release, path)
+                !Files.isRegularFile(file.toPath(), NOFOLLOW_LINKS) || file.length() == 0L ||
+                    file.canonicalFile != file.absoluteFile
+            }) return@runCatching null
         if (!Files.isDirectory(release.toPath(), NOFOLLOW_LINKS) ||
             !Files.isRegularFile(executable.toPath(), NOFOLLOW_LINKS) ||
             (if (tool.sdkData) executable.length() == 0L else !executable.canExecute()) ||
@@ -101,7 +107,8 @@ object SharedTools {
         val target = target(root, id) ?: return@runCatching null
         val version = activeVersion(target) ?: return@runCatching null
         val release = File(target, version)
-        val entry = File(release, id)
+        val relative = if (id == "codex") "bin/codex" else id
+        val entry = File(release, relative)
         if (!Files.isDirectory(release.toPath(), NOFOLLOW_LINKS) ||
             !Files.isRegularFile(entry.toPath(), NOFOLLOW_LINKS) || !entry.canExecute() ||
             release.canonicalFile != release.absoluteFile || entry.canonicalFile != entry.absoluteFile ||
@@ -109,8 +116,13 @@ object SharedTools {
         val elf = RuntimeElf.read(entry) ?: return@runCatching null
         if (elf.abi != "arm64-v8a" || (elf.interpreter != null && elf.libc != libc)) return@runCatching null
         val guest = "/opt/agclio/cli/$id"
-        Mount(release.absolutePath, guest, guest)
+        Mount(release.absolutePath, guest, if (id == "codex") "$guest/bin" else guest)
     }.getOrNull()
+
+    internal fun portableCliVersion(context: Context, id: String): String? =
+        bindCli(root(context), id, RuntimeLibc.GLIBC)?.let { File(it.source).name }
+
+    internal fun hasPortableCli(context: Context, id: String): Boolean = portableCliVersion(context, id) != null
 
     fun version(context: Context, tool: SharedTool): String? = activeRelease(root(context), tool)?.name
 
@@ -281,10 +293,13 @@ object SharedTools {
     internal data class Mount(val source: String, val guest: String, val pathEntry: String = "$guest/bin")
 
     /** A single launch snapshot: paths and mounts cannot disagree during an update. */
-    internal data class Binding(val mounts: List<Mount>, val sdk: SharedAndroidSdk.Layout? = null) {
-        fun path(base: String): String = (mounts.map(Mount::pathEntry) + listOfNotNull(sdk?.let { "${it.guestRoot}/build-tools/36.0.0" }) + base).joinToString(":")
+    internal data class Binding(val mounts: List<Mount>, val sdk: SharedAndroidSdk.Layout? = null,
+        val privateCliPaths: List<String> = emptyList(), val privateTools: Map<SharedTool, String> = emptyMap()) {
+        fun path(base: String): String = (privateCliPaths + privateTools.values.map { "$it/bin" } + mounts.map(Mount::pathEntry) + listOfNotNull(sdk?.let { "${it.guestRoot}/build-tools/36.0.0" }) + base).joinToString(":")
         fun encodedMounts(): String = (mounts + sdk?.mounts.orEmpty()).joinToString("\n") { "${it.source}:${it.guest}" }
-        fun guestRoot(tool: SharedTool): String = mounts.firstOrNull {
+        fun cliMount(id: String): Mount? = mounts.firstOrNull { it.guest == "/opt/agclio/cli/$id" }
+        fun cliPath(id: String): String? = cliMount(id)?.let { "${it.pathEntry}/$id" }
+        fun guestRoot(tool: SharedTool): String = privateTools[tool] ?: mounts.firstOrNull {
             it.guest == "/opt/agclio/tools/${tool.id}"
         }?.guest.orEmpty()
     }
@@ -310,6 +325,34 @@ object SharedTools {
         return Binding(cli + mounts, SharedAndroidSdk.layout(root, active))
     }
 
-    internal fun binding(context: Context, distro: LinuxTerminalRuntime, policy: LinuxExecPolicy): Binding =
-        binding(root(context), distro, policy)
+    internal fun binding(context: Context, distro: LinuxTerminalRuntime, policy: LinuxExecPolicy): Binding {
+        if (policy == LinuxExecPolicy.KERNEL_EXEC && distro.libc == RuntimeLibc.GLIBC &&
+            LinuxEnvironmentManager.installed(context, distro)) {
+            val store = root(context)
+            // PRoot cannot protect the shared source. Reuse a private versioned
+            // projection for CLI and basic development tools; never copy SDKs
+            // or large toolchains just because an ACP process starts.
+            val cliPaths = listOf("opencode", "claude", "agy", "codex").mapNotNull { id ->
+                val source = bindCli(store, id, distro.libc) ?: return@mapNotNull null
+                runCatching {
+                    if (id == "codex") {
+                        ManagedCliProjection.prepareRelease(context, distro, source, id, "bin/codex") + "/bin"
+                    } else {
+                        ManagedCliProjection.prepare(context, distro, source, "kernel-cli", id).substringBeforeLast('/')
+                    }
+                }.onFailure { android.util.Log.w("SharedTools", "Private CLI projection failed: $id", it) }.getOrNull()
+            }
+            val selected = listOf(SharedTool.NODE, SharedTool.CODEX_ACP, SharedTool.RIPGREP,
+                SharedTool.JQ, SharedTool.FD, SharedTool.NINJA)
+            val projected = selected.mapNotNull { tool ->
+                val release = activeRelease(store, tool) ?: return@mapNotNull null
+                runCatching {
+                    tool to ManagedCliProjection.prepareRelease(context, distro,
+                        Mount(release.absolutePath, "/opt/agclio/tools/${tool.id}"), tool.id, tool.entryPath)
+                }.onFailure { android.util.Log.w("SharedTools", "Private tool projection failed: ${tool.id}", it) }.getOrNull()
+            }.toMap()
+            return Binding(emptyList(), privateCliPaths = cliPaths, privateTools = projected)
+        }
+        return binding(root(context), distro, policy)
+    }
 }

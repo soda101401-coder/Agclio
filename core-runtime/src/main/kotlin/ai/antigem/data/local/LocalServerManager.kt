@@ -559,6 +559,59 @@ object LocalServerManager {
         _status.value = LocalServerStatus.Stopped(exitCode = 0)
     }
 
+    /**
+     * Change a phone runtime only after its tracked local Bridge has stopped,
+     * using the old endpoint/token for shutdown. Serialize the preference
+     * commit with server starts. Remote servers are not stopped by this path.
+     */
+    suspend fun applyLocalRuntimeSelection(apply: suspend () -> Unit) {
+        check(!AuthPreferences.currentRemoteMode)
+        activeJob?.cancelAndJoin()
+        operationLock.withLock {
+            check(!AuthPreferences.currentRemoteMode)
+            val previousUrl = activeBridgeUrl
+            if (previousUrl != null || detachedRuntime != null || _serverSession.value != null) {
+                stopServerInternal()
+                val stopped = _status.value is LocalServerStatus.Stopped &&
+                    (previousUrl == null || withContext(Dispatchers.IO) {
+                        withTimeoutOrNull(5_000L) {
+                            while (bridgeStillUp("$previousUrl/api/health")) delay(250)
+                            true
+                        } == true
+                    })
+                check(stopped) { "旧运行环境的桥接服务尚未停止，未切换运行环境。" }
+                forceKillAll()
+            }
+            // Existing native backends keep their connection/session state until
+            // the established app-reopen flow. Do not auto-start another Bridge
+            // against those old clients during the preference commit.
+            hasInitialAutoStarted = true
+            apply()
+        }
+    }
+
+    /** A portable CLI job may finish after the user selects another environment. */
+    internal suspend fun rebindManagedCli(context: Context, origin: RuntimeEnvironmentIdentity): Boolean {
+        return operationLock.withLock {
+            if (AuthPreferences.isRemoteEndpoint() || RuntimeEnvironments.current(context).identity != origin) {
+                return@withLock false
+            }
+            // Do not start a previously stopped server merely because a tool was installed.
+            if (_status.value !is LocalServerStatus.Running && _status.value !is LocalServerStatus.Starting) {
+                return@withLock false
+            }
+            restartLocalLocked(context)
+            true
+        }
+    }
+
+    private suspend fun restartLocalLocked(context: Context) {
+        _status.value = LocalServerStatus.Starting
+        stopServerInternal()
+        delay(200)
+        startServerSafely(context, forceRestart = true)
+    }
+
     /** Restarts the server and waits until it is starting again (agent selection changed). */
     suspend fun restartServerAndWait(context: Context) {
         if (AuthPreferences.currentRemoteMode) {
@@ -568,12 +621,7 @@ object LocalServerManager {
         }
         hasInitialAutoStarted = true
         activeJob?.cancelAndJoin()
-        operationLock.withLock {
-            _status.value = LocalServerStatus.Starting
-            stopServerInternal()
-            delay(200)
-            startServerSafely(context, forceRestart = true)
-        }
+        operationLock.withLock { restartLocalLocked(context) }
     }
 
     /**
