@@ -344,6 +344,9 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
     }
 
     private fun launch(runtime: RuntimeEnvironment, provider: AcpProvider, selection: String, applyPermissionMode: Boolean = true): RuntimeStdioProcess {
+        require(provider.id == "agy" || !provider.usesManagedAgyAccount) {
+            "AGY 账号仅使用官方内置 ACP Provider。"
+        }
         val independent = RuntimeEnvironments.independentDistro(runtime) != null
         val providerRuntime = cliRuntime(runtime, provider, selection)
         val selected = if (provider.id == "agy") RuntimeEnvironments.requireRustStdio(providerRuntime) else providerRuntime
