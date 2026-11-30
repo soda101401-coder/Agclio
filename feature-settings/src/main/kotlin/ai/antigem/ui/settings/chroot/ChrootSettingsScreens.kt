@@ -416,10 +416,7 @@ fun ChrootManageScreen(
                         minHeight = AntiGemDesign.sizes.touchTarget,
                         onClick = {
                             action("停止") {
-                                val runtimeId = RuntimeEnvironments.current(context).id.takeIf { isActiveRuntime }
-                                ChrootManager.stop(context, install).also { result ->
-                                    if (result.ok && runtimeId != null) LocalServerManager.onRuntimeStopped(runtimeId)
-                                }
+                                ChrootManager.stop(context, install)
                             }
                         }
                     )

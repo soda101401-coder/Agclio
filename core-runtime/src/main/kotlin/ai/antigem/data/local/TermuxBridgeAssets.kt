@@ -16,11 +16,7 @@ internal object TermuxBridgeAssets {
     private const val TAG = "TermuxBridgeAssets"
 
     private const val PREFS_NAME = "local_server_prefs"
-    private const val KEY_BRIDGE_LAST_UPDATE_TIME = "bridge_last_update_time"
     private const val KEY_BRIDGE_CACHED_SHA256 = "bridge_cached_sha256"
-    private const val KEY_BRIDGE_CACHED_SIZE = "bridge_cached_size"
-    private const val KEY_BRIDGE_CACHED_MTIME = "bridge_cached_mtime"
-    private const val BRIDGE_SHA256_ASSET = "agy_ide_bridge.sha256"
     private val HELPER_SCRIPT_ASSETS = listOf(
         "backup_bootstrap",
         "backup_chats",
@@ -30,8 +26,6 @@ internal object TermuxBridgeAssets {
         "git_clone",
         "paseo-team",
     )
-    @Volatile
-    private var cachedExpectedBridgeSha256: String? = null
 
     fun isAvailable(context: Context): Boolean {
         val binBridge = File(LocalEnvironmentManager.getBinDir(context), "agy_ide_bridge")
@@ -93,14 +87,8 @@ internal object TermuxBridgeAssets {
             packagedBridgeAbsent(context)
     } catch (_: Exception) { false }
 
-    /** The IDE bridge is shipped xz-compressed (see compressAgyIdeBridge in app/build.gradle.kts). */
+    /** Name retained solely for upgrade ownership checks. */
     private const val BRIDGE_ASSET = "agy_ide_bridge.xz"
-
-    /** Opens assets/bin/[assetName], decompressing it on the fly when it is an .xz file. */
-    private fun openBinAsset(context: Context, assetName: String): java.io.InputStream {
-        val raw = context.assets.open("bin/$assetName")
-        return if (assetName.endsWith(".xz")) org.tukaani.xz.XZInputStream(java.io.BufferedInputStream(raw, 64 * 1024)) else raw
-    }
 
     internal fun computeSha256(input: InputStream): String {
         val digest = MessageDigest.getInstance("SHA-256")
@@ -239,24 +227,6 @@ internal object TermuxBridgeAssets {
         }
     }
 
-    private fun resolveExpectedBridgeSha256(context: Context): String? {
-        cachedExpectedBridgeSha256?.let { return it }
-        val fromAsset = runCatching {
-            context.assets.open("bin/$BRIDGE_SHA256_ASSET").bufferedReader().use { it.readText().trim().lowercase() }
-        }.getOrNull()?.takeIf { it.length == 64 && it.all { c -> c in '0'..'9' || c in 'a'..'f' } }
-        val resolved = fromAsset ?: runCatching {
-            openBinAsset(context, BRIDGE_ASSET).use { computeSha256(it) }
-        }.getOrNull()
-        if (resolved != null) {
-            cachedExpectedBridgeSha256 = resolved
-        }
-        return resolved
-    }
-
-    /**
-     * Unpacks the APK's authoritative IDE bridge (and helper scripts) on demand using SHA-256 verification and atomic
-     * replacement. Returns `true` if `usr/bin/agy_ide_bridge` was newly written or updated, `false` if already identical.
-     */
     private val bridgeUnpackLock = Any()
 
     /** The old APK installation receipt, not the new asset, identifies an upgrade candidate. */
@@ -268,72 +238,5 @@ internal object TermuxBridgeAssets {
             ?: return@synchronized null
         target.takeIf { it.canonicalFile == it && isFileMatchingSha256(it, sha) &&
             android.system.Os.lstat(it.absolutePath).st_uid == AppRuntimeProcesses.ownerUid }
-    }
-
-    internal fun ensureBridgeBinary(context: Context): Boolean = synchronized(bridgeUnpackLock) {
-        check(hasPackagedBridge(context)) { "Current APK does not ship a Go bridge" }
-        unpackBridgeIfNeeded(context)
-    }
-
-    private fun unpackBridgeIfNeeded(context: Context): Boolean {
-        val binDir = LocalEnvironmentManager.getBinDir(context)
-        val bridgeFile = File(binDir, "agy_ide_bridge")
-        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-        val expectedBridgeSha = resolveExpectedBridgeSha256(context)
-        var bridgeUpdated = false
-
-        try {
-            if (!binDir.exists()) {
-                binDir.mkdirs()
-            }
-            if (expectedBridgeSha != null) {
-                val cachedSha = prefs.getString(KEY_BRIDGE_CACHED_SHA256, null)
-                val cachedSize = prefs.getLong(KEY_BRIDGE_CACHED_SIZE, -1L)
-                val cachedMtime = prefs.getLong(KEY_BRIDGE_CACHED_MTIME, -1L)
-                val fastMatch = bridgeFile.isFile &&
-                    !isSymlink(bridgeFile) &&
-                    bridgeFile.canExecute() &&
-                    cachedSha == expectedBridgeSha &&
-                    cachedSize > 0L &&
-                    bridgeFile.length() == cachedSize &&
-                    bridgeFile.lastModified() == cachedMtime
-
-                if (!fastMatch) {
-                    bridgeUpdated = syncFileIfDifferent(
-                        targetFile = bridgeFile,
-                        expectedSha256 = expectedBridgeSha,
-                        executable = true
-                    ) { openBinAsset(context, BRIDGE_ASSET) }
-                    prefs.edit()
-                        .putString(KEY_BRIDGE_CACHED_SHA256, expectedBridgeSha)
-                        .putLong(KEY_BRIDGE_CACHED_SIZE, bridgeFile.length())
-                        .putLong(KEY_BRIDGE_CACHED_MTIME, bridgeFile.lastModified())
-                        .apply()
-                }
-            } else if (!bridgeFile.exists()) {
-                bridgeUpdated = atomicReplaceFromStream(bridgeFile, expectedSha256 = null, executable = true) {
-                    openBinAsset(context, BRIDGE_ASSET)
-                }
-            }
-
-            ensureBundledHelpers(context)
-
-            if (bridgeUpdated) {
-                val packageInfo = runCatching {
-                    context.packageManager.getPackageInfo(
-                        context.packageName,
-                        android.content.pm.PackageManager.PackageInfoFlags.of(0)
-                    )
-                }.getOrNull()
-                val currentAppUpdateTime = packageInfo?.lastUpdateTime ?: 0L
-                if (currentAppUpdateTime > 0L) {
-                    prefs.edit().putLong(KEY_BRIDGE_LAST_UPDATE_TIME, currentAppUpdateTime).apply()
-                }
-                Log.d(TAG, "[ServerManager] Synced authoritative agy_ide_bridge (${expectedBridgeSha?.take(12) ?: "unknown"}) to ${binDir.absolutePath}")
-            }
-        } catch (e: Exception) {
-            Log.e(TAG, "[ServerManager] Failed to sync authoritative bridge assets in ${binDir.absolutePath}", e)
-        }
-        return bridgeUpdated
     }
 }

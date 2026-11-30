@@ -6,12 +6,10 @@ import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import ai.antigem.data.preferences.AuthPreferences
 import okhttp3.Request
-import okhttp3.RequestBody.Companion.toRequestBody
 import java.io.File
 import org.json.JSONObject
 
@@ -42,7 +40,6 @@ object LocalServerManager {
     val serverSession: StateFlow<LocalPtySession?> = _serverSession.asStateFlow()
 
     private val managerScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-    private var exitObserverJob: Job? = null
     @Volatile private var activeJob: Job? = null
     private val operationLock = Mutex()
     private val rustHostLock = Mutex()
@@ -522,7 +519,6 @@ object LocalServerManager {
             throw failure
         }
     }
-    @Volatile private var activeBridgeUrl: String? = null
 
     @Synchronized
     private fun scheduleLocalOperation(operation: suspend () -> Unit) {
@@ -537,8 +533,13 @@ object LocalServerManager {
     // Track whether auto-start has already run during the lifetime of this app process
     private var hasInitialAutoStarted = false
 
-    fun hasServerScript(context: Context): Boolean =
-        RuntimeEnvironments.current(context).bridgeRuntime()?.isAvailable() == true
+    /** Historical executable evidence, never authorization to start a Bridge. */
+    fun hasServerScript(context: Context): Boolean = when (RuntimeEnvironments.current(context)) {
+        is RuntimeEnvironment.Termux -> TermuxBridgeAssets.isAvailable(context)
+        is RuntimeEnvironment.IndependentLinux, is RuntimeEnvironment.Ubuntu ->
+            ai.antigem.data.local.chroot.ChrootManager.hasLinuxBridgeAsset(context)
+        else -> false
+    }
 
     /**
      * Standalone Termux admission. Do not infer legacy retirement from an HTTP
@@ -552,8 +553,7 @@ object LocalServerManager {
             RuntimeEnvironments.current(context) !is RuntimeEnvironment.Termux ||
             !TermuxBridgeAssets.definitelyAbsent(context)) return false
         fun noTrackedLegacy(): Boolean =
-            activeJob?.isActive != true && activeBridgeUrl == null &&
-                detachedRuntime == null && _serverSession.value == null &&
+            activeJob?.isActive != true &&
                 (_status.value is LocalServerStatus.Idle || _status.value is LocalServerStatus.Stopped)
         if (!noTrackedLegacy()) return false
         return runCatching {
@@ -571,8 +571,7 @@ object LocalServerManager {
             !AuthPreferences.isRemoteEndpoint() &&
                 RuntimeEnvironments.current(context).identity == runtime.identity &&
                 context.assets.list("bin")?.let { "agy_ide_bridge_linux.xz" !in it } == true &&
-                activeJob?.isActive != true && activeBridgeUrl == null &&
-                detachedRuntime == null && _serverSession.value == null &&
+                activeJob?.isActive != true &&
                 (_status.value is LocalServerStatus.Idle || _status.value is LocalServerStatus.Stopped)
         return runCatching {
             port in 1..65535 && ready() && compatibilityPortFree(port) &&
@@ -613,7 +612,7 @@ object LocalServerManager {
     }
 
     /**
-     * Immediate force kill for service notification exit (closes session and finishes processes)
+     * Cancel UI-owned local startup work; service-owned native commands have explicit stop actions.
      */
     fun forceKillAll() {
         if (AuthPreferences.currentRemoteMode) {
@@ -621,25 +620,8 @@ object LocalServerManager {
             RuntimeBridgeHooks.remoteDisconnect()
             return
         }
-        exitObserverJob?.cancel()
-        exitObserverJob = null
         activeJob?.cancel()
         activeJob = null
-
-        val session = _serverSession.value
-        if (session != null) {
-            try {
-                // in the chroot this session only follows the bridge's log (the bridge runs detached)
-                if (detachedRuntime == null) session.write("\u0003")
-                session.terminalSession.finishIfRunning()
-                session.close()
-            } catch (_: Exception) {
-            }
-        }
-
-        _serverSession.value = null
-        detachedRuntime = null
-        activeBridgeUrl = null
         _status.value = LocalServerStatus.Stopped(exitCode = 0)
     }
 
@@ -713,8 +695,6 @@ object LocalServerManager {
             check(rustHostAvailable(context)) { "Rust local bridge is unavailable in this APK" }
             if (RuntimeEnvironments.current(context) is RuntimeEnvironment.Termux &&
                 TermuxBridgeAssets.packagedBridgeAbsent(context)) {
-                check(activeBridgeUrl == null && detachedRuntime == null &&
-                    _serverSession.value?.isExited?.value != false) { "旧 Bridge 仍有受管会话，不能直接退役。" }
                 val port = java.net.URI(AuthPreferences.currentBridgeHttpUrl).port
                 check(port in 1..65535) { "Invalid legacy Bridge port" }
                 if (!compatibilityPortFree(port)) {
@@ -733,8 +713,6 @@ object LocalServerManager {
             val runtime = RuntimeEnvironments.current(context)
             if (runtime is RuntimeEnvironment.IndependentLinux &&
                 context.assets.list("bin")?.let { "agy_ide_bridge_linux.xz" !in it } == true) {
-                check(activeBridgeUrl == null && detachedRuntime == null &&
-                    _serverSession.value?.isExited?.value != false) { "旧 Linux Bridge 仍有受管会话。" }
                 val port = java.net.URI(AuthPreferences.currentBridgeHttpUrl).port
                 check(port in 1..65535 && compatibilityPortFree(port)) {
                     "旧 Linux Bridge 端口仍被占用，不能确认退役。"
@@ -748,8 +726,6 @@ object LocalServerManager {
             // Bridge independently; do not advertise an unsupported native Agent.
             if (runtime is RuntimeEnvironment.Ubuntu &&
                 context.assets.list("bin")?.let { "agy_ide_bridge_linux.xz" !in it } == true) {
-                check(activeBridgeUrl == null && detachedRuntime == null &&
-                    _serverSession.value?.isExited?.value != false) { "旧 Ubuntu Bridge 仍有受管会话。" }
                 if (runtime.install != null) {
                     val stopped = ai.antigem.data.local.chroot.ChrootManager.stopBridge(context, runtime.install)
                     check(stopped.ok) { stopped.message() }
@@ -782,63 +758,6 @@ object LocalServerManager {
         }
     }
 
-    @Volatile private var detachedRuntime: LocalBridgeRuntime.Detached? = null
-
-    /** The underlying environment stopped and took its detached bridge with it. */
-    fun onRuntimeStopped(environmentId: String) {
-        if (detachedRuntime?.environment?.id != environmentId) return
-        exitObserverJob?.cancel()
-        exitObserverJob = null
-        RuntimeBridgeHooks.notifyLocalStopped()
-        _status.value = LocalServerStatus.Stopped(exitCode = 0)
-    }
-
-    private suspend fun stopDetachedServer(runtime: LocalBridgeRuntime.Detached, bridgeUrl: String?): Boolean {
-        exitObserverJob?.cancel()
-        exitObserverJob = null
-        val healthUrl = bridgeUrl?.let { "$it/api/health" }
-        requestBridgeShutdown(bridgeUrl)
-        if (healthUrl != null) {
-            withTimeoutOrNull(5_000L) { while (bridgeStillUp(healthUrl)) delay(250) }
-        }
-        val failure = runtime.stop()
-        if (failure != null && (healthUrl == null || bridgeStillUp(healthUrl))) {
-            _status.value = LocalServerStatus.Error(failure)
-            return false
-        }
-        RuntimeBridgeHooks.notifyLocalStopped()
-        // the log session stays, so its last lines remain readable
-        _status.value = LocalServerStatus.Stopped(exitCode = 0)
-        return true
-    }
-
-    private suspend fun requestBridgeShutdown(bridgeUrl: String?) = withContext(Dispatchers.IO) {
-        if (bridgeUrl == null) return@withContext
-        try {
-            val req = Request.Builder()
-                .url("$bridgeUrl/api/shutdown")
-                .post("{}".toRequestBody(null))
-                .build()
-            RuntimeBridgeHooks.fastHttpClient().newCall(req).execute().close()
-        } catch (_: Exception) {
-        }
-    }
-
-    private suspend fun stopForegroundServer(session: LocalPtySession?, bridgeUrl: String?) {
-        exitObserverJob?.cancel()
-        exitObserverJob = null
-        requestBridgeShutdown(bridgeUrl)
-        if (session == null || session.isExited.value) return
-
-        // SIGINT reaches the foreground PTY group if the Bridge stopped responding to HTTP.
-        val exited = withTimeoutOrNull(5_000L) { session.isExited.first { it } } == true
-        if (!exited) {
-            session.write("\u0003")
-            withTimeoutOrNull(2_000L) { session.isExited.first { it } }
-            if (!session.isExited.value) session.close()
-        }
-    }
-
     /** False once the bridge's port refuses connections; a slow answer while it stops still counts as up. */
     private fun bridgeStillUp(healthUrl: String): Boolean = try {
         RuntimeBridgeHooks.fastHttpClient().newCall(Request.Builder().url(healthUrl).get().build()).execute().close()
@@ -859,35 +778,20 @@ object LocalServerManager {
         }
     }
 
-    private suspend fun stopServerInternal(stopHub: Boolean = true) {
+    private suspend fun stopServerInternal() {
         _status.value = LocalServerStatus.Stopping
-        if (stopHub) stopLocalAgyHubLocked()
-        if (activeBridgeUrl == null && detachedRuntime == null &&
-            (_serverSession.value == null || _serverSession.value?.isExited?.value == true)) {
+        try {
+            stopLocalAgyHubLocked()
             _status.value = LocalServerStatus.Stopped(exitCode = 0)
-            return
+        } catch (failure: Exception) {
+            _status.value = LocalServerStatus.Error(failure.message ?: "Local Hub shutdown failed")
+            throw failure
         }
-        detachedRuntime?.let {
-            stopDetachedServer(it, activeBridgeUrl)
-            return
-        }
-
-        val bridgeUrl = activeBridgeUrl ?: AuthPreferences.currentBridgeHttpUrl.trimEnd('/')
-        stopForegroundServer(_serverSession.value, bridgeUrl)
-        withTimeoutOrNull(2500L) {
-            while (!RuntimeBridgeHooks.isBridgeOffline()) {
-                delay(150)
-            }
-        }
-
-        RuntimeBridgeHooks.notifyLocalStopped()
-        // Retain _serverSession.value so terminal logs and history remain fully visible in the dialog
-        _status.value = LocalServerStatus.Stopped(exitCode = 0)
     }
 
     /**
-     * Change a phone runtime only after its tracked local Bridge has stopped,
-     * using the old endpoint/token for shutdown. Serialize the preference
+     * Change a phone runtime only after its native owners have stopped.
+     * Serialize the preference
      * commit with server starts. Remote servers are not stopped by this path.
      */
     suspend fun applyLocalRuntimeSelection(apply: suspend () -> Unit) {
@@ -896,20 +800,6 @@ object LocalServerManager {
         operationLock.withLock {
             check(!AuthPreferences.currentRemoteMode)
             stopLocalAgyHubLocked()
-            // Stop the compatibility bridge before changing its endpoint.
-            val previousUrl = activeBridgeUrl
-            if (previousUrl != null || detachedRuntime != null || _serverSession.value != null) {
-                stopServerInternal()
-                val stopped = _status.value is LocalServerStatus.Stopped &&
-                    (previousUrl == null || withContext(Dispatchers.IO) {
-                        withTimeoutOrNull(5_000L) {
-                            while (bridgeStillUp("$previousUrl/api/health")) delay(250)
-                            true
-                        } == true
-                    })
-                check(stopped) { "旧运行环境的桥接服务尚未停止，未切换运行环境。" }
-                forceKillAll()
-            }
             // Existing native backends keep their connection/session state until
             // the established app-reopen flow. Do not auto-start another Bridge
             // against those old clients during the preference commit.
@@ -970,22 +860,13 @@ object LocalServerManager {
                 if (!RustAgyHubRuntime.portAvailable(uri.port)) {
                     // One-way upgrade of an old app-managed Go owner. Do not
                     // terminate a process based solely on its occupied Hub port.
-                    val oldUrl = activeBridgeUrl ?: AuthPreferences.currentBridgeHttpUrl.trimEnd('/')
-                    if (activeBridgeUrl != null || detachedRuntime != null) {
-                        stopServerInternal(stopHub = false)
-                        check(_status.value is LocalServerStatus.Stopped) { "Old tracked bridge did not stop" }
-                    } else {
-                        LegacyBridgeRetirement.stopUntrackedTermux(context, runtime, oldUrl, uri.port)
-                    }
+                    val oldUrl = AuthPreferences.currentBridgeHttpUrl.trimEnd('/')
+                    LegacyBridgeRetirement.stopUntrackedTermux(context, runtime, oldUrl, uri.port)
                     check(withTimeoutOrNull(5_000L) {
                         while (bridgeStillUp("$oldUrl/api/health") ||
                             !RustAgyHubRuntime.portAvailable(uri.port)) delay(250)
                         true
                     } == true) { "Old Go Hub or bridge has not stopped" }
-                    _serverSession.value?.close()
-                    _serverSession.value = null
-                    detachedRuntime = null
-                    activeBridgeUrl = null
                 }
                 check(RuntimeEnvironments.current(context).identity == runtime.identity &&
                     localAgyEnabled(context)) { "Runtime changed during Hub startup" }
@@ -1224,16 +1105,7 @@ object LocalServerManager {
         hasInitialAutoStarted = true
         activeJob?.cancelAndJoin()
         operationLock.withLock {
-            val previousUrl = activeBridgeUrl
             stopServerInternal()
-            check(_status.value is LocalServerStatus.Stopped) { "Compatibility bridge shutdown not confirmed" }
-            if (previousUrl != null) {
-                check(withTimeoutOrNull(5_000L) {
-                    while (bridgeStillUp("$previousUrl/api/health")) delay(250)
-                    true
-                } == true) { "Compatibility bridge is still listening" }
-            }
-            forceKillAll()
             rustHostLock.withLock {
                 rustHostPaused = true
                 stopRustHostLocked()
