@@ -119,7 +119,7 @@ fun AttachmentSelectorBottomSheet(
                     AttachmentAction("MCP", DsRoundedIcons.Mcp, afterClose == null) { close { onOpenMcp() } }
                 }
                 if (onOpenNativeChildren != null) {
-                    AttachmentAction("子 Agent", DsRoundedIcons.Folder, afterClose == null) { close { onOpenNativeChildren() } }
+                    AttachmentAction("子 Agent", DsRoundedIcons.Hub, afterClose == null) { close { onOpenNativeChildren() } }
                 }
                 if (onOpenNativeCli != null) {
                     AttachmentAction(stringResource(R.string.agclio_session_native_cli), DsRoundedIcons.Terminal, afterClose == null) {
