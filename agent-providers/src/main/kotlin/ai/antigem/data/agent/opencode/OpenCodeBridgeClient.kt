@@ -309,6 +309,12 @@ class OpenCodeBridgeClient(private val bridge: AgyBridgeService = AgyBridgeServi
                                 if (data.isNotEmpty()) {
                                     val event = OpenCodeJson.parseToJsonElement(data.toString()).obj()
                                         ?: throw java.io.IOException("Invalid OpenCode event payload")
+                                    // A config reload invalidates location-owned permissions and forms.
+                                    // Reopen the stream and run the existing authoritative resync instead
+                                    // of treating the previous location snapshot as current.
+                                    if (event.str("type") == "location.shutdown") {
+                                        throw java.io.IOException("OpenCode location reloaded")
+                                    }
                                     emit(event)
                                     data.setLength(0)
                                 }
@@ -343,14 +349,14 @@ class OpenCodeBridgeClient(private val bridge: AgyBridgeService = AgyBridgeServi
     suspend fun status(): Result<OpenCodeStatus> = runCatching {
         if (usesRustRuntime()) {
             var status = RustOpenCodeRuntime.status(nativeContext())
-            if (status.installed && !status.running) {
+            if (status.installed && !status.running && status.error == null) {
                 nativeSession()
                 status = RustOpenCodeRuntime.status(nativeContext())
             }
             OpenCodeStatus(success = true, installed = status.installed, running = status.running,
                 binary = status.binary, version = status.version, error = status.error)
         } else OpenCodeJson.decodeFromString<OpenCodeStatus>(execute(Request.Builder().url(url("/status")).get().build()))
-    }
+    }.onFailure { if (it is CancellationException) throw it }
 
     suspend fun restart(): Result<Unit> = runCatching {
         if (usesRustRuntime()) {

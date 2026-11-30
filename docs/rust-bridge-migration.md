@@ -84,6 +84,13 @@ Rust APK 在本地模式下由 LocalServerManager 持有 Android 宿主进程，
 
 Codex 原生 MCP 状态读取不再把存在配置或空错误推断为已连接；接通分页、认证字段、原生 OAuth 启动与完成事件刷新。远程端点继续保留原 ACP provider 参数，不读取本机共享分配。未执行构建或真实 CLI 授权验证。
 
+## OpenCode 原生后端收口 · 第一阶段
+
+- 独立 Linux Rust Runtime 的启动探针解析认证后的 `/api/info` v2 服务身份（版本、PID、URLs、paths），只有通过校验才发布原生端点；状态查询复查真实 HTTP 健康并显示服务自报版本，不再将已安装或仍存活的进程视作就绪。暂时探测失败不自动杀死可能仍在执行任务的进程，保留显式重启和现有死亡监管。
+- SSE 接到 `location.shutdown` 后重新建立连接，复用已有会话、活动执行、权限及表单的 resync；不重放提交或审批。状态查询传播协程取消。旧远程接口和原生 PTY 不变。
+- 参考 [官方 API](https://opencode.ai/docs/api) 与 [OpenCode Mobile OC2 driver](https://github.com/Eslamasabry/opencode-mobile-next/blob/master/engine/phone/src/opencode2.rs)。本阶段只核实基本 v2 身份字段，未完成完整 OpenAPI 契约协商；实际设备 CLI 版本及端到端鉴权仍待验收。
+- 剩余本地 Go 路由：持久化 MCP 配置、自定义 provider CRUD/模型探测、兼容 CLI job 及上传调用方。官方实验 MCP 增删只作用于运行期，持久配置仍需保留原有 overlay 和用户原生配置边界。未构建、未运行测试、未合并 main。
+
 ## AGY Hub Rust 管理迁移（过渡阶段）
 
 - 新增 `native/local-bridge/src/agy_hub.rs`，在现有 Rust Bridge 内定义独立 Hub 管理器，按 RuntimeEnvironment 的完整启动计划复用 `stdio-v1` 和 `owned_tree`。保留启动代次、串行启动/停止、端口占用拒绝、真实退出及停止确认；不接管或杀死外部 Hub，不把启动帧视为服务就绪。

@@ -17,6 +17,8 @@ import okhttp3.Credentials
 import okhttp3.OkHttpClient
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.Request
+import org.json.JSONObject
+import org.json.JSONException
 import java.io.IOException
 import java.net.InetAddress
 import java.net.Proxy
@@ -51,10 +53,28 @@ object RustOpenCodeRuntime {
 
     private class Binding(val runtime: RuntimeEnvironmentIdentity, val componentVersion: String?,
         val executable: String, val connection: Connection, val handle: RuntimeExecutionHandle,
-        val terminal: TerminalTarget) {
+        val terminal: TerminalTarget, val serverVersion: String) {
         val host get() = connection.host
     }
     private var active: Binding? = null
+
+    /** Validate the authenticated v2 identity, not just an arbitrary HTTP 200.
+     * Do not log response bodies, headers or the private endpoint credential. */
+    private fun probeVersion(url: String, password: String): String? {
+        val request = Request.Builder().url("$url/api/info")
+            .header("Authorization", Credentials.basic("opencode", password)).build()
+        return try {
+            healthClient.newCall(request).execute().use { response ->
+                if (!response.isSuccessful) return null
+                val info = JSONObject(response.peekBody(64 * 1024L).string())
+                val version = info.opt("version") as? String ?: return null
+                if (!version.matches(Regex("2\\.[0-9]+\\.[0-9]+(?:[-+][A-Za-z0-9.+-]+)?")) ||
+                    info.optLong("pid", 0) <= 0 || info.optJSONArray("urls") == null ||
+                    info.optJSONObject("paths") == null) null else version
+            }
+        } catch (_: IOException) { null }
+        catch (_: JSONException) { null }
+    }
 
     fun managesLocal(context: Context): Boolean =
         LocalServerManager.rustHostAvailable(context) &&
@@ -175,9 +195,16 @@ object RustOpenCodeRuntime {
             val binding = active
             val running = binding != null && binding.runtime == runtime.identity &&
                 binding.componentVersion == version && binding.host.isAlive && binding.handle.process.isAlive
-            Status(binary != null, running, binary,
-                version.takeIf { runtime.sharedCliPath("opencode") == binary },
-                if (binary == null) (if (version != null) "已选 OpenCode 版本无法投影到 PRoot。" else "请先安装 OpenCode CLI。") else null)
+            val reported = if (running && binding != null) probeVersion(binding.terminal.serverUrl,
+                checkNotNull(binding.terminal.environment["OPENCODE_PASSWORD"])) else null
+            val healthy = running && reported != null && reported == binding?.serverVersion
+            Status(binary != null, healthy, binary,
+                reported ?: version.takeIf { runtime.sharedCliPath("opencode") == binary },
+                when {
+                    binary == null -> if (version != null) "已选 OpenCode 版本无法投影到 PRoot。" else "请先安装 OpenCode CLI。"
+                    running && !healthy -> "OpenCode 进程仍在运行，但原生 v2 服务未通过认证健康检查。"
+                    else -> null
+                })
         }
     }
 
@@ -234,23 +261,21 @@ object RustOpenCodeRuntime {
                     } }
                 }, "opencode-stdio-drain").apply { isDaemon = true }.start()
                 val deadline = SystemClock.elapsedRealtime() + 45_000
-                val probe = Request.Builder().url("http://127.0.0.1:$port/api/info")
-                    .header("Authorization", Credentials.basic("opencode", password)).build()
-                var ready = false
+                var serverVersion: String? = null
                 while (SystemClock.elapsedRealtime() < deadline && handle.process.isAlive && host.isAlive) {
-                    ready = try { healthClient.newCall(probe).execute().use { it.isSuccessful } }
-                        catch (_: IOException) { false }
-                    if (ready) break
+                    serverVersion = probeVersion("http://127.0.0.1:$port", password)
+                    if (serverVersion != null) break
                     delay(300)
                 }
-                check(ready && handle.process.isAlive && host.isAlive && isAgentEnabled(app)) {
-                    "OpenCode 未能通过启动健康检查。"
+                check(serverVersion != null && handle.process.isAlive && host.isAlive && isAgentEnabled(app) &&
+                    managesLocal(app) && RuntimeEnvironments.current(app).identity == runtime.identity) {
+                    "OpenCode 未能通过原生 v2 启动健康检查。"
                 }
                 val connection = Connection(host, java.util.UUID.randomUUID().toString())
                 host.publishOpenCodeEndpoint(port, password, connection.generation)
                 val terminal = TerminalTarget(runtime, executable, "http://127.0.0.1:$port",
                     mapOf("OPENCODE_PASSWORD" to password, "OPENCODE_SERVER_PASSWORD" to password))
-                val binding = Binding(runtime.identity, version, executable, connection, handle, terminal)
+                val binding = Binding(runtime.identity, version, executable, connection, handle, terminal, checkNotNull(serverVersion))
                 active = binding
                 scope.launch {
                     try {

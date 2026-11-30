@@ -373,7 +373,11 @@ class OpenCodeChatBackend(
         result
             .onSuccess { st ->
                 _status.value = st
-                _state.value = if (st.installed) OpenCodeState.READY else OpenCodeState.NOT_INSTALLED
+                _state.value = when {
+                    !st.installed -> OpenCodeState.NOT_INSTALLED
+                    native && !st.running -> OpenCodeState.OFFLINE
+                    else -> OpenCodeState.READY
+                }
             }
             .onFailure { e ->
                 _state.value = when {
