@@ -68,6 +68,42 @@ class LinuxMaintenanceTransactionTest {
         assertEquals("shared", File(shared, "keep").readText())
     }
 
+    @Test fun missingMarkerCanBeRepairedOnlyWithBoundProvenance() = isolated { app, _ ->
+        val live = File(app.filesDir, "linux-runtimes/${distro.container}")
+        val root = File(live, "rootfs")
+        for (name in listOf("etc", "root", "usr/bin", "bin", "tmp", "run", "dev/shm"))
+            File(root, name).mkdirs()
+        // Minimal static ARM64 ELF headers for structural checks only. No code executes.
+        val elf = java.nio.ByteBuffer.allocate(120).order(java.nio.ByteOrder.LITTLE_ENDIAN)
+        elf.putInt(0, 0x464c457f)
+        elf.put(4, 2)
+        elf.put(5, 1)
+        elf.putShort(18, 183.toShort())
+        elf.putLong(32, 64L)
+        elf.putShort(54, 56)
+        elf.putShort(56, 1)
+        elf.putInt(64, 1)
+        File(root, "bin/sh").writeBytes(elf.array())
+        File(root, "usr/bin/env").writeBytes(elf.array())
+        File(root, "root/user-data").writeText("keep")
+        val marker = File(live, "image")
+        marker.writeText(distro.image + "\n")
+        // A legacy valid marker may be retained in a bound provenance record.
+        operation(app, LinuxMaintenanceOperation.REPAIR)
+        assertEquals(LinuxInstallPhase.READY, LinuxEnvironmentManager.states.value[distro]?.phase)
+        assertTrue(File(live, "image-provenance").isFile)
+        assertTrue(marker.delete())
+        assertNull(LinuxEnvironmentManager.installedImage(app, distro))
+        operation(app, LinuxMaintenanceOperation.REPAIR)
+        assertEquals(LinuxInstallPhase.READY, LinuxEnvironmentManager.states.value[distro]?.phase)
+        assertEquals(distro.image, LinuxEnvironmentManager.installedImage(app, distro))
+        assertEquals("keep", File(root, "root/user-data").readText())
+        // Provenance cannot be applied to a replacement rootfs.
+        assertTrue(root.renameTo(File(live, "unrelated-root")))
+        assertTrue(root.mkdir())
+        assertNull(LinuxEnvironmentManager.installedImage(app, distro))
+    }
+
     @Test fun changedTargetRejectsDestructiveConfirmation() = isolated { app, _ ->
         val live = File(app.filesDir, "linux-runtimes/${distro.container}").apply { mkdirs() }
         File(live, "rootfs").mkdir()

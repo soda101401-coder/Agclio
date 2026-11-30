@@ -92,7 +92,7 @@ object LinuxEnvironmentManager {
     private const val MAX_EXPANDED = 2L * 1024 * 1024 * 1024
     private const val MAX_ENTRIES = 250_000
 
-    private fun base(context: Context) = File(context.filesDir, "linux-runtimes")
+    private fun base(context: Context) = File(context.filesDir.canonicalFile, "linux-runtimes")
     private fun location(context: Context, distro: LinuxTerminalRuntime) = File(base(context), distro.container)
     internal fun rootfs(context: Context, distro: LinuxTerminalRuntime) = File(location(context, distro), "rootfs")
 
