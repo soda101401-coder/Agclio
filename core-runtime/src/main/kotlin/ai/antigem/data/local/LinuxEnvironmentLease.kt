@@ -282,12 +282,7 @@ internal object LinuxEnvironmentLease {
         else RustTerminalRuntime.inspect(context, ticket.id)
 
     private fun canRecover(ticket: Ticket, record: PersistedRuntimeExecution?): Boolean =
-        record != null && record.id == ticket.id && record.cleanupConfirmed && record.leaseInactive &&
-            record.revision >= 3 &&
-            (if (ticket.transport == "stdio") record.transport == "stdio-v1"
-             else record.transport in setOf("terminal-v1", "pty-v1")) &&
-            (record.phase == RuntimeExecutionPhase.CANCELLED && record.exitCode == 143 ||
-                record.phase == RuntimeExecutionPhase.EXITED && record.exitCode != null && record.exitCode in 0..127 && record.exitCode != 125)
+        record?.confirmsCleanup(ticket.id, record.exitCode, ticket.transport == "stdio") == true
 
     /** Do not prune evidence while any distribution ticket references it.
      * Unknown or malformed ticket files conservatively retain evidence. */
@@ -368,10 +363,6 @@ internal object LinuxEnvironmentLease {
     fun confirmed(context: Context, id: String, code: Int, stdio: Boolean): Boolean =
         if (code == 125) false else runCatching {
             val record = if (stdio) RustTerminalRuntime.inspectStdio(context, id) else RustTerminalRuntime.inspect(context, id)
-            record != null && record.id == id && record.exitCode == code &&
-                record.cleanupConfirmed && record.leaseInactive && record.revision >= 3 &&
-                (if (stdio) record.transport == "stdio-v1" else record.transport in setOf("terminal-v1", "pty-v1")) &&
-                (record.phase == RuntimeExecutionPhase.CANCELLED && code == 143 ||
-                    record.phase == RuntimeExecutionPhase.EXITED && code in 0..127)
+            record?.confirmsCleanup(id, code, stdio) == true
         }.getOrDefault(false)
 }

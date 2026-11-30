@@ -250,7 +250,7 @@ class RuntimeHostService : Service() {
                 runCatching { RustTerminalRuntime.inspectStdio(this, id) }.getOrNull()
             }
             outcome = when {
-                code == 125 || observed == null || observed.exitCode != code -> RuntimeHostPhase.LOST
+                observed == null || !observed.confirmsCleanup(execution.persistedId, code, true) -> RuntimeHostPhase.LOST
                 observed.phase == RuntimeExecutionPhase.CANCELLED -> RuntimeHostPhase.CANCELLED
                 observed.phase != RuntimeExecutionPhase.EXITED -> RuntimeHostPhase.LOST
                 code == 0 -> RuntimeHostPhase.EXITED
@@ -388,7 +388,7 @@ class RuntimeHostService : Service() {
             } finally { probe.cancel() }
             val observed = runCatching { RustTerminalRuntime.inspect(this, id) }.getOrNull()
             phase = when {
-                code == 125 || observed == null || observed.exitCode != code -> RuntimeHostPhase.LOST
+                observed == null || !observed.confirmsCleanup(id, code, false) -> RuntimeHostPhase.LOST
                 observed.phase == RuntimeExecutionPhase.CANCELLED -> RuntimeHostPhase.CANCELLED
                 observed.phase != RuntimeExecutionPhase.EXITED -> RuntimeHostPhase.LOST
                 code == 0 -> RuntimeHostPhase.EXITED

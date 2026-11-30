@@ -31,8 +31,9 @@ pub struct Snapshot {
 
 pub struct Registration {
     _lease: File,
-    // POSIX environment use lock matches the Android and persistence services.
-    // Owned by the outer supervisor until descendant cleanup completes.
+    // OFD read lock conflicts with traditional POSIX maintenance locks.
+    // The outer supervisor and forked worker share the open description;
+    // the descriptor is close-on-exec, so guest executables do not own it.
     _environment_use: Option<File>,
     directory: PathBuf,
     snapshot: Snapshot,
@@ -116,7 +117,9 @@ fn environment_use(directory: &Path) -> io::Result<Option<File>> {
     let mut lock: libc::flock = unsafe { std::mem::zeroed() };
     lock.l_type = libc::F_RDLCK as _;
     lock.l_whence = libc::SEEK_SET as _;
-    if unsafe { libc::fcntl(held.as_raw_fd(), libc::F_SETLK, &lock) } < 0 {
+    // Keep the lock through fork even if the outer supervisor dies. Do not
+    // silently downgrade to a process-scoped lock on unsupported kernels.
+    if unsafe { libc::fcntl(held.as_raw_fd(), libc::F_OFD_SETLK, &lock) } < 0 {
         return Err(io::Error::last_os_error());
     }
     Ok(Some(held))
