@@ -43,7 +43,8 @@ object HubMediaResolver {
 
     /** A file served by the IDE bridge (Claude chat attachments): needs the bridge's auth header, so Coil cannot load it. */
     fun isBridgeFileUrl(uri: String): Boolean =
-        uri.startsWith(ai.antigem.data.preferences.AuthPreferences.currentBridgeHttpUrl.trimEnd('/') + "/api/claude/attachments/")
+        uri.startsWith(ai.antigem.data.preferences.AuthPreferences.currentBridgeHttpUrl.trimEnd('/') + "/api/claude/attachments/") ||
+            uri.startsWith(ai.antigem.data.preferences.AuthPreferences.currentBridgeHttpUrl.trimEnd('/') + "/attachments/project/")
 
     /** Downloads a bridge file with the authenticated client (null when it is gone or the bridge is offline). */
     suspend fun fetchBridgeFile(url: String): ByteArray? = withContext(Dispatchers.IO) {

@@ -23,6 +23,7 @@ object RustPublicServices {
     object IdeRequest
     object GitRequest
     object ExplorerRequest
+    object AttachmentRequest
     @Volatile private var app: Context? = null
     fun initialize(context: Context) { app = context.applicationContext }
 
@@ -67,13 +68,16 @@ object RustPublicServices {
         val ide = request.tag(IdeRequest::class.java) != null
         val git = request.tag(GitRequest::class.java) != null
         val explorer = request.tag(ExplorerRequest::class.java) != null
-        if (!ide && !git && !explorer) return null
+        val attachment = request.tag(AttachmentRequest::class.java) != null
+        val publicFile = request.method == "GET" && request.url.encodedPath.startsWith("/attachments/project/")
+        if (!ide && !git && !explorer && !attachment && !publicFile) return null
         val context = app ?: return null
         if (AuthPreferences.isRemoteEndpoint() || !managesLocal(context)) return null
         val configured = AuthPreferences.currentBridgeHttpUrl.toHttpUrlOrNull() ?: return null
         val url = request.url
         if (configured.scheme != url.scheme || configured.host != url.host || configured.port != url.port) return null
         val path = url.encodedPath
+        if (attachment || publicFile) return attachmentRoute(context, request)
         if (git) return gitRoute(context, request)
         if (explorer) return explorerRoute(context, request)
         val read = request.method == "GET" && path in reads
@@ -136,6 +140,29 @@ object RustPublicServices {
         val session = host(context)
         val host = session.baseUrl.toHttpUrl()
         return builder.url(target.scheme(host.scheme).host(host.host).port(host.port).build())
+            .removeHeader("Host").removeHeader(AuthPreferences.currentFramedHeader)
+            .removeHeader("Authorization").removeHeader("Cookie")
+            .header(session.authHeaderName, "1").build()
+    }
+
+    private fun attachmentRoute(context: Context, request: Request): Request? {
+        val path = request.url.encodedPath
+        val builder = request.newBuilder()
+        if (request.method == "POST" && path == "/api/upload") {
+            val body = request.body ?: throw IOException("缺少附件请求。")
+            if (body.contentLength() > 24L * 1024 * 1024) throw IOException("附件过大。")
+            val buffer = Buffer()
+            body.writeTo(buffer)
+            val payload = try { JSONObject(buffer.readUtf8()) } catch (e: Exception) {
+                throw IOException("无效附件请求。", e)
+            }
+            val project = payload.optString("projectPath")
+            if (project.isNotBlank()) payload.put("projectPath", projectPath(context, project, true))
+            builder.post(payload.toString().toRequestBody("application/json".toMediaType()))
+        } else if (request.method != "GET" || !path.startsWith("/attachments/project/")) return null
+        val session = host(context)
+        val address = session.baseUrl.toHttpUrl()
+        return builder.url(request.url.newBuilder().scheme(address.scheme).host(address.host).port(address.port).build())
             .removeHeader("Host").removeHeader(AuthPreferences.currentFramedHeader)
             .removeHeader("Authorization").removeHeader("Cookie")
             .header(session.authHeaderName, "1").build()

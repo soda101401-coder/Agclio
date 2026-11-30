@@ -745,6 +745,8 @@ class AgyBridgeService(
 
             val request = Request.Builder()
                 .url("$httpBaseUrl/api/upload")
+                .tag(ai.antigem.data.local.RustPublicServices.AttachmentRequest::class.java,
+                    ai.antigem.data.local.RustPublicServices.AttachmentRequest)
                 .post(payload.toRequestBody(jsonMediaType))
                 .build()
 
@@ -760,7 +762,9 @@ class AgyBridgeService(
                     path = obj.optString("path", ""),
                     isImage = obj.optBoolean("isImage", false),
                     size = obj.optLong("size", 0L),
-                    url = obj.optString("url", "")
+                    url = obj.optString("url", "").let { value ->
+                        if (value.startsWith("/attachments/project/")) httpBaseUrl.trimEnd('/') + value else value
+                    }
                 )
                 Result.success(att)
             }

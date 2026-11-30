@@ -68,7 +68,7 @@ impl PublicServices {
             .route("/api/file/rename", post(fs::file_rename))
             .route("/api/file/copy", post(fs::file_copy))
             .route("/api/search", get(fs::content_search))
-            .route("/api/upload", post(fs::upload_base64))
+            .route("/api/upload", post(fs::upload_base64).layer(axum::extract::DefaultBodyLimit::max(24 * 1024 * 1024)))
             .route("/api/fs/roots", get(fs::fs_roots))
             .route("/api/fs/browse", get(fs::fs_browse))
             .route("/api/fs/stat", get(fs::fs_stat))

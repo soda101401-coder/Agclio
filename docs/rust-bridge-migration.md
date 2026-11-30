@@ -140,3 +140,7 @@ Rust standalone 路由现在直接读取既有 `.antigem_bridge/memory/state.jso
 - 参考 https://git-scm.com/docs/git-clone 和 https://cli.github.com/manual/gh_auth_setup-git；现有 GitHubManager 仍固定 Termux，Guest 登录管理需另行接通，未自动复制账户密钥。Rust HTTP `/api/git/clone` 旧入口仍未迁移，独立 Linux 页面已绕过它。未构建、未运行测试。
 
 - 对已通过原生 RPC 验证、Runtime 明确回收且非零退出的预览 Hub，Android 同一宿主/环境/端口/安全头/CLI 指纹下延迟 2s 最多自动重绑一次；未就绪、RPC 不可达、宿主丢失、清理不明确、环境或组件变化均不触发自动重启。显式重启可重新读取组件，复用已有 `stop`/`bind`；普通 Bridge 重启保留当前预览选择并在兼容服务健康后重绑，失败仍保持 Go Hub 抑制。Rust status 与 bind/stop 串行，避免丢失绑定响应时误判空闲。预览尚未接入正式 UI，未构建、未测试。
+
+### 公共附件 JSON 兼容入口
+- `/api/upload`：保留 Go/Android filename/base64Data/projectPath/ChatAttachment 契约，独立 Linux 无 Go 模式通过 AttachmentRequest 路由 Rust；16 MiB 原始内容上限、24 MiB JSON 上限、共享项目内 `.agclio/attachments`，描述符建目录与暂存原子发布，无 Agent 私有路径覆盖。
+- `/attachments/project/**`：受认证保护，仅可访问 `.agclio/attachments` 下文件，复用二进制流；AgyBridgeService 将返回的相对 URL 转成逻辑桥地址，HubMediaResolver 识别公共附件并通过现有客户端获取。保留旧 `/attachments/**` Rust 目录读取和 Go 兼容，不迁移原 `.gemini` 历史附件。公共接口返回共享宿主路径，Agent 各自负责所选环境路径映射及附件协议；原生播放器/Coil 直连、Artifact 剩余调用、Range 和大附件专用二进制入口仍待补齐。未构建、未运行测试。

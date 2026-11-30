@@ -768,67 +768,65 @@ pub struct UploadReq {
     pub filename: String,
     pub base64_data: String,
     #[serde(default)]
-    #[allow(dead_code)]
     pub project_path: Option<String>,
 }
 
 pub async fn upload_base64(State(state): State<FsState>, Json(req): Json<UploadReq>) -> Response {
-    let safe_name = Path::new(&req.filename)
-        .file_name()
-        .and_then(|n| n.to_str())
-        .unwrap_or("upload.bin")
-        .to_owned();
-    let raw = match base64::engine::general_purpose::STANDARD.decode(req.base64_data.trim()) {
-        Ok(b) => b,
-        Err(e) => {
-            return (
-                StatusCode::BAD_REQUEST,
-                Json(json!({"success": false, "error": format!("invalid base64: {e}")})),
-            )
-                .into_response()
+    let result = tokio::task::spawn_blocking(move || save_attachment(state, req)).await
+        .map_err(|e| io::Error::other(e.to_string())).and_then(|r| r);
+    super::fs_actions::result_response(result)
+}
+
+fn save_attachment(state: FsState, req: UploadReq) -> io::Result<serde_json::Value> {
+    use super::fs_actions::{open_directory, rename_entry, Stage};
+    use super::fs_stream::{c_name, open_at};
+    use std::{ffi::OsStr, os::fd::AsRawFd, os::unix::ffi::OsStrExt};
+    const MAX: usize = 16 << 20;
+    let invalid = |s: &str| io::Error::new(io::ErrorKind::InvalidInput, s);
+    let name = req.filename.trim();
+    if name.is_empty() || name.len() > 180 || name == "." || name == ".." ||
+        name.contains('/') || name.contains('\\') || name.chars().any(char::is_control) {
+        return Err(invalid("invalid attachment name"));
+    }
+    if req.base64_data.len() > ((MAX + 2) / 3) * 4 { return Err(invalid("attachment exceeds 16 MiB")); }
+    let raw = base64::engine::general_purpose::STANDARD.decode(req.base64_data.trim())
+        .map_err(|_| invalid("invalid base64"))?;
+    if raw.len() > MAX { return Err(invalid("attachment exceeds 16 MiB")); }
+    let root = state.projects_dir.canonicalize()?;
+    let project = req.project_path.as_deref().filter(|p| !p.trim().is_empty()).map(Path::new).unwrap_or(&root);
+    let dir = open_directory(&root, project)?;
+    fn ensure(parent: &File, name: &str) -> io::Result<File> {
+        let c = c_name(OsStr::new(name))?;
+        let rc = unsafe { libc::mkdirat(parent.as_raw_fd(), c.as_ptr(), 0o700) };
+        if rc != 0 {
+            let e = io::Error::last_os_error();
+            if e.kind() != io::ErrorKind::AlreadyExists { return Err(e); }
         }
-    };
-    let dir = state.attachments_dir();
-    if let Err(e) = fs::create_dir_all(&dir) {
-        return (
-            StatusCode::INTERNAL_SERVER_ERROR,
-            Json(json!({"success": false, "error": e.to_string()})),
-        )
-            .into_response();
+        open_at(parent, OsStr::new(name), libc::O_RDONLY | libc::O_DIRECTORY, 0)
     }
-    let id = format!(
-        "{}",
-        std::time::SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .map(|d| d.as_millis())
-            .unwrap_or(0)
-    );
+    let attachments = ensure(&ensure(&dir, ".agclio")?, "attachments")?;
+    let stage = Stage::new(&attachments)?;
+    let mut output = open_at(&stage.dir, OsStr::new("upload"), libc::O_WRONLY | libc::O_CREAT | libc::O_EXCL, 0o600)?;
+    output.write_all(&raw)?;
+    output.sync_all()?;
+    drop(output);
+    static NEXT: AtomicU64 = AtomicU64::new(0);
+    let id = format!("att_{}_{}_{}", std::time::SystemTime::now().duration_since(UNIX_EPOCH)
+        .map(|d| d.as_millis()).unwrap_or_default(), std::process::id(), NEXT.fetch_add(1, Ordering::Relaxed));
+    let safe_name: String = name.chars().map(|c| if c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '_') { c } else { '_' }).collect();
     let saved_name = format!("{id}_{safe_name}");
-    let dest = dir.join(&saved_name);
-    if let Err(e) = fs::write(&dest, &raw) {
-        return (
-            StatusCode::INTERNAL_SERVER_ERROR,
-            Json(json!({"success": false, "error": e.to_string()})),
-        )
-            .into_response();
-    }
-    let ext = Path::new(&safe_name)
-        .extension()
-        .and_then(|s| s.to_str())
-        .unwrap_or("")
-        .to_ascii_lowercase();
-    let is_image = matches!(ext.as_str(), "png" | "jpg" | "jpeg" | "gif" | "webp" | "bmp");
-    Json(json!({
-        "success": true,
-        "id": id,
-        "name": safe_name,
-        "savedName": saved_name,
-        "path": dest.to_string_lossy(),
-        "isImage": is_image,
-        "size": raw.len(),
-        "url": format!("/attachments/{saved_name}"),
-    }))
-    .into_response()
+    let saved = c_name(OsStr::new(&saved_name))?;
+    rename_entry(&stage.dir, &c_name(OsStr::new("upload"))?, &attachments, &saved, false)?;
+    let relative = project.strip_prefix(&root).map_err(|_| invalid("project outside shared root"))?
+        .join(".agclio").join("attachments").join(&saved_name);
+    let encoded = relative.components().map(|c| {
+        url::form_urlencoded::byte_serialize(c.as_os_str().as_bytes()).collect::<String>().replace('+', "%20")
+    }).collect::<Vec<_>>().join("/");
+    let path = root.join(relative);
+    let ext = Path::new(name).extension().and_then(OsStr::to_str).unwrap_or("").to_ascii_lowercase();
+    Ok(json!({"success": true, "id": id, "name": name, "savedName": saved_name,
+        "path": path.to_string_lossy(), "isImage": matches!(ext.as_str(), "png" | "jpg" | "jpeg" | "gif" | "webp" | "bmp" | "svg"),
+        "size": raw.len(), "url": format!("/attachments/project/{encoded}")}))
 }
 
 // ============================================================================
@@ -957,6 +955,15 @@ pub async fn fs_chmod(Json(req): Json<ChmodReq>) -> Response {
 }
 
 pub async fn serve_attachment(State(state): State<FsState>, AxumPath(rel): AxumPath<String>) -> Response {
+    if let Some(relative) = rel.strip_prefix("project/") {
+        let path = Path::new(relative);
+        let parts: Vec<_> = path.components().collect();
+        let valid = parts.len() >= 3 && parts.iter().all(|c| matches!(c, Component::Normal(_)))
+            && parts[parts.len() - 3].as_os_str() == ".agclio"
+            && parts[parts.len() - 2].as_os_str() == "attachments";
+        if !valid { return StatusCode::BAD_REQUEST.into_response(); }
+        return super::fs_stream::stream_under(&state.projects_dir, &state.projects_dir.join(path)).await;
+    }
     serve_under(&state.attachments_dir(), &rel).await
 }
 pub async fn serve_artifact(State(state): State<FsState>, AxumPath(rel): AxumPath<String>) -> Response {
