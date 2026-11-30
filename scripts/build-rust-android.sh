@@ -25,6 +25,10 @@ cd "$directory"
 toolchain=$(sed -n 's/^channel = "\([^"]*\)"$/\1/p' "$root/rust-toolchain.toml")
 test -n "$toolchain"
 target=aarch64-linux-android
+ndk_version=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["ndk"])' "$root/native/proot/source-lock.json")
+test -f "$ANDROID_NDK_HOME/source.properties" || { echo "NDK source.properties missing" >&2; exit 2; }
+actual_ndk=$(sed -nE 's/^Pkg\.Revision[[:space:]]*=[[:space:]]*([^[:space:]]+)[[:space:]]*$/\1/p' "$ANDROID_NDK_HOME/source.properties")
+[[ "$actual_ndk" == "$ndk_version" ]] || { echo "NDK mismatch: expected $ndk_version, got $actual_ndk" >&2; exit 2; }
 ndk_bin="$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin"
 export CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER="$ndk_bin/aarch64-linux-android28-clang"
 export CC_aarch64_linux_android="$CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER"
@@ -38,6 +42,10 @@ export CARGO_TARGET_AARCH64_LINUX_ANDROID_RUSTFLAGS="-C link-arg=-Wl,-z,max-page
 # Keep the heavy upstream Cloud dependency graph isolated from the self-owned core.
 # Cargo owns the workspace target directory; do not force a per-member target.
 # Discover the actual lock and output paths (including CARGO_TARGET_DIR overrides).
+if [[ "$component" == codex-cloud ]]; then
+    # A caller's common CARGO_TARGET_DIR must not merge the upstream build cache.
+    export CARGO_TARGET_DIR="${AGCLIO_CLOUD_TARGET_DIR:-$root/native/codex-cloud/target}"
+fi
 metadata=$(cargo +"$toolchain" metadata --locked --no-deps --format-version 1)
 workspace=$(python3 -c 'import json,sys; print(json.load(sys.stdin)["workspace_root"])' <<< "$metadata")
 target_dir=$(python3 -c 'import json,sys; print(json.load(sys.stdin)["target_directory"])' <<< "$metadata")
