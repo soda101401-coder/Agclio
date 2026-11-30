@@ -404,7 +404,8 @@ impl Codex {
                             "success": false, "error": error["message"], "code": error["code"],
                             "data": error["data"],
                         }),
-                        None => json!({"success": true, "result": reply["result"]}),
+                        None => json!({"success": true, "result": reply["result"],
+                            "event_next_seq": reply["_agclio_event_next_seq"]}),
                     },
                     _ => unknown_outcome("Codex RPC response was not confirmed; inspect native state before retrying"),
                 },
@@ -462,13 +463,16 @@ impl Codex {
         self.call(method, params, deadline.saturating_duration_since(Instant::now())).await
     }
 
-    async fn receive(&self, value: Value) {
+    async fn receive(&self, mut value: Value) {
         let mut session = self.inner.lock().await;
         let Some(method) = value["method"].as_str() else {
             if let Some(tx) = value["id"]
                 .as_u64()
                 .and_then(|id| session.calls.remove(&id))
             {
+                // Capture the notification boundary at the native stdio
+                // reader, not later when the HTTP task resumes.
+                value["_agclio_event_next_seq"] = json!(session.next_seq);
                 let _ = tx.send(value);
             }
             return;

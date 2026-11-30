@@ -198,7 +198,13 @@ class CodexBridgeClient(
 
     /** Calls one app-server method; its result (JsonNull when it has none). */
     suspend fun rpc(method: String, params: JsonElement? = null, timeoutMs: Long? = null,
-        binding: RustCodexRuntime.Binding? = null): Result<JsonElement> = runCatching {
+        binding: RustCodexRuntime.Binding? = null): Result<JsonElement> =
+        rpcEnvelope(method, params, timeoutMs, binding).map { it.result }
+
+    internal data class RpcEnvelope(val result: JsonElement, val eventNextSeq: Long?)
+
+    internal suspend fun rpcEnvelope(method: String, params: JsonElement? = null, timeoutMs: Long? = null,
+        binding: RustCodexRuntime.Binding? = null): Result<RpcEnvelope> = runCatching {
         val body = buildJsonObject {
             put("method", method)
             put("params", params ?: JsonObject(emptyMap()))
@@ -212,9 +218,19 @@ class CodexBridgeClient(
             ).build()
             execute(marked, accountHttp, binding = binding)
         } else {
-            execute(request, binding = binding)
+            // The local bridge accepts up to 600s RPCs. Its own deadline
+            // must precede the HTTP read/call deadline, and mutations are not retried.
+            if (binding != null && timeoutMs != null) {
+                val transportMs = timeoutMs.coerceIn(1L, 600_000L) + 5_000L
+                val bounded = directClient.newBuilder().retryOnConnectionFailure(false)
+                    .readTimeout(transportMs, TimeUnit.MILLISECONDS)
+                    .callTimeout(transportMs, TimeUnit.MILLISECONDS).build()
+                execute(request, localHttp = bounded, binding = binding)
+            } else execute(request, binding = binding)
         }
-        decodeRpcReply(reply)
+        val result = decodeRpcReply(reply)
+        val envelope = CodexJson.parseToJsonElement(reply).obj()
+        RpcEnvelope(result, envelope?.long("event_next_seq")?.takeIf { it >= 0 })
     }.onFailure { if (it is kotlinx.coroutines.CancellationException) throw it }
 
     /** Explicit local Linux diagnostic, not a turn or an alternative Agent tool executor.

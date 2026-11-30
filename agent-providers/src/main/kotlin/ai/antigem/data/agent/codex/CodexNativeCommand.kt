@@ -2,8 +2,12 @@ package ai.antigem.data.agent.codex
 
 import ai.antigem.data.local.RustCodexRuntime
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collect
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.*
 import java.util.UUID
 import java.util.concurrent.atomic.AtomicBoolean
@@ -29,9 +33,19 @@ class CodexNativeCommand internal constructor(
     private val finished = AtomicBoolean(false)
     private val observing = AtomicBoolean(false)
     private val streamAttached = AtomicBoolean(false)
+    private val cursor = MutableStateFlow<Long?>(null)
+    private val _completion = MutableStateFlow<CodexNativeCommandCompletion?>(null)
+    val completion = _completion.asStateFlow()
 
     fun outputEvents(): Flow<CodexNativeCommandEvent> = flow {
         check(observing.compareAndSet(false, true)) { "Native output already has an observer" }
+        // A fresh observer cannot claim coverage of an already dispatched
+        // command. Reconnection needs an exact replay cursor, not a new tail.
+        if (started.get()) {
+            observing.set(false)
+            emit(CodexNativeCommandEvent.Unconfirmed("Native command output cannot be reattached without replay"))
+            return@flow
+        }
         try {
             var attached = false
             var next: Long? = null
@@ -56,6 +70,7 @@ class CodexNativeCommand internal constructor(
                                 state?.get("next_seq").number() != null) {
                                 next = state?.get("next_seq").number()
                                 attached = true
+                                cursor.value = next
                                 streamAttached.set(true)
                                 emit(CodexNativeCommandEvent.Attached)
                             } else {
@@ -82,6 +97,9 @@ class CodexNativeCommand internal constructor(
                                         emit(CodexNativeCommandEvent.Unconfirmed("Malformed native output"))
                                     } else emit(output)
                                 }
+                                // Publish only after downstream processing of this
+                                // frame; an HTTP result may already be waiting.
+                                if (!broken) cursor.value = next
                             }
                         }
                     }
@@ -94,12 +112,26 @@ class CodexNativeCommand internal constructor(
         }
     }
 
-    /** The final RPC result contains exitCode. Stream completion is independent of RPC completion. */
+    /** The final RPC result is independent from output delivery.
+     * A successful exit remains successful even when output coverage is unknown. */
     suspend fun run(): Result<JsonElement> {
         check(streamAttached.get()) { "Attach native output before dispatch" }
         check(started.compareAndSet(false, true)) { "Native command was already dispatched" }
         return try {
-            client.rpc("command/exec", params, timeoutMs.toLong() + 12_000, binding)
+            val response = client.rpcEnvelope("command/exec", params, timeoutMs.toLong() + 12_000, binding)
+            response.map { it.result }.also {
+                val envelope = response.getOrNull()
+                if (envelope != null) {
+                    finished.set(true)
+                    val boundary = envelope.eventNextSeq
+                    val delivered = boundary != null && (withTimeoutOrNull(3_000) {
+                        cursor.first { CodexNativeCommandProtocol.covers(it, boundary) }
+                        true
+                    } ?: false)
+                    _completion.value = CodexNativeCommandCompletion(
+                        CodexNativeCommandProtocol.exitCode(envelope.result), delivered)
+                }
+            }
         } finally { finished.set(true) }
     }
 
@@ -132,7 +164,15 @@ class CodexNativeCommand internal constructor(
     }
 }
 
+/** Null exitCode means the result did not contain a confirmed native code.
+ * Output delivery is distinct from native capReached/truncation. */
+data class CodexNativeCommandCompletion(val exitCode: Int?, val outputDelivered: Boolean)
+
 internal object CodexNativeCommandProtocol {
+    fun covers(cursor: Long?, boundary: Long): Boolean = cursor != null && cursor >= boundary
+    fun exitCode(result: JsonElement): Int? = ((result as? JsonObject)?.get("exitCode") as? JsonPrimitive)
+        ?.takeUnless { it.isString }?.intOrNull
+
     fun size(rows: Int, cols: Int): JsonObject {
         require(rows in 1..1000 && cols in 1..1000)
         return buildJsonObject { put("rows", rows); put("cols", cols) }

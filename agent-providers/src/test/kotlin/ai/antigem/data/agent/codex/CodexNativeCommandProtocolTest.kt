@@ -23,6 +23,15 @@ class CodexNativeCommandProtocolTest {
         assertNull(CodexNativeCommandProtocol.output(JsonObject(p - "capReached"), "a"))
     }
 
+    @Test fun completionRequiresAppliedNativeBoundary() {
+        assertFalse(CodexNativeCommandProtocol.covers(null, 8))
+        assertFalse(CodexNativeCommandProtocol.covers(7, 8))
+        assertTrue(CodexNativeCommandProtocol.covers(8, 8))
+        assertTrue(CodexNativeCommandProtocol.covers(9, 8))
+        assertEquals(23, CodexNativeCommandProtocol.exitCode(buildJsonObject { put("exitCode", 23) }))
+        assertNull(CodexNativeCommandProtocol.exitCode(buildJsonObject { put("exitCode", "23") }))
+    }
+
     @Test(expected = IllegalArgumentException::class)
     fun rejectsUnboundedTimeout() {
         CodexNativeCommandProtocol.start("id", listOf("true"), "/", false, 1, 1, Int.MAX_VALUE)
