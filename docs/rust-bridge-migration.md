@@ -208,3 +208,7 @@ Checkpoint 客户端新增存储范围缓存失效、后台 turn 固定范围、
 ### 公共路由收口核查
 - 对照 Go main.go 的文件/IDE/项目/Git 路由与 Rust services/mod.rs、Android 调用方：公共基础路由均已有 Rust 对应实现；旧 HTTP clone 本地不使用（LocalGitClone），远端兼容仍保留。修复遗漏的 `/api/fs/mkdir` 描述符递归创建边界，删除无路由旧 chmod 实现。项目注册保留名称、兼容旧 Rust 字符串数组和共享根范围内的 Go projects.json（原文件不修改；外部项目不导入，损坏 JSON 不覆盖）。Git discard 按原生 tracked restore / 指定 untracked clean 区分，批量未暂存修改只恢复工作树，空 untracked 列表不触发全量恢复；不清理 ignored 或强删嵌套仓库。
 - Go git_status_changed 事件未发现 Android 消费者，GitSourceControlView 已每 3 秒刷新状态且显式操作后刷新；不为无实际消费者增加一套通知系统。保留旧 Go 源码供 Termux/远端兼容，整机 Go 退役仍取决于运行环境和其他 Agent 负责人。Guest HOME 只读、跨设备移动和流式 Git 日志为增强项，不阻塞当前共享项目基础服务迁移。未构建、未运行测试。
+
+### 公共持久化 Go 所有权退役准备
+
+更新后的 Go 在初始化 Memory/Checkpoint 管理器前获取同 HOME `.antigem_bridge/.rust-persistence.lock` 独占 flock 并持有至退出；`--no-persistence` 或 `AGCLIO_DISABLE_PERSISTENCE=1` 不构造两管理器、不开启旧清理线程，认证路由返回 410 与 `X-Agclio-Persistence-Owner: rust-v1`、generation、home。锁冲突返回 409，不影响其他 Go 服务。Go 不接受尚有 Rust 事务/删除日志的目录；Rust 等待锁最多 3s 后明确返回冲突。旧二进制不具备该契约，必须通过认证所有权证明再切换；本轮不启用 Android 启动开关，不移除 Go。新增所有权 fixture 未运行，未构建。

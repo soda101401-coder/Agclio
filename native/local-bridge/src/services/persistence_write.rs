@@ -1,6 +1,6 @@
 //! Transactional manual persistence on the explicitly selected standalone HOME.
-//! Go must be stopped before transferring ownership: its old implementation
-//! does not participate in the Rust advisory lock.
+//! Updated Go holds the same lock for its entire service lifetime. Older
+//! binaries still require an explicit, verified ownership handoff.
 use super::*;
 #[path = "checkpoint_git.rs"]
 mod checkpoint_git;
@@ -146,7 +146,16 @@ pub(in crate::services::mcp_memory) fn locked<T>(state:&SharedStoreState, action
     let p=target(&state.home_dir,Path::new(".antigem_bridge/.rust-persistence.lock"),true)?;
     let f=fs::OpenOptions::new().create(true).write(true).mode(0o600)
         .custom_flags(libc::O_NOFOLLOW).open(p)?;
-    if unsafe {libc::flock(f.as_raw_fd(),libc::LOCK_EX)}!=0 {return Err(io::Error::last_os_error());}
+    let started=std::time::Instant::now();
+    loop {
+        if unsafe {libc::flock(f.as_raw_fd(),libc::LOCK_EX|libc::LOCK_NB)}==0 {break;}
+        let error=io::Error::last_os_error();
+        if error.kind()!=io::ErrorKind::WouldBlock && error.kind()!=io::ErrorKind::Interrupted {return Err(error);}
+        if started.elapsed()>=std::time::Duration::from_secs(3){
+            return Err(io::Error::new(io::ErrorKind::WouldBlock,"persistence store is busy or still owned by legacy Go"));
+        }
+        std::thread::sleep(std::time::Duration::from_millis(25));
+    }
     // The scanner must not follow a redirected .antigem ancestor.
     target(&state.home_dir,Path::new(".antigem/memory/INDEX.md"),false)?;
     recover(&state.home_dir)?;
