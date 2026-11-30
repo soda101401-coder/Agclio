@@ -464,7 +464,10 @@ object LocalServerManager {
         } else launchRuntime
         val bridgeEnvironment = foreground.launchEnvironment +
             (endpointPath?.let { mapOf("AGCLIO_OPENCODE_ENDPOINT_FILE" to it) } ?: emptyMap()) +
-            (if (nativeOpenCode) mapOf("AGCLIO_OPENCODE_CONFIG_ONLY" to "1") else emptyMap())
+            (if (nativeOpenCode) mapOf("AGCLIO_OPENCODE_CONFIG_ONLY" to "1") else emptyMap()) +
+            (if (environment is RuntimeEnvironment.Termux) mapOf(
+                "AGCLIO_AGY_HUB_OWNER_DIR" to RustAgyHubRuntime.ownerDirectory(appContext).absolutePath
+            ) else emptyMap())
         val launchEnvironment = bridgeEnvironment.entries.joinToString(" ", prefix = "env ", postfix = " ") {
             "${it.key}='${it.value.replace("'", "'\"'\"'")}'"
         }

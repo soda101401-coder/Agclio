@@ -124,3 +124,5 @@ Rust standalone 路由现在直接读取既有 `.antigem_bridge/memory/state.jso
 新增旧格式 Memory 手动保存/删除、历史编辑/删除/清空、Checkpoint 设置/项目决定/消息 key 绑定，保留原 JSON 未知字段和 history tombstone。Rust 使用同 HOME 下 advisory lock、同目录私有临时文件、fsync/rename、可恢复事务日志及外部变更冲突检查；旧 Go 不参与锁，部署前必须完成独占写入交接。Android host 在明确运行环境 HOME 绑定前拒绝公共持久化路由，避免读写错误目录；远程 Go 与现有生产路由保持原状。自动 context/sync 及旧 block undo 暂不开放，Git 快照/恢复/清理和跨账户身份、导入导出仍未完成。fixture 仅新增未运行，无构建。
 
 - `/api/fs/new`、`/api/fs/rename`、`/api/fs/chmod`、`/api/fs/delete`：原文件管理器 JSON 契约接入 RustPublicServices；新建独占、renameat2 NOREPLACE、描述符 fchmod、批量删除逐项结果与递归上限。权限仅普通 0777 位；不支持 renameat2 的环境直接报错，删除中途失败可能已删除部分子项，未接入 Git change 通知或即时取消。仍待复制/移动、归档、Android 手机文件及 Guest 私有路径完整接入。未构建、未运行测试。
+
+- 过渡期 Go 与 Rust 使用同一 app-private `hub-owner.lock`：Android Termux 启动旧 Go 时提供 owner 目录，Go 在启用 Hub 时先校验目录和文件身份、获取非阻塞独占 flock 并持有至 Bridge 退出；`--no-hub` 不取锁，其他 Go 服务不受影响。Rust 复用原锁，Android 统一目录准备逻辑。未修改远程/独立 Linux Go 启动参数。此锁限制更新后的受管进程，不覆盖旧 APK、外部手工 Hub 或异常退出后残留子进程；端口与真实归属校验仍必须保留。未构建、未运行测试。

@@ -7,6 +7,8 @@ import java.io.File
 import java.net.InetSocketAddress
 import java.net.ServerSocket
 import java.security.MessageDigest
+import java.nio.file.Files
+import java.nio.file.attribute.PosixFilePermissions
 import org.json.JSONObject
 
 /** LocalServerManager serializes preview ownership with Go and runtime changes. */
@@ -50,6 +52,18 @@ internal object RustAgyHubRuntime {
         fun stop() = session.agyHubRequest("stop", generation).also {
             check(it.optString("phase") in setOf("stopped", "exited")) { "Hub stop not confirmed" }
         }
+    }
+
+    fun ownerDirectory(context: Context): File {
+        val directory = File(context.filesDir.canonicalFile, "agy-hub-preview")
+        if (!directory.exists()) {
+            try {
+                Files.createDirectory(directory.toPath(),
+                    PosixFilePermissions.asFileAttribute(PosixFilePermissions.fromString("rwx------")))
+            } catch (_: java.nio.file.FileAlreadyExistsException) { }
+        }
+        check(directory.isDirectory && directory.canonicalFile == directory)
+        return directory
     }
 
     fun executable(runtime: RuntimeEnvironment, name: String): File {

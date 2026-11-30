@@ -230,14 +230,7 @@ object RustLocalBridge {
                 workspace?.let { put("WORKSPACE_DIR", it.absolutePath) }
                 if (hostMode) {
                     put("AGCLIO_RUNTIME_CORE", checkNotNull(RustProcessRuntime.executable(app)).absolutePath)
-                    val hub = File(app.filesDir.canonicalFile, "agy-hub-preview")
-                    if (!hub.exists()) {
-                        try {
-                            Files.createDirectory(hub.toPath(),
-                                PosixFilePermissions.asFileAttribute(PosixFilePermissions.fromString("rwx------")))
-                        } catch (_: java.nio.file.FileAlreadyExistsException) { }
-                    }
-                    check(hub.isDirectory && hub.canonicalFile == hub)
+                    val hub = RustAgyHubRuntime.ownerDirectory(app)
                     put("AGCLIO_AGY_HUB_PREVIEW_DIR", hub.absolutePath)
                     put("AGCLIO_SHARED_MCP_CATALOG", File(app.noBackupFilesDir.canonicalFile, "shared-mcp.json").absolutePath)
                 }

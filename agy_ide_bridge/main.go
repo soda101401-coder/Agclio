@@ -300,6 +300,17 @@ func main() {
 		}
 	}
 
+	// App-managed Go and Rust Hub must never own the same service concurrently.
+	// --no-hub keeps unrelated Go services available without taking the lease.
+	if directory := os.Getenv("AGCLIO_AGY_HUB_OWNER_DIR"); !skipHub && directory != "" {
+		owner, err := hub.AcquireManagedOwner(directory)
+		if err != nil {
+			fmt.Fprintln(os.Stderr, "AGY Hub owner unavailable:", err)
+			return
+		}
+		defer owner.Close()
+	}
+
 	secToken := security.ResolveToken(cliToken)
 
 	resolvedAgyBin, err := hub.ResolveAgyBinaryInteractive(customAgyBin, forceStart || skipHub)
