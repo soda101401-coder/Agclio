@@ -346,7 +346,7 @@ class RuntimeHostService : Service() {
             recordId = id
             lease?.arm("pty", id, executor)
             journal.write(entry.session.copy(executionId = id, executor = executor))
-            val handle = RuntimeExecutions.start(id) {
+            val handle = RuntimeExecutions.start(id, runtime.id) {
                 RustProcessRuntime.start(this, listOf(plan.executable) + plan.args.drop(1), java.io.File(plan.cwd),
                     plan.environment.associate { it.substringBefore('=') to it.substringAfter('=') },
                     false, true, id, rows to cols)
@@ -379,13 +379,8 @@ class RuntimeHostService : Service() {
                 }
             }
             try {
-                val buffer = ByteArray(8192)
-                while (true) {
-                    val count = handle.process.inputStream.read(buffer)
-                    if (count < 0) break
-                    if (count > 0) pty.history.append(buffer, count)
-                }
-                code = handle.process.waitFor()
+                drainRuntimePtyOutput(handle.process, pty.history)
+                code = handle.process.exitValue()
             } finally { probe.cancel() }
             val observed = runCatching { RustTerminalRuntime.inspect(this, id) }.getOrNull()
             phase = when {

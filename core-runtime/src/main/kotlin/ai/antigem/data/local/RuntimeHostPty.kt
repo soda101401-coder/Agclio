@@ -3,6 +3,9 @@ package ai.antigem.data.local
 import java.io.DataOutputStream
 import java.util.concurrent.ArrayBlockingQueue
 import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
+import kotlin.coroutines.coroutineContext
 
 /** Byte offsets, not characters. A gap is explicit; a truncated suffix is not a screen snapshot. */
 internal class RuntimeHostPtyHistory(private val capacity: Int = 256 * 1024) {
@@ -55,17 +58,39 @@ internal class RuntimeHostPty {
         require(rows in 1..65535 && cols in 1..65535)
         enqueue(byteArrayOf(2, (rows ushr 8).toByte(), rows.toByte(), (cols ushr 8).toByte(), cols.toByte()))
     }
-    private fun enqueue(frame: ByteArray) {
+    @Synchronized private fun enqueue(frame: ByteArray) {
         check(!finished && input.offer(frame)) { "PTY input unavailable or queue full" }
     }
     fun drainInput(process: Process) {
         val stream = DataOutputStream(process.outputStream)
         while (!finished && process.isAlive) {
             val frame = input.poll(100, TimeUnit.MILLISECONDS) ?: continue
+            if (finished || !process.isAlive) break
             stream.writeInt(frame.size)
             stream.write(frame)
             stream.flush()
         }
     }
-    fun finish() { finished = true; input.clear() }
+    @Synchronized fun finish() { finished = true; input.clear() }
+}
+
+/** The supervisor's actual exit is the completion boundary. Retained pipe
+ * descriptors must not make a finished terminal depend on an unrelated EOF.
+ * One consumer reads available bytes; native ownership still handles reaping. */
+internal suspend fun drainRuntimePtyOutput(process: Process, history: RuntimeHostPtyHistory) {
+    val input = process.inputStream
+    val buffer = ByteArray(8192)
+    while (true) {
+        coroutineContext.ensureActive()
+        val available = input.available()
+        if (available <= 0) {
+            if (!process.isAlive && input.available() == 0) return
+            delay(20)
+            continue
+        }
+        val count = input.read(buffer, 0, minOf(available, buffer.size))
+        if (count > 0) history.append(buffer, count)
+        else if (!process.isAlive) return
+        else delay(20)
+    }
 }

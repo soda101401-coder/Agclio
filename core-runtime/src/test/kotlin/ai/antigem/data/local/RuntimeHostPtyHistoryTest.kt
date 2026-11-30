@@ -2,6 +2,10 @@ package ai.antigem.data.local
 
 import org.junit.Assert.*
 import org.junit.Test
+import java.io.ByteArrayInputStream
+import java.io.ByteArrayOutputStream
+import java.io.InputStream
+import kotlinx.coroutines.runBlocking
 
 class RuntimeHostPtyHistoryTest {
     @Test fun rawBytesAndOffsets() {
@@ -27,6 +31,33 @@ class RuntimeHostPtyHistoryTest {
         assertArrayEquals(byteArrayOf(3, 4, 5, 6), history.read(2).bytes)
         history.append(byteArrayOf(7, 8), 2)
         assertArrayEquals(byteArrayOf(7, 8), history.read(lost.next).bytes)
+    }
+
+    @Test fun exitedSupervisorDrainsTailWithoutWaitingForPipeEof() = runBlocking {
+        val bytes = byteArrayOf(27, 91, 49, 109)
+        val source = ByteArrayInputStream(bytes)
+        val retainedPipe = object : InputStream() {
+            override fun available() = source.available()
+            override fun read(): Int {
+                check(source.available() > 0) { "Reader must not wait for inherited pipe EOF" }
+                return source.read()
+            }
+            override fun read(b: ByteArray, off: Int, len: Int): Int {
+                check(source.available() > 0)
+                return source.read(b, off, len)
+            }
+        }
+        val process = object : Process() {
+            override fun getInputStream() = retainedPipe
+            override fun getOutputStream() = ByteArrayOutputStream()
+            override fun getErrorStream() = ByteArrayInputStream(byteArrayOf())
+            override fun waitFor() = 23
+            override fun exitValue() = 23
+            override fun destroy() = Unit
+        }
+        val history = RuntimeHostPtyHistory(16)
+        drainRuntimePtyOutput(process, history)
+        assertArrayEquals(bytes, history.read(0).bytes)
     }
 
     @Test fun boundedInputRejectsOverload() {
