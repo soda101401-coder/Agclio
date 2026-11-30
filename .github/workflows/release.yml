@@ -267,7 +267,11 @@ jobs:
             "$RUNNER_TEMP/agclio-rust-jni/arm64-v8a/libagclio_runtime_core.so" "$apk"
           python3 native/runtime-core/verify_elf.py \
             "$RUNNER_TEMP/agclio-rust-jni/arm64-v8a/libagclio_local_bridge.so" "$apk"
-          python3 native/runtime-core/verify_apk_native.py "$apk" --ndk "$ANDROID_HOME/ndk/28.2.13676358" --api 35 > output/native-inventory.json
+          native_status=0
+          python3 native/runtime-core/verify_apk_native.py "$apk" --ndk "$ANDROID_HOME/ndk/28.2.13676358" --api 35 > output/native-inventory.json || native_status=$?
+          if (( native_status != 0 )); then
+            python3 -c 'import json; print("\n".join(json.load(open("output/native-inventory.json"))["static_failures"]))'
+          fi
           tar -czf "output/Agclio-$RELEASE_TAG-proot-source.tar.gz" -C "$AGCLIO_PROOT_DIR" sources assets/proot
           tools="$ANDROID_HOME/build-tools/36.0.0"
           "$tools/zipalign" -c -P 16 4 "$apk"
@@ -280,6 +284,15 @@ jobs:
           grep -Fq "package: name='ai.antigcn' versionCode='$APK_CODE' versionName='$APK_VERSION'" <<< "$badging"
           grep -Fxq "native-code: 'arm64-v8a'" <<< "$badging"
           zip -j "output/Agclio-$RELEASE_TAG-mapping.zip" app/build/outputs/mapping/release/mapping.txt
+          exit "$native_status"
+
+      - name: Retain failed APK verification evidence
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: apk-verification-failure
+          path: output/
+          if-no-files-found: ignore
 
       - name: Retain exact PRoot corresponding source and provenance
         uses: actions/upload-artifact@v4
