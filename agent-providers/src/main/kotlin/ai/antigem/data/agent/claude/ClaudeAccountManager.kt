@@ -104,6 +104,7 @@ class ClaudeAccountManager(
 
     /** The AGY connection saw the bridge go away; Claude goes through the same bridge. */
     fun onBridgeOffline() {
+        if (ai.antigem.data.local.RustClaudeRuntime.managesLocal()) return
         statusJob?.cancel()
         _checking.value = false
         _failure.value = ClaudeStatus.BRIDGE_OFFLINE

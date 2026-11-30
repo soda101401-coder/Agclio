@@ -537,7 +537,7 @@ object LocalServerManager {
         val bridgeEnvironment = foreground.launchEnvironment +
             (if (retireSkills) mapOf("AGCLIO_DISABLE_AGENT_SKILLS" to "1") else emptyMap()) +
             (if ((environment is RuntimeEnvironment.Termux || environment is RuntimeEnvironment.IndependentLinux) && RustClaudeRuntime.acceptsNewChats(appContext))
-                mapOf("AGCLIO_CLAUDE_HANDOFF" to "1") else emptyMap()) +
+                mapOf("AGCLIO_CLAUDE_HANDOFF" to "1", "AGCLIO_CLAUDE_MODE" to "rust") else emptyMap()) +
             (endpointPath?.let { mapOf("AGCLIO_OPENCODE_ENDPOINT_FILE" to it) } ?: emptyMap()) +
             (if (environment is RuntimeEnvironment.Termux) mapOf(
                 "AGCLIO_AGY_HUB_OWNER_DIR" to RustAgyHubRuntime.ownerDirectory(appContext).absolutePath,

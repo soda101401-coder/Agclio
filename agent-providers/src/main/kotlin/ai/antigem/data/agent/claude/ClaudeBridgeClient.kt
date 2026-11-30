@@ -91,7 +91,10 @@ class ClaudeBridgeClient(
 
     suspend fun listSessions(): Result<ClaudeSessionListResponse> {
         val native = nativeManage<ClaudeSessionListResponse>("history-list") ?: return get("/sessions")
-        // Legacy sessions still need the Go live-state overlay.
+        val retired = try { RustClaudeRuntime.nativeManagerRetired() } catch (cancelled: CancellationException) { throw cancelled }
+        catch (failure: Exception) { return Result.failure(failure) }
+        if (retired) return native
+        // Older Go binaries still own unclaimed live sessions.
         val legacy = get<ClaudeSessionListResponse>("/sessions")
         return native.map { result ->
             val old = legacy.getOrNull()?.sessions.orEmpty().associateBy { it.id }
@@ -106,20 +109,6 @@ class ClaudeBridgeClient(
      * A chat's transcript. [full]: everything written so far, also while its process is live (for reading a chat
      * without attaching to it); otherwise a live process' part is left to the session's event stream.
      */
-    private suspend inline fun <reified T> rustSession(id: String, crossinline call: suspend (RustClaudeSessionBinding) -> String): Result<T>? {
-        if (!RustClaudeRuntime.ownsChat(id)) return null
-        return try {
-            Result.success(ClaudeJson.decodeFromString<T>(call(checkNotNull(RustClaudeRuntime.chatBinding(id)))))
-        } catch (cancelled: CancellationException) {
-            throw cancelled
-        } catch (failure: Exception) {
-            Result.failure(failure)
-        }
-    }
-
-    private fun <T> unsupportedRustMutation(id: String): Result<T>? =
-        if (RustClaudeRuntime.ownsChat(id)) Result.failure(IllegalStateException("Claude Rust 会话尚不支持此管理操作。")) else null
-
     suspend fun prepareSend(id: String, spawn: BridgeConfigFrame, existing: Boolean): Result<Boolean> =
         try {
             Result.success(RustClaudeRuntime.prepareSend(id, org.json.JSONObject(ClaudeJson.encodeToString(spawn)), existing))
@@ -129,15 +118,18 @@ class ClaudeBridgeClient(
             Result.failure(failure)
         }
 
-    fun ownsRustChat(id: String) = RustClaudeRuntime.ownsChat(id)
+    fun ownsRustChat(id: String) = RustClaudeRuntime.routesNativeChat(id)
 
     suspend fun history(sessionId: String, full: Boolean = false): Result<ClaudeHistoryResponse> {
-        if (RustClaudeRuntime.ownsChat(sessionId)) {
+        val retired = try { RustClaudeRuntime.routesNativeChat(sessionId) || RustClaudeRuntime.nativeManagerRetired() }
+        catch (cancelled: CancellationException) { throw cancelled }
+        catch (failure: Exception) { return Result.failure(failure) }
+        if (retired) {
             try {
                 val binding = RustClaudeRuntime.recoverBinding(sessionId)
                 if (binding != null) return Result.success(ClaudeJson.decodeFromString<ClaudeHistoryResponse>(binding.history(full)))
                 nativeManage<ClaudeHistoryResponse>("offline-history", args = org.json.JSONObject().put("id", sessionId))?.let { return it }
-                // Legacy read only when the selected runtime is unavailable.
+                if (RustClaudeRuntime.routesNativeChat(sessionId)) return Result.failure(IllegalStateException("Claude native history unavailable."))
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (failure: Exception) {
@@ -148,19 +140,30 @@ class ClaudeBridgeClient(
     }
 
     private suspend fun nativeHistoryMutation(id: String, operation: String, args: org.json.JSONObject = org.json.JSONObject()): Result<BridgeSimpleResponse>? =
-        if (!RustClaudeRuntime.ownsChat(id)) null else nativeManage<BridgeSimpleResponse>(operation, args = args.put("id", id))
-            ?: unsupportedRustMutation<BridgeSimpleResponse>(id)
+        try {
+            if (!RustClaudeRuntime.routesNativeChat(id) && !RustClaudeRuntime.nativeManagerRetired()) null
+            else nativeManage<BridgeSimpleResponse>(operation, args = args.put("id", id))
+                ?: Result.failure(IllegalStateException("Claude native history management unavailable."))
+        } catch (cancelled: CancellationException) { throw cancelled }
+        catch (failure: Exception) { Result.failure(failure) }
 
     suspend fun rename(sessionId: String, title: String): Result<BridgeSimpleResponse> =
         nativeHistoryMutation(sessionId, "rename", org.json.JSONObject().put("title", title)) ?: post("/sessions/$sessionId/title", ClaudeJson.encodeToString(ClaudeTitleRequest(title)))
 
     /** Archives / unarchives a chat (the bridge keeps the list; the transcript is untouched). */
     suspend fun archive(sessionId: String, archived: Boolean): Result<BridgeSimpleResponse> =
-        (if (RustClaudeRuntime.ownsChat(sessionId)) nativeManage<BridgeSimpleResponse>("archive", args = org.json.JSONObject().put("id", sessionId).put("archived", archived))
-            ?: unsupportedRustMutation<BridgeSimpleResponse>(sessionId) else null) ?: post("/sessions/$sessionId/archive", ClaudeJson.encodeToString(ClaudeArchiveRequest(archived)))
+        nativeHistoryMutation(sessionId, "archive", org.json.JSONObject().put("archived", archived)) ?: post("/sessions/$sessionId/archive", ClaudeJson.encodeToString(ClaudeArchiveRequest(archived)))
+
+    private suspend fun nativeStop(id: String, restart: Boolean): Result<BridgeSimpleResponse>? {
+        return try {
+            if (!RustClaudeRuntime.routesNativeChat(id) && !RustClaudeRuntime.nativeManagerRetired()) return null
+            Result.success(ClaudeJson.decodeFromString<BridgeSimpleResponse>(RustClaudeRuntime.stopIdleOrBound(id, restart)))
+        } catch (cancelled: CancellationException) { throw cancelled }
+        catch (failure: Exception) { Result.failure(failure) }
+    }
 
     suspend fun kill(sessionId: String): Result<BridgeSimpleResponse> =
-        rustSession<BridgeSimpleResponse>(sessionId) { it.control("stop") } ?: post("/sessions/$sessionId/kill")
+        nativeStop(sessionId, false) ?: post("/sessions/$sessionId/kill")
 
     /** Cuts the chat right before the prompt [beforeUuid]; the next message continues from there. */
     suspend fun rewind(sessionId: String, beforeUuid: String): Result<BridgeSimpleResponse> =
@@ -252,7 +255,7 @@ class ClaudeBridgeClient(
 
     /** Stops the chat's process (when idle); its next message starts one with the current settings. */
     suspend fun restartSession(id: String): Result<BridgeSimpleResponse> =
-        rustSession<BridgeSimpleResponse>(id) { it.control("restart") } ?: post("/sessions/$id/restart")
+        nativeStop(id, true) ?: post("/sessions/$id/restart")
 
     /** Restarts the idle running chats of provider [id]. */
     suspend fun restartProviderSessions(id: String): Result<ClaudeRestartProviderResponse> =
@@ -341,7 +344,7 @@ class ClaudeBridgeClient(
      * (`since = -1`: no replay). Spawn options apply when the bridge starts the process for the first message.
      */
     fun connect(sessionId: String, since: Long, spawn: BridgeConfigFrame): Flow<ClaudeSocketEvent> =
-        if (RustClaudeRuntime.ownsChat(sessionId)) connectRust(sessionId, since) else connectLegacy(sessionId, since, spawn)
+        if (RustClaudeRuntime.routesNativeChat(sessionId)) connectRust(sessionId, since) else connectLegacy(sessionId, since, spawn)
 
     private fun connectRust(sessionId: String, since: Long): Flow<ClaudeSocketEvent> = callbackFlow {
         val binding = try {

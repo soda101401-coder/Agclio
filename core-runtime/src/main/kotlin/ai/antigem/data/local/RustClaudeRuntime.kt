@@ -56,6 +56,13 @@ object RustClaudeRuntime {
 
     internal fun acceptsNewChats(context: Context): Boolean = selected(context) != null
 
+    fun managesLocal(): Boolean = app?.let { selected(it) != null } == true
+
+    private fun retired(context: Context): Boolean = selected(context) != null &&
+        ownerPrefs(context).getBoolean("manager_retired_v1", false)
+
+    fun routesNativeChat(id: String): Boolean = ownsChat(id) || app?.let(::retired) == true
+
     private fun marker(context: Context, id: String): File? {
         if (!id.matches(Regex("[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}"))) return null
         if (AuthPreferences.isRemoteEndpoint()) return null
@@ -139,7 +146,79 @@ object RustClaudeRuntime {
         }
     }
 
+    private fun ownershipProbe(context: Context): JSONObject? {
+        val legacy = AuthPreferences.currentBridgeHttpUrl.trimEnd('/')
+        val uri = java.net.URI(legacy)
+        check(uri.scheme == "http" && uri.host in setOf("127.0.0.1", "localhost", "::1", "[::1]"))
+        val http = RuntimeBridgeHooks.fastHttpClient().newBuilder().proxy(java.net.Proxy.NO_PROXY)
+            .followRedirects(false).followSslRedirects(false).retryOnConnectionFailure(false).build()
+        val probe = Request.Builder().url("$legacy/api/claude/session-owner")
+            .header(AuthPreferences.currentFramedHeader, "true").build()
+        val state = try {
+            http.newCall(probe).execute().use { resp ->
+                if (resp.code == 404) JSONObject()
+                else {
+                    check(resp.isSuccessful) { "Claude local ownership probe failed." }
+                    JSONObject(resp.body?.string().orEmpty())
+                }
+            }
+        } catch (_: java.net.ConnectException) {
+            // A refused port alone is not old process cleanup proof.
+            return null
+        }
+        if (state.optString("mode") == "rust") {
+            val runtime = checkNotNull(selected(context))
+            if (runtime is RuntimeEnvironment.IndependentLinux) {
+                check(LocalServerManager.serverSession.value?.runtime?.identity == runtime.identity) {
+                    "Claude Linux compatibility bridge identity not confirmed."
+                }
+            }
+            val home = state.getString("home")
+            val expected = if (runtime is RuntimeEnvironment.IndependentLinux) runtime.homePath else hostHome(context, runtime).absolutePath
+            val actual = if (runtime is RuntimeEnvironment.IndependentLinux) home.trimEnd('/') else File(home).canonicalPath
+            check(actual == expected.trimEnd('/')) { "Claude compatibility bridge belongs to another environment." }
+            check(ownerPrefs(context).edit().putBoolean("manager_retired_v1", true).commit())
+        } else {
+            check(!retired(context)) { "旧 Claude Go Manager 已重新启用，请重启为兼容模式。" }
+        }
+        return state
+    }
+
+    suspend fun nativeManagerRetired(): Boolean = withContext(Dispatchers.IO) {
+        val context = app ?: return@withContext false
+        if (selected(context) == null) return@withContext false
+        gate.withLock {
+            if (selected(context) == null) return@withLock false
+            ownershipProbe(context)
+            retired(context)
+        }
+    }
+
+    private fun claimRetired(context: Context, host: RustLocalBridge.Session, id: String): Boolean {
+        check(retired(context))
+        val runtime = checkNotNull(selected(context))
+        val lease = (runtime as? RuntimeEnvironment.IndependentLinux)?.let { LinuxEnvironmentLease.use(context, it.distro) }
+        try {
+        val marker = checkNotNull(marker(context, id))
+        check(id == id.lowercase())
+        val parent = checkNotNull(marker.parentFile)
+        check(parent.isDirectory || parent.mkdirs())
+        check(parent.canonicalFile == parent.absoluteFile)
+        check(!marker.exists()) { "Claude session already has an ownership marker." }
+        check(ownerPrefs(context).edit().putString(id, host.generation).commit())
+        java.nio.file.Files.createDirectory(marker.toPath())
+        android.system.Os.chmod(marker.absolutePath, 448)
+        val fd = android.system.Os.open(parent.absolutePath,
+            android.system.OsConstants.O_RDONLY or android.system.OsConstants.O_DIRECTORY or android.system.OsConstants.O_NOFOLLOW, 0)
+        try { android.system.Os.fsync(fd) } finally { android.system.Os.close(fd) }
+        return true
+        } finally { lease?.close() }
+    }
+
     private fun claimLocked(context: Context, host: RustLocalBridge.Session, id: String): Boolean {
+        val ownership = ownershipProbe(context)
+        if (retired(context)) return claimRetired(context, host, id)
+        if (ownership?.optBoolean("handoff_v1") != true) return false
         val prefs = ownerPrefs(context)
         val legacy = AuthPreferences.currentBridgeHttpUrl.trimEnd('/')
         val uri = java.net.URI(legacy)
@@ -148,16 +227,6 @@ object RustClaudeRuntime {
         val token = AuthPreferences.currentFramedHeader
         val http = RuntimeBridgeHooks.fastHttpClient().newBuilder().proxy(java.net.Proxy.NO_PROXY)
             .followRedirects(false).followSslRedirects(false).retryOnConnectionFailure(false).build()
-        val probe = Request.Builder().url("$legacy/api/claude/session-owner").header(token, "true").build()
-        val supported = http.newCall(probe).execute().use { resp ->
-            if (resp.code == 404) false else {
-                check(resp.isSuccessful)
-                JSONObject(resp.body?.string().orEmpty()).optBoolean("handoff_v1")
-            }
-        }
-        // Older Go binaries retain their existing owner. Never fall
-        // back after an actual handoff request (including timeout).
-        if (!supported) return false
         check(prefs.edit().putString(id, host.generation).commit())
         val request = Request.Builder().url("$legacy/api/claude/sessions/$id/handoff")
             .header(token, "true").post("{}".toRequestBody("application/json".toMediaType())).build()
@@ -267,6 +336,22 @@ object RustClaudeRuntime {
             }
             bindings.clear()
             apply()
+        }
+    }
+
+    suspend fun stopIdleOrBound(id: String, restart: Boolean): String = withContext(Dispatchers.IO) {
+        val context = checkNotNull(app)
+        gate.withLock {
+            check(routesNativeChat(id) && selected(context) != null)
+            val host = LocalServerManager.ensureRustHost(context)
+            val previous = ownerPrefs(context).getString(id, null)
+            if (ownsChat(id)) check(previous == host.generation || previous != null && retiredHosts(context).getBoolean(previous, false)) {
+                "Claude 原 Host 清理未确认。"
+            }
+            val state = host.call("/api/local/claude/$id/binding")
+            if (!state.optBoolean("exists") || state.optBoolean("reaped")) return@withLock JSONObject().put("success", true).toString()
+            host.call("/api/local/claude/$id/" + (if (restart) "restart" else "stop"),
+                JSONObject().put("generation", state.getLong("generation"))).toString()
         }
     }
 
@@ -516,7 +601,8 @@ object RustClaudeRuntime {
                     }
                     "rename", "delete", "fork", "rewind" -> {
                         val id = args.getString("id")
-                        check(ownsChat(id) && marker(context, id)?.isDirectory == true)
+                        if (!ownsChat(id)) check(claimLocked(context, host, id)) { "Claude session ownership unavailable." }
+                        check(marker(context, id)?.isDirectory == true)
                         val previous = ownerPrefs(context).getString(id, null)
                         check(previous == host.generation || previous != null && retiredHosts(context).getBoolean(previous, false)) {
                             "Claude 原 Host 清理未确认，无法修改历史。"
@@ -534,6 +620,8 @@ object RustClaudeRuntime {
                         }
                     }
                     "archive" -> {
+                        val id = args.getString("id")
+                        if (!ownsChat(id)) check(claimLocked(context, host, id)) { "Claude session ownership unavailable." }
                         val catalog = host.call("/api/local/claude/history/list", configBody)
                         val body = historyRequest(catalog, args.getString("id"))
                         require(!body.has("agent"))
