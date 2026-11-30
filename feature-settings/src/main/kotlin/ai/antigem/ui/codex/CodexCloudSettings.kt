@@ -33,8 +33,19 @@ import kotlinx.coroutines.launch
 
 private data class CloudReview(val task: CodexCloudTask, val attempt: Int, val result: CodexCloudResult)
 
+/** Workspace and Settings share the same CLI-backed Cloud task manager. */
 @Composable
-internal fun CodexCloudSettings(backend: CodexChatBackend) {
+fun CodexCloudWorkspaceDialog(
+    backend: CodexChatBackend,
+    workspacePath: String? = null,
+    onDismiss: () -> Unit
+) {
+    SettingsSubPage(title = stringResource(R.string.codex_cloud_title), onBack = onDismiss,
+        scrollContent = false) { CodexCloudSettings(backend, workspacePath) }
+}
+
+@Composable
+internal fun CodexCloudSettings(backend: CodexChatBackend, workspacePath: String? = null) {
     val context = LocalContext.current
     val uriHandler = LocalUriHandler.current
     val cloud = remember(context, backend) { CodexCloud(context, backend.client) }
@@ -76,7 +87,7 @@ internal fun CodexCloudSettings(backend: CodexChatBackend) {
             finally { busy = false }
         }
     }
-    val workspace = activeProject?.path.orEmpty().removePrefix("file://")
+    val workspace = (workspacePath ?: activeProject?.path).orEmpty().removePrefix("file://")
     LaunchedEffect(enabled) {
         if (enabled && !loaded && !busy) run { refresh() }
     }

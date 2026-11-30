@@ -666,6 +666,12 @@ internal fun ChatWorkspacePicker(
     var showCodexCloud by remember { mutableStateOf(false) }
     val cloudPickerSection: (androidx.compose.foundation.lazy.LazyListScope.() -> Unit)? = if (nativeCodex) {
         {
+            item(key = "cloud_header") {
+                ai.antigem.ui.designsystem.DsSectionHeader(
+                    title = stringResource(R.string.agy_cloud_ui_cloud),
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
+                )
+            }
             item(key = "codex_native_cloud") {
                 ai.antigem.ui.components.WorkspacePickerRow(
                     title = stringResource(R.string.codex_cloud_title),
@@ -728,7 +734,11 @@ internal fun ChatWorkspacePicker(
             onDismiss = onDismissProjectPicker
         )
     }
-    if (showCodexCloud) ai.antigem.ui.codex.CodexCloudWorkspaceDialog(viewModel.codexBackend) { showCodexCloud = false }
+    if (showCodexCloud) ai.antigem.ui.codex.CodexCloudWorkspaceDialog(
+        backend = viewModel.codexBackend,
+        workspacePath = currentConvPath.takeIf { it.isNotBlank() },
+        onDismiss = { showCodexCloud = false }
+    )
 
 }
 
