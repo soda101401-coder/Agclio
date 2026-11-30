@@ -39,7 +39,7 @@ internal class PaseoLocalDaemonAccess(private val context: Context) {
     private val guestService = PaseoGuestService(context)
     private val runtime get() = RuntimeEnvironments.requireRustStdio(RuntimeEnvironments.appRuntime(context))
     private val androidHome get() = File(runtime.homePath)
-    private val managedRoot get() = File(context.filesDir, "components/services/paseo")
+    private val managedRoot get() = File(context.filesDir.canonicalFile, "components/services/paseo")
     private val managedHome get() = File(context.filesDir, "service-data/paseo")
     private val defaultHome get() = if (PaseoManagedInstallation.resolve(managedRoot) != null) managedHome else File(androidHome, ".paseo")
     private val teamHome get() = File(androidHome, ".local/share/antigem-paseo-team/state")
@@ -71,7 +71,7 @@ internal class PaseoLocalDaemonAccess(private val context: Context) {
         val version = PaseoManagedInstallation.resolve(managedRoot)?.version
         val prerequisites = PaseoManagedInstallation.prerequisitesReady(runtime)
         val legacy = version == null && findPaseoCli() != null
-        val guest = guestInstallTarget(version != null || legacy)
+        val guest = guestInstallTarget(PaseoManagedInstallation.hasSelection(managedRoot) || version != null || legacy)
         PaseoLocalServiceStatus(version = version, legacyInstalled = legacy,
             prerequisitesReady = if (guest != null) guestService.prerequisitesReady(guest) else prerequisites)
     }
@@ -81,7 +81,7 @@ internal class PaseoLocalDaemonAccess(private val context: Context) {
             check(discoverRunningDaemon() == null) { "Stop the local Paseo daemon before changing its installation." }
             val guest = if (guestService.pinned) {
                 guestService.pinnedLocation() ?: error("Paseo 原有 Linux 环境不可用，请恢复该环境。")
-            } else guestInstallTarget(findPaseoCli() != null)
+            } else guestInstallTarget(PaseoManagedInstallation.hasSelection(managedRoot) || findPaseoCli() != null)
             if (guest != null) {
                 guestService.install(guest, onOutput)
                 return@withLock
@@ -89,7 +89,7 @@ internal class PaseoLocalDaemonAccess(private val context: Context) {
             val dataHome = findConfiguredHome() ?: managedHome
             PaseoManagedInstallation.install(
                 context, runtime, managedRoot, managedRoot.absolutePath, dataHome.absolutePath,
-                context.cacheDir, context.cacheDir.absolutePath, onOutput,
+                context.cacheDir.canonicalFile, context.cacheDir.canonicalPath, onOutput,
             )
         }
     }
@@ -343,6 +343,8 @@ internal class PaseoLocalDaemonAccess(private val context: Context) {
 
     private fun findPaseoCli(): File? {
         PaseoManagedInstallation.resolve(managedRoot)?.let { return it.cli }
+        // A selected managed release is authoritative, including when damaged.
+        if (PaseoManagedInstallation.hasSelection(managedRoot)) return null
         val legacyRoot = File(androidHome, ".local/share/antigem-paseo-team")
         PaseoManagedInstallation.resolve(legacyRoot)?.let { return it.cli }
         val userCli = File(androidHome, ".local/bin/paseo")

@@ -18,7 +18,9 @@ class PaseoManagedInstallationTest {
             writeText("fixture")
         }
         val current = File(root, "current")
+        assertFalse(PaseoManagedInstallation.hasSelection(root))
         Files.createSymbolicLink(current.toPath(), release.toPath())
+        assertTrue(PaseoManagedInstallation.hasSelection(root))
         assertNull(PaseoManagedInstallation.resolve(root))
         File(release, ".verified-install").createNewFile()
         assertEquals(cli.canonicalFile, PaseoManagedInstallation.resolve(root)?.cli?.canonicalFile)

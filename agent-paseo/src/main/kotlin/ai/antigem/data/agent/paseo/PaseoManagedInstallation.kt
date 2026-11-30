@@ -86,6 +86,10 @@ internal object PaseoManagedInstallation {
         }
     }
 
+    /** A broken index is still a selection; do not silently use an unrelated CLI. */
+    fun hasSelection(root: File): Boolean =
+        !Files.notExists(File(root, "current").toPath(), NOFOLLOW_LINKS)
+
     fun resolve(root: File): Release? = runCatching {
         val current = File(root, "current")
         if (!Files.isSymbolicLink(current.toPath())) return null

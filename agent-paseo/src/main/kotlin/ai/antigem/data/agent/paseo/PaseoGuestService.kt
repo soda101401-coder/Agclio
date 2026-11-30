@@ -69,7 +69,9 @@ internal class PaseoGuestService(private val context: Context) {
         }
     }
 
-    fun start(location: Location): RuntimeExecutionHandle {
+    suspend fun start(location: Location): RuntimeExecutionHandle {
+        val runtime = location.runtime(context)
+        return RuntimeEnvironments.withUse(runtime) {
         val installed = release(location) ?: error("Linux Paseo service is not installed.")
         prepareDirectory(location.home)
         val config = File(location.home, "config.json")
@@ -85,7 +87,6 @@ internal class PaseoGuestService(private val context: Context) {
         }
         require(config.canonicalFile == config.absoluteFile && config.isFile)
         val cli = installed.cli.relativeTo(location.directory).invariantSeparatorsPath
-        val runtime = location.runtime(context)
         val handle = runtime.start(RuntimeLaunchRequest(
             listOf("node", "${location.guestRoot}/$cli", "daemon", "run", "--home", location.guestHome),
             workingDirectory = runtime.homePath,
@@ -101,7 +102,8 @@ internal class PaseoGuestService(private val context: Context) {
                 while (stream.read(buffer) >= 0) Unit
             } }
         }
-        return handle
+        handle
+        }
     }
 
     private fun prepareDirectory(directory: File) {
