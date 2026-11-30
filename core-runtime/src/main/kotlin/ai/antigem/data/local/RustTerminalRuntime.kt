@@ -181,6 +181,30 @@ internal object RustTerminalRuntime {
     fun inspect(context: Context, id: String): PersistedRuntimeExecution? = inspectIn(context, records(context), id)
     fun inspectStdio(context: Context, id: String): PersistedRuntimeExecution? = inspectIn(context, stdioRecords(context), id)
 
+    /** Only the exclusive environment recovery owner may call this.
+     * Native sealing shares the same registration lock as the supervisor. */
+    internal fun sealUnstarted(context: Context, id: String, stdio: Boolean): Boolean {
+        require(idPattern.matches(id))
+        val root = if (stdio) stdioRecords(context) else records(context)
+        val directory = File(root, id)
+        if (!Files.isDirectory(directory.toPath(), NOFOLLOW_LINKS) ||
+            directory.canonicalFile != directory.absoluteFile) return false
+        val binary = RustProcessRuntime.executable(context)?.takeIf(File::canExecute) ?: return false
+        val process = ProcessBuilder(binary.absolutePath, "session-seal-unstarted-v1",
+            directory.absolutePath, if (stdio) "stdio-v1" else "pty-v1")
+            .redirectErrorStream(true).apply { environment().clear() }.start()
+        try {
+            if (!process.waitFor(2, TimeUnit.SECONDS) || process.exitValue() != 0) return false
+            val receipt = inspectIn(context, root, id)
+            return receipt?.confirmsCleanup(id, 143, stdio) == true
+        } finally {
+            if (process.isAlive) process.destroy()
+            process.inputStream.close()
+            process.errorStream.close()
+            process.outputStream.close()
+        }
+    }
+
     private fun inspectIn(context: Context, root: File, id: String): PersistedRuntimeExecution? {
         require(idPattern.matches(id))
         val binary = RustProcessRuntime.executable(context)?.takeIf(File::canExecute) ?: return null
