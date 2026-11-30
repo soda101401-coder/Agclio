@@ -430,7 +430,7 @@ class CodexBridgeClient(
 
     suspend fun restart(): Result<Unit> = runCatching {
         if (directOrRequireInstalled(restart = true) != null) return@runCatching
-        if (context?.let(RemoteServerManager::usesManagedRustCodex) == true) {
+        if (context != null && RemoteServerManager.usesManagedRustCodex(context)) {
             RemoteServerManager.restartManagedRustCodex(context)
             return@runCatching
         }
@@ -468,7 +468,7 @@ class CodexBridgeClient(
             val json = CodexJson.parseToJsonElement(execute(request, directClient, binding = local)).obj()
             return@runCatching json.str("path") ?: error(json.str("error") ?: "无法保存 Codex 附件")
         }
-        if (context?.let(RemoteServerManager::usesManagedRustCodex) == true) {
+        if (context != null && RemoteServerManager.usesManagedRustCodex(context)) {
             val target = url("/attachment").toHttpUrl().newBuilder().addQueryParameter("filename", fileName).build()
             val request = Request.Builder().url(target)
                 .post(android.util.Base64.decode(base64, android.util.Base64.DEFAULT)
