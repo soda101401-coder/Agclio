@@ -4,6 +4,7 @@ import android.content.Context
 import android.system.Os
 import android.system.OsConstants
 import android.util.Log
+import kotlinx.coroutines.runBlocking
 import java.io.File
 import java.io.RandomAccessFile
 
@@ -248,7 +249,7 @@ object TermuxRelocation {
             Log.w(TAG, "apt relocation hook setup failed: ${e.message}")
         }
         try {
-            ensureDpkgWrapper(prefixDir, prefix, relocator)
+            ensureDpkgWrapper(context, prefixDir, prefix, relocator)
         } catch (e: Exception) {
             Log.w(TAG, "dpkg wrapper setup failed: ${e.message}")
         }
@@ -259,11 +260,11 @@ object TermuxRelocation {
         }
     }
 
-    private fun ensureDpkgWrapper(prefixDir: File, prefix: String, relocator: String) {
+    private fun ensureDpkgWrapper(context: Context, prefixDir: File, prefix: String, relocator: String) {
         val dpkg = File(prefixDir, "bin/dpkg")
         // only the real dpkg is ever diverted, never a wrapper left without its target
         if (!File(prefixDir, "bin/dpkg.distrib").isFile && isScript(dpkg)) return
-        if (!ensureDiverted(prefixDir, prefix, "bin/dpkg")) return
+        if (!ensureDiverted(context, prefixDir, prefix, "bin/dpkg")) return
         writeIfChanged(dpkg, dpkgWrapper(prefix, relocator), executable = true)
     }
 
@@ -284,7 +285,7 @@ object TermuxRelocation {
             return
         }
         if (target.isFile && target.length() == ours.size.toLong() && target.readBytes().contentEquals(ours)) return
-        if (!ensureDiverted(prefixDir, prefix, path)) return
+        if (!ensureDiverted(context, prefixDir, prefix, path)) return
         // Android 14+ refuses to load a writable dex file: it is written read-only (0400), as the am script does too
         val tmp = File(target.parentFile, ".am.apk.tmp")
         tmp.delete()
@@ -309,7 +310,7 @@ object TermuxRelocation {
         val current = File(prefixDir, path)
         val isLink = try { OsConstants.S_ISLNK(Os.lstat(current.absolutePath).st_mode) } catch (_: Exception) { false }
         // a symlink there is the package's (moved aside); a plain file is AntiGem's own dispatcher (stays)
-        return ensureDiverted(prefixDir, "/data/data/$pkg/files/usr", path, rename = isLink)
+        return ensureDiverted(context, prefixDir, "/data/data/$pkg/files/usr", path, rename = isLink)
     }
 
     /** Whether dpkg diverts [prefix]/[path] (var/lib/dpkg/diversions: three lines per diversion, the path first). */
@@ -324,7 +325,7 @@ object TermuxRelocation {
      * (it must exist). True when it is diverted (now or before); false when it couldn't be (e.g. apt is running and
      * holds the lock: tried again at the next start).
      */
-    private fun ensureDiverted(prefixDir: File, prefix: String, path: String, rename: Boolean = true): Boolean {
+    private fun ensureDiverted(context: Context, prefixDir: File, prefix: String, path: String, rename: Boolean = true): Boolean {
         if (isDiverted(prefixDir, prefix, path)) return true
         if (rename && runCatching { Os.lstat(File(prefixDir, path).absolutePath) }.isFailure) return false
         val divert = File(prefixDir, "bin/dpkg-divert")
@@ -332,19 +333,19 @@ object TermuxRelocation {
         val args = mutableListOf(divert.absolutePath, "--add")
         if (rename) args += "--rename"
         args += listOf("--divert", "$prefix/$path.distrib", "$prefix/$path")
-        val pb = ProcessBuilder(args).redirectErrorStream(true)
-        pb.environment().apply {
-            put("PREFIX", prefix)
-            put("TMPDIR", "$prefix/tmp")
-            put("PATH", "$prefix/bin:/system/bin")
-            remove("LD_PRELOAD")
+        val result = runBlocking {
+            val started = System.nanoTime()
+            val execution = TermuxProcessEnvironment.startStdioProcess(
+                context, args, prefixDir,
+                mapOf("PREFIX" to prefix, "TMPDIR" to "$prefix/tmp",
+                    "PATH" to "$prefix/bin:/system/bin", "LD_PRELOAD" to ""),
+                redirectErrorStream = true
+            )
+            collectRuntimeCommand(execution, started, timeoutSeconds = 30,
+                trimOutput = true, maxOutputBytes = 64 * 1024) {}
         }
-        val proc = pb.start()
-        val output = proc.inputStream.bufferedReader().readText()
-        val done = proc.waitFor(30, java.util.concurrent.TimeUnit.SECONDS)
-        if (!done) proc.destroyForcibly()
-        val ok = done && proc.exitValue() == 0 && isDiverted(prefixDir, prefix, path)
-        if (!ok) Log.w(TAG, "dpkg-divert $path failed: ${output.trim()}")
+        val ok = result.exitCode == 0 && isDiverted(prefixDir, prefix, path)
+        if (!ok) Log.w(TAG, "dpkg-divert $path failed: ${result.output}")
         return ok
     }
 

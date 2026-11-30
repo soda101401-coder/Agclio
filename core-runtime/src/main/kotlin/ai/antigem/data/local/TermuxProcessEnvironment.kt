@@ -50,6 +50,13 @@ internal object TermuxProcessEnvironment {
         put("LC_ALL", "en_US.UTF-8")
     }
 
+    // A persisted login profile must not contain the PID of the installer.
+    fun profileExports(context: Context): String = variables(context)
+        .filterKeys { it != "TERMUX_APP_PID" }
+        .entries.joinToString("\n") { (name, value) ->
+            "export $name='" + value.replace("'", "'\"'\"'") + "'"
+        }
+
     private fun stdioPath(context: Context): String {
         val home = getHomeDir(context).absolutePath
         val bin = getBinDir(context).absolutePath

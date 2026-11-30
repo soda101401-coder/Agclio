@@ -2463,19 +2463,7 @@ $builtInCase            |    *)
         if (!bashrc.exists()) {
             bashrc.writeText(
                 """# Agclio Local Linux Environment
-export PREFIX="${prefixDir.absolutePath}"
-export HOME="${homeDir.absolutePath}"
-export PATH="${homeDir.absolutePath}/.local/bin:${binDir.absolutePath}:${binDir.absolutePath}/applets:/system/bin:/system/xbin"
-export TMPDIR="${prefixDir.absolutePath}/tmp"
-export TERM="xterm-256color"
-export COLORTERM="truecolor"
-export TERMUX_VERSION="0.118.0"
-export TERMUX_MAIN_PACKAGE_NAME="${context.packageName}"
-export TERMUX_APK_RELEASE="GITHUB"
-export ANDROID_DATA="/data"
-export ANDROID_ROOT="/system"
-export LANG="en_US.UTF-8"
-export LC_ALL="en_US.UTF-8"
+${TermuxProcessEnvironment.profileExports(context)}
 
 alias ll='ls -la'
 alias la='ls -A'
@@ -2517,19 +2505,7 @@ fi
         val etcProfile = File(etcDir, "profile")
         if (!etcProfile.exists()) {
             etcProfile.writeText(
-                """export PREFIX="${prefixDir.absolutePath}"
-export HOME="${homeDir.absolutePath}"
-export PATH="${homeDir.absolutePath}/.local/bin:${binDir.absolutePath}:${binDir.absolutePath}/applets:/system/bin:/system/xbin"
-export TMPDIR="${prefixDir.absolutePath}/tmp"
-export TERM="xterm-256color"
-export COLORTERM="truecolor"
-export TERMUX_VERSION="0.118.0"
-export TERMUX_MAIN_PACKAGE_NAME="${context.packageName}"
-export TERMUX_APK_RELEASE="GITHUB"
-export ANDROID_DATA="/data"
-export ANDROID_ROOT="/system"
-export LANG="en_US.UTF-8"
-export LC_ALL="en_US.UTF-8"
+                """${TermuxProcessEnvironment.profileExports(context)}
 """.trimIndent()
             )
             try { Os.chmod(etcProfile.absolutePath, 420) } catch (_: Exception) {} // 0644
