@@ -253,3 +253,5 @@ Checkpoint 客户端新增存储范围缓存失效、后台 turn 固定范围、
 
 ### Hub transport convergence
 - 共同开发分支 2b3df10 已整合到 Hub 暂存分支，保留原生 Linux lease 统一确认、Claude/OpenCode 变更与公共服务。普通聊天 StartCascade/SendUserCascadeMessage/Cancel/HandleInteraction/ResolveOutstandingSteps 均复用账户绑定 RPC，StreamAgentStateUpdates 使用实例与账户守卫流；移除发送队列专用传输分支。审批失败不再自动扩大为 ResolveOutstandingSteps。剩余兼容 Wire getter 按当前 URL 生成客户端，保留共享连接池，禁用自动重试和重定向；非聊天旧流的逐帧身份保护仍待统一。未构建、未测试。
+
+- Hub 生命周期收口：显式宿主启停按 operationLock→rustHostLock 顺序，与账户切换串行；Rust Hub 选中时禁止直接停止/重启整个宿主，需使用 Hub 自身重启或先返回兼容所有权。停止确认不只看端口，还核实共享私有镜像/owner blocker 不存在；丢失绑定响应仍走状态查询和清理保护。连接设置新增显式 Rust Hub 接管、返回 Go 与独立重启入口，保留默认兼容模式，仅当前应用运行有效；已知运行任务禁止 UI 切换。尚未真机验收，未默认启用，不退役 Go。未构建、未测试。

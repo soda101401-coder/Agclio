@@ -331,13 +331,21 @@ object LocalServerManager {
         val app = context.applicationContext
         if (!rustHostAvailable(app)) return
         managerScope.launch {
-            rustHostLock.withLock {
-                rustHostPaused = false
-                try {
-                    if (restart) stopRustHostLocked()
-                    startRustHostLocked(app)
-                } catch (failure: Exception) {
-                    Log.e(TAG, "Rust host could not start", failure)
+            operationLock.withLock {
+                // The Hub has its own explicit restart/return-to-Go controls.
+                // Do not retire its host during a credential transaction.
+                if (agyHubPreviewPort != null && (restart || rustHost?.isAlive != true)) {
+                    Log.w(TAG, "Return AGY Hub to the compatibility owner before restarting the host")
+                    return@withLock
+                }
+                rustHostLock.withLock {
+                    rustHostPaused = false
+                    try {
+                        if (restart) stopRustHostLocked()
+                        startRustHostLocked(app)
+                    } catch (failure: Exception) {
+                        Log.e(TAG, "Rust host could not start", failure)
+                    }
                 }
             }
         }
@@ -345,9 +353,15 @@ object LocalServerManager {
 
     fun stopRustHost() {
         managerScope.launch {
-            rustHostLock.withLock {
-                rustHostPaused = true
-                stopRustHostLocked()
+            operationLock.withLock {
+                if (agyHubPreviewPort != null) {
+                    Log.w(TAG, "Return AGY Hub to the compatibility owner before stopping the host")
+                    return@withLock
+                }
+                rustHostLock.withLock {
+                    rustHostPaused = true
+                    stopRustHostLocked()
+                }
             }
         }
     }
@@ -955,9 +969,9 @@ object LocalServerManager {
         }
     }
 
-    private suspend fun stopServerInternal() {
+    private suspend fun stopServerInternal(stopHub: Boolean = true) {
         _status.value = LocalServerStatus.Stopping
-        if (agyHubPreviewBinding != null) stopAgyHubPreviewLocked()
+        if (stopHub && agyHubPreviewPort != null) stopAgyHubPreviewLocked()
         detachedRuntime?.let {
             stopDetachedServer(it, activeBridgeUrl)
             return
@@ -1016,7 +1030,27 @@ object LocalServerManager {
         }
     }
 
-    /** Internal preview; no production UI or preference is switched. */
+    /** Explicit opt-in for the current app lifetime. Never silently switch an
+     * unverified installation or persist a backend preference before device validation. */
+    fun agyHubSelectionAvailable(context: Context): Boolean =
+        rustHostAvailable(context) && RuntimeEnvironments.current(context).let {
+            it.isInstalled && (it is RuntimeEnvironment.Termux ||
+                (it is RuntimeEnvironment.IndependentLinux && it.distro.libc == RuntimeLibc.GLIBC))
+        } && ai.antigem.domain.model.AgentKind.AGY in ai.antigem.data.agent.AgentPreferences.enabledSync(context)
+
+    suspend fun selectAgyHubOwner(context: Context, rust: Boolean) {
+        if (rust) {
+            check(agyHubSelectionAvailable(context)) { "当前环境不支持 Rust Hub 接管" }
+            beginAgyHubPreview(context)
+        } else endAgyHubPreview(context)
+    }
+
+    suspend fun restartSelectedAgyHub(context: Context) {
+        check(ownsAgyHub())
+        restartAgyHubPreview(context)
+    }
+
+    /** Explicit opt-in; runtime ownership remains local to this app lifetime. */
     internal suspend fun beginAgyHubPreview(context: Context): RustAgyHubRuntime.Binding =
         withContext(Dispatchers.IO) {
             activeJob?.cancelAndJoin()
@@ -1046,9 +1080,11 @@ object LocalServerManager {
                 agyHubContext = context.applicationContext
                 agyHubPreviewPort = uri.port
                 publishAgyHubPreview(AgyHubPreviewPhase.STARTING)
-                withContext(NonCancellable) {
+                try {
+                    withContext(NonCancellable) {
                     if (hadLegacy) {
-                        stopServerInternal()
+                        // This is the legacy owner's initial retirement, before any Rust bind.
+                        stopServerInternal(stopHub = false)
                         check(withTimeoutOrNull(5_000L) {
                             while (bridgeStillUp("$existingUrl/api/health") ||
                                 !RustAgyHubRuntime.portAvailable(uri.port)) delay(250)
@@ -1071,6 +1107,10 @@ object LocalServerManager {
                         agyHubPreviewBinding = it
                         observeAgyHubPreview(context.applicationContext, it)
                     }
+                    }
+                } catch (failure: Exception) {
+                    publishAgyHubPreview(AgyHubPreviewPhase.FAILED)
+                    throw failure
                 }
             }
         }
@@ -1228,6 +1268,13 @@ object LocalServerManager {
             while (!RustAgyHubRuntime.portAvailable(port)) delay(250)
             true
         } == true) { "Rust Hub stop not confirmed; Go remains suppressed" }
+        // A vacant port is not proof that the runtime process tree was reaped.
+        // The shared marker is deliberately preserved on uncertain cleanup.
+        val context = checkNotNull(agyHubContext)
+        val marker = File(RustAgyHubRuntime.ownerDirectory(context), "agy-hub").toPath()
+        check(java.nio.file.Files.notExists(marker, java.nio.file.LinkOption.NOFOLLOW_LINKS)) {
+            "Rust Hub cleanup unconfirmed; Go remains suppressed"
+        }
         agyHubPreviewBinding = null
         publishAgyHubPreview(AgyHubPreviewPhase.STOPPED)
     }
@@ -1240,7 +1287,7 @@ object LocalServerManager {
             withContext(NonCancellable) {
                 stopAgyHubPreviewLocked()
                 val hadLegacy = agyHubPreviewHadLegacy
-                if (hadLegacy) stopServerInternal()
+                if (hadLegacy) stopServerInternal(stopHub = false)
                 agyHubPreviewPort = null
                 agyHubPreviewHadLegacy = false
                 publishAgyHubPreview(AgyHubPreviewPhase.STOPPED)
