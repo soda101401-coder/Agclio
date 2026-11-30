@@ -186,14 +186,23 @@ fn parse_memory_item(p: &Path, file: String, scope: String, project_dir: String,
     let content = content.replace("\r\n", "\n");
     let mut fields = std::collections::HashMap::new();
     let mut text = content.as_str();
-    if let Some(rest) = content.strip_prefix("---\n") {
-        if let Some((header, body)) = rest.split_once("\n---\n") {
-            for line in header.lines() {
-                if let Some((key, value)) = line.split_once(':') {
-                    fields.insert(key.trim().to_ascii_lowercase(), value.trim());
+    // Go accepted whitespace around delimiters, empty metadata and a closing
+    // delimiter at EOF. Only parse fields after finding a complete header.
+    if let Some((first, rest)) = content.split_once('\n') {
+        if first.trim() == "---" {
+            let mut offset = 0;
+            for line in rest.split_inclusive('\n') {
+                if line.trim() == "---" {
+                    for header in rest[..offset].lines() {
+                        if let Some((key, value)) = header.split_once(':') {
+                            fields.insert(key.trim().to_ascii_lowercase(), value.trim());
+                        }
+                    }
+                    text = &rest[offset + line.len()..];
+                    break;
                 }
+                offset += line.len();
             }
-            text = body;
         }
     }
     let field = |key: &str| fields.get(key).copied().unwrap_or("").to_owned();
@@ -203,7 +212,7 @@ fn parse_memory_item(p: &Path, file: String, scope: String, project_dir: String,
             .unwrap_or("").chars().take(120).collect();
     }
     let updated = chrono::DateTime::parse_from_rfc3339(&field("updated"))
-        .ok().map(|t| t.timestamp_millis()).unwrap_or(fallback_updated);
+        .ok().map(|t| t.timestamp_millis()).filter(|ms| *ms != 0).unwrap_or(fallback_updated);
     let mode = match field("mode").to_ascii_lowercase().as_str() {
         "always" | "pinned" | "default" | "always-on" => "always",
         _ => "passive",
@@ -214,6 +223,25 @@ fn parse_memory_item(p: &Path, file: String, scope: String, project_dir: String,
         project_dir, mode: mode.to_owned(), description,
         text: text.trim().to_owned(), updated, agent: field("agent"), source: field("source"),
         path: p.to_string_lossy().into_owned() }
+}
+
+#[cfg(test)]
+mod memory_format_tests {
+    use super::*;
+
+    #[test]
+    fn parses_legacy_markdown_delimiters_without_losing_plain_text() {
+        let parse = |text: &str| parse_memory_item(Path::new("global/lesson.md"),
+            "lesson.md".into(), "global".into(), String::new(), text, 1234);
+        let item = parse(" --- \r\nMODE: PINNED\r\nupdated: 1970-01-01T00:00:00Z\r\n  --- \r\n正文\r\n");
+        assert_eq!(item.mode, "always");
+        assert_eq!(item.text, "正文");
+        assert_eq!(item.updated, 1234);
+        assert_eq!(parse("---\n---\nbody").text, "body");
+        assert_eq!(parse("---\nmode: always\n---").mode, "always");
+        assert_eq!(parse("---\nmode: always\n---").text, "");
+        assert_eq!(parse("---\nmode: always\nbody").text, "---\nmode: always\nbody");
+    }
 }
 
 fn collect_memories(root: &Path) -> io::Result<Vec<MemoryItem>> {

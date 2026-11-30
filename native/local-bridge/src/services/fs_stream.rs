@@ -226,6 +226,10 @@ fn upload_parent(root: &Path, target: &Path) -> io::Result<(File, PathBuf, CStri
 }
 
 pub async fn upload(State(state): State<FsState>, Query(q): Query<UploadQuery>, headers: HeaderMap, body: Body) -> Response {
+    let _admission = match super::mcp_memory::persistence_scope::acquire_shared_project_use() {
+        Ok(guard) => guard,
+        Err(error) => return super::fs_actions::result_response(Err(error)),
+    };
     upload_under(&state.projects_dir, None, q, headers, body, |_| Ok(())).await
 }
 

@@ -267,7 +267,8 @@ fn memory_edit(state:&SharedStoreState,route:&str,body:&Value)->Result<Value> {
         commit(root,changes)?;
         return Ok(json!({"success":true}));
     }
-    let text=need(body,"text")?.trim();
+    let normalized=need(body,"text")?.replace("\r\n","\n");
+    let text=normalized.trim();
     let mut file=memory_name(field(body,"file"));
     if file.is_empty() { file=memory_name(field(body,"description")); }
     if file.is_empty() { file=memory_name(text.lines().next().unwrap_or("")); }
@@ -288,10 +289,12 @@ fn memory_edit(state:&SharedStoreState,route:&str,body:&Value)->Result<Value> {
         Some(items.iter().find(|m|field(m,"id")==id).ok_or_else(||missing("memory not found"))?.clone())
     };
     if id!=new_id && read(root,&dest)?.is_some(){return Err(input("a memory with this name already exists"));}
-    let updated=now();
+    // The legacy RFC3339 format persists whole seconds; the returned revision
+    // must be identical to the next inventory read, including line endings.
+    let updated=now().div_euclid(1000)*1000;
     let mut description=one_line(field(body,"description"));
     if description.is_empty(){description=text.lines().find(|s|!s.trim().is_empty()).unwrap_or("").trim().chars().take(120).collect();}
-    let mode=match field(body,"mode") {"always"|"pinned"|"default"|"always-on"=>"always",_=>"passive"};
+    let mode=match field(body,"mode").trim().to_ascii_lowercase().as_str() {"always"|"pinned"|"default"|"always-on"=>"always",_=>"passive"};
     let imported_source=native_memory_source(body,id,text,mode)?;
     let source=old.as_ref().map(|m|field(m,"source")).unwrap_or(imported_source);
     let value=json!({"id":new_id,"file":file,"scope":scope,"project":project,"project_dir":dir,
@@ -999,6 +1002,19 @@ mod tests{
         assert!(memory_write(&state,"save",&json!({"id":"global/lesson.md","file":"lesson","text":"stale","expected":expected})).is_err());
         assert!(memory_write(&state,"delete",&json!({"id":"global/lesson.md","expected":expected})).is_err());
         assert_eq!(memory_values(&state).unwrap()[0]["text"],"second");
+    }
+    #[test]
+    fn memory_save_reply_is_the_persisted_revision(){
+        let tmp=tempfile::tempdir().unwrap();
+        let state=SharedStoreState{home_dir:tmp.path().into()};
+        let saved=memory_write(&state,"save",&json!({"file":"lesson","text":"one\r\ntwo","mode":" PINNED "})).unwrap();
+        let mut expected=saved["memory"].clone();
+        let inventory=memory_values(&state).unwrap().remove(0);
+        assert_eq!(expected,inventory);
+        assert_eq!(expected["mode"],"always");
+        assert_eq!(expected["text"],"one\ntwo");
+        expected["text_sha256"]=json!(hex::encode(sha2::Sha256::digest(b"one\ntwo")));
+        memory_write(&state,"save",&json!({"id":"global/lesson.md","file":"lesson","text":"edited","expected":expected})).unwrap();
     }
     #[test]
     fn manual_memory_roundtrip_retains_format_and_index(){

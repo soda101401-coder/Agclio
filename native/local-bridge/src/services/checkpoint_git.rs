@@ -461,9 +461,49 @@ impl<'a> Store<'a>{
         self.finish_delete()?;
         Ok(dropped.len())
     }
-    /// Retention runs only after the new checkpoint has a durable record/ref.
-    /// Preserve the newest checkpoint and all undo copies younger than a day,
-    /// including under storage pressure. Never delete a user's repository.
+    // Only called under the existing HOME transaction lock, after recovery.
+    // Go's last refs and indices are caches, not user-visible checkpoints.
+    // Keep unknown refs (including orphan checkpoint refs) intact; they may
+    // be the only surviving copy of history after an interrupted migration.
+    fn reclaim_caches(&self)->Result<()>{
+        self.validate_live_refs()?;
+        let git=self.git(None,None);
+        let legacy_key=|key:&str|key=="root"||key.strip_prefix('u').is_some_and(|s|
+            s.len()==16&&s.bytes().all(|b|b.is_ascii_digit()||(b'a'..=b'f').contains(&b)));
+        // Require published Rust history before removing Go's warm caches.
+        // A legacy-only store may not yet have a complete migrated inventory.
+        let migrated=self.records.iter().any(|r|r["units"].as_array().is_some_and(|units|
+            !units.is_empty()&&units.iter().all(|u|u["skipped_complete"].as_bool()==Some(true))));
+        if migrated{
+            let refs=git.run(&["for-each-ref","--format=%(refname) %(objectname)","refs/antigem/last/"],b"")?;
+            for line in std::str::from_utf8(&refs).map_err(io::Error::other)?.lines(){
+                let (reference,object)=line.split_once(' ').ok_or_else(||invalid("invalid legacy cache reference"))?;
+                if reference.strip_prefix("refs/antigem/last/").is_some_and(legacy_key){
+                    git.run(&["update-ref","-d",reference,oid(object)?],b"")?;
+                }
+            }
+        }
+        for entry in fs::read_dir(self.dir.join("index"))?{
+            let entry=entry?;
+            let path=entry.path();
+            if path==self.scratch.0{continue;}
+            let name=entry.file_name();
+            let Some(name)=name.to_str()else{continue;};
+            if migrated&&legacy_key(name)&&entry.file_type()?.is_file(){
+                fs::remove_file(path)?;
+            }else if name.strip_prefix("rust-").is_some_and(valid_nonce)&&entry.file_type()?.is_dir(){
+                // Stale scratch indices from an interrupted Rust worker.
+                // There cannot be another active worker for this HOME.
+                fs::remove_dir_all(path)?;
+            }
+        }
+        git.run(&["-c","pack.threads=1","gc","--quiet","--prune=now"],b"")?;
+        Ok(())
+    }
+
+    /// Apply age/count retention and preserve the newest survivor under
+    /// storage pressure. Freshly published turns and undo copies younger
+    /// than a day are protected. Never delete a user's repository.
     fn retain(&mut self,newest:&str)->Result<usize>{
         let at=now();
         let retention=self.settings["retention_days"].as_u64().unwrap_or(0);
@@ -493,16 +533,19 @@ impl<'a> Store<'a>{
             if id!=newest&&per_chat>0&&*n>per_chat{drop_ids.insert(id.to_owned());}
         }
         let mut removed=if drop_ids.is_empty(){0}else{self.drop_records(&drop_ids,false)?};
+        // Age retention may remove even the last expired checkpoint during
+        // a sweep. Size retention, like Go, must keep the newest survivor.
+        let size_protected=self.records.iter().max_by_key(|r|r["time"].as_i64().unwrap_or(0))
+            .map(|r|field(r,"id").to_owned()).unwrap_or_default();
         // Reclaim dangling preview/snapshot objects before sacrificing any
         // retained records for a storage quota.
         if max_size>0&&tree_size(&self.dir)?>max_size{
-            self.validate_live_refs()?;
-            self.git(None,None).run(&["-c","pack.threads=1","gc","--quiet","--prune=now"],b"")?;
+            self.reclaim_caches()?;
         }
         for _ in 0..4{
             if max_size==0||tree_size(&self.dir)?<=max_size{break;}
             let mut candidates:Vec<_>=self.records.iter().filter(|r|{
-                field(r,"id")!=newest&&match field(r,"kind"){
+                field(r,"id")!=newest&&field(r,"id")!=size_protected&&match field(r,"kind"){
                     "turn"=>true,
                     "pre-restore"=>at.saturating_sub(r["time"].as_i64().unwrap_or(0))>86_400_000,
                     _=>false
@@ -860,12 +903,15 @@ fn apply_file(plan:&RestoreFile)->Result<()>{
 
 fn shown(unit:&str,file:&str)->String{if unit=="."{file.to_owned()}else{format!("{unit}/{file}")}}
 const RETIRED_PREFIX:&str=".rust-deleted-";
+fn valid_nonce(nonce:&str)->bool{
+    let Some((time,random))=nonce.split_once('-')else{return false;};
+    let hex=|s:&str|!s.is_empty()&&s.bytes().all(|b|b.is_ascii_hexdigit());
+    time.len()<=16&&hex(time)&&random.len()==32&&hex(random)
+}
 fn valid_retired_name(name:&str)->bool{
     let Some(rest)=name.strip_prefix(RETIRED_PREFIX)else{return false;};
     let Some((key,nonce))=rest.split_once('-')else{return false;};
-    let Some((time,random))=nonce.split_once('-')else{return false;};
-    let hex=|s:&str|!s.is_empty()&&s.bytes().all(|b|b.is_ascii_hexdigit());
-    key.len()==16&&hex(key)&&time.len()<=16&&hex(time)&&random.len()==32&&hex(random)
+    key.len()==16&&key.bytes().all(|b|b.is_ascii_hexdigit())&&valid_nonce(nonce)
 }
 fn retire_store(root:&Path,dir:&Path)->Result<PathBuf>{
     let projects=root.join(".antigem_bridge/checkpoints/projects");
@@ -926,10 +972,11 @@ pub(super) fn cleanup_projects(state:&SharedStoreState,settings:&Value)->Result<
             let hash=hex::encode(Sha1::digest(project.as_bytes()));
             if &hash[..16]!=name.as_str(){return Err(invalid("checkpoint project identity mismatch"));}
             let mut store=Store::open_storage(state,project,settings.clone())?;
-            // max_by_key selects the last record when timestamps tie.
-            let newest=store.records.iter().max_by_key(|r|r["time"].as_i64().unwrap_or(0))
-                .map(|r|field(r,"id").to_owned()).unwrap_or_default();
-            store.retain(&newest)
+            // Even without size limits or expired records, previews and
+            // interrupted snapshots leave unreachable objects behind.
+            store.reclaim_caches()?;
+            // No newly published turn needs protection in a periodic sweep.
+            store.retain("")
         })();
         match result{
             Ok(n)=>pruned=pruned.saturating_add(n),
@@ -1106,6 +1153,32 @@ mod tests{
         assert_eq!(fs::read_to_string(p.join("a.txt")).unwrap(),"first");
     }
     #[test]
+    fn periodic_retention_can_expire_last_turn_but_keeps_fresh_undo(){
+        let home=tempfile::tempdir().unwrap();
+        let project=tempfile::tempdir().unwrap();
+        let p=project.path().canonicalize().unwrap();
+        assert!(Command::new("git").args(["init","-q"]).current_dir(&p).status().unwrap().success());
+        fs::write(p.join("a.txt"),"before").unwrap();
+        let state=SharedStoreState{home_dir:home.path().canonicalize().unwrap()};
+        write(&state.home_dir,SETTINGS,Some(r#"{"mode":"all","retention_days":1}"#)).unwrap();
+        let first=dispatch(&state,"turn",&json!({"project":p})).unwrap();
+        let id=first["result"]["checkpoint"]["id"].as_str().unwrap();
+        let restored=dispatch(&state,"restore",&json!({"project":p,"id":id})).unwrap();
+        let undo=restored["result"]["undo_id"].as_str().unwrap();
+        let mut store=Store::open_storage(&state,p.to_str().unwrap().to_owned(),settings(&state).unwrap()).unwrap();
+        // Make the original turn older than the configured retention.
+        store.records.iter_mut().find(|r|field(r,"id")==id).unwrap()["time"]=json!(now()-172_800_000);
+        write(&state.home_dir,&format!("{}/records.json",store.relative),Some(&encode(&json!(store.records)).unwrap())).unwrap();
+        assert_eq!(store.retain("").unwrap(),1);
+        assert!(store.find(id).is_err());
+        assert!(store.find(undo).is_ok());
+        // Once the undo expires it is eligible for age retention as well.
+        store.records[0]["time"]=json!(now()-172_800_000);
+        write(&state.home_dir,&format!("{}/records.json",store.relative),Some(&encode(&json!(store.records)).unwrap())).unwrap();
+        assert_eq!(store.retain("").unwrap(),1);
+        assert!(store.records.is_empty());
+    }
+    #[test]
     fn retention_cleans_missing_projects_without_accessing_worktree(){
         let home=tempfile::tempdir().unwrap();
         let project=tempfile::tempdir().unwrap();
@@ -1192,6 +1265,19 @@ mod tests{
         let legacy_index=store.dir.join("index/root");
         fs::write(&legacy_index,b"legacy index").unwrap();
         let dir=store.dir.clone();
+        let stale=dir.join("index/rust-1234-0123456789abcdef0123456789abcdef");
+        fs::create_dir(&stale).unwrap();
+        let unknown=dir.join("index/unrecognized");
+        fs::write(&unknown,b"preserve").unwrap();
+        store.git(None,None).run(&["update-ref","refs/antigem/cp/orphan",&tree],b"").unwrap();
+        store.reclaim_caches().unwrap();
+        assert!(!legacy_index.exists());
+        assert!(!stale.exists());
+        assert!(unknown.exists());
+        assert!(store.scratch.0.exists());
+        assert!(store.git(None,None).run(&["rev-parse","--verify","refs/antigem/last/root"],b"").is_err());
+        assert!(store.git(None,None).run(&["rev-parse","--verify","refs/antigem/cp/orphan"],b"").is_ok());
+        store.validate_live_refs().unwrap();
         drop(store);
         let all=dispatch(&state,"delete",&json!({"project":project,"all":true})).unwrap();
         assert_eq!(all["result"]["deleted"],2);
