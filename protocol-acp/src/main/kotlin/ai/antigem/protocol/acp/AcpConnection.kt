@@ -60,7 +60,12 @@ class AcpConnection(
         scope.launch {
             process.waitFor()
             // A surviving child may still hold stdout open after the Agent exits.
-            terminateTree()
+            // Give the reader a bounded chance to consume final protocol responses;
+            // EOF is not a prerequisite for resolving an exited connection.
+            val exit = process.exitValue()
+            requestTreeTermination()
+            delay(2_000)
+            shutdown(force = true, reason = "ACP CLI exited (code $exit); protocol drain deadline reached")
         }
         scope.launch {
             var failureReason: String? = null
@@ -109,6 +114,8 @@ class AcpConnection(
             shutdown(force = true)
         }
         try {
+            // Shutdown may have raced with registration after the initial check.
+            if (closed.get()) throw EOFException("ACP connection is closed")
             write(message(method, params, id))
             writeDeadline.cancel()
             onDispatched?.invoke()
@@ -266,10 +273,28 @@ class AcpConnection(
     }
 
     private suspend fun sendResponse(response: JsonObject) {
+        // Client replies (including withdrawn approvals) need the same bounded
+        // write policy as outbound requests. Do not wait forever on a full pipe.
+        val deadline = scope.launch {
+            delay(5_000)
+            shutdown(force = true, reason = "ACP response write timed out")
+        }
         try {
             write(response)
         } catch (_: IOException) {
             close()
+        } finally {
+            deadline.cancel()
+        }
+    }
+
+    private fun requestTreeTermination() {
+        try {
+            terminateTree()
+        } catch (_: Exception) {
+            // A termination request is not confirmation of process exit.
+            // Keep connection shutdown independent of a failed cleanup callback.
+            runCatching { onDiagnostic("ACP process tree termination could not be requested") }
         }
     }
 
@@ -279,25 +304,26 @@ class AcpConnection(
         if (!closed.compareAndSet(false, true)) return
         pending.values.forEach { it.reply.completeExceptionally(EOFException(reason)) }
         scope.cancel()
-        onClosed()
         if (force) {
-            terminateTree()
-            return
-        }
-        CoroutineScope(Dispatchers.IO).launch {
-            val deadline = launch {
-                delay(750)
-                terminateTree()
+            requestTreeTermination()
+        } else {
+            CoroutineScope(Dispatchers.IO).launch {
+                val deadline = launch {
+                    delay(750)
+                    requestTreeTermination()
+                }
+                try {
+                    process.outputStream.close()
+                    process.waitFor()
+                    requestTreeTermination()
+                } catch (_: IOException) {
+                    requestTreeTermination()
+                } finally {
+                    deadline.cancel()
+                }
             }
-            try {
-                process.outputStream.close()
-                process.waitFor()
-                terminateTree()
-            } catch (_: IOException) {
-                terminateTree()
-            } finally {
-                deadline.cancel()
-            }
         }
+        // An observer failure must not prevent the owner from requesting cleanup.
+        runCatching { onClosed() }
     }
 }

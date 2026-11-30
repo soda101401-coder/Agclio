@@ -316,5 +316,44 @@ class AcpConnectionTest {
         assertTrue(!supportsNativeAgyPromptSteering("unreported"))
     }
 
+    @Test
+    fun exitedProcessDoesNotWaitIndefinitelyForProtocolEof() = runBlocking {
+        // A deterministic stand-in for a descendant retaining the stdout pipe.
+        // No actual orphan process or external CLI is started.
+        val stdout = java.io.PipedInputStream()
+        val retainedWriter = java.io.PipedOutputStream(stdout)
+        val exited = java.util.concurrent.CountDownLatch(1)
+        val process = object : Process() {
+            override fun getOutputStream(): java.io.OutputStream = stdin
+            private val stdin = java.io.ByteArrayOutputStream()
+            override fun getInputStream(): java.io.InputStream = stdout
+            override fun getErrorStream(): java.io.InputStream = java.io.ByteArrayInputStream(byteArrayOf())
+            override fun waitFor(): Int { exited.await(); return 7 }
+            override fun exitValue(): Int {
+                if (exited.count != 0L) throw IllegalThreadStateException()
+                return 7
+            }
+            override fun destroy() { exited.countDown() }
+        }
+        try {
+            AcpConnection(process, {}, { error("Unexpected permission request") }, {},
+                terminateTree = { throw java.io.IOException("Cleanup not confirmed") }).use { connection ->
+                val failure = kotlinx.coroutines.withTimeout(6_000) {
+                    runCatching {
+                        connection.request("session/prompt", JsonObject(emptyMap()), timeoutMillis = null,
+                            onDispatched = { exited.countDown() })
+                    }.exceptionOrNull()
+                }
+                assertTrue(failure is EOFException)
+                assertTrue(failure?.message.orEmpty().contains("code 7"))
+                assertTrue(!connection.isOpen)
+            }
+        } finally {
+            exited.countDown()
+            retainedWriter.close()
+            stdout.close()
+        }
+    }
+
     private fun shell(script: String): Process = ProcessBuilder("sh", "-c", script.trimIndent()).start()
 }
