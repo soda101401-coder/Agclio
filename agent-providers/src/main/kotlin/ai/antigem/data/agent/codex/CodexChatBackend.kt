@@ -164,6 +164,29 @@ class CodexChatBackend(
     /** Reasoning effort of the chat on screen. */
     val effort: StateFlow<String> = _effort.asStateFlow()
     val permissionMode: StateFlow<String> = prefs.permissionMode
+    private data class PermissionScope(val conversationId: String, val cwd: String?, val host: String)
+    private data class ScopedNativePermission(val mode: String, val scope: PermissionScope)
+    @Volatile private var scopedNativePermission: ScopedNativePermission? = null
+
+    private fun permissionScope(conv: Conversation): PermissionScope = PermissionScope(
+        conv.id, executionDirectory(conv),
+        RustCodexRuntime.runtimeForPaths(application)?.identity?.id
+            ?: AuthPreferences.currentBridgeHttpUrl
+    )
+
+    /** A named profile can mean different permissions on another project or host. */
+    fun nativePermissionNeedsReview(): Boolean {
+        val mode = prefs.permissionMode.value
+        if (CodexPreferences.nativeProfileId(mode) == null) return false
+        val conv = store.currentConversation.value?.takeIf { it.agent == AgentKind.CODEX } ?: return true
+        return !runCatching { scopedNativePermission == ScopedNativePermission(mode, permissionScope(conv)) }.getOrDefault(false)
+    }
+
+    private fun permissionScopeError(conv: Conversation, mode: String): String? {
+        if (CodexPreferences.nativeProfileId(mode) == null) return null
+        val matches = runCatching { scopedNativePermission == ScopedNativePermission(mode, permissionScope(conv)) }.getOrDefault(false)
+        return if (matches) null else "原生权限配置需要在当前会话和工作区重新选择。请打开 Codex 权限设置。"
+    }
 
     private val _pendingApprovals = MutableStateFlow<List<CodexPending>>(emptyList())
     /** Approvals the chat on screen waits on (questions are shown in the chat instead). */
@@ -304,6 +327,7 @@ class CodexChatBackend(
 
     /** Leaves the chat on screen (another agent's chat opens). */
     override fun detach() {
+        scopedNativePermission = null
         _nativeServiceTierChoice.value = null
         _nativeServiceTiers.value = emptyMap()
         wantedId = null
@@ -900,6 +924,10 @@ class CodexChatBackend(
             _toasts.tryEmit("Codex 不可用：${_state.value.label}。请检查设置 → Codex。")
             return
         }
+        permissionScopeError(conv, prefs.permissionMode.value)?.let {
+            _toasts.tryEmit(it)
+            return
+        }
         store.attachments.value = emptyList()
         val text = content.trim()
         val title = if (conv.title == "New Chat" || conv.title.isBlank()) {
@@ -916,6 +944,12 @@ class CodexChatBackend(
             val busy = !isNew && transcript.isTurnActive
             // Freeze the user's permission choice across thread/start and turn/start.
             val requestedMode = prefs.permissionMode.value
+            permissionScopeError(conv, requestedMode)?.let {
+                _toasts.tryEmit(it)
+                if (store.currentConversation.value?.id == conv.id && store.attachments.value.isEmpty())
+                    store.attachments.value = atts
+                return@launch
+            }
             val requestedTier = _nativeServiceTierChoice.value?.takeIf {
                 it.conversationId == conv.id && it.modelId == _selectedModelId.value
             }
@@ -1030,6 +1064,9 @@ class CodexChatBackend(
             transcript.threadId = threadId
         }
         if (wantedId == tempId) wantedId = threadId
+        scopedNativePermission?.takeIf { it.scope.conversationId == tempId }?.let {
+            scopedNativePermission = it.copy(scope = it.scope.copy(conversationId = threadId))
+        }
         val cur = store.currentConversation.value
         if (cur?.id == tempId) store.currentConversation.value = cur.copy(id = threadId, sessionId = threadId)
         localConversations[threadId] = (local ?: cur ?: Conversation(id = threadId, agent = AgentKind.CODEX)).copy(id = threadId, sessionId = threadId)
@@ -1275,16 +1312,27 @@ class CodexChatBackend(
 
     /** Applies to the chat's next message (every turn carries the mode) and to new chats. */
     fun setPermissionMode(mode: String) {
-        if (mode in CodexPreferences.MODES) prefs.setPermissionMode(mode)
+        if (mode in CodexPreferences.MODES) {
+            scopedNativePermission = null
+            prefs.setPermissionMode(mode)
+        }
     }
 
     /** Select only a server-advertised profile; never replace a rejected profile with a weaker sandbox. */
     suspend fun setNativePermissionProfile(id: String): Result<Unit> = runCatching {
-        check(!_isStreaming.value) { "请在当前轮次结束后切换权限配置。" }
+        check(!_isStreaming.value && _queuedMessages.value.isEmpty()) { "请在当前轮次及队列结束后切换权限配置。" }
+        val conv = store.currentConversation.value?.takeIf { it.agent == AgentKind.CODEX }
+            ?: error("请先打开 Codex 会话。")
+        val scope = permissionScope(conv)
         val profile = nativePolicy().getOrThrow().profiles?.singleOrNull { it.id == id && it.allowed }
             ?: error("当前服务或工作区未允许此权限配置。")
-        check(!_isStreaming.value) { "请在当前轮次结束后切换权限配置。" }
-        prefs.setPermissionMode(CodexPreferences.nativeMode(profile.id))
+        val current = store.currentConversation.value?.takeIf { it.agent == AgentKind.CODEX }
+            ?: error("当前会话已切换。")
+        check(permissionScope(current) == scope) { "当前会话、工作区或服务已切换，请重新选择。" }
+        check(!_isStreaming.value && _queuedMessages.value.isEmpty()) { "请在当前轮次及队列结束后切换权限配置。" }
+        val mode = CodexPreferences.nativeMode(profile.id)
+        scopedNativePermission = ScopedNativePermission(mode, scope)
+        prefs.setPermissionMode(mode)
     }.onFailure { if (it is kotlinx.coroutines.CancellationException) throw it }
 
     // ------------------------------------------------------------------ commands, skills
@@ -1859,7 +1907,7 @@ class CodexChatBackend(
         NativeChildHistory(transcript.toChatMessages(childId, emptySet(), null), truncated)
     }.onFailure { if (it is kotlinx.coroutines.CancellationException) throw it }
 
-    data class NativeRuleFile(val path: String, val layer: String)
+    data class NativeRuleFile(val path: String, val layer: String, val bindingId: String, val cwd: String?)
     data class NativeRuleInventory(val files: List<NativeRuleFile>, val diagnostics: List<String>, val truncated: Boolean)
     data class NativeRuleEvaluation(val decision: String?, val matches: String)
 
@@ -1868,12 +1916,15 @@ class CodexChatBackend(
      * This is a file inventory, not a claim to enumerate every managed policy.
      */
     suspend fun nativeRuleFiles(): Result<NativeRuleInventory> = runCatching {
-        check(RustCodexRuntime.managesLocal(application)) { "规则检查目前仅支持本地 Rust Codex 运行环境。" }
+        RustCodexRuntime.withExistingBinding(application) { binding -> ruleInventory(binding) }
+    }.onFailure { if (it is kotlinx.coroutines.CancellationException) throw it }
+
+    private suspend fun ruleInventory(binding: RustCodexRuntime.Binding): NativeRuleInventory {
         val cwd = store.currentConversation.value?.takeIf { it.agent == AgentKind.CODEX }?.let { executionDirectory(it) }
-        val layers = client.rpc("config/read", buildJsonObject {
+        val layers = client.readOnBinding(binding, "config/read", buildJsonObject {
             put("includeLayers", true)
             cwd?.let { put("cwd", it) }
-        }, timeoutMs = 10_000).getOrThrow().obj().a("layers") ?: error("当前服务未返回配置层。")
+        }, timeoutMs = 10_000).obj().a("layers") ?: error("当前服务未返回配置层。")
         val dirs = linkedMapOf<String, String>()
         for (layer in layers.mapNotNull { it.obj() }) {
             val name = layer.o("name")
@@ -1890,7 +1941,9 @@ class CodexChatBackend(
         val diagnostics = mutableListOf<String>()
         var truncated = false
         for ((dir, type) in dirs) {
-            val response = client.rpc("fs/readDirectory", buildJsonObject { put("path", dir) }, timeoutMs = 8_000)
+            val response = runCatching {
+                client.readOnBinding(binding, "fs/readDirectory", buildJsonObject { put("path", dir) }, timeoutMs = 8_000)
+            }
             if (response.isFailure) {
                 val error = response.exceptionOrNull()
                 if (error is kotlinx.coroutines.CancellationException) throw error
@@ -1904,48 +1957,50 @@ class CodexChatBackend(
                     fileName.contains('\u0000') || entry.str("isFile") != "true") continue
                 if (found.size >= 64) { truncated = true; break }
                 val path = "$dir/$fileName"
-                found[path] = NativeRuleFile(path, type)
+                found[path] = NativeRuleFile(path, type, binding.bindingId, cwd)
             }
             if (truncated) break
         }
-        NativeRuleInventory(found.values.toList(), diagnostics, truncated)
-    }.onFailure { if (it is kotlinx.coroutines.CancellationException) throw it }
+        return NativeRuleInventory(found.values.toList(), diagnostics, truncated)
+    }
 
-    private suspend fun checkRuleFile(file: NativeRuleFile) {
-        check(nativeRuleFiles().getOrThrow().files.any { it == file }) { "规则文件不再属于当前配置层，请刷新。" }
-        val meta = client.rpc("fs/getMetadata", buildJsonObject { put("path", file.path) },
-            timeoutMs = 8_000).getOrThrow().obj()
+    private suspend fun checkRuleFile(binding: RustCodexRuntime.Binding, file: NativeRuleFile) {
+        check(file.bindingId == binding.bindingId && ruleInventory(binding).files.any { it == file }) {
+            "规则文件不再属于当前运行环境或配置层，请刷新。"
+        }
+        val meta = client.readOnBinding(binding, "fs/getMetadata", buildJsonObject { put("path", file.path) },
+            timeoutMs = 8_000).obj()
         check(meta.str("isFile") == "true" && meta.str("isSymlink") == "false") { "不读取非普通文件或符号链接。" }
         val size = meta.long("sizeBytes") ?: error("服务未返回文件大小，无法安全读取。")
         check(size in 0..262144) { "规则文件超过 256 KiB 的检查上限。" }
     }
 
     suspend fun nativeRuleText(file: NativeRuleFile): Result<String> = runCatching {
-        checkRuleFile(file)
-        val encoded = client.rpc("fs/readFile", buildJsonObject { put("path", file.path) },
-            timeoutMs = 10_000).getOrThrow().obj().str("dataBase64") ?: error("Invalid rule file response")
-        check(encoded.length <= 350000) { "规则文件过大。" }
-        val bytes = android.util.Base64.decode(encoded, android.util.Base64.DEFAULT)
-        check(bytes.size <= 262144)
-        bytes.toString(Charsets.UTF_8)
+        RustCodexRuntime.withExistingBinding(application) { binding ->
+            checkRuleFile(binding, file)
+            val encoded = client.readOnBinding(binding, "fs/readFile", buildJsonObject { put("path", file.path) },
+                timeoutMs = 10_000).obj().str("dataBase64") ?: error("Invalid rule file response")
+            check(encoded.length <= 350000) { "规则文件过大。" }
+            val bytes = android.util.Base64.decode(encoded, android.util.Base64.DEFAULT)
+            check(bytes.size <= 262144)
+            bytes.toString(Charsets.UTF_8)
+        }
     }.onFailure { if (it is kotlinx.coroutines.CancellationException) throw it }
 
     /** The CLI parses and matches tokens; the inspected command is never executed. */
     suspend fun evaluateNativeRule(file: NativeRuleFile, tokens: List<String>): Result<NativeRuleEvaluation> = runCatching {
         check(tokens.isNotEmpty() && tokens.size <= 64 && tokens.all { it.isNotEmpty() && it.length <= 4096 && '\u0000' !in it })
-        check(RustCodexRuntime.managesLocal(application))
-        val binding = RustCodexRuntime.binding(application) ?: error("Codex 运行环境不可用")
-        checkRuleFile(file)
-        check(RustCodexRuntime.binding(application) === binding) { "运行环境已切换，请刷新。" }
-        val result = binding.runtime.executeArgv(
-            listOf(binding.executable, "execpolicy", "check", "--rules", file.path, "--") + tokens,
-            timeoutSeconds = 15, workingDir = binding.runtime.homePath, environment = binding.environment
-        )
-        check(RustCodexRuntime.binding(application) === binding) { "运行环境已切换，请刷新。" }
-        check(result.exitCode == 0) { result.output.take(4096).ifBlank { "官方规则校验失败（${result.exitCode}）" } }
-        val raw = kotlinx.serialization.json.Json.parseToJsonElement(result.output).obj() ?: error("Invalid execpolicy result")
-        val matches = raw.a("matchedRules") ?: error("Missing matchedRules")
-        NativeRuleEvaluation(raw.str("decision"), matches.toString())
+        RustCodexRuntime.withExistingBinding(application) { binding ->
+            checkRuleFile(binding, file)
+            val result = binding.runtime.executeArgv(
+                listOf(binding.executable, "execpolicy", "check", "--rules", file.path, "--") + tokens,
+                timeoutSeconds = 15, workingDir = file.cwd ?: binding.runtime.homePath, environment = binding.environment
+            )
+            check(result.exitCode == 0) { result.output.take(4096).ifBlank { "官方规则校验失败（${result.exitCode}）" } }
+            val raw = kotlinx.serialization.json.Json.parseToJsonElement(result.output).obj() ?: error("Invalid execpolicy result")
+            val matches = raw.a("matchedRules") ?: error("Missing matchedRules")
+            NativeRuleEvaluation(raw.str("decision"), matches.toString())
+        }
     }.onFailure { if (it is kotlinx.coroutines.CancellationException) throw it }
 
     private var skillsJob: Job? = null
@@ -2058,6 +2113,10 @@ class CodexChatBackend(
             return null
         }
         val mode = prefs.permissionMode.value
+        permissionScopeError(conv, mode)?.let {
+            _toasts.tryEmit(it)
+            return null
+        }
         val r = client.rpc("thread/start", buildJsonObject {
             executionDirectory(conv)?.let { put("cwd", it) }
             _selectedModelId.value.takeIf { it.isNotBlank() }?.let { put("model", it) }

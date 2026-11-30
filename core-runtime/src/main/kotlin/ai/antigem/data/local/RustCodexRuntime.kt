@@ -19,6 +19,7 @@ object RustCodexRuntime {
         val environment: Map<String, String>,
         internal val componentVersion: String?,
         val sharedServerUrl: String? = null,
+        val bindingId: String = java.util.UUID.randomUUID().toString(),
     )
 
     @Volatile private var active: Binding? = null
@@ -110,6 +111,22 @@ object RustCodexRuntime {
             apply()
         }
     }
+
+    /** A read-only operation can pin the current host without starting or rebinding it.
+     * Callers must use this binding directly, not call session()/binding() inside the lease. */
+    suspend fun <T> withExistingBinding(context: Context, action: suspend (Binding) -> T): T =
+        withContext(Dispatchers.IO) {
+            lock.withLock {
+                check(managesLocal(context) && isAgentEnabled(context)) { "Local Codex is unavailable." }
+                val current = active ?: error("Codex is not running. Open Codex first.")
+                check(current.runtime.identity == selectedRuntime(context)?.identity &&
+                    current.componentVersion == SharedTools.portableCliVersion(context, "codex") &&
+                    current.session.isAlive && current.session.codexRunning()) {
+                    "Codex runtime binding changed. Reopen Codex and refresh."
+                }
+                action(current)
+            }
+        }
 
     suspend fun session(context: Context, restart: Boolean = false): RustLocalBridge.Session? =
         binding(context, restart)?.session

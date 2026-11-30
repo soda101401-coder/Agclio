@@ -198,6 +198,29 @@ class CodexBridgeClient(
         } else {
             execute(request)
         }
+        decodeRpcReply(reply)
+    }
+
+    /** Read-only RPC on an already leased local binding. Never reroute or restart the host. */
+    internal suspend fun readOnBinding(binding: RustCodexRuntime.Binding, method: String,
+        params: JsonElement, timeoutMs: Long): JsonElement = withContext(Dispatchers.IO) {
+        require(method in setOf("config/read", "fs/readDirectory", "fs/getMetadata", "fs/readFile"))
+        val body = buildJsonObject {
+            put("method", method)
+            put("params", params)
+            put("timeout_ms", timeoutMs)
+        }
+        val session = binding.session
+        val request = Request.Builder().url(session.baseUrl + "/api/codex/rpc")
+            .header(session.authHeaderName, "1")
+            .post(CodexJson.encodeToString(JsonElement.serializer(), body).toRequestBody(jsonType)).build()
+        directClient.newBuilder().callTimeout(timeoutMs + 2_000, TimeUnit.MILLISECONDS).build()
+            .newCall(request).execute().use { response ->
+                decodeRpcReply(response.body?.string().orEmpty())
+            }
+    }
+
+    private fun decodeRpcReply(reply: String): JsonElement {
         val o = CodexJson.parseToJsonElement(reply).obj() ?: error("bad answer from the server")
         if (o.bool("success") != true) {
             throw CodexRpcException(
@@ -206,7 +229,7 @@ class CodexBridgeClient(
                 unavailable = o.bool("codex_unavailable") == true
             )
         }
-        o["result"] ?: JsonNull
+        return o["result"] ?: JsonNull
     }
 
     /** Answers a waiting request (approval, question) with [result]. */

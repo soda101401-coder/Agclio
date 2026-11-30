@@ -21,12 +21,14 @@ internal fun CodexPermissionProfilesPanel(backend: CodexChatBackend) {
     var busy by remember { mutableStateOf(false) }
     var failure by remember { mutableStateOf<String?>(null) }
     var pending by remember { mutableStateOf<CodexChatBackend.NativePermissionProfile?>(null) }
+    var reviewRequired by remember { mutableStateOf(backend.nativePermissionNeedsReview()) }
     suspend fun reload() {
         busy = true
         failure = null
         try {
             backend.nativePolicy().onSuccess {
                 profiles = it.profiles
+                reviewRequired = backend.nativePermissionNeedsReview()
                 if (it.profiles == null) failure = it.diagnostics.joinToString("\n").ifBlank { "此版本未提供原生权限配置" }
             }.onFailure { profiles = null; failure = it.message ?: "无法读取权限配置" }
         } finally { busy = false }
@@ -38,10 +40,12 @@ internal fun CodexPermissionProfilesPanel(backend: CodexChatBackend) {
             DsIconButton(icon = DsRoundedIcons.Refresh, label = "刷新", enabled = !busy, loading = busy,
                 onClick = { scope.launch { reload() } })
         }
-        Text("与上方通用模式互斥。选择应用于后续新会话和手动发送的轮次；队列继承当前会话权限。配置由服务端按工作区解析，审批保留按需询问。",
+        Text("与上方通用模式互斥。选择仅授权当前会话及工作目录；切换会话、工作目录或服务后须重新选择。队列继承当前会话权限。配置由服务端按工作区解析，审批保留按需询问。",
             style = AntiGemDesign.typography.rowSubtitle)
         failure?.let { DsHintBanner(text = it, tone = DsStatusTone.DANGER) }
-        selected?.let { Text("当前选择：$it", style = AntiGemDesign.typography.rowSubtitle) }
+        selected?.let {
+            Text("当前选择：$it" + if (reviewRequired) " · 需要重新确认" else "", style = AntiGemDesign.typography.rowSubtitle)
+        }
         if (!busy && profiles?.isEmpty() == true)
             Text("没有可用的原生权限配置", style = AntiGemDesign.typography.rowSubtitle)
         profiles.orEmpty().forEach { profile ->
@@ -51,8 +55,8 @@ internal fun CodexPermissionProfilesPanel(backend: CodexChatBackend) {
                     profile.description?.let { Text(it, style = AntiGemDesign.typography.rowSubtitle) }
                     if (!profile.allowed) Text("受管理策略限制", style = AntiGemDesign.typography.rowSubtitle)
                 }
-                DsButton(text = if (selected == profile.id) "已选择" else "选择",
-                    kind = DsButtonKind.OUTLINE, enabled = !busy && profile.allowed && selected != profile.id,
+                DsButton(text = if (selected == profile.id && !reviewRequired) "已选择" else "选择",
+                    kind = DsButtonKind.OUTLINE, enabled = !busy && profile.allowed,
                     onClick = { pending = profile })
             }
         }
@@ -67,7 +71,9 @@ internal fun CodexPermissionProfilesPanel(backend: CodexChatBackend) {
                     scope.launch {
                         try {
                             failure = null
-                            backend.setNativePermissionProfile(profile.id).onFailure { failure = it.message ?: "无法选择配置" }
+                            backend.setNativePermissionProfile(profile.id)
+                                .onSuccess { reviewRequired = false }
+                                .onFailure { failure = it.message ?: "无法选择配置"; reviewRequired = backend.nativePermissionNeedsReview() }
                         } finally { busy = false }
                     }
                 }
