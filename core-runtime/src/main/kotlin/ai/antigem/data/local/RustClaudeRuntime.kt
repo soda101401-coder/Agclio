@@ -31,8 +31,7 @@ object RustClaudeRuntime {
         if (AuthPreferences.isRemoteEndpoint() || !RustLocalBridge.packaged(context)) return null
         if (AgentPreferences.hasChosenSync(context) &&
             AgentKind.CLAUDE !in AgentPreferences.enabledSync(context)) return null
-        val runtime = RuntimeEnvironments.current(context)
-        if (runtime is RuntimeEnvironment.Termux && !TermuxStdioBackends.rustSelected(context)) return null
+        val runtime = RuntimeEnvironments.requireRustStdio(RuntimeEnvironments.current(context))
         if (runtime !is RuntimeEnvironment.Termux && runtime !is RuntimeEnvironment.IndependentLinux) return null
         return runtime.takeIf { it.isInstalled && it.supportsStdio }
     }
