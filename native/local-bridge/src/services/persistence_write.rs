@@ -669,6 +669,9 @@ fn settings(state:&SharedStoreState)->Result<Value>{
     }
     Ok(defaults)
 }
+pub(in crate::services::mcp_memory) fn checkpoint_cleanup(state:&SharedStoreState)->Result<Option<Value>>{
+    checkpoint_git::cleanup_if_due(state,&settings(state)?)
+}
 pub(in crate::services::mcp_memory) fn settings_read(state:&SharedStoreState)->Result<Value>{
     Ok(json!({"success":true,"settings":settings(state)?}))
 }

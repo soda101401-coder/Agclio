@@ -72,6 +72,33 @@ impl GitRuntime {
         }
     }
 
+    /// Maintenance uses the same captured runtime binding as a request.
+    /// The weak owner ends the loop when the checkpoint router is dropped.
+    pub(super) fn start_checkpoint_maintenance(&self,state:super::mcp_memory::SharedStoreState){
+        let Ok(handle)=tokio::runtime::Handle::try_current()else{return;};
+        let current=Arc::downgrade(&self.current);
+        let host=self.core.is_some();
+        handle.spawn(async move{
+            tokio::time::sleep(Duration::from_secs(120)).await;
+            loop{
+                let Some(owner)=current.upgrade()else{break;};
+                let binding=owner.read().await.clone();
+                drop(owner);
+                // Never guess a guest HOME or reuse a different environment's
+                // Git. Inactive environments are swept when next selected.
+                if !host||binding.is_some(){
+                    let state=state.clone();
+                    match tokio::task::spawn_blocking(move||super::mcp_memory::checkpoint_maintenance(&state,binding)).await{
+                        Ok(Ok(()))=>{},
+                        Ok(Err(e))=>eprintln!("checkpoint maintenance: {e}"),
+                        Err(e)=>eprintln!("checkpoint maintenance worker: {e}"),
+                    }
+                }
+                tokio::time::sleep(Duration::from_secs(600)).await;
+            }
+        });
+    }
+
     pub async fn bind(State(state): State<Self>, Json(plan): Json<GitPlan>) -> Response {
         if plan.persistence.is_some(){return failure(StatusCode::BAD_REQUEST,"use checkpoint Git binding endpoint");}
         Self::install(state,plan).await
@@ -137,6 +164,9 @@ impl GitRuntime {
 /// checkpoint binding is independent from ordinary Git UI operations.
 pub(super) fn captured()->Option<Arc<Binding>>{BINDING.try_with(Arc::clone).ok()}
 impl Binding{
+    pub(super) fn persistence_identity(&self)->Option<(&str,&str)>{
+        self.plan.persistence.as_ref().map(|p|(p.environment.as_str(),p.home_identity.as_str()))
+    }
     pub(super) fn persistence_matches(&self,environment:&str,home_identity:&str)->bool{
         self.plan.persistence.as_ref().is_some_and(|p|p.environment==environment&&p.home_identity==home_identity)
     }
