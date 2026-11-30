@@ -1,5 +1,6 @@
 package ai.antigem.data.agent.codex
 
+import ai.antigem.data.agent.AgentCliJobResponse
 import ai.antigem.data.local.RustCodexRuntime
 import android.content.Context
 
@@ -60,17 +61,7 @@ data class CodexStatus(
     val termux_package: Boolean = false
 )
 
-/** An install / update of Codex running on the bridge (its log grows while it runs). */
-@Serializable
-data class CodexCliJob(
-    val kind: String = "",
-    val running: Boolean = false,
-    val exit_code: Int? = null,
-    val log: String = ""
-)
-
-@Serializable
-private data class CliJobResponse(val success: Boolean = false, val error: String? = null, val job: CodexCliJob? = null)
+typealias CodexCliJob = ai.antigem.data.agent.AgentCliJob
 
 @Serializable
 private data class SimpleResponse(val success: Boolean = false, val error: String? = null)
@@ -442,13 +433,13 @@ class CodexBridgeClient(
 
     /** Starts installing ("install") or updating ("update") Codex on the server. */
     suspend fun startCliJob(action: String): Result<CodexCliJob> = runCatching {
-        val r = CodexJson.decodeFromString<CliJobResponse>(execute(post("/cli/$action", JsonObject(emptyMap()))))
+        val r = CodexJson.decodeFromString<AgentCliJobResponse>(execute(post("/cli/$action", JsonObject(emptyMap()))))
         if (!r.success) error(r.error ?: "无法开始 $action")
         r.job ?: CodexCliJob(kind = action, running = true)
     }
 
     suspend fun cliJob(): Result<CodexCliJob?> = runCatching {
-        val r = CodexJson.decodeFromString<CliJobResponse>(execute(Request.Builder().url(url("/cli/job")).get().build()))
+        val r = CodexJson.decodeFromString<AgentCliJobResponse>(execute(Request.Builder().url(url("/cli/job")).get().build()))
         if (!r.success) error(r.error ?: "无法读取 CLI 任务")
         r.job
     }

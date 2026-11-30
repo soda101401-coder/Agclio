@@ -15,6 +15,12 @@ MODE="debug"
 ABI="arm64"
 CHROOT=""
 WATCH_FS=""
+GRADLE_OPTIONS=()
+started=$SECONDS
+stage=arguments
+trap 'printf "[build] FAILED stage=%s line=%s elapsed=%ss\n" "$stage" "$LINENO" "$((SECONDS-started))" >&2' ERR
+begin_stage() { stage=$1; stage_started=$SECONDS; printf "[build] %s started\n" "$stage"; }
+end_stage() { printf "[build] %s completed in %ss\n" "$stage" "$((SECONDS-stage_started))"; }
 RUST_JNI_DIR="${AGCLIO_RUST_JNI_DIR:-}"
 PROOT_DIR="${AGCLIO_PROOT_DIR:-}"
 for arg in "$@"; do
@@ -25,12 +31,43 @@ for arg in "$@"; do
         --watch-fs|--no-watch-fs) WATCH_FS="$arg" ;;
         --rust-jni-dir=*) RUST_JNI_DIR="${arg#*=}" ;;
         --proot-dir=*) PROOT_DIR="${arg#*=}" ;;
+        --offline|--profile|--configuration-cache|--no-configuration-cache|--build-cache|--no-build-cache) GRADLE_OPTIONS+=("$arg") ;;
+        --max-workers=*) GRADLE_OPTIONS+=("$arg") ;;
+        *) printf "Unknown build option: %s\n" "$arg" >&2; exit 2 ;;
     esac
 done
 if [[ "$ABI" != arm64 ]]; then
     echo "Go-free x86_64 APK is unavailable until its native Rust runtime is packaged." >&2
     exit 1
 fi
+begin_stage signing-preflight
+if [[ "$MODE" == release ]]; then
+    export ANTIGEM_KEYSTORE="${ANTIGEM_KEYSTORE:-${ROOT_DIR}/app/release.jks}"
+    export RELEASE_KEY_ALIAS="${RELEASE_KEY_ALIAS:-antigem}"
+    if [[ ! -r "$ANTIGEM_KEYSTORE" || ! -f "$ANTIGEM_KEYSTORE" || -z "${RELEASE_KEYSTORE_PASSWORD:-}" ]]; then
+        echo "Release requires a readable keystore and RELEASE_KEYSTORE_PASSWORD inside the build shell." >&2
+        exit 1
+    fi
+
+    SDK_DIR=${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}
+    APKSIGNER="$SDK_DIR/build-tools/36.0.0/apksigner"
+    ZIPALIGN="$SDK_DIR/build-tools/36.0.0/zipalign"
+    if [[ -z "$SDK_DIR" || ! -x "$APKSIGNER" || ! -x "$ZIPALIGN" ]]; then
+        echo "Release requires Android SDK Build Tools 36.0.0 for APK signature verification." >&2
+        exit 1
+    fi
+
+    EXPECTED_CERT=$(<"${ROOT_DIR}/.github/release/antigem-cn-cert.sha256")
+    if ! KEYSTORE_CERT=$(keytool -exportcert -keystore "$ANTIGEM_KEYSTORE" \
+        -storepass:env RELEASE_KEYSTORE_PASSWORD -alias "$RELEASE_KEY_ALIAS" | sha256sum) ||
+        [[ "${KEYSTORE_CERT%% *}" != "$EXPECTED_CERT" ]]; then
+        echo "Release keystore certificate does not match the AntiGem CN signing certificate." >&2
+        exit 1
+    fi
+fi
+
+end_stage
+begin_stage native-inputs
 if [[ "$ABI" == arm64 ]]; then
     if [[ -z "$RUST_JNI_DIR" ]]; then
         echo "ARM64 builds require --rust-jni-dir=/absolute/path/to/jniLibs or AGCLIO_RUST_JNI_DIR." >&2
@@ -128,7 +165,12 @@ if [[ "$ABI" == arm64 ]]; then
     fi
     python3 "$ROOT_DIR/native/runtime-core/verify_elf.py" "${RUNTIME_LIBRARIES[0]}"
     python3 "$ROOT_DIR/native/runtime-core/verify_elf.py" "${RUNTIME_LIBRARIES[1]}"
+    bash "$ROOT_DIR/scripts/build-crest-executor.sh" --verify "$ROOT_DIR/app/build/crest"
+    if [[ "$MODE" == release ]]; then
+        python3 "$ROOT_DIR/native/runtime-core/verify_elf.py" "$RUST_JNI_DIR/arm64-v8a/libagclio_codex_cloud.so"
+    fi
 fi
+end_stage
 
 verify_runtime_apk() {
     local library entry
@@ -145,39 +187,19 @@ verify_runtime_apk() {
     python3 "$ROOT_DIR/native/runtime-core/verify_elf.py" "${RUNTIME_LIBRARIES[0]}" "$1"
     python3 "$ROOT_DIR/native/runtime-core/verify_elf.py" "${RUNTIME_LIBRARIES[1]}" "$1"
     python3 "$ROOT_DIR/scripts/verify-proot-bundle.py" "$PROOT_DIR" --profile enhanced --provenance-sha256 "$PROOT_DIGEST" --apk "$1"
+    for entry in LICENSE NOTICE source.txt; do
+        unzip -p "$1" "assets/crest/$entry" | cmp - "$ROOT_DIR/app/build/crest/assets/crest/$entry"
+    done
     if [[ "$MODE" == release ]]; then
         python3 "$ROOT_DIR/native/runtime-core/verify_apk_native.py" "$1" > "$OUTPUT_DIR/native-inventory.json"
     fi
 }
 
-if [[ "$MODE" == release ]]; then
-    export ANTIGEM_KEYSTORE="${ANTIGEM_KEYSTORE:-${ROOT_DIR}/app/release.jks}"
-    export RELEASE_KEY_ALIAS="${RELEASE_KEY_ALIAS:-antigem}"
-    if [[ ! -r "$ANTIGEM_KEYSTORE" || ! -f "$ANTIGEM_KEYSTORE" || -z "${RELEASE_KEYSTORE_PASSWORD:-}" ]]; then
-        echo "Release requires a readable keystore and RELEASE_KEYSTORE_PASSWORD inside the build shell." >&2
-        exit 1
-    fi
-
-    SDK_DIR=${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}
-    APKSIGNER="$SDK_DIR/build-tools/36.0.0/apksigner"
-    if [[ -z "$SDK_DIR" || ! -x "$APKSIGNER" ]]; then
-        echo "Release requires Android SDK Build Tools 36.0.0 for APK signature verification." >&2
-        exit 1
-    fi
-
-    EXPECTED_CERT=$(<"${ROOT_DIR}/.github/release/antigem-cn-cert.sha256")
-    if ! KEYSTORE_CERT=$(keytool -exportcert -keystore "$ANTIGEM_KEYSTORE" \
-        -storepass:env RELEASE_KEYSTORE_PASSWORD -alias "$RELEASE_KEY_ALIAS" | sha256sum) ||
-        [[ "${KEYSTORE_CERT%% *}" != "$EXPECTED_CERT" ]]; then
-        echo "Release keystore certificate does not match the AntiGem CN signing certificate." >&2
-        exit 1
-    fi
-fi
 
 # file names: the arm64 build has none of these suffixes (the in-app updater asks for the name of its own build)
 SUFFIX=""
 ARCHIVE="antiGem"
-GRADLE_ARGS=(-Pabi="${ABI}")
+GRADLE_ARGS=(-Pabi="${ABI}" "${GRADLE_OPTIONS[@]}")
 if [[ "$ABI" == arm64 ]]; then
     GRADLE_ARGS+=("-PrustRuntimeJniDir=$RUST_JNI_DIR" -PprootProfile=enhanced "-PprootCandidateDir=$PROOT_DIR" "-PprootProvenanceSha256=$PROOT_DIGEST")
     if [[ "$MODE" == release ]]; then GRADLE_ARGS+=(-PrequireNativeCodexCloud=true); fi
@@ -217,9 +239,13 @@ mkdir -p "${OUTPUT_DIR}"
 APKS_SRC="${ROOT_DIR}/app/build/outputs/apk"
 if [[ "${MODE}" == "release" ]]; then
     echo "🔨 Compiling Release (:app:assembleRelease)..."
+    begin_stage gradle-release
     "${ROOT_DIR}/gradlew" -p "${ROOT_DIR}" :app:assembleRelease "${GRADLE_ARGS[@]}"
+    end_stage
+    begin_stage release-verification
     RELEASE_APK="${APKS_SRC}/release/${ARCHIVE}-release.apk"
     verify_runtime_apk "$RELEASE_APK"
+    "$ZIPALIGN" -c -P 16 4 "$RELEASE_APK"
     CERT_INFO=$("$APKSIGNER" verify --print-certs "$RELEASE_APK")
     ACTUAL_CERT=$(sed -n 's/^Signer #1 certificate SHA-256 digest: //p' <<< "$CERT_INFO")
     if [[ "${ACTUAL_CERT,,}" != "$EXPECTED_CERT" ]]; then
@@ -231,16 +257,22 @@ if [[ "${MODE}" == "release" ]]; then
         tar -czf "${OUTPUT_DIR}/Agclio-v${VERSION_NAME}-proot-source.tar.gz" -C "$PROOT_DIR" sources assets/proot
     fi
     cp "$RELEASE_APK" "${OUTPUT_DIR}/AntiGem-v${VERSION_NAME}${SUFFIX}.apk"
+    end_stage
 else
     echo "🔨 Compiling Debug (:app:assembleDebug)..."
+    begin_stage gradle-debug
     "${ROOT_DIR}/gradlew" -p "${ROOT_DIR}" :app:assembleDebug "${GRADLE_ARGS[@]}"
+    end_stage
+    begin_stage debug-verification
     DEBUG_APK="${APKS_SRC}/debug/${ARCHIVE}-debug.apk"
     verify_runtime_apk "$DEBUG_APK"
     cp "$DEBUG_APK" "${OUTPUT_DIR}/AntiGem-v${VERSION_NAME}${SUFFIX}-debug.apk"
+    end_stage
 fi
 
 echo ""
 echo "================================================================="
+printf "[build] Total elapsed: %ss\n" "$((SECONDS-started))"
 echo "✅ Build Complete! Generated Artifacts in: ${OUTPUT_DIR}"
 echo "================================================================="
 ls -lh "${OUTPUT_DIR}"/* 2>/dev/null || true

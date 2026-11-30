@@ -49,48 +49,117 @@ jobs:
       - name: Check Gradle configuration
         run: ./gradlew :app:help
 
+      - name: Restore Rust compilation cache
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            native/runtime-core/target
+            native/local-bridge/target
+            native/target
+            target
+          key: core-rust-v1-${{ runner.os }}-${{ runner.arch }}-ndk28.2.13676358-${{ hashFiles('rust-toolchain.toml', 'Cargo.lock', 'native/Cargo.lock', 'native/runtime-core/Cargo.lock', 'native/local-bridge/Cargo.lock', '.cargo/**', 'scripts/build-rust-android.sh') }}-${{ hashFiles('native/Cargo.toml', 'native/runtime-core/Cargo.toml', 'native/runtime-core/src/**', 'native/local-bridge/Cargo.toml', 'native/local-bridge/src/**', 'native/runtime-core/build.rs', 'native/local-bridge/build.rs') }}
+          restore-keys: |
+            core-rust-v1-${{ runner.os }}-${{ runner.arch }}-ndk28.2.13676358-${{ hashFiles('rust-toolchain.toml', 'Cargo.lock', 'native/Cargo.lock', 'native/runtime-core/Cargo.lock', 'native/local-bridge/Cargo.lock', '.cargo/**', 'scripts/build-rust-android.sh') }}-
       - name: Build and test Rust execution core
         run: |
           set -euo pipefail
-          cargo build --locked --manifest-path native/runtime-core/Cargo.toml
-          python3 native/runtime-core/smoke.py native/runtime-core/target/debug/agclio-runtime-core
+          rustup target add aarch64-linux-android
+          cargo_target() {
+            cargo metadata --locked --no-deps --format-version 1 --manifest-path "$1" | python3 -c 'import json,sys; print(json.load(sys.stdin)["target_directory"])'
+          }
+          runtime_target=$(cargo_target native/runtime-core/Cargo.toml)
+          bridge_target=$(cargo_target native/local-bridge/Cargo.toml)
+          if [[ -f native/Cargo.toml ]]; then
+            cargo build --locked --manifest-path native/Cargo.toml -p agclio-runtime-core -p agclio-local-bridge
+          else
+            cargo build --locked --manifest-path native/runtime-core/Cargo.toml
+            cargo build --locked --manifest-path native/local-bridge/Cargo.toml
+          fi
+          python3 native/runtime-core/smoke.py "$runtime_target/debug/agclio-runtime-core"
+          python3 native/local-bridge/smoke.py "$bridge_target/debug/agclio-local-bridge" "$runtime_target/debug/agclio-runtime-core"
           sdkmanager="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
           "$sdkmanager" "ndk;28.2.13676358"
           export ANDROID_NDK_HOME="$ANDROID_HOME/ndk/28.2.13676358"
           rustc --version
-          bash native/runtime-core/build-android.sh "$RUNNER_TEMP/agclio-rust-jni"
-          cargo build --locked --manifest-path native/local-bridge/Cargo.toml
-          python3 native/local-bridge/smoke.py native/local-bridge/target/debug/agclio-local-bridge native/runtime-core/target/debug/agclio-runtime-core
-          bash native/local-bridge/build-android.sh "$RUNNER_TEMP/agclio-rust-jni"
+          bash scripts/build-rust-android.sh core "$RUNNER_TEMP/agclio-rust-jni"
 
+      - name: Restore Codex Cloud Android helper cache
+        if: inputs.native_codex_cloud
+        id: codex-cloud-cache
+        uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/agclio-rust-jni/arm64-v8a/libagclio_codex_cloud.so
+          key: codex-cloud-android-arm64-api28-ndk28.2.13676358-rust-${{ hashFiles('rust-toolchain.toml', 'scripts/build-rust-android.sh', 'native/runtime-core/verify_elf.py', 'native/codex-cloud/Cargo.toml', 'native/codex-cloud/Cargo.lock', 'native/codex-cloud/src/**', 'native/codex-cloud/build-android.sh', 'native/codex-cloud/build.rs', '.cargo/config.toml', '.cargo/config', 'native/.cargo/config.toml', 'native/.cargo/config', 'native/codex-cloud/.cargo/**') }}
+      - name: Restore independent Cloud dependency compilation cache
+        if: inputs.native_codex_cloud && steps.codex-cloud-cache.outputs.cache-hit != 'true'
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            native/codex-cloud/target
+          key: cloud-deps-v1-${{ runner.os }}-${{ runner.arch }}-ndk28.2.13676358-${{ hashFiles('rust-toolchain.toml', 'native/codex-cloud/Cargo.lock', 'scripts/build-rust-android.sh') }}-${{ hashFiles('native/codex-cloud/Cargo.toml', 'native/codex-cloud/src/**', 'native/codex-cloud/build.rs') }}
+          restore-keys: |
+            cloud-deps-v1-${{ runner.os }}-${{ runner.arch }}-ndk28.2.13676358-${{ hashFiles('rust-toolchain.toml', 'native/codex-cloud/Cargo.lock', 'scripts/build-rust-android.sh') }}-
       - name: Build native Codex Cloud helper (explicit opt-in)
         if: inputs.native_codex_cloud
         run: |
           set -euo pipefail
           test -f native/codex-cloud/Cargo.lock || { echo "::error::Review and commit native/codex-cloud/Cargo.lock first"; exit 1; }
-          rustup toolchain install "$(sed -n 's/^channel = "\([^"]*\)"$/\1/p' "$(git rev-parse --show-toplevel)/rust-toolchain.toml")" --profile minimal --target aarch64-linux-android
-          export ANDROID_NDK_HOME="$ANDROID_HOME/ndk/28.2.13676358"
-          bash native/codex-cloud/build-android.sh "$RUNNER_TEMP/agclio-rust-jni"
+          if [[ "${{ steps.codex-cloud-cache.outputs.cache-hit }}" != true ]]; then
+            export ANDROID_NDK_HOME="$ANDROID_HOME/ndk/28.2.13676358"
+            bash native/codex-cloud/build-android.sh "$RUNNER_TEMP/agclio-rust-jni"
+          fi
+          python3 native/runtime-core/verify_elf.py "$RUNNER_TEMP/agclio-rust-jni/arm64-v8a/libagclio_codex_cloud.so"
 
-      - name: Build pinned Crest-Chroot launcher
+      - name: Resolve Crest compiler identity
+        id: crest-toolchain
         run: |
           set -euo pipefail
           if ! command -v aarch64-linux-gnu-gcc >/dev/null; then
             sudo apt-get update
             sudo apt-get install -y gcc-aarch64-linux-gnu
           fi
-          aarch64-linux-gnu-gcc --version | head -1
-          make --version | head -1
-          python3 --version
-          crest="$RUNNER_TEMP/crest-chroot"
-          git init "$crest"
-          git -C "$crest" fetch --depth=1 https://github.com/Crest-IDE/Crest-Chroot.git 1ccad611c9c5156e3cdefcb3e2a569a01672fe47
-          git -C "$crest" checkout --detach FETCH_HEAD
-          bash scripts/build-crest-executor.sh "$crest" "$PWD/app/build/crest"
+          digest=$({ aarch64-linux-gnu-gcc --version; aarch64-linux-gnu-gcc -dumpmachine; aarch64-linux-gnu-ld --version; make --version; } | sha256sum)
+          echo "digest=${digest%% *}" >> "$GITHUB_OUTPUT"
+      - name: Restore Crest launcher cache
+        id: crest-cache
+        uses: actions/cache@v4
+        with:
+          path: app/build/crest
+          key: crest-arm64-v1-${{ runner.os }}-${{ runner.arch }}-${{ steps.crest-toolchain.outputs.digest }}-${{ hashFiles('scripts/build-crest-executor.sh', 'native/runtime-core/verify_elf.py') }}
+      - name: Build or verify pinned Crest-Chroot launcher
+        run: |
+          set -euo pipefail
+          if [[ "${{ steps.crest-cache.outputs.cache-hit }}" != true ]]; then
+            crest="$RUNNER_TEMP/crest-chroot"
+            git init "$crest"
+            git -C "$crest" fetch --depth=1 https://github.com/Crest-IDE/Crest-Chroot.git 1ccad611c9c5156e3cdefcb3e2a569a01672fe47
+            git -C "$crest" checkout --detach FETCH_HEAD
+            bash scripts/build-crest-executor.sh "$crest" "$PWD/app/build/crest"
+          fi
+          bash scripts/build-crest-executor.sh --verify "$PWD/app/build/crest"
+      - name: Restore locked PRoot source bundle
+        id: proot-cache
+        uses: actions/cache@v4
+        with:
+          path: |
+            ${{ runner.temp }}/agclio-proot-source
+            ${{ runner.temp }}/proot-provenance.sha256
+          key: proot-enhanced-v1-${{ runner.os }}-${{ runner.arch }}-ndk28.2.13676358-${{ hashFiles('native/proot/source-lock.json', 'native/proot/talloc-cross-answers.txt', 'native/proot/patches/**', 'scripts/build-proot-source.py', 'scripts/verify-proot-bundle.py', 'scripts/proot_source_identity.py', 'native/runtime-core/verify_elf.py') }}
+      - name: Build or verify locked PRoot source bundle
+        run: |
+          set -euo pipefail
           proot="$RUNNER_TEMP/agclio-proot-source"
-          python3 scripts/build-proot-source.py "$proot" --profile enhanced --ndk "$ANDROID_HOME/ndk/28.2.13676358" --jobs "$(nproc)"
-          digest=$(sha256sum "$proot/assets/proot/provenance.json")
-          printf 'AGCLIO_PROOT_DIR=%s\nAGCLIO_PROOT_SHA256=%s\n' "$proot" "${digest%% *}" >> "$GITHUB_ENV"
+          if [[ "${{ steps.proot-cache.outputs.cache-hit }}" != true ]]; then
+            python3 scripts/build-proot-source.py "$proot" --profile enhanced --ndk "$ANDROID_HOME/ndk/28.2.13676358" --jobs "${AGCLIO_NATIVE_JOBS:-$(nproc)}"
+            (cd "$proot" && sha256sum assets/proot/provenance.json) > "$RUNNER_TEMP/proot-provenance.sha256"
+          fi
+          read -r digest _ < "$RUNNER_TEMP/proot-provenance.sha256"
+          python3 scripts/verify-proot-bundle.py "$proot" --profile enhanced --provenance-sha256 "$digest"
+          printf 'AGCLIO_PROOT_DIR=%s\nAGCLIO_PROOT_SHA256=%s\n' "$proot" "$digest" >> "$GITHUB_ENV"
 
       - name: Upload Crest-Chroot bundle and checksums
         uses: actions/upload-artifact@v4
@@ -98,6 +167,7 @@ jobs:
           name: crest-chroot-arm64
           path: |
             app/build/crest/jniLibs/
+            app/build/crest/assets/
             app/build/crest/LICENSE
             app/build/crest/NOTICE
             app/build/crest/source.txt

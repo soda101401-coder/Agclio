@@ -18,3 +18,7 @@ class ChatSessionStore {
     val attachments = MutableStateFlow<List<ChatAttachment>>(emptyList())
     val terminatedToolDialog = MutableStateFlow<Pair<ToolCall, String>?>(null)
 }
+
+/** Merge optimistic local rows with native history; local rows win until acknowledged. */
+fun mergeAgentConversations(local: Collection<Conversation>, native: Collection<Conversation>): List<Conversation> =
+    (local + native).distinctBy { it.id }.sortedByDescending { it.updatedAt }
