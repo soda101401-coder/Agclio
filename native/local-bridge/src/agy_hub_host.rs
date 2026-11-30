@@ -1,6 +1,7 @@
 //! Explicitly enabled preview routes on the authenticated Android Rust host.
 //! Do not mount in the Go relay or switch the production Hub selection.
 use crate::agy_hub::{HubLaunchPlan, HubManager, HubPhase, HubStatus};
+use crate::agy_hub_accounts::{self, AccountScope};
 use crate::agy_hub_image::{HubLease, PrivateHubImage};
 use axum::{
     extract::{DefaultBodyLimit, State},
@@ -19,6 +20,7 @@ struct Host {
     manager: Arc<HubManager>,
     directory: Arc<PathBuf>,
     operations: Arc<Mutex<()>>,
+    account_scope: Arc<Mutex<Option<(u64, AccountScope)>>>,
     shutdown: watch::Receiver<bool>,
 }
 
@@ -136,6 +138,18 @@ impl Host {
         let direct = plan.argv.first().map(PathBuf::from)
             .ok_or_else(|| io::Error::other("Missing Hub executable"))?;
         let guest_paths = request.guest.as_ref().map(|guest| guest.paths(&self.directory)).transpose()?;
+        let base = self.directory.parent().ok_or_else(|| io::Error::other("Missing app directory"))?;
+        let account_home = match &request.guest {
+            Some(guest) => base.join("linux-runtimes").join(&guest.distro).join("rootfs/root"),
+            None => base.join("home"),
+        };
+        // Scope derived from the same validated binding, never from the
+        // account API request. A different HOME cannot be selected here.
+        if request.guest.is_none() && (plan.cwd != account_home ||
+            plan.env.get("HOME").map(String::as_str) != account_home.to_str()) {
+            return Err(io::Error::other("Unexpected native Hub HOME"));
+        }
+        let account_scope = AccountScope::new(account_home)?;
         if guest_paths.is_some() && plan.argv.iter().filter(|arg| arg.as_str() == GUEST_IMAGE).count() != 1 {
             return Err(io::Error::other("Missing prepared guest image in runtime plan"));
         }
@@ -161,13 +175,15 @@ impl Host {
         if *self.shutdown.borrow() {
             return Err(io::Error::other("Bridge is stopping"));
         }
-        if let Some(record) = record.as_deref() {
-            self.manager.start(plan, lease, image, Some((GUEST_IMAGE, record))).await
+        let status = if let Some(record) = record.as_deref() {
+            self.manager.start(plan, lease, image, Some((GUEST_IMAGE, record))).await?
         } else {
             plan.argv[0] = image.path().to_str()
                 .ok_or_else(|| io::Error::other("Invalid Hub executable path"))?.to_owned();
-            self.manager.start(plan, lease, image, None).await
-        }
+            self.manager.start(plan, lease, image, None).await?
+        };
+        *self.account_scope.lock().await = Some((status.generation, account_scope));
+        Ok(status)
     }
 }
 
@@ -196,6 +212,43 @@ async fn probe(State(host): State<Host>, Json(request): Json<Generation>) -> Res
             "csrfCandidate": candidate, "rpcReady": false
         })),
         Err(_) => failure(StatusCode::SERVICE_UNAVAILABLE, "Hub listener ownership or CSRF is unconfirmed"),
+    }
+}
+
+async fn accounts(State(host): State<Host>, Json(request): Json<agy_hub_accounts::Request>) -> Response {
+    let generation = request.generation;
+    let result = tokio::spawn(async move {
+        let _operation = host.operations.lock().await;
+        if *host.shutdown.borrow() { return Err(io::Error::other("Bridge stopping")); }
+        let status = host.manager.status().await.filter(|s| s.generation == generation)
+            .ok_or_else(|| io::Error::other("Hub generation changed"))?;
+        let scope = host.account_scope.lock().await.as_ref()
+            .filter(|(id, _)| *id == generation).map(|(_, scope)| scope.clone())
+            .ok_or_else(|| io::Error::other("Missing account scope"))?;
+        let replace = request.replaces_live() && !request.prepare_only;
+        if replace {
+            if !matches!(status.phase, HubPhase::Stopped | HubPhase::Exited(_)) {
+                return Err(io::Error::other("Stop Hub before replacing its login"));
+            }
+        } else if status.phase != HubPhase::Starting {
+            return Err(io::Error::other("Hub is not running"));
+        }
+        let directory = host.directory.clone();
+        tokio::task::spawn_blocking(move || {
+            let _lease = if replace {
+                let lease = HubLease::acquire(&directory)?;
+                if !matches!(std::fs::symlink_metadata(directory.join("agy-hub")),
+                    Err(e) if e.kind() == io::ErrorKind::NotFound) {
+                    return Err(io::Error::other("Hub cleanup unconfirmed"));
+                }
+                Some(lease)
+            } else { None };
+            agy_hub_accounts::execute(&scope, &request)
+        }).await.map_err(|_| io::Error::other("Account operation interrupted"))?
+    }).await;
+    match result {
+        Ok(Ok(value)) => reply(StatusCode::OK, json!({"success":true,"generation":generation,"result":value})),
+        _ => failure(StatusCode::CONFLICT, "Hub account operation not confirmed"),
     }
 }
 
@@ -234,6 +287,7 @@ pub(crate) fn routes<S: Clone + Send + Sync + 'static>(
     let host = Host {
         manager: Arc::new(HubManager::new(core)?),
         directory: Arc::new(directory), operations: Arc::new(Mutex::new(())),
+        account_scope: Arc::new(Mutex::new(None)),
         shutdown,
     };
     let stopping = host.clone();
@@ -248,6 +302,7 @@ pub(crate) fn routes<S: Clone + Send + Sync + 'static>(
         .route("/api/local/agy/hub/status", get(status))
         .route("/api/local/agy/hub/probe", post(probe))
         .route("/api/local/agy/hub/diagnostics", post(diagnostics))
+        .route("/api/local/agy/hub/accounts", post(accounts))
         .route("/api/local/agy/hub/begin-login", post(begin_login))
         .route("/api/local/agy/hub/login-url", post(login_url))
         .layer(DefaultBodyLimit::max(256 * 1024))

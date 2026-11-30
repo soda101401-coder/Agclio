@@ -192,3 +192,5 @@ restore 预检旧树与当前树的 literal blob、权限和文件类型，先�
 - 官方 CLI 文档明确原生浏览器认证、系统凭据、远程授权 URL 与 `/logout`；CodexBar 的账户匹配经验用于后续状态核实，不引入第三方 OAuth。Rust 登录反馈现由显式 Login 尝试 arm、同实例 attempt 一次性读取，旧启动日志/旧 Go 登录事件不再触发 Rust 认证页面。Android 复用现有 `loginUrlEvents`、原生 Login/AuthLogout RPC 和登录轮询；退出 RPC 失败不再假装成功。登录凭据保存和切换继续由现有实现负责，未修改账户文件。未构建、未测试。
 
 - Rust Hub 原生账户变化观察复用 `GetAuthStatus`/`GetUserStatus`，仅在已认证时读取账户身份，内存中使用规范化 email 摘要，不读取/复制 OAuth 凭据；未知身份不冒充切换事件。状态流按明确 Rust 所有权切换来源，独立 Linux 不再依赖 Go WebSocket 存活；复用原账户变化事件重新核实身份/模型/额度。Login 使用绑定的 Wire RPC（允许 120s 浏览器交互）；其他认证 RPC 在 Rust 选中时也使用同一代次验证。保存/切换账户旧文件管理仍未替换；官方未验证的新登录模式不自动推断。未构建、未测试。
+
+- Rust Hub 本地账户兼容服务复用旧 Go 的 `.gemini/antigem-accounts` 格式与现有登录文件，不重写 OAuth，不迁移/导出凭据。账户作用域由已绑定的 Termux/发行版 HOME 推导并校验目录身份，接口仅返回公开账户元数据；拒绝符号链接、硬链接、非私有或异常格式文件，写入采用 0600 原子替换。save 要求已验证原生账户身份；switch/clear 先只读 preflight，真正修改必须确认 Hub 已回收并重新取得 owner 锁，不自动丢弃未保存的当前登录。账户服务仍需 Android 调用、原生身份复核及其他 CLI 活动防护；仅适用于已存在的旧文件型账户存储，不声称系统 keyring 支持。未构建、未运行测试。
