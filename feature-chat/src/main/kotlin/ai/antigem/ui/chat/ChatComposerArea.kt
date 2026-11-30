@@ -676,13 +676,33 @@ internal fun ChatComposerArea(
                             }
                             if (state.showModelQuota && currentConv?.acpProvider == "agy") {
                                 val report = chatControlQuota
+                                var quotaNow by remember { mutableStateOf(System.currentTimeMillis()) }
+                                LaunchedEffect(report?.observedAtMs) {
+                                    while (true) {
+                                        quotaNow = System.currentTimeMillis()
+                                        delay(1000)
+                                    }
+                                }
+                                val observed = report?.observedAtMs
+                                val recent = observed != null && quotaNow - observed in 0L..300_000L
+                                quotaSections = if (recent) report?.nativeBuckets.orEmpty()
+                                    .filter { it.disabled != true && !it.isExpired(observed, quotaNow) }
+                                    .groupBy { it.group }.mapNotNull { (group, buckets) ->
+                                        val windows = buckets.mapNotNull { bucket ->
+                                            bucket.remainingFraction?.takeIf { it.isFinite() && it in 0f..1f }?.let {
+                                                ai.antigem.domain.model.QuotaWindowUi(bucket.label, it, bucket.resetIso, oneDecimal = true)
+                                            }
+                                        }
+                                        windows.takeIf { it.isNotEmpty() }?.let { group to it }
+                                    } else emptyList()
                                 details = buildList {
+                                    if (observed != null) add(ComposerDetail("额度有效性", if (recent) "近期采集 · 非实时" else "历史快照 · 待刷新"))
                                     report?.observedAtMs?.let { observed ->
                                         add(ComposerDetail("额度采集时间", java.time.Instant.ofEpochMilli(observed).toString()))
                                         add(ComposerDetail("额度来源", report.nativeSource ?: "CLI 历史快照"))
                                     }
                                     report?.nativeBuckets.orEmpty().forEach { bucket ->
-                                        add(ComposerDetail(bucket.group + " · " + bucket.label, bucket.detail(report?.observedAtMs)))
+                                        add(ComposerDetail(bucket.group + " · " + bucket.label, bucket.detail(report?.observedAtMs, quotaNow)))
                                     }
                                     report?.nativeGroupNames.orEmpty().filter { group ->
                                         report?.nativeBuckets.orEmpty().none { it.group == group }

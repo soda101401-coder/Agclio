@@ -18,6 +18,7 @@ class AgyNativeOutcomeTest {
         assertEquals(AgyFailureKind.AUTH, AgyNativeOutcomeReader.rpc(Json.parseToJsonElement("""{"code":-32000}"""), 0).kind)
         assertEquals(AgyFailureKind.SESSION, AgyNativeOutcomeReader.rpc(Json.parseToJsonElement("""{"code":-32002}"""), 0).kind)
         assertEquals(AgyFailureKind.INTERRUPTED, AgyNativeOutcomeReader.stop("refusal", null, 0)?.kind)
+        assertEquals(AgyFailureKind.TOKEN_LIMIT, AgyNativeOutcomeReader.stop("max_tokens", null, 0)?.kind)
         assertNull(AgyNativeOutcomeReader.stop("end_turn", null, 0))
     }
 }

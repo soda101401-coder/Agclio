@@ -9,7 +9,7 @@ internal enum class AgyFailureKind(val label: String) {
     QUOTA("订阅额度耗尽"), RATE_LIMIT("请求限流或资源限制"), AUTH("需要登录或重新认证"),
     PERMISSION("权限或组织策略拒绝"), MODEL("模型不可用"), CONTEXT("上下文限制"),
     SESSION("原生会话不兼容"), SERVICE("服务端异常"), CANCELLED("用户取消"),
-    INTERRUPTED("原生回合中断"), UNKNOWN("原生执行错误")
+    TOKEN_LIMIT("原生 Token 限制"), INTERRUPTED("原生回合中断"), UNKNOWN("原生执行错误")
 }
 
 internal data class AgyNativeOutcome(val kind: AgyFailureKind, val code: String? = null, val resetAt: Instant? = null) {
@@ -61,7 +61,7 @@ internal object AgyNativeOutcomeReader {
             return AgyNativeOutcome(AgyFailureKind.CANCELLED)
         classify(error, observedAtMs)?.let { return it }
         return when (reason) {
-            "max_tokens" -> AgyNativeOutcome(AgyFailureKind.CONTEXT, "max_tokens")
+            "max_tokens" -> AgyNativeOutcome(AgyFailureKind.TOKEN_LIMIT, "max_tokens")
             "max_turn_requests", "refusal" -> AgyNativeOutcome(AgyFailureKind.INTERRUPTED, reason)
             "ERROR", "FAILED", "TERMINAL_ERROR" -> AgyNativeOutcome(AgyFailureKind.UNKNOWN, reason)
             else -> null

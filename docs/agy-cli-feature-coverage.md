@@ -50,10 +50,10 @@ TUI：依据官方 CLI Reference，启动指定会话使用 `--conversation <id>
 | 消息与执行 | ACP prompt/cancel/steering、文本/思考、工具输入输出、审批、附件能力协商（图片、音频及 AGY 声明 embeddedContext 时的 UTF-8 文本资源，总计最多 1 MiB）；AGY 1.5+ 原生 prompt 追加、请求交接、取消监管及迟到工具事件归属 | 源码已接入，正常回合结束保留原生未完成状态；后台全空闲判断、无前台请求的取消、全部错误和真机输出完整性待验证 |
 | 计划、差异、用量 | ACP plan、tool content diff、有序结构化块、usage_update 与 prompt usage、会话累计接统一组件；迟到工具状态同步到原消息和 diff | 按返回字段区分未知值；追加指令前的原生请求结果保留在 trace 中，未合计未经确认的统计范围；单轮累计及缓存/思考重叠待实测 |
 | 动态命令 | available_commands_update 提供名称、描述、参数提示；只将已协商命令送当前 ACP 会话 | 本轮补全元数据，逐命令确认官方支持；未声明命令不视作 ACP 可执行 |
-| 会话管理 | 新建、已有会话 load/resume、应用本地归档/名称及记录；官方 session/list 分页读取已接入 AGY ACP 账号页的主动同步，导入到现有历史列表；session_info_update 标题与时间、current_mode_update 已接入 | 仅导入支持 load 且账号、环境与 cwd 可确认的会话；真实历史恢复待验收，fork/rewind/delete 与 conversations list/clean/compact 待核查，危险操作需确认，不将本地删除当原生删除 |
+| 会话管理 | 新建、已有会话 load/resume、应用本地归档/名称及记录；官方 session/list 分页读取已接入 AGY ACP 账号页的主动同步，导入到现有历史列表；session_info_update 标题与时间、current_mode_update 已接入 | 仅导入支持 load 且账号、环境与 cwd 可确认的会话；真实历史恢复待验收，fork/rewind/delete 待核查；官方 conversations list/clean/compact 已核对文档，保留原生入口，危险操作需确认，不将本地删除当原生删除 |
 | 上下文管理 | 实时窗口使用已映射；/compact、/context 只依据动态声明及原生返回 | 待核实压缩通知、阈值、详细 token 分类；不能用独立新会话的数据替代当前会话 |
 | 用户问答 | session/request_permission 保留；AGY 交互会话声明 elicitation.form，通过 elicitation/create 接入公共请求框架及单选、多选、文本、数字、布尔表单，提交前验证并按原请求返回 accept/decline/cancel | 不声明 URL 模式；暂不处理请求级表单或含 pattern 的 schema，拒绝不支持及凭据字段；真实 AGY ask_question 与后台取消待验收 |
-| Agent 与后台任务 | ACP 原生子会话接收、独立历史、交互、取消及公共卡片已接入；仅内置 AGY 聊天连接声明 subagents | 待编译、真实协议样本与真机验证；非子会话后台任务、Statusline/Hooks 及 TUI 专属能力继续核查 |
+| Agent 与后台任务 | ACP 原生子会话接收、独立历史、交互、取消及公共卡片已接入；仅内置 AGY 聊天连接声明 subagents | 待编译、真实协议样本与真机验证；已接入只读原生反馈；实际触发与后台任务完整性待验收 |
 | 配置与权限 | 复用现有运行环境、官方 Agent 设置与权限；删除客户端工具过滤及探测，不注入软件侧 MCP，仅使用原生配置 | 原生全局 settings.json 逐项控件已接入；Project/Shared 权限保留 TUI，实际权限效果与 CLI 加载待验证 |
 | 扩展 | 原生插件及 Skills/Rules/Hook 管理优先；SharedMcpManager 保留已有目录与 Hub 配置兼容，不向 AGY ACP 注入工具；插件 Agent 不作为应用功能执行路线 | 官方插件命令（Google 与合作伙伴市场）、全局及当前工作区 MCP、Skills/Rules/Hooks 标准路径和发现清单已接入；有效加载列表、逐项控件及实际运行状态待验收；保留用户私有设置 |
 | 文件与工作区 | ACP 工具路径、附件及文件差异，复用 IDE/Git 和工作区 | 待验收 /add-dir、/open、/codesearch、/diff、/artifact；原生审阅能力不等同于文件浏览 |
@@ -146,7 +146,7 @@ TUI：依据官方 CLI Reference，启动指定会话使用 `--conversation <id>
 - 静态复核：非标准原生字段（含未知枚举、非字符串权限列表）禁用结构化编辑，保留原文件编辑入口，避免默认值替换导致权限变化。新增 JSONC 局部更新、注释保留、重复键拒绝、非标准权限规则回归用例源码，未运行。
 - 上阶段 f118db7 反馈边界：接收器当前仅适配 Termux；独立 Linux 等运行环境适配。已有启用的标准 Statusline 可会话级转发；disabled/未知配置跳过，见收尾记录；会话级 --settings 与 ACP Hooks 触发仍需安装版本真机验证，不重复开发接收器。
 
-- 额度与上下文统计静态修复：现有独立 headless /usage 查询要求已知 authenticated CLI 账号及相同 runtime，读取原生 settings 并在 disableSlashCommands 非 false/缺省时拒绝，避免将 /usage 当 prompt；结果按已观测账号/runtime 绑定，切换或历史归属不符不展示，保留原生 JSON，百分比映射拒绝非有限或越界值。尚无独立命令返回的账号身份证明，配置检查与 CLI 启动之间非原子；外部并发改配置/账号不能完全排除。AGY prompt usage 缺任何非空统计字段不构造默认零值 TokenUsage，原始结果仍保留供核验。尚未完成全量额度窗口 UI、原生错误映射与同会话 TUI 安全交接；不增加模型探测，不构建或运行测试。依据 https://antigravity.google/docs/settings?tab=cli 及 https://antigravity.google/docs/cli/headless/ 。
+- 额度与上下文统计静态修复：现有独立 headless /usage 查询要求已知 authenticated CLI 账号及相同 runtime，读取原生 settings 并在 disableSlashCommands 非 false/缺省时拒绝，避免将 /usage 当 prompt；结果按已观测账号/runtime 绑定，切换或历史归属不符不展示，保留原生 JSON，百分比映射拒绝非有限或越界值。尚无独立命令返回的账号身份证明，配置检查与 CLI 启动之间非原子；外部并发改配置/账号不能完全排除。AGY prompt usage 缺任何非空统计字段不构造默认零值 TokenUsage，原始结果仍保留供核验。全量额度窗口 UI、原生错误分类已接入，跨模式同会话交接仍禁用；不增加模型探测，不构建或运行测试。依据 https://antigravity.google/docs/settings?tab=cli 及 https://antigravity.google/docs/cli/headless/ 。
 
 ## AGY 收尾：额度与原生统计（2026-11-30）
 
@@ -159,3 +159,12 @@ TUI：依据官方 CLI Reference，启动指定会话使用 `--conversation <id>
 - 原生终端安全收口：禁用 AGY 的通用同会话恢复标志（包括 Hub），构造与打开路径拒绝 AGY 非空会话 ID，ChatScreen 不传应用 ID、不在独立终端退出后自动重连/刷新原 ACP/Hub 会话；账号页提供统一官方终端入口及 /resume、/usage、/credits 操作说明。Statusline 展示采集时间/套餐/账号。官方 1.5.19 支持 conversations list/clean、1.5.20 支持 compact 并明确 ACP 拒绝其他应用保存的会话（-32002），不证明 ACP/TUI 双向兼容。独立 TUI 原样开放 /help、/context、/tasks、/swarm board、/permissions、/mcp、/plugin、/skills、/hooks、/resume 等，用户不得用 /resume 并行打开正在被其他客户端控制的会话。原生 PTY 无法拦截用户自行输入的恢复命令；不宣称全局互斥。待真机验证 native ID、账户、runtime、cwd、profile、全空闲与退出后的原生 load，再设计同会话接管，现阶段不复制数据库、不模拟会话、不重发历史。未构建或测试。
 
 - Statusline 原命令兼容：参考 RimZ owned_statusline.rs 与 cli/statusline.rs 的原命令保留、原始 stdin 转发、stdout/退出码透传。不同于持久替换方案，本应用只在用户启用本次采集时构造 --settings 会话覆盖，保留原 statusLine 对象全部渲染键，仅替换 command；原命令只执行一次，Rust receiver 流式转发完整 stdin（即使超限或 JSON 损坏），有界采集，原命令 stdout/stderr/退出码保持。disabled、非命令、未知/符号链接配置和递归包装跳过。没有全局修改，因此退出无需恢复文件。仍需真机确认 --settings 合并语义、PTY profile 与配置文件一致性、转发效果及 CLI 超时。独立 Linux 暂不启用：当前 runtime-core 是 Android arm64 宿主二进制，Linux guest 没有已验收可运行的对应接收器，Crest/PRoot 的映射能力不同；不把宿主绝对路径假装成 guest 路径，不新增执行器。后续应通过现有 Rust runtime 组件的 guest 兼容产物和受控服务目录完成适配。未构建或运行测试。
+
+- 收尾静态复核：同一根会话、同轮活动时间之后的近期 Stop 可补充正常 ACP 结束结果，显式取消及已分类原生错误优先；max_tokens 单列原生 Token 限制，不直接判为上下文溢出。额度面板每秒重新核对重置时间，采集超过五分钟仅保留历史详情（客户端展示时效，不是服务端额度周期）。未执行测试。
+
+### 真机验收门槛
+
+- 安装版本、账号及 runtime 绑定；核验 /usage 在当前版本的本地执行行为，再扩大允许版本。确认所有额度桶、第三方额度、禁用及重置字段、绝对数额和 AI Credits 实际返回；不推算余额。
+- ACP 同轮完整/部分/零 Token、上下文变化与压缩、模型请求粒度；错误 RPC、Stop、正常包装失败、迟到及重复事件和取消的最终状态。
+- Termux Statusline 原命令、异常/超限输入、退出码、渲染选项与 --settings 合并；ACP Hooks 实际触发、账号/会话隔离。独立 Linux 需验证现有 Rust 组件 guest 兼容产物及受控路径后接入。
+- 同会话接管保持关闭，直到 native ID、账号、runtime、cwd、profile、后台任务/子会话/待决交互、单控制权及退出后的原生 load 全部验证。独立终端手动恢复不提供跨客户端全局互斥。
