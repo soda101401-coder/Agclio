@@ -629,6 +629,26 @@ pub(in crate::services::mcp_memory) fn checkpoint_write(state:&SharedStoreState,
 mod tests{
     use super::*;
     #[test]
+    fn history_archive_roundtrip_and_conflict_does_not_overwrite(){
+        let home=tempfile::tempdir().unwrap();
+        let state=SharedStoreState{home_dir:home.path().to_path_buf()};
+        let text="# Saved\n\nOriginal content\n";
+        let entry=json!({"file":"history/no-project/saved.md","title":"Saved","agent":"codex",
+            "project":"","started":1,"updated":2,"turns":1,"edited":false});
+        let archive=json!({"format":ARCHIVE_FORMAT,"entries":[{"chat_id":"legacy-id","entry":entry,
+            "text":text,"sha1":hex::encode(Sha1::digest(text.as_bytes()))}]});
+        let body=json!({"archive":archive});
+        assert_eq!(history_import(&state,&body).unwrap()["imported"],1);
+        assert_eq!(history_import(&state,&body).unwrap()["unchanged"],1);
+        let exported=history_export(&state,&HashMap::new()).unwrap();
+        assert_eq!(exported["archive"],body["archive"]);
+        let mut bad=body.clone();
+        bad["archive"]["entries"][0]["text"]=json!("different");
+        assert!(history_import(&state,&bad).is_err());
+        assert_eq!(read(&state.home_dir,".antigem/memory/history/no-project/saved.md").unwrap().as_deref(),Some(text));
+    }
+
+    #[test]
     fn journal_recovers_partial_commit_and_rejects_external_edits(){
         let tmp=tempfile::tempdir().unwrap();
         let root=tmp.path();

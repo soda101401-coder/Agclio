@@ -186,3 +186,5 @@ restore 预检旧树与当前树的 literal blob、权限和文件类型，先�
 ### Rust 公共历史归档
 
 新增 GET /api/memory/history/export（可选 chat_id）及 POST /api/memory/history/import，使用 agclio-history-v1 JSON 封装原会话 ID、旧 metadata、Markdown 原文及 SHA-1 内容完整性校验。只读已保存且未排除的历史，不包含账户凭据、原生会话数据库或 applied before-image；导入不恢复 Agent 原生会话、不重启自动注入。Rust 校验大小、身份、路径、校验值及重复，完全一致跳过，冲突/墓碑/孤立文件拒绝整批，现有数据不覆盖。复用既有事务、目录和 INDEX。上限 16 MiB/2048 条；已接入 Android 客户端方法及本地路由，尚未增加归档文件选择 UI，未构建测试。
+
+历史页已增加批量 JSON 归档导入/导出入口：Android SAF 读写用户指定文件，限制 16 MiB，导入前确认并携带页面存储范围；Rust 负责归档内容和事务。旧 Go/不支持归档的远程服务返回明确错误，未静默模拟。新增往返/重复/校验失败 fixture，未运行、未构建。
