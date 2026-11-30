@@ -11,7 +11,6 @@ import ai.antigem.data.local.RuntimeEnvironments
 import ai.antigem.data.preferences.AuthPreferences
 import ai.antigem.ui.components.openAgentSignInBrowser
 import ai.antigem.ui.components.LocalTerminalContent
-import ai.antigem.ui.components.NativeCliTuiLauncher
 import ai.antigem.ui.designsystem.*
 import ai.antigem.ui.settings.SettingsSubPage
 import androidx.compose.foundation.layout.*
@@ -249,7 +248,7 @@ private fun AgyAcpAccountPage(onBack: () -> Unit) {
                                 title = "AGY 登录",
                                 tmuxSessionName = id,
                                 workingDirectory = selected.homePath,
-                                command = "exec " + NativeCliTuiLauncher.shellQuote(bin) + " acp --login",
+                                command = RuntimeEnvironments.nativeCliPtyCommand(selected, bin, listOf("acp", "--login")),
                                 localRuntime = selected,
                             )
                             terminalOperation = token
