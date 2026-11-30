@@ -142,7 +142,7 @@ class AgyConversationService {
                 cascade_id = cascadeId,
                 trajectory_verbosity = ClientTrajectoryVerbosity.CLIENTTRAJECTORYVERBOSITY_CLIENT_TRAJECTORY_VERBOSITY_UNSPECIFIED
             )
-            AgyLanguageService.GetCascadeTrajectorySteps().executeSafely(req).map { res ->
+            withAgyHub(hubUrl) { client -> client.GetCascadeTrajectorySteps().execute(req) }.map { res ->
                 res.steps.size
             }.getOrDefault(0)
         }
@@ -154,21 +154,24 @@ class AgyConversationService {
         sourceCascadeId: String,
         forkAtStepIndex: Int? = null,
         hubUrl: String = AuthPreferences.currentHubUrl
-    ): Result<String> = withContext(Dispatchers.IO) {
-        val rawCount = getRawStepCount(sourceCascadeId, hubUrl)
-        val targetStep = when {
-            forkAtStepIndex != null -> forkAtStepIndex.coerceIn(0, (rawCount - 1).coerceAtLeast(0))
-            rawCount > 0 -> rawCount - 1
-            else -> 0
-        }
+    ): Result<String> = withAgyHub(hubUrl) { client ->
+        val steps = client.GetCascadeTrajectorySteps().execute(
+            GetCascadeTrajectoryStepsRequest(
+                cascade_id = sourceCascadeId,
+                trajectory_verbosity = ClientTrajectoryVerbosity.CLIENTTRAJECTORYVERBOSITY_CLIENT_TRAJECTORY_VERBOSITY_UNSPECIFIED
+            )
+        ).steps
+        check(steps.isNotEmpty()) { "无法确认可分叉的历史节点。" }
+        val targetStep = forkAtStepIndex ?: steps.lastIndex
+        require(targetStep in steps.indices) { "分叉节点超出原生历史范围。" }
 
         val req = ForkConversationRequest(
             source_cascade_id = sourceCascadeId,
             fork_at_step_index = targetStep
         )
-        AgyLanguageService.ForkConversation().executeSafely(req).map { res ->
-            res.new_cascade_id
-        }
+        val response = client.ForkConversation().execute(req)
+        check(response.new_cascade_id.isNotBlank()) { "Hub 未返回分叉会话身份。" }
+        response.new_cascade_id
     }
 
     /**
@@ -179,7 +182,7 @@ class AgyConversationService {
         hubUrl: String = AuthPreferences.currentHubUrl
     ): Result<Boolean> = withContext(Dispatchers.IO) {
         val req = DeleteCascadeTrajectoryRequest(cascade_id = cascadeId)
-        AgyLanguageService.DeleteCascadeTrajectory().executeSafely(req).map { true }
+        withAgyHub(hubUrl) { client -> client.DeleteCascadeTrajectory().execute(req); true }
     }
 
     /**
@@ -233,7 +236,7 @@ class AgyConversationService {
             cascade_id = cascadeId,
             trajectory_verbosity = ClientTrajectoryVerbosity.CLIENTTRAJECTORYVERBOSITY_CLIENT_TRAJECTORY_VERBOSITY_UNSPECIFIED
         )
-        AgyLanguageService.GetCascadeTrajectorySteps().executeSafely(req).map { res ->
+        withAgyHub(hubUrl) { client -> client.GetCascadeTrajectorySteps().execute(req) }.map { res ->
             res.steps
         }
     }
@@ -257,39 +260,24 @@ class AgyConversationService {
         modelEnum: String = "",
         targetStepIndex: Int? = null,
         hubUrl: String = AuthPreferences.currentHubUrl
-    ): Result<Int> = withContext(Dispatchers.IO) {
+    ): Result<Int> = withAgyHub(hubUrl) { client ->
+        val steps = client.GetCascadeTrajectorySteps().execute(
+            GetCascadeTrajectoryStepsRequest(
+                cascade_id = cascadeId,
+                trajectory_verbosity = ClientTrajectoryVerbosity.CLIENTTRAJECTORYVERBOSITY_CLIENT_TRAJECTORY_VERBOSITY_UNSPECIFIED
+            )
+        ).steps
+        fun isUserStep(step: Step): Boolean =
+            step.type == CortexStepType.CORTEX_STEP_TYPE_USER_INPUT || step.user_input != null
+        val userStep = targetStepIndex ?: steps.indexOfLast(::isUserStep)
+        require(userStep in steps.indices && isUserStep(steps[userStep])) { "无法确认要回退的用户消息。" }
+        if (userStep == 0) {
+            client.DeleteCascadeTrajectory().execute(DeleteCascadeTrajectoryRequest(cascade_id = cascadeId))
+            return@withAgyHub -1
+        }
+        val targetStep = userStep - 1
         val resolvedModelStr = ai.antigem.data.remote.AgyHubClient.resolveModelEnum(modelEnum)
         val modelProto = toModelProto(resolvedModelStr)
-
-        val targetStep = if (targetStepIndex != null) {
-            if (targetStepIndex <= 0) {
-                deleteCascadeTrajectory(cascadeId, hubUrl)
-                return@withContext Result.success(-1)
-            }
-            (targetStepIndex - 1).coerceAtLeast(0)
-        } else {
-            val stepsRes = getCascadeTrajectorySteps(cascadeId, hubUrl)
-            if (!stepsRes.isSuccess) {
-                return@withContext Result.failure(
-                    stepsRes.exceptionOrNull() ?: Exception("Failed to get trajectory steps")
-                )
-            }
-            val steps = stepsRes.getOrThrow()
-            var lastUserIdx = -1
-            for (i in (steps.size - 1) downTo 0) {
-                val step = steps[i]
-                if (step.type == CortexStepType.CORTEX_STEP_TYPE_USER_INPUT || step.user_input != null) {
-                    lastUserIdx = i
-                    break
-                }
-            }
-
-            if (lastUserIdx <= 0) {
-                deleteCascadeTrajectory(cascadeId, hubUrl)
-                return@withContext Result.success(-1)
-            }
-            (lastUserIdx - 1).coerceAtLeast(0)
-        }
 
         val req = RevertToCascadeStepRequest(
             cascade_id = cascadeId,
@@ -301,7 +289,8 @@ class AgyConversationService {
                 )
             )
         )
-        AgyLanguageService.RevertToCascadeStep().executeSafely(req).map { targetStep }
+        client.RevertToCascadeStep().execute(req)
+        targetStep
     }
 
     suspend fun revertLastUserMessage(
