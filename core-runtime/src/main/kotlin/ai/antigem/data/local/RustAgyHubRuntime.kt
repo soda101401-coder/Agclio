@@ -121,6 +121,15 @@ internal object RustAgyHubRuntime {
         return directory
     }
 
+    // The CLI component belongs to the selected execution environment, not
+    // to the legacy Go bridge executable or its installation status.
+    fun cliName(context: Context, runtime: RuntimeEnvironment): String = when (runtime) {
+        is RuntimeEnvironment.Termux -> AuthPreferences.getInstance(context)
+            .getAgyBinaryPathSync().trim().ifBlank { AuthPreferences.DEFAULT_AGY_BINARY_PATH }
+        is RuntimeEnvironment.IndependentLinux -> "${runtime.homePath}/.local/bin/agy"
+        else -> error("Unsupported Rust Hub execution environment")
+    }
+
     fun executable(runtime: RuntimeEnvironment, name: String): File {
         check(runtime is RuntimeEnvironment.Termux && runtime.isInstalled) {
             "Hub preview requires the installed Termux runtime"

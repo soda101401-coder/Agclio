@@ -1476,7 +1476,7 @@ private fun AgyHubOwnerControls() {
         DsHintBanner(text = "Rust 接管为显式预览，本次应用运行有效。切换需要停止原 Hub；未经确认的清理不会自动回退。")
         DsButton(text = if (state.selected) "返回 Go 兼容管理" else "由 Rust 接管 Hub",
             kind = DsButtonKind.OUTLINE, enabled = !busy, onClick = { action = if (state.selected) "legacy" else "rust" })
-        if (state.selected && state.generation != null && host is LocalServerStatus.Running) {
+        if (state.selected && host is LocalServerStatus.Running) {
             DsButton(text = "重启 Rust Hub", kind = DsButtonKind.TEXT, enabled = !busy,
                 onClick = { action = "restart" })
         }
