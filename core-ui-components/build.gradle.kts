@@ -35,7 +35,6 @@ dependencies {
     implementation(project(":core-prefs"))
     implementation(project(":core-runtime"))
     implementation(project(":core-bridge"))
-    implementation(project(":agent-providers"))
     implementation(project(":feature-web"))
     implementation(project(":protocol-agy-proto"))
 

@@ -12,7 +12,7 @@ import kotlinx.coroutines.flow.update
 
 /**
  * Legacy agent memory preferences and migration bridge (~/.antigem/memory).
- * Automatic memory injection and post-turn [MemorySync] are paused pending the independent Memory Core;
+ * Automatic memory injection and post-turn legacy memory sync are paused pending the independent Memory Core;
  * existing memory files and saved chats remain intact for viewing, editing, and future migration.
  */
 object AgentMemory {

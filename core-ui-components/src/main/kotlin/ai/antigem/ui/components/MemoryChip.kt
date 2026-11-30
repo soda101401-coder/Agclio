@@ -299,8 +299,7 @@ fun MemoryChipView(body: String, complete: Boolean, modifier: Modifier = Modifie
                             status = it
                             error = null
                             AgentMemory.changed()
-                            // the chat's history file then notes it as undone
-                            ai.antigem.data.memory.MemorySync.refreshOpenChat()
+
                         }
                         .onFailure { error = it.message ?: "撤销失败" }
                     busy = false
