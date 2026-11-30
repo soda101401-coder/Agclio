@@ -268,6 +268,7 @@ private fun McpSubScreen(
     var showCascadeCatalogDialog by remember { mutableStateOf(false) }
     var showGuide by remember { mutableStateOf(false) }
     var showPresets by remember { mutableStateOf(false) }
+    var showNativeTemplates by remember { mutableStateOf(false) }
     var expandedServers by remember { mutableStateOf(setOf<String>()) }
     var serverToEdit by remember { mutableStateOf<ai.antigem.domain.model.McpServerSpec?>(null) }
     var serverToDelete by remember { mutableStateOf<String?>(null) }
@@ -509,11 +510,15 @@ private fun McpSubScreen(
                 }
             }
 
-            DsSettingsGroup(2, containerColor = cardBg) { index ->
-                if (index == 0) DsSettingsRow(title = stringResource(R.string.agclio_agent_mcp_market),
-                    icon = DsRoundedIcons.Store, showChevron = true, onClick = { showCascadeCatalogDialog = true })
-                else DsSettingsRow(title = stringResource(R.string.agclio_agent_mcp_presets),
-                    icon = DsRoundedIcons.Extensions, showChevron = true, onClick = { showPresets = true })
+            DsSettingsGroup(3, containerColor = cardBg) { index ->
+                when (index) {
+                    0 -> DsSettingsRow(title = "原生 MCP 模板", icon = DsRoundedIcons.Store,
+                        showChevron = true, onClick = { showNativeTemplates = true })
+                    1 -> DsSettingsRow(title = stringResource(R.string.agclio_agent_mcp_market),
+                        icon = DsRoundedIcons.Store, showChevron = true, onClick = { showCascadeCatalogDialog = true })
+                    else -> DsSettingsRow(title = stringResource(R.string.agclio_agent_mcp_presets),
+                        icon = DsRoundedIcons.Extensions, showChevron = true, onClick = { showPresets = true })
+                }
             }
             run {
                 val context = LocalContext.current
@@ -599,6 +604,8 @@ private fun McpSubScreen(
             }
         )
     }
+
+    if (showNativeTemplates) AgyHubTemplatesDialog { showNativeTemplates = false }
 
     if (showCascadeCatalogDialog) {
         CascadeMcpCatalogDialog(

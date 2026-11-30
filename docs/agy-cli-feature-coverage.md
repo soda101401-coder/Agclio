@@ -212,3 +212,5 @@ AGY Hub 是长期保留的可选兼容协议，既有会话与用户明确选择
 - 原生模型配置：依据官方 Context windows and tokens 文档及仓库 `GetAvailableModels`/`GetCascadeModelConfigs` 定义，现有模型请求接入实例绑定 RPC，读取真实 default_agent_model_id、正数模型/输出 token 上限，按精确 model_id 关联原生 context_window_options、description 与 expensive 标记。现有模型面板显示原生可用选项（仅只读，不猜测设置接口），不把模型上限当会话有效窗口。原生配置查询失败保持已有模型数据，不凭标签/别名匹配；额度读取同样验证账户与宿主代次、拒绝无响应和非法比例。未构建、未测试；实际配置 RPC 支持、字段含义与当前上下文选择能力待设备验收。
 
 - Hub 队列管理依据官方 settings `queuedMessages` 与官方仓库 issue #1260 社区实测：NEXT_INVOCATION 是下次模型调用边界插入，而非取消正在执行的工具。修复旧单项提升的隐藏状态、跨会话/实例/账户作用域与重复点击；保留原生队列行直到原生更新，提交不明确或后续删除失败不自动重发，明确提示可能存在旧队列项。原有单项重送再删除并非原子协议，仍无法保证在旧消息并发交付时绝无重复；`SendAllQueuedMessages` 仅有协议定义及社区方法清单，未确认实际请求/配置语义，暂不添加用户入口。删除和队列提升使用账户绑定 RPC。未构建、未测试。
+
+- Hub 原生发现：官方 MCP Store/CLI MCP Manager（https://antigravity.google/docs/cli/mcp/）与 Remote Control（https://antigravity.google/docs/cli/features）确认各自功能边界；社区 RimZ、CAO 仍采用官方 CLI 能力，未确认 Hub 模板的自动安装和 Remote Control 的启停 RPC。新增 `GetMcpServerTemplates` 只读目录、搜索与平台命令/参数/变量说明，复用现有 MCP 设置，不执行模板，不展示环境变量值；新增 `GetRemoteControlInfo` 在当前已连接 Hub 读取官方启用/实例分配状态，不暴露实例 ID、不自动打开 companion_origin、不自动开启远程访问。仅绑定账户 RPC，失败明确未知；原生模板的实际返回和字段语义待设备确认。未构建、未测试。

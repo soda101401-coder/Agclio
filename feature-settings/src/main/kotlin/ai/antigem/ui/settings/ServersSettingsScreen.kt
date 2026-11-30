@@ -858,6 +858,9 @@ internal fun ServersSubScreen(
             RuntimeFormCard {
                 Text("AGY Hub", style = AntiGemDesign.typography.rowTitle)
                 StatusLine(hubTestStatus?.first ?: liveHub, "Hub", AuthPreferences.normalizeServerUrl(hubText, ai.antigem.data.preferences.AppBuildConfig.hubPort) ?: "地址无效")
+                AgyRemoteControlStatus(online = liveHub && AuthPreferences.normalizeServerUrl(hubText,
+                    ai.antigem.data.preferences.AppBuildConfig.hubPort) == AuthPreferences.normalizeServerUrl(
+                    AuthPreferences.currentHubUrl, ai.antigem.data.preferences.AppBuildConfig.hubPort))
                 hubTestStatus?.let {
                     if (it.first == null) DsLoadingRow(label = it.second)
                     else DsHintBanner(text = it.second, tone = if (it.first == true) DsStatusTone.SUCCESS else DsStatusTone.DANGER)
