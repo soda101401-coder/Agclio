@@ -160,12 +160,13 @@ object FileExplorerApi {
         return ai.antigem.data.local.RustPublicServices.homeMutationMarker(inputs)
     }
 
-    private suspend fun post(path: String, body: JSONObject): Pair<Int, JSONObject?> {
-        val marker = mutationMarker(path, body)
+    private suspend fun post(path: String, body: JSONObject, scope: String? = null, marker: String? = mutationMarker(path, body)): Pair<Int, JSONObject?> {
         return withContext(Dispatchers.IO) {
         try {
             val req = Request.Builder().url("$base$path").apply {
                 if (marker != null) header("X-Agclio-Home-Mutation", marker)
+                if (scope != null) tag(ai.antigem.data.local.RustPublicServices.EditorRequest::class.java,
+                    ai.antigem.data.local.RustPublicServices.EditorRequest(scope))
             }.post(body.toString().toRequestBody(JSON)).build()
             client.newCall(req).execute().use { resp ->
                 val raw = resp.body?.string()
@@ -180,9 +181,13 @@ object FileExplorerApi {
         }
     }
 
-    private suspend fun get(path: String, c: OkHttpClient = client): Pair<Int, JSONObject?> = withContext(Dispatchers.IO) {
+    private suspend fun get(path: String, c: OkHttpClient = client, scope: String? = null, marker: String? = null): Pair<Int, JSONObject?> = withContext(Dispatchers.IO) {
         try {
-            c.newCall(Request.Builder().url("$base$path").get().build()).execute().use { resp ->
+            c.newCall(Request.Builder().url("$base$path").apply {
+                if (marker != null) header("X-Agclio-Home-Mutation", marker)
+                if (scope != null) tag(ai.antigem.data.local.RustPublicServices.EditorRequest::class.java,
+                    ai.antigem.data.local.RustPublicServices.EditorRequest(scope))
+            }.get().build()).execute().use { resp ->
                 val raw = resp.body?.string()
                 resp.code to (runCatching { JSONObject(raw ?: "") }.getOrNull() ?: JSONObject().put("error", errorOf(resp.code, raw)))
             }
@@ -208,9 +213,11 @@ object FileExplorerApi {
     )
 
     /** Lists a folder. Returns the error text on failure. */
-    suspend fun list(dir: String): Result<ExplorerListing> {
+    suspend fun list(dir: String): Result<ExplorerListing> = listScoped(dir, null, null)
+
+    suspend fun listScoped(dir: String, scope: String?, marker: String?): Result<ExplorerListing> {
         val q = if (dir.isBlank()) "" else "?dir=${enc(dir)}"
-        val (code, o) = get("/api/fs/browse$q")
+        val (code, o) = get("/api/fs/browse$q", scope = scope, marker = marker)
         if (code != 200 || o == null || !o.has("currentPath")) {
             return Result.failure(Exception(o?.err(code) ?: "无法打开文件夹"))
         }
@@ -250,6 +257,9 @@ object FileExplorerApi {
 
     suspend fun create(dir: String, name: String, isDir: Boolean): FsResult =
         post("/api/fs/new", JSONObject().put("dir", dir).put("name", name).put("isDir", isDir)).let { (c, o) -> simple(c, o) }
+
+    suspend fun createScoped(dir: String, name: String, isDir: Boolean, scope: String, marker: String?): FsResult =
+        post("/api/fs/new", JSONObject().put("dir", dir).put("name", name).put("isDir", isDir), scope, marker).let { (c, o) -> simple(c, o) }
 
     suspend fun rename(path: String, newName: String): FsResult =
         post("/api/fs/rename", JSONObject().put("path", path).put("newName", newName)).let { (c, o) -> simple(c, o) }
@@ -420,8 +430,11 @@ object FileExplorerApi {
         targetPath: String,
         conflict: String = "rename",
         onProgress: (Long) -> Unit = {}
-    ): FsResult {
-        val marker = ai.antigem.data.local.RustPublicServices.homeMutationMarker(listOf(targetPath))
+    ): FsResult = uploadScoped(input, length, targetPath, conflict, null,
+        ai.antigem.data.local.RustPublicServices.homeMutationMarker(listOf(targetPath)), onProgress)
+
+    suspend fun uploadScoped(input: () -> InputStream, length: Long, targetPath: String, conflict: String,
+        scope: String?, marker: String?, onProgress: (Long) -> Unit = {}): FsResult {
         return withContext(Dispatchers.IO) {
         val job = coroutineContext[kotlinx.coroutines.Job]
         val body = object : RequestBody() {
@@ -445,7 +458,11 @@ object FileExplorerApi {
         }
         try {
             val req = Request.Builder().url("$base/api/fs/upload?path=${enc(targetPath)}&conflict=$conflict")
-                .apply { if (marker != null) header("X-Agclio-Home-Mutation", marker) }.post(body).build()
+                .apply {
+                    if (marker != null) header("X-Agclio-Home-Mutation", marker)
+                    if (scope != null) tag(ai.antigem.data.local.RustPublicServices.EditorRequest::class.java,
+                        ai.antigem.data.local.RustPublicServices.EditorRequest(scope))
+                }.post(body).build()
             val call = transferClient.newCall(req)
             suspendCancellableCoroutine { cont ->
                 cont.invokeOnCancellation { call.cancel() }

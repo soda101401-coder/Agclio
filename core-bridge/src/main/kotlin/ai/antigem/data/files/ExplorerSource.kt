@@ -336,7 +336,7 @@ object CrossTransfer {
     }
 
     /**
-     * Copies (or moves) [items] from [from] into [destDir] on the other side. Names that exist there follow [policy].
+     * Copies [items] from [from] into [destDir] on the other side. Names that exist there follow [policy].
      * [onProgress]: 0..1 by bytes.
      */
     suspend fun run(
@@ -351,7 +351,9 @@ object CrossTransfer {
         if (move) return FsResult(false, error = "跨设备移动无法安全验证源文件，请先复制并核对，再删除源文件。", failed = items.size)
         val bridgeScope = ai.antigem.data.local.RustPublicServices.editorConnectionScope()
         val to = if (from == ExplorerSide.PHONE) ExplorerSide.BRIDGE else ExplorerSide.PHONE
-        val existing = ExplorerSource.of(to).list(destDir).getOrElse { return FsResult(false, error = it.message ?: "无法打开目标文件夹") }
+        val destMarker = if (to == ExplorerSide.BRIDGE) ai.antigem.data.local.RustPublicServices.homeMutationMarker(listOf(destDir)) else null
+        val existing = (if (to == ExplorerSide.BRIDGE) FileExplorerApi.listScoped(destDir, bridgeScope, destMarker)
+            else PhoneSource.list(destDir)).getOrElse { return FsResult(false, error = it.message ?: "无法打开目标文件夹") }
         val destPath = existing.path
         val taken = existing.entries.map { it.name }.toMutableSet()
         // the name each selected item gets there
@@ -372,6 +374,7 @@ object CrossTransfer {
                     n
                 }
             } ?: continue
+            if (name in topNames.values) return FsResult(false, error = "多个源文件映射到同一个目标名称。", failed = items.size)
             taken += name
             topNames[e.path] = name
         }
@@ -392,6 +395,9 @@ object CrossTransfer {
                 return FsResult(false, destPath, "连接已切换，传输已停止。", failed = items.size)
             val target = "${destPath.trimEnd('/')}/${it.rel}"
             val top = it.rel.substringBefore('/')
+            // A failed parent creation must not publish descendants into an
+            // existing directory that the user did not choose to overwrite.
+            if (top in failedTops) continue
             val ok: Boolean = if (to == ExplorerSide.PHONE) {
                 val root = checkNotNull(phoneRoot)
                 val localTarget = File(root, it.rel)
@@ -413,13 +419,13 @@ object CrossTransfer {
             } else {
                 if (it.isDir) {
                     val parent = target.substringBeforeLast('/')
-                    val r = FileExplorerApi.create(parent, target.substringAfterLast('/'), isDir = true)
+                    val r = FileExplorerApi.createScoped(parent, target.substringAfterLast('/'), true, bridgeScope, destMarker)
                     // already there (overwrite into an existing folder) is fine
-                    r.ok || (policy == ConflictPolicy.OVERWRITE && BridgeSource.list(target).isSuccess)
+                    r.ok || (policy == ConflictPolicy.OVERWRITE && FileExplorerApi.listScoped(target, bridgeScope, destMarker).isSuccess)
                 } else {
                     val f = File(it.src)
                     val base = sent
-                    val r = FileExplorerApi.upload({ FileInputStream(f) }, f.length(), target, conflict = if (policy == ConflictPolicy.OVERWRITE) "overwrite" else "fail") { d ->
+                    val r = FileExplorerApi.uploadScoped({ FileInputStream(f) }, f.length(), target, if (policy == ConflictPolicy.OVERWRITE) "overwrite" else "fail", bridgeScope, destMarker) { d ->
                         onProgress(((base + d).toFloat() / total).coerceIn(0f, 1f))
                     }
                     if (!r.ok) error = r.error
